@@ -27,13 +27,15 @@ class ApiContractTest extends ApiTestSupport {
             .build();
     JsonNode live = json.readTree(body(get("/v3/api-docs")));
     ((tools.jackson.databind.node.ObjectNode) live).remove("servers");
-    String actual = json.writeValueAsString(json.treeToValue(live, Object.class)) + "\n";
+    // Jackson indents with the platform line separator; the contract is stored with LF.
+    String actual =
+        json.writeValueAsString(json.treeToValue(live, Object.class)).replace("\r\n", "\n") + "\n";
     if (Boolean.getBoolean("contract.update") || !Files.exists(CONTRACT)) {
       Files.createDirectories(CONTRACT.getParent());
       Files.writeString(CONTRACT, actual, StandardCharsets.UTF_8);
     }
     assertThat(actual)
         .as("API changed: review the diff and rerun with -Dcontract.update=true")
-        .isEqualTo(Files.readString(CONTRACT, StandardCharsets.UTF_8));
+        .isEqualTo(Files.readString(CONTRACT, StandardCharsets.UTF_8).replace("\r\n", "\n"));
   }
 }
