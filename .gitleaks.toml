@@ -1,0 +1,12 @@
+# Secret scanning for bi-platform. Dev, e2e and test profiles carry throwaway signing secrets
+# that only work with the dev token endpoint (absent in production); everything else is scanned.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Throwaway secrets of local profiles"
+paths = [
+  '''bi-app/src/main/resources/application-(dev|e2e)\.yml''',
+  '''bi-app/src/test/resources/application-test\.yml''',
+  '''bi-governance/src/test/resources/application\.yml''',
+]

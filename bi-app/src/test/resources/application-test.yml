@@ -1,0 +1,15 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:platform-test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+bi:
+  security:
+    jwt-secret: test-only-secret-change-me-0123456789abcdef
+  limits:
+    requests-per-minute: 10000
+  platform:
+    demo:
+      enabled: true
+      anchor: 2026-12-15
+    scheduler-tick: PT1H

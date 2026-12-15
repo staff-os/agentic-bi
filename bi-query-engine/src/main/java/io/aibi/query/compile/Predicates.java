@@ -1,0 +1,73 @@
+package io.aibi.query.compile;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.semantic.model.Dataset.DatasetField;
+import io.aibi.semantic.model.Dimension;
+import io.aibi.semantic.model.Enums.SemanticType;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/** Builds parameterized predicates; values are always bound, never inlined. */
+final class Predicates {
+  private Predicates() {}
+
+  static List<Object> values(@Nullable Object raw, @Nullable Dimension dim, DatasetField f) {
+    List<Object> in = new ArrayList<>();
+    if (raw instanceof List<?> l) {
+      in.addAll(l);
+    } else if (raw != null) {
+      in.add(raw);
+    }
+    List<Object> out = new ArrayList<>();
+    for (Object v : in) {
+      if (v instanceof String s && dim != null) {
+        out.add(dim.normalize(s));
+      } else if (v instanceof String s && f.semanticType() == SemanticType.TIME) {
+        try {
+          out.add(LocalDate.parse(s));
+        } catch (java.time.format.DateTimeParseException e) {
+          throw new BiException(ErrorCode.INVALID_QUERY, f.key() + " values must be YYYY-MM-DD");
+        }
+      } else {
+        out.add(v);
+      }
+    }
+    return out;
+  }
+
+  static Sql predicate(String expr, String op, List<Object> values) {
+    Sql sql = new Sql();
+    switch (op) {
+      case "eq" -> sql.add(expr + " = ").param(values.get(0));
+      case "ne" -> sql.add(expr + " <> ").param(values.get(0));
+      case "gt" -> sql.add(expr + " > ").param(values.get(0));
+      case "gte" -> sql.add(expr + " >= ").param(values.get(0));
+      case "lt" -> sql.add(expr + " < ").param(values.get(0));
+      case "lte" -> sql.add(expr + " <= ").param(values.get(0));
+      case "like" -> sql.add(expr + " LIKE ").param(values.get(0));
+      case "between" ->
+          sql.add(expr + " BETWEEN ").param(values.get(0)).add(" AND ").param(values.get(1));
+      case "is_null" ->
+          sql.add(expr + (Boolean.TRUE.equals(values.get(0)) ? " IS NULL" : " IS NOT NULL"));
+      case "in", "not_in" -> {
+        sql.add(expr + ("in".equals(op) ? " IN (" : " NOT IN ("));
+        for (int i = 0; i < values.size(); i++) {
+          sql.add(i == 0 ? "" : ", ").param(values.get(i));
+        }
+        sql.add(")");
+      }
+      default -> throw new BiException(ErrorCode.INVALID_QUERY, "Unsupported operator " + op);
+    }
+    return sql;
+  }
+
+  static Sql inList(String expr, List<String> values) {
+    if (values.isEmpty()) {
+      return new Sql().add("1 = 0");
+    }
+    return predicate(expr, "in", new ArrayList<>(values));
+  }
+}

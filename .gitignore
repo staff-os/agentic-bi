@@ -1,0 +1,9 @@
+target/
+node_modules/
+dist/
+coverage/
+cucumber-report/
+.server.log
+*.log
+.idea/
+*.iml

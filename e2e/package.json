@@ -1,0 +1,28 @@
+{
+  "name": "bi-e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:scenarios": "cucumber-js --config cucumber.config.ts --dry-run --tags \"not @skip\" --format summary",
+    "e2e": "node ./scripts/run-cucumber.ts",
+    "e2e:smoke": "node ./scripts/run-cucumber.ts -- --tags @smoke",
+    "e2e:headed": "node ./scripts/run-cucumber.ts --headed",
+    "e2e:accessibility": "node ./scripts/run-cucumber.ts -- --tags \"@axe and @wcag-aa\"",
+    "e2e:install": "playwright install chromium",
+    "e2e:install:ci": "playwright install --with-deps --only-shell chromium",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@cucumber/cucumber": "^12.2.0",
+    "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^24.10.0",
+    "eslint": "^9.39.0",
+    "prettier": "^3.6.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0"
+  }
+}

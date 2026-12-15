@@ -1,0 +1,14 @@
+spring:
+  profiles:
+    active: dev
+bi:
+  security:
+    jwt-secret: test-secret-test-secret-test-secret-0123
+  limits:
+    default-rows: 1000
+    max-rows: 10000
+    preview-rows: 20
+    query-timeout: 30s
+    max-query-timeout: 120s
+    requests-per-minute: 5
+    plan-parallelism: 8

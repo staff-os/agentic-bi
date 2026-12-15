@@ -1,0 +1,42 @@
+---
+name: anomaly-attribution
+tier: scenario
+version: 1.0.0
+description: 指标异动归因：确认变化、逐维度下钻定位、召回业务事件、写出有证据的结论
+triggers: [为什么, 原因, 归因, 怎么回事, 下滑, 下跌, 暴跌, 异常]
+tools: [metric_change, dimension_drilldown, event_recall, write_report]
+requiresConfirmation: true
+variables:
+  dimensions: [area, channel]
+plan:
+  - id: confirm
+    title: 确认 ${metric_name} 的${compare_label}变化
+    tool: metric_change
+    params: {metric: "${metric}", range: "${range}", compare: "${compare}", halt_if_flat: true}
+  - id: drill
+    title: 按 ${item} 拆解 ${metric_name} 的变化
+    tool: dimension_drilldown
+    dependsOn: [confirm]
+    forEach: dimensions
+    params: {metric: "${metric}", dimension: "${item}", range: "${range}", compare: "${compare}"}
+  - id: events
+    title: 召回同期相关业务事件
+    tool: event_recall
+    dependsOn: [confirm]
+    params: {metric: "${metric}", range: "${range}"}
+  - id: report
+    title: 汇总证据，写出归因结论
+    tool: write_report
+    dependsOn: [drill, events]
+    params: {metric: "${metric}", kind: attribution}
+---
+# 异动归因
+
+借鉴 QwenPaw 的 analysis-planner 与异动归因场景技能。
+
+1. **确认变化**：变化不显著就停在这一步，告诉用户"没有明显异动"。
+2. **逐维度下钻**：每个维度一个节点，可并行；找出贡献度最大的取值。
+3. **事件召回**：时间、指标相关的事件才作为原因候选。
+4. **写结论**：每个数字都引用证据；事件与下钻结果互相印证时才写"主要原因"，否则写"可能原因"。
+
+计划先给用户确认；用户可以增删维度，改动后的下游节点重新执行。

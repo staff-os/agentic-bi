@@ -1,0 +1,17 @@
+# End-to-end tests: the dev setup with a fixed demo date and a generous rate limit.
+spring:
+  config:
+    import: optional:classpath:application-dev.yml
+  datasource:
+    url: jdbc:h2:mem:platform;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+bi:
+  security:
+    jwt-secret: e2e-only-secret-change-me-0123456789abcdef
+  limits:
+    requests-per-minute: 10000
+  platform:
+    demo:
+      enabled: true
+      anchor: 2026-12-15

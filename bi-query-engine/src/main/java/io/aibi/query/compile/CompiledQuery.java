@@ -1,0 +1,53 @@
+package io.aibi.query.compile;
+
+import io.aibi.query.protocol.SemanticQuery;
+import io.aibi.query.time.ResolvedTime;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Output of the compiler: SQL with parameters plus everything needed for lineage and caching.
+ *
+ * @param query the normalized query that was compiled
+ * @param dataSource data source key to run on
+ * @param dialect target dialect
+ * @param sql SQL text with {@code ?} placeholders
+ * @param params bind parameters in order
+ * @param columns result columns in order; {@code bi_is_total} is internal and not listed
+ * @param calibers caliber ids used
+ * @param datasets dataset keys used
+ * @param resolvedTime absolute time range, or null when the query has no time spec
+ * @param limit applied row limit (detail rows)
+ * @param hasTotalRow whether the last row is a total
+ * @param warnings notes for the user
+ * @param fingerprint hash of the normalized query with resolved dates and calibers
+ * @param sqlHash hash of SQL and parameters
+ * @param aclFingerprint hash of the permissions in force
+ * @param modelVersion semantic model version
+ */
+public record CompiledQuery(
+    SemanticQuery query,
+    String dataSource,
+    Dialect dialect,
+    String sql,
+    List<Object> params,
+    List<OutputColumn> columns,
+    List<String> calibers,
+    List<String> datasets,
+    @Nullable ResolvedTime resolvedTime,
+    int limit,
+    boolean hasTotalRow,
+    List<String> warnings,
+    String fingerprint,
+    String sqlHash,
+    String aclFingerprint,
+    long modelVersion) {
+
+  public CompiledQuery {
+    params = List.copyOf(params);
+    columns = List.copyOf(columns);
+    calibers = List.copyOf(calibers);
+    datasets = List.copyOf(datasets);
+    warnings = List.copyOf(warnings);
+  }
+}

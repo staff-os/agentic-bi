@@ -1,0 +1,104 @@
+package io.aibi.query.exec;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * JDBC executor over named connection pools. Dates become ISO strings and decimals become doubles,
+ * so results serialize the same everywhere.
+ */
+public final class JdbcQueryExecutor implements QueryExecutor {
+  private final Map<String, DataSource> dataSources;
+
+  public JdbcQueryExecutor(Map<String, DataSource> dataSources) {
+    this.dataSources = Map.copyOf(dataSources);
+  }
+
+  @Override
+  public RowSet execute(
+      String dataSource, String sql, List<Object> params, Duration timeout, int maxRows) {
+    DataSource ds = dataSources.get(dataSource);
+    if (ds == null) {
+      throw new BiException(
+          ErrorCode.NOT_FOUND, "No connection pool for data source " + dataSource);
+    }
+    JdbcTemplate jdbc = new JdbcTemplate(ds);
+    jdbc.setQueryTimeout((int) Math.max(1, timeout.toSeconds()));
+    jdbc.setMaxRows(maxRows);
+    List<String> columns = new ArrayList<>();
+    try {
+      List<Map<String, Object>> rows =
+          jdbc.query(
+              sql,
+              ps -> {
+                for (int i = 0; i < params.size(); i++) {
+                  Object p = params.get(i);
+                  ps.setObject(
+                      i + 1, p instanceof java.time.LocalDate d ? java.sql.Date.valueOf(d) : p);
+                }
+              },
+              (rs, n) -> row(rs, columns));
+      return new RowSet(columns, rows);
+    } catch (QueryTimeoutException e) {
+      throw timeout(timeout, e);
+    } catch (DataAccessException e) {
+      Throwable root = e.getMostSpecificCause();
+      if (root instanceof SQLTimeoutException
+          || root instanceof SQLException s && "57014".equals(s.getSQLState())) {
+        throw timeout(timeout, e);
+      }
+      throw new BiException(ErrorCode.INTERNAL, "Query failed: " + root.getMessage(), e);
+    }
+  }
+
+  private static BiException timeout(Duration timeout, Exception e) {
+    return new BiException(
+        ErrorCode.QUERY_TIMEOUT,
+        "Query exceeded " + timeout.toSeconds() + "s; narrow the range",
+        e);
+  }
+
+  private static Map<String, Object> row(ResultSet rs, List<String> columns) throws SQLException {
+    ResultSetMetaData md = rs.getMetaData();
+    if (columns.isEmpty()) {
+      for (int i = 1; i <= md.getColumnCount(); i++) {
+        columns.add(md.getColumnLabel(i).toLowerCase(java.util.Locale.ROOT));
+      }
+    }
+    Map<String, Object> row = new LinkedHashMap<>();
+    for (int i = 1; i <= md.getColumnCount(); i++) {
+      row.put(columns.get(i - 1), normalize(rs.getObject(i)));
+    }
+    return row;
+  }
+
+  private static Object normalize(Object v) {
+    if (v instanceof BigDecimal b) {
+      return b.doubleValue();
+    }
+    if (v instanceof java.sql.Date d) {
+      return d.toLocalDate().toString();
+    }
+    if (v instanceof java.sql.Timestamp t) {
+      return t.toLocalDateTime().toString();
+    }
+    if (v instanceof java.time.LocalDate d) {
+      return d.toString();
+    }
+    return v;
+  }
+}

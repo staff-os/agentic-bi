@@ -1,0 +1,45 @@
+import { Then, When } from '@cucumber/cucumber'
+import { expect } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+
+Then(
+  'I should see the metric {string} in the catalog',
+  async function (this: BiWorld, metric: string) {
+    await expect(
+      this.page
+        .getByRole('table', { name: '指标' })
+        .getByRole('cell', { name: new RegExp(metric) }),
+    ).toBeVisible()
+  },
+)
+
+Then(
+  'I should not see the metric {string} in the catalog',
+  async function (this: BiWorld, metric: string) {
+    await expect(this.page.getByRole('table', { name: '指标' })).toBeVisible()
+    await expect(
+      this.page
+        .getByRole('table', { name: '指标' })
+        .getByRole('cell', { name: new RegExp(metric) }),
+    ).toHaveCount(0)
+  },
+)
+
+When('I confirm the card {string}', async function (this: BiWorld, title: string) {
+  const card = this.page.getByRole('listitem', { name: title }).first()
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: '确认' }).click()
+})
+
+Then(
+  'the card {string} should be {string}',
+  async function (this: BiWorld, title: string, status: string) {
+    await expect(this.page.getByRole('listitem', { name: title }).first()).toContainText(
+      `状态：${status}`,
+    )
+  },
+)
+
+Then('I should be refused access to the steward queue', async function (this: BiWorld) {
+  await expect(this.page.getByRole('alert')).toContainText(/steward|管理员/)
+})

@@ -1,0 +1,39 @@
+import { formatCell } from '../lib/format'
+import type { QueryResult } from '../lib/types'
+
+/** Result rows with column labels, units and caliber lineage. */
+export function ResultTable({ result }: { result: QueryResult }) {
+  return (
+    <div className="result">
+      <table aria-label="查询结果">
+        <thead>
+          <tr>
+            {result.columns.map((c) => (
+              <th key={c.name} scope="col" title={c.caliber ?? undefined}>
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {result.rows.map((row, i) => (
+            <tr key={i}>
+              {result.columns.map((c) => (
+                <td key={c.name}>{formatCell(row[c.name], c)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="lineage">
+        口径：{result.lineage.calibers.join('、') || '—'}
+        {result.truncated && `（仅显示前 ${result.rows.length} 行，共 ${result.rowCount} 行）`}
+      </p>
+      {result.warnings.map((w) => (
+        <p key={w} className="warning" role="note">
+          {w}
+        </p>
+      ))}
+    </div>
+  )
+}

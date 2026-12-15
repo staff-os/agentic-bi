@@ -1,0 +1,167 @@
+# Quality gates for bi-platform (design doc, chapter "工程质量"). One required check,
+# "ci / result", aggregates every lane so branch protection lists a single name.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      backend: ${{ steps.filter.outputs.backend }}
+      web: ${{ steps.filter.outputs.web }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            backend:
+              - 'pom.xml'
+              - 'bi-!(web)/**'
+              - 'config/**'
+              - 'mvnw*'
+              - '.mvn/**'
+            web:
+              - 'bi-web/**'
+            e2e:
+              - '**'
+
+  guards:
+    name: no new violations and secrets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No new escape hatches compared with the base commit
+        if: github.event_name == 'pull_request'
+        run: node scripts/no-new-violations.mjs "origin/${{ github.base_ref }}"
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  backend:
+    name: backend (format, checkstyle, spotbugs, tests, coverage)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # The ci profile also runs the @Tag("docker") tests on Testcontainers PostgreSQL.
+      - run: ./mvnw -B -ntp verify -Pci
+      - name: Snapshot drift (golden SQL, OpenAPI contract)
+        run: git diff --exit-code -- '*/src/test/resources/golden' bi-api-contract
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-reports
+          path: |
+            */target/surefire-reports
+            */target/site/jacoco
+            */target/spotbugsXml.xml
+          retention-days: 14
+
+  web:
+    name: web (prettier, eslint, tsc, vitest, build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: bi-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: bi-web/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: bi-web/dist
+          retention-days: 3
+
+  e2e:
+    name: e2e (@smoke and @core)
+    needs: [changes, backend, web]
+    if: >-
+      always() && needs.changes.outputs.e2e == 'true' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            bi-web/package-lock.json
+            e2e/package-lock.json
+      - run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
+      - working-directory: bi-web
+        run: npm ci && npm run build
+      - working-directory: e2e
+        run: |
+          npm ci
+          npm run lint
+          npm run type-check
+          npm run check:scenarios
+          npm run e2e:install:ci
+      - working-directory: e2e
+        run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cucumber-report
+          path: |
+            e2e/cucumber-report
+            e2e/.server.log
+          retention-days: 14
+
+  result:
+    name: result
+    if: always()
+    needs: [changes, guards, backend, web, e2e]
+    runs-on: ubuntu-24.04
+    steps:
+      # A lane may be skipped because its paths did not change; it may never fail or be cancelled.
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "lane results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "a required lane finished with: $r" >&2; exit 1 ;;
+            esac
+          done

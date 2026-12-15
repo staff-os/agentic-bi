@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>io.aibi</groupId>
+    <artifactId>bi-platform</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+  <artifactId>bi-agent-runtime</artifactId>
+  <name>bi-agent-runtime</name>
+  <description>Agent runtime: intent routing, fast path, planning, DAG execution, replayable events</description>
+
+  <dependencies>
+    <dependency>
+      <groupId>io.aibi</groupId>
+      <artifactId>bi-common</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.aibi</groupId>
+      <artifactId>bi-semantic</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.aibi</groupId>
+      <artifactId>bi-query-engine</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.aibi</groupId>
+      <artifactId>bi-skill-hub</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>io.aibi</groupId>
+      <artifactId>bi-review</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.ai</groupId>
+      <artifactId>spring-ai-client-chat</artifactId>
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>com.h2database</groupId>
+      <artifactId>h2</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

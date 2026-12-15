@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { api, followSession } from '../lib/api'
+import type { SessionEvent, SessionInfo, TaskNode } from '../lib/types'
+import { EventCard } from './EventCard'
+
+const SUGGESTIONS = ['上周各大区GMV', '近8周GMV趋势', '为什么上周华东GMV下滑了']
+
+/** Conversations: one session at a time, events streamed and resumed over SSE. */
+export function ChatView() {
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [current, setCurrent] = useState<string | null>(null)
+  // Events are kept with the session they belong to, so switching sessions shows nothing stale.
+  const [stream, setStream] = useState<{ sid: string | null; events: SessionEvent[] }>({
+    sid: null,
+    events: [],
+  })
+  const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
+  const [text, setText] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.sessions().then(setSessions, (e: Error) => setError(e.message))
+  }, [])
+
+  useEffect(() => {
+    if (!current) return
+    const sub = followSession(current, (e) =>
+      setStream((s) =>
+        s.sid === current
+          ? { sid: current, events: [...s.events, e] }
+          : { sid: current, events: [e] },
+      ),
+    )
+    return () => sub.close()
+  }, [current])
+
+  const busy = useMemo(() => {
+    const lastUser = events.findLastIndex(
+      (e) => e.type === 'user_message' || e.type === 'plan_confirmed',
+    )
+    const lastDone = events.findLastIndex((e) => e.type === 'turn_done')
+    return lastUser > lastDone
+  }, [events])
+
+  const plans = useMemo(() => {
+    const nodes: Record<string, TaskNode[]> = {}
+    const confirmed = new Set<string>()
+    for (const e of events) {
+      const id = e.payload.planId as string | undefined
+      if (!id) continue
+      if (e.type === 'plan_confirmed') confirmed.add(id)
+      if (Array.isArray(e.payload.nodes)) nodes[id] = e.payload.nodes as TaskNode[]
+    }
+    // Node progress events carry only the node id; fold them into the latest plan.
+    for (const e of events) {
+      if (!['node_started', 'node_done', 'node_failed'].includes(e.type)) continue
+      for (const list of Object.values(nodes)) {
+        const i = list.findIndex((n) => n.id === e.payload.node)
+        const node = list[i]
+        if (!node) continue
+        list[i] = {
+          ...node,
+          status:
+            e.type === 'node_started' ? 'RUNNING' : e.type === 'node_done' ? 'DONE' : 'FAILED',
+          summary: (e.payload.summary as string | undefined) ?? node.summary,
+        }
+      }
+    }
+    return { nodes, confirmed }
+  }, [events])
+
+  const send = useCallback(
+    async (message: string) => {
+      const value = message.trim()
+      if (!value) return
+      setError(null)
+      try {
+        let sid = current
+        if (!sid) {
+          const s = await api.newSession(value.slice(0, 40))
+          setSessions((list) => [s, ...list])
+          setCurrent(s.id)
+          sid = s.id
+        }
+        await api.send(sid, value)
+        setText('')
+      } catch (e) {
+        setError((e as Error).message)
+      }
+    },
+    [current],
+  )
+
+  return (
+    <div className="chat">
+      <nav className="sessions" aria-label="会话列表">
+        <button type="button" onClick={() => setCurrent(null)}>
+          新对话
+        </button>
+        <ul>
+          {sessions.map((s) => (
+            <li key={s.id}>
+              <button
+                type="button"
+                aria-current={s.id === current ? 'true' : undefined}
+                onClick={() => setCurrent(s.id)}
+              >
+                {s.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <main className="conversation">
+        <div className="events" aria-live="polite">
+          {!current && (
+            <div className="welcome">
+              <h2>想了解什么数据？</h2>
+              {SUGGESTIONS.map((s) => (
+                <button type="button" key={s} onClick={() => void send(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
+          {events.map((e) => (
+            <EventCard
+              key={e.seq}
+              event={e}
+              planNodes={plans.nodes}
+              planConfirmed={plans.confirmed}
+              onChoose={(t) => void send(t)}
+            />
+          ))}
+          {busy && (
+            <p className="thinking" role="status">
+              正在分析…
+            </p>
+          )}
+        </div>
+        <form
+          className="composer"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void send(text)
+          }}
+        >
+          <label htmlFor="question" className="visually-hidden">
+            问题
+          </label>
+          <input
+            id="question"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="用自然语言提问，例如：上周各大区GMV"
+            maxLength={2000}
+          />
+          <button type="submit" disabled={!text.trim()}>
+            发送
+          </button>
+        </form>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </main>
+    </div>
+  )
+}

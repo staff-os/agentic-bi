@@ -1,0 +1,48 @@
+package io.aibi.query.result;
+
+import io.aibi.query.compile.OutputColumn;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Result envelope. The model only sees the preview and summary; the full result is stored and
+ * referenced by {@code resultId}.
+ *
+ * @param status ok
+ * @param columns column metadata
+ * @param rows preview rows (detail rows only)
+ * @param total the total row when rollup=total
+ * @param rowCount detail rows in the full result
+ * @param truncated the limit was reached; more rows may exist
+ * @param resultId id of the stored full result
+ * @param lineage provenance
+ * @param warnings notes for the user
+ * @param cached served from cache
+ * @param sql the executed SQL (shown to users with SQL access only)
+ */
+public record QueryResult(
+    String status,
+    List<OutputColumn> columns,
+    List<Map<String, Object>> rows,
+    @Nullable Map<String, Object> total,
+    int rowCount,
+    boolean truncated,
+    String resultId,
+    Lineage lineage,
+    List<String> warnings,
+    boolean cached,
+    String sql) {
+
+  public QueryResult {
+    columns = List.copyOf(columns);
+    rows = List.copyOf(rows);
+    warnings = List.copyOf(warnings);
+  }
+
+  /** A copy marked as served from cache. */
+  public QueryResult asCached() {
+    return new QueryResult(
+        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, true, sql);
+  }
+}

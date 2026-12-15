@@ -1,0 +1,13 @@
+# Local development: H2 for platform metadata, the generated demo warehouse, dev tokens.
+spring:
+  datasource:
+    url: jdbc:h2:mem:platform;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+
+bi:
+  security:
+    jwt-secret: dev-only-secret-change-me-0123456789abcdef
+  platform:
+    demo:
+      enabled: true

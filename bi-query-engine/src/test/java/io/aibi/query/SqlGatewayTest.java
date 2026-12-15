@@ -1,0 +1,101 @@
+package io.aibi.query;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.query.demo.DemoModel;
+import io.aibi.query.gateway.SqlGateway;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class SqlGatewayTest {
+  private static final QueryFixture F = QueryFixture.shared();
+
+  @Test
+  void rewritesTablesIntoPermittedViews() {
+    String sql =
+        F.gateway.rewrite(
+            "select r.area, sum(f.order_cnt) from fct_trade_di f join dim_region r on f.region_code = r.region_code group by r.area",
+            "warehouse",
+            DemoModel.analyst("e", "华东"));
+    assertThat(sql)
+        .contains("\"area\" IN ('华东')")
+        .contains("AS \"f\"")
+        .doesNotContainIgnoringCase("top_buyer_phone");
+  }
+
+  @Test
+  void runsWithRowPoliciesAndMarksResultsUnverified() {
+    SqlGateway.GatewayResult r =
+        F.gateway.execute(
+            "SELECT r.area AS area, COUNT(*) AS n FROM fct_trade_di f JOIN dim_region r"
+                + " ON f.region_code = r.region_code GROUP BY r.area",
+            "warehouse",
+            DemoModel.analyst("e", "华东"));
+    assertThat(r.rows()).extracting(x -> x.get("area")).containsExactly("华东");
+    assertThat(r.lineage().unverified()).isTrue();
+    assertThat(r.warnings()).anyMatch(w -> w.contains("未经语义校验"));
+  }
+
+  @Test
+  void subqueriesAndCtesAreRewrittenToo() {
+    SqlGateway.GatewayResult r =
+        F.gateway.execute(
+            "WITH t AS (SELECT region_code, SUM(order_cnt) AS n FROM fct_trade_di GROUP BY region_code)"
+                + " SELECT region_code FROM t WHERE region_code IN (SELECT region_code FROM dim_region)",
+            "warehouse",
+            DemoModel.analyst("s", "华南"));
+    assertThat(r.rows())
+        .extracting(x -> x.get("region_code"))
+        .containsExactlyInAnyOrder("GD", "FJ");
+  }
+
+  @Test
+  void sensitiveColumnsAreDenied() {
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT top_buyer_phone FROM fct_trade_di",
+                "warehouse",
+                DemoModel.analyst("e", "华东")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT pay_amount FROM fct_trade_di", "warehouse", DemoModel.guest("g")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+  }
+
+  @Test
+  void hiddenAndUnregisteredTablesAreDenied() {
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT * FROM fct_inventory_di", "warehouse", DemoModel.analyst("e", "华东")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT * FROM information_schema.tables", "warehouse", DemoModel.admin("root")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "DELETE FROM fct_trade_di",
+        "DROP TABLE dim_region",
+        "SELECT 1; SELECT 2",
+        "INSERT INTO dim_region VALUES ('X', 'x', 'x')",
+        "SELECT FILE_READ('/etc/passwd') FROM dim_region",
+        "SELECT * FROM dim_region WHERE",
+      })
+  void unsafeStatementsAreRejected(String sql) {
+    assertThatThrownBy(() -> F.gateway.rewrite(sql, "warehouse", DemoModel.admin("root")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.UNSAFE_SQL));
+  }
+}

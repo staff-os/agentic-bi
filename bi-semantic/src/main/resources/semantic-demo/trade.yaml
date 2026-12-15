@@ -1,0 +1,307 @@
+# Demo semantic model for the bundled H2 warehouse.
+# Semantics as code: reviewed in pull requests, loaded and validated at startup.
+
+dataSources:
+  - key: warehouse
+    dialect: h2
+    description: Demo warehouse (H2 in PostgreSQL mode); StarRocks in production
+
+domains:
+  - key: trade
+    name: 交易
+    owner: trade-data-team
+    visibleRoles: []
+  - key: supply
+    name: 供应链
+    owner: supply-data-team
+    visibleRoles: [supply_analyst]
+
+rowPolicies:
+  # Users only see rows of the areas in their "area" attribute. Admins bypass.
+  - dimension: area
+    attribute: area
+
+dimensions:
+  - key: area
+    name: 大区
+    synonyms: [区域, 地区]
+    domain: trade
+    type: geo
+    values:
+      - {value: 华东, aliases: [华东区, 华东大区, east]}
+      - {value: 华南, aliases: [华南区, 华南大区, south]}
+      - {value: 华北, aliases: [华北区, 华北大区, north]}
+  - key: province
+    name: 省份
+    synonyms: [省]
+    domain: trade
+    type: geo
+    parent: area
+    values:
+      - {value: 上海, aliases: [上海市]}
+      - {value: 浙江, aliases: [浙江省]}
+      - {value: 江苏, aliases: [江苏省]}
+      - {value: 广东, aliases: [广东省]}
+      - {value: 福建, aliases: [福建省]}
+      - {value: 北京, aliases: [北京市]}
+      - {value: 河北, aliases: [河北省]}
+  - key: channel
+    name: 渠道
+    synonyms: [来源渠道, 流量渠道]
+    domain: trade
+    type: normal
+    values:
+      - {value: 直播, aliases: [直播间, live]}
+      - {value: 搜索, aliases: [search]}
+      - {value: 推荐, aliases: [信息流, feed]}
+      - {value: 线下, aliases: [门店, offline]}
+  - key: category
+    name: 品类
+    synonyms: [类目]
+    domain: supply
+    type: normal
+    values:
+      - {value: 服饰}
+      - {value: 数码}
+      - {value: 食品}
+
+datasets:
+  - key: ds_trade
+    name: 交易渠道日汇总
+    domain: trade
+    type: star
+    grain: 省份 × 渠道 × 日
+    dataSource: warehouse
+    baseTable: fct_trade_di
+    baseAlias: f
+    joins:
+      - {table: dim_region, alias: r, on: f.region_code = r.region_code, cardinality: many_to_one}
+    timeField: dt
+    freshnessSla: T+1 06:00
+    fields:
+      - {key: dt, expr: f.dt, dataType: date, semanticType: time, sensitivity: 0, description: 统计日期}
+      - {key: area, expr: r.area, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: area, description: 大区}
+      - {key: province, expr: r.province, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: province, description: 省份}
+      - {key: channel, expr: f.channel, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: channel, description: 成交渠道}
+      - {key: pay_amount, expr: f.pay_amount, dataType: decimal, semanticType: measure, sensitivity: 1, description: 支付金额（元）}
+      - {key: refund_amount, expr: f.refund_amount, dataType: decimal, semanticType: measure, sensitivity: 1, description: 退款金额（元）}
+      - {key: order_cnt, expr: f.order_cnt, dataType: int, semanticType: measure, sensitivity: 0, description: 支付订单数}
+      - {key: pay_user_cnt, expr: f.pay_user_cnt, dataType: int, semanticType: measure, sensitivity: 0, description: 支付用户数}
+      - {key: visit_user_cnt, expr: f.visit_user_cnt, dataType: int, semanticType: measure, sensitivity: 0, description: 访问用户数}
+      - {key: is_test_account, expr: f.is_test_account, dataType: int, semanticType: identifier, sensitivity: 0, description: 是否测试账号}
+      - {key: top_buyer_phone, expr: f.top_buyer_phone, dataType: varchar, semanticType: identifier, sensitivity: 3, description: 当日最大买家手机号（敏感）}
+  - key: ds_inventory
+    name: 库存日快照
+    domain: supply
+    type: star
+    grain: 省份 × 品类 × 日
+    dataSource: warehouse
+    baseTable: fct_inventory_di
+    baseAlias: i
+    joins:
+      - {table: dim_region, alias: r, on: i.region_code = r.region_code, cardinality: many_to_one}
+    timeField: dt
+    freshnessSla: T+1 06:00
+    fields:
+      - {key: dt, expr: i.dt, dataType: date, semanticType: time, sensitivity: 0, description: 快照日期}
+      - {key: area, expr: r.area, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: area, description: 大区}
+      - {key: category, expr: i.category, dataType: varchar, semanticType: dimension, sensitivity: 0, dimension: category, description: 品类}
+      - {key: stock_qty, expr: i.stock_qty, dataType: int, semanticType: measure, sensitivity: 0, description: 期末库存件数}
+
+metrics:
+  - key: gmv
+    name: GMV
+    synonyms: [成交额, 交易额, 支付金额, 销售额]
+    description: 支付成功订单的金额合计，不含测试账号
+    domain: trade
+    type: atomic
+    unit: CNY
+    format: currency
+    polarity: higher_better
+    defaultCaliber: gmv@v2
+    owner: trade-data-team
+  - key: order_cnt
+    name: 订单数
+    synonyms: [支付订单数, 单量]
+    description: 支付成功的订单数，不含测试账号
+    domain: trade
+    type: atomic
+    unit: 单
+    format: number
+    polarity: higher_better
+    defaultCaliber: order_cnt@v1
+    owner: trade-data-team
+  - key: pay_cvr
+    name: 支付转化率
+    synonyms: [转化率, 购买转化率]
+    description: 支付用户数 / 访问用户数
+    domain: trade
+    type: atomic
+    unit: "%"
+    format: percent
+    polarity: higher_better
+    defaultCaliber: pay_cvr@v2
+    owner: trade-data-team
+  - key: refund_amount
+    name: 退款金额
+    synonyms: [退款额]
+    description: 当日发起的退款金额
+    domain: trade
+    type: atomic
+    unit: CNY
+    format: currency
+    polarity: lower_better
+    defaultCaliber: refund_amount@v1
+    owner: trade-data-team
+  - key: stock_qty
+    name: 期末库存
+    synonyms: [库存, 库存量]
+    description: 期末库存件数；沿时间取期末值，不求和
+    domain: supply
+    type: atomic
+    unit: 件
+    format: number
+    polarity: neutral
+    defaultCaliber: stock_qty@v1
+    owner: supply-data-team
+
+calibers:
+  - id: gmv@v1
+    metric: gmv
+    version: 1
+    dataset: ds_trade
+    aggregation: {fn: sum, field: pay_amount}
+    filters: []
+    timeField: dt
+    additivity: additive
+    scenario: 初版口径，包含测试账号
+    status: retired
+    approver: trade-data-team
+  - id: gmv@v2
+    metric: gmv
+    version: 2
+    dataset: ds_trade
+    aggregation: {fn: sum, field: pay_amount}
+    filters:
+      - {field: is_test_account, op: eq, values: [0]}
+    timeField: dt
+    additivity: additive
+    scenario: 经营分析默认口径，剔除测试账号
+    status: active
+    approver: trade-data-team
+  - id: order_cnt@v1
+    metric: order_cnt
+    version: 1
+    dataset: ds_trade
+    aggregation: {fn: sum, field: order_cnt}
+    filters:
+      - {field: is_test_account, op: eq, values: [0]}
+    timeField: dt
+    additivity: additive
+    scenario: 默认口径
+    status: active
+    approver: trade-data-team
+  - id: pay_cvr@v1
+    metric: pay_cvr
+    version: 1
+    dataset: ds_trade
+    numerator: {fn: sum, field: pay_user_cnt}
+    denominator: {fn: sum, field: visit_user_cnt}
+    filters: []
+    timeField: dt
+    additivity: non_additive
+    scenario: 含测试账号，仅供对账
+    status: active
+    approver: trade-data-team
+  - id: pay_cvr@v2
+    metric: pay_cvr
+    version: 2
+    dataset: ds_trade
+    numerator: {fn: sum, field: pay_user_cnt}
+    denominator: {fn: sum, field: visit_user_cnt}
+    filters:
+      - {field: is_test_account, op: eq, values: [0]}
+    timeField: dt
+    additivity: non_additive
+    scenario: 经营分析默认口径
+    status: active
+    approver: trade-data-team
+  - id: refund_amount@v1
+    metric: refund_amount
+    version: 1
+    dataset: ds_trade
+    aggregation: {fn: sum, field: refund_amount}
+    filters:
+      - {field: is_test_account, op: eq, values: [0]}
+    timeField: dt
+    additivity: additive
+    scenario: 默认口径
+    status: active
+    approver: trade-data-team
+  - id: stock_qty@v1
+    metric: stock_qty
+    version: 1
+    dataset: ds_inventory
+    aggregation: {fn: sum, field: stock_qty}
+    filters: []
+    timeField: dt
+    additivity: semi_additive
+    scenario: 期末库存，沿时间取期末值
+    status: active
+    approver: supply-data-team
+
+tables:
+  - dataSource: warehouse
+    name: fct_trade_di
+    description: 交易渠道日汇总事实表
+    columns:
+      - {name: dt, type: date, sensitivity: 0, description: 统计日期}
+      - {name: region_code, type: varchar, sensitivity: 0, description: 省份编码}
+      - {name: channel, type: varchar, sensitivity: 0, description: 渠道}
+      - {name: pay_amount, type: decimal, sensitivity: 1, description: 支付金额}
+      - {name: refund_amount, type: decimal, sensitivity: 1, description: 退款金额}
+      - {name: order_cnt, type: int, sensitivity: 0, description: 订单数}
+      - {name: pay_user_cnt, type: int, sensitivity: 0, description: 支付用户数}
+      - {name: visit_user_cnt, type: int, sensitivity: 0, description: 访问用户数}
+      - {name: is_test_account, type: int, sensitivity: 0, description: 是否测试账号}
+      - {name: top_buyer_phone, type: varchar, sensitivity: 3, description: 当日最大买家手机号}
+    rowPolicies:
+      area: region_code IN (SELECT region_code FROM dim_region WHERE area IN (:values))
+  - dataSource: warehouse
+    name: dim_region
+    description: 省份与大区维表
+    columns:
+      - {name: region_code, type: varchar, sensitivity: 0, description: 省份编码}
+      - {name: province, type: varchar, sensitivity: 0, description: 省份}
+      - {name: area, type: varchar, sensitivity: 0, description: 大区}
+    rowPolicies:
+      area: area IN (:values)
+  - dataSource: warehouse
+    name: fct_inventory_di
+    description: 库存日快照
+    columns:
+      - {name: dt, type: date, sensitivity: 0, description: 快照日期}
+      - {name: region_code, type: varchar, sensitivity: 0, description: 省份编码}
+      - {name: category, type: varchar, sensitivity: 0, description: 品类}
+      - {name: stock_qty, type: int, sensitivity: 0, description: 期末库存}
+    rowPolicies:
+      area: region_code IN (SELECT region_code FROM dim_region WHERE area IN (:values))
+
+verifiedQueries:
+  - id: vq_channel_gmv_last_week
+    question: 上周各渠道的GMV
+    verifiedBy: trade-data-team
+    query:
+      version: sq/1
+      metrics: [gmv]
+      dimensions: [channel]
+      time: {field: dt, grain: week, range: {relative: last_n_weeks, n: 1}}
+      order_by: [{field: gmv, desc: true}]
+  - id: vq_area_cvr_this_month
+    question: 本月各大区支付转化率
+    verifiedBy: trade-data-team
+    query:
+      version: sq/1
+      metrics: [pay_cvr]
+      dimensions: [area]
+      time: {field: dt, grain: month, range: this_month}

@@ -1,0 +1,177 @@
+package io.aibi.query;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.common.Hashing;
+import io.aibi.common.Ids;
+import io.aibi.common.Scope;
+import io.aibi.query.compile.CompiledQuery;
+import io.aibi.query.compile.SemanticCompiler;
+import io.aibi.query.exec.QueryExecutor;
+import io.aibi.query.exec.RowSet;
+import io.aibi.query.protocol.QueryParser;
+import io.aibi.query.protocol.SemanticQuery;
+import io.aibi.query.result.Lineage;
+import io.aibi.query.result.QueryResult;
+import io.aibi.query.result.ResultCache;
+import io.aibi.query.result.ResultStore;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.service.SemanticRepository;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
+ * result and return a preview with lineage. Every execution is observed (timer + trace span).
+ */
+public final class QueryService {
+  private final SemanticRepository semantics;
+  private final SemanticCompiler compiler;
+  private final QueryExecutor executor;
+  private final ResultCache cache;
+  private final ResultStore store;
+  private final QueryLimits limits;
+  private final ObservationRegistry observations;
+  private final QueryParser parser = new QueryParser();
+
+  public QueryService(
+      SemanticRepository semantics,
+      SemanticCompiler compiler,
+      QueryExecutor executor,
+      ResultCache cache,
+      ResultStore store,
+      QueryLimits limits,
+      ObservationRegistry observations) {
+    this.semantics = semantics;
+    this.compiler = compiler;
+    this.executor = executor;
+    this.cache = cache;
+    this.store = store;
+    this.limits = limits;
+    this.observations = observations;
+  }
+
+  public QueryParser parser() {
+    return parser;
+  }
+
+  /** Compiles without executing; used for explain, replay verification and tests. */
+  public CompiledQuery compile(SemanticQuery query, Scope scope) {
+    return compile(query, semantics.current(), scope);
+  }
+
+  /** Compiles against a given model snapshot (for verifying a candidate change). */
+  public CompiledQuery compile(SemanticQuery query, SemanticModel model, Scope scope) {
+    return compiler.compile(
+        query, model, scope, new SemanticCompiler.Limits(limits.defaultLimit(), limits.maxLimit()));
+  }
+
+  /** Parses, compiles and runs a query for a user. */
+  public QueryResult execute(SemanticQuery query, Scope scope) {
+    CompiledQuery compiled = compile(query, scope);
+    String dataVersion = executor.dataVersion(compiled.dataSource());
+    String key =
+        Hashing.shortSha256(
+            compiled.fingerprint()
+                + "|"
+                + compiled.calibers()
+                + "|"
+                + compiled.aclFingerprint()
+                + "|"
+                + compiled.modelVersion()
+                + "|"
+                + dataVersion);
+    String cacheMode = query.effectiveOptions().cache();
+    if (!"bypass".equals(cacheMode)) {
+      Optional<QueryResult> hit = cache.get(key);
+      if (hit.isPresent()) {
+        return hit.get().asCached();
+      }
+      if ("only".equals(cacheMode)) {
+        throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
+      }
+    }
+    QueryResult result =
+        Observation.createNotStarted("bi.query", observations)
+            .lowCardinalityKeyValue("dataSource", compiled.dataSource())
+            .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
+            .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
+            .observe(() -> run(compiled, scope, dataVersion));
+    cache.put(key, java.util.Objects.requireNonNull(result));
+    return result;
+  }
+
+  /**
+   * Runs a query against a given model snapshot, bypassing the cache. Used to replay verified
+   * queries under a candidate caliber before it is activated.
+   */
+  public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
+    CompiledQuery compiled = compile(query, model, scope);
+    return run(compiled, scope, executor.dataVersion(compiled.dataSource()));
+  }
+
+  private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {
+    Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
+    Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
+    if (timeout.compareTo(limits.maxTimeout()) > 0) {
+      timeout = limits.maxTimeout();
+    }
+    RowSet rs =
+        executor.execute(
+            compiled.dataSource(),
+            compiled.sql(),
+            compiled.params(),
+            timeout,
+            compiled.limit() + (compiled.hasTotalRow() ? 1 : 0));
+    List<Map<String, Object>> detail = new ArrayList<>();
+    Map<String, Object> total = null;
+    for (Map<String, Object> row : rs.rows()) {
+      Object flag = row.get("bi_is_total");
+      Map<String, Object> clean = new LinkedHashMap<>(row);
+      clean.remove("bi_is_total");
+      if (flag != null && ((Number) flag).intValue() == 1) {
+        total = clean;
+      } else {
+        detail.add(clean);
+      }
+    }
+    Lineage lineage =
+        new Lineage(
+            compiled.fingerprint(),
+            compiled.sqlHash(),
+            compiled.calibers(),
+            compiled.datasets(),
+            compiled.resolvedTime(),
+            dataVersion,
+            compiled.aclFingerprint(),
+            compiled.modelVersion(),
+            false);
+    String resultId = Ids.newId("res");
+    store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+    List<Map<String, Object>> preview =
+        detail.subList(0, Math.min(limits.previewRows(), detail.size()));
+    return new QueryResult(
+        "ok",
+        compiled.columns(),
+        preview,
+        total,
+        detail.size(),
+        detail.size() >= compiled.limit(),
+        resultId,
+        lineage,
+        compiled.warnings(),
+        false,
+        compiled.sql());
+  }
+
+  /** Full rows of a stored result, checked against the caller. */
+  public ResultStore.Stored result(String resultId, Scope scope) {
+    return store.get(resultId, scope);
+  }
+}

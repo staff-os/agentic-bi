@@ -1,0 +1,94 @@
+package io.aibi.semantic.model;
+
+import io.aibi.semantic.model.Enums.Cardinality;
+import io.aibi.semantic.model.Enums.DatasetType;
+import io.aibi.semantic.model.Enums.SemanticType;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A queryable logical dataset over physical tables.
+ *
+ * <p>The grain says what one row of the base table means. Joins must be many-to-one or one-to-one:
+ * a one-to-many relation would repeat base rows (fan-out), so it is modeled as a separate dataset
+ * and combined by drill-across in the compiler.
+ *
+ * @param key stable key
+ * @param name display name
+ * @param domain owning domain key
+ * @param type single table, star, wide or SQL view
+ * @param grain what one base row represents, e.g. "region x channel x day"
+ * @param dataSource data source key
+ * @param baseTable physical base table
+ * @param baseAlias alias of the base table in generated SQL
+ * @param joins joined lookup tables
+ * @param timeField key of the main time field
+ * @param freshnessSla how fresh the data is expected to be
+ * @param fields fields exposed by the dataset
+ */
+public record Dataset(
+    String key,
+    String name,
+    String domain,
+    DatasetType type,
+    String grain,
+    String dataSource,
+    String baseTable,
+    String baseAlias,
+    List<Join> joins,
+    String timeField,
+    String freshnessSla,
+    List<DatasetField> fields) {
+
+  public Dataset {
+    joins = io.aibi.common.Copies.list(joins);
+    fields = io.aibi.common.Copies.list(fields);
+  }
+
+  public Optional<DatasetField> field(String fieldKey) {
+    return fields.stream().filter(f -> f.key().equals(fieldKey)).findFirst();
+  }
+
+  /** The field bound to a dimension in this dataset. */
+  public Optional<DatasetField> fieldForDimension(String dimensionKey) {
+    return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
+  }
+
+  /**
+   * A join from the base table to a lookup table.
+   *
+   * @param table physical table
+   * @param alias alias used in field expressions
+   * @param on join condition between aliased columns, e.g. {@code f.region_code = r.region_code}
+   * @param cardinality cardinality from the base table's side
+   */
+  public record Join(String table, String alias, String on, Cardinality cardinality) {}
+
+  /**
+   * A dataset field.
+   *
+   * @param key stable key, unique in the dataset
+   * @param expr column reference {@code alias.column}
+   * @param dataType SQL type name
+   * @param semanticType measure, dimension, time or identifier
+   * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
+   * @param dimension bound dimension key
+   * @param description what the field means
+   */
+  public record DatasetField(
+      String key,
+      String expr,
+      String dataType,
+      SemanticType semanticType,
+      int sensitivity,
+      @Nullable String dimension,
+      String description) {
+
+    /** The table alias in {@link #expr()}. */
+    public String alias() {
+      int dot = expr.indexOf('.');
+      return dot < 0 ? "" : expr.substring(0, dot);
+    }
+  }
+}

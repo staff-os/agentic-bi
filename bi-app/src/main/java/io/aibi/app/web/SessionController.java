@@ -1,0 +1,158 @@
+package io.aibi.app.web;
+
+import io.aibi.agent.AgentService;
+import io.aibi.agent.Session;
+import io.aibi.agent.event.SessionEvent;
+import io.aibi.agent.event.SessionEventStore;
+import io.aibi.common.Scope;
+import io.aibi.evolution.EvolutionService;
+import io.aibi.evolution.SettlementCard;
+import io.aibi.governance.audit.Audited;
+import io.aibi.governance.security.CurrentScope;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * Conversations. Posting a message returns at once; progress arrives as server-sent events, which a
+ * client resumes after a disconnect with {@code Last-Event-ID} (QwenPaw's replayable SSE).
+ */
+@RestController
+@RequestMapping("/api/v1/sessions")
+public class SessionController {
+  private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
+  private final AgentService agent;
+  private final SessionEventStore events;
+  private final EvolutionService evolution;
+  private final ExecutorService executor;
+
+  public SessionController(
+      AgentService agent,
+      SessionEventStore events,
+      EvolutionService evolution,
+      ExecutorService agentExecutor) {
+    this.agent = agent;
+    this.events = events;
+    this.evolution = evolution;
+    this.executor = agentExecutor;
+  }
+
+  /**
+   * New session.
+   *
+   * @param title title
+   */
+  public record NewSession(@Size(max = 200) String title) {}
+
+  /**
+   * A user message.
+   *
+   * @param text the message
+   */
+  public record Message(@NotBlank @Size(max = 2000) String text) {}
+
+  @Audited("session.create")
+  @PostMapping
+  public Session create(@RequestBody @Valid NewSession req) {
+    String title = req.title() == null || req.title().isBlank() ? "新对话" : req.title();
+    return agent.createSession(CurrentScope.get(), title);
+  }
+
+  @GetMapping
+  public List<Session> list() {
+    return agent.sessions(CurrentScope.get());
+  }
+
+  @Audited("session.message")
+  @PostMapping("/{id}/messages")
+  public ResponseEntity<Map<String, Object>> message(
+      @PathVariable String id, @RequestBody @Valid Message msg) {
+    Scope scope = CurrentScope.get();
+    agent.session(id, scope);
+    List<SettlementCard> cards = evolution.observe(msg.text(), scope);
+    for (SettlementCard c : cards) {
+      events.append(id, "settlement_proposed", Map.of("card", c));
+    }
+    executor.submit(() -> agent.ask(id, msg.text(), scope));
+    return ResponseEntity.accepted()
+        .body(Map.of("accepted", true, "settlementCards", cards.size()));
+  }
+
+  @GetMapping("/{id}/history")
+  public List<SessionEvent> history(
+      @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
+    agent.session(id, CurrentScope.get());
+    return events.after(id, after);
+  }
+
+  @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter stream(
+      @PathVariable String id,
+      @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
+      @RequestParam(required = false) Long after) {
+    agent.session(id, CurrentScope.get());
+    long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
+    SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+    AtomicLong sent = new AtomicLong(from);
+    Object lock = new Object();
+    AutoCloseable sub =
+        events.subscribe(
+            id,
+            e -> {
+              synchronized (lock) {
+                if (e.seq() > sent.get()) {
+                  send(emitter, e);
+                  sent.set(e.seq());
+                }
+              }
+            });
+    Runnable close =
+        () -> {
+          try {
+            sub.close();
+          } catch (Exception ignored) {
+            // listener removal cannot fail in practice
+          }
+        };
+    emitter.onCompletion(close);
+    emitter.onTimeout(close);
+    emitter.onError(t -> close.run());
+    synchronized (lock) {
+      for (SessionEvent e : events.after(id, from)) {
+        if (e.seq() > sent.get()) {
+          send(emitter, e);
+          sent.set(e.seq());
+        }
+      }
+    }
+    return emitter;
+  }
+
+  private static void send(SseEmitter emitter, SessionEvent e) {
+    try {
+      emitter.send(
+          SseEmitter.event()
+              .id(String.valueOf(e.seq()))
+              .name(e.type())
+              .data(e, MediaType.APPLICATION_JSON));
+    } catch (IOException | IllegalStateException ex) {
+      emitter.completeWithError(ex);
+    }
+  }
+}

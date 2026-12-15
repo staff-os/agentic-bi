@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <!-- Standalone BOM (no parent) so it can be imported by the root pom and by external consumers. -->
+  <groupId>io.aibi</groupId>
+  <artifactId>bi-bom</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>bi-bom</name>
+  <description>Versions of the platform's own modules</description>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-common</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-semantic</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-query-engine</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-skill-hub</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-review</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-agent-runtime</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-evolution</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-scheduler</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-governance</artifactId><version>${project.version}</version></dependency>
+    </dependencies>
+  </dependencyManagement>
+</project>

@@ -1,0 +1,191 @@
+package io.aibi.semantic;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.common.Scope;
+import io.aibi.semantic.model.Dataset;
+import io.aibi.semantic.model.Enums.CaliberStatus;
+import io.aibi.semantic.model.Enums.Cardinality;
+import io.aibi.semantic.model.Enums.VerifiedQueryStatus;
+import io.aibi.semantic.model.FieldFilter;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.model.UserMemory;
+import io.aibi.semantic.service.CaliberGovernance;
+import io.aibi.semantic.service.CaliberResolver;
+import io.aibi.semantic.service.CaliberResolver.Source;
+import io.aibi.semantic.service.ConflictArbiter;
+import io.aibi.semantic.service.ConflictArbiter.Claim;
+import io.aibi.semantic.service.ConflictArbiter.Outcome;
+import io.aibi.semantic.service.InMemorySemanticRepository;
+import io.aibi.semantic.service.SemanticModelException;
+import io.aibi.semantic.service.SemanticModelLoader;
+import io.aibi.semantic.service.SemanticSearch;
+import io.aibi.semantic.service.SemanticSearch.Kind;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+class SemanticModelTest {
+  private final SemanticModel model = DemoModel.load();
+  private final CaliberResolver resolver = new CaliberResolver();
+
+  @Test
+  void demoModelLoadsAndIndexes() {
+    assertThat(model.metric("gmv")).isPresent();
+    assertThat(model.calibersOf("gmv")).extracting("id").containsExactly("gmv@v1", "gmv@v2");
+    assertThat(model.dataset("ds_trade").orElseThrow().fieldForDimension("area")).isPresent();
+    assertThat(model.verifiedQueries()).hasSize(2);
+    assertThat(model.verifiedQuery("vq_channel_gmv_last_week").orElseThrow().metrics())
+        .containsExactly("gmv");
+    assertThat(model.table("warehouse", "FCT_TRADE_DI")).isPresent();
+    assertThat(model.dimension("area").orElseThrow().normalize("华东大区")).isEqualTo("华东");
+  }
+
+  @Test
+  void caliberPriorityIsExplicitThenPersonalThenDefault() {
+    assertThat(resolver.resolve(model, "pay_cvr", "pay_cvr@v1", "alice").source())
+        .isEqualTo(Source.EXPLICIT);
+    assertThat(resolver.resolve(model, "pay_cvr", null, "alice").caliber().id())
+        .isEqualTo("pay_cvr@v2");
+    SemanticModel withMemory =
+        model.toBuilder()
+            .putUserMemory(new UserMemory("alice", Map.of("pay_cvr", "pay_cvr@v1"), Map.of()))
+            .build();
+    var personal = resolver.resolve(withMemory, "pay_cvr", null, "alice");
+    assertThat(personal.source()).isEqualTo(Source.PERSONAL);
+    assertThat(personal.caliber().id()).isEqualTo("pay_cvr@v1");
+    assertThat(resolver.resolve(withMemory, "pay_cvr", null, "bob").source())
+        .isEqualTo(Source.DEFAULT);
+  }
+
+  @Test
+  void retiredOrForeignCaliberIsRejectedWithCode() {
+    assertThatThrownBy(() -> resolver.resolve(model, "gmv", "gmv@v1", "alice"))
+        .isInstanceOf(BiException.class)
+        .extracting(e -> ((BiException) e).code())
+        .isEqualTo(ErrorCode.CALIBER_CONFLICT);
+    assertThatThrownBy(() -> resolver.resolve(model, "gmv", "pay_cvr@v2", "alice"))
+        .extracting(e -> ((BiException) e).code())
+        .isEqualTo(ErrorCode.UNKNOWN_FIELD);
+    assertThatThrownBy(() -> resolver.resolve(model, "nope", null, "alice"))
+        .extracting(e -> ((BiException) e).code())
+        .isEqualTo(ErrorCode.UNKNOWN_FIELD);
+  }
+
+  @Test
+  void searchFindsSynonymsAliasesAndRespectsDomains() {
+    var search = new SemanticSearch();
+    Scope alice = DemoModel.analyst("华东");
+    var hits = search.search(model, "成交额", alice);
+    assertThat(hits)
+        .first()
+        .satisfies(h -> {
+          assertThat(h.key()).isEqualTo("gmv");
+          assertThat(h.matchedOn()).isEqualTo("synonym");
+          assertThat(h.exact()).isTrue();
+        });
+    assertThat(search.search(model, "库存", alice)).noneMatch(h -> h.key().equals("stock_qty"));
+    Scope supply = new Scope("t1", "w1", "s", Set.of("supply_analyst"), Map.of(), 1);
+    assertThat(search.search(model, "库存", supply)).anyMatch(h -> h.key().equals("stock_qty"));
+
+    var mentions = search.mentions(model, "上周华东区各渠道的支付转化率", alice);
+    assertThat(mentions)
+        .extracting(h -> h.kind() + ":" + h.key() + ":" + h.value())
+        .contains("METRIC:pay_cvr:", "DIMENSION_VALUE:area:华东", "DIMENSION:channel:");
+    // "转化率" is inside "支付转化率" and must not produce a second, shorter hit
+    assertThat(mentions.stream().filter(h -> h.kind() == Kind.METRIC)).hasSize(1);
+  }
+
+  @Test
+  void validatorRejectsFanOutJoinsAndBadReferences() {
+    Dataset ds = model.dataset("ds_trade").orElseThrow();
+    Dataset fanOut =
+        new Dataset(
+            "ds_bad",
+            ds.name(),
+            ds.domain(),
+            ds.type(),
+            ds.grain(),
+            ds.dataSource(),
+            ds.baseTable(),
+            ds.baseAlias(),
+            List.of(
+                new Dataset.Join(
+                    "dim_region", "r", "f.region_code = r.region_code", Cardinality.ONE_TO_MANY)),
+            "dt",
+            ds.freshnessSla(),
+            ds.fields());
+    var repo = new InMemorySemanticRepository(model);
+    assertThatThrownBy(() -> repo.update(b -> b.datasets(List.of(fanOut))))
+        .isInstanceOf(SemanticModelException.class)
+        .hasMessageContaining("one-to-many");
+    assertThat(repo.current().dataset("ds_bad")).isEmpty();
+  }
+
+  @Test
+  void loaderRejectsUnknownSections() {
+    var in =
+        new java.io.ByteArrayInputStream(
+            "unknownSection: 1\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    assertThatThrownBy(() -> new SemanticModelLoader().load(List.of(in)))
+        .isInstanceOf(RuntimeException.class);
+    assertThat(SemanticModelLoader.questionHash("上周 各渠道的GMV？"))
+        .isEqualTo(SemanticModelLoader.questionHash("上周各渠道的gmv"));
+  }
+
+  @Test
+  void caliberLifecycleCreatesVersionsFlagsVerifiedQueriesAndRollsBack() {
+    var repo = new InMemorySemanticRepository(model);
+    var gov = new CaliberGovernance(repo, List.of(metric -> List.of("dashboard:trade-overview")));
+    var draft =
+        gov.draftFromDefault(
+            "gmv",
+            List.of(
+                new FieldFilter("is_test_account", "eq", List.of(0)),
+                new FieldFilter("channel", "ne", List.of("线下"))),
+            "线上经营口径");
+    assertThat(draft.id()).isEqualTo("gmv@v3");
+    assertThat(draft.status()).isEqualTo(CaliberStatus.DRAFT);
+    gov.assertEditable(draft.id());
+    assertThatThrownBy(() -> gov.assertEditable("gmv@v2"))
+        .extracting(e -> ((BiException) e).code())
+        .isEqualTo(ErrorCode.CONFLICT);
+    assertThatThrownBy(() -> gov.approve(draft.id(), DemoModel.steward()))
+        .hasMessageContaining("only review versions");
+    gov.submit(draft.id());
+    assertThatThrownBy(() -> gov.approve(draft.id(), DemoModel.analyst("华东")))
+        .extracting(e -> ((BiException) e).code())
+        .isEqualTo(ErrorCode.PERMISSION_DENIED);
+    var impact = gov.approve(draft.id(), DemoModel.steward());
+    assertThat(impact.verifiedQueries()).containsExactly("vq_channel_gmv_last_week");
+    assertThat(impact.assets()).containsExactly("dashboard:trade-overview");
+    assertThat(repo.current().metric("gmv").orElseThrow().defaultCaliber()).isEqualTo("gmv@v3");
+    assertThat(repo.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow().status())
+        .isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
+    assertThatThrownBy(() -> gov.retire("gmv@v3", DemoModel.steward()))
+        .hasMessageContaining("is the default");
+    assertThat(gov.rollback("gmv", DemoModel.steward()).id()).isEqualTo("gmv@v2");
+    assertThat(gov.retire("gmv@v3", DemoModel.steward()).status()).isEqualTo(CaliberStatus.RETIRED);
+    assertThat(repo.current().version()).isGreaterThan(model.version());
+  }
+
+  @Test
+  void arbiterOutcomes() {
+    var a = new ConflictArbiter();
+    Claim old = new Claim("metric:gmv", "x", 0.6, true);
+    assertThat(a.decide(null, old)).isEqualTo(Outcome.SUPERSEDE);
+    assertThat(a.decide(old, new Claim("metric:gmv", "x", 0.9, false))).isEqualTo(Outcome.NOOP);
+    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.85, false)))
+        .isEqualTo(Outcome.SUPERSEDE);
+    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.7, true)))
+        .isEqualTo(Outcome.CONTRADICTS);
+    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.7, false)))
+        .isEqualTo(Outcome.PENDING_REVIEW);
+    assertThatThrownBy(() -> a.decide(old, new Claim("metric:x", "y", 1, true)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+}

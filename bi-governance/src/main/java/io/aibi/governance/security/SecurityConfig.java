@@ -1,0 +1,61 @@
+package io.aibi.governance.security;
+
+import io.aibi.governance.limits.ResourceLimits;
+import java.nio.charset.StandardCharsets;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.web.SecurityFilterChain;
+
+/**
+ * Stateless JWT resource server. Health, API docs and the dev token endpoint are open; every other
+ * API call needs a token.
+ */
+@Configuration
+@EnableConfigurationProperties({SecurityProperties.class, ResourceLimits.class})
+public class SecurityConfig {
+
+  @Bean
+  SecurityFilterChain api(HttpSecurity http) throws Exception {
+    http.csrf(c -> c.disable())
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .authorizeHttpRequests(a ->
+            a.requestMatchers(
+                    "/actuator/health/**",
+                    "/actuator/health",
+                    "/actuator/prometheus",
+                    "/v3/api-docs/**",
+                    "/api/v1/dev/**",
+                    "/",
+                    "/index.html",
+                    "/assets/**")
+                .permitAll()
+                .requestMatchers("/api/**")
+                .authenticated()
+                .anyRequest()
+                .permitAll())
+        .oauth2ResourceServer(
+            o -> o.jwt(j -> j.jwtAuthenticationConverter(new JwtScopeConverter())));
+    return http.build();
+  }
+
+  @Bean
+  JwtDecoder jwtDecoder(SecurityProperties props) {
+    if (props.issuerUri() != null && !props.issuerUri().isBlank()) {
+      return JwtDecoders.fromIssuerLocation(props.issuerUri());
+    }
+    return NimbusJwtDecoder.withSecretKey(key(props)).macAlgorithm(MacAlgorithm.HS256).build();
+  }
+
+  static SecretKey key(SecurityProperties props) {
+    return new SecretKeySpec(props.jwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+  }
+}
