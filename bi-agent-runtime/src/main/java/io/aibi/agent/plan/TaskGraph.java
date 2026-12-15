@@ -15,8 +15,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A plan as a DAG of task nodes. Thread-safe: the executor updates node states from worker threads
- * while the API reads snapshots. Editing a node resets it and everything downstream to TODO, like
- * QwenPaw's {@code mark_downstream_todo}, so only affected work runs again.
+ * while the API reads snapshots. Editing a node resets it and everything downstream to TODO, so
+ * only affected work runs again.
  */
 public final class TaskGraph {
   private final String id;

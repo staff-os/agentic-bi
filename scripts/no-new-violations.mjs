@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Ratchet ("no new violations", from agent-studio's check_no_new_* guards): counts escape hatches
+ * Ratchet ("no new violations"): counts escape hatches
  * in the repository at the PR's base commit and at HEAD, and fails if any count grew. Existing ones
  * may stay; new code may not add more. Lower a count by deleting them; it can never go up.
  *

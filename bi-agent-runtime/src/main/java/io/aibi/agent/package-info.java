@@ -1,4 +1,4 @@
-/** Agent runtime: sessions, routing, planning, execution and review, after QwenPaw's Host. */
+/** Agent runtime: sessions, routing, planning, execution and review. */
 @NullMarked
 package io.aibi.agent;
 

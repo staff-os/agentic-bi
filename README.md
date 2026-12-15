@@ -1,6 +1,6 @@
 # bi-platform：AI 原生商业智能平台（参考实现）
 
-本仓库按设计文档《AI 原生商业智能平台设计方案（借鉴 QwenPaw）》实现首个可运行版本：Spring Boot 模块化单体 + React 前端 + Cucumber/Playwright 端到端测试 + CI 质量门禁。
+本仓库按设计文档《AI 原生商业智能平台设计方案》实现首个可运行版本：Spring Boot 模块化单体 + React 前端 + Cucumber/Playwright 端到端测试 + CI 质量门禁。
 
 核心原则与设计一致：**模型负责理解与决策，引擎负责计算与权限**。模型只产出语义查询（`sq/1`），由编译器生成 SQL 并注入行列权限；深度分析走“计划 → 人工确认 → DAG 执行 → 隔离审查”的慢路径；对话中的口径与别名经数据管理员确认后才生效。
 
@@ -19,7 +19,7 @@
 | `bi-governance` | JWT 资源服务器 → Scope、审计切面、按用户限流、资源配额、统一错误体 |
 | `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱）、REST + 可重放 SSE、ShedLock 定时任务 |
 | `bi-web` | React + TypeScript + ECharts 前端：问数、计划确认、报告与审查、指标目录、口径治理 |
-| `e2e` | Cucumber + Playwright 端到端测试（结构参照 agent-studio） |
+| `e2e` | Cucumber + Playwright 端到端测试 |
 | `bi-api-contract` | 已评审的 OpenAPI 契约快照 |
 
 ## 本地运行

@@ -13,7 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Spots statements that should change the semantic layer, after QwenPaw's settlement detection:
+ * Spots statements that should change the semantic layer:
  *
  * <ul>
  *   <li>"GMV 以后不含线下渠道" → a caliber change: exclude a dimension value from a metric.

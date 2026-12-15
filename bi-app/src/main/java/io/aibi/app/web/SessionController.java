@@ -31,7 +31,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * Conversations. Posting a message returns at once; progress arrives as server-sent events, which a
- * client resumes after a disconnect with {@code Last-Event-ID} (QwenPaw's replayable SSE).
+ * client resumes after a disconnect with {@code Last-Event-ID}.
  */
 @RestController
 @RequestMapping("/api/v1/sessions")

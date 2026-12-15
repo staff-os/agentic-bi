@@ -1,6 +1,6 @@
 package io.aibi.agent.plan;
 
-/** Task node states, after QwenPaw's TaskGraph. */
+/** Task node states. */
 public enum NodeStatus {
   TODO,
   IN_PROGRESS,

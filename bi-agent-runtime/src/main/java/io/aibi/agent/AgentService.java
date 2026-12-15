@@ -42,10 +42,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The analysis agent's host, after QwenPaw: routes each message, answers simple questions on the
- * fast path, and for analysis builds a plan from a scenario skill, waits for the user to confirm or
- * edit it, runs it as a DAG, and has the report reviewed in isolation before showing it. Every step
- * is written to the session's event log, which clients stream and replay.
+ * The analysis agent's host: routes each message, answers simple questions on the fast path, and
+ * for analysis builds a plan from a scenario skill, waits for the user to confirm or edit it, runs
+ * it as a DAG, and has the report reviewed in isolation before showing it. Every step is written to
+ * the session's event log, which clients stream and replay.
  */
 public final class AgentService {
   private final SemanticRepository semantics;

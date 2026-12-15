@@ -3,9 +3,9 @@ package io.aibi.semantic.service;
 import java.util.Objects;
 
 /**
- * Decides how an incoming fact relates to the stored one, with the same outcomes as DataBridge:
- * equal content is ignored, a clearly more confident claim supersedes, two evidenced claims that
- * disagree are marked as contradicting, and everything else goes to a person.
+ * Decides how an incoming fact relates to the stored one: equal content is ignored, a clearly more
+ * confident claim supersedes, two evidenced claims that disagree are marked as contradicting, and
+ * everything else goes to a person.
  */
 public final class ConflictArbiter {
   /** Confidence lead needed to overwrite without review. */

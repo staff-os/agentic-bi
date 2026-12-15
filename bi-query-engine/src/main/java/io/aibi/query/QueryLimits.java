@@ -3,7 +3,7 @@ package io.aibi.query;
 import java.time.Duration;
 
 /**
- * Resource limits for queries, from the tenant's quota (QwenPaw resource governance defaults).
+ * Resource limits for queries, from the tenant's quota.
  *
  * @param defaultLimit rows when the query sets no limit
  * @param maxLimit largest allowed limit
