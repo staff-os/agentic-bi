@@ -1,0 +1,366 @@
+import { useId, useMemo, useState, type ReactNode } from 'react'
+import { ApiError, api } from '../../lib/api'
+import {
+  SSL_LABEL,
+  connectionFingerprint,
+  emptyForm,
+  formFrom,
+  toDraft,
+  validateForm,
+  type DataSourceView,
+  type FormErrors,
+  type FormState,
+  type SslMode,
+  type TestResult,
+  type TypeView,
+} from '../../lib/datasource'
+
+interface Props {
+  types: TypeView[]
+  editing?: DataSourceView
+  onCancel: () => void
+  onSaved: (s: DataSourceView) => void
+}
+
+/** Create flow (type, then connection) and the edit form of a data source. */
+export function DataSourceForm({ types, editing, onCancel, onSaved }: Props) {
+  const [type, setType] = useState<TypeView | null>(
+    () => (editing && types.find((t) => t.type === editing.type)) || null,
+  )
+  if (!type) {
+    return <TypePicker types={types} onPick={setType} onCancel={onCancel} />
+  }
+  return (
+    <ConnectionForm
+      key={type.type}
+      type={type}
+      editing={editing}
+      onBack={editing ? onCancel : () => setType(null)}
+      onSaved={onSaved}
+    />
+  )
+}
+
+function TypePicker({
+  types,
+  onPick,
+  onCancel,
+}: {
+  types: TypeView[]
+  onPick: (t: TypeView) => void
+  onCancel: () => void
+}) {
+  const groups = useMemo(() => {
+    const m = new Map<string, { label: string; items: TypeView[] }>()
+    for (const t of types) {
+      const g = m.get(t.group) ?? { label: t.groupLabel, items: [] }
+      g.items.push(t)
+      m.set(t.group, g)
+    }
+    return [...m.entries()]
+  }, [types])
+  return (
+    <>
+      <div className="page-head">
+        <h2>新建数据源</h2>
+        <button type="button" onClick={onCancel}>
+          取消
+        </button>
+      </div>
+      <ol className="steps" aria-label="步骤">
+        <li aria-current="step">选择类型</li>
+        <li>填写连接信息</li>
+      </ol>
+      {groups.map(([group, g]) => (
+        <section key={group} className="type-group" aria-label={g.label}>
+          <h3>{g.label}</h3>
+          <div className="type-cards">
+            {g.items.map((t) => (
+              <button
+                type="button"
+                key={t.type}
+                className="type-card"
+                disabled={!t.available}
+                onClick={() => onPick(t)}
+              >
+                <strong>{t.label}</strong>
+                <span className="muted">{t.available ? t.versions || '可用' : '即将支持'}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+    </>
+  )
+}
+
+function Field({
+  label,
+  error,
+  hint,
+  children,
+}: {
+  label: string
+  error?: string
+  hint?: string
+  children: (id: string, describedBy: string | undefined) => ReactNode
+}) {
+  const id = useId()
+  const msg = `${id}-msg`
+  return (
+    <div className={error ? 'field invalid' : 'field'}>
+      <label htmlFor={id}>{label}</label>
+      {children(id, error || hint ? msg : undefined)}
+      {(error || hint) && (
+        <span id={msg} className={error ? 'error' : 'muted'}>
+          {error ?? hint}
+        </span>
+      )}
+    </div>
+  )
+}
+
+function ConnectionForm({
+  type,
+  editing,
+  onBack,
+  onSaved,
+}: {
+  type: TypeView
+  editing?: DataSourceView
+  onBack: () => void
+  onSaved: (s: DataSourceView) => void
+}) {
+  const [form, setForm] = useState<FormState>(() => (editing ? formFrom(editing) : emptyForm(type)))
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [test, setTest] = useState<{ result: TestResult; fingerprint: string } | null>(null)
+  const [busy, setBusy] = useState<'test' | 'save' | null>(null)
+  const [failure, setFailure] = useState<string | null>(null)
+
+  const set = <K extends keyof FormState>(k: K, v: FormState[K]) => {
+    setForm((f) => ({ ...f, [k]: v }))
+    setErrors((e) => ({ ...e, [k]: undefined }))
+  }
+  const fingerprint = connectionFingerprint(form)
+  const connectionUnchanged =
+    editing !== undefined &&
+    form.password === '' &&
+    fingerprint === connectionFingerprint(formFrom(editing))
+  const tested = test !== null && test.result.ok && test.fingerprint === fingerprint
+  const canSave = busy === null && (tested || connectionUnchanged)
+
+  const check = (): boolean => {
+    const e = validateForm(form, type, editing !== undefined)
+    setErrors(e)
+    return Object.keys(e).length === 0
+  }
+
+  const runTest = async () => {
+    setFailure(null)
+    if (!check()) return
+    setBusy('test')
+    try {
+      const result = await api.dataSources.testDraft(toDraft(form, type), editing?.key)
+      setTest({ result, fingerprint })
+    } catch (e) {
+      setFailure((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const save = async () => {
+    setFailure(null)
+    if (!check()) return
+    setBusy('save')
+    try {
+      const draft = toDraft(form, type)
+      const saved = editing
+        ? await api.dataSources.update(editing.key, editing.version, draft)
+        : await api.dataSources.create(draft)
+      onSaved(saved)
+    } catch (e) {
+      if (e instanceof ApiError && typeof e.details.field === 'string') {
+        setErrors({ [e.details.field]: e.message })
+      }
+      setFailure((e as Error).message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const text = (
+    k: keyof FormState,
+    label: string,
+    opts: { hint?: string; type?: string; placeholder?: string; disabled?: boolean } = {},
+  ) => (
+    <Field label={label} error={errors[k]} hint={opts.hint}>
+      {(id, describedBy) => (
+        <input
+          id={id}
+          type={opts.type ?? 'text'}
+          value={form[k]}
+          placeholder={opts.placeholder}
+          disabled={opts.disabled}
+          aria-invalid={errors[k] ? true : undefined}
+          aria-describedby={describedBy}
+          autoComplete={opts.type === 'password' ? 'new-password' : 'off'}
+          onChange={(e) => set(k, e.target.value)}
+        />
+      )}
+    </Field>
+  )
+
+  return (
+    <>
+      <div className="page-head">
+        <h2>{editing ? `编辑数据源：${editing.name}` : `新建 ${type.label} 数据源`}</h2>
+        <button type="button" onClick={onBack}>
+          {editing ? '取消' : '上一步'}
+        </button>
+      </div>
+      {!editing && (
+        <ol className="steps" aria-label="步骤">
+          <li>选择类型</li>
+          <li aria-current="step">填写连接信息</li>
+        </ol>
+      )}
+      <div className="form-layout">
+        <form
+          aria-label="连接信息"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save()
+          }}
+        >
+          <fieldset>
+            <legend>基本信息</legend>
+            {text('name', '显示名称', { placeholder: '例如：销售数仓' })}
+            {text('key', '标识', {
+              hint: editing ? '标识创建后不可修改' : '数据集通过标识引用数据源，创建后不可修改',
+              placeholder: '例如：sales_dw',
+              disabled: editing !== undefined,
+            })}
+            {text('description', '描述', { placeholder: '数据内容、负责人等，可选' })}
+          </fieldset>
+          <fieldset>
+            <legend>连接</legend>
+            {type.needsHost && (
+              <div className="row">
+                {text('host', '主机', { placeholder: '域名或 IP' })}
+                {text('port', '端口', { type: 'number' })}
+              </div>
+            )}
+            {text('database', type.needsHost ? '数据库' : '内存库名称')}
+            {type.supportsSchema && text('schema', 'Schema', { hint: '默认 public' })}
+            <div className="row">
+              {text('username', '用户名', { hint: '建议使用只读账号' })}
+              {text('password', '密码', {
+                type: 'password',
+                placeholder: editing?.hasPassword ? '已保存，留空则不修改' : '',
+              })}
+            </div>
+          </fieldset>
+          <details>
+            <summary>高级选项</summary>
+            {type.needsHost && (
+              <Field label="SSL 模式">
+                {(id) => (
+                  <select
+                    id={id}
+                    value={form.sslMode}
+                    onChange={(e) => set('sslMode', e.target.value as SslMode)}
+                  >
+                    {(Object.keys(SSL_LABEL) as SslMode[]).map((m) => (
+                      <option key={m} value={m}>
+                        {SSL_LABEL[m]}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+            <div className="row">
+              {text('connectTimeoutSeconds', '连接超时（秒）', { type: 'number' })}
+              {text('maxPoolSize', '连接池大小', { type: 'number' })}
+            </div>
+            {type.params.length > 0 && (
+              <Field
+                label="连接参数"
+                error={errors.params}
+                hint={`每行一个 名称=值。可用：${type.params.join('、')}`}
+              >
+                {(id, describedBy) => (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    value={form.params}
+                    aria-describedby={describedBy}
+                    onChange={(e) => set('params', e.target.value)}
+                  />
+                )}
+              </Field>
+            )}
+          </details>
+
+          {test && <TestPanel result={test.result} stale={test.fingerprint !== fingerprint} />}
+          {failure && (
+            <p role="alert" className="error">
+              {failure}
+            </p>
+          )}
+
+          <div className="actions">
+            <button type="button" disabled={busy !== null} onClick={() => void runTest()}>
+              {busy === 'test' ? '测试中…' : '测试连接'}
+            </button>
+            <button type="submit" className="primary" disabled={!canSave}>
+              {busy === 'save' ? '保存中…' : '保存'}
+            </button>
+            {!canSave && busy === null && <span className="muted">连接信息测试通过后才能保存</span>}
+          </div>
+        </form>
+        <aside className="help" aria-label="接入说明">
+          <h3>接入说明</h3>
+          <ul>
+            <li>平台始终以只读方式连接，并在每次查询前校验权限。</li>
+            <li>若数据库开启了访问白名单，请将平台服务器的出口 IP 加入白名单。</li>
+            <li>密码加密存储，保存后不会再显示。</li>
+          </ul>
+          {type.grantExample && (
+            <>
+              <h4>创建只读账号示例</h4>
+              <pre>{type.grantExample}</pre>
+            </>
+          )}
+        </aside>
+      </div>
+    </>
+  )
+}
+
+function TestPanel({ result, stale }: { result: TestResult; stale: boolean }) {
+  if (result.ok) {
+    return (
+      <div role="status" className="test-result ok">
+        <strong>{result.title}</strong>
+        <span>
+          {result.product} {result.version} · 耗时 {result.latencyMs} ms
+        </span>
+        {stale && <span className="warn">连接信息已修改，请重新测试。</span>}
+      </div>
+    )
+  }
+  return (
+    <div role="alert" className="test-result bad">
+      <strong>{result.title}</strong>
+      <span>{result.hint}</span>
+      {result.detail && (
+        <details>
+          <summary>原始报错</summary>
+          <pre>{result.detail}</pre>
+        </details>
+      )}
+    </div>
+  )
+}

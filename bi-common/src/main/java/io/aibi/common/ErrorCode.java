@@ -21,6 +21,8 @@ public enum ErrorCode {
   QUERY_TIMEOUT(504),
   /** The request does not follow the protocol (shape, enums, values). */
   INVALID_QUERY(400),
+  /** The request fails validation (for example a malformed connection setting). */
+  INVALID_REQUEST(400),
   /** SQL submitted to the gateway is not a single read-only statement. */
   UNSAFE_SQL(400),
   /** A referenced object does not exist. */

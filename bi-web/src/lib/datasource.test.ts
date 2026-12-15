@@ -1,0 +1,188 @@
+import { describe, expect, it } from 'vitest'
+import {
+  actionLabel,
+  connectionFingerprint,
+  emptyForm,
+  formFrom,
+  formatTime,
+  parseParams,
+  syncText,
+  toDraft,
+  validateForm,
+  type DataSourceView,
+  type TypeView,
+} from './datasource'
+
+const mysql: TypeView = {
+  type: 'MYSQL',
+  label: 'MySQL',
+  group: 'RELATIONAL',
+  groupLabel: '关系型数据库',
+  defaultPort: 3306,
+  available: true,
+  versions: '5.7 / 8.x',
+  needsHost: true,
+  supportsSchema: false,
+  params: ['serverTimezone'],
+  grantExample: 'GRANT SELECT',
+}
+const postgres: TypeView = { ...mysql, type: 'POSTGRESQL', defaultPort: 5432, supportsSchema: true }
+const h2: TypeView = { ...mysql, type: 'H2', defaultPort: 0, needsHost: false, params: [] }
+
+describe('datasource forms', () => {
+  it('starts from the type defaults', () => {
+    expect(emptyForm(mysql)).toMatchObject({ port: '3306', schema: '', sslMode: 'PREFERRED' })
+    expect(emptyForm(postgres).schema).toBe('public')
+    expect(emptyForm(h2).port).toBe('')
+  })
+
+  it('builds the request body and leaves an empty password out', () => {
+    const form = {
+      ...emptyForm(mysql),
+      key: ' sales ',
+      name: ' 销售库 ',
+      host: 'db.example.com',
+      database: 'sales',
+      username: 'reader',
+      params: 'serverTimezone = Asia/Shanghai\n# comment\n\n',
+    }
+    const draft = toDraft(form, mysql)
+    expect(draft).toEqual({
+      key: 'sales',
+      name: '销售库',
+      description: undefined,
+      type: 'MYSQL',
+      settings: {
+        host: 'db.example.com',
+        port: 3306,
+        database: 'sales',
+        schema: null,
+        username: 'reader',
+        sslMode: 'PREFERRED',
+        connectTimeoutSeconds: 10,
+        maxPoolSize: 8,
+        params: { serverTimezone: 'Asia/Shanghai' },
+      },
+    })
+    expect(toDraft({ ...form, password: 'pw' }, mysql).password).toBe('pw')
+    const embedded = toDraft({ ...emptyForm(h2), database: 'warehouse', port: '', host: 'x' }, h2)
+    expect(embedded.settings).toMatchObject({ host: null, port: null, sslMode: null })
+    expect(toDraft({ ...emptyForm(postgres), schema: ' ' }, postgres).settings.schema).toBeNull()
+  })
+
+  it('rejects malformed parameters', () => {
+    expect(() => parseParams('justtext')).toThrow('名称=值')
+    expect(parseParams('a=b=c')).toEqual({ a: 'b=c' })
+  })
+
+  it('validates what the server would refuse', () => {
+    const bad = validateForm(
+      {
+        ...emptyForm(mysql),
+        key: 'Bad',
+        port: '70000',
+        connectTimeoutSeconds: '0',
+        maxPoolSize: '99',
+        description: 'x'.repeat(501),
+        params: 'oops',
+      },
+      mysql,
+      false,
+    )
+    expect(Object.keys(bad).sort()).toEqual(
+      [
+        'connectTimeoutSeconds',
+        'database',
+        'description',
+        'host',
+        'key',
+        'maxPoolSize',
+        'name',
+        'params',
+        'port',
+        'username',
+      ].sort(),
+    )
+    expect(
+      validateForm({ ...emptyForm(postgres), schema: 'bad schema' }, postgres, true).schema,
+    ).toBeTruthy()
+    expect(validateForm({ ...emptyForm(h2), name: 'x'.repeat(65) }, h2, true).name).toBe(
+      '最长 64 个字符',
+    )
+    const good = {
+      ...emptyForm(mysql),
+      key: 'sales',
+      name: '销售',
+      host: 'h',
+      database: 'sales',
+      username: 'u',
+    }
+    expect(validateForm(good, mysql, false)).toEqual({})
+    expect(validateForm({ ...good, key: '' }, mysql, true)).toEqual({})
+  })
+
+  it('round-trips a saved source into the edit form', () => {
+    const view: DataSourceView = {
+      key: 'sales',
+      name: '销售',
+      description: null,
+      type: 'MYSQL',
+      typeLabel: 'MySQL',
+      builtIn: false,
+      address: 'h:3306/sales',
+      settings: {
+        host: 'h',
+        port: 3306,
+        database: 'sales',
+        schema: null,
+        username: 'u',
+        sslMode: 'REQUIRED',
+        connectTimeoutSeconds: null,
+        maxPoolSize: null,
+        params: { serverTimezone: 'UTC' },
+      },
+      hasPassword: true,
+      status: 'OK',
+      usageCount: 0,
+      createdBy: 'sam',
+      createdAt: '',
+      updatedBy: 'sam',
+      updatedAt: '',
+      version: 1,
+    }
+    const form = formFrom(view)
+    expect(form).toMatchObject({ password: '', sslMode: 'REQUIRED', params: 'serverTimezone=UTC' })
+    expect(form.connectTimeoutSeconds).toBe('10')
+    expect(formFrom({ ...view, settings: { params: {} } })).toMatchObject({
+      host: '',
+      port: '',
+      sslMode: 'PREFERRED',
+    })
+  })
+
+  it('fingerprints only the connection, not the name', () => {
+    const a = emptyForm(mysql)
+    expect(connectionFingerprint({ ...a, name: 'x', key: 'y', description: 'z' })).toBe(
+      connectionFingerprint(a),
+    )
+    expect(connectionFingerprint({ ...a, host: 'other' })).not.toBe(connectionFingerprint(a))
+  })
+})
+
+describe('datasource labels', () => {
+  it('formats times, syncs and actions', () => {
+    expect(formatTime(null)).toBe('—')
+    expect(formatTime('not a date')).toBe('not a date')
+    expect(formatTime('2026-12-15T08:05:00')).toBe('2026-12-15 08:05')
+    expect(syncText(null)).toBe('尚未同步')
+    const base = { at: '2026-12-15T08:05:00', tables: 3, columns: 20, millis: 5, truncated: false }
+    expect(syncText({ ...base, added: 0, removed: 0, changed: 0 })).toBe(
+      '2026-12-15 08:05 · 3 张表 · 20 个字段 · 无变化',
+    )
+    expect(syncText({ ...base, added: 1, removed: 2, changed: 3, truncated: true })).toBe(
+      '2026-12-15 08:05 · 3 张表 · 20 个字段 · 新增 1 / 删除 2 / 变更 3 · 表数量超过上限，仅同步了前一部分',
+    )
+    expect(actionLabel('datasource.sync')).toBe('同步元数据')
+    expect(actionLabel('other.thing')).toBe('other.thing')
+  })
+})

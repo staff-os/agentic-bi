@@ -56,6 +56,154 @@
         },
         "type" : "object"
       },
+      "Column" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nullable" : {
+            "type" : "boolean"
+          },
+          "primaryKey" : {
+            "type" : "boolean"
+          },
+          "remarks" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ConnectionSettings" : {
+        "properties" : {
+          "connectTimeoutSeconds" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "database" : {
+            "type" : "string"
+          },
+          "host" : {
+            "type" : "string"
+          },
+          "maxPoolSize" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "params" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "port" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "schema" : {
+            "type" : "string"
+          },
+          "sslMode" : {
+            "enum" : [ "DISABLED", "PREFERRED", "REQUIRED" ],
+            "type" : "string"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DataSourceDraft" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "password" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "$ref" : "#/components/schemas/ConnectionSettings"
+          },
+          "type" : {
+            "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DataSourceView" : {
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "builtIn" : {
+            "type" : "boolean"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "hasPassword" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "lastSync" : {
+            "$ref" : "#/components/schemas/SyncSummary"
+          },
+          "lastTest" : {
+            "$ref" : "#/components/schemas/TestResult"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "settings" : {
+            "$ref" : "#/components/schemas/ConnectionSettings"
+          },
+          "status" : {
+            "enum" : [ "UNTESTED", "OK", "FAILED" ],
+            "type" : "string"
+          },
+          "type" : {
+            "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
+            "type" : "string"
+          },
+          "typeLabel" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "usageCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Delivery" : {
         "properties" : {
           "detail" : {
@@ -657,6 +805,110 @@
         },
         "type" : "object"
       },
+      "SyncSummary" : {
+        "properties" : {
+          "added" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "changed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "columns" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "millis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "removed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "tables" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "TableMeta" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Column"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "remarks" : {
+            "type" : "string"
+          },
+          "schema" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TablePreview" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "masked" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "items" : {
+              "items" : { },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "TableSummary" : {
+        "properties" : {
+          "columnCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "remarks" : {
+            "type" : "string"
+          },
+          "schema" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TaskNode" : {
         "properties" : {
           "dependsOn" : {
@@ -689,6 +941,98 @@
             "type" : "string"
           },
           "tool" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TestResult" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "hint" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "NETWORK", "TIMEOUT", "AUTH", "DATABASE_NOT_FOUND", "PRIVILEGE", "SSL", "BLOCKED", "DRIVER", "UNKNOWN" ],
+            "type" : "string"
+          },
+          "latencyMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ok" : {
+            "type" : "boolean"
+          },
+          "product" : {
+            "type" : "string"
+          },
+          "testedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TypeView" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "defaultPort" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "grantExample" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "groupLabel" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "needsHost" : {
+            "type" : "boolean"
+          },
+          "params" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "supportsSchema" : {
+            "type" : "boolean"
+          },
+          "type" : {
+            "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
+            "type" : "string"
+          },
+          "versions" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Usage" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -731,6 +1075,454 @@
           }
         },
         "tags" : [ "audit-controller" ]
+      }
+    },
+    "/api/v1/datasources" : {
+      "get" : {
+        "operationId" : "listDataSources",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "type",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "UNTESTED", "OK", "FAILED" ],
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DataSourceView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      },
+      "post" : {
+        "operationId" : "createDataSource",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DataSourceDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataSourceView"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/test" : {
+      "post" : {
+        "operationId" : "testConnection",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "key",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DataSourceDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/types" : {
+      "get" : {
+        "operationId" : "dataSourceTypes",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TypeView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}" : {
+      "delete" : {
+        "operationId" : "deleteDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      },
+      "get" : {
+        "operationId" : "getDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataSourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DataSourceDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataSourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/activity" : {
+      "get" : {
+        "operationId" : "dataSourceActivity",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 50,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AuditRecord"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/preview" : {
+      "get" : {
+        "operationId" : "previewTable",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "schema",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TablePreview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/sync" : {
+      "post" : {
+        "operationId" : "syncDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/table" : {
+      "get" : {
+        "operationId" : "describeTable",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "schema",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TableMeta"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/tables" : {
+      "get" : {
+        "operationId" : "listTables",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TableSummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/test" : {
+      "post" : {
+        "operationId" : "testDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/usage" : {
+      "get" : {
+        "operationId" : "dataSourceUsage",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Usage"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
       }
     },
     "/api/v1/dev/token/{user}" : {

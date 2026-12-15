@@ -1,0 +1,120 @@
+package io.aibi.app.config;
+
+import io.aibi.app.config.CoreConfig.WarehousePools;
+import io.aibi.datasource.DataSourceService;
+import io.aibi.datasource.DataSourceStore;
+import io.aibi.datasource.DataSourceType;
+import io.aibi.datasource.Usage;
+import io.aibi.datasource.crypto.SecretCipher;
+import io.aibi.datasource.jdbc.ConnectionPools;
+import io.aibi.datasource.jdbc.ConnectionTester;
+import io.aibi.datasource.jdbc.HostPolicy;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.service.SemanticRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.EventListener;
+
+/** Data sources: encrypted credentials, connection tests, pools, and the deployment's built-ins. */
+@Configuration(proxyBeanMethods = false)
+public class DataSourceConfig {
+  private static final Logger LOG = LoggerFactory.getLogger(DataSourceConfig.class);
+  private static final Map<String, String> DEMO_NAMES = Map.of("warehouse", "演示数仓");
+
+  @Bean(destroyMethod = "close")
+  DataSourceService dataSourceService(
+      DataSourceStore store,
+      DataSourceProperties props,
+      SemanticRepository semantic,
+      WarehousePools warehouses,
+      Clock clock) {
+    var options =
+        new DataSourceService.Options(
+            props.allowEmbedded(),
+            props.maxTables() > 0 ? props.maxTables() : 5_000,
+            props.previewRows() > 0 ? props.previewRows() : 50,
+            Duration.ofSeconds(15));
+    Boolean blockLinkLocal = props.blockLinkLocal();
+    List<String> blockedHosts = props.blockedHosts();
+    var service =
+        new DataSourceService(
+            store,
+            new SecretCipher(props.secretKey()),
+            new ConnectionTester(
+                new HostPolicy(
+                    blockedHosts == null ? List.of() : blockedHosts,
+                    blockLinkLocal == null || blockLinkLocal),
+                clock),
+            new ConnectionPools(),
+            key -> usages(semantic.current(), key),
+            options,
+            clock);
+    SemanticModel model = semantic.current();
+    warehouses
+        .pools()
+        .forEach((key, pool) ->
+            service.registerBuiltIn(
+                new DataSourceService.BuiltIn(
+                    key,
+                    DEMO_NAMES.getOrDefault(key, key),
+                    description(model, key),
+                    typeOf(pool),
+                    pool)));
+    return service;
+  }
+
+  /** Built-in sources are tested and synced once the application is up, so lists show tables. */
+  @EventListener(ApplicationReadyEvent.class)
+  void syncBuiltIns(ApplicationReadyEvent event) {
+    DataSourceService service = event.getApplicationContext().getBean(DataSourceService.class);
+    for (var r : service.list("*")) {
+      if (!r.builtIn()) {
+        continue;
+      }
+      try {
+        if (service.test("*", r.key()).ok()) {
+          service.sync("*", r.key());
+        }
+      } catch (RuntimeException e) {
+        LOG.warn("Built-in data source {} could not be synced: {}", r.key(), e.getMessage());
+      }
+    }
+  }
+
+  static List<Usage> usages(SemanticModel model, String key) {
+    return model.datasets().stream()
+        .filter(d -> key.equals(d.dataSource()))
+        .map(d -> new Usage("dataset", d.key(), d.name()))
+        .toList();
+  }
+
+  private static String description(SemanticModel model, String key) {
+    return model.dataSources().stream()
+        .filter(d -> d.key().equals(key) && d.description() != null)
+        .map(io.aibi.semantic.model.DataSource::description)
+        .findFirst()
+        .orElse("由部署配置提供的数据源");
+  }
+
+  private static DataSourceType typeOf(javax.sql.DataSource pool) {
+    String url =
+        pool instanceof com.zaxxer.hikari.HikariDataSource h && h.getJdbcUrl() != null
+            ? h.getJdbcUrl().toLowerCase(Locale.ROOT)
+            : "";
+    if (url.startsWith("jdbc:mysql:")) {
+      return DataSourceType.MYSQL;
+    }
+    if (url.startsWith("jdbc:postgresql:")) {
+      return DataSourceType.POSTGRESQL;
+    }
+    return DataSourceType.H2;
+  }
+}

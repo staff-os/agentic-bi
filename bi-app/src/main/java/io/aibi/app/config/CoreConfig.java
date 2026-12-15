@@ -2,6 +2,7 @@ package io.aibi.app.config;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.aibi.datasource.DataSourceService;
 import io.aibi.governance.limits.ResourceLimits;
 import io.aibi.query.QueryLimits;
 import io.aibi.query.QueryService;
@@ -145,8 +146,8 @@ public class CoreConfig {
   }
 
   @Bean
-  QueryExecutor queryExecutor(WarehousePools pools) {
-    return new JdbcQueryExecutor(pools.pools());
+  QueryExecutor queryExecutor(DataSourceService dataSources) {
+    return new JdbcQueryExecutor(dataSources::pool);
   }
 
   @Bean

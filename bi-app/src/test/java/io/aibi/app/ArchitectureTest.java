@@ -72,5 +72,9 @@ class ArchitectureTest {
           .resideInAPackage("io.aibi.app.web..")
           .should()
           .dependOnClassesThat()
-          .resideInAnyPackage("io.aibi.query.exec..", "io.aibi.query.demo..");
+          .resideInAnyPackage(
+              "io.aibi.query.exec..",
+              "io.aibi.query.demo..",
+              "io.aibi.datasource.jdbc..",
+              "io.aibi.datasource.crypto..");
 }

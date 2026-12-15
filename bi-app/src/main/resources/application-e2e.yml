@@ -11,6 +11,9 @@ bi:
     jwt-secret: e2e-only-secret-change-me-0123456789abcdef
   limits:
     requests-per-minute: 10000
+  datasource:
+    secret-key: ZGV2LW9ubHktZGF0YXNvdXJjZS1rZXktMzJieXRlcyE=
+    allow-embedded: true
   platform:
     demo:
       enabled: true

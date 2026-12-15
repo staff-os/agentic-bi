@@ -1,5 +1,19 @@
 import { SseParser } from './sse'
 import type {
+  AuditEntry,
+  DataSourceDraft,
+  DataSourceView,
+  SourceStatus,
+  SourceType,
+  SyncSummary,
+  TableMeta,
+  TablePreview,
+  TableSummary,
+  TestResult,
+  TypeView,
+  Usage,
+} from './datasource'
+import type {
   Catalog,
   DemoUser,
   PlanEdits,
@@ -14,6 +28,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    readonly details: Record<string, unknown> = {},
   ) {
     super(message)
   }
@@ -34,13 +49,19 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
   const res = await fetch(path, { ...init, headers })
   if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
+    const body = (await res.json().catch(() => ({}))) as {
+      code?: string
+      message?: string
+      details?: Record<string, unknown>
+    }
     throw new ApiError(
       res.status,
       body.code ?? 'HTTP_' + res.status,
       body.message ?? res.statusText,
+      body.details ?? {},
     )
   }
+  if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 
@@ -69,6 +90,54 @@ export const api = {
   cards: () => call<SettlementCard[]>('/api/v1/evolution/cards'),
   cardAction: (id: string, action: 'confirm' | 'activate' | 'reject' | 'rollback') =>
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
+  dataSources: dataSourceApi(),
+}
+
+function query(params: Record<string, string | undefined>): string {
+  const q = new URLSearchParams()
+  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
+  const s = q.toString()
+  return s ? `?${s}` : ''
+}
+
+function dataSourceApi() {
+  const base = '/api/v1/datasources'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  return {
+    types: () => call<TypeView[]>(`${base}/types`),
+    list: (filter: { q?: string; type?: SourceType | ''; status?: SourceStatus | '' } = {}) =>
+      call<DataSourceView[]>(
+        base +
+          query({
+            q: filter.q,
+            type: filter.type || undefined,
+            status: filter.status || undefined,
+          }),
+      ),
+    get: (key: string) => call<DataSourceView>(one(key)),
+    testDraft: (draft: DataSourceDraft, editing?: string) =>
+      call<TestResult>(`${base}/test${query({ key: editing })}`, {
+        method: 'POST',
+        body: JSON.stringify(draft),
+      }),
+    create: (draft: DataSourceDraft) =>
+      call<DataSourceView>(base, { method: 'POST', body: JSON.stringify(draft) }),
+    update: (key: string, version: number, draft: DataSourceDraft) =>
+      call<DataSourceView>(`${one(key)}?version=${version}`, {
+        method: 'PUT',
+        body: JSON.stringify(draft),
+      }),
+    remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
+    test: (key: string) => call<TestResult>(`${one(key)}/test`, { method: 'POST' }),
+    sync: (key: string) => call<SyncSummary>(`${one(key)}/sync`, { method: 'POST' }),
+    tables: (key: string, q?: string) => call<TableSummary[]>(`${one(key)}/tables${query({ q })}`),
+    table: (key: string, schema: string, name: string) =>
+      call<TableMeta>(`${one(key)}/table${query({ schema, name })}`),
+    preview: (key: string, schema: string, name: string) =>
+      call<TablePreview>(`${one(key)}/preview${query({ schema, name })}`),
+    usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
+    activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
+  }
 }
 
 /**

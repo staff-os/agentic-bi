@@ -8,6 +8,9 @@ spring:
 bi:
   security:
     jwt-secret: dev-only-secret-change-me-0123456789abcdef
+  datasource:
+    secret-key: ZGV2LW9ubHktZGF0YXNvdXJjZS1rZXktMzJieXRlcyE=
+    allow-embedded: true
   platform:
     demo:
       enabled: true

@@ -1,0 +1,157 @@
+package io.aibi.datasource.jdbc;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.datasource.ConnectionSettings;
+import io.aibi.datasource.ConnectionSettings.SslMode;
+import io.aibi.datasource.DataSourceType;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * Validates connection settings and builds JDBC URLs from them. Users never type a JDBC URL: every
+ * part is checked against a strict format and extra parameters come from a per-type allow-list, so
+ * a setting cannot smuggle driver options (MySQL's local-file loading and auto-deserialization are
+ * forced off, H2's {@code INIT} scripts cannot be reached).
+ */
+public final class JdbcUrls {
+  private static final Pattern HOST =
+      Pattern.compile("^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$");
+  private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9_$-]{1,64}$");
+  private static final Pattern PARAM_VALUE = Pattern.compile("^[A-Za-z0-9_./:+-]{0,128}$");
+  private static final int MAX_USER = 128;
+  private static final int MAX_TIMEOUT = 120;
+  private static final int MAX_POOL = 50;
+
+  private JdbcUrls() {}
+
+  /**
+   * Checks settings for a type; throws {@link ErrorCode#INVALID_REQUEST} naming the field.
+   *
+   * @param type the connector type
+   * @param s settings with defaults applied
+   */
+  public static void validate(DataSourceType type, ConnectionSettings s) {
+    validateAddress(type, s);
+    validateAccount(s);
+    Integer t = s.connectTimeoutSeconds();
+    int timeout = t == null ? 0 : t;
+    if (timeout < 1 || timeout > MAX_TIMEOUT) {
+      throw invalid("connectTimeoutSeconds", "连接超时必须在 1 到 120 秒之间");
+    }
+    Integer p = s.maxPoolSize();
+    int pool = p == null ? 0 : p;
+    if (pool < 1 || pool > MAX_POOL) {
+      throw invalid("maxPoolSize", "连接池大小必须在 1 到 50 之间");
+    }
+    validateParams(type, s.params());
+  }
+
+  private static void validateAddress(DataSourceType type, ConnectionSettings s) {
+    if (type.needsHost()) {
+      String host = s.host();
+      if (host == null || !HOST.matcher(host).matches()) {
+        throw invalid("host", "主机地址格式不正确：只能是域名或 IPv4 地址");
+      }
+      Integer port = s.port();
+      if (port == null || port < 1 || port > 65_535) {
+        throw invalid("port", "端口必须在 1 到 65535 之间");
+      }
+    }
+    String database = s.database();
+    if (database == null || !NAME.matcher(database).matches()) {
+      throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
+    }
+    String schema = s.schema();
+    if (schema != null && !NAME.matcher(schema).matches()) {
+      throw invalid("schema", "Schema 只能包含字母、数字、下划线、$ 和 -，最长 64 位");
+    }
+  }
+
+  private static void validateAccount(ConnectionSettings s) {
+    String user = s.user();
+    if (user.isEmpty() || user.length() > MAX_USER) {
+      throw invalid("username", "请填写用户名（最长 128 位）");
+    }
+    if (user.chars().anyMatch(Character::isISOControl)) {
+      throw invalid("username", "用户名不能包含控制字符");
+    }
+  }
+
+  private static void validateParams(DataSourceType type, Map<String, String> params) {
+    for (Map.Entry<String, String> p : params.entrySet()) {
+      if (!type.allowedParams().contains(p.getKey())) {
+        throw invalid(
+            "params", "不支持的连接参数 " + p.getKey() + "；可用参数：" + String.join("、", type.allowedParams()));
+      }
+      if (p.getValue() == null || !PARAM_VALUE.matcher(p.getValue()).matches()) {
+        throw invalid("params", "连接参数 " + p.getKey() + " 的值格式不正确");
+      }
+    }
+  }
+
+  /** The JDBC URL for validated settings. */
+  public static String url(DataSourceType type, ConnectionSettings s) {
+    return switch (type.protocol()) {
+      case MYSQL -> mysql(s);
+      case POSTGRESQL -> postgres(s);
+      case H2 -> "jdbc:h2:mem:" + s.database() + ";IFEXISTS=TRUE";
+      case NONE -> throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 暂不支持，敬请期待");
+    };
+  }
+
+  private static String mysql(ConnectionSettings s) {
+    Map<String, String> q = new LinkedHashMap<>(s.params());
+    // Forced last so nothing can switch them back on.
+    SslMode ssl = s.sslMode();
+    q.put("sslMode", ssl == null ? "PREFERRED" : ssl.name());
+    q.put("connectTimeout", String.valueOf(s.timeoutSeconds() * 1000));
+    q.put("allowLoadLocalInfile", "false");
+    q.put("allowUrlInLocalInfile", "false");
+    q.put("autoDeserialize", "false");
+    q.put("allowMultiQueries", "false");
+    return "jdbc:mysql://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
+  }
+
+  private static String postgres(ConnectionSettings s) {
+    Map<String, String> q = new LinkedHashMap<>(s.params());
+    q.putIfAbsent("ApplicationName", "bi-platform");
+    q.put("sslmode", pgSsl(s.sslMode()));
+    q.put("connectTimeout", String.valueOf(s.timeoutSeconds()));
+    q.put("loginTimeout", String.valueOf(s.timeoutSeconds()));
+    q.put("readOnly", "true");
+    if (s.schema() != null) {
+      q.put("currentSchema", s.schema());
+    }
+    return "jdbc:postgresql://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
+  }
+
+  private static String pgSsl(SslMode mode) {
+    if (mode == null) {
+      return "prefer";
+    }
+    return switch (mode) {
+      case DISABLED -> "disable";
+      case PREFERRED -> "prefer";
+      case REQUIRED -> "require";
+    };
+  }
+
+  private static String query(Map<String, String> q) {
+    StringBuilder sb = new StringBuilder();
+    for (Map.Entry<String, String> e : q.entrySet()) {
+      sb.append(sb.isEmpty() ? '?' : '&')
+          .append(URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8))
+          .append('=')
+          .append(URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8));
+    }
+    return sb.toString();
+  }
+
+  private static BiException invalid(String field, String message) {
+    return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", field));
+  }
+}

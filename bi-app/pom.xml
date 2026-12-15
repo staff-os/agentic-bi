@@ -20,6 +20,7 @@
     <dependency><groupId>io.aibi</groupId><artifactId>bi-common</artifactId></dependency>
     <dependency><groupId>io.aibi</groupId><artifactId>bi-semantic</artifactId></dependency>
     <dependency><groupId>io.aibi</groupId><artifactId>bi-query-engine</artifactId></dependency>
+    <dependency><groupId>io.aibi</groupId><artifactId>bi-datasource</artifactId></dependency>
     <dependency><groupId>io.aibi</groupId><artifactId>bi-skill-hub</artifactId></dependency>
     <dependency><groupId>io.aibi</groupId><artifactId>bi-review</artifactId></dependency>
     <dependency><groupId>io.aibi</groupId><artifactId>bi-agent-runtime</artifactId></dependency>
@@ -34,6 +35,7 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-validation</artifactId></dependency>
     <dependency><groupId>org.flywaydb</groupId><artifactId>flyway-database-postgresql</artifactId></dependency>
     <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId><scope>runtime</scope></dependency>
+    <dependency><groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId><scope>runtime</scope></dependency>
     <!-- H2 backs the demo warehouse and the local business database (dev, e2e, tests). -->
     <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId></dependency>
     <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId></dependency>

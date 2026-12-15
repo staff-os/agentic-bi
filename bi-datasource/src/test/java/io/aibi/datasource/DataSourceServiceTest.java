@@ -1,0 +1,304 @@
+package io.aibi.datasource;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.datasource.DataSourceRecord.Status;
+import io.aibi.datasource.crypto.SecretCipher;
+import io.aibi.datasource.jdbc.ConnectionPools;
+import io.aibi.datasource.jdbc.ConnectionTester;
+import io.aibi.datasource.jdbc.HostPolicy;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.h2.jdbcx.JdbcDataSource;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class DataSourceServiceTest {
+  private static final AtomicInteger SEQ = new AtomicInteger();
+
+  private String db;
+  private Connection keepAlive;
+  private InMemoryStore store;
+  private List<Usage> usages;
+  private DataSourceService service;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    db = "dstest" + SEQ.incrementAndGet();
+    keepAlive =
+        DriverManager.getConnection(
+            "jdbc:h2:mem:" + db + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE", "sa", "pw");
+    try (Statement s = keepAlive.createStatement()) {
+      s.execute(
+          "CREATE TABLE orders (id INT PRIMARY KEY, region VARCHAR(20) NOT NULL, amount DECIMAL(10,2))");
+      s.execute("COMMENT ON TABLE orders IS '订单'");
+      s.execute("COMMENT ON COLUMN orders.amount IS '金额'");
+      s.execute("INSERT INTO orders VALUES (1, '华东', 10.50), (2, '华南', 20)");
+      s.execute("CREATE TABLE \"weird\"\"name\" (x INT)");
+      s.execute("CREATE VIEW big_orders AS SELECT * FROM orders WHERE amount > 15");
+    }
+    store = new InMemoryStore();
+    usages = List.of();
+    service =
+        new DataSourceService(
+            store,
+            new SecretCipher(Base64.getEncoder().encodeToString(new byte[32])),
+            new ConnectionTester(new HostPolicy(List.of(), true), Clock.systemUTC()),
+            new ConnectionPools(),
+            key -> usages,
+            new DataSourceService.Options(true, 100, 50, Duration.ofSeconds(5)),
+            Clock.systemUTC());
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    service.close();
+    keepAlive.close();
+  }
+
+  private DataSourceDraft draft(String key, String database, String password) {
+    return new DataSourceDraft(
+        key,
+        "测试库",
+        "单元测试",
+        DataSourceType.H2,
+        new ConnectionSettings(null, null, database, null, "sa", null, null, 2, Map.of()),
+        password);
+  }
+
+  @Test
+  void createTestsSavesEncryptedAndSyncsTables() {
+    DataSourceRecord r = service.create("t1", "sam", draft("sales", db, "pw"));
+    assertThat(r.status()).isEqualTo(Status.OK);
+    assertThat(r.lastTest().product()).isEqualTo("H2");
+    assertThat(r.secret()).startsWith("v1:").doesNotContain("pw");
+    assertThat(r.address()).isEqualTo("mem:" + db);
+    assertThat(r.lastSync().tables()).isEqualTo(3);
+    assertThat(r.lastSync().added()).isEqualTo(3);
+    assertThat(service.list("t1")).extracting(DataSourceRecord::key).containsExactly("sales");
+    assertThat(service.list("t2")).isEmpty();
+
+    TableMeta orders = service.table("t1", "sales", "public", "orders");
+    assertThat(orders.remarks()).isEqualTo("订单");
+    assertThat(orders.columns())
+        .extracting(TableMeta.Column::name)
+        .containsExactly("id", "region", "amount");
+    assertThat(orders.columns().get(0).primaryKey()).isTrue();
+    assertThat(orders.columns().get(1).nullable()).isFalse();
+    assertThat(orders.columns().get(2).remarks()).isEqualTo("金额");
+    assertThat(service.table("t1", "sales", "public", "big_orders").type()).isEqualTo("VIEW");
+  }
+
+  @Test
+  void aFailingTestBlocksCreation() {
+    assertThatThrownBy(() -> service.create("t1", "sam", draft("sales", db, "wrong")))
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.INVALID_REQUEST);
+              assertThat(e.details()).containsEntry("kind", "AUTH");
+            });
+    TestResult missing = service.testDraft("t1", draft("x", "nosuchdb", "pw"), null);
+    assertThat(missing.ok()).isFalse();
+    assertThat(missing.kind()).isEqualTo(ErrorKind.DATABASE_NOT_FOUND);
+    assertThat(missing.hint()).isNotBlank();
+    assertThat(store.records).isEmpty();
+  }
+
+  @Test
+  void validatesKeyNameTypeAndUniqueness() {
+    assertInvalid(draft("Bad-Key", db, "pw"), "key");
+    assertInvalid(
+        new DataSourceDraft(
+            "k1", " ", null, DataSourceType.H2, draft("k", db, "pw").settings(), "pw"),
+        "name");
+    assertInvalid(new DataSourceDraft("k1", "n", null, null, null, "pw"), "type");
+    assertInvalid(
+        new DataSourceDraft(
+            "k1", "n", null, DataSourceType.ORACLE, draft("k", db, "pw").settings(), "pw"),
+        "type");
+    assertInvalid(new DataSourceDraft("k1", "n", null, DataSourceType.H2, null, "pw"), "settings");
+    assertInvalid(
+        new DataSourceDraft(
+            "k1", "n", "x".repeat(501), DataSourceType.H2, draft("k", db, "pw").settings(), "pw"),
+        "description");
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    assertThatThrownBy(() -> service.create("t1", "sam", draft("sales", db, "pw")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+  }
+
+  @Test
+  void updateKeepsThePasswordAndChecksTheVersion() {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    DataSourceDraft rename =
+        new DataSourceDraft(null, "销售库", "新描述", null, draft("sales", db, null).settings(), "");
+    DataSourceRecord r = service.update("t1", "alice", "sales", rename, 1);
+    assertThat(r.name()).isEqualTo("销售库");
+    assertThat(r.version()).isEqualTo(2);
+    assertThat(r.updatedBy()).isEqualTo("alice");
+    assertThat(r.createdBy()).isEqualTo("sam");
+    assertThat(service.test("t1", "sales").ok()).isTrue();
+
+    assertThatThrownBy(() -> service.update("t1", "alice", "sales", rename, 1))
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT);
+              assertThat(e.details()).containsEntry("currentVersion", 2L);
+            });
+    DataSourceDraft wrongPassword =
+        new DataSourceDraft(null, "销售库", null, null, draft("sales", db, null).settings(), "nope");
+    assertThatThrownBy(() -> service.update("t1", "alice", "sales", wrongPassword, 2))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("认证失败");
+    assertThat(service.get("t1", "sales").version()).isEqualTo(2);
+    DataSourceDraft otherType =
+        new DataSourceDraft(
+            null, "x", null, DataSourceType.MYSQL, draft("sales", db, null).settings(), "");
+    assertInvalid(() -> service.update("t1", "alice", "sales", otherType, 2), "type");
+  }
+
+  @Test
+  void editFormTestsWithTheStoredPassword() {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    assertThat(service.testDraft("t1", draft(null, db, ""), "sales").ok()).isTrue();
+    assertThat(service.testDraft("t1", draft(null, db, ""), null).ok()).isFalse();
+  }
+
+  @Test
+  void syncReportsAddedRemovedAndChangedTables() throws Exception {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    try (Statement s = keepAlive.createStatement()) {
+      s.execute("ALTER TABLE orders ADD COLUMN channel VARCHAR(10)");
+      s.execute("DROP VIEW big_orders");
+      s.execute("CREATE TABLE refunds (id INT)");
+    }
+    SyncSummary sum = service.sync("t1", "sales");
+    assertThat(sum.tables()).isEqualTo(3);
+    assertThat(sum.added()).isEqualTo(1);
+    assertThat(sum.removed()).isEqualTo(1);
+    assertThat(sum.changed()).isEqualTo(1);
+    assertThat(sum.truncated()).isFalse();
+    assertThat(service.get("t1", "sales").lastSync()).isEqualTo(sum);
+    assertThat(service.tables("t1", "sales"))
+        .extracting(TableMeta::name)
+        .containsExactly("orders", "refunds", "weird\"name");
+  }
+
+  @Test
+  void previewReadsOnlySyncedTablesAndQuotesNames() {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    var p = service.preview("t1", "sales", "public", "orders", Set.of("amount"));
+    assertThat(p.columns()).containsExactly("id", "region", "amount");
+    assertThat(p.rows()).hasSize(2);
+    assertThat(p.rows().get(0)).containsExactly(1, "华东", TablePreview.MASK);
+    assertThat(p.masked()).containsExactly("amount");
+    assertThat(service.preview("t1", "sales", "public", "orders", Set.of()).rows().get(0))
+        .containsExactly(1, "华东", "10.50");
+    assertThat(service.preview("t1", "sales", "public", "weird\"name", Set.of()).rows()).isEmpty();
+    assertThatThrownBy(
+            () -> service.preview("t1", "sales", "public", "orders; DROP TABLE orders", Set.of()))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+  }
+
+  @Test
+  void deleteIsBlockedWhileDatasetsUseTheSource() {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    usages = List.of(new Usage("dataset", "orders", "订单明细"));
+    assertThat(service.usage("t1", "sales")).hasSize(1);
+    assertThatThrownBy(() -> service.delete("t1", "sales"))
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT);
+              assertThat(e.details()).containsEntry("usages", List.of("订单明细"));
+            });
+    usages = List.of();
+    assertThat(service.pool("sales")).isPresent();
+    service.delete("t1", "sales");
+    assertThat(store.records).isEmpty();
+    assertThat(service.pool("sales")).isEmpty();
+    assertThatThrownBy(() -> service.get("t1", "sales"))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+  }
+
+  @Test
+  void builtInSourcesAreSharedReadOnlyAndUsable() {
+    JdbcDataSource ds = new JdbcDataSource();
+    ds.setURL("jdbc:h2:mem:" + db);
+    ds.setUser("sa");
+    ds.setPassword("pw");
+    service.registerBuiltIn(
+        new DataSourceService.BuiltIn("warehouse", "演示数仓", "内置", DataSourceType.H2, ds));
+    service.registerBuiltIn(
+        new DataSourceService.BuiltIn("warehouse", "演示数仓", "内置", DataSourceType.H2, ds));
+    DataSourceRecord r = service.get("t9", "warehouse");
+    assertThat(r.builtIn()).isTrue();
+    assertThat(r.status()).isEqualTo(Status.UNTESTED);
+    assertThat(r.address()).isEqualTo("部署配置 · warehouse");
+    assertThat(service.test("t9", "warehouse").ok()).isTrue();
+    assertThat(service.get("t9", "warehouse").status()).isEqualTo(Status.OK);
+    assertThat(service.sync("t9", "warehouse").tables()).isEqualTo(3);
+    assertThat(service.pool("warehouse")).containsSame(ds);
+    assertThatThrownBy(() -> service.delete("t9", "warehouse"))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+    assertThatThrownBy(
+            () -> service.update("t9", "sam", "warehouse", draft(null, db, ""), r.version()))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+    assertThatThrownBy(() -> service.create("t1", "sam", draft("warehouse", db, "pw")))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
+  }
+
+  @Test
+  void poolsAreRebuiltLazilyAfterARestart() {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    DataSourceService restarted =
+        new DataSourceService(
+            store,
+            new SecretCipher(Base64.getEncoder().encodeToString(new byte[32])),
+            new ConnectionTester(new HostPolicy(List.of(), true), Clock.systemUTC()),
+            new ConnectionPools(),
+            key -> List.of(),
+            DataSourceService.Options.defaults(),
+            Clock.systemUTC());
+    try (restarted) {
+      assertThat(restarted.pool("sales")).isPresent();
+      assertThat(restarted.pool("nope")).isEmpty();
+      assertThat(restarted.types()).doesNotContain(DataSourceType.H2);
+      assertThat(service.types()).contains(DataSourceType.H2);
+    }
+  }
+
+  private void assertInvalid(DataSourceDraft d, String field) {
+    assertInvalid(() -> service.create("t1", "sam", d), field);
+  }
+
+  private static void assertInvalid(
+      org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String field) {
+    assertThatThrownBy(call)
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo(ErrorCode.INVALID_REQUEST);
+              assertThat(e.details()).containsEntry("field", field);
+            });
+  }
+}

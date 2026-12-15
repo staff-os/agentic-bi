@@ -48,6 +48,17 @@ bi:
     max-query-timeout: 120s
     requests-per-minute: 120
     plan-parallelism: 8
+  datasource:
+    # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
+    secret-key: ${BI_DATASOURCE_SECRET_KEY:}
+    allow-embedded: false
+    block-link-local: true
+    blocked-hosts:
+      - metadata.google.internal
+      - metadata.tencentyun.com
+      - 100.100.100.200
+    max-tables: 5000
+    preview-rows: 50
   platform:
     timezone: Asia/Shanghai
     fiscal-start-month: 4

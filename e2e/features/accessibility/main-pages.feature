@@ -15,3 +15,16 @@ Feature: Automated WCAG AA scan of the main pages
     Given I am signed in as "alice"
     When I open the "指标目录" tab
     Then the page should have no "AA" accessibility violations
+
+  Scenario: Data source list and detail
+    Given I am signed in as "sam"
+    When I open the "数据源" tab
+    Then the page should have no "AA" accessibility violations
+    When I open the data source "演示数仓"
+    Then the page should have no "AA" accessibility violations
+
+  Scenario: New data source form
+    Given I am signed in as "sam"
+    When I open the "数据源" tab
+    And I start creating a data source of type "MySQL"
+    Then the page should have no "AA" accessibility violations

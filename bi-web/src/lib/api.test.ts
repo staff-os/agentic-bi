@@ -109,3 +109,77 @@ describe('followSession', () => {
     sub.close()
   })
 })
+
+describe('data source api', () => {
+  it('builds query strings and handles empty responses', async () => {
+    fetchMock.mockResolvedValueOnce(json([]))
+    await api.dataSources.list({ q: 'sales', type: 'MYSQL', status: '' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/datasources?q=sales&type=MYSQL')
+
+    fetchMock.mockResolvedValueOnce(json([]))
+    await api.dataSources.list()
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/v1/datasources')
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(api.dataSources.remove('a b')).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[2]?.[0]).toBe('/api/v1/datasources/a%20b')
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe('DELETE')
+
+    fetchMock.mockResolvedValueOnce(json({ ok: true }))
+    await api.dataSources.testDraft({ name: 'n', type: 'H2', settings: { params: {} } }, 'sales')
+    expect(fetchMock.mock.calls[3]?.[0]).toBe('/api/v1/datasources/test?key=sales')
+
+    fetchMock.mockResolvedValueOnce(json({ columns: [], rows: [], masked: [] }))
+    await api.dataSources.preview('sales', 'public', 'orders')
+    expect(fetchMock.mock.calls[4]?.[0]).toBe(
+      '/api/v1/datasources/sales/preview?schema=public&name=orders',
+    )
+  })
+
+  it('calls every data source endpoint with the right method', async () => {
+    const calls: [() => Promise<unknown>, string, string][] = [
+      [() => api.dataSources.types(), '/api/v1/datasources/types', 'GET'],
+      [() => api.dataSources.get('s'), '/api/v1/datasources/s', 'GET'],
+      [
+        () => api.dataSources.create({ name: 'n', type: 'H2', settings: { params: {} } }),
+        '/api/v1/datasources',
+        'POST',
+      ],
+      [
+        () => api.dataSources.update('s', 3, { name: 'n', type: 'H2', settings: { params: {} } }),
+        '/api/v1/datasources/s?version=3',
+        'PUT',
+      ],
+      [() => api.dataSources.test('s'), '/api/v1/datasources/s/test', 'POST'],
+      [() => api.dataSources.sync('s'), '/api/v1/datasources/s/sync', 'POST'],
+      [() => api.dataSources.tables('s', 'ord'), '/api/v1/datasources/s/tables?q=ord', 'GET'],
+      [
+        () => api.dataSources.table('s', 'public', 't'),
+        '/api/v1/datasources/s/table?schema=public&name=t',
+        'GET',
+      ],
+      [() => api.dataSources.usage('s'), '/api/v1/datasources/s/usage', 'GET'],
+      [() => api.dataSources.activity('s'), '/api/v1/datasources/s/activity', 'GET'],
+    ]
+    for (const [i, [fn, url, method]] of calls.entries()) {
+      fetchMock.mockResolvedValueOnce(json({}))
+      await fn()
+      expect(fetchMock.mock.calls[i]?.[0]).toBe(url)
+      expect(fetchMock.mock.calls[i]?.[1]?.method ?? 'GET').toBe(method)
+    }
+  })
+
+  it('keeps error details such as the invalid field', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json(
+        { code: 'INVALID_REQUEST', message: '主机地址格式不正确', details: { field: 'host' } },
+        400,
+      ),
+    )
+    const err = await api.dataSources
+      .create({ name: 'n', type: 'MYSQL', settings: { params: {} } })
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ApiError)
+    expect((err as ApiError).details).toEqual({ field: 'host' })
+  })
+})

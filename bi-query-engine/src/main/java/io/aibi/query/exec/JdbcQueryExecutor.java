@@ -12,6 +12,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
@@ -22,20 +24,28 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * so results serialize the same everywhere.
  */
 public final class JdbcQueryExecutor implements QueryExecutor {
-  private final Map<String, DataSource> dataSources;
+  private final Function<String, Optional<DataSource>> dataSources;
 
+  /** Fixed pools by data source key. */
   public JdbcQueryExecutor(Map<String, DataSource> dataSources) {
-    this.dataSources = Map.copyOf(dataSources);
+    Map<String, DataSource> copy = Map.copyOf(dataSources);
+    this.dataSources = key -> Optional.ofNullable(copy.get(key));
+  }
+
+  /** Pools looked up per query, so data sources can be added and changed at runtime. */
+  public JdbcQueryExecutor(Function<String, Optional<DataSource>> dataSources) {
+    this.dataSources = dataSources;
   }
 
   @Override
   public RowSet execute(
       String dataSource, String sql, List<Object> params, Duration timeout, int maxRows) {
-    DataSource ds = dataSources.get(dataSource);
-    if (ds == null) {
-      throw new BiException(
-          ErrorCode.NOT_FOUND, "No connection pool for data source " + dataSource);
-    }
+    DataSource ds =
+        dataSources
+            .apply(dataSource)
+            .orElseThrow(() ->
+                new BiException(
+                    ErrorCode.NOT_FOUND, "No connection pool for data source " + dataSource));
     JdbcTemplate jdbc = new JdbcTemplate(ds);
     jdbc.setQueryTimeout((int) Math.max(1, timeout.toSeconds()));
     jdbc.setMaxRows(maxRows);

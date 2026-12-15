@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { CatalogView } from './components/CatalogView'
 import { ChatView } from './components/ChatView'
+import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
 import type { DemoUser } from './lib/types'
 
-type Tab = 'chat' | 'catalog' | 'steward'
+type Tab = 'chat' | 'catalog' | 'datasource' | 'steward'
 
 /** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
 function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
@@ -45,6 +46,8 @@ export function App() {
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
   const [tab, setTab] = useState<Tab>('chat')
+  // Clicking a tab again starts it over (e.g. back to the data source list).
+  const [visit, setVisit] = useState(0)
 
   if (!user) {
     return (
@@ -59,6 +62,7 @@ export function App() {
   const tabs: [Tab, string][] = [
     ['chat', '问数'],
     ['catalog', '指标目录'],
+    ['datasource', '数据源'],
     ['steward', '口径治理'],
   ]
   return (
@@ -71,7 +75,10 @@ export function App() {
               type="button"
               key={key}
               aria-current={tab === key ? 'page' : undefined}
-              onClick={() => setTab(key)}
+              onClick={() => {
+                setTab(key)
+                setVisit((v) => v + 1)
+              }}
             >
               {label}
             </button>
@@ -90,6 +97,7 @@ export function App() {
       </header>
       {tab === 'chat' && <ChatView />}
       {tab === 'catalog' && <CatalogView />}
+      {tab === 'datasource' && <DataSourcesView key={visit} />}
       {tab === 'steward' && <StewardView />}
     </div>
   )

@@ -11,14 +11,15 @@
 | `bi-common` | Scope（租户、角色、行属性、密级）、错误码、ID、有序不可变集合工具 |
 | `bi-semantic` | 语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
 | `bi-query-engine` | 语义查询协议解析、时间解析（自然/财年）、语义编译（跨数据集、同环比、小计、半可加、派生指标）、权限注入、三种方言（H2/PostgreSQL/StarRocks）、结果缓存与存储、SQL 网关（Calcite 解析 + 表改写注入行策略）、演示数仓 |
+| `bi-datasource` | 数据源接入：连接类型、连接参数白名单校验与 JDBC URL 生成、密码 AES-GCM 加密、分类报错的连接测试、只读连接池、元数据同步（增删改统计）、表数据预览 |
 | `bi-skill-hub` | 四层技能库（meta / atomic / composite / scenario），`SKILL.md` 前置元数据加载与一致性校验 |
 | `bi-review` | 隔离审查 Agent：逐个核对报告中的数字与证据，只依赖 `bi-common` |
 | `bi-agent-runtime` | 意图路由、问句解析（规则 + 可选 LLM）、计划器、DAG 执行（虚拟线程）、分析工具、图表建议、会话事件 |
 | `bi-evolution` | 口径/别名沉淀卡片：识别、确认、回放验证、发布、回滚 |
 | `bi-scheduler` | 订阅报告：cron 调度、补跑合并、审查不通过则扣发 |
 | `bi-governance` | JWT 资源服务器 → Scope、审计切面、按用户限流、资源配额、统一错误体 |
-| `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱）、REST + 可重放 SSE、ShedLock 定时任务 |
-| `bi-web` | React + TypeScript + ECharts 前端：问数、计划确认、报告与审查、指标目录、口径治理 |
+| `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱、数据源）、REST + 可重放 SSE、ShedLock 定时任务 |
+| `bi-web` | React + TypeScript + ECharts 前端：问数、计划确认、报告与审查、指标目录、数据源、口径治理 |
 | `e2e` | Cucumber + Playwright 端到端测试 |
 | `bi-api-contract` | 已评审的 OpenAPI 契约快照 |
 
@@ -37,7 +38,21 @@ cd bi-web && npm install && npm run dev
 
 打开 http://localhost:5173 ，选择演示账号：`alice`（华东分析师）、`bob`（华南分析师）、`sam`（数据管理员，可见供应链域与 SQL）、`guest`（访客）。
 
+用 `sam` 打开「数据源」：内置的「演示数仓」已同步好表结构；点「新建数据源」可选 MySQL / PostgreSQL / StarRocks / Doris，dev 配置下还可选「H2 内存库」，数据库填 `warehouse`、用户名 `sa` 即可接入演示数仓的副本。
+
 可以试试：“上周各大区GMV”、“近8周GMV趋势”、“为什么上周华东GMV下滑了”（演示数据在上周植入了华东直播渠道的下滑和对应的业务事件）、“华东一区就是华东”（生成别名沉淀卡片）。
+
+## 数据源配置
+
+| 配置 | 说明 |
+| --- | --- |
+| `bi.datasource.secret-key` / `BI_DATASOURCE_SECRET_KEY` | 加密数据源密码的 AES-256 密钥（Base64，32 字节）。生产必须设置，不要存进数据库；更换密钥后已保存的密码需重新填写 |
+| `bi.datasource.blocked-hosts` | 禁止连接的主机名或 IP（默认含云厂商元数据地址）；`block-link-local` 默认拒绝 169.254.0.0/16 |
+| `bi.datasource.allow-embedded` | 是否提供「H2 内存库」类型，只在 dev / e2e 打开 |
+| `bi.datasource.max-tables` / `preview-rows` | 单次同步的表数上限（默认 5000）；预览行数（默认 50） |
+| `bi.platform.warehouses` | 部署配置的内置数据源，界面只读，可测试与同步 |
+
+数据源只对数据管理员与平台管理员开放。连接参数只接受各类型白名单内的项，MySQL 的本地文件读取、自动反序列化、多语句会被强制关闭。预览只能读已同步的表，语义层中标记为高于当前用户密级的列会被脱敏；新建、修改、测试、同步、预览都会写入审计日志。
 
 ## 质量门禁
 
@@ -48,7 +63,7 @@ cd bi-web && npm install && npm run dev
 | 单元与快照 | `./mvnw verify` | 黄金 SQL 快照（三种方言，`-Dgolden.update=true` 重新生成）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构 | `ArchitectureTest` | 审查隔离、只有查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、分支 ≥ 70% |
-| 集成 | `./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers PostgreSQL 测试 |
+| 集成 | `./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL 数据源接入） |
 | 不得新增 | `node scripts/no-new-violations.mjs origin/main` | `@SuppressWarnings`、`@Disabled`、`eslint-disable`、`: any`、`@ts-*`、`@skip` 等只减不增 |
 | 端到端 | `cd e2e && npm run e2e` | `@smoke` + `@core`；选中 0 个场景即失败 |
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA，夜间运行 |
@@ -64,4 +79,5 @@ CI：`.github/workflows/ci.yml` 按改动路径只跑受影响的通道，最后
 - 问句解析默认规则解析器；`bi.platform.llm.enabled=true` 且存在 Spring AI `ChatClient` 时改用 LLM 解析器（失败回退规则解析）。
 - 小计（rollup subtotal）暂不支持，只支持总计。
 - MCP Server 未实现；Python 分析沙箱未实现（SQL 网关作为探索式查询入口）。
+- 数据源：已支持 MySQL、PostgreSQL、StarRocks、Doris（MySQL 协议）；SQL Server、Oracle、ClickHouse、Hive、MaxCompute、文件上传与 API 在类型列表中显示为“即将支持”。元数据同步在请求内同步执行（上限 5000 张表），尚无定时同步；预览脱敏依据语义层中登记的物理表列，指向同一数据库的另一个数据源不会继承这些标记。
 - 订阅报告写入发件箱表 `report_outbox`，邮件/IM 投递由外部中继负责。

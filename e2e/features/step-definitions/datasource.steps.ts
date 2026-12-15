@@ -1,0 +1,186 @@
+import { Given, Then, When, type DataTable } from '@cucumber/cucumber'
+import { expect } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+
+const form = (w: BiWorld) => w.page.getByRole('form', { name: '连接信息' })
+
+When(
+  'I start creating a data source of type {string}',
+  async function (this: BiWorld, type: string) {
+    await this.page.getByRole('button', { name: '新建数据源' }).click()
+    await this.page.getByRole('button', { name: new RegExp(`^${type}`) }).click()
+    await expect(form(this)).toBeVisible()
+  },
+)
+
+When('I fill in the connection form:', async function (this: BiWorld, table: DataTable) {
+  for (const [label, value] of table.raw()) {
+    await form(this)
+      .getByLabel(label, { exact: true })
+      .fill(value ?? '')
+  }
+})
+
+When('I test the connection', async function (this: BiWorld) {
+  await form(this).getByRole('button', { name: '测试连接' }).click()
+})
+
+Then('the connection test should succeed', async function (this: BiWorld) {
+  await expect(form(this).getByRole('status')).toContainText('连接成功')
+})
+
+Then(
+  'the connection test should fail with {string}',
+  async function (this: BiWorld, title: string) {
+    await expect(form(this).getByRole('alert')).toContainText(title, { timeout: 20_000 })
+  },
+)
+
+Then('the hint should mention {string}', async function (this: BiWorld, text: string) {
+  await expect(form(this).getByRole('alert')).toContainText(text)
+})
+
+Then('saving should wait for a successful connection test', async function (this: BiWorld) {
+  await expect(form(this).getByRole('button', { name: '保存' })).toBeDisabled()
+})
+
+When('I save the data source', async function (this: BiWorld) {
+  await form(this).getByRole('button', { name: '保存' }).click()
+})
+
+Then(
+  'I should see the data source {string} with status {string}',
+  async function (this: BiWorld, name: string, status: string) {
+    const heading = this.page.getByRole('heading', { level: 2, name: new RegExp(name) })
+    await expect(heading).toBeVisible()
+    await expect(heading).toContainText(status)
+  },
+)
+
+Then('the synced tables should include {string}', async function (this: BiWorld, table: string) {
+  await expect(
+    this.page.getByRole('list', { name: '表' }).getByRole('button', { name: new RegExp(table) }),
+  ).toBeVisible()
+})
+
+When('I open the table {string}', async function (this: BiWorld, table: string) {
+  await this.page
+    .getByRole('list', { name: '表' })
+    .getByRole('button', { name: new RegExp(table) })
+    .click()
+  await expect(this.page.getByRole('table', { name: '字段' })).toBeVisible()
+})
+
+Then('I should see the column {string}', async function (this: BiWorld, column: string) {
+  await expect(
+    this.page.getByRole('table', { name: '字段' }).getByRole('cell', { name: column, exact: true }),
+  ).toBeVisible()
+})
+
+When('I preview the data', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '预览数据' }).click()
+  await expect(this.page.getByRole('table', { name: '数据预览' })).toBeVisible()
+})
+
+Then('I should see sample rows', async function (this: BiWorld) {
+  const rows = this.page.getByRole('table', { name: '数据预览' }).getByRole('row')
+  await expect(rows.nth(1)).toBeVisible()
+  expect(await rows.count()).toBeGreaterThan(1)
+})
+
+Then('the column {string} should be masked', async function (this: BiWorld, column: string) {
+  const preview = this.page.getByRole('table', { name: '数据预览' })
+  const headers = await preview.getByRole('columnheader').allTextContents()
+  const index = headers.findIndex((h) => h.toLowerCase() === column)
+  expect(index).toBeGreaterThanOrEqual(0)
+  const values = await preview.getByRole('row').nth(1).getByRole('cell').nth(index).textContent()
+  expect(values).toBe('******')
+  await expect(this.page.getByText(`已脱敏：${column}`)).toBeVisible()
+})
+
+Given(
+  'a data source {string} with key {string} connected to {string}',
+  async function (this: BiWorld, name: string, key: string, database: string) {
+    await this.page
+      .getByRole('navigation', { name: '主导航' })
+      .getByRole('button', { name: '数据源' })
+      .click()
+    await this.page.getByRole('button', { name: '新建数据源' }).click()
+    await this.page.getByRole('button', { name: /^H2 内存库/ }).click()
+    await form(this).getByLabel('显示名称', { exact: true }).fill(name)
+    await form(this).getByLabel('标识', { exact: true }).fill(key)
+    await form(this).getByLabel('内存库名称', { exact: true }).fill(database)
+    await form(this).getByLabel('用户名', { exact: true }).fill('sa')
+    await form(this).getByRole('button', { name: '测试连接' }).click()
+    await expect(form(this).getByRole('status')).toContainText('连接成功')
+    await form(this).getByRole('button', { name: '保存' }).click()
+    await expect(this.page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+  },
+)
+
+When(
+  'I edit the data source and rename it to {string}',
+  async function (this: BiWorld, name: string) {
+    await this.page.getByRole('button', { name: '编辑', exact: true }).click()
+    const password = form(this).getByLabel('密码', { exact: true })
+    await expect(password).toHaveAttribute('placeholder', '已保存，留空则不修改')
+    await expect(password).toHaveValue('')
+    await form(this).getByLabel('显示名称', { exact: true }).fill(name)
+    await expect(form(this).getByRole('button', { name: '保存' })).toBeEnabled()
+    await form(this).getByRole('button', { name: '保存' }).click()
+  },
+)
+
+Then('the activity log should show {string}', async function (this: BiWorld, action: string) {
+  await this.page.getByRole('tab', { name: '操作记录' }).click()
+  await expect(
+    this.page
+      .getByRole('table', { name: '操作记录' })
+      .getByRole('cell', { name: action, exact: true }),
+  ).toBeVisible()
+})
+
+When('I delete the data source', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '删除', exact: true }).click()
+  const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
+  await expect(dialog).toContainText('不可撤销')
+  await dialog.getByRole('button', { name: '确认删除' }).click()
+})
+
+Then('the data source list should not show {string}', async function (this: BiWorld, name: string) {
+  const list = this.page.getByRole('table', { name: '数据源' })
+  await expect(list).toBeVisible()
+  await expect(list.getByRole('button', { name, exact: true })).toHaveCount(0)
+})
+
+When('I open the data source {string}', async function (this: BiWorld, name: string) {
+  await this.page
+    .getByRole('table', { name: '数据源' })
+    .getByRole('button', { name, exact: true })
+    .click()
+  await expect(this.page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+})
+
+Then('I should be told the source is managed by the deployment', async function (this: BiWorld) {
+  await expect(this.page.getByText('内置数据源由部署配置管理')).toBeVisible()
+})
+
+Then('I should not be offered to delete it', async function (this: BiWorld) {
+  await expect(this.page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
+  await expect(this.page.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
+})
+
+When('I open the detail tab {string}', async function (this: BiWorld, tab: string) {
+  await this.page.getByRole('tab', { name: new RegExp(`^${tab}`) }).click()
+})
+
+Then('I should see the datasets that use it', async function (this: BiWorld) {
+  const list = this.page.getByRole('list', { name: '引用的数据集' })
+  await expect(list).toBeVisible()
+  expect(await list.getByRole('listitem').count()).toBeGreaterThan(0)
+})
+
+Then('I should be refused access to data sources', async function (this: BiWorld) {
+  await expect(this.page.getByRole('alert')).toContainText('数据管理员')
+  await expect(this.page.getByRole('button', { name: '新建数据源' })).toHaveCount(0)
+})
