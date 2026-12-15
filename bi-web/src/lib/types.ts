@@ -1,0 +1,106 @@
+export interface DemoUser {
+  name: string
+  roles: string[]
+  clearance: number
+}
+
+export interface SessionInfo {
+  id: string
+  title: string
+  createdAt: string
+}
+
+export interface SessionEvent {
+  sessionId: string
+  seq: number
+  type: string
+  payload: Record<string, unknown>
+  at: string
+}
+
+export interface Column {
+  name: string
+  role: 'dimension' | 'metric' | 'time' | 'compare' | string
+  label: string
+  unit?: string
+  format?: string
+  caliber?: string
+}
+
+export interface QueryResult {
+  status: string
+  columns: Column[]
+  rows: Record<string, unknown>[]
+  rowCount: number
+  truncated: boolean
+  resultId: string
+  warnings: string[]
+  lineage: { calibers: string[]; datasets: string[]; unverified: boolean }
+}
+
+export interface ChartSpec {
+  type: 'line' | 'bar' | 'kpi' | 'table' | string
+  x: string | null
+  y: string[]
+  series: string | null
+  percent: boolean
+}
+
+export interface TaskNode {
+  id: string
+  title: string
+  tool: string
+  status: string
+  dependsOn: string[]
+  summary: string | null
+  error: string | null
+}
+
+export interface PlanEdits {
+  addDimensions: string[]
+  removeNodes: string[]
+}
+
+export interface Claim {
+  text: string
+  kind: 'FACT' | 'INFERENCE'
+}
+
+export interface Report {
+  title: string
+  conclusion: string
+  claims: Claim[]
+}
+
+export interface Review {
+  verdict: 'PASS' | 'INSUFFICIENT_EVIDENCE' | 'FAIL'
+  credibility: 'HIGH' | 'MEDIUM' | 'LOW'
+  issues: { claim: number; severity: string; problem: string }[]
+  checkedFigures: number
+}
+
+export interface Catalog {
+  version: number
+  metrics: {
+    key: string
+    name: string
+    synonyms: string[]
+    description: string
+    domain: string
+    unit: string
+    defaultCaliber: string
+  }[]
+  dimensions: { key: string; name: string; synonyms: string[]; values: string[] }[]
+  verifiedQuestions: string[]
+}
+
+export interface SettlementCard {
+  id: string
+  type: string
+  status: string
+  title: string
+  proposedBy: string
+  evidence: string
+  caliber: string | null
+  replay: { caliber: string; maxAbsChange: number; rows: unknown[] } | null
+}
