@@ -36,6 +36,7 @@ export function WidgetCard({
   catalog,
   onPick,
   onAsk,
+  onAlert,
   toolbar,
 }: {
   dashboardId: string
@@ -50,6 +51,8 @@ export function WidgetCard({
   catalog: Catalog | null
   onPick: (dimension: string, value: string) => void
   onAsk: (question: string) => void
+  /** Opens the alert dialog for this widget's metric; absent when alerts are not offered. */
+  onAlert?: () => void
   toolbar?: React.ReactNode
 }) {
   const [loaded, setLoaded] = useState<Loaded>(NOTHING)
@@ -165,6 +168,20 @@ export function WidgetCard({
                     在问数中追问
                   </button>
                 </li>
+                {onAlert && (
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu(false)
+                        onAlert()
+                      }}
+                    >
+                      设置告警
+                    </button>
+                  </li>
+                )}
                 <li role="none">
                   <button
                     type="button"

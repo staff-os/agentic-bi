@@ -55,3 +55,23 @@ Feature: Automated WCAG AA scan of the main pages
     Then the page should have no "AA" accessibility violations
     When I open the widget dialog
     Then the page should have no "AA" accessibility violations
+
+  Scenario: Subscriptions and alerts, the alert dialog and the messages
+    Given "sam" has shared a dashboard "无障碍订阅" filtered by "channel" with the widgets:
+      | title  | question |
+      | 上周GMV | 上周GMV   |
+    And I am signed in as "sam"
+    When I open the "看板" tab
+    And I open the dashboard "无障碍订阅"
+    And I subscribe to the dashboard as "无障碍订阅 · 每周一" for "alice"
+    When I open the "订阅与告警" tab
+    Then the page should have no "AA" accessibility violations
+    When I start a new alert "无障碍告警" on "GMV" split by "大区" when it drops more than "5" percent
+    And I try the alert
+    Then the trial should fire for "华东"
+    And the page should have no "AA" accessibility violations
+    When I save the alert
+    And I run "无障碍告警" now
+    And I open the messages
+    Then I should see the message "【告警】无障碍告警"
+    And the page should have no "AA" accessibility violations

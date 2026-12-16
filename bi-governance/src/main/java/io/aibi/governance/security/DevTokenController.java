@@ -1,9 +1,14 @@
 package io.aibi.governance.security;
 
+import io.aibi.common.Scope;
+import io.aibi.common.directory.UserProfile;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -44,6 +49,40 @@ public class DevTokenController {
     this.encoder = NimbusJwtEncoder.withSecretKey(SecurityConfig.key(props)).build();
   }
 
+  /**
+   * The demo users as directory entries, so they can be picked as recipients before they first sign
+   * in.
+   *
+   * @param seen when to record them as last seen
+   * @return one profile per demo user
+   */
+  public static List<UserProfile> profiles(Instant seen) {
+    return USERS.entrySet().stream()
+        .sorted(Map.Entry.comparingByKey())
+        .map(e -> {
+          Map<String, Object> u = e.getValue();
+          List<String> roles = strings(u.get("roles"));
+          Map<String, List<String>> attrs = new LinkedHashMap<>();
+          if (u.get("attrs") instanceof Map<?, ?> m) {
+            m.forEach((k, v) -> attrs.put(String.valueOf(k), strings(v)));
+          }
+          Scope scope =
+              new Scope(
+                  "t1",
+                  "w1",
+                  e.getKey(),
+                  new LinkedHashSet<>(roles),
+                  attrs,
+                  ((Number) u.get("clearance")).intValue());
+          return new UserProfile(scope, (String) u.get("name"), e.getKey() + "@example.com", seen);
+        })
+        .toList();
+  }
+
+  private static List<String> strings(@Nullable Object value) {
+    return value instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.of();
+  }
+
   private static Map<String, Object> user(
       String name, List<String> roles, Map<String, Object> attrs, int clearance) {
     return Map.of("name", name, "roles", roles, "attrs", attrs, "clearance", clearance);
@@ -70,6 +109,7 @@ public class DevTokenController {
             .claim("tenant", "t1")
             .claim("workspace", "w1")
             .claim("name", u.get("name"))
+            .claim("email", user + "@example.com")
             .claim("roles", u.get("roles"))
             .claim("attrs", u.get("attrs"))
             .claim("clearance", u.get("clearance"))

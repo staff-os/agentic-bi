@@ -1,0 +1,61 @@
+@core
+Feature: Subscriptions, alerts and messages
+  Analysts subscribe colleagues to a dashboard and set alerts on metrics. Every scheduled message
+  is computed with each recipient's own data permissions, arrives in the message center, and an
+  alert leads straight to an analysis of why the metric moved.
+
+  Scenario: A subscription sends each recipient their own numbers
+    Given "sam" has shared a dashboard "E2E 订阅周报" filtered by "channel" with the widgets:
+      | title    | question      |
+      | 各大区GMV | 上周各大区的GMV |
+      | 上周GMV   | 上周GMV        |
+    And I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 订阅周报"
+    And I subscribe to the dashboard as "E2E 周报订阅" for "bob"
+    Then I should be told "已订阅「E2E 周报订阅」"
+    When I open the "订阅与告警" tab
+    And I open the list "订阅"
+    And I run "E2E 周报订阅" now
+    Then I should be told "「E2E 周报订阅」发送完成：已发送 2 人"
+    When I open the messages
+    Then the message "【订阅】E2E 周报订阅" should show "华东" but not "华南"
+    Given I am signed in as "bob"
+    When I open the messages
+    Then the message "【订阅】E2E 周报订阅" should show "华南" but not "华东"
+
+  Scenario: An alert finds a drop and leads to an analysis of why
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new alert "E2E GMV 周环比" on "GMV" split by "大区" when it drops more than "5" percent
+    And I try the alert
+    Then the trial should fire for "华东"
+    When I save the alert
+    And I run "E2E GMV 周环比" now
+    Then I should be told "「E2E GMV 周环比」检查完成：触发 1 人"
+    And I should have unread messages
+    When I open the messages
+    And I follow "分析原因" in the message "【告警】E2E GMV 周环比 · 华东"
+    Then I should see an analysis plan waiting for confirmation
+
+  Scenario: A KPI widget's menu starts an alert on its metric
+    Given "sam" has shared a dashboard "E2E 指标卡告警" filtered by "channel" with the widgets:
+      | title  | question |
+      | 上周GMV | 上周GMV   |
+    And I am signed in as "sam"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 指标卡告警"
+    And I set an alert on the widget "上周GMV"
+    Then the alert dialog should watch "GMV" every week
+    When I save the alert
+    Then I should be told "已新建告警「上周GMV告警」"
+
+  Scenario: Viewers receive messages but cannot create subscriptions or alerts
+    Given "sam" has run an order count alert "E2E 订单数提醒" for "guest"
+    And I am signed in as "guest"
+    When I open the "订阅与告警" tab
+    Then I should not be offered to create an alert
+    When I open the messages
+    Then I should see the message "【告警】E2E 订单数提醒"
+    When I mark the message "【告警】E2E 订单数提醒" as read
+    Then the message "【告警】E2E 订单数提醒" should be read

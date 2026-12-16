@@ -75,6 +75,66 @@ describe('api', () => {
       '/api/v1/dev/users',
     ])
   })
+
+  it('reaches the monitor and inbox endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    const alert = {
+      type: 'alert' as const,
+      metric: 'gmv',
+      grain: 'week' as const,
+      condition: { kind: 'threshold' as const, op: '<' as const, value: 1 },
+      time: '09:00',
+      recipients: ['a'],
+      channels: ['inbox' as const],
+    }
+    const sub = {
+      type: 'subscription' as const,
+      dashboard: 'd',
+      cadence: { every: 'day' as const, time: '09:00' },
+      recipients: ['a'],
+      channels: ['inbox' as const],
+    }
+    await api.monitor.capabilities()
+    await api.monitor.recipients()
+    await api.monitor.list('ALERT')
+    await api.monitor.get('al1')
+    await api.monitor.create('告警', alert)
+    await api.monitor.create('订阅', sub)
+    await api.monitor.update('al1', 3, '告警', alert)
+    await api.monitor.setEnabled('al1', false)
+    await api.monitor.run('al1')
+    await api.monitor.runs('al1')
+    await api.monitor.tryAlert(alert)
+    await api.inbox.list('ALERT')
+    await api.inbox.unread()
+    await api.inbox.read('m1')
+    await api.inbox.readAll()
+    fetchMock.mockImplementation(async () => new Response(null, { status: 204 }))
+    await api.monitor.remove('al1')
+    const calls = fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${String(c[0])}`)
+    expect(calls).toEqual([
+      'GET /api/v1/monitor/capabilities',
+      'GET /api/v1/monitor/recipients',
+      'GET /api/v1/monitor/items?kind=ALERT',
+      'GET /api/v1/monitor/items/al1',
+      'POST /api/v1/monitor/alerts',
+      'POST /api/v1/monitor/subscriptions',
+      'PUT /api/v1/monitor/items/al1?version=3',
+      'PUT /api/v1/monitor/items/al1/enabled',
+      'POST /api/v1/monitor/items/al1/run',
+      'GET /api/v1/monitor/items/al1/runs',
+      'POST /api/v1/monitor/alerts/try',
+      'GET /api/v1/inbox?kind=ALERT',
+      'GET /api/v1/inbox/unread',
+      'POST /api/v1/inbox/m1/read',
+      'POST /api/v1/inbox/read-all',
+      'DELETE /api/v1/monitor/items/al1',
+    ])
+    expect(JSON.parse(String(fetchMock.mock.calls[4]?.[1]?.body))).toEqual({
+      name: '告警',
+      spec: alert,
+    })
+  })
 })
 
 describe('followSession', () => {

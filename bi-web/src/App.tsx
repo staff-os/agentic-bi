@@ -4,11 +4,17 @@ import { ChatView } from './components/ChatView'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
+import { InboxView } from './components/monitor/InboxView'
+import { MonitorView } from './components/monitor/MonitorView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
 import type { DemoUser } from './lib/types'
 
-type Tab = 'chat' | 'dashboard' | 'catalog' | 'datasource' | 'dataset' | 'steward'
+type Tab =
+  'chat' | 'dashboard' | 'monitor' | 'catalog' | 'datasource' | 'dataset' | 'steward' | 'inbox'
+
+/** How often the unread count is refreshed while the app is open. */
+const UNREAD_EVERY_MS = 60_000
 
 /** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
 function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
@@ -52,11 +58,17 @@ export function App() {
   const [visit, setVisit] = useState(0)
   // A question picked elsewhere (e.g. after publishing a dataset) to ask in 问数.
   const [question, setQuestion] = useState('')
+  // Whether to ask that question right away.
+  const [autoAsk, setAutoAsk] = useState(false)
   // A table picked in a data source's detail to start a dataset on.
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(null)
   const [canBuild, setCanBuild] = useState(false)
+  // A subscription or alert rule to show first in 订阅与告警.
+  const [item, setItem] = useState<string | null>(null)
+  const [unread, setUnread] = useState(0)
+  const [unreadTick, setUnreadTick] = useState(0)
 
   useEffect(() => {
     if (!user) return
@@ -65,6 +77,28 @@ export function App() {
       () => setCanBuild(false),
     )
   }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    const refresh = () =>
+      api.inbox.unread().then(
+        (u) => setUnread(u.count),
+        () => undefined,
+      )
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), UNREAD_EVERY_MS)
+    return () => window.clearInterval(timer)
+  }, [user, tab, unreadTick])
+
+  const go = (next: Tab) => {
+    setTab(next)
+    setQuestion('')
+    setAutoAsk(false)
+    setModelOn(null)
+    setBoard(null)
+    setItem(null)
+    setVisit((v) => v + 1)
+  }
 
   if (!user) {
     return (
@@ -79,6 +113,7 @@ export function App() {
   const tabs: [Tab, string][] = [
     ['chat', '问数'],
     ['dashboard', '看板'],
+    ['monitor', '订阅与告警'],
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
     ['dataset', '数据集'],
@@ -94,18 +129,21 @@ export function App() {
               type="button"
               key={key}
               aria-current={tab === key ? 'page' : undefined}
-              onClick={() => {
-                setTab(key)
-                setQuestion('')
-                setModelOn(null)
-                setBoard(null)
-                setVisit((v) => v + 1)
-              }}
+              onClick={() => go(key)}
             >
               {label}
             </button>
           ))}
         </nav>
+        <button
+          type="button"
+          className="inbox-button"
+          aria-current={tab === 'inbox' ? 'page' : undefined}
+          aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
+          onClick={() => go('inbox')}
+        >
+          消息{unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
+        </button>
         <span className="user">{user}</span>
         <button
           type="button"
@@ -121,6 +159,7 @@ export function App() {
         <ChatView
           key={visit}
           initialText={question}
+          autoAsk={autoAsk}
           canBuildDashboards={canBuild}
           onOpenDashboard={(id) => {
             setBoard(id)
@@ -136,10 +175,50 @@ export function App() {
           openId={board}
           onAsk={(q) => {
             setQuestion(q)
+            setAutoAsk(false)
             setTab('chat')
             setVisit((v) => v + 1)
           }}
         />
+      )}
+      {tab === 'monitor' && (
+        <main className="datasources">
+          <MonitorView
+            key={visit}
+            me={user}
+            focus={item}
+            onRan={() => setUnreadTick((t) => t + 1)}
+            onOpenDashboard={(id) => {
+              setBoard(id)
+              setTab('dashboard')
+              setVisit((v) => v + 1)
+            }}
+          />
+        </main>
+      )}
+      {tab === 'inbox' && (
+        <main className="datasources">
+          <InboxView
+            key={visit}
+            onRead={() => setUnreadTick((t) => t + 1)}
+            onAsk={(q) => {
+              setQuestion(q)
+              setAutoAsk(true)
+              setTab('chat')
+              setVisit((v) => v + 1)
+            }}
+            onOpenDashboard={(id) => {
+              setBoard(id)
+              setTab('dashboard')
+              setVisit((v) => v + 1)
+            }}
+            onOpenItem={(id) => {
+              setItem(id)
+              setTab('monitor')
+              setVisit((v) => v + 1)
+            }}
+          />
+        </main>
       )}
       {tab === 'catalog' && <CatalogView />}
       {tab === 'datasource' && (
@@ -158,6 +237,7 @@ export function App() {
           preset={modelOn}
           onAsk={(q) => {
             setQuestion(q)
+            setAutoAsk(false)
             setTab('chat')
             setVisit((v) => v + 1)
           }}

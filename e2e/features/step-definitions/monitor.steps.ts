@@ -1,0 +1,170 @@
+import { Given, Then, When } from '@cucumber/cucumber'
+import { expect, type Locator } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+import { send, signedIn } from './dashboard.steps.ts'
+
+const DATA_TIMEOUT = 20_000
+
+const message = (w: BiWorld, title: string): Locator =>
+  w.page.getByRole('article', { name: title }).first()
+
+const inboxButton = (w: BiWorld): Locator => w.page.getByRole('button', { name: /^消息/ })
+
+// ------------------------------------------------------------------ setup through the API
+
+Given(
+  '{string} has run an order count alert {string} for {string}',
+  async function (this: BiWorld, owner: string, name: string, recipient: string) {
+    const { api, token } = await signedIn(owner)
+    try {
+      const item = await send<{ id: string }>(api, token, 'post', '/api/v1/monitor/alerts', {
+        name,
+        spec: {
+          type: 'alert',
+          metric: 'order_cnt',
+          grain: 'week',
+          condition: { kind: 'threshold', op: '>', value: 0 },
+          time: '09:00',
+          recipients: [owner, recipient],
+          channels: ['inbox'],
+        },
+      })
+      const run = await send<{ status: string }>(
+        api,
+        token,
+        'post',
+        `/api/v1/monitor/items/${item.id}/run`,
+      )
+      expect(run.status).toBe('TRIGGERED')
+    } finally {
+      await api.dispose()
+    }
+  },
+)
+
+// ------------------------------------------------------------------ subscriptions
+
+When(
+  'I subscribe to the dashboard as {string} for {string}',
+  async function (this: BiWorld, name: string, recipient: string) {
+    await this.page.getByRole('button', { name: '订阅', exact: true }).click()
+    const dialog = this.page.getByRole('dialog', { name: '订阅看板' })
+    await dialog.getByLabel('名称').fill(name)
+    await dialog.getByLabel('添加收件人').selectOption(recipient)
+    await expect(dialog.getByRole('listitem').filter({ hasText: `（${recipient}）` })).toBeVisible()
+    await dialog.getByRole('button', { name: '保存订阅' }).click()
+    await expect(dialog).toBeHidden()
+  },
+)
+
+When('I open the list {string}', async function (this: BiWorld, list: string) {
+  await this.page.getByRole('tab', { name: new RegExp(`^${list}`) }).click()
+})
+
+When('I run {string} now', async function (this: BiWorld, name: string) {
+  const table = this.page.getByRole('table', { name: /^(订阅|告警)$/ })
+  const row = table.getByRole('row').filter({ hasText: name })
+  await expect(row).toHaveCount(1)
+  // The actions sit on the row right after the item's own row.
+  const actions = row.locator('xpath=following-sibling::tr[1]')
+  await actions.getByRole('button', { name: /^立即(检查|发送)$/ }).click()
+})
+
+Then('I should be told {string}', async function (this: BiWorld, text: string) {
+  await expect(this.page.getByRole('status').filter({ hasText: text })).toBeVisible({
+    timeout: DATA_TIMEOUT,
+  })
+})
+
+// ------------------------------------------------------------------ alerts
+
+When(
+  'I start a new alert {string} on {string} split by {string} when it drops more than {string} percent',
+  async function (this: BiWorld, name: string, metric: string, split: string, percent: string) {
+    await this.page.getByRole('button', { name: '新建告警' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建告警' })
+    await dialog.getByLabel('名称').fill(name)
+    await dialog.getByLabel('指标').selectOption({ label: metric })
+    await dialog.getByLabel('拆分维度').selectOption({ label: split })
+    await dialog.getByLabel('变化幅度').fill(percent)
+  },
+)
+
+When('I try the alert', async function (this: BiWorld) {
+  await this.page.getByRole('dialog').getByRole('button', { name: '试运行' }).click()
+})
+
+Then('the trial should fire for {string}', async function (this: BiWorld, member: string) {
+  const result = this.page.getByRole('dialog').getByRole('table', { name: '试运行结果' })
+  await expect(result).toBeVisible({ timeout: DATA_TIMEOUT })
+  await expect(result.getByRole('row').filter({ hasText: member })).toContainText('会触发')
+})
+
+When('I save the alert', async function (this: BiWorld) {
+  const dialog = this.page.getByRole('dialog')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog).toBeHidden()
+})
+
+When('I set an alert on the widget {string}', async function (this: BiWorld, title: string) {
+  const widget = this.page.getByRole('region', { name: title, exact: true })
+  await expect(widget.locator('.kpi-value')).toBeVisible({ timeout: DATA_TIMEOUT })
+  await widget.getByRole('button', { name: `${title}的更多操作` }).click()
+  await widget.getByRole('menuitem', { name: '设置告警' }).click()
+})
+
+Then(
+  'the alert dialog should watch {string} every week',
+  async function (this: BiWorld, metric: string) {
+    const dialog = this.page.getByRole('dialog', { name: '新建告警' })
+    await expect(dialog.getByLabel('指标').locator('option:checked')).toHaveText(metric)
+    await expect(dialog.getByRole('radio', { name: '每周一检查上周' })).toBeChecked()
+  },
+)
+
+Then('I should not be offered to create an alert', async function (this: BiWorld) {
+  await expect(this.page.getByRole('heading', { name: '订阅与告警' })).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '新建告警' })).toHaveCount(0)
+})
+
+// ------------------------------------------------------------------ messages
+
+When('I open the messages', async function (this: BiWorld) {
+  await inboxButton(this).click()
+  await expect(this.page.getByRole('heading', { name: '消息', exact: true })).toBeVisible()
+})
+
+Then('I should have unread messages', async function (this: BiWorld) {
+  await expect(inboxButton(this)).toHaveAccessibleName(/条未读/)
+})
+
+Then('I should see the message {string}', async function (this: BiWorld, title: string) {
+  await expect(this.page.getByRole('article', { name: new RegExp(`^${title}`) })).not.toHaveCount(0)
+})
+
+Then(
+  'the message {string} should show {string} but not {string}',
+  async function (this: BiWorld, title: string, shown: string, hidden: string) {
+    const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
+    await expect(m).toContainText(shown)
+    await expect(m).not.toContainText(hidden)
+  },
+)
+
+When(
+  'I follow {string} in the message {string}',
+  async function (this: BiWorld, action: string, title: string) {
+    await message(this, title).getByRole('button', { name: action }).click()
+  },
+)
+
+When('I mark the message {string} as read', async function (this: BiWorld, title: string) {
+  const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
+  await m.getByRole('button', { name: '标为已读' }).click()
+})
+
+Then('the message {string} should be read', async function (this: BiWorld, title: string) {
+  const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
+  await expect(m.getByLabel('已读')).toBeVisible()
+  await expect(m.getByRole('button', { name: '标为已读' })).toHaveCount(0)
+})

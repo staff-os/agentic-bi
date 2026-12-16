@@ -33,7 +33,14 @@ export function DashboardsView({
   return (
     <main className="datasources dashboards">
       {open ? (
-        <DashboardPage id={open} catalog={catalog} onBack={() => setOpen(null)} onAsk={onAsk} />
+        <DashboardPage
+          id={open}
+          me={user}
+          canSubscribe={canCreate}
+          catalog={catalog}
+          onBack={() => setOpen(null)}
+          onAsk={onAsk}
+        />
       ) : (
         <DashboardList user={user} canCreate={canCreate} onOpen={setOpen} />
       )}

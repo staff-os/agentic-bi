@@ -21,7 +21,10 @@ import {
   type Widget,
 } from '../../lib/dashboard'
 import { formatTime } from '../../lib/datasource'
+import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
+import { AlertDialog } from '../monitor/AlertDialog'
+import { SubscribeDialog } from '../monitor/SubscribeDialog'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { WidgetCard } from './WidgetCard'
@@ -32,11 +35,16 @@ type Editing = { kind: 'new' } | { kind: 'edit'; widget: Widget } | { kind: 'fil
 /** One dashboard: viewing with filters, or editing its draft. */
 export function DashboardPage({
   id,
+  me,
+  canSubscribe,
   catalog,
   onBack,
   onAsk,
 }: {
   id: string
+  me: string
+  /** The caller may create subscriptions and alerts. */
+  canSubscribe: boolean
   catalog: Catalog | null
   onBack: () => void
   onAsk: (question: string) => void
@@ -53,6 +61,9 @@ export function DashboardPage({
   const [refresh, setRefresh] = useState(0)
   const [dialog, setDialog] = useState<Editing>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [monitor, setMonitor] = useState<
+    { kind: 'subscribe' } | { kind: 'alert'; widget: Widget } | null
+  >(null)
 
   const load = useCallback(
     (keepState: boolean) =>
@@ -257,6 +268,11 @@ export function DashboardPage({
               刷新
             </button>
           )}
+          {!editing && canSubscribe && view.published && (
+            <button type="button" onClick={() => setMonitor({ kind: 'subscribe' })}>
+              订阅
+            </button>
+          )}
           {!editing && view.canEdit && (
             <button
               type="button"
@@ -398,6 +414,11 @@ export function DashboardPage({
               setState((s) => ({ ...s, linkage: toggleLinkage(s.linkage, dim, value) }))
             }
             onAsk={onAsk}
+            onAlert={
+              !editing && canSubscribe && catalog && w.kind === 'kpi'
+                ? () => setMonitor({ kind: 'alert', widget: w })
+                : undefined
+            }
             toolbar={toolbar(w, i)}
           />
         ))}
@@ -418,6 +439,38 @@ export function DashboardPage({
         <p className="muted" role="status">
           有未保存的修改。新增的筛选器和组件保存草稿后才会生效。
         </p>
+      )}
+      {monitor?.kind === 'subscribe' && view.published && (
+        <SubscribeDialog
+          me={me}
+          dashboard={id}
+          title={view.published.title}
+          widgets={view.published.widgets}
+          filters={stateFor(state, view.published)}
+          catalog={catalog}
+          initial={newSubscription(view.published.title, me)}
+          onSaved={(item) =>
+            setNotice({
+              ok: true,
+              text: `已订阅「${item.name}」（${item.cadence}），可在「订阅与告警」中管理。`,
+            })
+          }
+          onClose={() => setMonitor(null)}
+        />
+      )}
+      {monitor?.kind === 'alert' && catalog && (
+        <AlertDialog
+          me={me}
+          catalog={catalog}
+          initial={alertFromWidget(monitor.widget, me)}
+          onSaved={(item) =>
+            setNotice({
+              ok: true,
+              text: `已新建告警「${item.name}」（${item.cadence}），可在「订阅与告警」中管理。`,
+            })
+          }
+          onClose={() => setMonitor(null)}
+        />
       )}
       {dialog?.kind === 'filters' && draft && catalog && (
         <FilterDialog

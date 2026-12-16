@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, followSession } from '../lib/api'
 import type { SessionEvent, SessionInfo, TaskNode } from '../lib/types'
 import { EventCard } from './EventCard'
@@ -8,10 +8,13 @@ const SUGGESTIONS = ['上周各大区GMV', '近8周GMV趋势', '为什么上周�
 /** Conversations: one session at a time, events streamed and resumed over SSE. */
 export function ChatView({
   initialText = '',
+  autoAsk = false,
   canBuildDashboards = false,
   onOpenDashboard,
 }: {
   initialText?: string
+  /** Ask initialText right away instead of only filling the box (e.g. 分析原因 from an alert). */
+  autoAsk?: boolean
   /** Show 添加到看板 on answers (analysts, data stewards, admins). */
   canBuildDashboards?: boolean
   onOpenDashboard?: (id: string) => void
@@ -99,6 +102,14 @@ export function ChatView({
     },
     [current],
   )
+
+  // Ask once, even when effects run twice in development.
+  const asked = useRef(false)
+  useEffect(() => {
+    if (!autoAsk || !initialText.trim() || asked.current) return
+    asked.current = true
+    void Promise.resolve().then(() => send(initialText))
+  }, [autoAsk, initialText, send])
 
   return (
     <div className="chat">

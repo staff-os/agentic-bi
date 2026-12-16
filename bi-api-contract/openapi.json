@@ -572,6 +572,14 @@
         },
         "type" : "object"
       },
+      "EnabledRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "FieldSpec" : {
         "properties" : {
           "alias" : {
@@ -740,6 +748,44 @@
         },
         "type" : "object"
       },
+      "InboxMessage" : {
+        "properties" : {
+          "body" : {
+            "$ref" : "#/components/schemas/MessageBody"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dedupKey" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "SUBSCRIPTION", "ALERT", "SYSTEM" ],
+            "type" : "string"
+          },
+          "readAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Issue" : {
         "properties" : {
           "level" : {
@@ -848,6 +894,7 @@
         },
         "type" : "object"
       },
+      "JsonNode" : { },
       "KeyPair" : {
         "properties" : {
           "baseColumn" : {
@@ -910,6 +957,15 @@
         },
         "type" : "object"
       },
+      "MarkedCount" : {
+        "properties" : {
+          "marked" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Message" : {
         "properties" : {
           "text" : {
@@ -919,6 +975,66 @@
           }
         },
         "required" : [ "text" ],
+        "type" : "object"
+      },
+      "MessageAction" : {
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageBlock" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "items" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MessageBody" : {
+        "properties" : {
+          "actions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MessageAction"
+            },
+            "type" : "array"
+          },
+          "blocks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MessageBlock"
+            },
+            "type" : "array"
+          }
+        },
         "type" : "object"
       },
       "MetricInfo" : {
@@ -997,6 +1113,107 @@
             "type" : "array"
           },
           "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MonitorCapabilities" : {
+        "properties" : {
+          "canCreate" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "MonitorItemView" : {
+        "properties" : {
+          "cadence" : {
+            "type" : "string"
+          },
+          "canEdit" : {
+            "type" : "boolean"
+          },
+          "condition" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "failures" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "SUBSCRIPTION", "ALERT" ],
+            "type" : "string"
+          },
+          "last" : {
+            "$ref" : "#/components/schemas/MonitorRun"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "pausedReason" : {
+            "type" : "string"
+          },
+          "spec" : {
+            "$ref" : "#/components/schemas/JsonNode"
+          },
+          "target" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MonitorRun" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "firedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "manual" : {
+            "type" : "boolean"
+          },
+          "recipients" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecipientResult"
+            },
+            "type" : "array"
+          },
+          "status" : {
+            "enum" : [ "SENT", "SKIPPED", "PARTIAL", "FAILED", "TRIGGERED", "QUIET" ],
+            "type" : "string"
+          },
+          "summary" : {
             "type" : "string"
           }
         },
@@ -1245,6 +1462,35 @@
           },
           "widget" : {
             "$ref" : "#/components/schemas/Widget"
+          }
+        },
+        "type" : "object"
+      },
+      "Recipient" : {
+        "properties" : {
+          "email" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RecipientResult" : {
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "SENT", "SKIPPED", "PARTIAL", "FAILED", "TRIGGERED", "QUIET" ],
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1732,6 +1978,40 @@
         },
         "type" : "object"
       },
+      "Trial" : {
+        "properties" : {
+          "checks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TrialRow"
+            },
+            "type" : "array"
+          },
+          "period" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TrialRow" : {
+        "properties" : {
+          "base" : {
+            "type" : "string"
+          },
+          "fired" : {
+            "type" : "boolean"
+          },
+          "member" : {
+            "type" : "string"
+          },
+          "rate" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TypeView" : {
         "properties" : {
           "available" : {
@@ -1771,6 +2051,15 @@
           },
           "versions" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UnreadCount" : {
+        "properties" : {
+          "count" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -3438,6 +3727,420 @@
           }
         },
         "tags" : [ "evolution-controller" ]
+      }
+    },
+    "/api/v1/inbox" : {
+      "get" : {
+        "operationId" : "listInbox",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "kind",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "SUBSCRIPTION", "ALERT", "SYSTEM" ],
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/InboxMessage"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "inbox-controller" ]
+      }
+    },
+    "/api/v1/inbox/read-all" : {
+      "post" : {
+        "operationId" : "readAllInbox",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MarkedCount"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "inbox-controller" ]
+      }
+    },
+    "/api/v1/inbox/unread" : {
+      "get" : {
+        "operationId" : "unreadInbox",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UnreadCount"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "inbox-controller" ]
+      }
+    },
+    "/api/v1/inbox/{id}/read" : {
+      "post" : {
+        "operationId" : "readInboxMessage",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "inbox-controller" ]
+      }
+    },
+    "/api/v1/monitor/alerts" : {
+      "post" : {
+        "operationId" : "createAlert",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorItemView"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/alerts/try" : {
+      "post" : {
+        "operationId" : "tryAlert",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Trial"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/capabilities" : {
+      "get" : {
+        "operationId" : "monitorCapabilities",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorCapabilities"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/items" : {
+      "get" : {
+        "operationId" : "listMonitorItems",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "kind",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "SUBSCRIPTION", "ALERT" ],
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MonitorItemView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/items/{id}" : {
+      "delete" : {
+        "operationId" : "deleteMonitorItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      },
+      "get" : {
+        "operationId" : "getMonitorItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateMonitorItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/items/{id}/enabled" : {
+      "put" : {
+        "operationId" : "setMonitorItemEnabled",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EnabledRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/items/{id}/run" : {
+      "post" : {
+        "operationId" : "runMonitorItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorRun"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/items/{id}/runs" : {
+      "get" : {
+        "operationId" : "listMonitorRuns",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MonitorRun"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/recipients" : {
+      "get" : {
+        "operationId" : "listRecipients",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Recipient"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/subscriptions" : {
+      "post" : {
+        "operationId" : "createSubscription",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MonitorItemView"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "monitor-controller" ]
       }
     },
     "/api/v1/plans/{id}" : {

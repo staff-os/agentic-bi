@@ -36,6 +36,17 @@ import type {
   Widget,
 } from './dashboard'
 import type {
+  InboxMessage,
+  ItemKind,
+  MessageKind,
+  MonitorItemView,
+  MonitorRun,
+  MonitorSpec,
+  Recipient,
+  AlertSpec,
+  Trial,
+} from './monitor'
+import type {
   Catalog,
   DemoUser,
   PlanEdits,
@@ -116,6 +127,8 @@ export const api = {
   dataSources: dataSourceApi(),
   datasets: datasetApi(),
   dashboards: dashboardApi(),
+  monitor: monitorApi(),
+  inbox: inboxApi(),
   /** A stored result as a CSV file (the result id comes from a query or widget). */
   resultCsv: async (resultId: string): Promise<Blob> => {
     const headers = new Headers()
@@ -132,6 +145,49 @@ function query(params: Record<string, string | undefined>): string {
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
   const s = q.toString()
   return s ? `?${s}` : ''
+}
+
+function monitorApi() {
+  const base = '/api/v1/monitor'
+  const item = (id: string) => `${base}/items/${encodeURIComponent(id)}`
+  const post = <T>(path: string, body?: unknown) =>
+    call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  return {
+    capabilities: () => call<{ canCreate: boolean }>(`${base}/capabilities`),
+    recipients: () => call<Recipient[]>(`${base}/recipients`),
+    list: (kind?: ItemKind) => call<MonitorItemView[]>(`${base}/items${query({ kind })}`),
+    get: (id: string) => call<MonitorItemView>(item(id)),
+    create: (name: string, spec: MonitorSpec) =>
+      post<MonitorItemView>(`${base}/${spec.type === 'alert' ? 'alerts' : 'subscriptions'}`, {
+        name,
+        spec,
+      }),
+    update: (id: string, version: number, name: string, spec: MonitorSpec) =>
+      call<MonitorItemView>(`${item(id)}?version=${version}`, {
+        method: 'PUT',
+        body: JSON.stringify({ name, spec }),
+      }),
+    remove: (id: string) => call<undefined>(item(id), { method: 'DELETE' }),
+    setEnabled: (id: string, enabled: boolean) =>
+      call<MonitorItemView>(`${item(id)}/enabled`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+      }),
+    run: (id: string) => post<MonitorRun>(`${item(id)}/run`),
+    runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
+    tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
+  }
+}
+
+function inboxApi() {
+  const base = '/api/v1/inbox'
+  return {
+    list: (kind?: MessageKind) => call<InboxMessage[]>(base + query({ kind })),
+    unread: () => call<{ count: number }>(`${base}/unread`),
+    read: (id: string) =>
+      call<undefined>(`${base}/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+    readAll: () => call<{ marked: number }>(`${base}/read-all`, { method: 'POST' }),
+  }
 }
 
 function dataSourceApi() {

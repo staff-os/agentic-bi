@@ -13,7 +13,7 @@ const figure = (w: BiWorld, title: string): Locator => widget(w, title).locator(
 
 // ------------------------------------------------------------------ setup through the API
 
-async function signedIn(user: string): Promise<{ api: APIRequestContext; token: string }> {
+export async function signedIn(user: string): Promise<{ api: APIRequestContext; token: string }> {
   const api = await request.newContext({ baseURL })
   const res = await api.post(`/api/v1/dev/token/${encodeURIComponent(user)}`)
   expect(res.ok()).toBe(true)
@@ -21,7 +21,7 @@ async function signedIn(user: string): Promise<{ api: APIRequestContext; token: 
   return { api, token }
 }
 
-async function send<T>(
+export async function send<T>(
   api: APIRequestContext,
   token: string,
   method: 'get' | 'post' | 'put',

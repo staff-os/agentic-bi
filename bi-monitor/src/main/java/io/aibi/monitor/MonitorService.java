@@ -1,0 +1,596 @@
+package io.aibi.monitor;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.common.Ids;
+import io.aibi.common.Scope;
+import io.aibi.common.directory.UserDirectory;
+import io.aibi.common.directory.UserProfile;
+import io.aibi.dashboard.DashboardService;
+import io.aibi.dashboard.DashboardService.DashboardView;
+import io.aibi.dashboard.DashboardSpec;
+import io.aibi.monitor.AlertEvaluator.Check;
+import io.aibi.monitor.AlertEvaluator.Outcome;
+import io.aibi.monitor.MessageBody.MessageAction;
+import io.aibi.monitor.MessageBody.MessageBlock;
+import io.aibi.monitor.MonitorItem.Kind;
+import io.aibi.monitor.MonitorRun.Status;
+import io.aibi.monitor.MonitorSpec.AlertSpec;
+import io.aibi.monitor.MonitorSpec.SubscriptionSpec;
+import io.aibi.query.QueryService;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.service.DependentAssetProvider;
+import io.aibi.semantic.service.SemanticRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
+import org.springframework.scheduling.support.CronExpression;
+
+/**
+ * Subscriptions and alert rules: who may create and change them, what a valid one is, running them
+ * on schedule or on demand, and pausing ones that keep failing.
+ */
+public final class MonitorService implements DependentAssetProvider {
+  /** Consecutive failed runs after which an item pauses itself. */
+  static final int MAX_FAILURES = 5;
+
+  private static final Duration INBOX_KEEP = Duration.ofDays(90);
+
+  private final MonitorStore store;
+  private final InboxStore inbox;
+  private final UserDirectory directory;
+  private final DashboardService dashboards;
+  private final QueryService queries;
+  private final SemanticRepository semantics;
+  private final Clock clock;
+  private final ZoneId zone;
+  private final Deliverer deliverer;
+  private final AlertEvaluator evaluator;
+  private final SubscriptionRunner subscriptions;
+  private final AlertRunner alerts;
+  private volatile Instant lastPurge = Instant.EPOCH;
+
+  public MonitorService(
+      MonitorStore store,
+      InboxStore inbox,
+      UserDirectory directory,
+      MailOutbox mail,
+      DashboardService dashboards,
+      QueryService queries,
+      SemanticRepository semantics,
+      Clock clock,
+      ZoneId zone) {
+    this.store = store;
+    this.inbox = inbox;
+    this.directory = directory;
+    this.dashboards = dashboards;
+    this.queries = queries;
+    this.semantics = semantics;
+    this.clock = clock;
+    this.zone = zone;
+    this.deliverer = new Deliverer(inbox, mail, clock);
+    this.evaluator = new AlertEvaluator(queries);
+    this.subscriptions = new SubscriptionRunner(dashboards, deliverer, zone);
+    this.alerts = new AlertRunner(evaluator, deliverer);
+  }
+
+  /**
+   * An item as listed.
+   *
+   * @param item the stored item
+   * @param kind subscription or alert
+   * @param cadence when it runs, as it reads
+   * @param next next scheduled run, or null when paused
+   * @param target dashboard title or metric name
+   * @param condition the alert condition as it reads, or null for subscriptions
+   * @param last the latest run, or null
+   * @param canEdit whether the caller may change it
+   */
+  public record ItemView(
+      MonitorItem item,
+      Kind kind,
+      String cadence,
+      @Nullable Instant next,
+      String target,
+      @Nullable String condition,
+      @Nullable MonitorRun last,
+      boolean canEdit) {}
+
+  /**
+   * A user who can receive messages.
+   *
+   * @param user user id
+   * @param name display name
+   * @param email whether e-mail can reach them
+   */
+  public record Recipient(String user, String name, boolean email) {}
+
+  /**
+   * A trial of an alert rule: what it would find now, for the caller.
+   *
+   * @param period the period checked, as it reads
+   * @param checks one row per value
+   */
+  public record Trial(String period, List<TrialRow> checks) {}
+
+  /**
+   * One value of a trial.
+   *
+   * @param member split value, or null
+   * @param value formatted value
+   * @param base formatted comparison value, or null
+   * @param rate formatted change, or null
+   * @param fired whether it would fire
+   */
+  public record TrialRow(
+      @Nullable String member,
+      String value,
+      @Nullable String base,
+      @Nullable String rate,
+      boolean fired) {}
+
+  // ------------------------------------------------------------------ access
+
+  public static boolean canCreate(Scope s) {
+    return DashboardService.canCreate(s);
+  }
+
+  private static boolean canEdit(MonitorItem i, Scope s) {
+    return i.tenant().equals(s.tenant()) && (s.isAdmin() || i.owner().equals(s.userId()));
+  }
+
+  private MonitorItem editable(Scope s, String id) {
+    MonitorItem i =
+        store
+            .find(id)
+            .filter(x -> x.tenant().equals(s.tenant()))
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "订阅或告警不存在"));
+    if (!canEdit(i, s)) {
+      // Others' items are not revealed.
+      throw new BiException(ErrorCode.NOT_FOUND, "订阅或告警不存在");
+    }
+    return i;
+  }
+
+  private static void requireCreate(Scope s) {
+    if (!canCreate(s)) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "查看者不能新建订阅或告警");
+    }
+  }
+
+  // ------------------------------------------------------------------ reads
+
+  public List<ItemView> list(Scope s, @Nullable Kind kind) {
+    return store.list(s.tenant()).stream()
+        .filter(i -> canEdit(i, s))
+        .filter(i -> kind == null || i.kind() == kind)
+        .sorted(Comparator.comparing(MonitorItem::createdAt).reversed())
+        .map(i -> view(i, s))
+        .toList();
+  }
+
+  public ItemView get(Scope s, String id) {
+    return view(editable(s, id), s);
+  }
+
+  public List<MonitorRun> runs(Scope s, String id) {
+    return store.runs(editable(s, id).id(), MonitorStore.KEEP_RUNS);
+  }
+
+  /** Users of the caller's tenant who can be recipients. */
+  public List<Recipient> recipients(Scope s) {
+    Instant now = clock.instant();
+    return directory.list(s.tenant()).stream()
+        .filter(p -> !p.stale(now))
+        .map(p -> new Recipient(p.userId(), p.name(), hasEmail(p)))
+        .toList();
+  }
+
+  private static boolean hasEmail(UserProfile p) {
+    String email = p.email();
+    return email != null && !email.isBlank();
+  }
+
+  private ItemView view(MonitorItem i, Scope s) {
+    MonitorSpec spec = i.spec();
+    String target;
+    String condition = null;
+    if (spec instanceof AlertSpec a) {
+      target =
+          semantics.current().metric(a.metric()).map(m -> m.name()).orElse(a.metric())
+              + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy()));
+      Double threshold = a.condition().value();
+      condition = a.condition().label(threshold == null ? "" : Values.number(threshold));
+    } else {
+      SubscriptionSpec sub = (SubscriptionSpec) spec;
+      target = dashboardTitle(s, sub.dashboard());
+    }
+    List<MonitorRun> last = store.runs(i.id(), 1);
+    return new ItemView(
+        i,
+        i.kind(),
+        spec.cadence().label(),
+        i.enabled() ? next(i) : null,
+        target,
+        condition,
+        last.isEmpty() ? null : last.get(0),
+        canEdit(i, s));
+  }
+
+  private String dashboardTitle(Scope s, String id) {
+    try {
+      DashboardView v = dashboards.get(s, id);
+      DashboardSpec shown = v.published() != null ? v.published() : v.draft();
+      return shown == null ? id : shown.title();
+    } catch (BiException e) {
+      return "（看板不可见）";
+    }
+  }
+
+  private String dimensionName(String key) {
+    return semantics.current().dimension(key).map(d -> d.name()).orElse(key);
+  }
+
+  // ------------------------------------------------------------------ changes
+
+  public ItemView create(Scope s, String name, MonitorSpec spec) {
+    requireCreate(s);
+    String n = MonitorRules.name(name);
+    Kind kind = spec instanceof AlertSpec ? Kind.ALERT : Kind.SUBSCRIPTION;
+    long mine =
+        store.list(s.tenant()).stream()
+            .filter(i -> i.owner().equals(s.userId()) && i.kind() == kind)
+            .count();
+    if (mine >= MonitorRules.MAX_PER_OWNER) {
+      throw MonitorRules.invalid(
+          "", "每人最多 " + MonitorRules.MAX_PER_OWNER + (kind == Kind.ALERT ? " 条告警规则" : " 个订阅"));
+    }
+    check(s, spec);
+    Instant now = clock.instant();
+    MonitorItem item =
+        new MonitorItem(
+            Ids.newId(kind == Kind.ALERT ? "al" : "sub"),
+            s.tenant(),
+            s.userId(),
+            n,
+            spec,
+            true,
+            null,
+            0,
+            null,
+            now,
+            now,
+            1);
+    store.insert(item);
+    return view(item, s);
+  }
+
+  public ItemView update(Scope s, String id, long version, String name, MonitorSpec spec) {
+    MonitorItem i = editable(s, id);
+    if (i.version() != version) {
+      throw conflict();
+    }
+    if (i.kind() != (spec instanceof AlertSpec ? Kind.ALERT : Kind.SUBSCRIPTION)) {
+      throw MonitorRules.invalid("type", "不能把订阅改成告警，或反之");
+    }
+    check(owner(i, s), spec);
+    MonitorItem saved =
+        store
+            .update(i.withSpec(MonitorRules.name(name), spec, clock.instant()))
+            .orElseThrow(MonitorService::conflict);
+    return view(saved, s);
+  }
+
+  public void delete(Scope s, String id) {
+    store.delete(editable(s, id).id());
+  }
+
+  public ItemView setEnabled(Scope s, String id, boolean on) {
+    MonitorItem i = editable(s, id);
+    MonitorItem changed = i.withEnabled(on, null, clock.instant());
+    if (on) {
+      // Resuming starts from now: no burst of runs for the time it was paused.
+      changed = changed.withFired(clock.instant());
+    }
+    return view(store.update(changed).orElseThrow(MonitorService::conflict), s);
+  }
+
+  private static BiException conflict() {
+    return new BiException(ErrorCode.CONFLICT, "已被其他人修改，请刷新后重试");
+  }
+
+  /** The creator's scope when they are the caller, else from the directory (admins editing). */
+  private Scope owner(MonitorItem i, Scope caller) {
+    if (i.owner().equals(caller.userId())) {
+      return caller;
+    }
+    return directory
+        .find(i.tenant(), i.owner())
+        .map(UserProfile::scope)
+        .orElseThrow(() -> new BiException(ErrorCode.CONFLICT, "创建人不在用户目录中，无法校验"));
+  }
+
+  /** Checks a spec against the dashboards, the semantic layer and the directory. */
+  void check(Scope owner, MonitorSpec spec) {
+    MonitorRules.validate(spec);
+    List<UserProfile> people = new ArrayList<>();
+    List<String> unknown = new ArrayList<>();
+    for (String u : spec.recipients()) {
+      Optional<UserProfile> p = directory.find(owner.tenant(), u);
+      if (p.isEmpty() || p.get().stale(clock.instant())) {
+        unknown.add(u);
+      } else {
+        people.add(p.get());
+      }
+    }
+    if (!unknown.isEmpty()) {
+      throw MonitorRules.invalid(
+          "recipients", "以下收件人不在用户目录中（需要近 30 天登录过平台）：" + String.join("、", unknown));
+    }
+    if (spec instanceof AlertSpec a) {
+      checkAlert(owner, a);
+    } else {
+      checkSubscription(owner, (SubscriptionSpec) spec, people);
+    }
+  }
+
+  private void checkSubscription(Scope owner, SubscriptionSpec sub, List<UserProfile> people) {
+    DashboardSpec board = dashboards.get(owner, sub.dashboard()).published();
+    if (board == null) {
+      throw MonitorRules.invalid("dashboard", "看板尚未发布，发布后才能订阅");
+    }
+    Set<String> ids = new LinkedHashSet<>();
+    board.widgets().forEach(w -> ids.add(w.id()));
+    for (String w : sub.widgets()) {
+      if (!ids.contains(w)) {
+        throw MonitorRules.invalid("widgets", "看板没有这个组件：" + w);
+      }
+    }
+    if (sub.filters().time() != null && board.filters().time() == null) {
+      throw MonitorRules.invalid("filters.time", "看板没有时间筛选器");
+    }
+    Set<String> dims = new LinkedHashSet<>();
+    board.filters().dimensions().forEach(f -> dims.add(f.dimension()));
+    for (String d : sub.filters().dimensions().keySet()) {
+      if (!dims.contains(d)) {
+        throw MonitorRules.invalid("filters.dimensions", "看板没有「" + dimensionName(d) + "」筛选器");
+      }
+    }
+    List<String> blind = new ArrayList<>();
+    for (UserProfile p : people) {
+      if (!canView(p, sub.dashboard())) {
+        blind.add(p.name() + "（" + p.userId() + "）");
+      }
+    }
+    if (!blind.isEmpty()) {
+      throw MonitorRules.invalid(
+          "recipients", "以下收件人无法查看该看板，请先把看板设为全员可见：" + String.join("、", blind));
+    }
+  }
+
+  private boolean canView(UserProfile p, String dashboard) {
+    try {
+      return dashboards.get(p.scope(), dashboard).published() != null;
+    } catch (BiException e) {
+      return false;
+    }
+  }
+
+  private void checkAlert(Scope owner, AlertSpec a) {
+    SemanticModel model = semantics.current();
+    if (model.metric(a.metric()).isEmpty()) {
+      throw MonitorRules.invalid("metric", "指标不存在：" + a.metric());
+    }
+    String split = a.splitBy();
+    if (split != null && model.dimension(split).isEmpty()) {
+      throw MonitorRules.invalid("splitBy", "维度不存在：" + split);
+    }
+    for (String d : a.where().keySet()) {
+      if (model.dimension(d).isEmpty()) {
+        throw MonitorRules.invalid("where", "维度不存在：" + d);
+      }
+    }
+    try {
+      queries.compile(evaluator.query(a), model, owner);
+    } catch (BiException e) {
+      throw new BiException(
+          e.code() == ErrorCode.PERMISSION_DENIED ? e.code() : ErrorCode.INVALID_REQUEST,
+          "告警查询不正确：" + e.getMessage(),
+          Map.of("field", "metric"));
+    }
+  }
+
+  // ------------------------------------------------------------------ trial
+
+  /** What the rule finds now for the caller; nothing is sent. */
+  public Trial tryAlert(Scope s, AlertSpec a) {
+    requireCreate(s);
+    MonitorRules.validate(
+        new AlertSpec(
+            a.metric(),
+            a.grain(),
+            a.where(),
+            a.splitBy(),
+            a.condition(),
+            a.time(),
+            List.of(s.userId()),
+            Set.of(Channel.INBOX)));
+    checkAlert(s, a);
+    Outcome o = evaluator.evaluate(a, s, today());
+    List<TrialRow> rows = new ArrayList<>();
+    for (Check c : o.checks()) {
+      Double rate = c.rate();
+      rows.add(
+          new TrialRow(
+              c.member(),
+              Values.cell(c.value(), o.metric()),
+              c.base() == null ? null : Values.cell(c.base(), o.metric()),
+              rate == null ? null : Values.percent(rate),
+              c.fired()));
+    }
+    String period =
+        a.grain().phrase()
+            + "（"
+            + o.start()
+            + (o.start().equals(o.end()) ? "" : " ~ " + o.end())
+            + "）";
+    return new Trial(period, rows);
+  }
+
+  // ------------------------------------------------------------------ running
+
+  /** Runs an item now, outside its schedule. */
+  public MonitorRun runNow(Scope s, String id) {
+    MonitorItem i = editable(s, id);
+    return run(i, clock.instant(), true);
+  }
+
+  /**
+   * Runs every enabled item whose next fire time has passed. Missed fire times collapse into one
+   * run for the latest of them. Called every minute by one instance.
+   */
+  public List<MonitorRun> tick() {
+    Instant now = clock.instant();
+    List<MonitorRun> ran = new ArrayList<>();
+    for (MonitorItem i : store.list("*")) {
+      if (!i.enabled()) {
+        continue;
+      }
+      Instant due = next(i);
+      if (due == null || due.isAfter(now)) {
+        continue;
+      }
+      CronExpression cron = CronExpression.parse(i.spec().cadence().cron());
+      ZonedDateTime latest = due.atZone(zone);
+      ZonedDateTime n = cron.next(latest);
+      while (n != null && !n.toInstant().isAfter(now)) {
+        latest = n;
+        n = cron.next(latest);
+      }
+      Optional<MonitorItem> claimed = store.update(i.withFired(latest.toInstant()));
+      if (claimed.isEmpty()) {
+        continue;
+      }
+      ran.add(run(claimed.get(), latest.toInstant(), false));
+    }
+    if (Duration.between(lastPurge, now).toHours() >= 1) {
+      lastPurge = now;
+      inbox.purge(now.minus(INBOX_KEEP));
+    }
+    return ran;
+  }
+
+  /** The next scheduled run after the last one (or creation). */
+  @Nullable Instant next(MonitorItem i) {
+    Instant fired = i.lastFired();
+    Instant from = fired == null ? i.createdAt() : fired;
+    ZonedDateTime n = CronExpression.parse(i.spec().cadence().cron()).next(from.atZone(zone));
+    return n == null ? null : n.toInstant();
+  }
+
+  private LocalDate today() {
+    return LocalDate.ofInstant(clock.instant(), zone);
+  }
+
+  private MonitorRun run(MonitorItem item, Instant firedAt, boolean manual) {
+    Function<String, UserProfile> people = user -> recipient(item.tenant(), user);
+    RunOutcome out;
+    try {
+      if (item.spec() instanceof AlertSpec) {
+        out = alerts.run(item, people, today());
+      } else {
+        UserProfile owner = recipient(item.tenant(), item.owner());
+        out = subscriptions.run(item, owner, people, firedAt);
+      }
+    } catch (BiException e) {
+      out = RunOutcome.failed(String.valueOf(e.getMessage()));
+    } catch (RuntimeException e) {
+      out = RunOutcome.failed("运行出错");
+    }
+    MonitorRun run =
+        new MonitorRun(
+            Ids.newId("run"),
+            item.id(),
+            firedAt,
+            manual,
+            out.status(),
+            out.summary(),
+            out.results(),
+            clock.instant());
+    store.addRun(run);
+    afterRun(item.id(), run);
+    return run;
+  }
+
+  /** A recipient's profile, or an exception that says why they are skipped. */
+  private UserProfile recipient(String tenant, String user) {
+    UserProfile p =
+        directory
+            .find(tenant, user)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "不在用户目录中（需要登录过平台）"));
+    if (p.stale(clock.instant())) {
+      throw new BiException(ErrorCode.CONFLICT, "超过 30 天未登录，权限信息已过期");
+    }
+    return p;
+  }
+
+  /** Counts consecutive failures and pauses the item after {@value #MAX_FAILURES}. */
+  private void afterRun(String id, MonitorRun run) {
+    MonitorItem i = store.find(id).orElse(null);
+    if (i == null) {
+      return;
+    }
+    if (run.status() != Status.FAILED) {
+      if (i.failures() != 0) {
+        store.update(i.withFailures(0));
+      }
+      return;
+    }
+    int failures = i.failures() + 1;
+    if (failures < MAX_FAILURES || !i.enabled()) {
+      store.update(i.withFailures(failures));
+      return;
+    }
+    String reason = "连续 " + MAX_FAILURES + " 次运行失败：" + run.summary();
+    MonitorItem paused = i.withFailures(failures).withEnabled(false, reason, clock.instant());
+    store.update(paused);
+    directory
+        .find(i.tenant(), i.owner())
+        .ifPresent(owner ->
+            deliverer.deliver(
+                owner,
+                Set.of(Channel.INBOX),
+                InboxMessage.Kind.SYSTEM,
+                i.id(),
+                "pause:" + i.id() + ":" + run.createdAt().getEpochSecond(),
+                "【系统】" + i.name() + " 已自动暂停",
+                new MessageBody(
+                    List.of(MessageBlock.text(null, reason + "。处理后在「订阅与告警」中恢复。")),
+                    List.of(new MessageAction("open_item", "查看", i.id())))));
+  }
+
+  // ------------------------------------------------------------------ impact
+
+  @Override
+  public List<String> assetsUsing(String metricKey) {
+    List<String> out = new ArrayList<>();
+    for (MonitorItem i : store.list("*")) {
+      if (i.spec() instanceof AlertSpec a && a.metric().equals(metricKey)) {
+        out.add("告警：" + i.name() + "（" + i.id() + "）");
+      }
+    }
+    return out;
+  }
+}

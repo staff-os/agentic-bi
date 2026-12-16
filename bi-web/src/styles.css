@@ -1167,3 +1167,144 @@ dialog.widget-dialog {
 .target-row input {
   flex: 1;
 }
+
+/* Subscriptions, alerts and messages */
+.inbox-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.inbox-button .count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #c62828;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+.inbox-button[aria-current='page'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+dialog.monitor-dialog {
+  width: min(720px, 94vw);
+  max-height: 90vh;
+}
+.monitor-dialog fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: 10px 0;
+  padding: 8px 12px;
+}
+.monitor-dialog .target-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  margin: 6px 0;
+}
+.monitor-dialog label.inline,
+.monitor-dialog label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.monitor-dialog input.short {
+  width: 64px;
+}
+.monitor-dialog select[multiple] {
+  min-width: 140px;
+  min-height: 64px;
+}
+.monitor-dialog .field .label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.monitor-dialog .recipients .chips {
+  display: flex;
+}
+.monitor-dialog .trial {
+  border-top: 1px dashed var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.monitor-dialog .trial tr.fired td,
+.monitor-table tr.focused td {
+  background: #fff4e5;
+}
+.monitor-table tr.row-actions-line td {
+  border-top: 0;
+  padding-top: 0;
+}
+.monitor-table table.runs {
+  margin-top: 8px;
+}
+.badge.run-failed,
+.badge.run-partial,
+.badge.run-triggered {
+  background: #fdecea;
+  color: #b3261e;
+}
+.badge.run-sent,
+.badge.run-quiet {
+  background: #e8f5e9;
+  color: #1b5e20;
+}
+ul.messages {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.message {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: #fff;
+}
+.message.unread {
+  border-left: 3px solid var(--accent);
+}
+.message .message-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.message .message-head h3 {
+  margin: 0;
+  font-size: 15px;
+  flex: 1;
+}
+.message .message-head time {
+  color: var(--muted);
+  font-size: 13px;
+}
+.message .dot {
+  color: var(--accent);
+}
+.message-block {
+  margin: 6px 0;
+}
+.message-block .block-title {
+  font-weight: 600;
+}
+.message-block.note {
+  color: var(--muted);
+}
+table.grid.compact th,
+table.grid.compact td {
+  padding: 4px 10px;
+}
+.monitor-dialog .target-row select,
+.monitor-dialog .target-row input {
+  flex: none;
+}
+.monitor-dialog .target-row label.radio {
+  min-width: 0;
+  margin: 0;
+}
