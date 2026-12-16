@@ -58,6 +58,8 @@ export interface DashboardSpec {
     dimensions: { dimension: string; default: string[] }[]
   }
   widgets: Widget[]
+  /** Minutes between automatic reloads for viewers; 0 or absent for off. */
+  autoRefresh?: number
 }
 
 export type Status = 'DRAFT' | 'PUBLISHED' | 'CHANGED'
@@ -92,11 +94,20 @@ export interface DashboardView {
   rowFiltered: Record<string, string[]>
 }
 
+/** One drill-down step: the value clicked and, once resolved, the finer dimension shown next. */
+export interface DrillStep {
+  dimension: string
+  value: string
+  to?: string | null
+}
+
 export interface DataView {
   result: QueryResult
   applied: string[]
   ignored: string[]
   timeFollowed: boolean
+  /** The drill-down the data was computed with. */
+  drill?: { path: DrillStep[]; at: string } | null
 }
 
 export interface QuestionWidget {
@@ -110,6 +121,8 @@ export interface FilterState {
   time?: TimeRange
   dimensions: Record<string, string[]>
   linkage: Record<string, string[]>
+  /** Drill-down paths by widget id; the viewer's own, never saved. */
+  drill?: Record<string, DrillStep[]>
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
@@ -198,13 +211,13 @@ export function visibleSpec(v: DashboardView): DashboardSpec | null {
 export function initialState(spec: DashboardSpec): FilterState {
   const dimensions: Record<string, string[]> = {}
   for (const f of spec.filters.dimensions) dimensions[f.dimension] = [...f.default]
-  return { time: spec.filters.time?.default, dimensions, linkage: {} }
+  return { time: spec.filters.time?.default, dimensions, linkage: {}, drill: {} }
 }
 
 /** The body of a widget data request. */
 export function dataRequest(
   state: FilterState,
-  options: { refresh?: boolean; draft?: boolean } = {},
+  options: { refresh?: boolean; draft?: boolean; widget?: string } = {},
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     dimensions: state.dimensions,
@@ -213,6 +226,9 @@ export function dataRequest(
   if (state.time) body.time = state.time
   if (options.refresh) body.refresh = true
   if (options.draft) body.draft = true
+  const path = options.widget ? state.drill?.[options.widget] : undefined
+  if (path && path.length > 0)
+    body.drill = path.map((s) => ({ dimension: s.dimension, value: s.value }))
   return body
 }
 
@@ -223,10 +239,12 @@ export function dataRequest(
 export function stateFor(state: FilterState, stored: DashboardSpec): FilterState {
   const dims = new Set(stored.filters.dimensions.map((f) => f.dimension))
   const linkable = linkableDimensions(stored)
+  const widgets = new Set(stored.widgets.map((w) => w.id))
   return {
     time: stored.filters.time ? state.time : undefined,
     dimensions: Object.fromEntries(Object.entries(state.dimensions).filter(([k]) => dims.has(k))),
     linkage: Object.fromEntries(Object.entries(state.linkage).filter(([k]) => linkable.has(k))),
+    drill: Object.fromEntries(Object.entries(state.drill ?? {}).filter(([k]) => widgets.has(k))),
   }
 }
 

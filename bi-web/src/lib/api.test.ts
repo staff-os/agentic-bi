@@ -439,6 +439,35 @@ describe('dashboard api', () => {
     await expect(api.dashboards.remove('d')).resolves.toBeUndefined()
   })
 
+  it('exports a dashboard as a workbook', async () => {
+    auth.set('tok')
+    fetchMock.mockResolvedValueOnce(
+      new Response('PK', {
+        status: 200,
+        headers: { 'Content-Disposition': "attachment; filename*=UTF-8''%E5%91%A8%E6%8A%A5.xlsx" },
+      }),
+    )
+    const file = await api.dashboards.exportXlsx('db 1', { dimensions: {} })
+    expect(file.fileName).toBe('周报.xlsx')
+    expect(file.blob.size).toBe(2)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/dashboards/db%201/export')
+    expect(fetchMock.mock.calls[0]?.[1]?.method).toBe('POST')
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer tok',
+    )
+    fetchMock.mockResolvedValueOnce(json({ code: 'NOT_FOUND', message: '看板不存在' }, 404))
+    await expect(api.dashboards.exportXlsx('x', {})).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: '看板不存在',
+    })
+    auth.clear()
+    fetchMock.mockResolvedValueOnce(new Response('oops', { status: 500 }))
+    await expect(api.dashboards.exportXlsx('x', {})).rejects.toMatchObject({
+      code: 'HTTP_500',
+      message: '导出失败',
+    })
+  })
+
   it('downloads result CSV with the token', async () => {
     auth.set('tok')
     fetchMock.mockResolvedValueOnce(new Response('a,b\n1,2', { status: 200 }))

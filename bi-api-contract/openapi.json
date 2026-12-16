@@ -218,6 +218,10 @@
       },
       "DashboardSpec" : {
         "properties" : {
+          "autoRefresh" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "description" : {
             "type" : "string"
           },
@@ -448,6 +452,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "drill" : {
+            "$ref" : "#/components/schemas/Drill"
           },
           "ignored" : {
             "items" : {
@@ -725,6 +732,9 @@
           "name" : {
             "type" : "string"
           },
+          "parent" : {
+            "type" : "string"
+          },
           "synonyms" : {
             "items" : {
               "type" : "string"
@@ -786,6 +796,34 @@
               "$ref" : "#/components/schemas/ValueSpec"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Drill" : {
+        "properties" : {
+          "at" : {
+            "type" : "string"
+          },
+          "path" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DrillStep"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DrillStep" : {
+        "properties" : {
+          "dimension" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
+          },
+          "value" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3093,6 +3131,42 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DashboardView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dashboard-controller" ]
+      }
+    },
+    "/api/v1/dashboards/{id}/export" : {
+      "post" : {
+        "operationId" : "export",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : [ "string", "null" ]
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
                 }
               }
             },

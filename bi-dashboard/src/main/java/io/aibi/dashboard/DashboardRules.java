@@ -69,6 +69,9 @@ public final class DashboardRules {
     if (spec.widgets().size() > MAX_WIDGETS) {
       throw invalid("widgets", "一个看板最多 " + MAX_WIDGETS + " 个组件");
     }
+    if (!DashboardSpec.AUTO_REFRESH.contains(spec.autoRefresh())) {
+      throw invalid("autoRefresh", "自动刷新只能是关闭或每 5/15/30/60 分钟");
+    }
     validateFilters(spec, model);
     Set<String> ids = new HashSet<>();
     for (Widget w : spec.widgets()) {

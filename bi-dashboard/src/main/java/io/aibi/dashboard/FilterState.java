@@ -15,18 +15,37 @@ import org.jspecify.annotations.Nullable;
  * @param linkage values clicked on other widgets, by dimension key
  * @param refresh skip the result cache
  * @param draft read the draft (editors only)
+ * @param drill the viewer's drill-down path on this widget, coarsest step first
  */
 public record FilterState(
     @Nullable TimeRange time,
     Map<String, List<String>> dimensions,
     Map<String, List<String>> linkage,
     boolean refresh,
-    boolean draft) {
+    boolean draft,
+    List<DrillStep> drill) {
 
-  public static final FilterState NONE = new FilterState(null, Map.of(), Map.of(), false, false);
+  public static final FilterState NONE =
+      new FilterState(null, Map.of(), Map.of(), false, false, List.of());
 
   public FilterState {
     dimensions = dimensions == null ? Map.of() : Copies.map(dimensions);
     linkage = linkage == null ? Map.of() : Copies.map(linkage);
+    drill = Copies.list(drill);
+  }
+
+  /** Filter values without a drill-down. */
+  public FilterState(
+      @Nullable TimeRange time,
+      Map<String, List<String>> dimensions,
+      Map<String, List<String>> linkage,
+      boolean refresh,
+      boolean draft) {
+    this(time, dimensions, linkage, refresh, draft, List.of());
+  }
+
+  /** The same values with another drill-down path. */
+  public FilterState withDrill(List<DrillStep> path) {
+    return new FilterState(time, dimensions, linkage, refresh, draft, path);
   }
 }

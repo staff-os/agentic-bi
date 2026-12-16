@@ -1512,3 +1512,119 @@ table.grid.compact td {
   margin-top: 4px;
   color: var(--muted);
 }
+
+/* ---------------------------------------------------------------- dashboard viewer tools */
+.export-menu {
+  position: relative;
+}
+.export-menu .menu {
+  position: absolute;
+  right: 0;
+  z-index: 5;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 4px 0;
+  min-width: 160px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgb(20 26 38 / 12%);
+}
+.export-menu .menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 12px;
+}
+.export-menu .menu button:hover {
+  background: #eef2fb;
+}
+.db-status {
+  margin: 4px 0;
+}
+.db-status .freshness.late {
+  color: var(--bad);
+  font-weight: 600;
+}
+.drill-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 6px;
+  font-size: 0.9em;
+}
+.drill-path [aria-current] {
+  font-weight: 600;
+}
+.drill-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 8px;
+  background: #f3f6fd;
+  border: 1px solid #c9d6f2;
+  border-radius: 6px;
+}
+.dashboard-page.presenting {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow: auto;
+  padding: 16px 24px;
+  background: var(--bg);
+}
+.dashboard-page.presenting .page-head h2 {
+  font-size: 1.6em;
+}
+.dashboard-page.presenting .widget-menu,
+.dashboard-page.presenting .pick-list {
+  display: none;
+}
+.dashboard-page:fullscreen {
+  overflow: auto;
+  padding: 16px 24px;
+  background: var(--bg);
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+  header,
+  .back,
+  .head-actions,
+  .widget-menu,
+  .pick-list,
+  .drill-menu,
+  .notice {
+    display: none !important;
+  }
+  .app,
+  main,
+  .dashboard-page {
+    padding: 0;
+    margin: 0;
+    max-width: none;
+  }
+  .dashboard-grid {
+    display: grid;
+    gap: 8px;
+  }
+  .widget {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-color: #bbb;
+  }
+}
+.notice {
+  overflow-wrap: anywhere;
+}
+.dashboard-page.presenting .notice.ok {
+  display: none;
+}

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   HEIGHTS,
   STATUS_LABEL,
   VISIBILITY_LABEL,
   WIDTHS,
+  clock,
   copyWidget,
   initialState,
   moveWidget,
@@ -20,7 +21,18 @@ import {
   type Visibility,
   type Widget,
 } from '../../lib/dashboard'
+import {
+  AUTO_REFRESH,
+  autoRefreshLabel,
+  dashboardLink,
+  decodeView,
+  encodeView,
+  exportRequest,
+  freshnessSummary,
+  withDrill,
+} from '../../lib/dashboardView'
 import { formatTime } from '../../lib/datasource'
+import { shortDay, type DataFreshness } from '../../lib/freshness'
 import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
@@ -29,6 +41,7 @@ import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { WidgetCard } from './WidgetCard'
 import { WidgetDialog } from './WidgetDialog'
+import { saveFile, useAutoReload, usePresentation } from './viewerHooks'
 
 type Editing = { kind: 'new' } | { kind: 'edit'; widget: Widget } | { kind: 'filters' } | null
 
@@ -40,6 +53,7 @@ export function DashboardPage({
   catalog,
   onBack,
   onAsk,
+  initialView = null,
 }: {
   id: string
   me: string
@@ -48,6 +62,8 @@ export function DashboardPage({
   catalog: Catalog | null
   onBack: () => void
   onAsk: (question: string) => void
+  /** The view parameter of the link the page was opened with, applied once on load. */
+  initialView?: string | null
 }) {
   const [view, setView] = useState<DashboardView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -64,6 +80,18 @@ export function DashboardPage({
   const [monitor, setMonitor] = useState<
     { kind: 'subscribe' } | { kind: 'alert'; widget: Widget } | null
   >(null)
+  const [freshness, setFreshness] = useState<Record<string, DataFreshness[]>>({})
+  const [exportMenu, setExportMenu] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const pendingView = useRef(initialView)
+  const viewed = view && !editing ? visibleSpec(view) : null
+  const auto = useAutoReload(viewed?.autoRefresh ?? 0)
+  const presentation = usePresentation(pageRef)
+  const onFreshness = useCallback(
+    (widget: string, list: DataFreshness[]) => setFreshness((f) => ({ ...f, [widget]: list })),
+    [],
+  )
 
   const load = useCallback(
     (keepState: boolean) =>
@@ -71,7 +99,18 @@ export function DashboardPage({
         (v) => {
           setView(v)
           const spec = visibleSpec(v)
-          if (spec && !keepState) setState(initialState(spec))
+          if (spec && !keepState) {
+            const start = initialState(spec)
+            const link = pendingView.current
+            pendingView.current = null
+            if (link && v.published) {
+              const decoded = decodeView(link, v.published, start)
+              setState(decoded.state)
+              if (decoded.dropped) {
+                setNotice({ ok: false, text: '链接中的部分筛选已失效，已按默认值显示。' })
+              }
+            } else setState(start)
+          }
           setVisibility(v.visibility)
           // Open a never-published dashboard of one's own in edit mode.
           if (!keepState && v.canEdit && !v.published) {
@@ -87,6 +126,18 @@ export function DashboardPage({
   useEffect(() => {
     void load(false)
   }, [load])
+
+  // The address follows the view, so reloading the page or copying the address keeps it.
+  const viewParam = viewed ? encodeView(stateFor(state, viewed), viewed) : null
+  useEffect(() => {
+    if (!viewed) return
+    window.history.replaceState(
+      null,
+      '',
+      dashboardLink(window.location.pathname, id, viewParam ?? ''),
+    )
+  }, [id, viewed, viewParam])
+  useEffect(() => () => window.history.replaceState(null, '', window.location.pathname), [])
 
   // Leaving the page with unsaved edits asks first.
   useEffect(() => {
@@ -180,7 +231,51 @@ export function DashboardPage({
     if (!view.published) onBack()
   }
 
+  const copyLink = async () => {
+    if (!viewed) return
+    if (viewParam === null) {
+      setNotice({ ok: false, text: '筛选过多，无法生成链接。' })
+      return
+    }
+    const url = dashboardLink(window.location.origin + window.location.pathname, id, viewParam)
+    try {
+      await navigator.clipboard.writeText(url)
+      setNotice({ ok: true, text: '已复制链接：对方打开时看到同样的筛选，数据按对方的权限计算。' })
+    } catch {
+      setNotice({ ok: true, text: `无法写入剪贴板，请手动复制：${url}` })
+    }
+  }
+
+  const exportXlsx = async () => {
+    if (!viewed) return
+    setExportMenu(false)
+    setExporting(true)
+    setNotice(null)
+    try {
+      const file = await api.dashboards.exportXlsx(
+        id,
+        exportRequest(stateFor(state, viewed), false),
+      )
+      saveFile(file.blob, file.fileName)
+      setNotice({
+        ok: true,
+        text: `已导出 ${file.fileName}：每个组件一个工作表，数据按你的权限计算。`,
+      })
+    } catch (e) {
+      setNotice({ ok: false, text: `导出失败：${(e as Error).message}` })
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const widgets = shown?.widgets ?? []
+  const dataWidgets = widgets.filter((w) => w.kind !== 'text')
+  const summary =
+    !editing && dataWidgets.length > 0 && dataWidgets.every((w) => freshness[w.id])
+      ? freshnessSummary(dataWidgets.map((w) => freshness[w.id] ?? []))
+      : null
+  const autoLabel = autoRefreshLabel(viewed?.autoRefresh)
+  const presenting = presentation.presenting
   // What the server holds for the version being shown; requests may only use its filters.
   const stored = editing ? (view.draft ?? null) : visibleSpec(view)
   const toolbar = (w: Widget, i: number) => {
@@ -254,26 +349,84 @@ export function DashboardPage({
   }
 
   return (
-    <div className="dashboard-page">
-      <button type="button" className="back" onClick={editing ? leaveEdit : onBack}>
-        ← 看板
-      </button>
+    <div className={`dashboard-page${presenting ? ' presenting' : ''}`} ref={pageRef}>
+      <p className="sr-only" role="status">
+        {presenting ? '已进入全屏展示，按 Esc 退出' : ''}
+      </p>
+      {!presenting && (
+        <button type="button" className="back" onClick={editing ? leaveEdit : onBack}>
+          ← 看板
+        </button>
+      )}
       <div className="page-head">
         <h2>{shown?.title ?? '看板'}</h2>
         <span className={`badge db-${view.status.toLowerCase()}`}>{STATUS_LABEL[view.status]}</span>
         <span className="badge">{VISIBILITY_LABEL[view.visibility]}</span>
         <div className="head-actions">
           {!editing && (
-            <button type="button" onClick={() => setRefresh((r) => r + 1)}>
+            <button
+              type="button"
+              onClick={() => {
+                setRefresh((r) => r + 1)
+                auto.touch()
+              }}
+            >
               刷新
             </button>
           )}
-          {!editing && canSubscribe && view.published && (
+          {!editing && (
+            <button
+              type="button"
+              aria-pressed={presenting}
+              onClick={presenting ? presentation.exit : presentation.enter}
+            >
+              {presenting ? '退出全屏' : '全屏'}
+            </button>
+          )}
+          {!editing && !presenting && view.published && (
+            <div className="export-menu">
+              <button
+                type="button"
+                aria-expanded={exportMenu}
+                disabled={exporting}
+                onClick={() => setExportMenu((m) => !m)}
+              >
+                {exporting ? '导出中…' : '导出 ▾'}
+              </button>
+              {exportMenu && (
+                <ul className="menu" role="menu" aria-label="导出">
+                  <li role="none">
+                    <button type="button" role="menuitem" onClick={() => void exportXlsx()}>
+                      导出 Excel
+                    </button>
+                  </li>
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setExportMenu(false)
+                        window.print()
+                      }}
+                    >
+                      打印 / 另存为 PDF
+                    </button>
+                  </li>
+                </ul>
+              )}
+            </div>
+          )}
+          {!editing && !presenting && view.published && (
+            <button type="button" onClick={() => void copyLink()}>
+              复制链接
+            </button>
+          )}
+          {!editing && !presenting && canSubscribe && view.published && (
             <button type="button" onClick={() => setMonitor({ kind: 'subscribe' })}>
               订阅
             </button>
           )}
-          {!editing && view.canEdit && (
+          {!editing && !presenting && view.canEdit && (
             <button
               type="button"
               className="primary"
@@ -310,7 +463,28 @@ export function DashboardPage({
         </div>
       </div>
       {!editing && shown?.description && <p className="muted">{shown.description}</p>}
-      {view.publishedAt && !editing && (
+      {!editing && shown && (
+        <p className="db-status muted small">
+          {summary?.through && (
+            <span
+              className={summary.late.length > 0 ? 'freshness late' : 'freshness'}
+              title={summary.detail}
+            >
+              数据截至 {shortDay(summary.through)} ·{' '}
+            </span>
+          )}
+          已更新 {clock(auto.updatedAt)}
+          {autoLabel && ` · ${autoLabel}`}
+          {autoLabel && auto.paused && '（已暂停：页面不在前台）'}
+        </p>
+      )}
+      {summary && summary.late.length > 0 && (
+        <p className="notice bad" role="status">
+          数据延迟：
+          {summary.late.map((f) => f.note ?? `${f.name}未按时更新`).join('；')}
+        </p>
+      )}
+      {view.publishedAt && !editing && !presenting && (
         <p className="muted small">
           {view.owner} 创建 · 第 {view.publishedVersion} 版，{view.publishedBy} 于{' '}
           {formatTime(view.publishedAt)} 发布
@@ -353,6 +527,24 @@ export function DashboardPage({
               maxLength={500}
               onChange={(e) => edit({ ...draft, description: e.target.value })}
             />
+          </div>
+          <div className="field">
+            <label htmlFor="db-auto">自动刷新</label>
+            <select
+              id="db-auto"
+              aria-describedby="db-auto-hint"
+              value={draft.autoRefresh ?? 0}
+              onChange={(e) => edit({ ...draft, autoRefresh: Number(e.target.value) })}
+            >
+              {AUTO_REFRESH.map((o) => (
+                <option key={o.minutes} value={o.minutes}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <span id="db-auto-hint" className="muted small">
+              查看时按此间隔重新取数；数据没有变化时用缓存，不增加数据源压力。
+            </span>
           </div>
           <fieldset>
             <legend>可见范围</legend>
@@ -407,6 +599,8 @@ export function DashboardPage({
             widget={w}
             state={stored ? stateFor(state, stored) : state}
             refresh={refresh}
+            reload={auto.reload}
+            stagger={i * 200}
             draft={editing}
             unsaved={editing && isNew(w, view)}
             catalog={catalog}
@@ -414,6 +608,12 @@ export function DashboardPage({
               setState((s) => ({ ...s, linkage: toggleLinkage(s.linkage, dim, value) }))
             }
             onAsk={onAsk}
+            onDrill={
+              editing
+                ? undefined
+                : (path) => setState((s) => ({ ...s, drill: withDrill(s.drill, w.id, path) }))
+            }
+            onFreshness={onFreshness}
             onAlert={
               !editing && canSubscribe && catalog && w.kind === 'kpi'
                 ? () => setMonitor({ kind: 'alert', widget: w })

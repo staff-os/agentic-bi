@@ -28,11 +28,12 @@ import tools.jackson.databind.json.JsonMapper;
  * are rejected everywhere.
  */
 public final class DashboardCodec {
-  private static final Set<String> SPEC_KEYS = Set.of("title", "description", "filters", "widgets");
+  private static final Set<String> SPEC_KEYS =
+      Set.of("title", "description", "filters", "widgets", "autoRefresh");
   private static final Set<String> WIDGET_KEYS =
       Set.of("id", "kind", "title", "query", "text", "layout", "followTime", "linkage");
   private static final Set<String> STATE_KEYS =
-      Set.of("time", "dimensions", "linkage", "refresh", "draft");
+      Set.of("time", "dimensions", "linkage", "refresh", "draft", "drill");
 
   private final JsonMapper mapper = JsonMapper.builder().build();
   private final QueryParser parser;
@@ -88,7 +89,16 @@ public final class DashboardCodec {
         widgets.add(widget(w));
       }
     }
-    return new DashboardSpec(text(n, "title", ""), text(n, "description", ""), filters, widgets);
+    JsonNode auto = n.get("autoRefresh");
+    if (auto != null && !auto.isNull() && !auto.isInt()) {
+      throw invalid("autoRefresh", "自动刷新间隔必须是整数分钟");
+    }
+    return new DashboardSpec(
+        text(n, "title", ""),
+        text(n, "description", ""),
+        filters,
+        widgets,
+        auto == null || auto.isNull() ? 0 : auto.intValue());
   }
 
   private Filters filters(@Nullable JsonNode n) {
@@ -168,7 +178,72 @@ public final class DashboardCodec {
         stringMap(n.get("dimensions"), "dimensions"),
         stringMap(n.get("linkage"), "linkage"),
         bool(n, "refresh", false),
-        bool(n, "draft", false));
+        bool(n, "draft", false),
+        drill(n.get("drill"), "drill"));
+  }
+
+  /** A drill-down path: {@code [{"dimension": "area", "value": "华东", "to": "province"}]}. */
+  public List<DrillStep> drill(@Nullable JsonNode n, String where) {
+    List<DrillStep> out = new ArrayList<>();
+    if (n == null || n.isNull()) {
+      return out;
+    }
+    array(n, where);
+    if (n.size() > DrillStep.MAX_DEPTH) {
+      throw invalid(where, "最多下钻 " + DrillStep.MAX_DEPTH + " 层");
+    }
+    for (JsonNode step : n) {
+      object(step, where);
+      keys(step, Set.of("dimension", "value", "to"), where);
+      String to = text(step, "to", "");
+      out.add(
+          new DrillStep(
+              text(step, "dimension", ""), text(step, "value", ""), to.isEmpty() ? null : to));
+    }
+    return out;
+  }
+
+  /**
+   * What an export asks for.
+   *
+   * @param state filter values, as a widget's data request has them
+   * @param drill drill-down paths by widget id
+   */
+  public record ExportRequest(FilterState state, Map<String, List<DrillStep>> drill) {
+    public ExportRequest {
+      drill = Map.copyOf(drill);
+    }
+  }
+
+  /** {@code {"time":…, "dimensions":…, "linkage":…, "draft":…, "drill":{"w2":[…]}}}. */
+  public ExportRequest exportRequest(@Nullable JsonNode n) {
+    if (n == null || n.isNull() || n.isMissingNode()) {
+      return new ExportRequest(FilterState.NONE, Map.of());
+    }
+    object(n, "export");
+    keys(n, Set.of("time", "dimensions", "linkage", "draft", "drill"), "export");
+    JsonNode t = n.get("time");
+    FilterState state =
+        new FilterState(
+            t == null || t.isNull() ? null : range(t, "time"),
+            stringMap(n.get("dimensions"), "dimensions"),
+            stringMap(n.get("linkage"), "linkage"),
+            false,
+            bool(n, "draft", false));
+    return new ExportRequest(state, drills(n.get("drill")));
+  }
+
+  /** Drill-down paths by widget id, as the export request sends them. */
+  public Map<String, List<DrillStep>> drills(@Nullable JsonNode n) {
+    Map<String, List<DrillStep>> out = new LinkedHashMap<>();
+    if (n == null || n.isNull()) {
+      return out;
+    }
+    object(n, "drill");
+    for (Map.Entry<String, JsonNode> e : n.properties()) {
+      out.put(e.getKey(), drill(e.getValue(), "drill." + e.getKey()));
+    }
+    return out;
   }
 
   TimeRange range(@Nullable JsonNode n, String where) {

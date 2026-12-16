@@ -17,14 +17,23 @@ import org.jspecify.annotations.Nullable;
  * @param description description
  * @param filters global filters with their defaults
  * @param widgets widgets in layout order
+ * @param autoRefresh minutes between automatic reloads for viewers, 0 for off
  */
 public record DashboardSpec(
-    String title, String description, Filters filters, List<Widget> widgets) {
+    String title, String description, Filters filters, List<Widget> widgets, int autoRefresh) {
+
+  /** Automatic reload intervals in minutes; 0 turns it off. */
+  public static final List<Integer> AUTO_REFRESH = List.of(0, 5, 15, 30, 60);
 
   public DashboardSpec {
     description = description == null ? "" : description;
     filters = filters == null ? Filters.NONE : filters;
     widgets = Copies.list(widgets);
+  }
+
+  /** A dashboard without automatic reload. */
+  public DashboardSpec(String title, String description, Filters filters, List<Widget> widgets) {
+    this(title, description, filters, widgets, 0);
   }
 
   /** An empty dashboard. */
@@ -41,7 +50,7 @@ public record DashboardSpec(
   public DashboardSpec withWidget(Widget w) {
     List<Widget> next = new ArrayList<>(widgets);
     next.add(w);
-    return new DashboardSpec(title, description, filters, next);
+    return new DashboardSpec(title, description, filters, next, autoRefresh);
   }
 
   /** Metric references of every widget, as written. */

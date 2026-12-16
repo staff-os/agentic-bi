@@ -97,6 +97,7 @@ describe('filter state', () => {
       time: { relative: 'last_week' },
       dimensions: { area: ['华东'] },
       linkage: {},
+      drill: {},
     })
     expect(dataRequest(s)).toEqual({
       time: { relative: 'last_week' },
@@ -109,6 +110,16 @@ describe('filter state', () => {
       refresh: true,
       draft: true,
     })
+    const drilled = {
+      dimensions: {},
+      linkage: {},
+      drill: { w1: [{ dimension: 'area', value: '华东', to: 'province' }], w2: [] },
+    }
+    expect(dataRequest(drilled, { widget: 'w1' }).drill).toEqual([
+      { dimension: 'area', value: '华东' },
+    ])
+    expect(dataRequest(drilled, { widget: 'w2' }).drill).toBeUndefined()
+    expect(dataRequest(drilled).drill).toBeUndefined()
   })
 
   it('toggles linkage values', () => {
@@ -128,12 +139,14 @@ describe('filter state', () => {
       time: { relative: 'yesterday' },
       dimensions: { area: ['华东'] },
       linkage: { channel: ['直播'] },
+      drill: {},
     })
     const bare = { ...spec, filters: { dimensions: [] } }
     expect(stateFor(state, bare)).toEqual({
       time: undefined,
       dimensions: {},
       linkage: { channel: ['直播'] },
+      drill: {},
     })
   })
 

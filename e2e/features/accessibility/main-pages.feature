@@ -59,6 +59,14 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the dashboard "无障碍看板"
     Then the widget "上周GMV" should show a figure
     And the page should have no "AA" accessibility violations
+    When I click "华东" in the widget "各大区GMV"
+    Then the page should have no "AA" accessibility violations
+    When I choose "下钻到 省份"
+    Then the widget "各大区GMV" should show the drill path "大区：全部 › 华东"
+    And the page should have no "AA" accessibility violations
+    When I present the dashboard full screen
+    Then the page should have no "AA" accessibility violations
+    When I press "Escape"
     When I start editing the dashboard
     Then the page should have no "AA" accessibility violations
     When I open the widget dialog

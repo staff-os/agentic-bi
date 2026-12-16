@@ -78,7 +78,7 @@ export function Chart({
     <>
       <div ref={ref} className="chart" role="img" aria-label={`图表：${spec.y.join('、')}`} />
       {onPick && pickColumn && choices.length > 0 && (
-        <div className="pick-list" role="group" aria-label="按取值联动其他组件">
+        <div className="pick-list" role="group" aria-label="点击取值联动或下钻">
           {choices.map((v) => (
             <button
               type="button"

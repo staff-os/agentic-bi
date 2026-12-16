@@ -1,4 +1,5 @@
 import { SseParser } from './sse'
+import { fileNameOf } from './dashboardView'
 import type { DatasetFreshness, SyncScheduleView } from './freshness'
 import type {
   AuditEntry,
@@ -408,5 +409,27 @@ function dashboardApi() {
     preview: (widget: Widget) => post<DataView>(`${base}/widgets/preview`, widget),
     fromQuestion: (question: string) =>
       post<QuestionWidget>(`${base}/widgets/from-question`, { question }),
+    /** The whole dashboard as an Excel workbook with the given filters and drill-downs. */
+    exportXlsx: async (
+      id: string,
+      body: Record<string, unknown>,
+    ): Promise<{ blob: Blob; fileName: string }> => {
+      const headers = new Headers({ 'Content-Type': 'application/json' })
+      const token = auth.token()
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+      const res = await fetch(`${one(id)}/export`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
+        throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '导出失败')
+      }
+      return {
+        blob: await res.blob(),
+        fileName: fileNameOf(res.headers.get('Content-Disposition'), '看板.xlsx'),
+      }
+    },
   }
 }

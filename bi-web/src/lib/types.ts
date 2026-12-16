@@ -96,7 +96,14 @@ export interface Catalog {
     unit: string
     defaultCaliber: string
   }[]
-  dimensions: { key: string; name: string; synonyms: string[]; values: string[] }[]
+  dimensions: {
+    key: string
+    name: string
+    synonyms: string[]
+    values: string[]
+    /** The coarser dimension this one rolls up to (省份 → 大区): drilling goes parent → child. */
+    parent?: string | null
+  }[]
   verifiedQuestions: string[]
 }
 

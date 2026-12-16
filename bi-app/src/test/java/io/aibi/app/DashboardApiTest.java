@@ -163,4 +163,58 @@ class DashboardApiTest extends ApiTestSupport {
                 post("/api/v1/dashboards/widgets/from-question"), alice, q("{'question':'随便看看'}")));
     assertThat((Object) JsonPath.read(clarify, "$.widget")).isNull();
   }
+
+  @Test
+  void drillDownAndExport() throws Exception {
+    String alice = token("alice");
+    String id = published(alice, "大区下钻");
+    String w = firstWidget(alice, id);
+
+    String drilled =
+        body(
+            json(
+                post("/api/v1/dashboards/" + id + "/widgets/" + w + "/data"),
+                alice,
+                q("{'drill':[{'dimension':'area','value':'华东'}]}")));
+    assertThat((String) JsonPath.read(drilled, "$.drill.at")).isEqualTo("province");
+    assertThat((List<String>) JsonPath.read(drilled, "$.result.rows[*].province"))
+        .isNotEmpty()
+        .allMatch(p -> List.of("上海", "浙江", "江苏").contains(p));
+
+    String catalog = body(as(get("/api/v1/semantic/catalog"), alice));
+    assertThat((List<String>) JsonPath.read(catalog, "$.dimensions[?(@.key == 'province')].parent"))
+        .containsExactly("area");
+
+    var result =
+        mvc.perform(
+                json(
+                    post("/api/v1/dashboards/" + id + "/export"),
+                    alice,
+                    q(
+                        "{'dimensions':{'area':['华东']},'drill':{'"
+                            + w
+                            + "':[{'dimension':'area','value':'华东'}]}}")))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse();
+    assertThat(result.getContentType())
+        .isEqualTo("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    assertThat(result.getHeader("Content-Disposition")).startsWith("attachment;").contains(".xlsx");
+    byte[] xlsx = result.getContentAsByteArray();
+    assertThat(xlsx[0]).isEqualTo((byte) 'P');
+    assertThat(xlsx[1]).isEqualTo((byte) 'K');
+
+    // An empty body exports with the dashboard's defaults.
+    mvc.perform(as(post("/api/v1/dashboards/" + id + "/export"), alice)).andExpect(status().isOk());
+    mvc.perform(
+            json(post("/api/v1/dashboards/" + id + "/export"), alice, q("{'drill':{'nope':[]}}")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(json(post("/api/v1/dashboards/" + id + "/export"), alice, q("{'refresh':true}")))
+        .andExpect(status().isBadRequest());
+
+    List<String> actions =
+        JsonPath.read(
+            body(as(get("/api/v1/audit"), token("sam"))), "$[?(@.user == 'alice')].action");
+    assertThat(actions).contains("dashboard.export");
+  }
 }

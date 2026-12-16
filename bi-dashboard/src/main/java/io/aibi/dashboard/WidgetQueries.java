@@ -35,7 +35,11 @@ public final class WidgetQueries {
    * @param timeFollowed whether the dashboard's time filter set the range
    */
   public record Composed(
-      SemanticQuery query, List<String> applied, List<String> ignored, boolean timeFollowed) {}
+      SemanticQuery query,
+      List<String> applied,
+      List<String> ignored,
+      boolean timeFollowed,
+      DrillStep.@Nullable Drill drill) {}
 
   /**
    * Builds the query for a widget.
@@ -59,9 +63,18 @@ public final class WidgetQueries {
       throw new BiException(ErrorCode.INVALID_REQUEST, "文本组件没有数据");
     }
     Map<String, List<String>> values = values(spec, state, widget);
+    Drilled drilled = drill(base, state.drill(), model, datasets);
     List<String> applied = new ArrayList<>();
     List<String> ignored = new ArrayList<>();
     List<FilterNode> leaves = new ArrayList<>();
+    if (drilled != null) {
+      // A drilled value is the viewer's most specific choice on that dimension: it replaces the
+      // dashboard filter and any linkage on it.
+      for (DrillStep step : drilled.drill().path()) {
+        values.keySet().removeIf(k -> dimensionKey(model, k).orElse(k).equals(step.dimension()));
+      }
+      leaves.addAll(drilled.leaves());
+    }
     values.forEach((dim, vals) -> {
       if (vals.isEmpty()) {
         return;
@@ -99,14 +112,108 @@ public final class WidgetQueries {
             base.dataset(),
             base.metrics(),
             base.derived(),
-            base.dimensions(),
+            drilled == null ? base.dimensions() : drilled.dimensions(),
             filters,
             base.having(),
             time,
-            base.orderBy(),
+            drilled == null ? base.orderBy() : drilled.orderBy(),
             base.limit(),
             options);
-    return new Composed(q, applied, ignored, followed);
+    return new Composed(q, applied, ignored, followed, drilled == null ? null : drilled.drill());
+  }
+
+  private record Drilled(
+      List<SemanticQuery.DimensionRef> dimensions,
+      List<SemanticQuery.OrderBy> orderBy,
+      List<FilterNode> leaves,
+      DrillStep.Drill drill) {}
+
+  /**
+   * Rewrites the widget's dimensions for a drill-down: the clicked dimension is replaced by the
+   * finest child on the path and every step becomes an {@code in} filter.
+   */
+  private static @Nullable Drilled drill(
+      SemanticQuery base, List<DrillStep> path, SemanticModel model, Collection<String> datasets) {
+    if (path.isEmpty()) {
+      return null;
+    }
+    if (path.size() > DrillStep.MAX_DEPTH) {
+      throw DashboardRules.invalid("drill", "最多下钻 " + DrillStep.MAX_DEPTH + " 层");
+    }
+    String first = dimensionKey(model, path.get(0).dimension()).orElse(path.get(0).dimension());
+    int index = -1;
+    for (int i = 0; i < base.dimensions().size(); i++) {
+      String ref = base.dimensions().get(i).dimension();
+      if (dimensionKey(model, ref).orElse(ref).equals(first)) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      throw DashboardRules.invalid("drill", "这个组件不按「" + label(model, first) + "」展示，不能从这里下钻");
+    }
+    List<DrillStep> resolved = new ArrayList<>();
+    List<FilterNode> leaves = new ArrayList<>();
+    String current = first;
+    for (DrillStep step : path) {
+      String key = dimensionKey(model, step.dimension()).orElse(step.dimension());
+      if (!key.equals(current)) {
+        throw DashboardRules.invalid("drill", "下钻路径不连续：「" + label(model, key) + "」不是上一层的下级维度");
+      }
+      if (step.value().isBlank()) {
+        throw DashboardRules.invalid("drill", "下钻的取值不能为空");
+      }
+      String child = child(model, key, step.to(), datasets);
+      resolved.add(new DrillStep(key, step.value(), child));
+      leaves.add(FilterNode.leaf(key, "in", List.of(step.value())));
+      current = child;
+    }
+    SemanticQuery.DimensionRef old = base.dimensions().get(index);
+    List<SemanticQuery.DimensionRef> dims = new ArrayList<>(base.dimensions());
+    dims.set(index, SemanticQuery.DimensionRef.of(current));
+    String at = current;
+    List<SemanticQuery.OrderBy> order =
+        base.orderBy().stream()
+            .map(o ->
+                o.field().equals(old.dimension()) || o.field().equals(old.alias())
+                    ? new SemanticQuery.OrderBy(at, o.desc())
+                    : o)
+            .toList();
+    return new Drilled(dims, order, leaves, new DrillStep.Drill(resolved, current));
+  }
+
+  /** Dimensions one level finer than {@code key} that every one of the datasets carries. */
+  public static List<String> children(
+      SemanticModel model, String key, Collection<String> datasets) {
+    return model.dimensions().stream()
+        .filter(d -> key.equals(d.parent()))
+        .map(d -> d.key())
+        .filter(k -> carries(model, datasets, k))
+        .toList();
+  }
+
+  private static String child(
+      SemanticModel model, String key, @Nullable String to, Collection<String> datasets) {
+    List<String> options = children(model, key, datasets);
+    if (to != null) {
+      String target = dimensionKey(model, to).orElse(to);
+      if (!options.contains(target)) {
+        throw DashboardRules.invalid(
+            "drill", "「" + label(model, target) + "」不是「" + label(model, key) + "」可下钻的下级维度");
+      }
+      return target;
+    }
+    if (options.isEmpty()) {
+      throw DashboardRules.invalid("drill", "「" + label(model, key) + "」没有可下钻的下级维度");
+    }
+    if (options.size() > 1) {
+      throw DashboardRules.invalid("drill", "「" + label(model, key) + "」有多个下级维度，请指定下钻到哪一个");
+    }
+    return options.get(0);
+  }
+
+  private static String label(SemanticModel model, String key) {
+    return model.dimension(key).map(d -> d.name()).orElse(key);
   }
 
   /**

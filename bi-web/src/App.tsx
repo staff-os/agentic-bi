@@ -9,6 +9,7 @@ import { MonitorView } from './components/monitor/MonitorView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
+import { linkTarget } from './lib/dashboardView'
 import type { DemoUser } from './lib/types'
 
 type Tab =
@@ -62,7 +63,9 @@ export function App() {
   const [user, setUser] = useState<string | null>(() =>
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
-  const [tab, setTab] = useState<Tab>('chat')
+  // A shared dashboard link (?dashboard=…&view=…) opens that dashboard first.
+  const [link] = useState(() => linkTarget(window.location.search))
+  const [tab, setTab] = useState<Tab>(link ? 'dashboard' : 'chat')
   // Clicking a tab again starts it over (e.g. back to the data source list).
   const [visit, setVisit] = useState(0)
   // A question picked elsewhere (e.g. after publishing a dataset) to ask in 问数.
@@ -73,7 +76,7 @@ export function App() {
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
   const [openDataset, setOpenDataset] = useState<string | null>(null)
   // A dashboard to open (e.g. after adding an answer to it).
-  const [board, setBoard] = useState<string | null>(null)
+  const [board, setBoard] = useState<string | null>(link?.dashboard ?? null)
   const [canBuild, setCanBuild] = useState(false)
   const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
@@ -190,6 +193,7 @@ export function App() {
           key={visit}
           user={user}
           openId={board}
+          openView={board && board === link?.dashboard ? link.view : null}
           onAsk={(q) => {
             setQuestion(q)
             setAutoAsk(false)

@@ -11,14 +11,19 @@ type Scope = 'all' | 'mine' | 'shared'
 export function DashboardsView({
   user,
   openId,
+  openView = null,
   onAsk,
 }: {
   user: string
   /** A dashboard to open directly (e.g. after adding an answer to it). */
   openId?: string | null
+  /** The view of a shared link to open that dashboard with. */
+  openView?: string | null
   onAsk: (question: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(openId ?? null)
+  // The link's view applies to the first opening only.
+  const [view, setView] = useState<string | null>(openView)
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [canCreate, setCanCreate] = useState(false)
 
@@ -38,8 +43,12 @@ export function DashboardsView({
           me={user}
           canSubscribe={canCreate}
           catalog={catalog}
-          onBack={() => setOpen(null)}
+          onBack={() => {
+            setOpen(null)
+            setView(null)
+          }}
           onAsk={onAsk}
+          initialView={open === openId ? view : null}
         />
       ) : (
         <DashboardList user={user} canCreate={canCreate} onOpen={setOpen} />

@@ -11,19 +11,25 @@ import io.aibi.dashboard.DashboardRules;
 import io.aibi.dashboard.DashboardService;
 import io.aibi.dashboard.DashboardService.DashboardSummary;
 import io.aibi.dashboard.DashboardService.DashboardView;
+import io.aibi.dashboard.DashboardService.ExportFile;
 import io.aibi.dashboard.DashboardService.WidgetData;
 import io.aibi.dashboard.DashboardSpec;
 import io.aibi.dashboard.DashboardSpec.Widget;
+import io.aibi.dashboard.DrillStep;
 import io.aibi.governance.audit.Audited;
 import io.aibi.governance.security.CurrentScope;
 import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.query.result.QueryResult;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.SemanticRepository;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -42,6 +48,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/dashboards")
 public class DashboardController {
+  private static final String XLSX =
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   private final DashboardService service;
   private final DashboardCodec codec;
   private final QuestionParser parser;
@@ -97,9 +105,14 @@ public class DashboardController {
    * @param applied dimensions filtered by the dashboard's filters or linkage
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
+   * @param drill the drill-down the data was computed with, or null
    */
   public record DataView(
-      QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {}
+      QueryResult result,
+      List<String> applied,
+      List<String> ignored,
+      boolean timeFollowed,
+      DrillStep.@Nullable Drill drill) {}
 
   /**
    * What the caller may do, so the UI can hide actions instead of failing them.
@@ -185,6 +198,28 @@ public class DashboardController {
     return view(service.data(scope, id, widget, codec.state(codec.tree(state))), scope);
   }
 
+  /**
+   * The whole dashboard as an Excel workbook with the caller's filters, drill-downs and
+   * permissions: a summary sheet, then one sheet per data widget.
+   */
+  @PostMapping(path = "/{id}/export", consumes = MediaType.APPLICATION_JSON_VALUE)
+  @Audited("dashboard.export")
+  public ResponseEntity<byte[]> export(
+      @PathVariable String id, @RequestBody(required = false) @Nullable String body) {
+    DashboardCodec.ExportRequest request =
+        codec.exportRequest(body == null || body.isBlank() ? null : codec.tree(body));
+    ExportFile file = service.export(CurrentScope.get(), id, request.state(), request.drill());
+    return ResponseEntity.ok()
+        .contentType(MediaType.parseMediaType(XLSX))
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment()
+                .filename(file.fileName(), StandardCharsets.UTF_8)
+                .build()
+                .toString())
+        .body(file.content());
+  }
+
   @GetMapping("/{id}/filters/{dimension}/values")
   public List<String> filterValues(@PathVariable String id, @PathVariable String dimension) {
     return service.filterValues(CurrentScope.get(), id, dimension);
@@ -221,6 +256,6 @@ public class DashboardController {
 
   private static DataView view(WidgetData d, Scope scope) {
     QueryResult r = Access.canSeeSql(scope) ? d.result() : QueryController.masked(d.result());
-    return new DataView(r, d.applied(), d.ignored(), d.timeFollowed());
+    return new DataView(r, d.applied(), d.ignored(), d.timeFollowed(), d.drill());
   }
 }

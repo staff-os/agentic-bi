@@ -112,9 +112,21 @@ public class DashboardService implements DependentAssetProvider {
    * @param applied dimensions filtered by the dashboard's filters or linkage
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
+   * @param drill the drill-down the data was computed with, or null
    */
   public record WidgetData(
-      QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {}
+      QueryResult result,
+      List<String> applied,
+      List<String> ignored,
+      boolean timeFollowed,
+      DrillStep.@Nullable Drill drill) {
+
+    /** Data without a drill-down. */
+    public WidgetData(
+        QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {
+      this(result, applied, ignored, timeFollowed, null);
+    }
+  }
 
   // ------------------------------------------------------------------ access
 
@@ -308,7 +320,8 @@ public class DashboardService implements DependentAssetProvider {
       }
       widgets.add(n);
     }
-    return new DashboardSpec(spec.title().strip(), spec.description(), spec.filters(), widgets);
+    return new DashboardSpec(
+        spec.title().strip(), spec.description(), spec.filters(), widgets, spec.autoRefresh());
   }
 
   private CompiledQuery compile(Widget w, SemanticModel model, Scope s) {
@@ -330,22 +343,102 @@ public class DashboardService implements DependentAssetProvider {
   /** One widget's data with the caller's filter values, computed with the caller's permissions. */
   public WidgetData data(Scope s, String id, String widgetId, FilterState state) {
     DashboardRecord r = viewable(s, id);
-    DashboardSpec spec;
-    if (state.draft()) {
-      if (!canEdit(r, s)) {
-        throw new BiException(ErrorCode.PERMISSION_DENIED, "只有编辑者可以预览草稿");
-      }
-      spec = r.draft();
-    } else {
-      spec = r.visible();
-      if (r.published() == null && !canEdit(r, s)) {
-        throw new BiException(ErrorCode.NOT_FOUND, "看板不存在或你没有查看权限");
-      }
-    }
+    DashboardSpec spec = shown(r, s, state.draft());
     Widget w =
         spec.widget(widgetId)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "组件不存在：" + widgetId));
     return run(spec, w, state, s);
+  }
+
+  /** The version the caller reads: the draft (editors who ask for it) or the visible one. */
+  private DashboardSpec shown(DashboardRecord r, Scope s, boolean draft) {
+    if (draft) {
+      if (!canEdit(r, s)) {
+        throw new BiException(ErrorCode.PERMISSION_DENIED, "只有编辑者可以预览草稿");
+      }
+      return r.draft();
+    }
+    if (r.published() == null && !canEdit(r, s)) {
+      throw new BiException(ErrorCode.NOT_FOUND, "看板不存在或你没有查看权限");
+    }
+    return r.visible();
+  }
+
+  /**
+   * An exported workbook.
+   *
+   * @param fileName suggested file name
+   * @param content the .xlsx bytes
+   * @param widgets data widgets exported
+   * @param failed widgets that could not be exported
+   */
+  public record ExportFile(String fileName, byte[] content, int widgets, int failed) {
+    public ExportFile {
+      content = content.clone();
+    }
+
+    @Override
+    public byte[] content() {
+      return content.clone();
+    }
+
+    @Override
+    public boolean equals(Object o) {
+      return o instanceof ExportFile f
+          && fileName.equals(f.fileName)
+          && java.util.Arrays.equals(content, f.content)
+          && widgets == f.widgets
+          && failed == f.failed;
+    }
+
+    @Override
+    public int hashCode() {
+      return java.util.Objects.hash(fileName, java.util.Arrays.hashCode(content), widgets, failed);
+    }
+
+    @Override
+    public String toString() {
+      return "ExportFile[" + fileName + ", " + content.length + " bytes]";
+    }
+  }
+
+  /**
+   * The whole dashboard as an Excel workbook, each widget computed with the caller's permissions
+   * and filters (through the result cache). A widget that fails gets a sheet saying why.
+   *
+   * @param drills drill-down paths by widget id
+   */
+  public ExportFile export(
+      Scope s, String id, FilterState state, Map<String, List<DrillStep>> drills) {
+    DashboardRecord r = viewable(s, id);
+    DashboardSpec spec = shown(r, s, state.draft());
+    for (String widgetId : drills.keySet()) {
+      if (spec.widget(widgetId).isEmpty()) {
+        throw new BiException(
+            ErrorCode.INVALID_REQUEST, "组件不存在：" + widgetId, Map.of("field", "drill." + widgetId));
+      }
+    }
+    FilterState plain =
+        new FilterState(state.time(), state.dimensions(), state.linkage(), false, state.draft());
+    List<DashboardExport.Part> parts = new ArrayList<>();
+    int failed = 0;
+    for (Widget w : spec.widgets()) {
+      if (w.textual()) {
+        continue;
+      }
+      try {
+        WidgetData d = run(spec, w, plain.withDrill(drills.getOrDefault(w.id(), List.of())), s);
+        parts.add(new DashboardExport.Part(w, d, null));
+      } catch (BiException e) {
+        parts.add(new DashboardExport.Part(w, null, e.getMessage()));
+        failed++;
+      }
+    }
+    java.time.ZonedDateTime at = java.time.ZonedDateTime.now(clock);
+    byte[] bytes =
+        XlsxWriter.write(
+            DashboardExport.sheets(spec, plain, parts, semantics.current(), s.userId(), at));
+    return new ExportFile(DashboardExport.fileName(spec, at), bytes, parts.size(), failed);
   }
 
   /** Data for a widget that is not saved yet, without dashboard filters (editor preview). */
@@ -377,7 +470,7 @@ public class DashboardService implements DependentAssetProvider {
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
     // The cached path: dashboards are opened often with the same filters.
     QueryResult result = queries.execute(c.query(), s);
-    return new WidgetData(result, c.applied(), c.ignored(), c.timeFollowed());
+    return new WidgetData(result, c.applied(), c.ignored(), c.timeFollowed(), c.drill());
   }
 
   /** Values to offer in a dimension filter, limited to the rows the caller may see. */

@@ -14,6 +14,7 @@ import io.aibi.semantic.service.SemanticSearch;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -62,9 +63,14 @@ public class SemanticController {
    * @param name name
    * @param synonyms synonyms
    * @param values canonical values
+   * @param parent the coarser dimension this one rolls up to, which can be drilled into this one
    */
   public record DimensionInfo(
-      String key, String name, List<String> synonyms, List<String> values) {}
+      String key,
+      String name,
+      List<String> synonyms,
+      List<String> values,
+      @Nullable String parent) {}
 
   /**
    * The catalog.
@@ -106,7 +112,8 @@ public class SemanticController {
                     x.key(),
                     x.name(),
                     x.synonyms(),
-                    x.values().stream().map(Dimension.DimensionValue::value).toList()))
+                    x.values().stream().map(Dimension.DimensionValue::value).toList(),
+                    x.parent()))
             .toList();
     List<String> questions =
         m.verifiedQueries().stream()

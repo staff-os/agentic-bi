@@ -35,6 +35,7 @@ Feature: Dashboards
     When I reset the dashboard filters
     Then the figure of the widget "上周GMV" should equal the noted one
     When I click "华东" in the widget "各大区GMV"
+    And I choose "按「华东」筛选看板"
     Then the dashboard should be linked by "大区 = 华东"
     And the figure of the widget "上周GMV" should differ from the noted one
     And the widget "各大区GMV" should still show "华东" and "华南"
