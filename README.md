@@ -1,4 +1,4 @@
-# bi-platform：AI 原生商业智能平台（参考实现）
+# bi-platform：AI 原生商业智能平台
 
 本仓库按设计文档《AI 原生商业智能平台设计方案》实现首个可运行版本：Spring Boot 模块化单体 + React 前端 + Cucumber/Playwright 端到端测试 + CI 质量门禁。
 
