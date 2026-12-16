@@ -135,3 +135,28 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "口径治理" tab
     Then I should see feedback from "bob" on "上周华东的GMV" because "数字不对"
     And the page should have no "AA" accessibility violations
+
+  Scenario: Metric detail, the caliber editor, the review panel and the composite dialog
+    Given I am signed in as "sam"
+    When I open the "指标目录" tab
+    And I open the metric "GMV"
+    Then the page should have no "AA" accessibility violations
+    When I open the metric tab "版本"
+    Then the page should have no "AA" accessibility violations
+    When I open the metric tab "走势"
+    Then the page should have no "AA" accessibility violations
+    When I start changing the caliber
+    And I add the filter "成交渠道" "不等于" "直播"
+    And I give the reason "无障碍检查"
+    And I run the test comparison
+    Then I should see the test comparison by week
+    And the page should have no "AA" accessibility violations
+    When I submit the change for review
+    Given I am signed in as "ada"
+    When I open the "口径治理" tab
+    Then the page should have no "AA" accessibility violations
+    When I review "GMV" v3
+    Then the page should have no "AA" accessibility violations
+    When I open the "指标目录" tab
+    And I start creating a composite metric
+    Then the page should have no "AA" accessibility violations

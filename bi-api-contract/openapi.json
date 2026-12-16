@@ -13,6 +13,18 @@
         },
         "type" : "object"
       },
+      "Aggregation" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "fn" : {
+            "enum" : [ "SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AnswerFeedback" : {
         "properties" : {
           "comment" : {
@@ -85,6 +97,180 @@
         },
         "type" : "object"
       },
+      "CaliberChange" : {
+        "properties" : {
+          "caliberId" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "definition" : {
+            "$ref" : "#/components/schemas/Definition"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "proposedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "proposedBy" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "replay" : {
+            "$ref" : "#/components/schemas/Replay"
+          },
+          "reviewComment" : {
+            "type" : "string"
+          },
+          "reviewedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reviewedBy" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "DRAFT", "REVIEW", "ACTIVE", "RETIRED" ],
+            "type" : "string"
+          },
+          "submittedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CaliberEditor" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyName"
+            },
+            "type" : "array"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/EditorField"
+            },
+            "type" : "array"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyName"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CaliberReview" : {
+        "properties" : {
+          "caliberId" : {
+            "type" : "string"
+          },
+          "diff" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "maxChange" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "metricName" : {
+            "type" : "string"
+          },
+          "newMetric" : {
+            "type" : "boolean"
+          },
+          "proposedBy" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "submittedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CaliberVersion" : {
+        "properties" : {
+          "caliberId" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "definition" : {
+            "$ref" : "#/components/schemas/Definition"
+          },
+          "diff" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "proposedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "proposedBy" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "replay" : {
+            "$ref" : "#/components/schemas/Replay"
+          },
+          "reviewedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reviewedBy" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "submittedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Capabilities" : {
         "properties" : {
           "canCreate" : {
@@ -116,6 +302,17 @@
           "version" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChangeRequest" : {
+        "properties" : {
+          "definition" : {
+            "$ref" : "#/components/schemas/Definition"
+          },
+          "reason" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -209,6 +406,37 @@
           "mask" : {
             "enum" : [ "FULL", "KEEP_ENDS", "FIRST_CHAR" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Compared" : {
+        "properties" : {
+          "after" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "before" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "change" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "label" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CompositeRequest" : {
+        "properties" : {
+          "dimension" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "$ref" : "#/components/schemas/NewComposite"
           }
         },
         "type" : "object"
@@ -761,6 +989,36 @@
         },
         "type" : "object"
       },
+      "Definition" : {
+        "properties" : {
+          "additivity" : {
+            "enum" : [ "ADDITIVE", "SEMI_ADDITIVE", "NON_ADDITIVE" ],
+            "type" : "string"
+          },
+          "aggregation" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "denominator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
+          },
+          "numerator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "timeField" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Delivery" : {
         "properties" : {
           "detail" : {
@@ -898,10 +1156,48 @@
         },
         "type" : "object"
       },
+      "EditorField" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "semanticType" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "EnabledRequest" : {
         "properties" : {
           "enabled" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "FieldFilter" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "op" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : { },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1286,6 +1582,17 @@
         "type" : "object"
       },
       "JsonNode" : { },
+      "KeyName" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "KeyPair" : {
         "properties" : {
           "baseColumn" : {
@@ -1434,6 +1741,208 @@
         },
         "type" : "object"
       },
+      "MetricActions" : {
+        "properties" : {
+          "edit" : {
+            "type" : "boolean"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "review" : {
+            "type" : "boolean"
+          },
+          "rollback" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricCaliber" : {
+        "properties" : {
+          "additivity" : {
+            "enum" : [ "ADDITIVE", "SEMI_ADDITIVE", "NON_ADDITIVE" ],
+            "type" : "string"
+          },
+          "aggregation" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "approver" : {
+            "type" : "string"
+          },
+          "composite" : {
+            "type" : "boolean"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "denominator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "effectiveTo" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldFilter"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "numerator" : {
+            "$ref" : "#/components/schemas/Aggregation"
+          },
+          "ratio" : {
+            "type" : "boolean"
+          },
+          "scenario" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "DRAFT", "REVIEW", "ACTIVE", "RETIRED" ],
+            "type" : "string"
+          },
+          "timeField" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricDetail" : {
+        "properties" : {
+          "actions" : {
+            "$ref" : "#/components/schemas/MetricActions"
+          },
+          "composites" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyName"
+            },
+            "type" : "array"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/CaliberVersion"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domainName" : {
+            "type" : "string"
+          },
+          "editor" : {
+            "$ref" : "#/components/schemas/CaliberEditor"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "lineage" : {
+            "$ref" : "#/components/schemas/MetricLineage"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          },
+          "uses" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricUse"
+            },
+            "type" : "array"
+          },
+          "verifiedQuestions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "versions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CaliberVersion"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricEntry" : {
+        "properties" : {
+          "currentCaliber" : {
+            "type" : "string"
+          },
+          "definition" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "domainName" : {
+            "type" : "string"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pending" : {
+            "type" : "string"
+          },
+          "pendingNew" : {
+            "type" : "boolean"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "type" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "MetricInfo" : {
         "properties" : {
           "defaultCaliber" : {
@@ -1461,6 +1970,35 @@
             "type" : "array"
           },
           "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricLineage" : {
+        "properties" : {
+          "dataSource" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "inputs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyName"
+            },
+            "type" : "array"
+          },
+          "table" : {
             "type" : "string"
           }
         },
@@ -1521,6 +2059,26 @@
             "type" : "array"
           },
           "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricUse" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "via" : {
             "type" : "string"
           }
         },
@@ -1636,6 +2194,42 @@
             "type" : "string"
           },
           "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "NewComposite" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "polarity" : {
+            "enum" : [ "HIGHER_BETTER", "LOWER_BETTER", "NEUTRAL" ],
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "unit" : {
             "type" : "string"
           }
         },
@@ -2105,6 +2699,33 @@
         },
         "type" : "object"
       },
+      "Replay" : {
+        "properties" : {
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "breakdown" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Compared"
+            },
+            "type" : "array"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "dimension" : {
+            "type" : "string"
+          },
+          "weeks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Compared"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ReplayReport" : {
         "properties" : {
           "caliber" : {
@@ -2119,6 +2740,14 @@
               "$ref" : "#/components/schemas/Row"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ReplayRequest" : {
+        "properties" : {
+          "dimension" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2143,6 +2772,22 @@
             "type" : "string"
           },
           "timezone" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReviewRequest" : {
+        "properties" : {
+          "comment" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RollbackRequest" : {
+        "properties" : {
+          "reason" : {
             "type" : "string"
           }
         },
@@ -4817,6 +5462,507 @@
           }
         },
         "tags" : [ "inbox-controller" ]
+      }
+    },
+    "/api/v1/metrics" : {
+      "get" : {
+        "operationId" : "listMetrics",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/MetricEntry"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/composites" : {
+      "post" : {
+        "operationId" : "createCompositeMetric",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CompositeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/composites/preview" : {
+      "post" : {
+        "operationId" : "previewCompositeMetric",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CompositeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/reviews" : {
+      "get" : {
+        "operationId" : "listMetricReviews",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/CaliberReview"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}" : {
+      "get" : {
+        "operationId" : "getMetric",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MetricDetail"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes" : {
+      "post" : {
+        "operationId" : "createMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}" : {
+      "delete" : {
+        "operationId" : "deleteMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}/approve" : {
+      "post" : {
+        "operationId" : "approveMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}/reject" : {
+      "post" : {
+        "operationId" : "rejectMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}/replay" : {
+      "post" : {
+        "operationId" : "replayMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReplayRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}/submit" : {
+      "post" : {
+        "operationId" : "submitMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReplayRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/changes/{version}/withdraw" : {
+      "post" : {
+        "operationId" : "withdrawMetricChange",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/rollback" : {
+      "post" : {
+        "operationId" : "rollbackMetric",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RollbackRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MetricCaliber"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/trend" : {
+      "get" : {
+        "operationId" : "getMetricTrend",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Compared"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
       }
     },
     "/api/v1/monitor/alerts" : {

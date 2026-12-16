@@ -22,6 +22,7 @@
       <dependency><groupId>io.aibi</groupId><artifactId>bi-monitor</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-permission</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-freshness</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-metrics</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-skill-hub</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-review</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-agent-runtime</artifactId><version>${project.version}</version></dependency>

@@ -15,11 +15,13 @@ export function InboxView({
   onOpenDashboard,
   onOpenItem,
   onOpenDataset,
+  onOpenMetric,
   onRead,
 }: {
   onAsk: (question: string) => void
   onOpenDashboard: (id: string) => void
   onOpenDataset: (key: string) => void
+  onOpenMetric: (key: string) => void
   onOpenItem: (id: string) => void
   /** Called after messages were marked read, so the unread count can refresh. */
   onRead: () => void
@@ -60,6 +62,7 @@ export function InboxView({
     if (a.kind === 'ask') onAsk(a.target)
     else if (a.kind === 'open_dashboard') onOpenDashboard(a.target)
     else if (a.kind === 'open_dataset') onOpenDataset(a.target)
+    else if (a.kind === 'open_metric') onOpenMetric(a.target)
     else onOpenItem(a.target)
   }
 

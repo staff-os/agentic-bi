@@ -8,9 +8,11 @@ Given('I am not signed in', async function (this: BiWorld) {
 })
 
 Given('I am signed in as {string}', async function (this: BiWorld, user: string) {
+  // Coming back to an actor from earlier in the scenario: still signed in, start from home.
+  const returning = this.actors.has(user)
   await this.actor(user)
   await this.page.goto('/')
-  await this.page.getByRole('button', { name: new RegExp(`（${user}）`) }).click()
+  if (!returning) await this.page.getByRole('button', { name: new RegExp(`（${user}）`) }).click()
   await expect(this.page.getByRole('navigation', { name: '主导航' })).toBeVisible()
 })
 

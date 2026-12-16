@@ -8,6 +8,7 @@ import io.aibi.semantic.model.Enums.MetricType;
 import io.aibi.semantic.model.FieldFilter;
 import io.aibi.semantic.model.Metric;
 import io.aibi.semantic.model.MetricCaliber;
+import io.aibi.semantic.model.MetricExpression;
 import io.aibi.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -128,6 +129,11 @@ public final class SemanticModelValidator {
     if (model.metric(c.metric()).isEmpty()) {
       problems.add(what + ": metric " + c.metric() + " does not exist");
     }
+    String expression = c.expression();
+    if (expression != null) {
+      checkComposite(model, c, expression, problems);
+      return;
+    }
     var ds = model.dataset(c.dataset());
     if (ds.isEmpty()) {
       problems.add(what + ": dataset " + c.dataset() + " does not exist");
@@ -156,11 +162,38 @@ public final class SemanticModelValidator {
     }
   }
 
+  private static void checkComposite(
+      SemanticModel model, MetricCaliber c, String expression, List<String> problems) {
+    String what = "caliber " + c.id();
+    if (c.aggregation() != null || c.numerator() != null || c.denominator() != null) {
+      problems.add(what + ": a composite caliber has an expression only");
+    }
+    List<String> used;
+    try {
+      used = MetricExpression.metrics(expression);
+    } catch (IllegalArgumentException e) {
+      problems.add(what + ": " + e.getMessage());
+      return;
+    }
+    if (used.size() > MetricExpression.MAX_METRICS) {
+      problems.add(what + ": uses more than " + MetricExpression.MAX_METRICS + " metrics");
+    }
+    var owner = model.metric(c.metric());
+    for (String k : used) {
+      var dep = model.metric(k);
+      if (dep.isEmpty() || dep.get().type() != MetricType.ATOMIC) {
+        problems.add(what + ": " + k + " is not an atomic metric");
+      } else if (owner.isPresent() && !owner.get().dependsOn().contains(k)) {
+        problems.add(what + ": " + k + " is not listed in depends_on of " + c.metric());
+      }
+    }
+  }
+
   private static void checkMetric(SemanticModel model, Metric m, List<String> problems) {
     String what = "metric " + m.key();
     key(problems, "metric", m.key());
     domain(model, problems, what, m.domain());
-    if (m.type() == MetricType.ATOMIC) {
+    if (m.type() == MetricType.ATOMIC || m.type() == MetricType.COMPOSITE) {
       if (m.defaultCaliber() == null) {
         problems.add(what + ": atomic metric needs a default caliber");
       } else {

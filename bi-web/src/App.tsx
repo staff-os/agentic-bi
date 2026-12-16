@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { CatalogView } from './components/CatalogView'
 import { ChatView } from './components/ChatView'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
 import { InboxView } from './components/monitor/InboxView'
+import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
@@ -75,6 +75,8 @@ export function App() {
   // A table picked in a data source's detail to start a dataset on.
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
   const [openDataset, setOpenDataset] = useState<string | null>(null)
+  // A metric to open in 指标目录 (e.g. from a message about its caliber).
+  const [openMetric, setOpenMetric] = useState<string | null>(null)
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(link?.dashboard ?? null)
   const [canBuild, setCanBuild] = useState(false)
@@ -114,6 +116,7 @@ export function App() {
     setAutoAsk(false)
     setModelOn(null)
     setOpenDataset(null)
+    setOpenMetric(null)
     setBoard(null)
     setItem(null)
     setVisit((v) => v + 1)
@@ -243,10 +246,36 @@ export function App() {
               setTab('dataset')
               setVisit((v) => v + 1)
             }}
+            onOpenMetric={(key) => {
+              setOpenMetric(key)
+              setTab('catalog')
+              setVisit((v) => v + 1)
+            }}
           />
         </main>
       )}
-      {tab === 'catalog' && <CatalogView />}
+      {tab === 'catalog' && (
+        <MetricsView
+          key={visit}
+          open={openMetric}
+          onOpenDashboard={(id) => {
+            setBoard(id)
+            setTab('dashboard')
+            setVisit((v) => v + 1)
+          }}
+          onOpenItem={(id) => {
+            setItem(id)
+            setTab('monitor')
+            setVisit((v) => v + 1)
+          }}
+          onAsk={(q) => {
+            setQuestion(q)
+            setAutoAsk(true)
+            setTab('chat')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
       {tab === 'datasource' && (
         <DataSourcesView
           key={visit}
@@ -272,6 +301,12 @@ export function App() {
       )}
       {tab === 'steward' && (
         <StewardView
+          key={visit}
+          onOpenMetric={(key) => {
+            setOpenMetric(key)
+            setTab('catalog')
+            setVisit((v) => v + 1)
+          }}
           onAsk={(q) => {
             setQuestion(q)
             setAutoAsk(true)

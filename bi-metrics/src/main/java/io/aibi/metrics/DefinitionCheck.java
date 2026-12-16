@@ -1,0 +1,122 @@
+package io.aibi.metrics;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.semantic.model.Aggregation;
+import io.aibi.semantic.model.Dataset;
+import io.aibi.semantic.model.Enums.Additivity;
+import io.aibi.semantic.model.Enums.AggFunction;
+import io.aibi.semantic.model.Enums.SemanticType;
+import io.aibi.semantic.model.FieldFilter;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/** Checks a proposed definition against its dataset, with messages a data steward can act on. */
+final class DefinitionCheck {
+  static final int MAX_REASON = 500;
+  static final int MAX_VALUES = 100;
+
+  private static final Set<String> OPS =
+      Set.of("eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "between", "like", "is_null");
+
+  private DefinitionCheck() {}
+
+  static String reason(@Nullable String reason) {
+    String r = reason == null ? "" : reason.strip();
+    if (r.isEmpty()) {
+      throw invalid("请填写修改原因");
+    }
+    if (r.length() > MAX_REASON) {
+      throw invalid("修改原因最多 " + MAX_REASON + " 字");
+    }
+    return r;
+  }
+
+  /** Checks an atomic metric's definition on {@code ds}. */
+  static void atomic(Definition d, Dataset ds) {
+    if (d.expression() != null) {
+      throw invalid("原子指标不能改成表达式；请新建复合指标");
+    }
+    Aggregation agg = d.aggregation();
+    Aggregation num = d.numerator();
+    Aggregation den = d.denominator();
+    boolean ratio = num != null || den != null;
+    if (agg == null && !ratio) {
+      throw invalid("请选择计算方式");
+    }
+    if (agg != null && ratio) {
+      throw invalid("计算方式只能是一种：聚合或比率");
+    }
+    if (ratio && (num == null || den == null)) {
+      throw invalid("比率需要同时设置分子和分母");
+    }
+    for (Aggregation a : new Aggregation[] {agg, num, den}) {
+      if (a != null) {
+        aggregation(a, ds);
+      }
+    }
+    Additivity widest = ratio ? Additivity.NON_ADDITIVE : widest(agg);
+    if (d.additivity().ordinal() < widest.ordinal()) {
+      throw invalid("「" + label(d.additivity()) + "」比计算方式允许的更宽，最多只能设为「" + label(widest) + "」");
+    }
+    d.filters().forEach(f -> filter(f, ds));
+    var time = ds.field(d.timeField());
+    if (time.isEmpty() || time.get().semanticType() != SemanticType.TIME) {
+      throw invalid("时间字段 " + d.timeField() + " 不是数据集「" + ds.name() + "」上的时间字段");
+    }
+  }
+
+  private static void filter(FieldFilter f, Dataset ds) {
+    if (ds.field(f.field()).isEmpty()) {
+      throw invalid("过滤字段 " + f.field() + " 不在数据集「" + ds.name() + "」上");
+    }
+    if (!OPS.contains(f.op())) {
+      throw invalid("不支持的过滤条件 " + f.op());
+    }
+    if (f.values().size() > MAX_VALUES) {
+      throw invalid("过滤取值最多 " + MAX_VALUES + " 个");
+    }
+    if (!"is_null".equals(f.op()) && f.values().isEmpty()) {
+      throw invalid("过滤条件「" + f.field() + "」缺少取值");
+    }
+  }
+
+  private static void aggregation(Aggregation a, Dataset ds) {
+    var f =
+        ds.field(a.field())
+            .orElseThrow(() -> invalid("字段 " + a.field() + " 不在数据集「" + ds.name() + "」上"));
+    boolean counting = a.fn() == AggFunction.COUNT || a.fn() == AggFunction.COUNT_DISTINCT;
+    boolean numeric =
+        f.semanticType() == SemanticType.MEASURE || f.semanticType() == SemanticType.IDENTIFIER;
+    if (!counting && f.semanticType() != SemanticType.MEASURE) {
+      throw invalid("只能对度量字段求和、平均或取最值；" + f.key() + " 不是度量");
+    }
+    if (counting && !numeric) {
+      throw invalid("只能对度量或标识字段计数；" + f.key() + " 不是");
+    }
+  }
+
+  /** The widest roll-up an aggregation allows. */
+  static Additivity widest(@Nullable Aggregation a) {
+    if (a == null) {
+      return Additivity.NON_ADDITIVE;
+    }
+    return switch (a.fn()) {
+      case SUM, COUNT -> Additivity.ADDITIVE;
+      case MIN, MAX -> Additivity.SEMI_ADDITIVE;
+      case COUNT_DISTINCT, AVG -> Additivity.NON_ADDITIVE;
+    };
+  }
+
+  private static String label(Additivity a) {
+    return switch (a) {
+      case ADDITIVE -> "可加";
+      case SEMI_ADDITIVE -> "半可加";
+      case NON_ADDITIVE -> "不可加";
+    };
+  }
+
+  static BiException invalid(String message) {
+    return new BiException(ErrorCode.INVALID_REQUEST, message);
+  }
+}

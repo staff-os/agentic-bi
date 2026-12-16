@@ -11,7 +11,6 @@ import io.aibi.query.protocol.FilterNode;
 import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.query.protocol.SemanticQuery.Derived;
 import io.aibi.query.protocol.SemanticQuery.DimensionRef;
-import io.aibi.query.protocol.SemanticQuery.MetricRef;
 import io.aibi.query.protocol.SemanticQuery.OrderBy;
 import io.aibi.query.protocol.TimeSpec;
 import io.aibi.query.time.ResolvedTime;
@@ -58,7 +57,7 @@ public final class SemanticCompiler {
   static final String TOTAL_FLAG = "bi_is_total";
 
   private final Binder binder = new Binder();
-  private final CaliberResolver calibers = new CaliberResolver();
+  private final MetricBinding metricBinding = new MetricBinding(binder, new CaliberResolver());
   private final PermissionEngine permissions;
   private final TimeResolver timeResolver;
   private final JsonMapper canonical =
@@ -102,11 +101,14 @@ public final class SemanticCompiler {
   /** Compiles a query for a user. */
   public CompiledQuery compile(SemanticQuery q, SemanticModel model, Scope scope, Limits limits) {
     List<String> warnings = new ArrayList<>();
-    List<BoundMetric> metrics = bindMetrics(q, model, scope, warnings);
+    MetricBinding.Bound bound = metricBinding.bind(q, model, scope, warnings);
+    List<BoundMetric> metrics = bound.visible();
+    List<BoundMetric> computed = bound.computed();
     List<BoundDim> dims = bindDims(q, model, scope);
-    Map<String, Dataset> datasets = datasets(q, metrics);
+    Map<String, Dataset> datasets = datasets(q, computed);
     String dataSource = dataSource(datasets);
-    Map<String, MaskPattern> masks = checkCoverage(model, scope, datasets.values(), metrics, dims);
+    Map<String, MaskPattern> masks =
+        checkCoverage(model, scope, datasets.values(), metrics, computed, dims);
     TimeSpec asked = q.time();
     TimeSpec spec = asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
     if (spec.range() == null) {
@@ -127,8 +129,8 @@ public final class SemanticCompiler {
     }
     Dialect dialect = Dialect.of(model.dataSource(dataSource).orElseThrow().dialect());
     Ctx ctx = new Ctx(model, scope, dialect, spec, time, grain, q, masks.keySet());
-    List<Branch> branches = branches(metrics, spec, time);
-    List<String> cols = metricColumns(metrics, spec);
+    List<Branch> branches = branches(computed, spec, time);
+    List<String> cols = metricColumns(computed, spec);
     List<OutputColumn> out = OutputColumns.outputColumns(metrics, dims, grain, q, spec);
     boolean total =
         "total".equals(q.effectiveOptions().rollup()) && (!dims.isEmpty() || grain != null);
@@ -141,9 +143,11 @@ public final class SemanticCompiler {
         warnings.add(m.metric().key() + " 为半可加指标，沿时间取期末值");
       }
     }
-    List<String> caliberIds = metrics.stream().map(m -> m.caliber().id()).distinct().toList();
+    List<BoundMetric> all = new ArrayList<>(metrics);
+    all.addAll(computed);
+    List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
     String acl = permissions.fingerprint(model, scope);
-    String fingerprint = fingerprint(q, metrics, dims, time);
+    String fingerprint = fingerprint(q, all, dims, time);
     return new CompiledQuery(
         q,
         dataSource,
@@ -165,36 +169,6 @@ public final class SemanticCompiler {
   }
 
   // ---------------------------------------------------------------- binding
-
-  private List<BoundMetric> bindMetrics(
-      SemanticQuery q, SemanticModel model, Scope scope, List<String> warnings) {
-    Map<String, BoundMetric> out = new LinkedHashMap<>();
-    for (MetricRef ref : q.metrics()) {
-      Metric metric = binder.metric(model, ref.metric(), scope);
-      var resolved = calibers.resolve(model, metric.key(), ref.caliber(), scope.userId());
-      BoundMetric existing = out.get(metric.key());
-      if (existing != null) {
-        if (!existing.caliber().id().equals(resolved.caliber().id())) {
-          throw new BiException(
-              ErrorCode.CALIBER_CONFLICT,
-              metric.key() + " is used with two calibers in one query",
-              Map.of(
-                  "metric", metric.key(),
-                  "calibers", List.of(existing.caliber().id(), resolved.caliber().id())));
-        }
-        continue;
-      }
-      if (resolved.source() == CaliberResolver.Source.PERSONAL) {
-        warnings.add(metric.key() + " 使用了个人口径 " + resolved.caliber().id());
-      }
-      Dataset ds = model.dataset(resolved.caliber().dataset()).orElseThrow();
-      String label = ref.alias() == null ? metric.name() : ref.alias();
-      out.put(
-          metric.key(),
-          new BoundMetric(metric.key(), label, metric, resolved.caliber(), resolved.source(), ds));
-    }
-    return List.copyOf(out.values());
-  }
 
   private List<BoundDim> bindDims(SemanticQuery q, SemanticModel model, Scope scope) {
     Map<String, BoundDim> out = new LinkedHashMap<>();
@@ -247,8 +221,12 @@ public final class SemanticCompiler {
       Scope scope,
       java.util.Collection<Dataset> datasets,
       List<BoundMetric> metrics,
+      List<BoundMetric> computed,
       List<BoundDim> dims) {
     for (BoundMetric m : metrics) {
+      permissions.requireDomain(model, m.metric().domain(), scope, "metric " + m.metric().key());
+    }
+    for (BoundMetric m : computed) {
       permissions.requireDomain(model, m.metric().domain(), scope, "metric " + m.metric().key());
       for (Aggregation a : aggregations(m.caliber())) {
         permissions.requireField(m.dataset(), m.dataset().field(a.field()).orElseThrow(), scope);
@@ -671,10 +649,13 @@ public final class SemanticCompiler {
     }
     Double fill = ctx.query().effectiveOptions().nullFill();
     for (BoundMetric bm : metrics) {
-      String col = m + "." + bm.column();
+      String col = MetricBinding.value(bm, m, "");
       exprs.put(bm.column(), fill == null ? col : "COALESCE(" + col + ", " + fill + ")");
     }
-    Map<String, String> names = metricNames(metrics);
+    Map<String, String> names = new LinkedHashMap<>(metricNames(metrics));
+    metrics.stream()
+        .filter(bm -> bm.caliber().isComposite())
+        .forEach(bm -> names.values().removeIf(bm.column()::equals));
     for (Derived d : ctx.query().derived()) {
       if (!NAME.matcher(d.name()).matches() || exprs.containsKey(d.name())) {
         throw new BiException(
@@ -684,8 +665,8 @@ public final class SemanticCompiler {
     }
     for (String c : ctx.spec().compare()) {
       for (BoundMetric bm : metrics) {
-        String cur = m + "." + bm.column();
-        String prev = m + "." + bm.column() + "__prev_" + c;
+        String cur = MetricBinding.value(bm, m, "");
+        String prev = MetricBinding.value(bm, m, "__prev_" + c);
         if (OutputColumns.usesDiff(bm)) {
           exprs.put(bm.column() + "_" + c + "_diff", "(" + cur + " - " + prev + ")");
         } else {

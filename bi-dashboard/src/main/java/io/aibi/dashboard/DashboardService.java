@@ -15,6 +15,7 @@ import io.aibi.semantic.model.Metric;
 import io.aibi.semantic.model.RowPolicy;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.DependentAssetProvider;
+import io.aibi.semantic.service.DependentAssetProvider.AssetUse;
 import io.aibi.semantic.service.SemanticRepository;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -524,6 +525,32 @@ public class DashboardService implements DependentAssetProvider {
                   && r.published().metricRefs().stream().anyMatch(names::contains));
       if (uses) {
         out.add("看板：" + r.visible().title() + "（" + r.id() + "）");
+      }
+    }
+    return out;
+  }
+
+  @Override
+  public List<AssetUse> usesOf(String metricKey) {
+    SemanticModel model = semantics.current();
+    Set<String> names = new HashSet<>();
+    names.add(metricKey);
+    model.metric(metricKey).ifPresent(m -> names.addAll(namesOf(m)));
+    List<AssetUse> out = new ArrayList<>();
+    for (DashboardRecord r : store.list("*")) {
+      DashboardSpec published = r.published();
+      boolean uses =
+          r.draft().metricRefs().stream().anyMatch(names::contains)
+              || (published != null && published.metricRefs().stream().anyMatch(names::contains));
+      if (uses) {
+        out.add(
+            new AssetUse(
+                "dashboard",
+                r.id(),
+                r.visible().title(),
+                r.owner(),
+                r.tenant(),
+                published != null && r.visibility() == DashboardRecord.Visibility.TENANT));
       }
     }
     return out;

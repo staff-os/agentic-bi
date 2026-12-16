@@ -21,6 +21,7 @@ import io.aibi.query.QueryService;
 import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.DependentAssetProvider;
+import io.aibi.semantic.service.DependentAssetProvider.AssetUse;
 import io.aibi.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -31,6 +32,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -700,6 +702,21 @@ public final class MonitorService implements DependentAssetProvider {
     for (MonitorItem i : store.list("*")) {
       if (i.spec() instanceof AlertSpec a && a.metric().equals(metricKey)) {
         out.add("告警：" + i.name() + "（" + i.id() + "）");
+      }
+    }
+    return out;
+  }
+
+  @Override
+  public List<AssetUse> usesOf(String metricKey) {
+    Set<String> boards = new HashSet<>();
+    dashboards.usesOf(metricKey).forEach(u -> boards.add(u.id()));
+    List<AssetUse> out = new ArrayList<>();
+    for (MonitorItem i : store.list("*")) {
+      if (i.spec() instanceof AlertSpec a && a.metric().equals(metricKey)) {
+        out.add(new AssetUse("alert", i.id(), i.name(), i.owner(), i.tenant(), false));
+      } else if (i.spec() instanceof SubscriptionSpec sub && boards.contains(sub.dashboard())) {
+        out.add(new AssetUse("subscription", i.id(), i.name(), i.owner(), i.tenant(), false));
       }
     }
     return out;

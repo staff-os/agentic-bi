@@ -508,4 +508,60 @@ describe('dashboard api', () => {
     fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }))
     await expect(api.resultCsv('x')).rejects.toBeInstanceOf(ApiError)
   })
+
+  it('reaches the metric management endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    const def = { filters: [], timeField: 'dt', additivity: 'ADDITIVE' as const }
+    const comp = {
+      key: 'aov',
+      name: '客单价',
+      synonyms: [],
+      description: '',
+      unit: '',
+      format: 'number',
+      polarity: 'HIGHER_BETTER' as const,
+      expression: 'gmv / order_cnt',
+      reason: 'r',
+    }
+    await api.metrics.list()
+    await api.metrics.reviews()
+    await api.metrics.get('gmv')
+    await api.metrics.trend('gmv')
+    await api.metrics.createChange('gmv', def, 'r')
+    await api.metrics.saveChange('gmv', 3, def, 'r')
+    await api.metrics.removeChange('gmv', 3)
+    await api.metrics.replay('gmv', 3, 'area')
+    await api.metrics.submit('gmv', 3)
+    await api.metrics.withdraw('gmv', 3)
+    await api.metrics.approve('gmv', 3)
+    await api.metrics.reject('gmv', 3, 'no')
+    await api.metrics.rollback('gmv', 'back')
+    await api.metrics.createComposite(comp)
+    await api.metrics.previewComposite(comp, 'area')
+    const calls = fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${String(c[0])}`)
+    expect(calls).toEqual([
+      'GET /api/v1/metrics',
+      'GET /api/v1/metrics/reviews',
+      'GET /api/v1/metrics/gmv',
+      'GET /api/v1/metrics/gmv/trend',
+      'POST /api/v1/metrics/gmv/changes',
+      'PUT /api/v1/metrics/gmv/changes/3',
+      'DELETE /api/v1/metrics/gmv/changes/3',
+      'POST /api/v1/metrics/gmv/changes/3/replay',
+      'POST /api/v1/metrics/gmv/changes/3/submit',
+      'POST /api/v1/metrics/gmv/changes/3/withdraw',
+      'POST /api/v1/metrics/gmv/changes/3/approve',
+      'POST /api/v1/metrics/gmv/changes/3/reject',
+      'POST /api/v1/metrics/gmv/rollback',
+      'POST /api/v1/metrics/composites',
+      'POST /api/v1/metrics/composites/preview',
+    ])
+    const body = (i: number) => JSON.parse(String(fetchMock.mock.calls[i]?.[1]?.body)) as unknown
+    expect(body(7)).toEqual({ dimension: 'area' })
+    expect(body(8)).toEqual({ dimension: null })
+    expect(fetchMock.mock.calls[9]?.[1]?.body).toBeUndefined()
+    expect(body(10)).toEqual({ comment: null })
+    expect(body(11)).toEqual({ comment: 'no' })
+    expect(body(14)).toEqual({ metric: comp, dimension: 'area' })
+  })
 })

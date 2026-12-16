@@ -77,6 +77,30 @@ public final class SemanticModel {
         .toList();
   }
 
+  /**
+   * Datasets a metric is computed on: its default caliber's dataset, or for a composite metric the
+   * datasets of the metrics it uses. Empty for an unknown metric.
+   */
+  public List<String> datasetsOf(String metricKey) {
+    var metric = metric(metricKey);
+    String def = metric.map(Metric::defaultCaliber).orElse(null);
+    var c = def == null ? java.util.Optional.<MetricCaliber>empty() : caliber(def);
+    if (c.isEmpty()) {
+      return calibersOf(metricKey).stream().map(MetricCaliber::dataset).distinct().toList();
+    }
+    String expression = c.get().expression();
+    if (expression == null) {
+      return List.of(c.get().dataset());
+    }
+    java.util.Set<String> out = new java.util.LinkedHashSet<>();
+    for (String dep : metric.get().dependsOn()) {
+      if (!dep.equals(metricKey)) {
+        out.addAll(datasetsOf(dep));
+      }
+    }
+    return List.copyOf(out);
+  }
+
   public Collection<Dimension> dimensions() {
     return dimensions.values();
   }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
+import { formatTime } from '../lib/datasource'
+import { percent, type CaliberReview } from '../lib/metrics'
 import type { SettlementCard } from '../lib/types'
 
 const STATUS: Record<string, string> = {
@@ -71,11 +73,69 @@ function FeedbackList({ onAsk }: { onAsk?: (question: string) => void }) {
   )
 }
 
+/** Metric caliber changes waiting for a second steward. */
+function MetricReviews({ onOpenMetric }: { onOpenMetric?: (key: string) => void }) {
+  const [rows, setRows] = useState<CaliberReview[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api.metrics.reviews().then(setRows, (e: Error) => setError(e.message))
+  }, [])
+  return (
+    <section aria-labelledby="metric-reviews">
+      <h3 id="metric-reviews">待评审的指标变更</h3>
+      {error && <p role="alert">{error}</p>}
+      {rows && rows.length === 0 && <p>没有待评审的指标口径变更。</p>}
+      {rows && rows.length > 0 && (
+        <table className="grid" aria-label="待评审的指标变更">
+          <thead>
+            <tr>
+              <th scope="col">指标</th>
+              <th scope="col">版本</th>
+              <th scope="col">提交</th>
+              <th scope="col">原因</th>
+              <th scope="col">主要差异</th>
+              <th scope="col">试算最大变化</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.caliberId}>
+                <td>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`评审「${r.metricName}」v${r.version}`}
+                    onClick={() => onOpenMetric?.(r.metric)}
+                  >
+                    {r.metricName}
+                  </button>
+                  {r.newMetric && <span className="badge warn-badge">新指标</span>}
+                </td>
+                <td className="mono">v{r.version}</td>
+                <td>
+                  {r.proposedBy}
+                  <div className="muted small">{formatTime(r.submittedAt)}</div>
+                </td>
+                <td>{r.reason}</td>
+                <td>{r.diff.slice(0, 2).join('；')}</td>
+                <td className="num">{percent(r.maxChange)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
 /**
- * The data steward's queue of caliber and alias proposals from conversations, and the answers
- * users rated down.
+ * The data steward's queue: metric caliber changes to review, caliber and alias proposals from
+ * conversations, and the answers users rated down.
  */
-export function StewardView({ onAsk }: { onAsk?: (question: string) => void } = {}) {
+export function StewardView({
+  onAsk,
+  onOpenMetric,
+}: { onAsk?: (question: string) => void; onOpenMetric?: (key: string) => void } = {}) {
   const [cards, setCards] = useState<SettlementCard[]>([])
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -97,6 +157,8 @@ export function StewardView({ onAsk }: { onAsk?: (question: string) => void } = 
     <main className="steward">
       <h2>口径治理</h2>
       {error && <p role="alert">{error}</p>}
+      {!error && <MetricReviews onOpenMetric={onOpenMetric} />}
+      <h3>对话沉淀卡片</h3>
       {cards.length === 0 && <p>暂无待处理的沉淀卡片。</p>}
       <ul className="cards">
         {cards.map((c) => (

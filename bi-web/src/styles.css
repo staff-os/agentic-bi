@@ -1784,3 +1784,112 @@ table.grid.compact td {
   border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
+
+/* Metric management */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+table.grid.compact {
+  width: auto;
+  min-width: 360px;
+  margin: 8px 0;
+}
+table.grid.compact th,
+table.grid.compact td {
+  padding: 4px 10px;
+}
+.definition-cell {
+  max-width: 420px;
+}
+.definition-text {
+  font-size: 15px;
+  line-height: 1.6;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 14px;
+}
+.kv {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 12px 0;
+}
+.kv dt {
+  color: var(--muted);
+}
+.kv dd {
+  margin: 0;
+}
+.kv ul.plain {
+  margin: 0;
+}
+.caliber-editor,
+.review-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0 16px;
+}
+.review-panel {
+  border-left-color: var(--warn);
+}
+.caliber-editor h3,
+.review-panel h3 {
+  margin-top: 0;
+}
+.caliber-editor fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.caliber-editor fieldset.filter-rows {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: flex-end;
+  margin: 6px 0;
+}
+.field-row > .field {
+  min-width: 180px;
+}
+.field-row[role='radiogroup'] label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.filter-rows .field-row input {
+  min-width: 220px;
+}
+.replay h4,
+.review-panel h4 {
+  margin: 12px 0 4px;
+}
+.metric-trend {
+  max-width: 760px;
+}
+.metric-uses h3,
+.metric-definition h3 {
+  font-size: 15px;
+}
+.badge.ver-current {
+  background: #e6f4ea;
+  color: #1e6b34;
+}
+.badge.ver-review {
+  background: #fff4e0;
+  color: var(--warn);
+}
+.badge.ver-retired {
+  color: var(--muted);
+}

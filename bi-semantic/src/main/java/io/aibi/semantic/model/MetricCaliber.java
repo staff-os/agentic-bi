@@ -8,7 +8,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One version of how a metric is computed. Published versions are read-only; a change creates a new
- * version. Exactly one of {@code aggregation} or {@code numerator}+{@code denominator} is set.
+ * version. Exactly one of {@code aggregation}, {@code numerator}+{@code denominator} or {@code
+ * expression} is set. A composite caliber ({@code expression}) computes from other metrics' current
+ * calibers and has no dataset or time field of its own.
  *
  * @param id {@code metric@vN}
  * @param metric metric key
@@ -25,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  * @param effectiveTo last day, or null while current
  * @param status lifecycle state
  * @param approver who approved the version
+ * @param expression for a composite metric: arithmetic over atomic metric keys, e.g. {@code gmv /
+ *     order_cnt}
  */
 public record MetricCaliber(
     String id,
@@ -41,10 +45,16 @@ public record MetricCaliber(
     @Nullable LocalDate effectiveFrom,
     @Nullable LocalDate effectiveTo,
     CaliberStatus status,
-    @Nullable String approver) {
+    @Nullable String approver,
+    @Nullable String expression) {
 
   public MetricCaliber {
     filters = io.aibi.common.Copies.list(filters);
+  }
+
+  /** True for a composite metric's caliber. */
+  public boolean isComposite() {
+    return expression != null;
   }
 
   public boolean isRatio() {
@@ -68,7 +78,8 @@ public record MetricCaliber(
         effectiveFrom,
         effectiveTo,
         next,
-        by == null ? approver : by);
+        by == null ? approver : by,
+        expression);
   }
 
   /** A new draft version derived from this one with different filters. */
@@ -88,7 +99,32 @@ public record MetricCaliber(
         null,
         null,
         CaliberStatus.DRAFT,
-        null);
+        null,
+        expression);
+  }
+
+  /**
+   * This version renumbered as another version of the same metric, with a new status. Used when a
+   * stored change is applied to the semantic layer.
+   */
+  public MetricCaliber asVersion(int nextVersion, CaliberStatus nextStatus, String why) {
+    return new MetricCaliber(
+        metric + "@v" + nextVersion,
+        metric,
+        nextVersion,
+        dataset,
+        aggregation,
+        numerator,
+        denominator,
+        filters,
+        timeField,
+        additivity,
+        why,
+        effectiveFrom,
+        effectiveTo,
+        nextStatus,
+        approver,
+        expression);
   }
 
   /** Content identity used by the conflict arbiter: everything except status and approver. */
@@ -105,6 +141,8 @@ public record MetricCaliber(
         + "|"
         + timeField
         + "|"
-        + additivity;
+        + additivity
+        + "|"
+        + expression;
   }
 }

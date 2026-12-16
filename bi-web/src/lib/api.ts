@@ -8,6 +8,16 @@ import { SseParser } from './sse'
 import { fileNameOf } from './dashboardView'
 import type { DatasetFreshness, SyncScheduleView } from './freshness'
 import type {
+  CaliberChange,
+  CaliberReview,
+  Compared,
+  Definition,
+  MetricDetail,
+  MetricEntry,
+  NewComposite,
+  Replay,
+} from './metrics'
+import type {
   AuditEntry,
   DataSourceDraft,
   DataSourceView,
@@ -168,6 +178,7 @@ export const api = {
   dataSources: dataSourceApi(),
   datasets: datasetApi(),
   freshness: freshnessApi(),
+  metrics: metricApi(),
   dashboards: dashboardApi(),
   monitor: monitorApi(),
   inbox: inboxApi(),
@@ -305,6 +316,44 @@ function dataSourceApi() {
         method: 'PUT',
         body: JSON.stringify({ enabled, time }),
       }),
+  }
+}
+
+function metricApi() {
+  const base = '/api/v1/metrics'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  const change = (key: string, version: number) => `${one(key)}/changes/${version}`
+  const post = <T>(path: string, body?: unknown) =>
+    call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  return {
+    list: () => call<MetricEntry[]>(base),
+    reviews: () => call<CaliberReview[]>(`${base}/reviews`),
+    get: (key: string) => call<MetricDetail>(one(key)),
+    trend: (key: string) => call<Compared[]>(`${one(key)}/trend`),
+    createChange: (key: string, definition: Definition, reason: string) =>
+      post<CaliberChange>(`${one(key)}/changes`, { definition, reason }),
+    saveChange: (key: string, version: number, definition: Definition, reason: string) =>
+      call<CaliberChange>(change(key, version), {
+        method: 'PUT',
+        body: JSON.stringify({ definition, reason }),
+      }),
+    removeChange: (key: string, version: number) =>
+      call<undefined>(change(key, version), { method: 'DELETE' }),
+    replay: (key: string, version: number, dimension?: string) =>
+      post<Replay>(`${change(key, version)}/replay`, { dimension: dimension || null }),
+    submit: (key: string, version: number, dimension?: string) =>
+      post<CaliberChange>(`${change(key, version)}/submit`, { dimension: dimension || null }),
+    withdraw: (key: string, version: number) =>
+      post<CaliberChange>(`${change(key, version)}/withdraw`),
+    approve: (key: string, version: number, comment?: string) =>
+      post<CaliberChange>(`${change(key, version)}/approve`, { comment: comment || null }),
+    reject: (key: string, version: number, comment: string) =>
+      post<CaliberChange>(`${change(key, version)}/reject`, { comment }),
+    rollback: (key: string, reason: string) => post<unknown>(`${one(key)}/rollback`, { reason }),
+    createComposite: (metric: NewComposite, dimension?: string) =>
+      post<CaliberChange>(`${base}/composites`, { metric, dimension: dimension || null }),
+    previewComposite: (metric: NewComposite, dimension?: string) =>
+      post<Replay>(`${base}/composites/preview`, { metric, dimension: dimension || null }),
   }
 }
 
