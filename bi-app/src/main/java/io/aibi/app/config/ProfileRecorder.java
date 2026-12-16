@@ -55,7 +55,7 @@ public class ProfileRecorder implements HandlerInterceptor, WebMvcConfigurer {
   }
 
   void record(ScopeAuthentication a) {
-    Scope s = a.scope();
+    Scope s = a.identity();
     Instant now = clock.instant();
     String email = Objects.requireNonNullElse(a.email(), "");
     String key = s.tenant() + "/" + s.userId();

@@ -1,0 +1,149 @@
+package io.aibi.permission;
+
+import io.aibi.common.Scope;
+import io.aibi.common.ScopeResolver;
+import io.aibi.query.acl.DatasetPolicies;
+import io.aibi.query.acl.DatasetPolicy;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The tenant's permissions as the rest of the platform reads them: the effective scope of a user
+ * (identity plus grants) and each dataset's policy. Each tenant's data is held in memory and
+ * reloaded when its revision changes; the revision is checked at most once per {@code recheck}, so
+ * a change made on another instance applies within that delay.
+ */
+public final class PermissionDirectory implements ScopeResolver, DatasetPolicies {
+
+  /** The highest clearance level. */
+  public static final int MAX_CLEARANCE = 3;
+
+  private final PermissionStore store;
+  private final Clock clock;
+  private final Duration recheck;
+  private final Map<String, Snapshot> cache = new ConcurrentHashMap<>();
+
+  /**
+   * One tenant's permissions at one revision.
+   *
+   * @param revision the revision they were loaded at
+   * @param checked when the revision was last compared with the store
+   * @param groups groups by name
+   * @param grants personal grants by user id
+   * @param policies dataset policies by dataset key
+   */
+  record Snapshot(
+      long revision,
+      Instant checked,
+      List<UserGroup> groups,
+      Map<String, UserGrant> grants,
+      Map<String, PolicyRecord> policies) {}
+
+  public PermissionDirectory(PermissionStore store, Clock clock, Duration recheck) {
+    this.store = store;
+    this.clock = clock;
+    this.recheck = recheck;
+  }
+
+  /** Forgets what is cached for a tenant, after a change made here. */
+  public void invalidate(String tenant) {
+    cache.remove(tenant);
+  }
+
+  Snapshot snapshot(String tenant) {
+    Instant now = clock.instant();
+    Snapshot s = cache.get(tenant);
+    if (s != null && now.isBefore(s.checked().plus(recheck))) {
+      return s;
+    }
+    long revision = store.revision(tenant);
+    Snapshot fresh;
+    if (s != null && s.revision() == revision) {
+      fresh = new Snapshot(revision, now, s.groups(), s.grants(), s.policies());
+    } else {
+      Map<String, UserGrant> grants = new LinkedHashMap<>();
+      store.grants(tenant).forEach(g -> grants.put(g.userId(), g));
+      Map<String, PolicyRecord> policies = new LinkedHashMap<>();
+      store.policies(tenant).forEach(p -> policies.put(p.dataset(), p));
+      fresh = new Snapshot(revision, now, store.groups(tenant), grants, policies);
+    }
+    cache.put(tenant, fresh);
+    return fresh;
+  }
+
+  @Override
+  public Scope resolve(Scope identity) {
+    Snapshot s = snapshot(identity.tenant());
+    List<UserGroup> groups =
+        s.groups().stream().filter(g -> g.members().contains(identity.userId())).toList();
+    return effective(identity, groups, s.grants().get(identity.userId()));
+  }
+
+  /**
+   * The identity with what its groups and its personal grant add: attribute values united, the
+   * highest clearance, the groups recorded.
+   *
+   * @param identity identity from the token or the directory
+   * @param groups the groups the user is in
+   * @param grant the personal grant, if any
+   * @return the effective scope
+   */
+  public static Scope effective(Scope identity, List<UserGroup> groups, @Nullable UserGrant grant) {
+    Map<String, Set<String>> attrs = new LinkedHashMap<>();
+    identity
+        .attributes()
+        .forEach((k, v) -> attrs.computeIfAbsent(k, x -> new LinkedHashSet<>()).addAll(v));
+    int clearance = identity.clearance();
+    Set<String> ids = new LinkedHashSet<>(identity.groups());
+    for (UserGroup g : groups) {
+      ids.add(g.id());
+      g.attrs().forEach((k, v) -> attrs.computeIfAbsent(k, x -> new LinkedHashSet<>()).addAll(v));
+      Integer c = g.clearance();
+      if (c != null) {
+        clearance = Math.max(clearance, c);
+      }
+    }
+    if (grant != null) {
+      grant
+          .attrs()
+          .forEach((k, v) -> attrs.computeIfAbsent(k, x -> new LinkedHashSet<>()).addAll(v));
+      Integer c = grant.clearance();
+      if (c != null) {
+        clearance = Math.max(clearance, c);
+      }
+    }
+    if (ids.isEmpty() && grant == null && groups.isEmpty()) {
+      return identity;
+    }
+    Map<String, List<String>> merged = new LinkedHashMap<>();
+    attrs.forEach((k, v) -> merged.put(k, new ArrayList<>(v)));
+    return new Scope(
+        identity.tenant(),
+        identity.workspace(),
+        identity.userId(),
+        identity.roles(),
+        merged,
+        Math.min(MAX_CLEARANCE, clearance),
+        ids);
+  }
+
+  @Override
+  public Optional<DatasetPolicy> find(String tenant, String dataset) {
+    return Optional.ofNullable(snapshot(tenant).policies().get(dataset)).map(PolicyRecord::policy);
+  }
+
+  @Override
+  public long revision(String tenant) {
+    return snapshot(tenant).revision();
+  }
+}

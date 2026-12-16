@@ -1,5 +1,6 @@
 package io.aibi.datasource.jdbc;
 
+import io.aibi.common.mask.MaskPattern;
 import io.aibi.datasource.TableMeta;
 import io.aibi.datasource.TablePreview;
 import java.math.BigDecimal;
@@ -10,8 +11,10 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -37,7 +40,9 @@ public final class PreviewReader {
         table.schema().isEmpty()
             ? quoted(table.name(), q)
             : quoted(table.schema(), q) + "." + quoted(table.name(), q);
-    return query(c, "SELECT * FROM " + target, List.of(), limit, timeout, masked);
+    Map<String, MaskPattern> full = new HashMap<>();
+    masked.forEach(m -> full.put(m, MaskPattern.FULL));
+    return query(c, "SELECT * FROM " + target, List.of(), limit, timeout, full);
   }
 
   /**
@@ -45,7 +50,8 @@ public final class PreviewReader {
    * limit} rows.
    *
    * @param params values bound to the statement's {@code ?} placeholders, in order
-   * @param masked lower-case column labels whose values must not be shown
+   * @param masked lower-case column labels whose values must not be shown in full, with how they
+   *     are masked
    */
   public static TablePreview query(
       Connection c,
@@ -53,7 +59,7 @@ public final class PreviewReader {
       List<Object> params,
       int limit,
       Duration timeout,
-      Set<String> masked)
+      Map<String, MaskPattern> masked)
       throws SQLException {
     try (PreparedStatement ps = c.prepareStatement(sql)) {
       for (int i = 0; i < params.size(); i++) {
@@ -66,12 +72,12 @@ public final class PreviewReader {
         ResultSetMetaData md = rs.getMetaData();
         List<String> columns = new ArrayList<>();
         List<String> hidden = new ArrayList<>();
-        boolean[] mask = new boolean[md.getColumnCount() + 1];
+        MaskPattern[] mask = new MaskPattern[md.getColumnCount() + 1];
         for (int i = 1; i <= md.getColumnCount(); i++) {
           String label = md.getColumnLabel(i);
           columns.add(label);
-          mask[i] = masked.contains(label.toLowerCase(Locale.ROOT));
-          if (mask[i]) {
+          mask[i] = masked.get(label.toLowerCase(Locale.ROOT));
+          if (mask[i] != null) {
             hidden.add(label);
           }
         }
@@ -80,7 +86,8 @@ public final class PreviewReader {
           List<Object> row = new ArrayList<>(columns.size());
           for (int i = 1; i <= columns.size(); i++) {
             Object v = rs.getObject(i);
-            row.add(mask[i] && v != null ? TablePreview.MASK : value(v));
+            MaskPattern m = mask[i];
+            row.add(m != null && v != null ? m.apply(v) : value(v));
           }
           rows.add(row);
         }

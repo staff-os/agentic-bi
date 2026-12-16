@@ -75,3 +75,26 @@ Feature: Automated WCAG AA scan of the main pages
     And I open the messages
     Then I should see the message "【告警】无障碍告警"
     And the page should have no "AA" accessibility violations
+
+  @permissions
+  Scenario: Data permissions, the rule and group dialogs and the preview
+    Given I am signed in as "ada"
+    When I open the "数据权限" tab
+    Then the page should have no "AA" accessibility violations
+    When I open the dataset permissions of "交易渠道日汇总"
+    And I turn on the dataset row permissions
+    Then the page should have no "AA" accessibility violations
+    When I add the row rule "无障碍规则" for "bob" where "渠道" is "直播"
+    And I mask the field "当日最大买家手机号（敏感）" keeping its ends
+    Then the page should have no "AA" accessibility violations
+    When I open the permission dialog "新建规则"
+    Then the page should have no "AA" accessibility violations
+    When I close the dialog
+    And I save the dataset permissions
+    And I preview the permissions of "bob" in "交易渠道日汇总"
+    And I preview the rows as that user
+    Then the page should have no "AA" accessibility violations
+    When I open the permission tab "用户与用户组"
+    Then the page should have no "AA" accessibility violations
+    When I open the permission dialog "新建用户组"
+    Then the page should have no "AA" accessibility violations

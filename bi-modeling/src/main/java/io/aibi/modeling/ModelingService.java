@@ -3,6 +3,7 @@ package io.aibi.modeling;
 import io.aibi.common.BiException;
 import io.aibi.common.ErrorCode;
 import io.aibi.common.Scope;
+import io.aibi.common.mask.MaskPattern;
 import io.aibi.datasource.DataSourceRecord;
 import io.aibi.datasource.DataSourceService;
 import io.aibi.datasource.DataSourceType;
@@ -33,6 +34,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -57,19 +59,36 @@ public final class ModelingService {
   private final DataSourceService dataSources;
   private final SemanticRepository semantics;
   private final QueryService queries;
-  private final PermissionEngine permissions = new PermissionEngine();
+  private final PermissionEngine permissions;
   private final Clock clock;
 
+  /** A service whose previews apply only the model's global row policies. */
   public ModelingService(
       DatasetStore store,
       DataSourceService dataSources,
       SemanticRepository semantics,
       QueryService queries,
       Clock clock) {
+    this(store, dataSources, semantics, queries, new PermissionEngine(), clock);
+  }
+
+  /**
+   * A service whose previews apply the given permission engine, the one queries use.
+   *
+   * @param permissions the permission engine
+   */
+  public ModelingService(
+      DatasetStore store,
+      DataSourceService dataSources,
+      SemanticRepository semantics,
+      QueryService queries,
+      PermissionEngine permissions,
+      Clock clock) {
     this.store = store;
     this.dataSources = dataSources;
     this.semantics = semantics;
     this.queries = queries;
+    this.permissions = permissions;
     this.clock = clock;
   }
 
@@ -422,16 +441,39 @@ public final class ModelingService {
       throw issues("草稿中有错误，修正后才能预览", structural);
     }
     Dataset ds = SpecCompiler.dataset(draft);
+    List<DatasetField> shown =
+        ds.fields().stream().filter(f -> !draft.field(f.key()).orElseThrow().hidden()).toList();
+    return rows(tenant, source.key(), ds, shown, scope);
+  }
+
+  /**
+   * The first rows of a published dataset as one user may see them: the model's global row policies
+   * and the dataset's row rules apply, fields above the user's clearance are masked (in full when
+   * the dataset does not say how).
+   *
+   * @param tenant tenant id
+   * @param key dataset key in the current semantic model
+   * @param scope the user
+   * @return the rows
+   */
+  public TablePreview rows(String tenant, String key, Scope scope) {
+    Dataset ds =
+        semantics
+            .current()
+            .dataset(key)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在"));
+    return rows(tenant, ds.dataSource(), ds, ds.fields(), scope);
+  }
+
+  private TablePreview rows(
+      String tenant, String source, Dataset ds, List<DatasetField> shown, Scope scope) {
     StringJoiner select = new StringJoiner(", ");
-    Set<String> masked = new HashSet<>();
-    for (DatasetField f : ds.fields()) {
-      FieldSpec spec = draft.field(f.key()).orElseThrow();
-      if (spec.hidden()) {
-        continue;
-      }
+    Map<String, MaskPattern> masks = permissions.masks(ds, scope);
+    Map<String, MaskPattern> masked = new HashMap<>();
+    for (DatasetField f : shown) {
       select.add(f.expr() + " AS " + f.key());
       if (f.sensitivity() > scope.clearance()) {
-        masked.add(f.key());
+        masked.put(f.key(), masks.getOrDefault(f.key(), MaskPattern.FULL));
       }
     }
     StringBuilder sql =
@@ -441,7 +483,7 @@ public final class ModelingService {
     if (!where.isEmpty()) {
       sql.append(" WHERE ").append(where);
     }
-    return dataSources.select(tenant, source.key(), sql.toString(), params, masked);
+    return dataSources.select(tenant, source, sql.toString(), params, masked);
   }
 
   /** Computes one metric of the (unsaved) draft by day for the last 7 days. */
@@ -674,21 +716,7 @@ public final class ModelingService {
   }
 
   private String rowFilter(Dataset ds, Scope scope, List<Object> params) {
-    StringJoiner where = new StringJoiner(" AND ");
-    for (PermissionEngine.RowPredicate p :
-        permissions.rowPredicates(semantics.current(), ds, scope)) {
-      if (p.values().isEmpty()) {
-        where.add("1 = 0");
-        continue;
-      }
-      StringJoiner in = new StringJoiner(", ", p.field().expr() + " IN (", ")");
-      for (String v : p.values()) {
-        in.add("?");
-        params.add(v);
-      }
-      where.add(in.toString());
-    }
-    return where.toString();
+    return RowSql.where(permissions.rowFilters(semantics.current(), ds, scope), params);
   }
 
   private Optional<DatasetRecord> find(String tenant, String key) {

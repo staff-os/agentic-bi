@@ -135,6 +135,7 @@ public final class QueryService {
       Object flag = row.get("bi_is_total");
       Map<String, Object> clean = new LinkedHashMap<>(row);
       clean.remove("bi_is_total");
+      compiled.masks().forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
       if (flag != null && ((Number) flag).intValue() == 1) {
         total = clean;
       } else {

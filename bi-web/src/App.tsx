@@ -6,12 +6,21 @@ import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
 import { InboxView } from './components/monitor/InboxView'
 import { MonitorView } from './components/monitor/MonitorView'
+import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
 import type { DemoUser } from './lib/types'
 
 type Tab =
-  'chat' | 'dashboard' | 'monitor' | 'catalog' | 'datasource' | 'dataset' | 'steward' | 'inbox'
+  | 'chat'
+  | 'dashboard'
+  | 'monitor'
+  | 'catalog'
+  | 'datasource'
+  | 'dataset'
+  | 'steward'
+  | 'permission'
+  | 'inbox'
 
 /** How often the unread count is refreshed while the app is open. */
 const UNREAD_EVERY_MS = 60_000
@@ -65,6 +74,7 @@ export function App() {
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(null)
   const [canBuild, setCanBuild] = useState(false)
+  const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
@@ -75,6 +85,10 @@ export function App() {
     api.dashboards.capabilities().then(
       (c) => setCanBuild(c.canCreate),
       () => setCanBuild(false),
+    )
+    api.permissions.capabilities().then(
+      (c) => setCanManage(c.canManage),
+      () => setCanManage(false),
     )
   }, [user])
 
@@ -118,6 +132,7 @@ export function App() {
     ['datasource', '数据源'],
     ['dataset', '数据集'],
     ['steward', '口径治理'],
+    ...(canManage ? ([['permission', '数据权限']] as [Tab, string][]) : []),
   ]
   return (
     <div className="app">
@@ -244,6 +259,7 @@ export function App() {
         />
       )}
       {tab === 'steward' && <StewardView />}
+      {tab === 'permission' && canManage && <PermissionsView key={visit} />}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 package io.aibi.governance.security;
 
 import io.aibi.common.Scope;
+import io.aibi.common.ScopeResolver;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,10 +17,26 @@ import org.springframework.security.oauth2.jwt.Jwt;
  * clearance} (0-3). Missing claims give the narrowest scope.
  */
 public final class JwtScopeConverter implements Converter<Jwt, AbstractAuthenticationToken> {
+  private final ScopeResolver resolver;
+
+  /** A converter that takes the token's identity as it is. */
+  public JwtScopeConverter() {
+    this(ScopeResolver.IDENTITY);
+  }
+
+  /**
+   * A converter that adds what the platform grants to the token's identity.
+   *
+   * @param resolver adds the grants
+   */
+  public JwtScopeConverter(ScopeResolver resolver) {
+    this.resolver = resolver;
+  }
 
   @Override
   public AbstractAuthenticationToken convert(Jwt jwt) {
-    return new ScopeAuthentication(scope(jwt), jwt);
+    Scope identity = scope(jwt);
+    return new ScopeAuthentication(resolver.resolve(identity), identity, jwt);
   }
 
   public static Scope scope(Jwt jwt) {

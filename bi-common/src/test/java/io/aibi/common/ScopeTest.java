@@ -26,6 +26,19 @@ class ScopeTest {
   }
 
   @Test
+  void groupsArePartOfTheFingerprint() {
+    Scope plain = scope(Map.of("area", List.of("华东")), Set.of("analyst"));
+    Scope grouped =
+        new Scope(
+            "t1", "w1", "u1", Set.of("analyst"), Map.of("area", List.of("华东")), 1, Set.of("g1"));
+    assertThat(plain.groups()).isEmpty();
+    assertThat(grouped.inGroup("g1")).isTrue();
+    assertThat(grouped.inGroup("g2")).isFalse();
+    assertThat(grouped.permissionFingerprint()).isNotEqualTo(plain.permissionFingerprint());
+    assertThat(ScopeResolver.IDENTITY.resolve(grouped)).isSameAs(grouped);
+  }
+
+  @Test
   void attributeDefaultsToEmptyAndRolesAreChecked() {
     Scope s = scope(Map.of(), Set.of("admin"));
     assertThat(s.attribute("area")).isEmpty();

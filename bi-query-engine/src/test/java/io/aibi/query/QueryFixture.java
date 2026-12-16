@@ -26,7 +26,7 @@ final class QueryFixture {
 
   final InMemorySemanticRepository semantics;
   final TimeResolver time;
-  final PermissionEngine permissions = new PermissionEngine();
+  final PermissionEngine permissions;
   final SemanticCompiler compiler;
   final ResultCache cache;
   final ResultStore store = new ResultStore(100);
@@ -35,8 +35,19 @@ final class QueryFixture {
   final JdbcDataSource dataSource;
 
   QueryFixture() {
+    this(io.aibi.query.acl.DatasetPolicies.NONE, m -> m);
+  }
+
+  /**
+   * A fixture whose engine reads dataset permissions from the given source and runs on a changed
+   * demo model.
+   */
+  QueryFixture(
+      io.aibi.query.acl.DatasetPolicies policies,
+      java.util.function.UnaryOperator<io.aibi.semantic.model.SemanticModel> model) {
+    permissions = new PermissionEngine(policies);
     Clock clock = Clock.fixed(ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
-    semantics = new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+    semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
     time = new TimeResolver(clock, ZONE, 1);
     compiler = new SemanticCompiler(permissions, time);
     cache = new ResultCache(clock, Duration.ofMinutes(10), 100);

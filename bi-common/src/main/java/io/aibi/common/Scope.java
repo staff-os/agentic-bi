@@ -16,6 +16,8 @@ import java.util.TreeMap;
  * @param roles role names
  * @param attributes organization attributes, for example {@code area -> [华东]}
  * @param clearance highest field sensitivity level the user may read (0 public .. 3 secret)
+ * @param groups ids of the platform user groups the user belongs to; empty for an identity read
+ *     from a token, filled in by a {@link ScopeResolver}
  */
 public record Scope(
     String tenant,
@@ -23,7 +25,8 @@ public record Scope(
     String userId,
     Set<String> roles,
     Map<String, List<String>> attributes,
-    int clearance)
+    int clearance,
+    Set<String> groups)
     implements java.io.Serializable {
 
   /** Role that bypasses row-level policies. */
@@ -35,6 +38,23 @@ public record Scope(
   public Scope {
     roles = Copies.set(roles);
     attributes = Copies.map(attributes);
+    groups = Copies.set(groups);
+  }
+
+  /** An identity without platform groups, as read from a token. */
+  public Scope(
+      String tenant,
+      String workspace,
+      String userId,
+      Set<String> roles,
+      Map<String, List<String>> attributes,
+      int clearance) {
+    this(tenant, workspace, userId, roles, attributes, clearance, Set.of());
+  }
+
+  /** Whether the user belongs to the platform user group. */
+  public boolean inGroup(String group) {
+    return groups.contains(group);
   }
 
   public boolean hasRole(String role) {
@@ -61,6 +81,8 @@ public record Scope(
             + "|"
             + new TreeMap<>(attributes)
             + "|"
-            + clearance);
+            + clearance
+            + "|"
+            + String.join(",", new java.util.TreeSet<>(groups)));
   }
 }

@@ -85,7 +85,8 @@ public class ScheduleController {
   @Audited("schedule.create")
   @PostMapping
   public ScheduleView create(@RequestBody @Valid NewSchedule req) {
-    Scope scope = CurrentScope.get();
+    // the identity, not the effective scope: grants are added again at every run
+    Scope scope = CurrentScope.identity();
     ReportSchedule s =
         scheduler.register(
             new ReportSchedule(

@@ -2,6 +2,7 @@ package io.aibi.datasource;
 
 import io.aibi.common.BiException;
 import io.aibi.common.ErrorCode;
+import io.aibi.common.mask.MaskPattern;
 import io.aibi.datasource.DataSourceRecord.Status;
 import io.aibi.datasource.crypto.SecretCipher;
 import io.aibi.datasource.jdbc.ConnectionPools;
@@ -377,10 +378,10 @@ public final class DataSourceService implements AutoCloseable {
    * Runs a select that platform code built from synced identifiers (never user-typed SQL) on a
    * read-only connection, returning at most the preview row limit.
    *
-   * @param masked lower-case column labels whose values the user may not read
+   * @param masked lower-case column labels whose values the user may see only masked, with how
    */
   public TablePreview select(
-      String tenant, String key, String sql, List<Object> params, Set<String> masked) {
+      String tenant, String key, String sql, List<Object> params, Map<String, MaskPattern> masked) {
     try (Connection c = connection(get(tenant, key))) {
       return PreviewReader.query(
           c, sql, params, options.previewRows(), options.previewTimeout(), masked);

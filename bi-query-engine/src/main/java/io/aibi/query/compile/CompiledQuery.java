@@ -1,8 +1,10 @@
 package io.aibi.query.compile;
 
+import io.aibi.common.mask.MaskPattern;
 import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.query.time.ResolvedTime;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @param sqlHash hash of SQL and parameters
  * @param aclFingerprint hash of the permissions in force
  * @param modelVersion semantic model version
+ * @param masks result columns shown masked to this user, with how they are masked
  */
 public record CompiledQuery(
     SemanticQuery query,
@@ -41,7 +44,8 @@ public record CompiledQuery(
     String fingerprint,
     String sqlHash,
     String aclFingerprint,
-    long modelVersion) {
+    long modelVersion,
+    Map<String, MaskPattern> masks) {
 
   public CompiledQuery {
     params = List.copyOf(params);
@@ -49,5 +53,6 @@ public record CompiledQuery(
     calibers = List.copyOf(calibers);
     datasets = List.copyOf(datasets);
     warnings = List.copyOf(warnings);
+    masks = Map.copyOf(masks);
   }
 }

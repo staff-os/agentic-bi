@@ -14,6 +14,18 @@ import type {
   Usage,
 } from './datasource'
 import type {
+  Attrs,
+  DatasetPermissionSummary,
+  DatasetPermissions,
+  DatasetPolicy,
+  GroupInput,
+  PermissionExplanation,
+  PermissionUser,
+  PolicyRecord,
+  PreviewRequest,
+  UserGroup,
+} from './permissions'
+import type {
   CollectedValues,
   CreateRequest,
   DatasetSpec,
@@ -129,6 +141,7 @@ export const api = {
   dashboards: dashboardApi(),
   monitor: monitorApi(),
   inbox: inboxApi(),
+  permissions: permissionApi(),
   /** A stored result as a CSV file (the result id comes from a query or widget). */
   resultCsv: async (resultId: string): Promise<Blob> => {
     const headers = new Headers()
@@ -176,6 +189,35 @@ function monitorApi() {
     run: (id: string) => post<MonitorRun>(`${item(id)}/run`),
     runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
     tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
+  }
+}
+
+function permissionApi() {
+  const base = '/api/v1/permissions'
+  const put = <T>(path: string, body: unknown) =>
+    call<T>(path, { method: 'PUT', body: JSON.stringify(body) })
+  const post = <T>(path: string, body: unknown) =>
+    call<T>(path, { method: 'POST', body: JSON.stringify(body) })
+  return {
+    capabilities: () => call<{ canManage: boolean }>(`${base}/capabilities`),
+    datasets: () => call<DatasetPermissionSummary[]>(`${base}/datasets`),
+    dataset: (key: string) =>
+      call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),
+    saveDataset: (key: string, version: number, policy: DatasetPolicy) =>
+      put<PolicyRecord>(`${base}/datasets/${encodeURIComponent(key)}?version=${version}`, policy),
+    groups: () => call<UserGroup[]>(`${base}/groups`),
+    createGroup: (g: GroupInput) => post<UserGroup>(`${base}/groups`, g),
+    updateGroup: (id: string, version: number, g: GroupInput) =>
+      put<UserGroup>(`${base}/groups/${encodeURIComponent(id)}?version=${version}`, g),
+    removeGroup: (id: string) =>
+      call<UserGroup>(`${base}/groups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    users: () => call<PermissionUser[]>(`${base}/users`),
+    saveGrant: (user: string, attrs: Attrs, clearance: number | null) =>
+      put<PermissionUser>(`${base}/users/${encodeURIComponent(user)}/grant`, { attrs, clearance }),
+    explain: (user: string, dataset: string) =>
+      call<PermissionExplanation>(`${base}/explain${query({ user, dataset })}`),
+    previewQuery: (r: PreviewRequest) => post<QueryResult>(`${base}/preview/query`, r),
+    previewRows: (r: PreviewRequest) => post<TablePreview>(`${base}/preview/rows`, r),
   }
 }
 

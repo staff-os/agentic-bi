@@ -1,9 +1,11 @@
 package io.aibi.governance.security;
 
+import io.aibi.common.ScopeResolver;
 import io.aibi.governance.limits.ResourceLimits;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -24,7 +26,9 @@ import org.springframework.security.web.SecurityFilterChain;
 public class SecurityConfig {
 
   @Bean
-  SecurityFilterChain api(HttpSecurity http) throws Exception {
+  SecurityFilterChain api(HttpSecurity http, ObjectProvider<ScopeResolver> resolver)
+      throws Exception {
+    ScopeResolver grants = resolver.getIfAvailable(() -> ScopeResolver.IDENTITY);
     http.csrf(c -> c.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(a ->
@@ -43,7 +47,7 @@ public class SecurityConfig {
                 .anyRequest()
                 .permitAll())
         .oauth2ResourceServer(
-            o -> o.jwt(j -> j.jwtAuthenticationConverter(new JwtScopeConverter())));
+            o -> o.jwt(j -> j.jwtAuthenticationConverter(new JwtScopeConverter(grants))));
     return http.build();
   }
 

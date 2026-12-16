@@ -135,6 +135,51 @@ describe('api', () => {
       spec: alert,
     })
   })
+
+  it('reaches the permission endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    const policy = {
+      rowsEnabled: true,
+      unmatched: 'NONE' as const,
+      exempt: { everyone: false, users: [], groups: [] },
+      rules: [],
+      columns: [],
+    }
+    const group = { name: 'g', description: '', members: [], attrs: {}, clearance: null }
+    await api.permissions.capabilities()
+    await api.permissions.datasets()
+    await api.permissions.dataset('ds trade')
+    await api.permissions.saveDataset('ds_trade', 2, policy)
+    await api.permissions.groups()
+    await api.permissions.createGroup(group)
+    await api.permissions.updateGroup('g1', 3, group)
+    await api.permissions.removeGroup('g1')
+    await api.permissions.users()
+    await api.permissions.saveGrant('bob', { area: ['华北'] }, 2)
+    await api.permissions.explain('bob', 'ds_trade')
+    await api.permissions.previewQuery({ user: 'bob', dataset: 'ds_trade', metric: 'gmv' })
+    await api.permissions.previewRows({ user: 'bob', dataset: 'ds_trade' })
+    const calls = fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${String(c[0])}`)
+    expect(calls).toEqual([
+      'GET /api/v1/permissions/capabilities',
+      'GET /api/v1/permissions/datasets',
+      'GET /api/v1/permissions/datasets/ds%20trade',
+      'PUT /api/v1/permissions/datasets/ds_trade?version=2',
+      'GET /api/v1/permissions/groups',
+      'POST /api/v1/permissions/groups',
+      'PUT /api/v1/permissions/groups/g1?version=3',
+      'DELETE /api/v1/permissions/groups/g1',
+      'GET /api/v1/permissions/users',
+      'PUT /api/v1/permissions/users/bob/grant',
+      'GET /api/v1/permissions/explain?user=bob&dataset=ds_trade',
+      'POST /api/v1/permissions/preview/query',
+      'POST /api/v1/permissions/preview/rows',
+    ])
+    expect(JSON.parse(String(fetchMock.mock.calls[9]?.[1]?.body))).toEqual({
+      attrs: { area: ['华北'] },
+      clearance: 2,
+    })
+  })
 })
 
 describe('followSession', () => {

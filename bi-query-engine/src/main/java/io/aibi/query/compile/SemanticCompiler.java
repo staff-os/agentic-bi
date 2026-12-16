@@ -4,8 +4,9 @@ import io.aibi.common.BiException;
 import io.aibi.common.ErrorCode;
 import io.aibi.common.Hashing;
 import io.aibi.common.Scope;
+import io.aibi.common.mask.MaskPattern;
 import io.aibi.query.acl.PermissionEngine;
-import io.aibi.query.acl.PermissionEngine.RowPredicate;
+import io.aibi.query.acl.RowFilter;
 import io.aibi.query.protocol.FilterNode;
 import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.query.protocol.SemanticQuery.Derived;
@@ -105,7 +106,7 @@ public final class SemanticCompiler {
     List<BoundDim> dims = bindDims(q, model, scope);
     Map<String, Dataset> datasets = datasets(q, metrics);
     String dataSource = dataSource(datasets);
-    checkCoverage(model, scope, datasets.values(), metrics, dims, q);
+    Map<String, MaskPattern> masks = checkCoverage(model, scope, datasets.values(), metrics, dims);
     TimeSpec asked = q.time();
     TimeSpec spec = asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
     if (spec.range() == null) {
@@ -125,7 +126,7 @@ public final class SemanticCompiler {
           Map.of("limit", limit, "max", limits.maxLimit()));
     }
     Dialect dialect = Dialect.of(model.dataSource(dataSource).orElseThrow().dialect());
-    Ctx ctx = new Ctx(model, scope, dialect, spec, time, grain, q);
+    Ctx ctx = new Ctx(model, scope, dialect, spec, time, grain, q, masks.keySet());
     List<Branch> branches = branches(metrics, spec, time);
     List<String> cols = metricColumns(metrics, spec);
     List<OutputColumn> out = OutputColumns.outputColumns(metrics, dims, grain, q, spec);
@@ -159,7 +160,8 @@ public final class SemanticCompiler {
         fingerprint,
         Hashing.shortSha256(sql.text() + "|" + sql.params()),
         acl,
-        model.version());
+        model.version(),
+        masks);
   }
 
   // ---------------------------------------------------------------- binding
@@ -239,19 +241,20 @@ public final class SemanticCompiler {
     return sources.iterator().next();
   }
 
-  private void checkCoverage(
+  /** Checks access to every object the query reads; returns the masked dimension columns. */
+  private Map<String, MaskPattern> checkCoverage(
       SemanticModel model,
       Scope scope,
       java.util.Collection<Dataset> datasets,
       List<BoundMetric> metrics,
-      List<BoundDim> dims,
-      SemanticQuery q) {
+      List<BoundDim> dims) {
     for (BoundMetric m : metrics) {
       permissions.requireDomain(model, m.metric().domain(), scope, "metric " + m.metric().key());
       for (Aggregation a : aggregations(m.caliber())) {
         permissions.requireField(m.dataset(), m.dataset().field(a.field()).orElseThrow(), scope);
       }
     }
+    Map<String, MaskPattern> masks = new LinkedHashMap<>();
     for (Dataset ds : datasets) {
       permissions.requireDomain(model, ds.domain(), scope, "dataset " + ds.key());
       for (BoundDim d : dims) {
@@ -259,9 +262,13 @@ public final class SemanticCompiler {
         DatasetField f =
             ds.fieldForDimension(d.dim().key())
                 .orElseThrow(() -> incompatible(ds, d.dim().key(), model));
-        permissions.requireField(ds, f, scope);
+        MaskPattern mask = permissions.access(ds, f, scope);
+        if (mask != null) {
+          masks.putIfAbsent(d.column(), mask);
+        }
       }
     }
+    return masks;
   }
 
   private static BiException incompatible(Dataset ds, String dimension, SemanticModel model) {
@@ -338,7 +345,8 @@ public final class SemanticCompiler {
       TimeSpec spec,
       ResolvedTime time,
       @Nullable String grain,
-      SemanticQuery query) {}
+      SemanticQuery query,
+      Set<String> masked) {}
 
   private Sql assemble(
       Ctx ctx,
@@ -450,9 +458,8 @@ public final class SemanticCompiler {
     if (filters != null) {
       where.add(" AND ").add(filter(ctx, filters, ds, aliases));
     }
-    for (RowPredicate p : permissions.rowPredicates(ctx.model(), ds, ctx.scope())) {
-      aliases.add(p.field().alias());
-      where.add(" AND ").add(Predicates.inList(p.field().expr(), p.values()));
+    for (RowFilter rf : permissions.rowFilters(ctx.model(), ds, ctx.scope())) {
+      where.add(" AND ").add(rowFilter(rf, aliases));
     }
     if (br.lastValue()) {
       where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), grain));
@@ -462,6 +469,29 @@ public final class SemanticCompiler {
       sql.add(" GROUP BY " + String.join(", ", groupBy));
     }
     return sql;
+  }
+
+  private static Sql rowFilter(RowFilter rf, Set<String> aliases) {
+    if (rf instanceof RowFilter.In in) {
+      aliases.add(in.field().alias());
+      return Predicates.inList(in.field().expr(), in.values());
+    }
+    RowFilter.AnyOf any = (RowFilter.AnyOf) rf;
+    if (any.branches().isEmpty()) {
+      return new Sql().add("1 = 0");
+    }
+    Sql or = new Sql().add("(");
+    for (int i = 0; i < any.branches().size(); i++) {
+      or.add(i == 0 ? "(" : " OR (");
+      List<RowFilter.In> branch = any.branches().get(i);
+      for (int j = 0; j < branch.size(); j++) {
+        RowFilter.In in = branch.get(j);
+        aliases.add(in.field().alias());
+        or.add(j == 0 ? "" : " AND ").add(Predicates.inList(in.field().expr(), in.values()));
+      }
+      or.add(")");
+    }
+    return or.add(")");
   }
 
   private static DatasetField timeField(Dataset ds, String key) {
@@ -722,13 +752,21 @@ public final class SemanticCompiler {
             "order_by field " + o.field() + " is not a result column",
             Map.of("field", o.field(), "columns", List.copyOf(byName.values())));
       }
+      if (ctx.masked().contains(col)) {
+        throw new BiException(
+            ErrorCode.PERMISSION_DENIED,
+            "Column " + col + " is masked for you and cannot be sorted on",
+            Map.of("field", o.field(), "masked", true));
+      }
       parts.add(col + (o.desc() ? " DESC" : " ASC"));
     }
     if (parts.isEmpty()) {
       if (ctx.grain() != null) {
         parts.add("period ASC");
       }
-      dims.forEach(d -> parts.add(d.column() + " ASC"));
+      dims.stream()
+          .filter(d -> !ctx.masked().contains(d.column()))
+          .forEach(d -> parts.add(d.column() + " ASC"));
     }
     return String.join(", ", parts);
   }

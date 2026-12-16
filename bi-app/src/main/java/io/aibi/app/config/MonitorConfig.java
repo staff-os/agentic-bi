@@ -1,5 +1,6 @@
 package io.aibi.app.config;
 
+import io.aibi.common.ScopeResolver;
 import io.aibi.common.directory.UserDirectory;
 import io.aibi.dashboard.DashboardCodec;
 import io.aibi.dashboard.DashboardService;
@@ -29,10 +30,16 @@ public class MonitorConfig {
   }
 
   @Bean
+  ResolvedUserDirectory.Holder resolvedUserDirectory(
+      UserDirectory directory, ScopeResolver grants) {
+    return new ResolvedUserDirectory.Holder(new ResolvedUserDirectory(directory, grants));
+  }
+
+  @Bean
   MonitorService monitorService(
       MonitorStore store,
       InboxStore inbox,
-      UserDirectory directory,
+      ResolvedUserDirectory.Holder directory,
       MailOutbox mail,
       DashboardService dashboards,
       QueryService queries,
@@ -40,7 +47,7 @@ public class MonitorConfig {
       Clock clock,
       ZoneId zone) {
     return new MonitorService(
-        store, inbox, directory, mail, dashboards, queries, semantics, clock, zone);
+        store, inbox, directory.directory(), mail, dashboards, queries, semantics, clock, zone);
   }
 
   @Bean

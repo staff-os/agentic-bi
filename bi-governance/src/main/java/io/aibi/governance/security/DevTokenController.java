@@ -41,7 +41,8 @@ public class DevTokenController {
                   List.of("analyst", "data_steward", "supply_analyst", "sql_explorer"),
                   Map.of("area", List.of("华东", "华南", "华北")),
                   2),
-          "guest", user("访客", List.of("viewer"), Map.of("area", List.of("华东")), 0));
+          "guest", user("访客", List.of("viewer"), Map.of("area", List.of("华东")), 0),
+          "ada", user("平台管理员", List.of("admin"), Map.of(), 3));
 
   private final JwtEncoder encoder;
 

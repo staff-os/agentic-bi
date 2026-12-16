@@ -1,0 +1,97 @@
+package io.aibi.permission;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Permissions in memory. */
+final class MemoryPermissionStore implements PermissionStore {
+  private final Map<String, UserGroup> groups = new ConcurrentHashMap<>();
+  private final Map<String, UserGrant> grants = new ConcurrentHashMap<>();
+  private final Map<String, PolicyRecord> policies = new ConcurrentHashMap<>();
+  private final Map<String, Long> revisions = new ConcurrentHashMap<>();
+  int revisionReads;
+
+  private static String key(String tenant, String id) {
+    return tenant + "/" + id;
+  }
+
+  @Override
+  public List<UserGroup> groups(String tenant) {
+    return groups.values().stream()
+        .filter(g -> g.tenant().equals(tenant))
+        .sorted(Comparator.comparing(UserGroup::name))
+        .toList();
+  }
+
+  @Override
+  public Optional<UserGroup> group(String tenant, String id) {
+    return Optional.ofNullable(groups.get(key(tenant, id)));
+  }
+
+  @Override
+  public void insertGroup(UserGroup g) {
+    groups.put(key(g.tenant(), g.id()), g);
+  }
+
+  @Override
+  public synchronized boolean updateGroup(UserGroup g, long expected) {
+    UserGroup old = groups.get(key(g.tenant(), g.id()));
+    if (old == null || old.version() != expected) {
+      return false;
+    }
+    groups.put(key(g.tenant(), g.id()), g);
+    return true;
+  }
+
+  @Override
+  public void deleteGroup(String tenant, String id) {
+    groups.remove(key(tenant, id));
+  }
+
+  @Override
+  public List<UserGrant> grants(String tenant) {
+    return new ArrayList<>(
+        grants.values().stream().filter(g -> g.tenant().equals(tenant)).toList());
+  }
+
+  @Override
+  public void saveGrant(UserGrant g) {
+    grants.put(key(g.tenant(), g.userId()), g);
+  }
+
+  @Override
+  public void deleteGrant(String tenant, String userId) {
+    grants.remove(key(tenant, userId));
+  }
+
+  @Override
+  public List<PolicyRecord> policies(String tenant) {
+    return policies.values().stream().filter(p -> p.tenant().equals(tenant)).toList();
+  }
+
+  @Override
+  public synchronized boolean savePolicy(PolicyRecord p, long expected) {
+    PolicyRecord old = policies.get(key(p.tenant(), p.dataset()));
+    long current = old == null ? 0 : old.version();
+    if (current != expected) {
+      return false;
+    }
+    policies.put(key(p.tenant(), p.dataset()), p);
+    return true;
+  }
+
+  @Override
+  public long revision(String tenant) {
+    revisionReads++;
+    return revisions.getOrDefault(tenant, 0L);
+  }
+
+  @Override
+  public void bump(String tenant) {
+    revisions.merge(tenant, 1L, Long::sum);
+  }
+}

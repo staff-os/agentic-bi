@@ -286,6 +286,20 @@ class ModelingServiceTest {
   }
 
   @Test
+  void publishedDatasetsPreviewAsTheUserSeesThem() {
+    TablePreview p = fx.service.rows(ModelingFixture.TENANT, "ds_trade", ModelingFixture.SAM);
+    int area = p.columns().indexOf("area");
+    int phone = p.columns().indexOf("top_buyer_phone");
+    assertThat(p.masked()).containsExactly("top_buyer_phone");
+    assertThat(p.rows())
+        .isNotEmpty()
+        .allMatch(row -> "华东".equals(row.get(area)))
+        .allMatch(row -> row.get(phone) == null || "******".equals(row.get(phone)));
+    assertThatThrownBy(() -> fx.service.rows(ModelingFixture.TENANT, "nope", ModelingFixture.SAM))
+        .isInstanceOf(BiException.class);
+  }
+
+  @Test
   void previewHidesHiddenFieldsMasksSensitiveOnesAndAppliesRowPolicies() {
     DatasetRecord r = modeled();
     TablePreview p =

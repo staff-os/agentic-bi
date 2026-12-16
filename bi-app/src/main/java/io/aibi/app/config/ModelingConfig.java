@@ -4,6 +4,7 @@ import io.aibi.datasource.DataSourceService;
 import io.aibi.modeling.DatasetStore;
 import io.aibi.modeling.ModelingService;
 import io.aibi.query.QueryService;
+import io.aibi.query.acl.PermissionEngine;
 import io.aibi.semantic.service.SemanticRepository;
 import java.time.Clock;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -22,8 +23,9 @@ public class ModelingConfig {
       DataSourceService dataSources,
       SemanticRepository semantics,
       QueryService queries,
+      PermissionEngine permissions,
       Clock clock) {
-    return new ModelingService(store, dataSources, semantics, queries, clock);
+    return new ModelingService(store, dataSources, semantics, queries, permissions, clock);
   }
 
   /** After built-in sources are synced, published datasets join the YAML model. */

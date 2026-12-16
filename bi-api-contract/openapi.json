@@ -110,6 +110,39 @@
         },
         "type" : "object"
       },
+      "ColumnExplanation" : {
+        "properties" : {
+          "access" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "mask" : {
+            "type" : "string"
+          },
+          "sensitivity" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ColumnMask" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "mask" : {
+            "enum" : [ "FULL", "KEEP_ENDS", "FIRST_CHAR" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ConnectionSettings" : {
         "properties" : {
           "connectTimeoutSeconds" : {
@@ -410,6 +443,117 @@
         },
         "type" : "object"
       },
+      "DatasetPermissionSummary" : {
+        "properties" : {
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "masked" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "rowsEnabled" : {
+            "type" : "boolean"
+          },
+          "rules" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DatasetPermissions" : {
+        "properties" : {
+          "attributes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PermissionField"
+            },
+            "type" : "array"
+          },
+          "global" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GlobalPolicyView"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricOption"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/DatasetPolicy"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DatasetPolicy" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnMask"
+            },
+            "type" : "array"
+          },
+          "exempt" : {
+            "$ref" : "#/components/schemas/Targets"
+          },
+          "rowsEnabled" : {
+            "type" : "boolean"
+          },
+          "rules" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RowRule"
+            },
+            "type" : "array"
+          },
+          "unmatched" : {
+            "enum" : [ "NONE", "ALL" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DatasetSpec" : {
         "properties" : {
           "base" : {
@@ -687,6 +831,71 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "GlobalPolicyView" : {
+        "properties" : {
+          "attribute" : {
+            "type" : "string"
+          },
+          "dimension" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "GrantInput" : {
+        "properties" : {
+          "attrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupInput" : {
+        "properties" : {
+          "attrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1069,6 +1278,17 @@
         },
         "type" : "object"
       },
+      "MetricOption" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "MetricSpec" : {
         "properties" : {
           "additivity" : {
@@ -1342,6 +1562,139 @@
         },
         "type" : "object"
       },
+      "PermissionCapabilities" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PermissionExplanation" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnExplanation"
+            },
+            "type" : "array"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RowExplanation"
+            },
+            "type" : "array"
+          },
+          "user" : {
+            "$ref" : "#/components/schemas/PermissionUser"
+          }
+        },
+        "type" : "object"
+      },
+      "PermissionField" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "filterable" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "maskable" : {
+            "type" : "boolean"
+          },
+          "semanticType" : {
+            "type" : "string"
+          },
+          "sensitivity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "PermissionUser" : {
+        "properties" : {
+          "attrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "grantAttrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "grantClearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "groups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "identityAttrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "identityClearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "seenAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PlanEdits" : {
         "properties" : {
           "addDimensions" : {
@@ -1371,6 +1724,48 @@
             "type" : "array"
           },
           "skill" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PolicyRecord" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/DatasetPolicy"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PreviewRequest" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "dimension" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "user" : {
             "type" : "string"
           }
         },
@@ -1557,6 +1952,57 @@
           },
           "verifiedQuery" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RowCondition" : {
+        "properties" : {
+          "attribute" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "RowExplanation" : {
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "restricts" : {
+            "type" : "boolean"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RowRule" : {
+        "properties" : {
+          "conditions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RowCondition"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "targets" : {
+            "$ref" : "#/components/schemas/Targets"
           }
         },
         "type" : "object"
@@ -1878,6 +2324,26 @@
         },
         "type" : "object"
       },
+      "Targets" : {
+        "properties" : {
+          "everyone" : {
+            "type" : "boolean"
+          },
+          "groups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "users" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "TaskNode" : {
         "properties" : {
           "dependsOn" : {
@@ -2074,6 +2540,53 @@
           },
           "name" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UserGroup" : {
+        "properties" : {
+          "attrs" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4141,6 +4654,374 @@
           }
         },
         "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/permissions/capabilities" : {
+      "get" : {
+        "operationId" : "permissionCapabilities",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PermissionCapabilities"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/datasets" : {
+      "get" : {
+        "operationId" : "listDatasetPermissions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DatasetPermissionSummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/datasets/{key}" : {
+      "get" : {
+        "operationId" : "getDatasetPermissions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetPermissions"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveDatasetPermissions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DatasetPolicy"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PolicyRecord"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/explain" : {
+      "get" : {
+        "operationId" : "explainPermissions",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "user",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dataset",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PermissionExplanation"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/groups" : {
+      "get" : {
+        "operationId" : "listUserGroups",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/UserGroup"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      },
+      "post" : {
+        "operationId" : "createUserGroup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/groups/{id}" : {
+      "delete" : {
+        "operationId" : "deleteUserGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateUserGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GroupInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UserGroup"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/preview/query" : {
+      "post" : {
+        "operationId" : "previewQueryAs",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QueryResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/preview/rows" : {
+      "post" : {
+        "operationId" : "previewRowsAs",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TablePreview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/users" : {
+      "get" : {
+        "operationId" : "listPermissionUsers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/PermissionUser"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/users/{userId}/grant" : {
+      "put" : {
+        "operationId" : "saveUserGrant",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GrantInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PermissionUser"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
       }
     },
     "/api/v1/plans/{id}" : {

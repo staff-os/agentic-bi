@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.aibi.datasource.DataSourceService;
 import io.aibi.governance.limits.ResourceLimits;
+import io.aibi.permission.PermissionDirectory;
 import io.aibi.query.QueryLimits;
 import io.aibi.query.QueryService;
 import io.aibi.query.acl.PermissionEngine;
@@ -151,8 +152,8 @@ public class CoreConfig {
   }
 
   @Bean
-  PermissionEngine permissionEngine() {
-    return new PermissionEngine();
+  PermissionEngine permissionEngine(PermissionDirectory permissions) {
+    return new PermissionEngine(permissions);
   }
 
   @Bean

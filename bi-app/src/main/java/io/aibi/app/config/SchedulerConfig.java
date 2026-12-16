@@ -2,6 +2,7 @@ package io.aibi.app.config;
 
 import io.aibi.agent.AgentService;
 import io.aibi.agent.SkillRun;
+import io.aibi.common.ScopeResolver;
 import io.aibi.review.AnalysisReport;
 import io.aibi.review.Claim;
 import io.aibi.review.ReviewResult;
@@ -22,11 +23,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class SchedulerConfig {
 
   @Bean
-  ReportScheduler reportScheduler(Clock clock, AgentService agent, DeliveryChannel channel) {
+  ReportScheduler reportScheduler(
+      Clock clock, AgentService agent, DeliveryChannel channel, ScopeResolver grants) {
     return new ReportScheduler(
         clock,
         schedule -> {
-          SkillRun run = agent.runSkill(schedule.skill(), schedule.variables(), schedule.owner());
+          SkillRun run =
+              agent.runSkill(
+                  schedule.skill(), schedule.variables(), grants.resolve(schedule.owner()));
           AnalysisReport report = run.report();
           ReviewResult review = run.review();
           if (report == null || review == null) {

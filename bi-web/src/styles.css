@@ -1308,3 +1308,149 @@ table.grid.compact td {
   min-width: 0;
   margin: 0;
 }
+
+/* Data permissions */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.permissions-view .grid,
+.permission-page .grid,
+.people-tab .grid,
+.preview-tab .grid {
+  width: 100%;
+  margin: 8px 0 16px;
+}
+.perm-block {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 0;
+}
+.perm-block h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.perm-block h4 {
+  margin: 14px 0 6px;
+  font-size: 14px;
+}
+.perm-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+.perm-subhead h3,
+.perm-subhead h4 {
+  margin: 0;
+}
+.permission-page fieldset.inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  border: 0;
+  padding: 0;
+  margin: 10px 0;
+}
+.permission-page fieldset.inline legend {
+  float: left;
+  margin-right: 8px;
+  font-weight: 600;
+}
+.permission-page label.check,
+.permission-page label.radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.targets .chips {
+  display: flex;
+  margin: 4px 0;
+}
+.chip.group-chip {
+  background: #f3eefc;
+}
+.condition-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.condition-row input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.attr-chip {
+  margin: 2px 4px 2px 0;
+  padding: 1px 8px;
+  font-size: 12px;
+}
+.attr-chip.from-id {
+  background: #eef2fb;
+}
+.attr-chip.from-group {
+  background: #f3eefc;
+}
+.attr-chip.from-grant {
+  background: #fff4e0;
+}
+.legend .chip {
+  margin-right: 6px;
+}
+.badge.sens-2,
+.badge.access-masked {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.badge.sens-3,
+.badge.access-denied {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.badge.access-visible {
+  border-color: #1a7f37;
+  color: #1a7f37;
+}
+.explain-list li {
+  padding: 4px 0 4px 10px;
+  border-left: 3px solid var(--line);
+  margin: 4px 0;
+}
+.explain-list li.restricts {
+  border-left-color: var(--accent);
+}
+.people-tab section + section {
+  margin-top: 20px;
+}
+.preview-tab .target-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.targets .target-row select,
+.preview-tab .target-row select,
+.condition-row select {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 10em;
+}
+.permission-page .grid select {
+  width: auto;
+}
+.preview-rows table {
+  font-size: 12px;
+  table-layout: auto;
+}
+.preview-rows td,
+.preview-rows th {
+  overflow-wrap: anywhere;
+}
