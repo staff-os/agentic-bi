@@ -6,7 +6,7 @@ import { EventCard } from './EventCard'
 const SUGGESTIONS = ['上周各大区GMV', '近8周GMV趋势', '为什么上周华东GMV下滑了']
 
 /** Conversations: one session at a time, events streamed and resumed over SSE. */
-export function ChatView() {
+export function ChatView({ initialText = '' }: { initialText?: string }) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [current, setCurrent] = useState<string | null>(null)
   // Events are kept with the session they belong to, so switching sessions shows nothing stale.
@@ -15,7 +15,7 @@ export function ChatView() {
     events: [],
   })
   const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
-  const [text, setText] = useState('')
+  const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {

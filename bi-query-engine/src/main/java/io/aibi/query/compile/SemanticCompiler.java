@@ -22,6 +22,7 @@ import io.aibi.semantic.model.Dataset.DatasetField;
 import io.aibi.semantic.model.Dimension;
 import io.aibi.semantic.model.Enums.Additivity;
 import io.aibi.semantic.model.Enums.AggFunction;
+import io.aibi.semantic.model.Enums.JoinType;
 import io.aibi.semantic.model.Enums.SemanticType;
 import io.aibi.semantic.model.FieldFilter;
 import io.aibi.semantic.model.Metric;
@@ -481,7 +482,7 @@ public final class SemanticCompiler {
     StringBuilder sb = new StringBuilder(ds.baseTable() + " " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       if (aliases.contains(j.alias())) {
-        sb.append(" JOIN ")
+        sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
             .append(j.table())
             .append(' ')
             .append(j.alias())

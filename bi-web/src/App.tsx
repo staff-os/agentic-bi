@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { CatalogView } from './components/CatalogView'
 import { ChatView } from './components/ChatView'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
+import { DatasetsView } from './components/dataset/DatasetsView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
 import type { DemoUser } from './lib/types'
 
-type Tab = 'chat' | 'catalog' | 'datasource' | 'steward'
+type Tab = 'chat' | 'catalog' | 'datasource' | 'dataset' | 'steward'
 
 /** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
 function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
@@ -48,6 +49,10 @@ export function App() {
   const [tab, setTab] = useState<Tab>('chat')
   // Clicking a tab again starts it over (e.g. back to the data source list).
   const [visit, setVisit] = useState(0)
+  // A question picked elsewhere (e.g. after publishing a dataset) to ask in 问数.
+  const [question, setQuestion] = useState('')
+  // A table picked in a data source's detail to start a dataset on.
+  const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
 
   if (!user) {
     return (
@@ -63,6 +68,7 @@ export function App() {
     ['chat', '问数'],
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
+    ['dataset', '数据集'],
     ['steward', '口径治理'],
   ]
   return (
@@ -77,6 +83,8 @@ export function App() {
               aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
                 setTab(key)
+                setQuestion('')
+                setModelOn(null)
                 setVisit((v) => v + 1)
               }}
             >
@@ -95,9 +103,29 @@ export function App() {
           退出
         </button>
       </header>
-      {tab === 'chat' && <ChatView />}
+      {tab === 'chat' && <ChatView key={visit} initialText={question} />}
       {tab === 'catalog' && <CatalogView />}
-      {tab === 'datasource' && <DataSourcesView key={visit} />}
+      {tab === 'datasource' && (
+        <DataSourcesView
+          key={visit}
+          onModel={(dataSource, table) => {
+            setModelOn({ dataSource, table })
+            setTab('dataset')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
+      {tab === 'dataset' && (
+        <DatasetsView
+          key={visit}
+          preset={modelOn}
+          onAsk={(q) => {
+            setQuestion(q)
+            setTab('chat')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
       {tab === 'steward' && <StewardView />}
     </div>
   )

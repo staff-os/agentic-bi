@@ -24,6 +24,7 @@
     <module>bi-semantic</module>
     <module>bi-query-engine</module>
     <module>bi-datasource</module>
+    <module>bi-modeling</module>
     <module>bi-skill-hub</module>
     <module>bi-review</module>
     <module>bi-agent-runtime</module>
@@ -60,6 +61,7 @@
       <dependency><groupId>io.aibi</groupId><artifactId>bi-semantic</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-query-engine</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-datasource</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.aibi</groupId><artifactId>bi-modeling</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-skill-hub</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-review</artifactId><version>${project.version}</version></dependency>
       <dependency><groupId>io.aibi</groupId><artifactId>bi-agent-runtime</artifactId><version>${project.version}</version></dependency>

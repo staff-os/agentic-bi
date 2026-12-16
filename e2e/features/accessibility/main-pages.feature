@@ -28,3 +28,14 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "数据源" tab
     And I start creating a data source of type "MySQL"
     Then the page should have no "AA" accessibility violations
+
+  Scenario: Dataset list, create form and editor
+    Given I am signed in as "sam"
+    When I open the "数据集" tab
+    Then the page should have no "AA" accessibility violations
+    When I create a dataset "无障碍检查" with key "e2e_axe" from the table "fct_traffic_di"
+    Then the page should have no "AA" accessibility violations
+    When I add the lookup table "dim_region"
+    Then the page should have no "AA" accessibility violations
+    When I open the editor tab "字段"
+    Then the page should have no "AA" accessibility violations

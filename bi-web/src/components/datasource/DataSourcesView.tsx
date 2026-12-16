@@ -22,7 +22,11 @@ export function StatusBadge({ status }: { status: SourceStatus }) {
 }
 
 /** Data source management: list, create, detail and edit pages. */
-export function DataSourcesView() {
+export function DataSourcesView({
+  onModel,
+}: {
+  onModel?: (dataSource: string, table: string) => void
+}) {
   const [page, setPage] = useState<Page>({ kind: 'list' })
   const [types, setTypes] = useState<TypeView[]>([])
   const [forbidden, setForbidden] = useState(false)
@@ -73,6 +77,7 @@ export function DataSourcesView() {
           onBack={() => setPage({ kind: 'list' })}
           onEdit={(source) => setPage({ kind: 'edit', source })}
           onDeleted={() => setPage({ kind: 'list' })}
+          onModel={onModel}
         />
       )}
     </main>

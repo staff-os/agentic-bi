@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auth, followSession } from './api'
 import type { SessionEvent } from './types'
+import type { DatasetSpec, JoinSpec } from './dataset'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -181,5 +182,70 @@ describe('data source api', () => {
       .catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ApiError)
     expect((err as ApiError).details).toEqual({ field: 'host' })
+  })
+})
+
+describe('dataset api', () => {
+  it('calls every dataset endpoint with the right method and body', async () => {
+    const d = { key: 'traffic' } as unknown as DatasetSpec
+    const join = { alias: 'r' } as unknown as JoinSpec
+    const calls: [() => Promise<unknown>, string, string, unknown][] = [
+      [() => api.datasets.list(), '/api/v1/datasets', 'GET', undefined],
+      [() => api.datasets.options(), '/api/v1/datasets/options', 'GET', undefined],
+      [
+        () =>
+          api.datasets.create({
+            key: 'traffic',
+            name: '流量',
+            description: '',
+            domain: 'trade',
+            dataSource: 'warehouse',
+            table: 'fct_traffic_di',
+          }),
+        '/api/v1/datasets',
+        'POST',
+        undefined,
+      ],
+      [() => api.datasets.get('a b'), '/api/v1/datasets/a%20b', 'GET', undefined],
+      [() => api.datasets.save('t', 2, d), '/api/v1/datasets/t?version=2', 'PUT', d],
+      [
+        () => api.datasets.suggestJoin('t', d, 'dim_region'),
+        '/api/v1/datasets/t/joins/suggest?table=dim_region',
+        'POST',
+        d,
+      ],
+      [
+        () => api.datasets.checkJoin('t', d, join),
+        '/api/v1/datasets/t/joins/check',
+        'POST',
+        { draft: d, join },
+      ],
+      [
+        () => api.datasets.collectValues('t', d, 'channel'),
+        '/api/v1/datasets/t/fields/channel/values',
+        'POST',
+        d,
+      ],
+      [() => api.datasets.preview('t', d), '/api/v1/datasets/t/preview', 'POST', d],
+      [() => api.datasets.trial('t', d, 'pv'), '/api/v1/datasets/t/metrics/pv/trial', 'POST', d],
+      [() => api.datasets.validate('t'), '/api/v1/datasets/t/validate', 'POST', undefined],
+      [
+        () => api.datasets.publish('t', 3),
+        '/api/v1/datasets/t/publish?version=3',
+        'POST',
+        undefined,
+      ],
+      [() => api.datasets.activity('t'), '/api/v1/datasets/t/activity', 'GET', undefined],
+    ]
+    for (const [i, [fn, url, method, body]] of calls.entries()) {
+      fetchMock.mockResolvedValueOnce(json({}))
+      await fn()
+      expect(fetchMock.mock.calls[i]?.[0]).toBe(url)
+      expect(fetchMock.mock.calls[i]?.[1]?.method ?? 'GET').toBe(method)
+      if (body !== undefined)
+        expect(JSON.parse(String(fetchMock.mock.calls[i]?.[1]?.body))).toEqual(body)
+    }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(api.datasets.remove('t')).resolves.toBeUndefined()
   })
 })

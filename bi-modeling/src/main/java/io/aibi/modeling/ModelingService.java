@@ -1,0 +1,762 @@
+package io.aibi.modeling;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.common.Scope;
+import io.aibi.datasource.DataSourceRecord;
+import io.aibi.datasource.DataSourceService;
+import io.aibi.datasource.DataSourceType;
+import io.aibi.datasource.JoinCheck;
+import io.aibi.datasource.TableMeta;
+import io.aibi.datasource.TablePreview;
+import io.aibi.datasource.ValueCount;
+import io.aibi.modeling.DatasetSpec.DimensionSpec;
+import io.aibi.modeling.DatasetSpec.FieldSpec;
+import io.aibi.modeling.DatasetSpec.JoinSpec;
+import io.aibi.modeling.DatasetSpec.KeyPair;
+import io.aibi.modeling.DatasetSpec.MetricSpec;
+import io.aibi.modeling.DatasetSpec.TableRef;
+import io.aibi.query.QueryService;
+import io.aibi.query.acl.PermissionEngine;
+import io.aibi.query.protocol.SemanticQuery;
+import io.aibi.query.protocol.TimeSpec;
+import io.aibi.query.result.QueryResult;
+import io.aibi.semantic.model.Dataset;
+import io.aibi.semantic.model.Dataset.DatasetField;
+import io.aibi.semantic.model.Enums.JoinType;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.service.SemanticModelException;
+import io.aibi.semantic.service.SemanticModelValidator;
+import io.aibi.semantic.service.SemanticRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.StringJoiner;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Creates, edits, checks and publishes datasets. Drafts live in the {@link DatasetStore};
+ * publishing compiles a draft into the semantic layer in one atomic snapshot update, so questions
+ * use it at once. Datasets defined in YAML are listed and shown read-only.
+ */
+public final class ModelingService {
+  private static final System.Logger LOG = System.getLogger(ModelingService.class.getName());
+  private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{1,39}");
+  private static final int MAX_VALUES = 200;
+
+  private final DatasetStore store;
+  private final DataSourceService dataSources;
+  private final SemanticRepository semantics;
+  private final QueryService queries;
+  private final PermissionEngine permissions = new PermissionEngine();
+  private final Clock clock;
+
+  public ModelingService(
+      DatasetStore store,
+      DataSourceService dataSources,
+      SemanticRepository semantics,
+      QueryService queries,
+      Clock clock) {
+    this.store = store;
+    this.dataSources = dataSources;
+    this.semantics = semantics;
+    this.queries = queries;
+    this.clock = clock;
+  }
+
+  // ---------------------------------------------------------------- reading
+
+  /**
+   * A dataset in the list.
+   *
+   * @param key key
+   * @param name name
+   * @param domain domain key
+   * @param dataSource data source key
+   * @param baseTable base table
+   * @param status DRAFT, PUBLISHED, CHANGED, FAILED or CODE (defined in YAML)
+   * @param fields visible field count
+   * @param metrics metric count
+   * @param updatedBy last editor, empty for code-managed datasets
+   * @param updatedAt last edit
+   */
+  public record Summary(
+      String key,
+      String name,
+      String domain,
+      String dataSource,
+      String baseTable,
+      String status,
+      int fields,
+      int metrics,
+      String updatedBy,
+      @Nullable Instant updatedAt) {}
+
+  /** Stored datasets of a tenant and the datasets defined in YAML. */
+  public List<Summary> list(String tenant) {
+    List<Summary> out = new ArrayList<>();
+    Set<String> stored = new HashSet<>();
+    for (DatasetRecord r : store.list(tenant)) {
+      stored.add(r.key());
+      DatasetSpec d = r.draft();
+      out.add(
+          new Summary(
+              r.key(),
+              d.name(),
+              d.domain(),
+              d.dataSource(),
+              d.base().table(),
+              r.status().name(),
+              (int) d.fields().stream().filter(f -> !f.hidden()).count(),
+              d.metrics().size(),
+              r.updatedBy(),
+              r.updatedAt()));
+    }
+    for (Dataset ds : semantics.current().datasets()) {
+      if (stored.contains(ds.key()) || store.find(ds.key()).isPresent()) {
+        continue;
+      }
+      DatasetSpec d = CodeManaged.draft(semantics.current(), ds);
+      out.add(
+          new Summary(
+              ds.key(),
+              ds.name(),
+              ds.domain(),
+              ds.dataSource(),
+              ds.baseTable(),
+              "CODE",
+              ds.fields().size(),
+              d.metrics().size(),
+              "",
+              null));
+    }
+    out.sort(Comparator.comparing(Summary::name));
+    return out;
+  }
+
+  /**
+   * A dataset as the editor shows it.
+   *
+   * @param draft the draft (for code-managed datasets: built from the semantic layer)
+   * @param status as in {@link Summary#status()}
+   * @param readOnly code-managed: shown but not editable
+   * @param version optimistic lock version
+   * @param publishedVersion times published
+   * @param publishedAt last publish
+   * @param publishedBy last publisher
+   * @param lastError why loading failed at startup
+   * @param publishedMetrics keys of metrics whose computation is fixed (already published)
+   * @param rowPolicies dimension key to the user attribute that filters it
+   */
+  public record View(
+      DatasetSpec draft,
+      String status,
+      boolean readOnly,
+      long version,
+      int publishedVersion,
+      @Nullable Instant publishedAt,
+      @Nullable String publishedBy,
+      @Nullable String lastError,
+      List<String> publishedMetrics,
+      Map<String, String> rowPolicies) {}
+
+  public View get(String tenant, String key) {
+    SemanticModel model = semantics.current();
+    Map<String, String> policies = new LinkedHashMap<>();
+    model.rowPolicies().forEach(p -> policies.put(p.dimension(), p.attribute()));
+    Optional<DatasetRecord> r = find(tenant, key);
+    if (r.isPresent()) {
+      DatasetRecord rec = r.get();
+      DatasetSpec published = rec.published();
+      List<String> fixed =
+          published == null
+              ? List.of()
+              : published.metrics().stream().map(MetricSpec::key).toList();
+      return new View(
+          rec.draft(),
+          rec.status().name(),
+          false,
+          rec.version(),
+          rec.publishedVersion(),
+          rec.publishedAt(),
+          rec.publishedBy(),
+          rec.lastError(),
+          fixed,
+          policies);
+    }
+    Dataset ds =
+        model
+            .dataset(key)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在"));
+    DatasetSpec spec = CodeManaged.draft(model, ds);
+    return new View(
+        spec,
+        "CODE",
+        true,
+        0,
+        0,
+        null,
+        null,
+        null,
+        spec.metrics().stream().map(MetricSpec::key).toList(),
+        policies);
+  }
+
+  /** Keys of drafts and published datasets that use a data source. */
+  public List<DatasetRecord> usingDataSource(String dataSource) {
+    return store.list(DataSourceRecord.ALL_TENANTS).stream()
+        .filter(r -> r.draft().dataSource().equals(dataSource))
+        .toList();
+  }
+
+  // ---------------------------------------------------------------- creating and saving
+
+  /**
+   * What the create form asks for.
+   *
+   * @param key dataset key
+   * @param name display name
+   * @param description description
+   * @param domain domain key
+   * @param dataSource data source key
+   * @param table base table name
+   */
+  public record CreateRequest(
+      String key,
+      String name,
+      @Nullable String description,
+      String domain,
+      String dataSource,
+      String table) {}
+
+  /** Creates a draft over one table, with fields inferred from its columns. */
+  public synchronized DatasetRecord create(String tenant, String user, CreateRequest req) {
+    if (req.key() == null || !KEY.matcher(req.key()).matches()) {
+      throw invalid("key", "标识只能使用小写字母、数字和下划线，以字母开头，2–40 个字符");
+    }
+    if (req.name() == null || req.name().isBlank() || req.name().length() > 64) {
+      throw invalid("name", "显示名称不能为空，最多 64 个字符");
+    }
+    SemanticModel model = semantics.current();
+    if (store.find(req.key()).isPresent() || model.dataset(req.key()).isPresent()) {
+      throw invalid("key", "标识 " + req.key() + " 已被使用");
+    }
+    if (model.domain(req.domain()).isEmpty()) {
+      throw invalid("domain", "业务域 " + req.domain() + " 不存在");
+    }
+    DataSourceRecord source = dataSources.get(tenant, req.dataSource());
+    DataSourceType type = modelable(source);
+    TableMeta table =
+        dataSources.table(tenant, source.key(), schemaOf(tenant, source, req.table()), req.table());
+    if (!SpecValidator.safeTable(table.name(), type)) {
+      throw invalid("table", "表名 " + table.name() + " 含有平台暂不支持的字符或大小写");
+    }
+    FieldInference.Result inferred =
+        FieldInference.infer(table, type, "f", Set.of(), Set.of(), model, List.of(), req.key());
+    String asked = req.description();
+    String description = asked == null ? "" : asked.strip();
+    DatasetSpec spec =
+        new DatasetSpec(
+            req.key(),
+            req.name().strip(),
+            description,
+            req.domain(),
+            source.key(),
+            "",
+            "",
+            new TableRef(table.name(), "f"),
+            List.of(),
+            FieldInference.timeField(inferred.fields()),
+            inferred.fields(),
+            inferred.dimensions(),
+            List.of());
+    Instant now = clock.instant();
+    DatasetRecord r =
+        new DatasetRecord(
+            req.key(),
+            tenant,
+            spec,
+            null,
+            0,
+            null,
+            null,
+            DatasetRecord.Status.DRAFT,
+            null,
+            user,
+            now,
+            user,
+            now,
+            0);
+    store.insert(r);
+    return r;
+  }
+
+  /** Saves a draft. The key, data source and base table cannot change. */
+  public synchronized DatasetRecord save(
+      String tenant, String user, String key, DatasetSpec draft, long version) {
+    DatasetRecord r = editable(tenant, key);
+    DatasetSpec cur = r.draft();
+    if (!draft.key().equals(key)
+        || !draft.dataSource().equals(cur.dataSource())
+        || !draft.base().equals(cur.base())) {
+      throw invalid("base", "数据集的标识、数据源和主表创建后不能修改；需要换主表请新建数据集");
+    }
+    if (r.version() != version) {
+      throw conflict(r);
+    }
+    DatasetRecord next = r.withDraft(draft, user, clock.instant());
+    if (!store.update(next)) {
+      throw conflict(store.find(key).orElse(r));
+    }
+    return store.find(key).orElseThrow();
+  }
+
+  // ---------------------------------------------------------------- modeling helpers
+
+  /**
+   * A proposed lookup join.
+   *
+   * @param join the join with suggested keys (may have none when nothing matched)
+   * @param fields fields for the lookup table's columns
+   * @param dimensions new dimensions those fields bind to
+   * @param skipped columns the platform cannot use
+   */
+  public record JoinSuggestion(
+      JoinSpec join,
+      List<FieldSpec> fields,
+      List<DimensionSpec> dimensions,
+      List<String> skipped) {}
+
+  /** Suggests keys and fields for adding {@code table} to the (unsaved) draft. */
+  public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    DataSourceType type = modelable(source);
+    TableMeta base = synced(tenant, source, draft.base().table());
+    TableMeta lookup = synced(tenant, source, table);
+    if (!SpecValidator.safeTable(lookup.name(), type)) {
+      throw invalid("table", "表名 " + lookup.name() + " 含有平台暂不支持的字符或大小写");
+    }
+    List<KeyPair> keys = FieldInference.suggestKeys(base, lookup);
+    String alias = FieldInference.alias(lookup.name(), new HashSet<>(draft.aliases()));
+    Set<String> lookupKeys = new HashSet<>();
+    keys.forEach(k -> lookupKeys.add(k.lookupColumn()));
+    Set<String> taken = new HashSet<>();
+    draft.fields().forEach(f -> taken.add(f.key()));
+    FieldInference.Result inferred =
+        FieldInference.infer(
+            lookup,
+            type,
+            alias,
+            lookupKeys,
+            taken,
+            semantics.current(),
+            draft.dimensions(),
+            draft.key());
+    JoinSpec join =
+        new JoinSpec(
+            lookup.name(),
+            alias,
+            JoinType.LEFT,
+            io.aibi.semantic.model.Enums.Cardinality.MANY_TO_ONE,
+            keys);
+    return new JoinSuggestion(join, inferred.fields(), inferred.dimensions(), inferred.skipped());
+  }
+
+  /** Checks a join of the (unsaved) draft against the data. */
+  public JoinCheck checkJoin(String tenant, String key, DatasetSpec draft, JoinSpec join) {
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    if (join.keys().isEmpty()) {
+      throw invalid("keys", "请至少设置一对关联键");
+    }
+    return dataSources.checkJoin(
+        tenant,
+        source.key(),
+        draft.base().table(),
+        join.table(),
+        join.keys().stream().map(KeyPair::baseColumn).toList(),
+        join.keys().stream().map(KeyPair::lookupColumn).toList());
+  }
+
+  /**
+   * Values of a dimension field.
+   *
+   * @param values up to 200 values, most frequent first
+   * @param truncated the column has more values than were collected
+   */
+  public record CollectedValues(List<ValueCount> values, boolean truncated) {}
+
+  public CollectedValues collectValues(String tenant, String key, DatasetSpec draft, String field) {
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    FieldSpec f =
+        draft
+            .field(field)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "字段 " + field + " 不存在"));
+    String table = draft.tableOf(f.alias()).orElseThrow(() -> invalid("field", "字段所在的表已不在数据集中"));
+    List<ValueCount> values =
+        dataSources.distinctValues(tenant, source.key(), table, f.column(), MAX_VALUES + 1);
+    boolean truncated = values.size() > MAX_VALUES;
+    return new CollectedValues(truncated ? values.subList(0, MAX_VALUES) : values, truncated);
+  }
+
+  /** The first rows of the (unsaved) draft, with hidden fields left out and policies applied. */
+  public TablePreview preview(String tenant, String key, DatasetSpec draft, Scope scope) {
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    DataSourceType type = modelable(source);
+    List<Issue> structural =
+        SpecValidator.validate(
+                draft, null, semantics.current(), type, dataSources.tables(tenant, source.key()))
+            .stream()
+            .filter(i ->
+                i.blocking() && (i.target().startsWith("join:") || i.target().startsWith("field:")))
+            .toList();
+    if (!structural.isEmpty()) {
+      throw issues("草稿中有错误，修正后才能预览", structural);
+    }
+    Dataset ds = SpecCompiler.dataset(draft);
+    StringJoiner select = new StringJoiner(", ");
+    Set<String> masked = new HashSet<>();
+    for (DatasetField f : ds.fields()) {
+      FieldSpec spec = draft.field(f.key()).orElseThrow();
+      if (spec.hidden()) {
+        continue;
+      }
+      select.add(f.expr() + " AS " + f.key());
+      if (f.sensitivity() > scope.clearance()) {
+        masked.add(f.key());
+      }
+    }
+    StringBuilder sql =
+        new StringBuilder("SELECT ").append(select).append(" FROM ").append(from(ds));
+    List<Object> params = new ArrayList<>();
+    String where = rowFilter(ds, scope, params);
+    if (!where.isEmpty()) {
+      sql.append(" WHERE ").append(where);
+    }
+    return dataSources.select(tenant, source.key(), sql.toString(), params, masked);
+  }
+
+  /** Computes one metric of the (unsaved) draft by day for the last 7 days. */
+  public QueryResult trial(
+      String tenant, String key, DatasetSpec draft, String metric, Scope scope) {
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    DataSourceType type = modelable(source);
+    MetricSpec m =
+        draft
+            .metric(metric)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "指标 " + metric + " 不存在"));
+    List<TableMeta> tables = dataSources.tables(tenant, source.key());
+    Optional<DatasetRecord> rec = find(tenant, key);
+    DatasetSpec previous = rec.map(DatasetRecord::published).orElse(null);
+    List<Issue> blocking =
+        SpecValidator.validate(draft, previous, semantics.current(), type, tables).stream()
+            .filter(Issue::blocking)
+            .filter(i ->
+                i.target().equals("metric:" + m.key())
+                    || i.target().startsWith("field:")
+                    || i.target().startsWith("join:")
+                    || i.target().equals("dataset"))
+            .toList();
+    if (!blocking.isEmpty()) {
+      throw issues("草稿中有错误，修正后才能试算", blocking);
+    }
+    SemanticModel candidate = candidate(draft, previous, type, tables, scope.userId());
+    SemanticQuery q =
+        new SemanticQuery(
+            SemanticQuery.VERSION,
+            draft.key(),
+            List.of(SemanticQuery.MetricRef.of(m.key())),
+            List.of(),
+            List.of(),
+            null,
+            null,
+            new TimeSpec(
+                null, "day", TimeSpec.TimeRange.relative("last_n_days", 7), List.of(), null, null),
+            List.of(),
+            100,
+            null);
+    return queries.execute(q, candidate, scope);
+  }
+
+  // ---------------------------------------------------------------- validating and publishing
+
+  /**
+   * Everything the publish dialog shows.
+   *
+   * @param issues errors (block publishing) and warnings
+   * @param joinChecks per join alias, the check against the data
+   * @param changes what differs from the published version, in words
+   * @param questions questions to try once published
+   */
+  public record Validation(
+      List<Issue> issues,
+      Map<String, JoinCheck> joinChecks,
+      List<String> changes,
+      List<String> questions) {
+    public boolean publishable() {
+      return issues.stream().noneMatch(Issue::blocking);
+    }
+  }
+
+  /** Validates the stored draft (or a given unsaved one) for publishing. */
+  public Validation validate(String tenant, String key, @Nullable DatasetSpec unsaved) {
+    DatasetRecord r = editable(tenant, key);
+    DatasetSpec draft = unsaved == null ? r.draft() : unsaved;
+    DataSourceRecord source = sourceOf(tenant, key, draft);
+    DataSourceType type = modelable(source);
+    List<TableMeta> tables = dataSources.tables(tenant, source.key());
+    List<Issue> issues =
+        new ArrayList<>(
+            SpecValidator.validate(draft, r.published(), semantics.current(), type, tables));
+    Map<String, JoinCheck> checks = new LinkedHashMap<>();
+    boolean structural =
+        issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));
+    if (!structural) {
+      for (JoinSpec j : draft.joins()) {
+        JoinCheck c = checkJoin(tenant, key, draft, j);
+        checks.put(j.alias(), c);
+        PublishChecks.joinIssues(j, c, issues);
+      }
+    }
+    if (issues.stream().noneMatch(Issue::blocking)) {
+      try {
+        new SemanticModelValidator()
+            .validate(candidate(draft, r.published(), type, tables, "validator"));
+      } catch (SemanticModelException e) {
+        e.problems().forEach(p -> issues.add(Issue.error("dataset", "语义层校验：" + p)));
+      }
+    }
+    return new Validation(
+        issues, checks, Changes.between(r.published(), draft), PublishChecks.questions(draft));
+  }
+
+  /**
+   * The result of publishing.
+   *
+   * @param record the stored dataset after publishing
+   * @param modelVersion semantic layer version that contains it
+   * @param validation the checks that passed (warnings may remain)
+   */
+  public record Published(DatasetRecord record, long modelVersion, Validation validation) {}
+
+  /** Publishes the stored draft if it validates; questions use it immediately. */
+  public synchronized Published publish(String tenant, String user, String key, long version) {
+    DatasetRecord r = editable(tenant, key);
+    if (r.version() != version) {
+      throw conflict(r);
+    }
+    Validation v = validate(tenant, key, null);
+    if (!v.publishable()) {
+      throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
+    }
+    DataSourceRecord source = dataSources.get(tenant, r.draft().dataSource());
+    DataSourceType type = modelable(source);
+    List<TableMeta> tables = dataSources.tables(tenant, source.key());
+    LocalDate today = LocalDate.now(clock);
+    SemanticModel published;
+    try {
+      published =
+          semantics.update(b ->
+              SpecCompiler.apply(
+                  b, semantics.current(), r.draft(), r.published(), type, tables, user, today));
+    } catch (SemanticModelException e) {
+      throw issues("语义层校验没有通过", e.problems().stream().map(p -> Issue.error("dataset", p)).toList());
+    }
+    DatasetRecord next = r.withPublished(r.draft(), user, clock.instant());
+    if (!store.update(next)) {
+      throw conflict(store.find(key).orElse(r));
+    }
+    return new Published(store.find(key).orElseThrow(), published.version(), v);
+  }
+
+  /** Deletes a dataset, removing it from the semantic layer when it was published. */
+  public synchronized void delete(String tenant, String key) {
+    DatasetRecord r = editable(tenant, key);
+    DatasetSpec published = r.published();
+    if (published != null && r.status() != DatasetRecord.Status.FAILED) {
+      SemanticModel model = semantics.current();
+      List<Issue> blocking = SpecValidator.removals(null, published, model);
+      if (!blocking.isEmpty()) {
+        throw issues("数据集正在被使用，不能删除", blocking);
+      }
+      semantics.update(b -> {
+        SpecCompiler.remove(b, model, published, null);
+        return b;
+      });
+    }
+    store.delete(key);
+  }
+
+  /**
+   * Applies every published dataset to the semantic layer, oldest publish first. Called once at
+   * startup after the YAML model is loaded. A dataset that no longer applies (its table changed,
+   * the YAML model now defines a clashing key) is marked failed; the others still load.
+   */
+  public void loadPublished() {
+    List<DatasetRecord> records =
+        store.list(DataSourceRecord.ALL_TENANTS).stream()
+            .filter(r -> r.published() != null)
+            .sorted(Comparator.comparing(r -> String.valueOf(r.publishedAt())))
+            .toList();
+    for (DatasetRecord r : records) {
+      DatasetSpec spec = r.published();
+      if (spec == null) {
+        continue;
+      }
+      String error = null;
+      try {
+        DataSourceRecord source = dataSources.get(DataSourceRecord.ALL_TENANTS, spec.dataSource());
+        DataSourceType type = modelable(source);
+        List<TableMeta> tables = dataSources.tables(DataSourceRecord.ALL_TENANTS, source.key());
+        LocalDate day =
+            r.publishedAt() == null
+                ? LocalDate.now(clock)
+                : LocalDate.ofInstant(r.publishedAt(), clock.getZone());
+        semantics.update(b ->
+            SpecCompiler.apply(
+                b,
+                semantics.current(),
+                spec,
+                null,
+                type,
+                tables,
+                String.valueOf(r.publishedBy()),
+                day));
+      } catch (RuntimeException e) {
+        error = e.getMessage();
+        LOG.log(
+            System.Logger.Level.WARNING,
+            "Published dataset " + r.key() + " could not be loaded: " + error);
+      }
+      if (error != null || r.status() == DatasetRecord.Status.FAILED) {
+        DatasetRecord next = r.withLoadResult(error);
+        if (!store.update(next)) {
+          LOG.log(
+              System.Logger.Level.WARNING, "Could not record load result of dataset " + r.key());
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  private SemanticModel candidate(
+      DatasetSpec draft,
+      @Nullable DatasetSpec previous,
+      DataSourceType type,
+      List<TableMeta> tables,
+      String user) {
+    SemanticModel current = semantics.current();
+    return SpecCompiler.apply(
+            current.toBuilder(), current, draft, previous, type, tables, user, LocalDate.now(clock))
+        .build();
+  }
+
+  private static String from(Dataset ds) {
+    StringBuilder sb = new StringBuilder(ds.baseTable() + " " + ds.baseAlias());
+    for (Dataset.Join j : ds.joins()) {
+      sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+          .append(j.table())
+          .append(' ')
+          .append(j.alias())
+          .append(" ON ")
+          .append(j.on());
+    }
+    return sb.toString();
+  }
+
+  private String rowFilter(Dataset ds, Scope scope, List<Object> params) {
+    StringJoiner where = new StringJoiner(" AND ");
+    for (PermissionEngine.RowPredicate p :
+        permissions.rowPredicates(semantics.current(), ds, scope)) {
+      if (p.values().isEmpty()) {
+        where.add("1 = 0");
+        continue;
+      }
+      StringJoiner in = new StringJoiner(", ", p.field().expr() + " IN (", ")");
+      for (String v : p.values()) {
+        in.add("?");
+        params.add(v);
+      }
+      where.add(in.toString());
+    }
+    return where.toString();
+  }
+
+  private Optional<DatasetRecord> find(String tenant, String key) {
+    return store
+        .find(key)
+        .filter(r ->
+            r.tenant().equals(tenant)
+                || DataSourceRecord.ALL_TENANTS.equals(tenant)
+                || DataSourceRecord.ALL_TENANTS.equals(r.tenant()));
+  }
+
+  private DatasetRecord editable(String tenant, String key) {
+    Optional<DatasetRecord> r = find(tenant, key);
+    if (r.isPresent()) {
+      return r.get();
+    }
+    if (semantics.current().dataset(key).isPresent()) {
+      throw new BiException(
+          ErrorCode.PERMISSION_DENIED, "数据集 " + key + " 由代码管理，只能查看；修改请提交 YAML 变更");
+    }
+    throw new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在");
+  }
+
+  private DataSourceRecord sourceOf(String tenant, String key, DatasetSpec draft) {
+    DatasetRecord r = editable(tenant, key);
+    if (!r.draft().dataSource().equals(draft.dataSource())
+        || !r.draft().base().equals(draft.base())) {
+      throw invalid("base", "数据集的数据源和主表不能修改");
+    }
+    return dataSources.get(tenant, draft.dataSource());
+  }
+
+  private TableMeta synced(String tenant, DataSourceRecord source, String table) {
+    return dataSources.table(tenant, source.key(), schemaOf(tenant, source, table), table);
+  }
+
+  private String schemaOf(String tenant, DataSourceRecord source, String table) {
+    return dataSources.tables(tenant, source.key()).stream()
+        .filter(t -> t.name().equalsIgnoreCase(table))
+        .map(TableMeta::schema)
+        .findFirst()
+        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "表 " + table + " 不存在，请先同步元数据"));
+  }
+
+  private static DataSourceType modelable(DataSourceRecord source) {
+    DataSourceType type = source.type();
+    try {
+      SpecCompiler.dialect(type);
+    } catch (IllegalArgumentException e) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 数据源暂不支持建模");
+    }
+    if (source.status() == DataSourceRecord.Status.FAILED) {
+      throw new BiException(
+          ErrorCode.INVALID_REQUEST, "数据源 " + source.name() + " 最近一次连接测试失败，请先修复连接");
+    }
+    return type;
+  }
+
+  private static BiException conflict(DatasetRecord current) {
+    return new BiException(
+        ErrorCode.CONFLICT, "数据集已被其他人修改，请刷新后重试", Map.of("currentVersion", current.version()));
+  }
+
+  private static BiException invalid(String field, String message) {
+    return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", field));
+  }
+
+  private static BiException issues(String message, List<Issue> issues) {
+    return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("issues", issues));
+  }
+}

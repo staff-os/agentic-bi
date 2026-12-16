@@ -14,9 +14,23 @@ import type {
   Usage,
 } from './datasource'
 import type {
+  CollectedValues,
+  CreateRequest,
+  DatasetSpec,
+  DatasetSummary,
+  DatasetView,
+  JoinCheck,
+  JoinSpec,
+  JoinSuggestion,
+  Options,
+  PublishResult,
+  Validation,
+} from './dataset'
+import type {
   Catalog,
   DemoUser,
   PlanEdits,
+  QueryResult,
   SessionEvent,
   SessionInfo,
   SettlementCard,
@@ -91,6 +105,7 @@ export const api = {
   cardAction: (id: string, action: 'confirm' | 'activate' | 'reject' | 'rollback') =>
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
   dataSources: dataSourceApi(),
+  datasets: datasetApi(),
 }
 
 function query(params: Record<string, string | undefined>): string {
@@ -136,6 +151,38 @@ function dataSourceApi() {
     preview: (key: string, schema: string, name: string) =>
       call<TablePreview>(`${one(key)}/preview${query({ schema, name })}`),
     usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
+    activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
+  }
+}
+
+function datasetApi() {
+  const base = '/api/v1/datasets'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  const post = <T>(path: string, body?: unknown) =>
+    call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  return {
+    list: () => call<DatasetSummary[]>(base),
+    options: () => call<Options>(`${base}/options`),
+    create: (request: CreateRequest) => post<DatasetView>(base, request),
+    get: (key: string) => call<DatasetView>(one(key)),
+    save: (key: string, version: number, draft: DatasetSpec) =>
+      call<DatasetView>(`${one(key)}?version=${version}`, {
+        method: 'PUT',
+        body: JSON.stringify(draft),
+      }),
+    remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
+    suggestJoin: (key: string, draft: DatasetSpec, table: string) =>
+      post<JoinSuggestion>(`${one(key)}/joins/suggest${query({ table })}`, draft),
+    checkJoin: (key: string, draft: DatasetSpec, join: JoinSpec) =>
+      post<JoinCheck>(`${one(key)}/joins/check`, { draft, join }),
+    collectValues: (key: string, draft: DatasetSpec, field: string) =>
+      post<CollectedValues>(`${one(key)}/fields/${encodeURIComponent(field)}/values`, draft),
+    preview: (key: string, draft: DatasetSpec) => post<TablePreview>(`${one(key)}/preview`, draft),
+    trial: (key: string, draft: DatasetSpec, metric: string) =>
+      post<QueryResult>(`${one(key)}/metrics/${encodeURIComponent(metric)}/trial`, draft),
+    validate: (key: string, draft?: DatasetSpec) => post<Validation>(`${one(key)}/validate`, draft),
+    publish: (key: string, version: number) =>
+      post<PublishResult>(`${one(key)}/publish?version=${version}`),
     activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
   }
 }

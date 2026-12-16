@@ -1,0 +1,230 @@
+package io.aibi.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import io.aibi.modeling.DatasetSpec;
+import io.aibi.modeling.DatasetSpec.AggSpec;
+import io.aibi.modeling.DatasetSpec.FieldSpec;
+import io.aibi.modeling.DatasetSpec.JoinSpec;
+import io.aibi.modeling.DatasetSpec.KeyPair;
+import io.aibi.modeling.DatasetSpec.MetricSpec;
+import io.aibi.modeling.ModelingService.JoinSuggestion;
+import io.aibi.semantic.model.Enums.Additivity;
+import io.aibi.semantic.model.Enums.AggFunction;
+import io.aibi.semantic.model.Enums.JoinType;
+import io.aibi.semantic.model.Enums.Polarity;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import tools.jackson.databind.json.JsonMapper;
+
+class DatasetApiTest extends ApiTestSupport {
+  @Autowired JsonMapper mapper;
+
+  private String create(String sam, String key) throws Exception {
+    return body(
+        json(
+            post("/api/v1/datasets"),
+            sam,
+            q(
+                "{'key':'"
+                    + key
+                    + "','name':'流量"
+                    + key
+                    + "','domain':'trade',"
+                    + "'dataSource':'warehouse','table':'fct_traffic_di'}")));
+  }
+
+  private DatasetSpec draft(String view) {
+    return mapper.readValue(
+        mapper.writeValueAsString(JsonPath.read(view, "$.draft")), DatasetSpec.class);
+  }
+
+  /** The created draft plus dim_region and one metric. */
+  private DatasetSpec modeled(String sam, String key, String metric) throws Exception {
+    DatasetSpec d = draft(create(sam, key));
+    String s =
+        body(
+            json(
+                post("/api/v1/datasets/" + key + "/joins/suggest?table=dim_region"),
+                sam,
+                mapper.writeValueAsString(d)));
+    JoinSuggestion js = mapper.readValue(s, JoinSuggestion.class);
+    List<FieldSpec> fields = new ArrayList<>(d.fields());
+    fields.addAll(js.fields());
+    List<DatasetSpec.DimensionSpec> dims = new ArrayList<>(d.dimensions());
+    dims.addAll(js.dimensions());
+    d = d.withModel(List.of(js.join()), fields, dims);
+    return new DatasetSpec(
+        d.key(),
+        d.name(),
+        d.description(),
+        d.domain(),
+        d.dataSource(),
+        d.grain(),
+        d.freshnessSla(),
+        d.base(),
+        d.joins(),
+        d.timeField(),
+        d.fields(),
+        d.dimensions(),
+        List.of(
+            new MetricSpec(
+                metric,
+                "浏览量" + key,
+                List.of(),
+                "",
+                new AggSpec(AggFunction.SUM, "page_view"),
+                null,
+                null,
+                List.of(),
+                Additivity.ADDITIVE,
+                "次",
+                "number",
+                Polarity.HIGHER_BETTER)));
+  }
+
+  @Test
+  void stewardsModelPublishAskAndDeleteADataset() throws Exception {
+    String sam = token("sam");
+    String options = body(as(get("/api/v1/datasets/options"), sam));
+    assertThat(JsonPath.<List<String>>read(options, "$.domains[*].key")).contains("trade");
+    assertThat(JsonPath.<List<String>>read(options, "$.dataSources[*].key")).contains("warehouse");
+    assertThat(
+            JsonPath.<List<String>>read(
+                options, "$.dimensions[?(@.key=='area')].rowPolicyAttribute"))
+        .containsExactly("area");
+
+    DatasetSpec d = modeled(sam, "traffic_api", "api_pv_total");
+    String check =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_api/joins/check"),
+                sam,
+                mapper.writeValueAsString(Map.of("draft", d, "join", d.joins().get(0)))));
+    assertThat(JsonPath.<Boolean>read(check, "$.lookupUnique")).isTrue();
+    assertThat(JsonPath.<Double>read(check, "$.matchRate")).isEqualTo(1.0);
+
+    mvc.perform(
+            json(put("/api/v1/datasets/traffic_api?version=0"), sam, mapper.writeValueAsString(d)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("DRAFT"))
+        .andExpect(jsonPath("$.version").value(1));
+    mvc.perform(
+            json(put("/api/v1/datasets/traffic_api?version=0"), sam, mapper.writeValueAsString(d)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.details.currentVersion").value(1));
+
+    String trial =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_api/metrics/api_pv_total/trial"),
+                sam,
+                mapper.writeValueAsString(d)));
+    assertThat(JsonPath.<List<Object>>read(trial, "$.rows")).hasSize(7);
+    String preview =
+        body(json(post("/api/v1/datasets/traffic_api/preview"), sam, mapper.writeValueAsString(d)));
+    assertThat(JsonPath.<List<String>>read(preview, "$.masked")).containsExactly("visitor_phone");
+    String values =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_api/fields/channel/values"),
+                sam,
+                mapper.writeValueAsString(d)));
+    assertThat(JsonPath.<List<String>>read(values, "$.values[*].value")).hasSize(4);
+
+    String validation = body(as(post("/api/v1/datasets/traffic_api/validate"), sam));
+    assertThat(JsonPath.<Boolean>read(validation, "$.publishable")).isTrue();
+    assertThat(JsonPath.<List<String>>read(validation, "$.questions")).contains("上周浏览量traffic_api");
+
+    mvc.perform(as(post("/api/v1/datasets/traffic_api/publish?version=1"), sam))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.dataset.status").value("PUBLISHED"))
+        .andExpect(jsonPath("$.dataset.publishedVersion").value(1))
+        .andExpect(jsonPath("$.modelVersion").isNumber());
+
+    String answer =
+        body(
+            json(
+                post("/api/v1/query"),
+                sam,
+                q(
+                    "{'version':'sq/1','metrics':[{'metric':'api_pv_total'}],'dimensions':[{'dimension':'channel'}],"
+                        + "'time':{'range':{'relative':'last_week'}}}")));
+    assertThat(JsonPath.<List<Object>>read(answer, "$.rows")).hasSize(4);
+    String catalog = body(as(get("/api/v1/semantic/catalog"), sam));
+    assertThat(JsonPath.<List<String>>read(catalog, "$.metrics[*].key")).contains("api_pv_total");
+    String datasources = body(as(get("/api/v1/datasources/warehouse/usage"), sam));
+    assertThat(JsonPath.<List<String>>read(datasources, "$[*].key")).contains("traffic_api");
+
+    String activity = body(as(get("/api/v1/datasets/traffic_api/activity"), sam));
+    assertThat(JsonPath.<List<String>>read(activity, "$[*].action"))
+        .contains("dataset.create", "dataset.save", "dataset.publish");
+
+    mvc.perform(as(delete("/api/v1/datasets/traffic_api"), sam)).andExpect(status().isNoContent());
+    catalog = body(as(get("/api/v1/semantic/catalog"), sam));
+    assertThat(JsonPath.<List<String>>read(catalog, "$.metrics[*].key"))
+        .doesNotContain("api_pv_total");
+  }
+
+  @Test
+  void duplicateLookupKeysBlockPublishingWithLocatedIssues() throws Exception {
+    String sam = token("sam");
+    DatasetSpec d = modeled(sam, "traffic_dup", "dup_pv_total");
+    List<JoinSpec> joins = new ArrayList<>(d.joins());
+    joins.add(
+        new JoinSpec(
+            "dim_channel_group",
+            "g",
+            JoinType.LEFT,
+            null,
+            List.of(new KeyPair("channel", "channel"))));
+    d = d.withModel(joins, d.fields(), d.dimensions());
+    mvc.perform(
+            json(put("/api/v1/datasets/traffic_dup?version=0"), sam, mapper.writeValueAsString(d)))
+        .andExpect(status().isOk());
+
+    mvc.perform(as(post("/api/v1/datasets/traffic_dup/publish?version=1"), sam))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.issues[0].target").value("join:g"));
+    mvc.perform(as(delete("/api/v1/datasets/traffic_dup"), sam)).andExpect(status().isNoContent());
+  }
+
+  @Test
+  void codeManagedDatasetsAreReadOnlyAndOthersAreRefused() throws Exception {
+    String sam = token("sam");
+    String list = body(as(get("/api/v1/datasets"), sam));
+    assertThat(JsonPath.<List<String>>read(list, "$[?(@.key=='ds_trade')].status"))
+        .containsExactly("CODE");
+    String view = body(as(get("/api/v1/datasets/ds_trade"), sam));
+    assertThat(JsonPath.<Boolean>read(view, "$.readOnly")).isTrue();
+    mvc.perform(
+            json(
+                put("/api/v1/datasets/ds_trade?version=0"),
+                sam,
+                mapper.writeValueAsString(draft(view))))
+        .andExpect(status().isForbidden());
+
+    mvc.perform(
+            json(
+                post("/api/v1/datasets"),
+                sam,
+                q(
+                    "{'key':'Bad Key','name':'x','domain':'trade','dataSource':'warehouse','table':'fct_traffic_di'}")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.field").value("key"));
+
+    for (String user : List.of("alice", "guest")) {
+      mvc.perform(as(get("/api/v1/datasets"), token(user))).andExpect(status().isForbidden());
+    }
+  }
+}

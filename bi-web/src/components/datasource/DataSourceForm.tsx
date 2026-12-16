@@ -1,5 +1,6 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
+import { Field } from '../Field'
 import {
   SSL_LABEL,
   connectionFingerprint,
@@ -91,32 +92,6 @@ function TypePicker({
         </section>
       ))}
     </>
-  )
-}
-
-function Field({
-  label,
-  error,
-  hint,
-  children,
-}: {
-  label: string
-  error?: string
-  hint?: string
-  children: (id: string, describedBy: string | undefined) => ReactNode
-}) {
-  const id = useId()
-  const msg = `${id}-msg`
-  return (
-    <div className={error ? 'field invalid' : 'field'}>
-      <label htmlFor={id}>{label}</label>
-      {children(id, error || hint ? msg : undefined)}
-      {(error || hint) && (
-        <span id={msg} className={error ? 'error' : 'muted'}>
-          {error ?? hint}
-        </span>
-      )}
-    </div>
   )
 }
 

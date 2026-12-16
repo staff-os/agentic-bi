@@ -9,10 +9,12 @@ import io.aibi.datasource.crypto.SecretCipher;
 import io.aibi.datasource.jdbc.ConnectionPools;
 import io.aibi.datasource.jdbc.ConnectionTester;
 import io.aibi.datasource.jdbc.HostPolicy;
+import io.aibi.modeling.DatasetStore;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,6 +24,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 
 /** Data sources: encrypted credentials, connection tests, pools, and the deployment's built-ins. */
 @Configuration(proxyBeanMethods = false)
@@ -35,6 +38,7 @@ public class DataSourceConfig {
       DataSourceProperties props,
       SemanticRepository semantic,
       WarehousePools warehouses,
+      DatasetStore datasets,
       Clock clock) {
     var options =
         new DataSourceService.Options(
@@ -54,7 +58,7 @@ public class DataSourceConfig {
                     blockLinkLocal == null || blockLinkLocal),
                 clock),
             new ConnectionPools(),
-            key -> usages(semantic.current(), key),
+            key -> usages(semantic.current(), datasets, key),
             options,
             clock);
     SemanticModel model = semantic.current();
@@ -73,6 +77,7 @@ public class DataSourceConfig {
 
   /** Built-in sources are tested and synced once the application is up, so lists show tables. */
   @EventListener(ApplicationReadyEvent.class)
+  @Order(0)
   void syncBuiltIns(ApplicationReadyEvent event) {
     DataSourceService service = event.getApplicationContext().getBean(DataSourceService.class);
     for (var r : service.list("*")) {
@@ -89,11 +94,16 @@ public class DataSourceConfig {
     }
   }
 
-  static List<Usage> usages(SemanticModel model, String key) {
-    return model.datasets().stream()
+  /** Published datasets in the semantic layer and modeled drafts that read from a source. */
+  static List<Usage> usages(SemanticModel model, DatasetStore datasets, String key) {
+    Map<String, Usage> out = new LinkedHashMap<>();
+    model.datasets().stream()
         .filter(d -> key.equals(d.dataSource()))
-        .map(d -> new Usage("dataset", d.key(), d.name()))
-        .toList();
+        .forEach(d -> out.put(d.key(), new Usage("dataset", d.key(), d.name())));
+    datasets.list("*").stream()
+        .filter(d -> key.equals(d.draft().dataSource()))
+        .forEach(d -> out.putIfAbsent(d.key(), new Usage("dataset", d.key(), d.draft().name())));
+    return List.copyOf(out.values());
   }
 
   private static String description(SemanticModel model, String key) {

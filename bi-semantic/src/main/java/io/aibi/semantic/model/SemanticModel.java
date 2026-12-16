@@ -249,6 +249,51 @@ public final class SemanticModel {
       return this;
     }
 
+    public Builder putDataset(Dataset d) {
+      datasets.put(d.key(), d);
+      return this;
+    }
+
+    public Builder removeDataset(String key) {
+      datasets.remove(key);
+      return this;
+    }
+
+    public Builder putDataSource(DataSource d) {
+      dataSources.put(d.key(), d);
+      return this;
+    }
+
+    public boolean hasDataSource(String key) {
+      return dataSources.containsKey(key);
+    }
+
+    public Builder putTable(PhysicalTable t) {
+      tables.put(t.dataSource() + "." + t.name(), t);
+      return this;
+    }
+
+    public Builder removeTable(String dataSource, String name) {
+      tables.remove(dataSource + "." + name);
+      return this;
+    }
+
+    public boolean hasTable(String dataSource, String name) {
+      return tables.containsKey(dataSource + "." + name);
+    }
+
+    /** Removes a metric and all its caliber versions. */
+    public Builder removeMetric(String key) {
+      metrics.remove(key);
+      calibers.values().removeIf(c -> c.metric().equals(key));
+      return this;
+    }
+
+    public Builder removeDimension(String key) {
+      dimensions.remove(key);
+      return this;
+    }
+
     public Builder putVerifiedQuery(VerifiedQuery q) {
       verifiedQueries.put(q.id(), q);
       return this;

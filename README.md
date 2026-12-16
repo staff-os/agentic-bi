@@ -12,14 +12,15 @@
 | `bi-semantic` | 语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
 | `bi-query-engine` | 语义查询协议解析、时间解析（自然/财年）、语义编译（跨数据集、同环比、小计、半可加、派生指标）、权限注入、三种方言（H2/PostgreSQL/StarRocks）、结果缓存与存储、SQL 网关（Calcite 解析 + 表改写注入行策略）、演示数仓 |
 | `bi-datasource` | 数据源接入：连接类型、连接参数白名单校验与 JDBC URL 生成、密码 AES-GCM 加密、分类报错的连接测试、只读连接池、元数据同步（增删改统计）、表数据预览 |
+| `bi-modeling` | 数据集建模：建表时推断字段角色/显示名/敏感级别/维度，星型关联建议与检查（键唯一性、匹配率），指标定义与校验，草稿 → 发布到语义层（口径 v1 固定、变更对比、启动时重新加载）、带行级权限与脱敏的预览、指标试算 |
 | `bi-skill-hub` | 四层技能库（meta / atomic / composite / scenario），`SKILL.md` 前置元数据加载与一致性校验 |
 | `bi-review` | 隔离审查 Agent：逐个核对报告中的数字与证据，只依赖 `bi-common` |
 | `bi-agent-runtime` | 意图路由、问句解析（规则 + 可选 LLM）、计划器、DAG 执行（虚拟线程）、分析工具、图表建议、会话事件 |
 | `bi-evolution` | 口径/别名沉淀卡片：识别、确认、回放验证、发布、回滚 |
 | `bi-scheduler` | 订阅报告：cron 调度、补跑合并、审查不通过则扣发 |
 | `bi-governance` | JWT 资源服务器 → Scope、审计切面、按用户限流、资源配额、统一错误体 |
-| `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱、数据源）、REST + 可重放 SSE、ShedLock 定时任务 |
-| `bi-web` | React + TypeScript + ECharts 前端：问数、计划确认、报告与审查、指标目录、数据源、口径治理 |
+| `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱、数据源、数据集）、REST + 可重放 SSE、ShedLock 定时任务 |
+| `bi-web` | React + TypeScript + ECharts 前端：问数、计划确认、报告与审查、指标目录、数据源、数据集建模、口径治理 |
 | `e2e` | Cucumber + Playwright 端到端测试 |
 | `bi-api-contract` | 已评审的 OpenAPI 契约快照 |
 
@@ -71,6 +72,12 @@ cd bi-web && npm install && npm run dev
 
 CI：`.github/workflows/ci.yml` 按改动路径只跑受影响的通道，最后由 `result` 汇总成一个必需检查；`nightly.yml` 跑无障碍扫描与依赖审计。
 
+## 数据集建模
+
+数据管理员在「数据集」页从已同步的表新建数据集：选一张主表（事实表），平台按字段类型、注释和命名推断时间、维度、度量和标识字段，疑似个人信息（手机号、证件号等）标为机密的标识字段；再以多对一方式关联维表，关联后立即检查维表键是否唯一和主表匹配率。指标支持求和、计数、去重计数、平均、最大、最小和比率，可加口径条件，并能按天试算最近 7 天。
+
+发布前会重新检查关联和整个语义模型：维表键重复、字段在数据源中已不存在、指标标识与已有指标冲突等会阻止发布，匹配率低于 95% 等只作提醒。发布后指标以口径 v1 进入语义层，问数和指标目录立刻可用；之后修改已发布指标的计算方式要到「口径治理」走评审。代码仓库 YAML 中定义的数据集在界面上只读。设计见 [docs/design/dataset-modeling.md](docs/design/dataset-modeling.md)。
+
 ## 与设计文档的差异（v1）
 
 - Spring Boot **4.2**（设计写 3.x）：Jackson 3（`tools.jackson.*`）、Spring Security 7、Spring AI 2.1。
@@ -80,4 +87,5 @@ CI：`.github/workflows/ci.yml` 按改动路径只跑受影响的通道，最后
 - 小计（rollup subtotal）暂不支持，只支持总计。
 - MCP Server 未实现；Python 分析沙箱未实现（SQL 网关作为探索式查询入口）。
 - 数据源：已支持 MySQL、PostgreSQL、StarRocks、Doris（MySQL 协议）；SQL Server、Oracle、ClickHouse、Hive、MaxCompute、文件上传与 API 在类型列表中显示为“即将支持”。元数据同步在请求内同步执行（上限 5000 张表），尚无定时同步；预览脱敏依据语义层中登记的物理表列，指向同一数据库的另一个数据源不会继承这些标记。
+- 数据集建模只支持星型（主表 + 多对一 / 一对一维表），不支持一对多关联、计算字段、自定义 SQL 数据集和跨数据源关联；维度取值采集保留出现最多的 200 个。
 - 订阅报告写入发件箱表 `report_outbox`，邮件/IM 投递由外部中继负责。

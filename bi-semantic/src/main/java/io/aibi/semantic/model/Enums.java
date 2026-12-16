@@ -59,6 +59,12 @@ public final class Enums {
     ONE_TO_MANY
   }
 
+  /** How a joined table is attached: inner drops unmatched base rows, left keeps them. */
+  public enum JoinType {
+    INNER,
+    LEFT
+  }
+
   /** Kind of dataset. */
   public enum DatasetType {
     SINGLE_TABLE,

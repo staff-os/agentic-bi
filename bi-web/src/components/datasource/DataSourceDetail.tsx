@@ -28,10 +28,12 @@ interface Props {
   onBack: () => void
   onEdit: (s: DataSourceView) => void
   onDeleted: () => void
+  /** Starts a dataset on one of the source's tables. */
+  onModel?: (dataSource: string, table: string) => void
 }
 
 /** One data source: status and actions, with tables, connection, usage and activity tabs. */
-export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted }: Props) {
+export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel }: Props) {
   const [source, setSource] = useState<DataSourceView | null>(null)
   const [tab, setTab] = useState<Tab>('tables')
   const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | null>(null)
@@ -185,7 +187,15 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted }: Props
             ))}
           </div>
           <section role="tabpanel" id={`ds-panel-${tab}`} aria-labelledby={`ds-tab-${tab}`}>
-            {tab === 'tables' && <TablesTab sourceKey={sourceKey} revision={revision} />}
+            {tab === 'tables' && (
+              <TablesTab
+                sourceKey={sourceKey}
+                revision={revision}
+                onModel={
+                  onModel && source.status === 'OK' ? (t) => onModel(sourceKey, t) : undefined
+                }
+              />
+            )}
             {tab === 'connection' && <ConnectionTab source={source} />}
             {tab === 'usage' && <UsageTab sourceKey={sourceKey} />}
             {tab === 'activity' && <ActivityTab sourceKey={sourceKey} revision={revision} />}
@@ -201,7 +211,15 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted }: Props
   )
 }
 
-function TablesTab({ sourceKey, revision }: { sourceKey: string; revision: number }) {
+function TablesTab({
+  sourceKey,
+  revision,
+  onModel,
+}: {
+  sourceKey: string
+  revision: number
+  onModel?: (table: string) => void
+}) {
   const [tables, setTables] = useState<TableSummary[] | null>(null)
   const [q, setQ] = useState('')
   const [selected, setSelected] = useState<TableMeta | null>(null)
@@ -314,6 +332,11 @@ function TablesTab({ sourceKey, revision }: { sourceKey: string; revision: numbe
             >
               {loadingPreview ? '加载中…' : '预览数据'}
             </button>
+            {onModel && (
+              <button type="button" onClick={() => onModel(selected.name)}>
+                新建数据集
+              </button>
+            )}
             {preview && (
               <div className="preview">
                 <p className="muted">

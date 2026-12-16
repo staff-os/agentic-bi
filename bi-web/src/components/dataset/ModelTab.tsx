@@ -1,0 +1,419 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../../lib/api'
+import {
+  CARDINALITY_LABEL,
+  JOIN_TYPE_LABEL,
+  addJoin,
+  issuesFor,
+  matchRateText,
+  removeJoin,
+  replaceJoin,
+  type JoinCheck,
+  type JoinSpec,
+  type JoinSuggestion,
+  type JoinType,
+  type KeyPair,
+} from '../../lib/dataset'
+import type { Column, TableSummary } from '../../lib/datasource'
+import type { EditorContext } from './DatasetEditor'
+
+/** Star layout: the fact table on the left, lookups stacked on the right. */
+function StarDiagram({ ctx }: { ctx: EditorContext }) {
+  const { draft } = ctx
+  const rowH = 56
+  const height = Math.max(1, draft.joins.length) * rowH + 16
+  const mid = height / 2
+  return (
+    <svg
+      className="star"
+      viewBox={`0 0 640 ${height}`}
+      role="img"
+      aria-label={`主表 ${draft.base.table} 关联 ${draft.joins.length} 张维表`}
+    >
+      <rect x="8" y={mid - 22} width="190" height="44" rx="6" className="node base" />
+      <text x="20" y={mid - 3} className="node-title">
+        {draft.base.table}
+      </text>
+      <text x="20" y={mid + 14} className="node-sub">
+        主表 {draft.base.alias}
+      </text>
+      {draft.joins.map((j, i) => {
+        const y = 8 + i * rowH + rowH / 2 - 4
+        return (
+          <g key={j.alias}>
+            <path d={`M198 ${mid} C 300 ${mid}, 330 ${y}, 430 ${y}`} className="edge" />
+            <text x="300" y={(mid + y) / 2 - 6} className="edge-label" textAnchor="middle">
+              {CARDINALITY_LABEL[j.cardinality]} · {JOIN_TYPE_LABEL[j.type]}
+            </text>
+            <rect x="430" y={y - 20} width="200" height="40" rx="6" className="node" />
+            <text x="442" y={y - 3} className="node-title">
+              {j.table}
+            </text>
+            <text x="442" y={y + 13} className="node-sub">
+              {j.alias} · {j.keys.map((k) => k.lookupColumn).join(', ')}
+            </text>
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+export function ModelTab({ ctx }: { ctx: EditorContext }) {
+  const { draft, setDraft, readOnly, datasetKey } = ctx
+  const [checks, setChecks] = useState<Record<string, JoinCheck | 'running'>>({})
+  const [dialog, setDialog] = useState<{ editing: JoinSpec | null } | null>(null)
+
+  const check = (join: JoinSpec, d = draft) => {
+    setChecks((c) => ({ ...c, [join.alias]: 'running' }))
+    api.datasets.checkJoin(datasetKey, d, join).then(
+      (r) => setChecks((c) => ({ ...c, [join.alias]: r })),
+      (e: Error) =>
+        setChecks((c) => ({
+          ...c,
+          [join.alias]: {
+            completed: false,
+            lookupUnique: true,
+            duplicates: [],
+            sampledRows: 0,
+            matchedRows: 0,
+            matchRate: 0,
+            error: e.message,
+          },
+        })),
+    )
+  }
+
+  return (
+    <div className="model-tab">
+      <StarDiagram ctx={ctx} />
+      <h3>关联表</h3>
+      <p className="muted">
+        维表以多对一方式关联到主表，用来补充维度（如省份 →
+        大区）。维表的关联键必须唯一，否则主表的行会被重复、金额被放大。
+      </p>
+      {draft.joins.length === 0 && (
+        <p className="empty">还没有关联表。主表自己的字段已经可以建模。</p>
+      )}
+      {draft.joins.length > 0 && (
+        <table aria-label="关联表" className="grid">
+          <thead>
+            <tr>
+              <th scope="col">维表</th>
+              <th scope="col">关联条件</th>
+              <th scope="col">方式</th>
+              <th scope="col">检查</th>
+              {!readOnly && <th scope="col">操作</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {draft.joins.map((j) => {
+              const c = checks[j.alias]
+              const problems = issuesFor(ctx.issues, `join:${j.alias}`)
+              return (
+                <tr key={j.alias}>
+                  <td>
+                    <span className="mono">{j.table}</span>{' '}
+                    <span className="muted">({j.alias})</span>
+                  </td>
+                  <td className="mono">
+                    {j.keys
+                      .map(
+                        (k) => `${draft.base.alias}.${k.baseColumn} = ${j.alias}.${k.lookupColumn}`,
+                      )
+                      .join(' 且 ')}
+                  </td>
+                  <td>
+                    {CARDINALITY_LABEL[j.cardinality]} · {JOIN_TYPE_LABEL[j.type]}
+                  </td>
+                  <td>
+                    {c === 'running' && <span role="status">检查中…</span>}
+                    {c && c !== 'running' && (
+                      <span
+                        className={
+                          !c.completed || c.matchRate < 0.95
+                            ? 'warn'
+                            : c.lookupUnique
+                              ? 'ok'
+                              : 'error'
+                        }
+                      >
+                        {matchRateText(c)}
+                      </span>
+                    )}
+                    {problems.map((p, n) => (
+                      <div key={n} className={p.level === 'error' ? 'error' : 'warn'}>
+                        {p.message}
+                      </div>
+                    ))}
+                  </td>
+                  {!readOnly && (
+                    <td className="row-actions">
+                      <button type="button" onClick={() => check(j)}>
+                        检查
+                      </button>
+                      <button type="button" onClick={() => setDialog({ editing: j })}>
+                        编辑
+                      </button>
+                      <button
+                        type="button"
+                        className="danger"
+                        aria-label={`移除关联 ${j.table}`}
+                        onClick={() => setDraft(removeJoin(draft, j.alias))}
+                      >
+                        移除
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      )}
+      {!readOnly && (
+        <button type="button" onClick={() => setDialog({ editing: null })}>
+          添加关联表
+        </button>
+      )}
+      {dialog && (
+        <JoinDialog
+          ctx={ctx}
+          editing={dialog.editing}
+          onClose={() => setDialog(null)}
+          onDone={(next, join) => {
+            setDraft(next)
+            setDialog(null)
+            check(join, next)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function JoinDialog({
+  ctx,
+  editing,
+  onClose,
+  onDone,
+}: {
+  ctx: EditorContext
+  editing: JoinSpec | null
+  onClose: () => void
+  onDone: (next: ReturnType<typeof addJoin>, join: JoinSpec) => void
+}) {
+  const { draft, datasetKey } = ctx
+  const ref = useRef<HTMLDialogElement>(null)
+  const [tables, setTables] = useState<TableSummary[]>([])
+  const [baseColumns, setBaseColumns] = useState<Column[]>([])
+  const [lookupColumns, setLookupColumns] = useState<Column[]>([])
+  const [table, setTable] = useState(editing?.table ?? '')
+  const [suggestion, setSuggestion] = useState<JoinSuggestion | null>(null)
+  const [keys, setKeys] = useState<KeyPair[]>(editing?.keys ?? [])
+  const [type, setType] = useState<JoinType>(editing?.type ?? 'LEFT')
+  const [include, setInclude] = useState<Set<string>>(new Set())
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) d.showModal()
+  }, [])
+
+  useEffect(() => {
+    api.dataSources.tables(draft.dataSource).then(
+      (all) => {
+        setTables(all)
+        const base = all.find((t) => t.name === draft.base.table)
+        if (base)
+          api.dataSources.table(draft.dataSource, base.schema, base.name).then(
+            (m) => setBaseColumns(m.columns),
+            (e: Error) => setError(e.message),
+          )
+      },
+      (e: Error) => setError(e.message),
+    )
+  }, [draft.dataSource, draft.base.table])
+
+  useEffect(() => {
+    const t = tables.find((x) => x.name === table)
+    if (!t) return
+    api.dataSources.table(draft.dataSource, t.schema, t.name).then(
+      (m) => setLookupColumns(m.columns),
+      (e: Error) => setError(e.message),
+    )
+  }, [tables, table, draft.dataSource])
+
+  const pick = (name: string) => {
+    setTable(name)
+    setSuggestion(null)
+    setError(null)
+    if (!name) return
+    api.datasets.suggestJoin(datasetKey, draft, name).then(
+      (s) => {
+        setSuggestion(s)
+        setKeys(s.join.keys)
+        setInclude(new Set(s.fields.filter((f) => !f.hidden).map((f) => f.key)))
+      },
+      (e: Error) => setError(e.message),
+    )
+  }
+
+  const joined = new Set([draft.base.table, ...draft.joins.map((j) => j.table)])
+  const choices = tables.filter((t) => !joined.has(t.name) || t.name === editing?.table)
+  const valid = keys.length > 0 && keys.every((k) => k.baseColumn && k.lookupColumn)
+
+  const confirm = () => {
+    if (editing) {
+      const join = { ...editing, keys, type }
+      onDone(replaceJoin(draft, join), join)
+      return
+    }
+    if (!suggestion) return
+    const join = { ...suggestion.join, keys, type }
+    const fields = suggestion.fields.filter((f) => include.has(f.key))
+    const used = new Set(fields.map((f) => f.dimension))
+    const s = {
+      ...suggestion,
+      fields,
+      dimensions: suggestion.dimensions.filter((d) => used.has(d.key)),
+    }
+    onDone(addJoin(draft, s, join), join)
+  }
+
+  const setKey = (i: number, patch: Partial<KeyPair>) =>
+    setKeys((ks) => ks.map((k, n) => (n === i ? { ...k, ...patch } : k)))
+  return (
+    <dialog
+      ref={ref}
+      className="join-dialog"
+      aria-label={editing ? '编辑关联' : '添加关联表'}
+      onClose={onClose}
+    >
+      <h3>{editing ? `编辑关联 ${editing.table}` : '添加关联表'}</h3>
+      {!editing && (
+        <div className="field">
+          <label htmlFor="join-table">维表</label>
+          <select id="join-table" value={table} onChange={(e) => pick(e.target.value)}>
+            <option value="">选择一张表</option>
+            {choices.map((t) => (
+              <option key={`${t.schema}.${t.name}`} value={t.name}>
+                {t.name}
+                {t.remarks ? `（${t.remarks}）` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {(editing || suggestion) && (
+        <>
+          <fieldset>
+            <legend>关联键</legend>
+            {keys.length === 0 && <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>}
+            {keys.map((k, i) => (
+              <div className="row key-row" key={i}>
+                <select
+                  aria-label={`主表列 ${i + 1}`}
+                  value={k.baseColumn}
+                  onChange={(e) => setKey(i, { baseColumn: e.target.value })}
+                >
+                  <option value="">主表列</option>
+                  {baseColumns.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <span>=</span>
+                <select
+                  aria-label={`维表列 ${i + 1}`}
+                  value={k.lookupColumn}
+                  onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
+                >
+                  <option value="">维表列</option>
+                  {lookupColumns.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                      {c.primaryKey ? '（主键）' : ''}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`删除关联键 ${i + 1}`}
+                  onClick={() => setKeys((ks) => ks.filter((_, n) => n !== i))}
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="link"
+              onClick={() => setKeys((ks) => [...ks, { baseColumn: '', lookupColumn: '' }])}
+            >
+              添加关联键
+            </button>
+          </fieldset>
+          <fieldset>
+            <legend>关联方式</legend>
+            <label className="radio">
+              <input
+                type="radio"
+                name="join-type"
+                checked={type === 'LEFT'}
+                onChange={() => setType('LEFT')}
+              />
+              左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
+            </label>
+            <label className="radio">
+              <input
+                type="radio"
+                name="join-type"
+                checked={type === 'INNER'}
+                onChange={() => setType('INNER')}
+              />
+              内关联：只保留维表能匹配上的主表行
+            </label>
+          </fieldset>
+          {suggestion && suggestion.fields.length > 0 && (
+            <fieldset>
+              <legend>加入数据集的维表字段</legend>
+              {suggestion.fields.map((f) => (
+                <label className="radio" key={f.key}>
+                  <input
+                    type="checkbox"
+                    checked={include.has(f.key)}
+                    onChange={(e) =>
+                      setInclude((s) => {
+                        const n = new Set(s)
+                        if (e.target.checked) n.add(f.key)
+                        else n.delete(f.key)
+                        return n
+                      })
+                    }
+                  />
+                  <span className="mono">{f.column}</span> {f.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" className="primary" disabled={!valid} onClick={confirm}>
+          确定并检查
+        </button>
+        <button type="button" onClick={() => ref.current?.close()}>
+          取消
+        </button>
+      </div>
+    </dialog>
+  )
+}

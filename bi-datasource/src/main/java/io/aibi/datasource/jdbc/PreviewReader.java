@@ -37,7 +37,28 @@ public final class PreviewReader {
         table.schema().isEmpty()
             ? quoted(table.name(), q)
             : quoted(table.schema(), q) + "." + quoted(table.name(), q);
-    try (PreparedStatement ps = c.prepareStatement("SELECT * FROM " + target)) {
+    return query(c, "SELECT * FROM " + target, List.of(), limit, timeout, masked);
+  }
+
+  /**
+   * Runs a read-only select the platform built itself (never user text) and reads up to {@code
+   * limit} rows.
+   *
+   * @param params values bound to the statement's {@code ?} placeholders, in order
+   * @param masked lower-case column labels whose values must not be shown
+   */
+  public static TablePreview query(
+      Connection c,
+      String sql,
+      List<Object> params,
+      int limit,
+      Duration timeout,
+      Set<String> masked)
+      throws SQLException {
+    try (PreparedStatement ps = c.prepareStatement(sql)) {
+      for (int i = 0; i < params.size(); i++) {
+        ps.setObject(i + 1, params.get(i));
+      }
       ps.setMaxRows(limit);
       ps.setFetchSize(limit);
       ps.setQueryTimeout((int) Math.max(1, timeout.toSeconds()));

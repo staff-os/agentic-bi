@@ -10,6 +10,7 @@ import io.aibi.datasource.jdbc.ErrorClassifier;
 import io.aibi.datasource.jdbc.JdbcUrls;
 import io.aibi.datasource.jdbc.MetadataReader;
 import io.aibi.datasource.jdbc.PreviewReader;
+import io.aibi.datasource.jdbc.TableProfiler;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -33,6 +34,8 @@ import javax.sql.DataSource;
  * this class unencrypted except toward the driver.
  */
 public final class DataSourceService implements AutoCloseable {
+  private static final int JOIN_SAMPLE_ROWS = 100_000;
+  private static final Duration PROFILE_TIMEOUT = Duration.ofSeconds(30);
   private static final Pattern KEY = Pattern.compile("^[a-z][a-z0-9_]{1,39}$");
   private static final int MAX_NAME = 64;
   private static final int MAX_DESCRIPTION = 500;
@@ -322,6 +325,83 @@ public final class DataSourceService implements AutoCloseable {
           ErrorCode.INVALID_QUERY,
           "预览失败：" + ErrorClassifier.classify(e).label() + "（" + e.getMessage() + "）",
           e);
+    }
+  }
+
+  /**
+   * Checks whether joining {@code lookup} to {@code base} on the given column pairs can repeat or
+   * drop base rows. Both tables must be synced. A probe that fails or times out gives an incomplete
+   * result instead of an error.
+   */
+  public JoinCheck checkJoin(
+      String tenant,
+      String key,
+      String base,
+      String lookup,
+      List<String> baseColumns,
+      List<String> lookupColumns) {
+    if (baseColumns.isEmpty() || baseColumns.size() != lookupColumns.size()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "关联键需要成对给出");
+    }
+    requireColumns(tenant, key, base, baseColumns);
+    requireColumns(tenant, key, lookup, lookupColumns);
+    try (Connection c = connection(get(tenant, key))) {
+      return TableProfiler.checkJoin(
+          c, base, lookup, baseColumns, lookupColumns, JOIN_SAMPLE_ROWS, PROFILE_TIMEOUT);
+    } catch (SQLException e) {
+      return new JoinCheck(
+          false,
+          false,
+          List.of(),
+          0,
+          0,
+          ErrorClassifier.classify(e).label() + "：" + Objects.toString(e.getMessage(), ""));
+    }
+  }
+
+  /** The most frequent values of a synced column, at most {@code limit}. */
+  public List<ValueCount> distinctValues(
+      String tenant, String key, String table, String column, int limit) {
+    requireColumns(tenant, key, table, List.of(column));
+    try (Connection c = connection(get(tenant, key))) {
+      return TableProfiler.distinctValues(c, table, column, limit, PROFILE_TIMEOUT);
+    } catch (SQLException e) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY,
+          "采集取值失败：" + ErrorClassifier.classify(e).label() + "（" + e.getMessage() + "）",
+          e);
+    }
+  }
+
+  /**
+   * Runs a select that platform code built from synced identifiers (never user-typed SQL) on a
+   * read-only connection, returning at most the preview row limit.
+   *
+   * @param masked lower-case column labels whose values the user may not read
+   */
+  public TablePreview select(
+      String tenant, String key, String sql, List<Object> params, Set<String> masked) {
+    try (Connection c = connection(get(tenant, key))) {
+      return PreviewReader.query(
+          c, sql, params, options.previewRows(), options.previewTimeout(), masked);
+    } catch (SQLException e) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY,
+          "预览失败：" + ErrorClassifier.classify(e).label() + "（" + e.getMessage() + "）",
+          e);
+    }
+  }
+
+  private void requireColumns(String tenant, String key, String table, List<String> columns) {
+    TableMeta t =
+        store.tables(get(tenant, key).key()).stream()
+            .filter(x -> x.name().equalsIgnoreCase(table))
+            .findFirst()
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "表 " + table + " 不存在，请先同步元数据"));
+    for (String col : columns) {
+      if (t.columns().stream().noneMatch(x -> x.name().equalsIgnoreCase(col))) {
+        throw new BiException(ErrorCode.NOT_FOUND, "表 " + table + " 没有列 " + col);
+      }
     }
   }
 

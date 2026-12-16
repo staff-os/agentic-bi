@@ -599,3 +599,216 @@ dl.props dd {
 .preview td {
   white-space: nowrap;
 }
+
+/* Datasets */
+.badge.ds-published {
+  border-color: #1a7f37;
+  color: #1a7f37;
+}
+.badge.ds-changed,
+.badge.warn-badge {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.badge.ds-failed {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.ok {
+  color: #1a7f37;
+}
+.create-dataset {
+  max-width: 880px;
+}
+.table-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0;
+}
+.table-picker label {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+}
+.table-picker label .muted {
+  grid-column: 2;
+  font-size: 12px;
+}
+.table-picker label.picked {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+svg.star {
+  width: 100%;
+  max-width: 720px;
+  margin: 8px 0 16px;
+}
+svg.star .node {
+  fill: var(--panel);
+  stroke: var(--line);
+}
+svg.star .node.base {
+  stroke: var(--accent);
+}
+svg.star .node-title {
+  font:
+    600 13px system-ui,
+    sans-serif;
+  fill: var(--ink);
+}
+svg.star .node-sub,
+svg.star .edge-label {
+  font:
+    12px system-ui,
+    sans-serif;
+  fill: var(--muted);
+}
+svg.star .edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.row-actions {
+  white-space: nowrap;
+}
+.row-actions button + button {
+  margin-left: 4px;
+}
+dialog.publish-dialog,
+dialog.join-dialog {
+  width: min(640px, 92vw);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px 24px;
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: rgb(20 26 38 / 40%);
+}
+ul.issues,
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+ul.issues li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+ul.issues li.error .badge {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+ul.issues li.warning .badge {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+ul.issues li .badge {
+  margin: 0 6px 0 0;
+}
+ul.changes li {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+label.radio {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+  font-weight: normal;
+}
+.radio-row {
+  display: flex;
+  gap: 16px;
+}
+.key-row,
+.filter-row {
+  align-items: center;
+  margin-bottom: 6px;
+}
+.fields-layout.with-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+}
+.field-group h3 {
+  margin: 16px 0 6px;
+  font-size: 15px;
+}
+table.fields input:not([type='checkbox']):not([type='radio']),
+table.fields select {
+  min-width: 0;
+  width: 100%;
+}
+table.fields tr.active {
+  background: #eef3ff;
+}
+aside.dim-panel {
+  position: sticky;
+  top: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+}
+aside.dim-panel .page-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+table.values input {
+  width: 100%;
+}
+.metric-form {
+  max-width: 880px;
+}
+.trial pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  background: var(--bg);
+  padding: 8px;
+  border-radius: 6px;
+}
+table.fields {
+  table-layout: fixed;
+  width: 100%;
+}
+table.fields th:nth-child(1) {
+  width: 22%;
+}
+table.fields th:nth-child(2) {
+  width: 20%;
+}
+table.fields th:nth-child(3) {
+  width: 13%;
+}
+table.fields th:nth-child(4) {
+  width: 12%;
+}
+table.fields th:nth-child(5) {
+  width: 6%;
+}
+table.fields td {
+  overflow-wrap: anywhere;
+}
+.page-head > button,
+.page-head .actions button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}

@@ -18,6 +18,15 @@
       <Class name="~io\.aibi\.query\.exec\..*"/>
     </Or>
   </Match>
+  <!-- Data source probes and previews: table and column names come only from a metadata sync
+       and are quoted with the driver's identifier quote; values are bound parameters. -->
+  <Match>
+    <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
+    <Or>
+      <Class name="io.aibi.datasource.jdbc.TableProfiler"/>
+      <Class name="io.aibi.datasource.jdbc.PreviewReader"/>
+    </Or>
+  </Match>
   <Match>
     <Source name="~.*Test\.java"/>
   </Match>

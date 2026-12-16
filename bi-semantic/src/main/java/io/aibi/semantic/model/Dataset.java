@@ -2,6 +2,7 @@ package io.aibi.semantic.model;
 
 import io.aibi.semantic.model.Enums.Cardinality;
 import io.aibi.semantic.model.Enums.DatasetType;
+import io.aibi.semantic.model.Enums.JoinType;
 import io.aibi.semantic.model.Enums.SemanticType;
 import java.util.List;
 import java.util.Optional;
@@ -62,8 +63,20 @@ public record Dataset(
    * @param alias alias used in field expressions
    * @param on join condition between aliased columns, e.g. {@code f.region_code = r.region_code}
    * @param cardinality cardinality from the base table's side
+   * @param type inner or left; missing means inner, the behaviour of models written before left
+   *     joins existed
    */
-  public record Join(String table, String alias, String on, Cardinality cardinality) {}
+  public record Join(
+      String table, String alias, String on, Cardinality cardinality, JoinType type) {
+    public Join {
+      type = type == null ? JoinType.INNER : type;
+    }
+
+    /** An inner join. */
+    public Join(String table, String alias, String on, Cardinality cardinality) {
+      this(table, alias, on, cardinality, JoinType.INNER);
+    }
+  }
 
   /**
    * A dataset field.

@@ -43,6 +43,8 @@ public final class DemoWarehouse {
     jdbc.execute("DROP TABLE IF EXISTS fct_trade_di");
     jdbc.execute("DROP TABLE IF EXISTS fct_inventory_di");
     jdbc.execute("DROP TABLE IF EXISTS dim_region");
+    jdbc.execute("DROP TABLE IF EXISTS fct_traffic_di");
+    jdbc.execute("DROP TABLE IF EXISTS dim_channel_group");
     jdbc.execute(
         "CREATE TABLE dim_region (region_code VARCHAR(8) PRIMARY KEY, province VARCHAR(32), area VARCHAR(32))");
     jdbc.execute(
@@ -59,6 +61,70 @@ public final class DemoWarehouse {
     jdbc.batchUpdate(
         "INSERT INTO fct_trade_di VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", tradeRows(anchor));
     jdbc.batchUpdate("INSERT INTO fct_inventory_di VALUES (?, ?, ?, ?)", inventoryRows(anchor));
+    loadModelingDemo(jdbc, anchor);
+  }
+
+  /**
+   * Two tables the YAML model does not cover, for modeling them in the UI: a traffic fact table
+   * with column comments (one column holds phone numbers) and a channel lookup whose key repeats.
+   */
+  static void loadModelingDemo(JdbcTemplate jdbc, LocalDate anchor) {
+    jdbc.execute(
+        "CREATE TABLE fct_traffic_di (dt DATE, region_code VARCHAR(8), channel VARCHAR(16),"
+            + " page_view BIGINT, visitor_cnt INT, bounce_cnt INT, visitor_phone VARCHAR(16))");
+    jdbc.execute("COMMENT ON TABLE fct_traffic_di IS '流量渠道日汇总事实表'");
+    String[][] comments = {
+      {"dt", "统计日期"},
+      {"region_code", "省份编码"},
+      {"channel", "渠道"},
+      {"page_view", "浏览量"},
+      {"visitor_cnt", "访客数"},
+      {"bounce_cnt", "跳出访客数"},
+      {"visitor_phone", "最近访客手机号"},
+    };
+    for (String[] c : comments) {
+      jdbc.execute("COMMENT ON COLUMN fct_traffic_di." + c[0] + " IS '" + c[1] + "'");
+    }
+    jdbc.execute("CREATE TABLE dim_channel_group (channel VARCHAR(16), channel_group VARCHAR(16))");
+    jdbc.execute("COMMENT ON TABLE dim_channel_group IS '渠道分组（直播重复出现，用于演示关联检查）'");
+    jdbc.batchUpdate(
+        "INSERT INTO dim_channel_group VALUES (?, ?)",
+        List.of(
+            new Object[] {"直播", "内容"},
+            new Object[] {"直播", "直播电商"},
+            new Object[] {"搜索", "货架"},
+            new Object[] {"推荐", "货架"},
+            new Object[] {"线下", "门店"}));
+    List<Object[]> rows = new ArrayList<>();
+    for (int d = DAYS; d >= 1; d--) {
+      LocalDate day = anchor.minusDays(d);
+      double weekday = day.getDayOfWeek().getValue() >= 6 ? 1.3 : 1.0;
+      for (String[] p : PROVINCES) {
+        for (String[] c : CHANNELS) {
+          long views =
+              Math.round(
+                  BASE
+                      / 20
+                      * Double.parseDouble(p[3])
+                      * Double.parseDouble(c[1])
+                      * weekday
+                      * (1 + noise(day, c[0], p[0]) * 0.05));
+          int visitors = (int) (views / 3);
+          int bounces = (int) Math.round(visitors * ("直播".equals(c[0]) ? 0.25 : 0.4));
+          rows.add(
+              new Object[] {
+                day,
+                p[0],
+                c[0],
+                views,
+                visitors,
+                bounces,
+                "1370000" + p[0].charAt(0) + "1" + (d % 10)
+              });
+        }
+      }
+    }
+    jdbc.batchUpdate("INSERT INTO fct_traffic_di VALUES (?, ?, ?, ?, ?, ?, ?)", rows);
   }
 
   /** The Monday of the last complete week before the anchor. */
