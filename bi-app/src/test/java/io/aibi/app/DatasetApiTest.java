@@ -170,6 +170,21 @@ class DatasetApiTest extends ApiTestSupport {
     assertThat(JsonPath.<List<String>>read(activity, "$[*].action"))
         .contains("dataset.create", "dataset.save", "dataset.publish");
 
+    // A dashboard that uses the dataset's metric blocks deletion until it is removed.
+    String board =
+        JsonPath.read(body(json(post("/api/v1/dashboards"), sam, q("{'title':'流量看板'}"))), "$.id");
+    body(
+        json(
+            post("/api/v1/dashboards/" + board + "/widgets"),
+            sam,
+            q(
+                "{'kind':'kpi','query':{'version':'sq/1','metrics':['api_pv_total'],"
+                    + "'time':{'range':{'relative':'last_week'}}}}")));
+    mvc.perform(as(delete("/api/v1/datasets/traffic_api"), sam))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("流量看板")));
+    mvc.perform(as(delete("/api/v1/dashboards/" + board), sam)).andExpect(status().isNoContent());
+
     mvc.perform(as(delete("/api/v1/datasets/traffic_api"), sam)).andExpect(status().isNoContent());
     catalog = body(as(get("/api/v1/semantic/catalog"), sam));
     assertThat(JsonPath.<List<String>>read(catalog, "$.metrics[*].key"))

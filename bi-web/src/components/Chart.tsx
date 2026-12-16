@@ -7,9 +7,27 @@ import type { ChartSpec, QueryResult } from '../lib/types'
 
 echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, SVGRenderer])
 
-/** Line or bar chart for a query result, following the agent's chart suggestion. */
-export function Chart({ spec, result }: { spec: ChartSpec; result: QueryResult }) {
+/**
+ * Line or bar chart for a query result, following the agent's chart suggestion. With onPick,
+ * clicking a bar (its category) or a line (its series) reports the column and value; the same
+ * choices are offered as buttons for keyboard users.
+ */
+export function Chart({
+  spec,
+  result,
+  onPick,
+  picked,
+}: {
+  spec: ChartSpec
+  result: QueryResult
+  onPick?: (column: string, value: string) => void
+  picked?: string[]
+}) {
   const ref = useRef<HTMLDivElement>(null)
+  const pickRef = useRef(onPick)
+  useEffect(() => {
+    pickRef.current = onPick
+  }, [onPick])
 
   useEffect(() => {
     if (!ref.current || !spec.x) return
@@ -39,6 +57,12 @@ export function Chart({ spec, result }: { spec: ChartSpec; result: QueryResult }
       yAxis: { type: 'value' },
       series,
     })
+    chart.on('click', (p) => {
+      const pick = pickRef.current
+      if (!pick) return
+      if (spec.type === 'bar') pick(x, String(p.name))
+      else if (spec.series) pick(spec.series, String(p.seriesName))
+    })
     const resize = () => chart.resize()
     window.addEventListener('resize', resize)
     return () => {
@@ -48,5 +72,25 @@ export function Chart({ spec, result }: { spec: ChartSpec; result: QueryResult }
   }, [spec, result])
 
   if (!spec.x || spec.type === 'kpi' || spec.type === 'table') return null
-  return <div ref={ref} className="chart" role="img" aria-label={`图表：${spec.y.join('、')}`} />
+  const pickColumn = spec.type === 'bar' ? spec.x : spec.series
+  const choices = pickColumn ? [...new Set(result.rows.map((r) => String(r[pickColumn])))] : []
+  return (
+    <>
+      <div ref={ref} className="chart" role="img" aria-label={`图表：${spec.y.join('、')}`} />
+      {onPick && pickColumn && choices.length > 0 && (
+        <div className="pick-list" role="group" aria-label="按取值联动其他组件">
+          {choices.map((v) => (
+            <button
+              type="button"
+              key={v}
+              aria-pressed={picked?.includes(v) ?? false}
+              onClick={() => onPick(pickColumn, v)}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
 }

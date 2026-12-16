@@ -2,7 +2,9 @@ package io.aibi.app.web;
 
 import io.aibi.app.store.JdbcAuditSink;
 import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
 import io.aibi.common.Scope;
+import io.aibi.dashboard.DashboardService;
 import io.aibi.datasource.DataSourceRecord;
 import io.aibi.datasource.DataSourceService;
 import io.aibi.datasource.JoinCheck;
@@ -47,6 +49,7 @@ public class DatasetController {
   private final DataSourceService dataSources;
   private final SemanticRepository semantics;
   private final JdbcAuditSink audit;
+  private final DashboardService dashboards;
   private final Clock clock;
 
   public DatasetController(
@@ -54,11 +57,13 @@ public class DatasetController {
       DataSourceService dataSources,
       SemanticRepository semantics,
       JdbcAuditSink audit,
+      DashboardService dashboards,
       Clock clock) {
     this.service = service;
     this.dataSources = dataSources;
     this.semantics = semantics;
     this.audit = audit;
+    this.dashboards = dashboards;
     this.clock = clock;
   }
 
@@ -245,6 +250,21 @@ public class DatasetController {
   @Audited("dataset.delete")
   public void deleteDataset(@PathVariable String key) {
     Scope scope = steward();
+    // Dashboards keep queries, not data: removing metrics they use would break them silently.
+    List<String> users =
+        semantics.current().calibers().stream()
+            .filter(c -> c.dataset().equals(key))
+            .map(c -> c.metric())
+            .distinct()
+            .flatMap(m -> dashboards.assetsUsing(m).stream())
+            .distinct()
+            .toList();
+    if (!users.isEmpty()) {
+      throw new BiException(
+          ErrorCode.CONFLICT,
+          "数据集的指标正在被看板使用，不能删除：" + String.join("、", users),
+          Map.of("assets", users));
+    }
     service.delete(scope.tenant(), key);
   }
 

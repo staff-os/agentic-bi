@@ -27,6 +27,15 @@ import type {
   Validation,
 } from './dataset'
 import type {
+  DashboardSpec,
+  DashboardSummary,
+  DashboardView,
+  DataView,
+  QuestionWidget,
+  Visibility,
+  Widget,
+} from './dashboard'
+import type {
   Catalog,
   DemoUser,
   PlanEdits,
@@ -106,6 +115,16 @@ export const api = {
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
   dataSources: dataSourceApi(),
   datasets: datasetApi(),
+  dashboards: dashboardApi(),
+  /** A stored result as a CSV file (the result id comes from a query or widget). */
+  resultCsv: async (resultId: string): Promise<Blob> => {
+    const headers = new Headers()
+    const token = auth.token()
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    const res = await fetch(`/api/v1/results/${encodeURIComponent(resultId)}/csv`, { headers })
+    if (!res.ok) throw new ApiError(res.status, 'HTTP_' + res.status, '导出失败')
+    return res.blob()
+  },
 }
 
 function query(params: Record<string, string | undefined>): string {
@@ -238,5 +257,39 @@ export function followSession(
       closed = true
       controller?.abort()
     },
+  }
+}
+
+function dashboardApi() {
+  const base = '/api/v1/dashboards'
+  const one = (id: string) => `${base}/${encodeURIComponent(id)}`
+  const post = <T>(path: string, body?: unknown) =>
+    call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+  return {
+    list: () => call<DashboardSummary[]>(base),
+    capabilities: () => call<{ canCreate: boolean }>(`${base}/capabilities`),
+    create: (title: string, description = '') => post<DashboardView>(base, { title, description }),
+    get: (id: string) => call<DashboardView>(one(id)),
+    save: (id: string, version: number, draft: DashboardSpec) =>
+      call<DashboardView>(`${one(id)}?version=${version}`, {
+        method: 'PUT',
+        body: JSON.stringify(draft),
+      }),
+    remove: (id: string) => call<undefined>(one(id), { method: 'DELETE' }),
+    publish: (id: string, version: number) =>
+      post<DashboardView>(`${one(id)}/publish?version=${version}`),
+    setVisibility: (id: string, visibility: Visibility) =>
+      call<DashboardView>(`${one(id)}/visibility`, {
+        method: 'PUT',
+        body: JSON.stringify({ visibility }),
+      }),
+    addWidget: (id: string, widget: Widget) => post<DashboardView>(`${one(id)}/widgets`, widget),
+    data: (id: string, widget: string, state: Record<string, unknown>) =>
+      post<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, state),
+    filterValues: (id: string, dimension: string) =>
+      call<string[]>(`${one(id)}/filters/${encodeURIComponent(dimension)}/values`),
+    preview: (widget: Widget) => post<DataView>(`${base}/widgets/preview`, widget),
+    fromQuestion: (question: string) =>
+      post<QuestionWidget>(`${base}/widgets/from-question`, { question }),
   }
 }

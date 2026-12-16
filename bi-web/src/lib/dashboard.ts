@@ -1,0 +1,525 @@
+import type { ChartSpec, Column, QueryResult } from './types'
+
+/** A time range of the query protocol: relative (with n for last_n_*) or start/end dates. */
+export interface TimeRange {
+  relative?: string
+  n?: number
+  start?: string
+  end?: string
+}
+
+export interface FilterLeaf {
+  field: string
+  op: string
+  value: unknown
+}
+
+export interface FilterNode {
+  and?: FilterNode[]
+  or?: FilterNode[]
+  field?: string
+  op?: string
+  value?: unknown
+}
+
+/** A semantic query (sq/1) as the API returns it. */
+export interface SemanticQuery {
+  version: string
+  metrics: { metric: string; caliber?: string; alias?: string }[]
+  dimensions: { dimension: string; level?: string; alias?: string }[]
+  derived?: unknown[]
+  filters?: FilterNode
+  having?: FilterNode
+  time?: { field?: string; grain?: string; range?: TimeRange; compare?: string[] }
+  order_by?: { field: string; desc?: boolean }[]
+  limit?: number
+  options?: Record<string, unknown>
+}
+
+export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'text'
+export type Height = 'S' | 'M' | 'L'
+
+export interface Widget {
+  id: string
+  kind: WidgetKind
+  title: string
+  query?: SemanticQuery
+  text?: string
+  layout: { w: number; h: Height }
+  followTime: boolean
+  linkage: boolean
+}
+
+export interface DashboardSpec {
+  title: string
+  description: string
+  filters: {
+    time?: { default: TimeRange }
+    dimensions: { dimension: string; default: string[] }[]
+  }
+  widgets: Widget[]
+}
+
+export type Status = 'DRAFT' | 'PUBLISHED' | 'CHANGED'
+export type Visibility = 'PRIVATE' | 'TENANT'
+
+export interface DashboardSummary {
+  id: string
+  title: string
+  owner: string
+  status: Status
+  visibility: Visibility
+  widgets: number
+  canEdit: boolean
+  updatedBy: string
+  updatedAt: string
+}
+
+export interface DashboardView {
+  id: string
+  owner: string
+  visibility: Visibility
+  status: Status
+  canEdit: boolean
+  draft?: DashboardSpec | null
+  published?: DashboardSpec | null
+  publishedVersion: number
+  publishedAt?: string | null
+  publishedBy?: string | null
+  updatedBy: string
+  updatedAt: string
+  version: number
+  rowFiltered: Record<string, string[]>
+}
+
+export interface DataView {
+  result: QueryResult
+  applied: string[]
+  ignored: string[]
+  timeFollowed: boolean
+}
+
+export interface QuestionWidget {
+  widget?: Widget | null
+  clarify?: string | null
+  options: string[]
+}
+
+/** What the viewer has picked on the filter bar; values are only sent, never the queries. */
+export interface FilterState {
+  time?: TimeRange
+  dimensions: Record<string, string[]>
+  linkage: Record<string, string[]>
+}
+
+export const STATUS_LABEL: Record<Status, string> = {
+  DRAFT: '草稿',
+  PUBLISHED: '已发布',
+  CHANGED: '已发布 · 有未发布修改',
+}
+
+export const VISIBILITY_LABEL: Record<Visibility, string> = {
+  PRIVATE: '仅自己',
+  TENANT: '全员可见',
+}
+
+export const KIND_LABEL: Record<WidgetKind, string> = {
+  kpi: '指标卡',
+  line: '折线图',
+  bar: '柱状图',
+  table: '表格',
+  text: '文本',
+}
+
+export const WIDTHS: { w: number; label: string }[] = [
+  { w: 3, label: '1/4' },
+  { w: 4, label: '1/3' },
+  { w: 6, label: '1/2' },
+  { w: 8, label: '2/3' },
+  { w: 12, label: '整行' },
+]
+
+export const HEIGHTS: { h: Height; label: string }[] = [
+  { h: 'S', label: '小' },
+  { h: 'M', label: '中' },
+  { h: 'L', label: '大' },
+]
+
+/** Time choices of the filter bar and the widget form. */
+export const TIME_OPTIONS: { key: string; label: string; range: TimeRange }[] = [
+  { key: 'yesterday', label: '昨天', range: { relative: 'yesterday' } },
+  { key: 'last_7', label: '近 7 天', range: { relative: 'last_n_days', n: 7 } },
+  { key: 'last_30', label: '近 30 天', range: { relative: 'last_n_days', n: 30 } },
+  { key: 'this_week', label: '本周', range: { relative: 'this_week' } },
+  { key: 'last_week', label: '上周', range: { relative: 'last_week' } },
+  { key: 'last_8w', label: '近 8 周', range: { relative: 'last_n_weeks', n: 8 } },
+  { key: 'this_month', label: '本月', range: { relative: 'this_month' } },
+  { key: 'last_month', label: '上月', range: { relative: 'last_month' } },
+  { key: 'last_6m', label: '近 6 个月', range: { relative: 'last_n_months', n: 6 } },
+  { key: 'this_quarter', label: '本季度', range: { relative: 'this_quarter' } },
+  { key: 'this_year', label: '今年', range: { relative: 'this_year' } },
+]
+
+export const COMPARE_LABEL: Record<string, string> = {
+  dod: '日环比',
+  wow: '周环比',
+  mom: '月环比',
+  yoy: '同比',
+}
+
+export const GRAIN_LABEL: Record<string, string> = { day: '日', week: '周', month: '月' }
+
+/** The key of a range in TIME_OPTIONS, or 'custom'. */
+export function timeKey(range: TimeRange | undefined): string {
+  if (!range) return ''
+  const hit = TIME_OPTIONS.find(
+    (o) => o.range.relative === range.relative && (o.range.n ?? null) === (range.n ?? null),
+  )
+  return hit ? hit.key : 'custom'
+}
+
+export function rangeLabel(range: TimeRange | undefined): string {
+  if (!range) return '—'
+  const hit = TIME_OPTIONS.find((o) => o.key === timeKey(range))
+  if (hit) return hit.label
+  if (range.relative === 'last_n_days') return `近 ${range.n ?? ''} 天`
+  if (range.relative === 'last_n_weeks') return `近 ${range.n ?? ''} 周`
+  if (range.relative === 'last_n_months') return `近 ${range.n ?? ''} 个月`
+  if (range.start && range.end) return `${range.start} 至 ${range.end}`
+  return range.relative ?? '—'
+}
+
+/** The version shown when viewing: published, or the draft of a never-published dashboard. */
+export function visibleSpec(v: DashboardView): DashboardSpec | null {
+  return v.published ?? v.draft ?? null
+}
+
+/** Starting filter values: the dashboard's defaults. */
+export function initialState(spec: DashboardSpec): FilterState {
+  const dimensions: Record<string, string[]> = {}
+  for (const f of spec.filters.dimensions) dimensions[f.dimension] = [...f.default]
+  return { time: spec.filters.time?.default, dimensions, linkage: {} }
+}
+
+/** The body of a widget data request. */
+export function dataRequest(
+  state: FilterState,
+  options: { refresh?: boolean; draft?: boolean } = {},
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    dimensions: state.dimensions,
+    linkage: state.linkage,
+  }
+  if (state.time) body.time = state.time
+  if (options.refresh) body.refresh = true
+  if (options.draft) body.draft = true
+  return body
+}
+
+/**
+ * The part of the filter state a stored version can apply: while editing, filters added but not
+ * saved yet are left out, since the server only accepts filters the stored dashboard has.
+ */
+export function stateFor(state: FilterState, stored: DashboardSpec): FilterState {
+  const dims = new Set(stored.filters.dimensions.map((f) => f.dimension))
+  const linkable = linkableDimensions(stored)
+  return {
+    time: stored.filters.time ? state.time : undefined,
+    dimensions: Object.fromEntries(Object.entries(state.dimensions).filter(([k]) => dims.has(k))),
+    linkage: Object.fromEntries(Object.entries(state.linkage).filter(([k]) => linkable.has(k))),
+  }
+}
+
+/** Clicking a value: select it, replace another value of the same dimension, or clear it. */
+export function toggleLinkage(
+  linkage: Record<string, string[]>,
+  dimension: string,
+  value: string,
+): Record<string, string[]> {
+  const current = linkage[dimension]
+  if (current?.length === 1 && current[0] === value) return withoutKey(linkage, dimension)
+  return { ...linkage, [dimension]: [value] }
+}
+
+/** A copy of a record without one key. */
+export function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([k]) => k !== key))
+}
+
+/** Dimensions widgets may be clicked on (those that allow linkage). */
+export function linkableDimensions(spec: DashboardSpec): Set<string> {
+  const out = new Set<string>()
+  for (const w of spec.widgets) {
+    if (w.linkage && w.query) for (const d of w.query.dimensions) out.add(d.dimension)
+  }
+  return out
+}
+
+/** The widget kind for an answer's chart suggestion. */
+export function kindForChart(chart: ChartSpec | undefined, query: SemanticQuery): WidgetKind {
+  const t = chart?.type
+  if (t === 'line' || t === 'bar' || t === 'kpi' || t === 'table') {
+    if (t === 'kpi' && (query.metrics.length !== 1 || query.dimensions.length > 0)) return 'table'
+    if (t === 'bar' && query.dimensions.length === 0)
+      return query.metrics.length === 1 ? 'kpi' : 'table'
+    if (t === 'line' && !query.time?.grain) return 'table'
+    return t
+  }
+  return query.dimensions.length > 0 ? 'bar' : query.metrics.length === 1 ? 'kpi' : 'table'
+}
+
+export function defaultLayout(kind: WidgetKind): Widget['layout'] {
+  if (kind === 'kpi') return { w: 3, h: 'S' }
+  if (kind === 'line' || kind === 'bar') return { w: 6, h: 'M' }
+  return { w: 12, h: kind === 'text' ? 'S' : 'M' }
+}
+
+/** A widget from a 问数 answer. The server assigns the id and generates a blank title. */
+export function widgetFromAnswer(
+  query: SemanticQuery,
+  chart: ChartSpec | undefined,
+  title: string,
+): Widget {
+  const kind = kindForChart(chart, query)
+  return {
+    id: 'new',
+    kind,
+    title: title.trim(),
+    query,
+    layout: defaultLayout(kind),
+    followTime: true,
+    linkage: true,
+  }
+}
+
+export function newWidgetId(widgets: Widget[]): string {
+  const taken = new Set(widgets.map((w) => w.id))
+  let i = widgets.length + 1
+  while (taken.has(`w${i}`)) i++
+  return `w${i}`
+}
+
+export function moveWidget(widgets: Widget[], index: number, delta: number): Widget[] {
+  const to = index + delta
+  if (index < 0 || index >= widgets.length || to < 0 || to >= widgets.length) return widgets
+  const next = [...widgets]
+  const [w] = next.splice(index, 1)
+  if (w) next.splice(to, 0, w)
+  return next
+}
+
+export function replaceWidget(widgets: Widget[], w: Widget): Widget[] {
+  const i = widgets.findIndex((x) => x.id === w.id)
+  return i < 0 ? [...widgets, w] : widgets.map((x) => (x.id === w.id ? w : x))
+}
+
+export function copyWidget(widgets: Widget[], index: number): Widget[] {
+  const source = widgets.at(index)
+  if (!source) return widgets
+  const next = [...widgets]
+  next.splice(index + 1, 0, {
+    ...source,
+    id: newWidgetId(widgets),
+    title: `${source.title}（副本）`,
+  })
+  return next
+}
+
+/**
+ * The widget form: everything a user picks in the add-widget dialog. Conditions are "dimension
+ * is one of values".
+ */
+export interface WidgetForm {
+  kind: WidgetKind
+  title: string
+  metrics: string[]
+  dimensions: string[]
+  time: string
+  grain: string
+  compare: string
+  conditions: { dimension: string; values: string[] }[]
+  sortDesc: boolean
+  limit: string
+  followTime: boolean
+  linkage: boolean
+  text: string
+  layout: Widget['layout']
+  /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
+  keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & { rawFilters?: FilterNode }
+}
+
+export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
+  return {
+    kind,
+    title: '',
+    metrics: [],
+    dimensions: [],
+    time: 'last_week',
+    grain: kind === 'line' ? 'week' : '',
+    compare: '',
+    conditions: [],
+    sortDesc: true,
+    limit: '',
+    followTime: true,
+    linkage: true,
+    text: '',
+    layout: defaultLayout(kind),
+  }
+}
+
+const RANGE_BY_KEY = new Map(TIME_OPTIONS.map((o) => [o.key, o.range]))
+
+function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
+  if (!n) return []
+  if (n.field) return [{ field: n.field, op: n.op ?? '', value: n.value }]
+  if (n.or) return null
+  const out: FilterLeaf[] = []
+  for (const c of n.and ?? []) {
+    const l = leaves(c)
+    if (l === null) return null
+    out.push(...l)
+  }
+  return out
+}
+
+/** The form for an existing widget; conditions the form cannot show are kept as they are. */
+export function widgetToForm(w: Widget): WidgetForm {
+  const f = emptyForm(w.kind)
+  const q = w.query
+  f.title = w.title
+  f.text = w.text ?? ''
+  f.layout = w.layout
+  f.followTime = w.followTime
+  f.linkage = w.linkage
+  if (!q) return f
+  f.metrics = q.metrics.map((m) => m.metric)
+  f.dimensions = q.dimensions.map((d) => d.dimension)
+  const key = timeKey(q.time?.range)
+  f.time = key === 'custom' ? 'last_week' : key || 'last_week'
+  f.grain = q.time?.grain ?? ''
+  f.compare = q.time?.compare?.[0] ?? ''
+  const ls = leaves(q.filters)
+  if (ls !== null && ls.every((l) => l.op === 'in' || l.op === 'eq')) {
+    f.conditions = ls.map((l) => ({
+      dimension: l.field,
+      values: Array.isArray(l.value) ? l.value.map(String) : [String(l.value)],
+    }))
+  } else {
+    f.keep = { rawFilters: q.filters }
+  }
+  f.keep = { ...f.keep, derived: q.derived, having: q.having, options: q.options }
+  const sort = q.order_by?.at(0)
+  if (sort) f.sortDesc = sort.desc ?? false
+  f.limit = q.limit ? String(q.limit) : ''
+  return f
+}
+
+/** Checks the form against the same rules the server applies; returns a message or null. */
+export function formError(f: WidgetForm): string | null {
+  if (f.title.length > 64) return '标题最多 64 个字'
+  if (f.kind === 'text') {
+    if (!f.text.trim()) return '请输入文本内容'
+    return f.text.length > 2000 ? '文本最多 2000 字' : null
+  }
+  const m = f.metrics.length
+  const d = f.dimensions.length
+  if (m === 0) return '请选择指标'
+  if (!RANGE_BY_KEY.has(f.time)) return '请选择时间范围'
+  if (f.kind === 'kpi' && (m !== 1 || d !== 0)) return '指标卡需要 1 个指标、不带维度'
+  if (f.kind === 'line' && (m > 3 || d > 1)) return '折线图需要 1–3 个指标、最多 1 个维度'
+  if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周或月'
+  if (f.kind === 'bar' && (m > 3 || d < 1 || d > 2)) return '柱状图需要 1–3 个指标、1–2 个维度'
+  if (f.kind === 'table' && (m > 5 || d > 3)) return '表格需要 1–5 个指标、最多 3 个维度'
+  if (new Set(f.metrics).size !== m || new Set(f.dimensions).size !== d) return '指标或维度重复'
+  if (f.conditions.some((c) => !c.dimension || c.values.length === 0))
+    return '条件需要选择维度和取值'
+  if (f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
+  return null
+}
+
+/** The widget for a valid form. */
+export function formToWidget(f: WidgetForm, id: string): Widget {
+  const base = { id, kind: f.kind, title: f.title.trim(), layout: f.layout }
+  if (f.kind === 'text') {
+    return { ...base, text: f.text, followTime: false, linkage: false }
+  }
+  const query: SemanticQuery = {
+    version: 'sq/1',
+    metrics: f.metrics.map((metric) => ({ metric })),
+    dimensions: f.dimensions.map((dimension) => ({ dimension })),
+  }
+  const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
+  if (f.grain && (f.kind === 'line' || f.kind === 'table')) time.grain = f.grain
+  if (f.compare && f.kind === 'kpi') time.compare = [f.compare]
+  query.time = time
+  const conditions: FilterNode[] = f.conditions.map((c) => ({
+    field: c.dimension,
+    op: 'in',
+    value: c.values,
+  }))
+  const raw = f.keep?.rawFilters
+  const all = raw ? [raw, ...conditions] : conditions
+  if (all.length === 1) query.filters = all[0]
+  if (all.length > 1) query.filters = { and: all }
+  if (f.kind === 'bar' || f.kind === 'table') {
+    if (f.metrics[0]) query.order_by = [{ field: f.metrics[0], desc: f.sortDesc }]
+    if (f.limit) query.limit = Number(f.limit)
+  }
+  if (f.keep?.derived?.length) query.derived = f.keep.derived
+  if (f.keep?.having) query.having = f.keep.having
+  return { ...base, query, followTime: f.followTime, linkage: f.linkage }
+}
+
+/** The chart drawn for a widget's result. */
+export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
+  if (w.kind !== 'line' && w.kind !== 'bar') return null
+  const dims = result.columns.filter((c) => c.role === 'dimension').map((c) => c.name)
+  const metrics = result.columns.filter((c) => c.role === 'metric').map((c) => c.name)
+  const time = result.columns.find((c) => c.role === 'time')?.name ?? null
+  if (w.kind === 'line') {
+    if (!time) return null
+    return { type: 'line', x: time, y: metrics, series: dims[0] ?? null, percent: false }
+  }
+  if (!dims[0]) return null
+  return { type: 'bar', x: dims[0], y: metrics, series: dims[1] ?? null, percent: false }
+}
+
+/** The dimension key behind a result column (columns carry "dim:area" references). */
+export function dimensionOf(column: Column | undefined): string | null {
+  const ref = column?.ref
+  return ref?.startsWith('dim:') ? ref.slice(4) : null
+}
+
+/** A KPI card's figures: the value, and the change against the comparison period if asked. */
+export function kpiFigures(result: QueryResult): {
+  value: unknown
+  metric: Column | null
+  change: unknown
+  changeColumn: Column | null
+} {
+  const row = result.rows.at(0) ?? {}
+  const metric = result.columns.find((c) => c.role === 'metric') ?? null
+  const changeColumn = result.columns.find((c) => c.role === 'compare') ?? null
+  return {
+    value: metric ? row[metric.name] : null,
+    metric,
+    change: changeColumn ? row[changeColumn.name] : null,
+    changeColumn,
+  }
+}
+
+/** A question for 问数 that follows up on a widget. */
+export function followUpQuestion(w: Widget, state: FilterState): string {
+  const range = rangeLabel(state.time && w.followTime ? state.time : w.query?.time?.range)
+  const picked = Object.values({ ...state.dimensions, ...state.linkage })
+    .filter((v) => v.length > 0)
+    .map((v) => v.join('、'))
+    .join('、')
+  const subject = w.title || '这个指标'
+  return `为什么${range === '—' ? '' : range}${picked}${subject}变化了？`
+}
+
+/** Short time stamp for a widget footer. */
+export function clock(at: Date): string {
+  return `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`
+}

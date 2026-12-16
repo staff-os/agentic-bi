@@ -22,6 +22,7 @@ import io.aibi.query.gateway.SqlGateway;
 import io.aibi.query.time.TimeResolver;
 import io.aibi.review.ReviewAgent;
 import io.aibi.semantic.service.CaliberGovernance;
+import io.aibi.semantic.service.DependentAssetProvider;
 import io.aibi.semantic.service.SemanticRepository;
 import io.aibi.skill.BuiltinTools;
 import io.aibi.skill.SkillRegistry;
@@ -116,8 +117,10 @@ public class AgentConfig {
   }
 
   @Bean
-  CaliberGovernance caliberGovernance(SemanticRepository semantics) {
-    return new CaliberGovernance(semantics, List.of());
+  CaliberGovernance caliberGovernance(
+      SemanticRepository semantics, List<DependentAssetProvider> assets) {
+    // Dashboards (and later subscriptions) register here so metric impact lists them.
+    return new CaliberGovernance(semantics, assets);
   }
 
   @Bean

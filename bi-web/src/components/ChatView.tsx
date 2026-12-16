@@ -6,7 +6,16 @@ import { EventCard } from './EventCard'
 const SUGGESTIONS = ['上周各大区GMV', '近8周GMV趋势', '为什么上周华东GMV下滑了']
 
 /** Conversations: one session at a time, events streamed and resumed over SSE. */
-export function ChatView({ initialText = '' }: { initialText?: string }) {
+export function ChatView({
+  initialText = '',
+  canBuildDashboards = false,
+  onOpenDashboard,
+}: {
+  initialText?: string
+  /** Show 添加到看板 on answers (analysts, data stewards, admins). */
+  canBuildDashboards?: boolean
+  onOpenDashboard?: (id: string) => void
+}) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [current, setCurrent] = useState<string | null>(null)
   // Events are kept with the session they belong to, so switching sessions shows nothing stale.
@@ -130,6 +139,8 @@ export function ChatView({ initialText = '' }: { initialText?: string }) {
               planNodes={plans.nodes}
               planConfirmed={plans.confirmed}
               onChoose={(t) => void send(t)}
+              canBuildDashboards={canBuildDashboards}
+              onOpenDashboard={onOpenDashboard}
             />
           ))}
           {busy && (

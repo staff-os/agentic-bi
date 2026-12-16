@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auth, followSession } from './api'
 import type { SessionEvent } from './types'
 import type { DatasetSpec, JoinSpec } from './dataset'
+import type { DashboardSpec, Widget } from './dashboard'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -247,5 +248,79 @@ describe('dataset api', () => {
     }
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
     await expect(api.datasets.remove('t')).resolves.toBeUndefined()
+  })
+})
+
+describe('dashboard api', () => {
+  it('calls every dashboard endpoint with the right method and body', async () => {
+    const spec = { title: '周报' } as unknown as DashboardSpec
+    const widget = { id: 'new', kind: 'kpi' } as unknown as Widget
+    const calls: [() => Promise<unknown>, string, string, unknown][] = [
+      [() => api.dashboards.list(), '/api/v1/dashboards', 'GET', undefined],
+      [() => api.dashboards.capabilities(), '/api/v1/dashboards/capabilities', 'GET', undefined],
+      [
+        () => api.dashboards.create('周报'),
+        '/api/v1/dashboards',
+        'POST',
+        { title: '周报', description: '' },
+      ],
+      [() => api.dashboards.get('db 1'), '/api/v1/dashboards/db%201', 'GET', undefined],
+      [() => api.dashboards.save('d', 2, spec), '/api/v1/dashboards/d?version=2', 'PUT', spec],
+      [
+        () => api.dashboards.publish('d', 3),
+        '/api/v1/dashboards/d/publish?version=3',
+        'POST',
+        undefined,
+      ],
+      [
+        () => api.dashboards.setVisibility('d', 'TENANT'),
+        '/api/v1/dashboards/d/visibility',
+        'PUT',
+        { visibility: 'TENANT' },
+      ],
+      [() => api.dashboards.addWidget('d', widget), '/api/v1/dashboards/d/widgets', 'POST', widget],
+      [
+        () => api.dashboards.data('d', 'w1', { refresh: true }),
+        '/api/v1/dashboards/d/widgets/w1/data',
+        'POST',
+        { refresh: true },
+      ],
+      [
+        () => api.dashboards.filterValues('d', 'area'),
+        '/api/v1/dashboards/d/filters/area/values',
+        'GET',
+        undefined,
+      ],
+      [() => api.dashboards.preview(widget), '/api/v1/dashboards/widgets/preview', 'POST', widget],
+      [
+        () => api.dashboards.fromQuestion('上周GMV'),
+        '/api/v1/dashboards/widgets/from-question',
+        'POST',
+        { question: '上周GMV' },
+      ],
+    ]
+    for (const [i, [fn, url, method, body]] of calls.entries()) {
+      fetchMock.mockResolvedValueOnce(json({}))
+      await fn()
+      expect(fetchMock.mock.calls[i]?.[0]).toBe(url)
+      expect(fetchMock.mock.calls[i]?.[1]?.method ?? 'GET').toBe(method)
+      if (body !== undefined)
+        expect(JSON.parse(String(fetchMock.mock.calls[i]?.[1]?.body))).toEqual(body)
+    }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(api.dashboards.remove('d')).resolves.toBeUndefined()
+  })
+
+  it('downloads result CSV with the token', async () => {
+    auth.set('tok')
+    fetchMock.mockResolvedValueOnce(new Response('a,b\n1,2', { status: 200 }))
+    const blob = await api.resultCsv('r 1')
+    expect(blob.size).toBe(7)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/results/r%201/csv')
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer tok',
+    )
+    fetchMock.mockResolvedValueOnce(new Response('', { status: 404 }))
+    await expect(api.resultCsv('x')).rejects.toBeInstanceOf(ApiError)
   })
 })

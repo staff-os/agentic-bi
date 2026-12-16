@@ -1,5 +1,6 @@
 package io.aibi.query.protocol;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -30,6 +31,7 @@ public record FilterNode(
     return new FilterNode(List.copyOf(children), null, null, null, null);
   }
 
+  @JsonIgnore
   public boolean isLeaf() {
     return field != null;
   }

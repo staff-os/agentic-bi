@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { CatalogView } from './components/CatalogView'
 import { ChatView } from './components/ChatView'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
+import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
 import type { DemoUser } from './lib/types'
 
-type Tab = 'chat' | 'catalog' | 'datasource' | 'dataset' | 'steward'
+type Tab = 'chat' | 'dashboard' | 'catalog' | 'datasource' | 'dataset' | 'steward'
 
 /** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
 function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
@@ -53,6 +54,17 @@ export function App() {
   const [question, setQuestion] = useState('')
   // A table picked in a data source's detail to start a dataset on.
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
+  // A dashboard to open (e.g. after adding an answer to it).
+  const [board, setBoard] = useState<string | null>(null)
+  const [canBuild, setCanBuild] = useState(false)
+
+  useEffect(() => {
+    if (!user) return
+    api.dashboards.capabilities().then(
+      (c) => setCanBuild(c.canCreate),
+      () => setCanBuild(false),
+    )
+  }, [user])
 
   if (!user) {
     return (
@@ -66,6 +78,7 @@ export function App() {
   }
   const tabs: [Tab, string][] = [
     ['chat', '问数'],
+    ['dashboard', '看板'],
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
     ['dataset', '数据集'],
@@ -85,6 +98,7 @@ export function App() {
                 setTab(key)
                 setQuestion('')
                 setModelOn(null)
+                setBoard(null)
                 setVisit((v) => v + 1)
               }}
             >
@@ -103,7 +117,30 @@ export function App() {
           退出
         </button>
       </header>
-      {tab === 'chat' && <ChatView key={visit} initialText={question} />}
+      {tab === 'chat' && (
+        <ChatView
+          key={visit}
+          initialText={question}
+          canBuildDashboards={canBuild}
+          onOpenDashboard={(id) => {
+            setBoard(id)
+            setTab('dashboard')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
+      {tab === 'dashboard' && (
+        <DashboardsView
+          key={visit}
+          user={user}
+          openId={board}
+          onAsk={(q) => {
+            setQuestion(q)
+            setTab('chat')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
       {tab === 'catalog' && <CatalogView />}
       {tab === 'datasource' && (
         <DataSourcesView

@@ -21,6 +21,8 @@ export interface SessionEvent {
 export interface Column {
   name: string
   role: 'dimension' | 'metric' | 'time' | 'compare' | string
+  /** Semantic reference, e.g. "dim:area" or "metric:gmv". */
+  ref?: string
   label: string
   unit?: string
   format?: string
@@ -36,6 +38,8 @@ export interface QueryResult {
   resultId: string
   warnings: string[]
   lineage: { calibers: string[]; datasets: string[]; unverified: boolean }
+  cached?: boolean
+  sql?: string
 }
 
 export interface ChartSpec {

@@ -39,3 +39,19 @@ Feature: Automated WCAG AA scan of the main pages
     Then the page should have no "AA" accessibility violations
     When I open the editor tab "字段"
     Then the page should have no "AA" accessibility violations
+
+  Scenario: Dashboard list, a shared dashboard and its editor
+    Given "sam" has shared a dashboard "无障碍看板" filtered by "channel" with the widgets:
+      | title    | question      |
+      | 各大区GMV | 上周各大区的GMV |
+      | 上周GMV   | 上周GMV        |
+    And I am signed in as "sam"
+    When I open the "看板" tab
+    Then the page should have no "AA" accessibility violations
+    When I open the dashboard "无障碍看板"
+    Then the widget "上周GMV" should show a figure
+    And the page should have no "AA" accessibility violations
+    When I start editing the dashboard
+    Then the page should have no "AA" accessibility violations
+    When I open the widget dialog
+    Then the page should have no "AA" accessibility violations

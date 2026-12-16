@@ -17,6 +17,8 @@ export class BiWorld extends World {
   browser!: Browser
   actors = new Map<string, Actor>()
   current: Actor | null = null
+  /** Values a scenario writes down to compare against later (figures, ids). */
+  notes = new Map<string, string>()
 
   get page(): Page {
     if (!this.current) throw new Error('No actor is signed in in this scenario')

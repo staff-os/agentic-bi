@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import type { SemanticQuery } from '../lib/dashboard'
 import { api } from '../lib/api'
 import { credibilityLabel } from '../lib/format'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
+import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
 
 const STATUS: Record<string, string> = {
   TODO: '待执行',
@@ -95,35 +97,86 @@ function ReviewCard({ review }: { review: Review }) {
   )
 }
 
+/** An answer: text, chart and table; it can be added to a dashboard as a widget. */
+function AnswerCard({
+  payload: p,
+  canBuildDashboards,
+  onOpenDashboard,
+}: {
+  payload: Record<string, unknown>
+  canBuildDashboards: boolean
+  onOpenDashboard?: (id: string) => void
+}) {
+  const [adding, setAdding] = useState(false)
+  const [added, setAdded] = useState<{ id: string; title: string } | null>(null)
+  const result = p.result as QueryResult | undefined
+  const query = p.query as SemanticQuery | undefined
+  const chart = p.chart as ChartSpec | undefined
+  return (
+    <section className="card answer" aria-label="回答">
+      <p>{p.text as string}</p>
+      {Array.isArray(p.understood) && p.understood.length > 0 && (
+        <p className="understood">理解为：{(p.understood as string[]).join('；')}</p>
+      )}
+      {result && chart && <Chart spec={chart} result={result} />}
+      {result && <ResultTable result={result} />}
+      {result && query && canBuildDashboards && (
+        <div className="answer-actions">
+          <button type="button" onClick={() => setAdding(true)}>
+            添加到看板
+          </button>
+          {added && (
+            <span role="status">
+              已加入「{added.title}」的草稿，发布后其他人可见。
+              {onOpenDashboard && (
+                <button type="button" className="link" onClick={() => onOpenDashboard(added.id)}>
+                  打开看板
+                </button>
+              )}
+            </span>
+          )}
+        </div>
+      )}
+      {adding && query && (
+        <AddToDashboardDialog
+          query={query}
+          chart={chart}
+          onDone={(id, title) => setAdded({ id, title })}
+          onClose={() => setAdding(false)}
+        />
+      )}
+    </section>
+  )
+}
+
 /** One event of the conversation. Plans are rendered with their latest node states. */
 export function EventCard({
   event,
   planNodes,
   planConfirmed,
   onChoose,
+  canBuildDashboards = false,
+  onOpenDashboard,
 }: {
   event: SessionEvent
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
   onChoose: (text: string) => void
+  canBuildDashboards?: boolean
+  onOpenDashboard?: (id: string) => void
 }) {
   const p = event.payload
   switch (event.type) {
     case 'user_message':
       return <div className="bubble user">{p.text as string}</div>
-    case 'answer': {
-      const result = p.result as QueryResult | undefined
+    case 'answer':
       return (
-        <section className="card answer" aria-label="回答">
-          <p>{p.text as string}</p>
-          {Array.isArray(p.understood) && p.understood.length > 0 && (
-            <p className="understood">理解为：{(p.understood as string[]).join('；')}</p>
-          )}
-          {result && <Chart spec={p.chart as ChartSpec} result={result} />}
-          {result && <ResultTable result={result} />}
-        </section>
+        <AnswerCard
+          payload={p}
+          canBuildDashboards={canBuildDashboards}
+          onOpenDashboard={onOpenDashboard}
+        />
       )
-    }
     case 'clarification':
       return (
         <section className="card clarify" aria-label="需要澄清">

@@ -1,0 +1,466 @@
+package io.aibi.dashboard;
+
+import io.aibi.common.BiException;
+import io.aibi.common.ErrorCode;
+import io.aibi.common.Scope;
+import io.aibi.dashboard.DashboardRecord.Status;
+import io.aibi.dashboard.DashboardRecord.Visibility;
+import io.aibi.dashboard.DashboardSpec.DimensionFilter;
+import io.aibi.dashboard.DashboardSpec.Widget;
+import io.aibi.query.QueryService;
+import io.aibi.query.compile.CompiledQuery;
+import io.aibi.query.result.QueryResult;
+import io.aibi.semantic.model.Dimension;
+import io.aibi.semantic.model.Metric;
+import io.aibi.semantic.model.RowPolicy;
+import io.aibi.semantic.model.SemanticModel;
+import io.aibi.semantic.service.DependentAssetProvider;
+import io.aibi.semantic.service.SemanticRepository;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/** Dashboards: who may see and edit them, draft and publish, and per-widget data. */
+public class DashboardService implements DependentAssetProvider {
+  static final String ANALYST = "analyst";
+  private static final String ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
+
+  private final DashboardStore store;
+  private final SemanticRepository semantics;
+  private final QueryService queries;
+  private final Clock clock;
+  private final SecureRandom random = new SecureRandom();
+
+  public DashboardService(
+      DashboardStore store, SemanticRepository semantics, QueryService queries, Clock clock) {
+    this.store = store;
+    this.semantics = semantics;
+    this.queries = queries;
+    this.clock = clock;
+  }
+
+  /**
+   * A dashboard in the list.
+   *
+   * @param id id
+   * @param title title of the version the caller sees
+   * @param owner creator
+   * @param status draft, published or changed
+   * @param visibility private or tenant
+   * @param widgets widget count
+   * @param canEdit the caller may edit it
+   * @param updatedBy last editor
+   * @param updatedAt last edit
+   */
+  public record DashboardSummary(
+      String id,
+      String title,
+      String owner,
+      Status status,
+      Visibility visibility,
+      int widgets,
+      boolean canEdit,
+      String updatedBy,
+      Instant updatedAt) {}
+
+  /**
+   * A dashboard as the caller may see it.
+   *
+   * @param id id
+   * @param owner creator
+   * @param visibility private or tenant
+   * @param status draft, published or changed
+   * @param canEdit the caller may edit it
+   * @param draft the draft (editors only)
+   * @param published the published version
+   * @param publishedVersion times published
+   * @param publishedAt last publish
+   * @param publishedBy last publisher
+   * @param updatedBy last editor
+   * @param updatedAt last edit
+   * @param version optimistic lock version
+   * @param rowFiltered dimensions whose values the caller sees only partly (row policies)
+   */
+  public record DashboardView(
+      String id,
+      String owner,
+      Visibility visibility,
+      Status status,
+      boolean canEdit,
+      @Nullable DashboardSpec draft,
+      @Nullable DashboardSpec published,
+      int publishedVersion,
+      @Nullable Instant publishedAt,
+      @Nullable String publishedBy,
+      String updatedBy,
+      Instant updatedAt,
+      long version,
+      Map<String, List<String>> rowFiltered) {}
+
+  /**
+   * One widget's data.
+   *
+   * @param result the query result, computed with the caller's permissions
+   * @param applied dimensions filtered by the dashboard's filters or linkage
+   * @param ignored dimensions with a value set that this widget cannot be filtered by
+   * @param timeFollowed whether the dashboard's time filter set its range
+   */
+  public record WidgetData(
+      QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {}
+
+  // ------------------------------------------------------------------ access
+
+  /** Analysts, data stewards and admins build dashboards; viewers only view. */
+  public static boolean canCreate(Scope s) {
+    return s.isAdmin() || s.hasRole(Scope.DATA_STEWARD) || s.hasRole(ANALYST);
+  }
+
+  static boolean canEdit(DashboardRecord r, Scope s) {
+    return r.tenant().equals(s.tenant()) && (s.isAdmin() || r.owner().equals(s.userId()));
+  }
+
+  static boolean canView(DashboardRecord r, Scope s) {
+    return canEdit(r, s)
+        || (r.tenant().equals(s.tenant())
+            && r.published() != null
+            && r.visibility() == Visibility.TENANT);
+  }
+
+  private DashboardRecord viewable(Scope s, String id) {
+    DashboardRecord r = store.find(id).orElse(null);
+    if (r == null || !canView(r, s)) {
+      // Private dashboards of others read as missing, so ids cannot be probed.
+      throw new BiException(ErrorCode.NOT_FOUND, "看板不存在或你没有查看权限");
+    }
+    return r;
+  }
+
+  private DashboardRecord editable(Scope s, String id) {
+    DashboardRecord r = viewable(s, id);
+    if (!canEdit(r, s)) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "只有看板的创建人和平台管理员可以编辑");
+    }
+    return r;
+  }
+
+  private static void requireCreate(Scope s) {
+    if (!canCreate(s)) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "查看者不能新建或编辑看板");
+    }
+  }
+
+  // ------------------------------------------------------------------ read
+
+  public List<DashboardSummary> list(Scope s) {
+    return store.list(s.tenant()).stream()
+        .filter(r -> canView(r, s))
+        .sorted(Comparator.comparing(DashboardRecord::updatedAt).reversed())
+        .map(r -> {
+          boolean edit = canEdit(r, s);
+          DashboardSpec shown = edit ? r.draft() : r.visible();
+          return new DashboardSummary(
+              r.id(),
+              shown.title(),
+              r.owner(),
+              r.status(),
+              r.visibility(),
+              shown.widgets().size(),
+              edit,
+              r.updatedBy(),
+              r.updatedAt());
+        })
+        .toList();
+  }
+
+  public DashboardView get(Scope s, String id) {
+    DashboardRecord r = viewable(s, id);
+    boolean edit = canEdit(r, s);
+    DashboardSpec visible = r.visible();
+    Map<String, List<String>> rowFiltered = new java.util.LinkedHashMap<>();
+    SemanticModel model = semantics.current();
+    for (DimensionFilter f : visible.filters().dimensions()) {
+      allowedValues(model, f.dimension(), s).ifPresent(v -> rowFiltered.put(f.dimension(), v));
+    }
+    return new DashboardView(
+        r.id(),
+        r.owner(),
+        r.visibility(),
+        r.status(),
+        edit,
+        edit ? r.draft() : null,
+        r.published(),
+        r.publishedVersion(),
+        r.publishedAt(),
+        r.publishedBy(),
+        r.updatedBy(),
+        r.updatedAt(),
+        r.version(),
+        rowFiltered);
+  }
+
+  // ------------------------------------------------------------------ write
+
+  public DashboardRecord create(Scope s, String title, @Nullable String description) {
+    requireCreate(s);
+    DashboardSpec spec = DashboardSpec.empty(title == null ? "" : title.strip(), description);
+    DashboardRules.validate(spec, semantics.current());
+    Instant now = clock.instant();
+    DashboardRecord r =
+        new DashboardRecord(
+            newId(),
+            s.tenant(),
+            s.userId(),
+            Visibility.PRIVATE,
+            spec,
+            null,
+            0,
+            null,
+            null,
+            Status.DRAFT,
+            now,
+            s.userId(),
+            now,
+            0);
+    store.insert(r);
+    return r;
+  }
+
+  public DashboardRecord save(Scope s, String id, long version, DashboardSpec draft) {
+    requireCreate(s);
+    DashboardRecord r = editable(s, id);
+    checkVersion(r, version);
+    DashboardSpec checked = check(s, draft, r.draft());
+    return write(r.withDraft(checked, s.userId(), clock.instant()));
+  }
+
+  public DashboardRecord publish(Scope s, String id, long version) {
+    requireCreate(s);
+    DashboardRecord r = editable(s, id);
+    checkVersion(r, version);
+    if (r.draft().widgets().isEmpty()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "看板还没有组件，不能发布");
+    }
+    // The model may have changed since the draft was saved: compile every widget again.
+    check(s, r.draft(), null);
+    return write(r.withPublished(s.userId(), clock.instant()));
+  }
+
+  public DashboardRecord setVisibility(Scope s, String id, Visibility v) {
+    DashboardRecord r = editable(s, id);
+    return write(r.withVisibility(v, s.userId(), clock.instant()));
+  }
+
+  public void delete(Scope s, String id) {
+    editable(s, id);
+    store.delete(id);
+  }
+
+  /** Appends a widget to the draft, e.g. an answer from 问数. */
+  public DashboardRecord addWidget(Scope s, String id, Widget widget) {
+    requireCreate(s);
+    DashboardRecord r = editable(s, id);
+    Set<String> taken = new HashSet<>();
+    r.draft().widgets().forEach(w -> taken.add(w.id()));
+    Widget w = widget.withId(newWidgetId(taken));
+    DashboardSpec next = check(s, r.draft().withWidget(w), r.draft());
+    return write(r.withDraft(next, s.userId(), clock.instant()));
+  }
+
+  private DashboardRecord write(DashboardRecord next) {
+    if (!store.update(next)) {
+      long current = store.find(next.id()).map(DashboardRecord::version).orElse(-1L);
+      throw new BiException(
+          ErrorCode.CONFLICT, "看板已被修改，请刷新后再编辑", Map.of("currentVersion", current));
+    }
+    return store.find(next.id()).orElseThrow();
+  }
+
+  private static void checkVersion(DashboardRecord r, long version) {
+    if (r.version() != version) {
+      throw new BiException(
+          ErrorCode.CONFLICT, "看板已被修改，请刷新后再编辑", Map.of("currentVersion", r.version()));
+    }
+  }
+
+  /**
+   * Validates, fills in defaults and compiles every widget whose query changed (all of them when
+   * {@code previous} is null) with the editor's permissions.
+   */
+  private DashboardSpec check(Scope s, DashboardSpec spec, @Nullable DashboardSpec previous) {
+    SemanticModel model = semantics.current();
+    DashboardRules.validate(spec, model);
+    List<Widget> widgets = new ArrayList<>();
+    for (Widget w : spec.widgets()) {
+      Widget n = DashboardRules.normalize(w, model);
+      Optional<Widget> before = previous == null ? Optional.empty() : previous.widget(w.id());
+      boolean unchanged =
+          before.isPresent() && java.util.Objects.equals(before.get().query(), n.query());
+      if (n.query() != null && !unchanged) {
+        compile(n, model, s);
+      }
+      widgets.add(n);
+    }
+    return new DashboardSpec(spec.title().strip(), spec.description(), spec.filters(), widgets);
+  }
+
+  private CompiledQuery compile(Widget w, SemanticModel model, Scope s) {
+    try {
+      return queries.compile(java.util.Objects.requireNonNull(w.query()), model, s);
+    } catch (BiException e) {
+      String name = w.title().isBlank() ? w.id() : w.title();
+      throw new BiException(
+          e.code() == ErrorCode.PERMISSION_DENIED
+              ? ErrorCode.PERMISSION_DENIED
+              : ErrorCode.INVALID_REQUEST,
+          "组件「" + name + "」：" + e.getMessage(),
+          Map.of("field", "widgets." + w.id()));
+    }
+  }
+
+  // ------------------------------------------------------------------ data
+
+  /** One widget's data with the caller's filter values, computed with the caller's permissions. */
+  public WidgetData data(Scope s, String id, String widgetId, FilterState state) {
+    DashboardRecord r = viewable(s, id);
+    DashboardSpec spec;
+    if (state.draft()) {
+      if (!canEdit(r, s)) {
+        throw new BiException(ErrorCode.PERMISSION_DENIED, "只有编辑者可以预览草稿");
+      }
+      spec = r.draft();
+    } else {
+      spec = r.visible();
+      if (r.published() == null && !canEdit(r, s)) {
+        throw new BiException(ErrorCode.NOT_FOUND, "看板不存在或你没有查看权限");
+      }
+    }
+    Widget w =
+        spec.widget(widgetId)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "组件不存在：" + widgetId));
+    return run(spec, w, state, s);
+  }
+
+  /** Data for a widget that is not saved yet, without dashboard filters (editor preview). */
+  public WidgetData preview(Scope s, Widget widget) {
+    requireCreate(s);
+    SemanticModel model = semantics.current();
+    Widget w = widget.withId("preview");
+    DashboardRules.validateWidget(w);
+    Widget n = DashboardRules.normalize(w, model);
+    return run(DashboardSpec.empty("preview", null).withWidget(n), n, FilterState.NONE, s);
+  }
+
+  private WidgetData run(DashboardSpec spec, Widget w, FilterState state, Scope s) {
+    SemanticModel model = semantics.current();
+    if (w.query() == null) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "文本组件没有数据");
+    }
+    CompiledQuery base;
+    try {
+      base = queries.compile(w.query(), model, s);
+    } catch (BiException e) {
+      if (e.code() == ErrorCode.PERMISSION_DENIED) {
+        // A shared dashboard can hold metrics or fields this viewer may not read: say so plainly
+        // and keep the details for the audit, the rest of the dashboard still loads.
+        throw new BiException(ErrorCode.PERMISSION_DENIED, "你没有查看这个组件数据的权限", e.details());
+      }
+      throw e;
+    }
+    WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
+    // The cached path: dashboards are opened often with the same filters.
+    QueryResult result = queries.execute(c.query(), s);
+    return new WidgetData(result, c.applied(), c.ignored(), c.timeFollowed());
+  }
+
+  /** Values to offer in a dimension filter, limited to the rows the caller may see. */
+  public List<String> filterValues(Scope s, String id, String dimension) {
+    DashboardRecord r = viewable(s, id);
+    // Editors pick values while setting filters up, before saving them; viewers only get the
+    // dashboard's own filters. Either way the row policy limits the values.
+    boolean onDashboard =
+        canEdit(r, s)
+            || r.visible().filters().dimensions().stream()
+                .anyMatch(f -> f.dimension().equals(dimension));
+    if (!onDashboard) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "看板没有「" + dimension + "」筛选器");
+    }
+    SemanticModel model = semantics.current();
+    Dimension d =
+        model
+            .dimension(dimension)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "维度不存在：" + dimension));
+    List<String> all = d.values().stream().map(Dimension.DimensionValue::value).toList();
+    Optional<List<String>> allowed = allowedValues(model, dimension, s);
+    return allowed.map(a -> all.stream().filter(a::contains).toList()).orElse(all);
+  }
+
+  /** The values a row policy lets the caller see, or empty when no policy limits them. */
+  static Optional<List<String>> allowedValues(SemanticModel model, String dimension, Scope s) {
+    if (s.isAdmin()) {
+      return Optional.empty();
+    }
+    for (RowPolicy p : model.rowPolicies()) {
+      if (p.dimension().equals(dimension)) {
+        return Optional.of(List.copyOf(s.attributes().getOrDefault(p.attribute(), List.of())));
+      }
+    }
+    return Optional.empty();
+  }
+
+  // ------------------------------------------------------------------ impact
+
+  @Override
+  public List<String> assetsUsing(String metricKey) {
+    SemanticModel model = semantics.current();
+    Set<String> names = new HashSet<>();
+    names.add(metricKey);
+    model.metric(metricKey).ifPresent(m -> names.addAll(namesOf(m)));
+    List<String> out = new ArrayList<>();
+    for (DashboardRecord r : store.list("*")) {
+      boolean uses =
+          r.draft().metricRefs().stream().anyMatch(names::contains)
+              || (r.published() != null
+                  && r.published().metricRefs().stream().anyMatch(names::contains));
+      if (uses) {
+        out.add("看板：" + r.visible().title() + "（" + r.id() + "）");
+      }
+    }
+    return out;
+  }
+
+  private static List<String> namesOf(Metric m) {
+    List<String> out = new ArrayList<>(m.synonyms());
+    out.add(m.name());
+    return out;
+  }
+
+  // ------------------------------------------------------------------ ids
+
+  private String newId() {
+    return "db_" + randomText(10);
+  }
+
+  private String newWidgetId(Set<String> taken) {
+    String id;
+    do {
+      id = "w" + randomText(6);
+    } while (taken.contains(id));
+    return id;
+  }
+
+  private String randomText(int n) {
+    StringBuilder sb = new StringBuilder(n);
+    for (int i = 0; i < n; i++) {
+      sb.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+    }
+    return sb.toString();
+  }
+}
