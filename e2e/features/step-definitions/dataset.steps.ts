@@ -118,7 +118,7 @@ When('I ask the suggested question {string}', async function (this: BiWorld, que
     .getByRole('dialog', { name: '发布数据集' })
     .getByRole('button', { name: question })
     .click()
-  await expect(this.page.getByLabel('问题')).toHaveValue(question)
+  await expect(this.page.getByRole('textbox', { name: '问题', exact: true })).toHaveValue(question)
   await this.page.getByRole('button', { name: '发送' }).click()
 })
 

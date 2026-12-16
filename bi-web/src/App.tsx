@@ -270,7 +270,16 @@ export function App() {
           }}
         />
       )}
-      {tab === 'steward' && <StewardView />}
+      {tab === 'steward' && (
+        <StewardView
+          onAsk={(q) => {
+            setQuestion(q)
+            setAutoAsk(true)
+            setTab('chat')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
       {tab === 'permission' && canManage && <PermissionsView key={visit} />}
     </div>
   )

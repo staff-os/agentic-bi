@@ -245,7 +245,7 @@ public class DashboardController {
     SemanticModel model = semantics.current();
     ParseOutcome outcome = parser.parse(question, model, scope);
     if (outcome instanceof ParseOutcome.Clarify c) {
-      return new QuestionWidget(null, c.question(), c.options());
+      return new QuestionWidget(null, c.question(), c.questions(question));
     }
     SemanticQuery q = ((ParseOutcome.Understood) outcome).query();
     String kind = DashboardRules.kindFor(q);

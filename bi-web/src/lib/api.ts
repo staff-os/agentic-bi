@@ -1,3 +1,9 @@
+import {
+  messageBody,
+  type AnswerFeedback,
+  type AskOptions,
+  type SavedQuestion,
+} from './conversation'
 import { SseParser } from './sse'
 import { fileNameOf } from './dashboardView'
 import type { DatasetFreshness, SyncScheduleView } from './freshness'
@@ -125,11 +131,32 @@ export const api = {
   sessions: () => call<SessionInfo[]>('/api/v1/sessions'),
   newSession: (title: string) =>
     call<SessionInfo>('/api/v1/sessions', { method: 'POST', body: JSON.stringify({ title }) }),
-  send: (sessionId: string, text: string) =>
+  send: (sessionId: string, text: string, opts: AskOptions = {}) =>
     call<{ accepted: boolean; settlementCards: number }>(`/api/v1/sessions/${sessionId}/messages`, {
       method: 'POST',
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(messageBody(text, opts)),
     }),
+  questions: {
+    saved: () => call<SavedQuestion[]>('/api/v1/questions/saved'),
+    save: (body: { question: string } | { sessionId: string; seq: number }) =>
+      call<SavedQuestion>('/api/v1/questions/saved', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    remove: (id: string) =>
+      call<undefined>(`/api/v1/questions/saved/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    rate: (
+      sessionId: string,
+      seq: number,
+      body: { rating: 'up' | 'down'; reason?: string; comment?: string },
+    ) =>
+      call<AnswerFeedback>(`/api/v1/sessions/${sessionId}/answers/${seq}/feedback`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
+    feedback: (rating?: 'up' | 'down', days = 30) =>
+      call<AnswerFeedback[]>(`/api/v1/questions/feedback${query({ rating, days: String(days) })}`),
+  },
   confirmPlan: (planId: string, edits: PlanEdits) =>
     call<{ accepted: boolean }>(`/api/v1/plans/${planId}/confirm`, {
       method: 'POST',

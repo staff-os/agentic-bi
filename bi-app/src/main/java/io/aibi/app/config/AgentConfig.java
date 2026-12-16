@@ -1,8 +1,11 @@
 package io.aibi.app.config;
 
 import io.aibi.agent.AgentService;
+import io.aibi.agent.QuestionService;
 import io.aibi.agent.SessionStore;
 import io.aibi.agent.event.SessionEventStore;
+import io.aibi.agent.memory.AnswerFeedbackStore;
+import io.aibi.agent.memory.SavedQuestionStore;
 import io.aibi.agent.nlq.LlmQuestionParser;
 import io.aibi.agent.nlq.QuestionParser;
 import io.aibi.agent.nlq.RuleBasedQuestionParser;
@@ -114,6 +117,16 @@ public class AgentConfig {
         events,
         sessions,
         clock);
+  }
+
+  @Bean
+  QuestionService questionService(
+      AgentService agent,
+      SessionEventStore events,
+      SavedQuestionStore saved,
+      AnswerFeedbackStore feedback,
+      Clock clock) {
+    return new QuestionService(agent, events, saved, feedback, clock);
   }
 
   @Bean

@@ -5,7 +5,7 @@ import type { BiWorld } from '../support/world.ts'
 const ANSWER_TIMEOUT = 30_000
 
 When('I ask {string}', async function (this: BiWorld, question: string) {
-  const input = this.page.getByLabel('问题')
+  const input = this.page.getByRole('textbox', { name: '问题', exact: true })
   await input.fill(question)
   await expect(this.page.getByRole('button', { name: '发送' })).toBeEnabled()
   await this.page.getByRole('button', { name: '发送' }).click()

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, followSession } from '../lib/api'
+import { turnContext, type AskOptions, type SavedQuestion } from '../lib/conversation'
 import type { SessionEvent, SessionInfo, TaskNode } from '../lib/types'
 import { EventCard } from './EventCard'
 
@@ -29,10 +30,29 @@ export function ChatView({
   const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
   const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState<SavedQuestion[]>([])
+  const [managing, setManaging] = useState(false)
 
   useEffect(() => {
     api.sessions().then(setSessions, (e: Error) => setError(e.message))
   }, [])
+
+  const loadSaved = useCallback(() => {
+    api.questions.saved().then(setSaved, () => setSaved([]))
+  }, [])
+  useEffect(loadSaved, [loadSaved])
+
+  const removeSaved = async (id: string) => {
+    try {
+      await api.questions.remove(id)
+      setSaved((list) => list.filter((q) => q.id !== id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const turns = useMemo(() => turnContext(events), [events])
+  const savedSet = useMemo(() => new Set(saved.map((q) => q.question)), [saved])
 
   useEffect(() => {
     if (!current) return
@@ -82,7 +102,7 @@ export function ChatView({
   }, [events])
 
   const send = useCallback(
-    async (message: string) => {
+    async (message: string, opts: AskOptions = {}) => {
       const value = message.trim()
       if (!value) return
       setError(null)
@@ -94,7 +114,7 @@ export function ChatView({
           setCurrent(s.id)
           sid = s.id
         }
-        await api.send(sid, value)
+        await api.send(sid, value, opts)
         setText('')
       } catch (e) {
         setError((e as Error).message)
@@ -136,11 +156,22 @@ export function ChatView({
           {!current && (
             <div className="welcome">
               <h2>想了解什么数据？</h2>
-              {SUGGESTIONS.map((s) => (
-                <button type="button" key={s} onClick={() => void send(s)}>
-                  {s}
-                </button>
-              ))}
+              {saved.length > 0 ? (
+                <div role="group" aria-label="我的常用问题">
+                  <h3>我的常用问题</h3>
+                  {saved.slice(0, 8).map((q) => (
+                    <button type="button" key={q.id} onClick={() => void send(q.question)}>
+                      {q.question}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                SUGGESTIONS.map((s) => (
+                  <button type="button" key={s} onClick={() => void send(s)}>
+                    {s}
+                  </button>
+                ))
+              )}
             </div>
           )}
           {events.map((e) => (
@@ -149,7 +180,10 @@ export function ChatView({
               event={e}
               planNodes={plans.nodes}
               planConfirmed={plans.confirmed}
-              onChoose={(t) => void send(t)}
+              turn={turns.get(e.seq)}
+              onAsk={(t, opts) => void send(t, opts)}
+              onSaved={loadSaved}
+              savedQuestions={savedSet}
               canBuildDashboards={canBuildDashboards}
               onOpenDashboard={onOpenDashboard}
             />
@@ -160,6 +194,41 @@ export function ChatView({
             </p>
           )}
         </div>
+        {current && saved.length > 0 && (
+          <div className="saved-row" role="group" aria-label="常用问题">
+            <span>常用：</span>
+            {saved.slice(0, 5).map((q) => (
+              <button type="button" key={q.id} onClick={() => void send(q.question)}>
+                {q.question}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="link"
+              aria-expanded={managing}
+              onClick={() => setManaging((m) => !m)}
+            >
+              管理
+            </button>
+          </div>
+        )}
+        {managing && saved.length > 0 && (
+          <ul className="saved-list" aria-label="管理常用问题">
+            {saved.map((q) => (
+              <li key={q.id}>
+                {q.question}
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`删除常用问题「${q.question}」`}
+                  onClick={() => void removeSaved(q.id)}
+                >
+                  删除
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <form
           className="composer"
           onSubmit={(e) => {

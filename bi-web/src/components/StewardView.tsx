@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
+import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
 import type { SettlementCard } from '../lib/types'
 
 const STATUS: Record<string, string> = {
@@ -10,8 +11,71 @@ const STATUS: Record<string, string> = {
   ROLLED_BACK: '已回滚',
 }
 
-/** The data steward's queue of caliber and alias proposals from conversations. */
-export function StewardView() {
+/** Recent down-rated answers, to see what the question answering gets wrong. */
+function FeedbackList({ onAsk }: { onAsk?: (question: string) => void }) {
+  const [rows, setRows] = useState<AnswerFeedback[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    api.questions.feedback('down', 30).then(setRows, (e: Error) => setError(e.message))
+  }, [])
+  return (
+    <section aria-labelledby="qa-feedback">
+      <h3 id="qa-feedback">问数反馈（近 30 天差评）</h3>
+      {error && <p role="alert">{error}</p>}
+      {rows && rows.length === 0 && <p>近 30 天没有差评。</p>}
+      {rows && rows.length > 0 && (
+        <table className="feedback-table">
+          <thead>
+            <tr>
+              <th scope="col">时间</th>
+              <th scope="col">提问人</th>
+              <th scope="col">问题</th>
+              <th scope="col">理解为</th>
+              <th scope="col">原因</th>
+              <th scope="col">说明</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((f) => (
+              <tr key={`${f.sessionId}-${f.seq}`}>
+                <td>{shortTime(f.updatedAt)}</td>
+                <td>{f.owner}</td>
+                <td>
+                  {f.question}
+                  {f.question !== f.standalone && (
+                    <span className="source">（即「{f.standalone}」）</span>
+                  )}
+                </td>
+                <td>{f.understood}</td>
+                <td>{reasonLabel(f.reason)}</td>
+                <td>{f.comment ?? '—'}</td>
+                <td>
+                  {onAsk && (
+                    <button
+                      type="button"
+                      className="link"
+                      aria-label={`复现「${f.standalone}」`}
+                      onClick={() => onAsk(f.standalone)}
+                    >
+                      复现
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}
+
+/**
+ * The data steward's queue of caliber and alias proposals from conversations, and the answers
+ * users rated down.
+ */
+export function StewardView({ onAsk }: { onAsk?: (question: string) => void } = {}) {
   const [cards, setCards] = useState<SettlementCard[]>([])
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
@@ -66,6 +130,7 @@ export function StewardView() {
           </li>
         ))}
       </ul>
+      {!error && <FeedbackList onAsk={onAsk} />}
     </main>
   )
 }

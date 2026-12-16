@@ -2,6 +2,7 @@ package io.aibi.agent.nlq;
 
 import io.aibi.query.protocol.SemanticQuery;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /** Result of understanding a question. */
 public sealed interface ParseOutcome {
@@ -12,19 +13,61 @@ public sealed interface ParseOutcome {
    * @param query the query
    * @param frame what was recognized
    * @param source rule, model or verified-query
+   * @param followUp what a follow-up kept from the previous answer and what it changed; null for a
+   *     new question
    */
-  record Understood(SemanticQuery query, QuestionFrame frame, String source)
-      implements ParseOutcome {}
+  record Understood(
+      SemanticQuery query, QuestionFrame frame, String source, @Nullable FollowUp followUp)
+      implements ParseOutcome {
+    public Understood(SemanticQuery query, QuestionFrame frame, String source) {
+      this(query, frame, source, null);
+    }
+  }
+
+  /**
+   * How a follow-up relates to the previous answer, as condition labels.
+   *
+   * @param inherited conditions kept from the previous answer
+   * @param changed conditions this message brought
+   * @param removed conditions this message took away
+   */
+  record FollowUp(List<String> inherited, List<String> changed, List<String> removed) {
+    public FollowUp {
+      inherited = io.aibi.common.Copies.list(inherited);
+      changed = io.aibi.common.Copies.list(changed);
+      removed = io.aibi.common.Copies.list(removed);
+    }
+  }
 
   /**
    * More information is needed.
    *
    * @param question what to ask the user
-   * @param options ready-made answers, each a full question the user can send back
+   * @param kind how a choice is applied: {@code replace} (the text becomes the option's value),
+   *     {@code append} (the value is added as the metric) or {@code value} (the text is read as a
+   *     value of the chosen dimension)
+   * @param text the ambiguous words, or the whole message for {@code append}
+   * @param options the choices
    */
-  record Clarify(String question, List<String> options) implements ParseOutcome {
+  record Clarify(String question, String kind, String text, List<Option> options)
+      implements ParseOutcome {
     public Clarify {
       options = io.aibi.common.Copies.list(options);
+    }
+
+    /**
+     * One choice.
+     *
+     * @param label what the button says
+     * @param value metric name, dimension key or replacement text
+     */
+    public record Option(String label, String value) {}
+
+    /** Each choice written out as a full question, for clients that only send text. */
+    public List<String> questions(String original) {
+      return options.stream()
+          .map(o -> Turn.rewrite(original, new Turn.Choice(kind, text, o.value(), o.label())))
+          .toList();
     }
   }
 }

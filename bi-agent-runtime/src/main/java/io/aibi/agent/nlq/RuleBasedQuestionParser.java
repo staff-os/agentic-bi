@@ -2,7 +2,6 @@ package io.aibi.agent.nlq;
 
 import io.aibi.common.Scope;
 import io.aibi.query.protocol.QueryParser;
-import io.aibi.semantic.model.Dimension;
 import io.aibi.semantic.model.Enums.VerifiedQueryStatus;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.model.VerifiedQuery;
@@ -18,96 +17,196 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Deterministic parser for common questions, used as the fast path and as the fallback when no
  * model is configured. Order: verified queries (exact question) → semantic mentions → time, trend,
  * comparison and ranking phrases. A question with no metric, or with a word that names several
  * metrics, comes back as a clarification.
+ *
+ * <p>With the previous answer's frame as context, a follow-up ("那华南呢", "换成订单数", "按渠道拆开", "去掉大区筛选")
+ * is merged into that frame: what the message names replaces the same kind of condition, everything
+ * else is kept.
  */
 public final class RuleBasedQuestionParser implements QuestionParser {
   private static final Pattern TOP =
       Pattern.compile("(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)");
   private static final Pattern BOTTOM = Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)");
   private static final Pattern GROUP_HINT = Pattern.compile("(按|分|各|每个|每一个|不同)");
-
+  private static final Pattern FOLLOW_UP =
+      Pattern.compile(
+          "^\\s*(那|那么|换成|改成|改为|再|只看|去掉|去除|取消|不按|不看|不分|不对比|不排名|不限|全部|也|同时)" + "|呢[\\s？?。!！]*$");
+  private static final Pattern ADD_DIMS = Pattern.compile("(再|同时|也)按");
+  private static final Pattern NO_COMPARE = Pattern.compile("不(要)?(对比|比较|看环比|看同比)|取消对比");
+  private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
+  private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
+  private static final String DROP_DIM = "(不按|不看|不分|不拆)";
   private final SemanticSearch search = new SemanticSearch();
   private final QueryParser queryParser = new QueryParser();
 
+  /** What one message mentions, before it is combined with any context. */
+  private record Mentions(
+      List<String> metrics,
+      Map<String, List<String>> filters,
+      List<String> dims,
+      Set<String> dropFilters,
+      Set<String> dropDims,
+      boolean groupHint,
+      TimePhrases.@Nullable Range range,
+      @Nullable Integer top,
+      boolean ascending,
+      boolean noCompare,
+      boolean noTop,
+      boolean trendOrCompare) {
+
+    boolean saysAnything() {
+      return !metrics.isEmpty()
+          || !filters.isEmpty()
+          || !dims.isEmpty()
+          || !dropFilters.isEmpty()
+          || !dropDims.isEmpty()
+          || range != null
+          || top != null
+          || noCompare
+          || noTop
+          || trendOrCompare;
+    }
+  }
+
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope) {
+    return parse(question, model, scope, Turn.NEW);
+  }
+
+  @Override
+  public ParseOutcome parse(String question, SemanticModel model, Scope scope, Turn turn) {
+    Object recognized = recognize(question, model, scope, turn.choice());
+    if (recognized instanceof ParseOutcome.Clarify c) {
+      return c;
+    }
+    Mentions m = (Mentions) recognized;
+    QuestionFrame previous = turn.previous();
+    if (previous != null && isFollowUp(question, m)) {
+      return followUp(question, m, previous, model);
+    }
+    if (turn.choice() == null) {
+      ParseOutcome verified = verified(question, model);
+      if (verified != null) {
+        return verified;
+      }
+    }
+    return newQuestion(question, m, model, scope);
+  }
+
+  /** Recognizes the parts of a question without the verified-query shortcut or any context. */
+  public ParseOutcome frame(String question, SemanticModel model, Scope scope) {
+    Object recognized = recognize(question, model, scope, null);
+    if (recognized instanceof ParseOutcome.Clarify c) {
+      return c;
+    }
+    return newQuestion(question, (Mentions) recognized, model, scope);
+  }
+
+  /** A follow-up starts or ends like one, or names conditions but no metric. */
+  static boolean isFollowUp(String question, boolean namesMetric, boolean saysAnything) {
+    if (FOLLOW_UP.matcher(question).find()) {
+      return true;
+    }
+    return !namesMetric && saysAnything;
+  }
+
+  private static boolean isFollowUp(String question, Mentions m) {
+    return isFollowUp(question, !m.metrics().isEmpty(), m.saysAnything());
+  }
+
+  private @Nullable ParseOutcome verified(String question, SemanticModel model) {
     String hash = SemanticModelLoader.questionHash(question);
     for (VerifiedQuery vq : model.verifiedQueries()) {
       if (vq.status() == VerifiedQueryStatus.ACTIVE && vq.questionHash().equals(hash)) {
+        var query = queryParser.parse(vq.query());
         QuestionFrame frame =
-            new QuestionFrame(
-                vq.metrics(),
-                vq.dimensions(),
-                Map.of(),
-                null,
-                null,
-                null,
-                null,
-                null,
-                false,
-                List.of("命中已验证查询「" + vq.question() + "」"));
-        return new ParseOutcome.Understood(
-            queryParser.parse(vq.query()), frame, "verified:" + vq.id());
+            QuestionFrame.fromQuery(query, List.of("命中已验证查询「" + vq.question() + "」"));
+        return new ParseOutcome.Understood(query, frame, "verified:" + vq.id());
       }
     }
-    return frame(question, model, scope);
+    return null;
   }
 
-  /** Recognizes the parts of a question without the verified-query shortcut. */
-  public ParseOutcome frame(String question, SemanticModel model, Scope scope) {
+  // ------------------------------------------------------------------ recognition
+
+  /** The mentions of a message, or a clarification when a word means several things. */
+  private Object recognize(
+      String question, SemanticModel model, Scope scope, Turn.@Nullable Choice choice) {
     List<Hit> hits = search.mentions(model, question, scope);
-    List<String> understood = new ArrayList<>();
     Map<String, Set<String>> metricsByText = new LinkedHashMap<>();
+    Map<String, Set<String>> valueDimsByText = new LinkedHashMap<>();
+    for (Hit h : hits) {
+      if (h.kind() == SemanticSearch.Kind.METRIC) {
+        metricsByText.computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>()).add(h.key());
+      } else if (h.kind() == SemanticSearch.Kind.DIMENSION_VALUE) {
+        valueDimsByText.computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>()).add(h.key());
+      }
+    }
+    for (Map.Entry<String, Set<String>> e : metricsByText.entrySet()) {
+      if (e.getValue().size() > 1) {
+        return clarifyMetric(e.getKey(), e.getValue(), model);
+      }
+    }
+    Map<String, String> chosenDim = new LinkedHashMap<>();
+    for (Map.Entry<String, Set<String>> e : valueDimsByText.entrySet()) {
+      if (e.getValue().size() <= 1) {
+        continue;
+      }
+      if (choice != null
+          && "value".equals(choice.kind())
+          && choice.text().equals(e.getKey())
+          && e.getValue().contains(choice.value())) {
+        chosenDim.put(e.getKey(), choice.value());
+      } else {
+        return clarifyValue(e.getKey(), e.getValue(), model);
+      }
+    }
     Set<String> metrics = new LinkedHashSet<>();
     Map<String, List<String>> filters = new LinkedHashMap<>();
     Set<String> dims = new LinkedHashSet<>();
+    Set<String> dropFilters = new LinkedHashSet<>();
+    Set<String> dropDims = new LinkedHashSet<>();
     for (Hit h : hits) {
+      String quoted = Pattern.quote(h.matchedText());
       switch (h.kind()) {
-        case METRIC -> {
-          metrics.add(h.key());
-          metricsByText.computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>()).add(h.key());
-        }
+        case METRIC -> metrics.add(h.key());
         case DIMENSION_VALUE -> {
+          String only = chosenDim.get(h.matchedText());
+          if (only != null && !only.equals(h.key())) {
+            continue;
+          }
+          if (Pattern.compile("(去掉|去除)" + quoted).matcher(question).find()) {
+            dropFilters.add(h.key());
+            continue;
+          }
           List<String> values = filters.computeIfAbsent(h.key(), k -> new ArrayList<>());
           if (!values.contains(h.value())) {
             values.add(h.value());
           }
         }
-        default -> dims.add(h.key());
+        default -> {
+          if (Pattern.compile(DROP_DIM + quoted).matcher(question).find()) {
+            dropDims.add(h.key());
+          } else if (Pattern.compile(DROP_FILTER + quoted + "|" + quoted + "不限")
+              .matcher(question)
+              .find()) {
+            dropFilters.add(h.key());
+          } else {
+            dims.add(h.key());
+          }
+        }
       }
-    }
-    for (Map.Entry<String, Set<String>> e : metricsByText.entrySet()) {
-      if (e.getValue().size() > 1) {
-        return clarifyAmbiguous(question, e.getKey(), e.getValue(), model);
-      }
-    }
-    if (metrics.isEmpty()) {
-      return clarifyMetric(question, model, scope);
     }
     // A dimension that only appears as the parent of a filtered value is a filter, not a group.
     boolean groupHint = GROUP_HINT.matcher(question).find();
     dims.removeIf(d -> filters.containsKey(d) && !groupHint);
-    metrics.forEach(m -> understood.add("指标：" + model.metric(m).map(x -> x.name()).orElse(m)));
-    filters.forEach((d, v) -> understood.add(dimName(model, d) + "：" + String.join("、", v)));
-    dims.forEach(d -> understood.add("按" + dimName(model, d) + "拆分"));
     String q = question.toLowerCase(Locale.ROOT);
-    TimePhrases.Range range = TimePhrases.range(question);
-    if (range != null) {
-      understood.add("时间：" + range.label());
-    }
-    String grain = TimePhrases.grain(question, range);
-    if (grain != null) {
-      understood.add("趋势粒度：" + grain);
-    }
-    String compare = TimePhrases.compare(question, range);
-    if (compare != null) {
-      understood.add("对比：" + compare);
-    }
     Integer top = null;
     boolean asc = false;
     Matcher t = TOP.matcher(q);
@@ -117,51 +216,148 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     } else if (b.find()) {
       top = TimePhrases.number(b.group(1));
       asc = true;
-    } else if (!dims.isEmpty() && q.matches(".*(最高|最多|最大|排名|排行).*")) {
+    }
+    return new Mentions(
+        List.copyOf(metrics),
+        filters,
+        List.copyOf(dims),
+        dropFilters,
+        dropDims,
+        groupHint,
+        TimePhrases.range(question),
+        top,
+        asc,
+        NO_COMPARE.matcher(question).find(),
+        NO_TOP.matcher(question).find(),
+        TimePhrases.grain(question, null) != null || TimePhrases.compare(question, null) != null);
+  }
+
+  // ------------------------------------------------------------------ new questions
+
+  private ParseOutcome newQuestion(String question, Mentions m, SemanticModel model, Scope scope) {
+    if (m.metrics().isEmpty()) {
+      return clarifyNoMetric(question, model, scope);
+    }
+    TimePhrases.Range range = m.range();
+    Integer top = m.top();
+    boolean asc = m.ascending();
+    String q = question.toLowerCase(Locale.ROOT);
+    if (top == null && !m.dims().isEmpty() && q.matches(".*(最高|最多|最大|排名|排行).*")) {
       top = 10;
-    } else if (!dims.isEmpty() && q.matches(".*(最低|最少|最小).*")) {
+    } else if (top == null && !m.dims().isEmpty() && q.matches(".*(最低|最少|最小).*")) {
       top = 10;
       asc = true;
     }
-    if (top != null) {
-      understood.add((asc ? "后 " : "前 ") + top + " 名");
+    QuestionFrame frame =
+        new QuestionFrame(
+            m.metrics(),
+            m.dims(),
+            m.filters(),
+            range == null ? null : range.relative(),
+            range == null ? null : range.n(),
+            TimePhrases.grain(question, range),
+            m.noCompare() ? null : TimePhrases.compare(question, range),
+            top,
+            asc,
+            List.of());
+    frame = frame.withUnderstood(FrameText.understood(frame, model));
+    return new ParseOutcome.Understood(frame.toQuery(), frame, "rule");
+  }
+
+  // ------------------------------------------------------------------ follow-ups
+
+  private static ParseOutcome followUp(
+      String question, Mentions m, QuestionFrame prev, SemanticModel model) {
+    List<String> metrics = m.metrics().isEmpty() ? prev.metrics() : m.metrics();
+    Map<String, List<String>> filters = new LinkedHashMap<>(prev.filters());
+    Set<String> dims = new LinkedHashSet<>(prev.dimensions());
+    m.filters()
+        .forEach((d, values) -> {
+          filters.put(d, values);
+          if (!m.groupHint()) {
+            dims.remove(d);
+          }
+        });
+    if (!m.dims().isEmpty()) {
+      if (!ADD_DIMS.matcher(question).find()) {
+        dims.clear();
+      }
+      dims.addAll(m.dims());
+    }
+    m.dropFilters().forEach(filters::remove);
+    m.dropDims().forEach(dims::remove);
+    String prevRange = prev.range();
+    TimePhrases.Range range =
+        m.range() != null
+            ? m.range()
+            : prevRange == null ? null : new TimePhrases.Range(prevRange, prev.n(), prevRange);
+    String grain = TimePhrases.grain(question, range);
+    String compare = m.noCompare() ? null : TimePhrases.compare(question, range);
+    Integer top = m.top();
+    boolean asc = m.ascending();
+    if (top == null && !m.noTop()) {
+      top = prev.top();
+      asc = prev.ascending();
     }
     QuestionFrame frame =
         new QuestionFrame(
-            List.copyOf(metrics),
+            metrics,
             List.copyOf(dims),
             filters,
             range == null ? null : range.relative(),
             range == null ? null : range.n(),
-            grain,
-            compare,
+            grain != null ? grain : prev.grain(),
+            compare != null || m.noCompare() ? compare : prev.compare(),
             top,
-            asc,
-            understood);
-    return new ParseOutcome.Understood(frame.toQuery(), frame, "rule");
+            top != null && asc,
+            List.of());
+    frame = frame.withUnderstood(FrameText.understood(frame, model));
+    return new ParseOutcome.Understood(
+        frame.toQuery(), frame, "rule", difference(prev, frame, model));
   }
 
-  private static String dimName(SemanticModel model, String key) {
-    return model.dimension(key).map(Dimension::name).orElse(key);
+  /** What the follow-up kept, brought and took away, as condition labels. */
+  static ParseOutcome.FollowUp difference(
+      QuestionFrame prev, QuestionFrame next, SemanticModel model) {
+    List<String> before =
+        FrameText.conditions(prev, model).stream().map(FrameText.Condition::label).toList();
+    List<String> after =
+        FrameText.conditions(next, model).stream().map(FrameText.Condition::label).toList();
+    return new ParseOutcome.FollowUp(
+        after.stream().filter(before::contains).toList(),
+        after.stream().filter(x -> !before.contains(x)).toList(),
+        before.stream().filter(x -> !after.contains(x)).toList());
   }
 
-  private static ParseOutcome clarifyAmbiguous(
-      String question, String text, Set<String> keys, SemanticModel model) {
-    List<String> options = new ArrayList<>();
+  // ------------------------------------------------------------------ clarifications
+
+  private static ParseOutcome.Clarify clarifyMetric(
+      String text, Set<String> keys, SemanticModel model) {
+    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
     for (String k : keys) {
-      String name = model.metric(k).map(m -> m.name()).orElse(k);
-      options.add(question.replace(text, name));
+      String name = FrameText.metricName(model, k);
+      options.add(new ParseOutcome.Clarify.Option(name, name));
     }
-    return new ParseOutcome.Clarify("「" + text + "」可能指多个指标，你想看哪一个？", options);
+    return new ParseOutcome.Clarify("「" + text + "」可能指多个指标，你想看哪一个？", "replace", text, options);
   }
 
-  private ParseOutcome clarifyMetric(String question, SemanticModel model, Scope scope) {
-    List<String> options =
+  private static ParseOutcome.Clarify clarifyValue(
+      String text, Set<String> dims, SemanticModel model) {
+    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
+    for (String d : dims) {
+      options.add(new ParseOutcome.Clarify.Option(FrameText.dimName(model, d), d));
+    }
+    return new ParseOutcome.Clarify("「" + text + "」指的是哪个维度？", "value", text, options);
+  }
+
+  private static ParseOutcome.Clarify clarifyNoMetric(
+      String question, SemanticModel model, Scope scope) {
+    List<ParseOutcome.Clarify.Option> options =
         model.metrics().stream()
             .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
             .limit(4)
-            .map(m -> question.strip() + "的" + m.name())
+            .map(m -> new ParseOutcome.Clarify.Option(m.name(), m.name()))
             .toList();
-    return new ParseOutcome.Clarify("没有识别到要看的指标，你想看哪个指标？", options);
+    return new ParseOutcome.Clarify("没有识别到要看的指标，你想看哪个指标？", "append", question.strip(), options);
   }
 }

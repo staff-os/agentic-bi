@@ -1,0 +1,59 @@
+@core
+Feature: Multi-turn question answering
+  A follow-up reuses what the previous answer was about; every answer shows what it was
+  understood as, can be narrowed or widened from there, saved for later and rated.
+
+  Scenario: A follow-up keeps the metric and time of the previous answer
+    Given I am signed in as "sam"
+    When I ask "上周各大区GMV"
+    Then I should get an answer table with the column "GMV"
+    When I ask "那华南呢"
+    Then the answer should say it kept "GMV、上周" from the previous question
+    And the answer should be understood as "大区：华南"
+    When I ask that again without the previous question
+    Then I should be asked which metric I mean
+    When I pick "订单数"
+    Then the answer should be understood as "订单数"
+    And the answer should be understood as "大区：华南"
+
+  Scenario: Suggested follow-ups and removable conditions
+    Given I am signed in as "sam"
+    When I ask "上周各大区GMV"
+    And I click the suggested follow-up "按省份拆开"
+    Then the answer should be understood as "按省份拆分"
+    And the answer should have 7 rows
+    When I remove the condition "按省份拆分"
+    Then the answer should not be understood as "按省份拆分"
+    And the answer should have 1 rows
+
+  Scenario: A follow-up still only shows what the analyst may see
+    Given I am signed in as "alice"
+    When I ask "上周各大区GMV"
+    And I click the suggested follow-up "按省份拆开"
+    Then the answer should only contain the rows:
+      | 上海 |
+      | 江苏 |
+      | 浙江 |
+
+  Scenario: A saved question is offered again
+    Given I am signed in as "bob"
+    When I ask "上周GMV"
+    And I ask "那华南呢"
+    And I save the answer's question
+    Then I should be told it was saved as "上周华南的GMV"
+    When I start a new conversation
+    Then I should see "上周华南的GMV" among my saved questions
+    When I ask my saved question "上周华南的GMV"
+    Then the answer should be understood as "大区：华南"
+
+  Scenario: A steward sees a down-rated answer and reproduces it
+    Given I am signed in as "bob"
+    When I ask "近7天订单数"
+    And I ask "那直播呢"
+    And I rate the answer down because "时间不对" with "想看本月"
+    Then I should be thanked for the feedback
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    Then I should see feedback from "bob" on "近7天直播的订单数" because "时间不对"
+    When I reproduce the question "近7天直播的订单数"
+    Then the answer should be understood as "渠道：直播"

@@ -114,3 +114,24 @@ Feature: Automated WCAG AA scan of the main pages
     Then the page should have no "AA" accessibility violations
     When I open the permission dialog "新建用户组"
     Then the page should have no "AA" accessibility violations
+
+  Scenario: Follow-up answer with the feedback form open
+    Given I am signed in as "sam"
+    When I ask "上周各大区GMV"
+    And I ask "那华南呢"
+    Then the answer should be understood as "大区：华南"
+    When I open the feedback form on the answer
+    Then the page should have no "AA" accessibility violations
+
+  Scenario: Saved questions and the feedback list
+    Given I am signed in as "bob"
+    When I ask "上周华东GMV"
+    And I save the answer's question
+    And I rate the answer down because "数字不对" with "和报表对不上"
+    And I start a new conversation
+    Then I should see "上周华东的GMV" among my saved questions
+    And the page should have no "AA" accessibility violations
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    Then I should see feedback from "bob" on "上周华东的GMV" because "数字不对"
+    And the page should have no "AA" accessibility violations

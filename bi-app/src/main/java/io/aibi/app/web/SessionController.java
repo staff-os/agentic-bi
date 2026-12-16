@@ -4,6 +4,7 @@ import io.aibi.agent.AgentService;
 import io.aibi.agent.Session;
 import io.aibi.agent.event.SessionEvent;
 import io.aibi.agent.event.SessionEventStore;
+import io.aibi.agent.nlq.Turn;
 import io.aibi.common.Scope;
 import io.aibi.evolution.EvolutionService;
 import io.aibi.evolution.SettlementCard;
@@ -11,12 +12,14 @@ import io.aibi.governance.audit.Audited;
 import io.aibi.governance.security.CurrentScope;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -64,8 +67,27 @@ public class SessionController {
    * A user message.
    *
    * @param text the message
+   * @param fresh ask it as a new question, without the previous answer as context
+   * @param choice the option picked on a clarification, when the message answers one
    */
-  public record Message(@NotBlank @Size(max = 2000) String text) {}
+  public record Message(
+      @NotBlank @Size(max = 2000) String text,
+      @Nullable Boolean fresh,
+      @Valid @Nullable Choice choice) {}
+
+  /**
+   * An option picked on a clarification.
+   *
+   * @param kind replace, append or value
+   * @param text the ambiguous words
+   * @param value the chosen metric name, dimension key or replacement
+   * @param label what the button said
+   */
+  public record Choice(
+      @NotBlank @Pattern(regexp = "replace|append|value") String kind,
+      @NotBlank @Size(max = 2000) String text,
+      @NotBlank @Size(max = 200) String value,
+      @NotBlank @Size(max = 200) String label) {}
 
   @Audited("session.create")
   @PostMapping
@@ -89,7 +111,12 @@ public class SessionController {
     for (SettlementCard c : cards) {
       events.append(id, "settlement_proposed", Map.of("card", c));
     }
-    executor.submit(() -> agent.ask(id, msg.text(), scope));
+    Choice c = msg.choice();
+    AgentService.Ask how =
+        new AgentService.Ask(
+            Boolean.TRUE.equals(msg.fresh()),
+            c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()));
+    executor.submit(() -> agent.ask(id, msg.text(), scope, how));
     return ResponseEntity.accepted()
         .body(Map.of("accepted", true, "settlementCards", cards.size()));
   }

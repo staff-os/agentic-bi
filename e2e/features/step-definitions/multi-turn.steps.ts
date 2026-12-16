@@ -1,0 +1,168 @@
+import { Then, When } from '@cucumber/cucumber'
+import { expect } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+
+const ANSWER_TIMEOUT = 30_000
+
+const lastAnswer = (w: BiWorld) => w.page.getByRole('region', { name: '回答' }).last()
+
+async function waitForAnswer(w: BiWorld, bubbles: number) {
+  await expect(w.page.locator('.bubble.user')).toHaveCount(bubbles)
+  // The newest question has an answer after it.
+  await expect(
+    w.page
+      .locator('.bubble.user')
+      .last()
+      .locator('xpath=following-sibling::section[@aria-label="回答"]')
+      .first(),
+  ).toBeVisible({ timeout: ANSWER_TIMEOUT })
+}
+
+Then(
+  'the answer should say it kept {string} from the previous question',
+  async function (this: BiWorld, kept: string) {
+    await expect(lastAnswer(this).locator('.follow-up')).toContainText(`沿用上一问：${kept}`, {
+      timeout: ANSWER_TIMEOUT,
+    })
+  },
+)
+
+Then('the answer should be understood as {string}', async function (this: BiWorld, label: string) {
+  await expect(
+    lastAnswer(this).getByRole('list', { name: '理解为' }).getByRole('listitem').filter({
+      hasText: label,
+    }),
+  ).toBeVisible({ timeout: ANSWER_TIMEOUT })
+})
+
+Then(
+  'the answer should not be understood as {string}',
+  async function (this: BiWorld, label: string) {
+    await expect(
+      lastAnswer(this).getByRole('list', { name: '理解为' }).getByRole('listitem').filter({
+        hasText: label,
+      }),
+    ).toHaveCount(0)
+  },
+)
+
+Then('the answer should have {int} rows', async function (this: BiWorld, n: number) {
+  await expect(
+    lastAnswer(this).getByRole('table', { name: '查询结果' }).locator('tbody tr'),
+  ).toHaveCount(n)
+})
+
+When('I ask that again without the previous question', async function (this: BiWorld) {
+  const bubbles = await this.page.locator('.bubble.user').count()
+  await lastAnswer(this).getByRole('button', { name: '不沿用上文' }).click()
+  await expect(this.page.locator('.bubble.user')).toHaveCount(bubbles + 1)
+  await expect(this.page.locator('.bubble.user').last()).toContainText('（不沿用上文）')
+})
+
+Then('I should be asked which metric I mean', async function (this: BiWorld) {
+  await expect(
+    this.page.getByRole('region', { name: '需要澄清' }).last().getByText('哪个指标'),
+  ).toBeVisible({ timeout: ANSWER_TIMEOUT })
+})
+
+When('I pick {string}', async function (this: BiWorld, option: string) {
+  const bubbles = await this.page.locator('.bubble.user').count()
+  await this.page
+    .getByRole('region', { name: '需要澄清' })
+    .last()
+    .getByRole('button', { name: option, exact: true })
+    .click()
+  await expect(this.page.locator('.bubble.user').last()).toContainText(`（选择：${option}）`)
+  await waitForAnswer(this, bubbles + 1)
+})
+
+When('I click the suggested follow-up {string}', async function (this: BiWorld, q: string) {
+  const answer = lastAnswer(this)
+  await expect(answer).toBeVisible({ timeout: ANSWER_TIMEOUT })
+  const bubbles = await this.page.locator('.bubble.user').count()
+  await answer.getByRole('group', { name: '你还可以问' }).getByRole('button', { name: q }).click()
+  await waitForAnswer(this, bubbles + 1)
+})
+
+When('I remove the condition {string}', async function (this: BiWorld, label: string) {
+  const bubbles = await this.page.locator('.bubble.user').count()
+  await lastAnswer(this)
+    .getByRole('button', { name: `去掉「${label}」` })
+    .click()
+  await waitForAnswer(this, bubbles + 1)
+})
+
+When("I save the answer's question", async function (this: BiWorld) {
+  const answer = lastAnswer(this)
+  await expect(answer.getByRole('button', { name: '☆ 收藏' })).toBeVisible({
+    timeout: ANSWER_TIMEOUT,
+  })
+  await answer.getByRole('button', { name: '☆ 收藏' }).click()
+})
+
+Then('I should be told it was saved as {string}', async function (this: BiWorld, q: string) {
+  await expect(lastAnswer(this).getByRole('status')).toContainText(`已加入常用问题：${q}`)
+  await expect(lastAnswer(this).getByRole('button', { name: '★ 已收藏' })).toBeDisabled()
+})
+
+When('I start a new conversation', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '新对话' }).click()
+})
+
+Then('I should see {string} among my saved questions', async function (this: BiWorld, q: string) {
+  await expect(
+    this.page.getByRole('group', { name: '我的常用问题' }).getByRole('button', { name: q }),
+  ).toBeVisible()
+})
+
+When('I ask my saved question {string}', async function (this: BiWorld, q: string) {
+  await this.page
+    .getByRole('group', { name: '我的常用问题' })
+    .getByRole('button', { name: q })
+    .click()
+  await waitForAnswer(this, 1)
+})
+
+When(
+  'I rate the answer down because {string} with {string}',
+  async function (this: BiWorld, reason: string, comment: string) {
+    const answer = lastAnswer(this)
+    await answer.getByRole('button', { name: '回答有问题' }).click()
+    const form = answer.getByRole('form', { name: '反馈问题' })
+    await form.getByRole('radio', { name: reason }).check()
+    await form.getByLabel('补充说明（选填）').fill(comment)
+    await form.getByRole('button', { name: '提交' }).click()
+  },
+)
+
+When('I open the feedback form on the answer', async function (this: BiWorld) {
+  await lastAnswer(this).getByRole('button', { name: '回答有问题' }).click()
+  await expect(lastAnswer(this).getByRole('form', { name: '反馈问题' })).toBeVisible()
+})
+
+Then('I should be thanked for the feedback', async function (this: BiWorld) {
+  await expect(lastAnswer(this).getByRole('status').filter({ hasText: '已收到反馈' })).toBeVisible()
+})
+
+Then(
+  'I should see feedback from {string} on {string} because {string}',
+  async function (this: BiWorld, user: string, q: string, reason: string) {
+    const row = this.page
+      .getByRole('table')
+      .filter({ has: this.page.getByRole('columnheader', { name: '理解为' }) })
+      .getByRole('row')
+      .filter({ hasText: user })
+      .filter({ hasText: q })
+      .first()
+    await expect(row).toBeVisible()
+    await expect(row).toContainText(reason)
+  },
+)
+
+When('I reproduce the question {string}', async function (this: BiWorld, q: string) {
+  await this.page
+    .getByRole('button', { name: `复现「${q}」` })
+    .first()
+    .click()
+  await waitForAnswer(this, 1)
+})

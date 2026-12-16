@@ -3,10 +3,15 @@ package io.aibi.agent;
 import io.aibi.agent.chart.AnswerWriter;
 import io.aibi.agent.chart.ChartAdvisor;
 import io.aibi.agent.event.EventType;
+import io.aibi.agent.event.SessionEvent;
 import io.aibi.agent.event.SessionEventStore;
+import io.aibi.agent.nlq.FrameText;
 import io.aibi.agent.nlq.ParseOutcome;
 import io.aibi.agent.nlq.QuestionFrame;
 import io.aibi.agent.nlq.QuestionParser;
+import io.aibi.agent.nlq.RuleBasedQuestionParser;
+import io.aibi.agent.nlq.Suggestions;
+import io.aibi.agent.nlq.Turn;
 import io.aibi.agent.plan.NodeStatus;
 import io.aibi.agent.plan.PlanExecutor;
 import io.aibi.agent.plan.PlanListener;
@@ -61,7 +66,19 @@ public final class AgentService {
   private final Clock clock;
   private final ChartAdvisor charts = new ChartAdvisor();
   private final AnswerWriter answers = new AnswerWriter();
+  private final Suggestions suggestions = new Suggestions(new RuleBasedQuestionParser());
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
+
+  /**
+   * How a message is asked.
+   *
+   * @param fresh ask it as a new question, without the previous answer as context
+   * @param choice the option picked on a clarification, if the message answers one
+   */
+  public record Ask(boolean fresh, Turn.@Nullable Choice choice) {
+    /** A plain message. */
+    public static final Ask PLAIN = new Ask(false, null);
+  }
 
   /** A plan and what it runs with. */
   private record PlanState(
@@ -124,26 +141,60 @@ public final class AgentService {
 
   /** Handles one user message; progress goes to the session's event log. */
   public void ask(String sessionId, String message, Scope scope) {
+    ask(sessionId, message, scope, Ask.PLAIN);
+  }
+
+  /**
+   * Handles one user message. A follow-up is understood against the session's latest answer unless
+   * it is asked fresh; a clarification choice settles what was ambiguous.
+   */
+  public void ask(String sessionId, String message, Scope scope, Ask how) {
     session(sessionId, scope);
-    events.append(sessionId, EventType.USER_MESSAGE, Map.of("text", message));
+    Turn.Choice choice = how.choice();
+    Map<String, Object> said = new LinkedHashMap<>();
+    said.put("text", message);
+    if (how.fresh()) {
+      said.put("fresh", true);
+    }
+    if (choice != null) {
+      said.put("choice", choice.label());
+    }
+    events.append(sessionId, EventType.USER_MESSAGE, said);
     try {
-      Intent intent = router.route(message);
+      String text =
+          choice != null && !"value".equals(choice.kind())
+              ? Turn.rewrite(message, choice)
+              : message;
+      Intent intent = router.route(text);
       events.append(sessionId, EventType.INTENT, Map.of("intent", intent.name()));
       if (intent == Intent.QUERY) {
-        answer(sessionId, message, scope);
+        QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
+        answer(sessionId, text, scope, new Turn(previous, choice));
       } else {
-        propose(sessionId, message, intent, scope);
+        propose(sessionId, text, intent, scope);
       }
     } catch (BiException e) {
       error(sessionId, e);
     }
   }
 
-  private void answer(String sessionId, String message, Scope scope) {
+  /** The frame of the session's latest answer, the context of a follow-up. */
+  private @Nullable QuestionFrame latestFrame(String sessionId) {
+    List<SessionEvent> all = events.after(sessionId, 0);
+    for (int i = all.size() - 1; i >= 0; i--) {
+      SessionEvent e = all.get(i);
+      if (EventType.ANSWER.equals(e.type())) {
+        return QuestionFrame.fromMap(e.payload().get("frame"));
+      }
+    }
+    return null;
+  }
+
+  private void answer(String sessionId, String message, Scope scope, Turn turn) {
     SemanticModel model = semantics.current();
-    ParseOutcome outcome = parser.parse(message, model, scope);
+    ParseOutcome outcome = parser.parse(message, model, scope, turn);
     if (outcome instanceof ParseOutcome.Clarify c) {
-      clarify(sessionId, c);
+      clarify(sessionId, message, c);
       return;
     }
     ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
@@ -152,7 +203,7 @@ public final class AgentService {
       r = queries.execute(u.query(), scope);
     } catch (BiException e) {
       if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
-        clarify(sessionId, fromAmbiguity(message, e));
+        clarify(sessionId, message, fromAmbiguity(e));
         return;
       }
       throw e;
@@ -164,31 +215,54 @@ public final class AgentService {
     payload.put("query", u.query());
     payload.put("result", r);
     payload.put("chart", charts.advise(r));
+    QuestionFrame frame = u.frame();
+    payload.put("frame", frame.toMap());
+    payload.put("standalone", FrameText.standalone(frame, model));
+    payload.put("conditions", FrameText.conditions(frame, model));
+    ParseOutcome.FollowUp followUp = u.followUp();
+    if (followUp != null) {
+      payload.put("followUp", followUp);
+    }
+    payload.put(
+        "suggestions",
+        suggestions.forAnswer(frame, model, scope, f -> answerable(f, model, scope)));
     events.append(sessionId, EventType.ANSWER, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
 
-  private void clarify(String sessionId, ParseOutcome.Clarify c) {
-    events.append(
-        sessionId,
-        EventType.CLARIFICATION,
-        Map.of("question", c.question(), "options", c.options()));
+  private boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
+    try {
+      queries.compile(f.toQuery(), model, scope);
+      return true;
+    } catch (BiException e) {
+      return false;
+    }
+  }
+
+  private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("question", c.question());
+    payload.put("kind", c.kind());
+    payload.put("text", c.text());
+    payload.put("original", original);
+    payload.put("options", c.options());
+    events.append(sessionId, EventType.CLARIFICATION, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
   }
 
-  private static ParseOutcome.Clarify fromAmbiguity(String message, BiException e) {
+  private static ParseOutcome.Clarify fromAmbiguity(BiException e) {
     String field = String.valueOf(e.details().get("field"));
-    List<String> options = new ArrayList<>();
+    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
     Object candidates = e.details().get("candidates");
     if (candidates instanceof List<?> list) {
       for (Object c : list) {
-        if (!(c instanceof Map<?, ?> m)) {
-          continue;
+        if (c instanceof Map<?, ?> m) {
+          String name = String.valueOf(m.get("name"));
+          options.add(new ParseOutcome.Clarify.Option(name, name));
         }
-        options.add(message.replace(field, String.valueOf(m.get("name"))));
       }
     }
-    return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", options);
+    return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
   }
 
   private void propose(String sessionId, String message, Intent intent, Scope scope) {
@@ -201,7 +275,7 @@ public final class AgentService {
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
     } else if (intent == Intent.ANALYSIS) {
-      clarify(sessionId, (ParseOutcome.Clarify) outcome);
+      clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
       return;
     }
     Map<String, Object> vars = variables(skill, frame, model);

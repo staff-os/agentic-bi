@@ -1,6 +1,15 @@
 import { useState } from 'react'
 import type { SemanticQuery } from '../lib/dashboard'
 import { api } from '../lib/api'
+import {
+  answerExtras,
+  bubbleText,
+  choiceFor,
+  clarifyOptions,
+  followUpText,
+  REASONS,
+  type AskOptions,
+} from '../lib/conversation'
 import { credibilityLabel } from '../lib/format'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
 import { Chart } from './Chart'
@@ -97,34 +106,201 @@ function ReviewCard({ review }: { review: Review }) {
   )
 }
 
-/** An answer: text, chart and table; it can be added to a dashboard as a widget. */
+/** Thumbs up or down; a down rating asks why. */
+function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
+  const [rating, setRating] = useState<'up' | 'down' | null>(null)
+  const [asking, setAsking] = useState(false)
+  const [reason, setReason] = useState<string>('metric')
+  const [comment, setComment] = useState('')
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const rate = async (r: 'up' | 'down', extra: { reason?: string; comment?: string } = {}) => {
+    setError(null)
+    try {
+      await api.questions.rate(sessionId, seq, { rating: r, ...extra })
+      setRating(r)
+      setDone(true)
+      setAsking(false)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <span className="feedback">
+      <button
+        type="button"
+        aria-label="回答有用"
+        aria-pressed={rating === 'up'}
+        onClick={() => void rate('up')}
+      >
+        👍
+      </button>
+      <button
+        type="button"
+        aria-label="回答有问题"
+        aria-pressed={rating === 'down' || asking}
+        onClick={() => {
+          setDone(false)
+          setAsking(true)
+        }}
+      >
+        👎
+      </button>
+      {done && <span role="status">已收到反馈</span>}
+      {error && <span role="alert">{error}</span>}
+      {asking && (
+        <form
+          className="feedback-form"
+          aria-label="反馈问题"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void rate('down', { reason, comment: comment.trim() || undefined })
+          }}
+        >
+          <fieldset>
+            <legend>哪里不对？</legend>
+            {REASONS.map((r) => (
+              <label key={r.value}>
+                <input
+                  type="radio"
+                  name={`reason-${seq}`}
+                  value={r.value}
+                  checked={reason === r.value}
+                  onChange={() => setReason(r.value)}
+                />
+                {r.label}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            补充说明（选填）
+            <input value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
+          </label>
+          <button type="submit">提交</button>
+          <button type="button" className="link" onClick={() => setAsking(false)}>
+            取消
+          </button>
+        </form>
+      )}
+    </span>
+  )
+}
+
+/**
+ * An answer: text, chart and table, the conditions it was understood as (each removable by a
+ * follow-up), suggested follow-ups, and actions to add it to a dashboard, save its question and
+ * rate it.
+ */
 function AnswerCard({
-  payload: p,
+  event,
+  asked,
+  onAsk,
+  onSaved,
+  savedQuestions,
   canBuildDashboards,
   onOpenDashboard,
 }: {
-  payload: Record<string, unknown>
+  event: SessionEvent
+  asked: string
+  onAsk: (text: string, opts?: AskOptions) => void
+  onSaved?: () => void
+  savedQuestions?: ReadonlySet<string>
   canBuildDashboards: boolean
   onOpenDashboard?: (id: string) => void
 }) {
+  const p = event.payload
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<{ id: string; title: string } | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const result = p.result as QueryResult | undefined
   const query = p.query as SemanticQuery | undefined
   const chart = p.chart as ChartSpec | undefined
+  const { conditions, followUp, suggestions, standalone } = answerExtras(p)
+  const isSaved = saved || (standalone !== null && (savedQuestions?.has(standalone) ?? false))
+  const understood = Array.isArray(p.understood) ? (p.understood as string[]) : []
+  const source = understood.find((u) => u.startsWith('命中已验证查询') || u.startsWith('由模型'))
+  const save = async () => {
+    setError(null)
+    try {
+      await api.questions.save({ sessionId: event.sessionId, seq: event.seq })
+      setSaved(true)
+      onSaved?.()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
   return (
     <section className="card answer" aria-label="回答">
       <p>{p.text as string}</p>
-      {Array.isArray(p.understood) && p.understood.length > 0 && (
-        <p className="understood">理解为：{(p.understood as string[]).join('；')}</p>
+      {followUp && (
+        <p className="follow-up">
+          {followUpText(followUp)}
+          {asked && (
+            <button type="button" className="link" onClick={() => onAsk(asked, { fresh: true })}>
+              不沿用上文
+            </button>
+          )}
+        </p>
+      )}
+      {conditions.length > 0 ? (
+        <div className="conditions">
+          <span id={`understood-${event.seq}`}>理解为</span>
+          <ul aria-labelledby={`understood-${event.seq}`}>
+            {conditions.map((c) => (
+              <li key={c.kind + c.label} className={`chip ${c.kind}`}>
+                {c.label}
+                {c.remove && (
+                  <button
+                    type="button"
+                    aria-label={`去掉「${c.label}」`}
+                    title={c.remove}
+                    onClick={() => onAsk(c.remove ?? '')}
+                  >
+                    ✕
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {source && <span className="source">{source}</span>}
+        </div>
+      ) : (
+        understood.length > 0 && <p className="understood">理解为：{understood.join('；')}</p>
       )}
       {result && chart && <Chart spec={chart} result={result} />}
       {result && <ResultTable result={result} />}
-      {result && query && canBuildDashboards && (
+      {suggestions.length > 0 && (
+        <div className="suggestions" role="group" aria-label="你还可以问">
+          <span>你还可以问</span>
+          {suggestions.map((q) => (
+            <button type="button" key={q} onClick={() => onAsk(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      )}
+      {result && (
         <div className="answer-actions">
-          <button type="button" onClick={() => setAdding(true)}>
-            添加到看板
-          </button>
+          {query && canBuildDashboards && (
+            <button type="button" onClick={() => setAdding(true)}>
+              添加到看板
+            </button>
+          )}
+          {standalone && (
+            <button
+              type="button"
+              aria-pressed={isSaved}
+              title={isSaved ? `已在常用问题中：${standalone}` : `将保存为：${standalone}`}
+              onClick={() => void save()}
+              disabled={isSaved}
+            >
+              {isSaved ? '★ 已收藏' : '☆ 收藏'}
+            </button>
+          )}
+          <Feedback sessionId={event.sessionId} seq={event.seq} />
+          {saved && standalone && <span role="status">已加入常用问题：{standalone}</span>}
+          {error && <span role="alert">{error}</span>}
           {added && (
             <span role="status">
               已加入「{added.title}」的草稿，发布后其他人可见。
@@ -154,25 +330,36 @@ export function EventCard({
   event,
   planNodes,
   planConfirmed,
-  onChoose,
+  turn,
+  onAsk,
+  onSaved,
+  savedQuestions,
   canBuildDashboards = false,
   onOpenDashboard,
 }: {
   event: SessionEvent
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
-  onChoose: (text: string) => void
+  /** The message this answer or clarification answers. */
+  turn?: { asked: string; fresh: boolean }
+  onAsk: (text: string, opts?: AskOptions) => void
+  onSaved?: () => void
+  savedQuestions?: ReadonlySet<string>
   canBuildDashboards?: boolean
   onOpenDashboard?: (id: string) => void
 }) {
   const p = event.payload
   switch (event.type) {
     case 'user_message':
-      return <div className="bubble user">{p.text as string}</div>
+      return <div className="bubble user">{bubbleText(p)}</div>
     case 'answer':
       return (
         <AnswerCard
-          payload={p}
+          event={event}
+          asked={turn?.asked ?? ''}
+          onAsk={onAsk}
+          onSaved={onSaved}
+          savedQuestions={savedQuestions}
           canBuildDashboards={canBuildDashboards}
           onOpenDashboard={onOpenDashboard}
         />
@@ -181,9 +368,16 @@ export function EventCard({
       return (
         <section className="card clarify" aria-label="需要澄清">
           <p>{p.question as string}</p>
-          {(p.options as string[]).map((o) => (
-            <button type="button" key={o} onClick={() => onChoose(o)}>
-              {o}
+          {clarifyOptions(p).map((o) => (
+            <button
+              type="button"
+              key={o.value}
+              onClick={() => {
+                const { text, choice } = choiceFor(p, o)
+                onAsk(text, { choice, fresh: turn?.fresh })
+              }}
+            >
+              {o.label}
             </button>
           ))}
         </section>

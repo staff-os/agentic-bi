@@ -76,6 +76,34 @@ describe('api', () => {
     ])
   })
 
+  it('reaches the saved question and feedback endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    const choice = { kind: 'append', text: '那华南呢', value: '订单数', label: '订单数' }
+    await api.send('s1', '那华南呢', { fresh: true, choice })
+    await api.questions.saved()
+    await api.questions.save({ question: '本月订单数' })
+    await api.questions.save({ sessionId: 's1', seq: 4 })
+    await api.questions.remove('sq 1')
+    await api.questions.rate('s1', 4, { rating: 'down', reason: 'time' })
+    await api.questions.feedback('down')
+    await api.questions.feedback()
+    expect(fetchMock.mock.calls.map((c) => [c[0], c[1]?.method ?? 'GET'])).toEqual([
+      ['/api/v1/sessions/s1/messages', 'POST'],
+      ['/api/v1/questions/saved', 'GET'],
+      ['/api/v1/questions/saved', 'POST'],
+      ['/api/v1/questions/saved', 'POST'],
+      ['/api/v1/questions/saved/sq%201', 'DELETE'],
+      ['/api/v1/sessions/s1/answers/4/feedback', 'PUT'],
+      ['/api/v1/questions/feedback?rating=down&days=30', 'GET'],
+      ['/api/v1/questions/feedback?days=30', 'GET'],
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string)).toEqual({
+      text: '那华南呢',
+      fresh: true,
+      choice,
+    })
+  })
+
   it('reaches the monitor and inbox endpoints', async () => {
     fetchMock.mockImplementation(async () => json({}))
     const alert = {

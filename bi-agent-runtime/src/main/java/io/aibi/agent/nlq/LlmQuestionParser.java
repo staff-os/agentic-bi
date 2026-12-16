@@ -40,18 +40,10 @@ public final class LlmQuestionParser implements QuestionParser {
       try {
         SemanticQuery q = queries.parser().parse(extractJson(answer));
         queries.compile(q, model, scope);
-        QuestionFrame frame =
-            new QuestionFrame(
-                q.metrics().stream().map(SemanticQuery.MetricRef::metric).toList(),
-                q.dimensions().stream().map(SemanticQuery.DimensionRef::dimension).toList(),
-                java.util.Map.of(),
-                null,
-                null,
-                null,
-                null,
-                q.limit(),
-                false,
-                List.of("由模型解析为语义查询"));
+        QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
+        List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
+        understood.add(0, "由模型解析为语义查询");
+        frame = frame.withUnderstood(understood);
         return new ParseOutcome.Understood(q, frame, "model");
       } catch (BiException e) {
         if (attempt == 0) {
@@ -62,6 +54,24 @@ public final class LlmQuestionParser implements QuestionParser {
       }
     }
     return ruled;
+  }
+
+  /**
+   * Follow-ups and clarification choices are settled by the rules, so the model never changes
+   * conditions the user did not mention; new questions go to the model as before.
+   */
+  @Override
+  public ParseOutcome parse(String question, SemanticModel model, Scope scope, Turn turn) {
+    if (turn.previous() == null && turn.choice() == null) {
+      return parse(question, model, scope);
+    }
+    ParseOutcome ruled = rules.parse(question, model, scope, turn);
+    if (turn.choice() != null
+        || ruled instanceof ParseOutcome.Clarify
+        || ruled instanceof ParseOutcome.Understood u && u.followUp() != null) {
+      return ruled;
+    }
+    return parse(question, model, scope);
   }
 
   static String extractJson(String text) {
