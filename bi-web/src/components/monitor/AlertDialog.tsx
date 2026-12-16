@@ -23,6 +23,7 @@ import {
 } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { ChannelChoice, RecipientPicker } from './RecipientPicker'
+import { ReadinessFields } from './ReadinessFields'
 
 /** Creates or changes an alert rule, with a trial run that sends nothing. */
 export function AlertDialog({
@@ -344,6 +345,7 @@ export function AlertDialog({
             <ChannelChoice value={form.channels} onChange={(channels) => set({ channels })} />
           </div>
         </fieldset>
+        <ReadinessFields value={form.readiness} onChange={(readiness) => set({ readiness })} />
         <div className="trial">
           <button type="button" disabled={busy} onClick={() => void runTrial()}>
             试运行

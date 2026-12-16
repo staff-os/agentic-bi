@@ -331,6 +331,27 @@
         },
         "type" : "object"
       },
+      "DataFreshness" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "latest" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DataSourceDraft" : {
         "properties" : {
           "description" : {
@@ -439,6 +460,59 @@
           },
           "timeFollowed" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "DatasetFreshness" : {
+        "properties" : {
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "expected" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "latest" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "notifiedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "probeable" : {
+            "type" : "boolean"
+          },
+          "rule" : {
+            "type" : "string"
+          },
+          "ruleText" : {
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "FRESH", "LATE", "UNKNOWN", "UNDECLARED" ],
+            "type" : "string"
+          },
+          "statusLabel" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1400,6 +1474,9 @@
           "version" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "waiting" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1794,6 +1871,12 @@
           "columns" : {
             "items" : {
               "$ref" : "#/components/schemas/OutputColumn"
+            },
+            "type" : "array"
+          },
+          "freshness" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DataFreshness"
             },
             "type" : "array"
           },
@@ -2204,6 +2287,48 @@
             "type" : "string"
           },
           "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SyncScheduleRequest" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "time" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SyncScheduleView" : {
+        "properties" : {
+          "available" : {
+            "type" : "boolean"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "lastOk" : {
+            "type" : "boolean"
+          },
+          "lastResult" : {
+            "type" : "string"
+          },
+          "lastRun" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "time" : {
             "type" : "string"
           }
         },
@@ -3937,6 +4062,66 @@
         "tags" : [ "data-source-controller" ]
       }
     },
+    "/api/v1/datasources/{key}/sync-schedule" : {
+      "get" : {
+        "operationId" : "getSyncSchedule",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveSyncSchedule",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SyncScheduleRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
     "/api/v1/datasources/{key}/table" : {
       "get" : {
         "operationId" : "describeTable",
@@ -4240,6 +4425,105 @@
           }
         },
         "tags" : [ "evolution-controller" ]
+      }
+    },
+    "/api/v1/freshness/datasets" : {
+      "get" : {
+        "operationId" : "listFreshness",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DatasetFreshness"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/freshness/datasets/{key}" : {
+      "get" : {
+        "operationId" : "getFreshness",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetFreshness"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/freshness/datasets/{key}/check" : {
+      "post" : {
+        "operationId" : "checkFreshness",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetFreshness"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/freshness/datasets/{key}/updated" : {
+      "post" : {
+        "operationId" : "notifyUpdated",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetFreshness"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
       }
     },
     "/api/v1/inbox" : {

@@ -14,6 +14,7 @@ import {
   type Usage,
 } from '../../lib/datasource'
 import { StatusBadge } from './DataSourcesView'
+import { SyncSchedule } from './SyncSchedule'
 
 type Tab = 'tables' | 'connection' | 'usage' | 'activity'
 const TABS: [Tab, string][] = [
@@ -170,6 +171,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             上次同步：{syncText(source.lastSync)}
             {source.lastTest && ` · 上次测试：${formatTime(source.lastTest.testedAt)}`}
           </p>
+          {!source.builtIn && <SyncSchedule sourceKey={sourceKey} />}
           <div role="tablist" aria-label="数据源详情" className="tabs">
             {TABS.map(([k, label]) => (
               <button

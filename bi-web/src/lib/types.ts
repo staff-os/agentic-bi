@@ -1,3 +1,4 @@
+import type { DataFreshness } from './freshness'
 export interface DemoUser {
   name: string
   roles: string[]
@@ -40,6 +41,7 @@ export interface QueryResult {
   lineage: { calibers: string[]; datasets: string[]; unverified: boolean }
   cached?: boolean
   sql?: string
+  freshness?: DataFreshness[]
 }
 
 export interface ChartSpec {

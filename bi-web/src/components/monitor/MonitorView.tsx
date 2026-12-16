@@ -243,6 +243,11 @@ export function MonitorView({
                       {itemState(i)}
                     </span>
                     {i.pausedReason && <div className="muted small">{i.pausedReason}</div>}
+                    {i.waiting && (
+                      <div className="waiting small">
+                        <span className="badge warn-badge">等待数据</span> {i.waiting}
+                      </div>
+                    )}
                   </td>
                 </tr>
                 <tr className="row-actions-line">

@@ -72,6 +72,7 @@ public class MonitorController {
    * @param canEdit whether the caller may change it
    * @param updatedAt last change
    * @param version for optimistic updates
+   * @param waiting why a due run is being held until its data is updated, or null
    */
   public record MonitorItemView(
       String id,
@@ -89,7 +90,8 @@ public class MonitorController {
       @Nullable MonitorRun last,
       boolean canEdit,
       Instant updatedAt,
-      long version) {}
+      long version,
+      @Nullable String waiting) {}
 
   /**
    * Pause or resume.
@@ -205,6 +207,7 @@ public class MonitorController {
         v.last(),
         v.canEdit(),
         i.updatedAt(),
-        i.version());
+        i.version(),
+        v.waiting());
   }
 }

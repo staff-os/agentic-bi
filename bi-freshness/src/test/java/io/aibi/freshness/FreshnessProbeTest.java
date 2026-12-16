@@ -1,0 +1,74 @@
+package io.aibi.freshness;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.aibi.semantic.model.Dataset;
+import io.aibi.semantic.model.Dataset.DatasetField;
+import io.aibi.semantic.model.Enums.SemanticType;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class FreshnessProbeTest {
+  private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+  private static final LocalDate D = LocalDate.of(2026, 12, 14);
+
+  @Test
+  void probesTheTimeFieldOnTheBaseTable() {
+    Dataset ds = FreshnessFixture.dataset("T+1 06:00");
+    assertThat(FreshnessProbe.sql(ds)).contains("SELECT MAX(f.dt) AS latest FROM fct f");
+  }
+
+  @Test
+  void skipsDatasetsWithoutAProbeableTimeField() {
+    Dataset ds = FreshnessFixture.dataset("T+1 06:00");
+    assertThat(FreshnessProbe.sql(withTime(ds, ""))).isEmpty();
+    assertThat(FreshnessProbe.sql(withTime(ds, "nope"))).isEmpty();
+    // A time field on a joined table is not probed.
+    assertThat(FreshnessProbe.sql(withTime(ds, "area"))).isEmpty();
+  }
+
+  @Test
+  void readsDatesFromAnyTemporalOrTextValue() {
+    Instant noonUtc = D.atTime(12, 0).toInstant(ZoneOffset.UTC);
+    assertThat(FreshnessProbe.toDate(null, ZONE)).isNull();
+    assertThat(FreshnessProbe.toDate(D, ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(java.sql.Date.valueOf(D), ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(java.sql.Timestamp.from(noonUtc), ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(D.atTime(23, 0), ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(OffsetDateTime.of(D.atTime(18, 0), ZoneOffset.UTC), ZONE))
+        .isEqualTo(D.plusDays(1));
+    assertThat(FreshnessProbe.toDate(D.atTime(1, 0).atZone(ZONE), ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(noonUtc, ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(java.util.Date.from(noonUtc), ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(20261214, ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate("2026-12-14 08:00:00", ZONE)).isEqualTo(D);
+    assertThat(FreshnessProbe.toDate(LocalDateTime.of(2026, 12, 14, 0, 0), ZONE)).isEqualTo(D);
+    assertThatThrownBy(() -> FreshnessProbe.toDate("soon", ZONE)).hasMessageContaining("不是日期");
+  }
+
+  private static Dataset withTime(Dataset ds, String timeField) {
+    List<DatasetField> fields = new ArrayList<>(ds.fields());
+    fields.add(new DatasetField("nope_x", "f.x", "date", SemanticType.TIME, 0, null, ""));
+    return new Dataset(
+        ds.key(),
+        ds.name(),
+        ds.domain(),
+        ds.type(),
+        ds.grain(),
+        ds.dataSource(),
+        ds.baseTable(),
+        ds.baseAlias(),
+        ds.joins(),
+        timeField,
+        ds.freshnessSla(),
+        fields);
+  }
+}

@@ -1,5 +1,6 @@
 import { formatCell } from '../lib/format'
 import type { QueryResult } from '../lib/types'
+import { FreshnessNote, LateWarning } from './FreshnessNote'
 
 /** Result rows with column labels, units and caliber lineage. */
 export function ResultTable({ result }: { result: QueryResult }) {
@@ -27,8 +28,10 @@ export function ResultTable({ result }: { result: QueryResult }) {
       </table>
       <p className="lineage">
         口径：{result.lineage.calibers.join('、') || '—'}
+        <FreshnessNote list={result.freshness} />
         {result.truncated && `（仅显示前 ${result.rows.length} 行，共 ${result.rowCount} 行）`}
       </p>
+      <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
         <p key={w} className="warning" role="note">
           {w}

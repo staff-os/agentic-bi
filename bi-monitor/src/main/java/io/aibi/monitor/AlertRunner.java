@@ -29,7 +29,11 @@ final class AlertRunner {
     this.deliverer = deliverer;
   }
 
-  RunOutcome run(MonitorItem item, Function<String, UserProfile> recipients, LocalDate today) {
+  RunOutcome run(
+      MonitorItem item,
+      Function<String, UserProfile> recipients,
+      LocalDate today,
+      List<MessageBlock> footer) {
     AlertSpec spec = (AlertSpec) item.spec();
     List<RecipientResult> results = new ArrayList<>();
     for (String user : spec.recipients()) {
@@ -40,12 +44,13 @@ final class AlertRunner {
         results.add(new RecipientResult(user, Status.SKIPPED, e.getMessage()));
         continue;
       }
-      results.add(check(item, spec, p, today));
+      results.add(check(item, spec, p, today, footer));
     }
     return RunOutcome.of(results, true);
   }
 
-  private RecipientResult check(MonitorItem item, AlertSpec spec, UserProfile p, LocalDate today) {
+  private RecipientResult check(
+      MonitorItem item, AlertSpec spec, UserProfile p, LocalDate today, List<MessageBlock> footer) {
     Outcome o;
     try {
       o = evaluator.evaluate(spec, p.scope(), today);
@@ -73,10 +78,19 @@ final class AlertRunner {
           item.id(),
           key,
           title,
-          body(item, spec, o, c));
+          withFooter(body(item, spec, o, c), footer));
       names.add(describe(spec, o.metric(), c));
     }
     return new RecipientResult(p.userId(), Status.TRIGGERED, String.join("、", names));
+  }
+
+  private static MessageBody withFooter(MessageBody body, List<MessageBlock> footer) {
+    if (footer.isEmpty()) {
+      return body;
+    }
+    List<MessageBlock> blocks = new ArrayList<>(body.blocks());
+    blocks.addAll(footer);
+    return new MessageBody(blocks, body.actions());
   }
 
   /** The message of one fired value. */

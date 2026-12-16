@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  * issue names where it is so the editor can point at it.
  */
 public final class SpecValidator {
+  private static final Pattern FRESHNESS = Pattern.compile("T\\+[0-7] ([01]\\d|2[0-3]):[0-5]\\d");
   private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
   private static final Pattern DATASET_KEY = Pattern.compile("[a-z][a-z0-9_]{1,39}");
   private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]{0,15}");
@@ -99,6 +100,10 @@ public final class SpecValidator {
     }
     if (spec.fields().stream().noneMatch(f -> !f.hidden())) {
       out.add(Issue.error("dataset", "至少要有一个未隐藏的字段"));
+    }
+    String sla = spec.freshnessSla().strip();
+    if (!sla.isEmpty() && !FRESHNESS.matcher(sla).matches()) {
+      out.add(Issue.error("freshness", "更新时效的格式应为「T+N HH:MM」，N 为 0–7，例如 T+1 06:00"));
     }
     if (spec.metrics().isEmpty()) {
       out.add(Issue.warning("dataset", "还没有指标。发布后数据集可以预览，但无法在问数中提问"));

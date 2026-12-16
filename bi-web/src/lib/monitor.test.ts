@@ -92,6 +92,7 @@ describe('subscriptions', () => {
       recipients: ['alice'],
       channels: ['inbox'],
       skipEmpty: true,
+      readiness: { wait: true, maxHours: 4, onTimeout: 'send' },
       filters: { dimensions: { channel: ['直播'] }, time: { relative: 'last_week' } },
     })
     const monthly = subscriptionSpec(
@@ -112,6 +113,8 @@ describe('subscriptions', () => {
     expect(f.allWidgets).toBe(true)
     expect(f.skipEmpty).toBe(true)
     expect(subscriptionForm('名', { ...spec, widgets: ['a'] }).allWidgets).toBe(false)
+    expect(subscriptionForm('名', { ...spec, readiness: undefined }).readiness.wait).toBe(false)
+    expect(subscriptionForm('名', spec).readiness.wait).toBe(true)
   })
 })
 
@@ -206,8 +209,10 @@ describe('alerts', () => {
       time: '09:00',
       recipients: ['alice'],
       channels: ['inbox'],
+      readiness: { wait: true, maxHours: 4, onTimeout: 'send' },
     })
     expect(alertForm('GMV', spec)).toMatchObject({ ...f, recipients: ['alice'] })
+    expect(alertForm('GMV', { ...spec, readiness: undefined }).readiness.wait).toBe(false)
     const t = alertSpec({ ...f, kind: 'threshold', op: '>=', value: '1000', splitBy: '' })
     expect(t.condition).toEqual({ kind: 'threshold', op: '>=', value: 1000 })
     expect(t.splitBy).toBeUndefined()

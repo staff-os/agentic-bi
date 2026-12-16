@@ -1,4 +1,5 @@
 import type { FilterNode, FilterState, TimeRange, Widget } from './dashboard'
+import { DEFAULT_READINESS, type Readiness } from './freshness'
 
 /** Subscriptions and alert rules, as the monitor API reads and writes them. */
 
@@ -26,6 +27,7 @@ export interface SubscriptionSpec {
   recipients: string[]
   channels: ChannelKey[]
   skipEmpty?: boolean
+  readiness?: Readiness
 }
 
 export type ConditionSpec =
@@ -42,6 +44,7 @@ export interface AlertSpec {
   time: string
   recipients: string[]
   channels: ChannelKey[]
+  readiness?: Readiness
 }
 
 export type MonitorSpec = SubscriptionSpec | AlertSpec
@@ -82,6 +85,8 @@ export interface MonitorItemView {
   canEdit: boolean
   updatedAt: string
   version: number
+  /** Why a due run is being held until its data is updated. */
+  waiting?: string | null
 }
 
 export interface Recipient {
@@ -114,7 +119,7 @@ export interface MessageBlock {
 }
 
 export interface MessageAction {
-  kind: 'open_dashboard' | 'ask' | 'open_item'
+  kind: 'open_dashboard' | 'ask' | 'open_item' | 'open_dataset'
   label: string
   target: string
 }
@@ -239,6 +244,9 @@ export function removeRecipient(list: string[], user: string): string[] {
   return list.filter((u) => u !== user)
 }
 
+/** Items saved before readiness existed do not wait. */
+const NO_WAIT: Readiness = { wait: false, maxHours: 4, onTimeout: 'send' }
+
 /** The subscription dialog's fields. */
 export interface SubscriptionForm {
   name: string
@@ -248,6 +256,7 @@ export interface SubscriptionForm {
   recipients: string[]
   channels: ChannelKey[]
   skipEmpty: boolean
+  readiness: Readiness
 }
 
 /** A new subscription of a dashboard for the person subscribing, every Monday at 09:00. */
@@ -260,6 +269,7 @@ export function newSubscription(title: string, me: string): SubscriptionForm {
     recipients: [me],
     channels: ['inbox'],
     skipEmpty: true,
+    readiness: DEFAULT_READINESS,
   }
 }
 
@@ -274,6 +284,7 @@ export function subscriptionForm(name: string, s: SubscriptionSpec): Subscriptio
     recipients: s.recipients,
     channels: s.channels,
     skipEmpty: s.skipEmpty ?? true,
+    readiness: s.readiness ?? NO_WAIT,
   }
 }
 
@@ -323,6 +334,7 @@ export function subscriptionSpec(
     recipients: f.recipients,
     channels: f.channels,
     skipEmpty: f.skipEmpty,
+    readiness: f.readiness,
   }
   if (filters) {
     const dimensions = Object.fromEntries(
@@ -350,6 +362,7 @@ export interface AlertForm {
   splitBy: string
   recipients: string[]
   channels: ChannelKey[]
+  readiness: Readiness
 }
 
 /** A new alert on a metric: week over week down more than 10%, checked Mondays at 09:00. */
@@ -369,6 +382,7 @@ export function newAlert(metric: string, me: string): AlertForm {
     splitBy: '',
     recipients: [me],
     channels: ['inbox'],
+    readiness: DEFAULT_READINESS,
   }
 }
 
@@ -391,6 +405,7 @@ export function alertForm(name: string, a: AlertSpec): AlertForm {
     splitBy: a.splitBy ?? '',
     recipients: a.recipients,
     channels: a.channels,
+    readiness: a.readiness ?? NO_WAIT,
   }
 }
 
@@ -487,6 +502,7 @@ export function alertSpec(f: AlertForm): AlertSpec {
     time: f.time,
     recipients: f.recipients,
     channels: f.channels,
+    readiness: f.readiness,
   }
   if (f.splitBy) spec.splitBy = f.splitBy
   return spec

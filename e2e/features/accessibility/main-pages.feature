@@ -23,6 +23,12 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the data source "演示数仓"
     Then the page should have no "AA" accessibility violations
 
+  Scenario: Daily sync of a connected source
+    Given I am signed in as "sam"
+    And a data source "无障碍同步库" with key "e2e_axe_sync" connected to "warehouse"
+    When I turn on the daily sync at "05:00"
+    Then the page should have no "AA" accessibility violations
+
   Scenario: New data source form
     Given I am signed in as "sam"
     When I open the "数据源" tab
@@ -38,6 +44,8 @@ Feature: Automated WCAG AA scan of the main pages
     When I add the lookup table "dim_region"
     Then the page should have no "AA" accessibility violations
     When I open the editor tab "字段"
+    Then the page should have no "AA" accessibility violations
+    When I open the editor tab "数据更新"
     Then the page should have no "AA" accessibility violations
 
   Scenario: Dashboard list, a shared dashboard and its editor

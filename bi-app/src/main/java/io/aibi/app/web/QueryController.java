@@ -116,6 +116,7 @@ public class QueryController {
         r.lineage(),
         r.warnings(),
         r.cached(),
-        "");
+        "",
+        r.freshness());
   }
 }

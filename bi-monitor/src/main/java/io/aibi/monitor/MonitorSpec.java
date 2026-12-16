@@ -16,6 +16,9 @@ public sealed interface MonitorSpec {
 
   Cadence cadence();
 
+  /** Whether a scheduled send waits for its data. */
+  Readiness readiness();
+
   /**
    * A dashboard digest on a schedule.
    *
@@ -34,12 +37,25 @@ public sealed interface MonitorSpec {
       Cadence cadence,
       List<String> recipients,
       Set<Channel> channels,
-      boolean skipEmpty)
+      boolean skipEmpty,
+      Readiness readiness)
       implements MonitorSpec {
     public SubscriptionSpec {
       widgets = List.copyOf(widgets);
       recipients = recipients.stream().distinct().toList();
       channels = Set.copyOf(channels);
+    }
+
+    /** A subscription that does not wait for its data. */
+    public SubscriptionSpec(
+        String dashboard,
+        List<String> widgets,
+        FilterState filters,
+        Cadence cadence,
+        List<String> recipients,
+        Set<Channel> channels,
+        boolean skipEmpty) {
+      this(dashboard, widgets, filters, cadence, recipients, channels, skipEmpty, Readiness.NONE);
     }
   }
 
@@ -63,12 +79,26 @@ public sealed interface MonitorSpec {
       Condition condition,
       LocalTime time,
       List<String> recipients,
-      Set<Channel> channels)
+      Set<Channel> channels,
+      Readiness readiness)
       implements MonitorSpec {
     public AlertSpec {
       where = io.aibi.common.Copies.map(where);
       recipients = recipients.stream().distinct().toList();
       channels = Set.copyOf(channels);
+    }
+
+    /** A rule that does not wait for its data. */
+    public AlertSpec(
+        String metric,
+        Grain grain,
+        Map<String, List<String>> where,
+        @Nullable String splitBy,
+        Condition condition,
+        LocalTime time,
+        List<String> recipients,
+        Set<Channel> channels) {
+      this(metric, grain, where, splitBy, condition, time, recipients, channels, Readiness.NONE);
     }
 
     @Override

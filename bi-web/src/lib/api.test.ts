@@ -180,6 +180,29 @@ describe('api', () => {
       clearance: 2,
     })
   })
+
+  it('reaches the freshness and sync schedule endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    await api.freshness.list()
+    await api.freshness.get('ds trade')
+    await api.freshness.check('ds_trade')
+    await api.freshness.updated('ds_trade')
+    await api.dataSources.syncSchedule('sales')
+    await api.dataSources.saveSyncSchedule('sales', true, '03:00')
+    const calls = fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${String(c[0])}`)
+    expect(calls).toEqual([
+      'GET /api/v1/freshness/datasets',
+      'GET /api/v1/freshness/datasets/ds%20trade',
+      'POST /api/v1/freshness/datasets/ds_trade/check',
+      'POST /api/v1/freshness/datasets/ds_trade/updated',
+      'GET /api/v1/datasources/sales/sync-schedule',
+      'PUT /api/v1/datasources/sales/sync-schedule',
+    ])
+    expect(JSON.parse(String(fetchMock.mock.calls[5]?.[1]?.body))).toEqual({
+      enabled: true,
+      time: '03:00',
+    })
+  })
 })
 
 describe('followSession', () => {

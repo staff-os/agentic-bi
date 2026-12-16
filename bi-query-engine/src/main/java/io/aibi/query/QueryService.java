@@ -7,10 +7,12 @@ import io.aibi.common.Ids;
 import io.aibi.common.Scope;
 import io.aibi.query.compile.CompiledQuery;
 import io.aibi.query.compile.SemanticCompiler;
+import io.aibi.query.exec.DataVersions;
 import io.aibi.query.exec.QueryExecutor;
 import io.aibi.query.exec.RowSet;
 import io.aibi.query.protocol.QueryParser;
 import io.aibi.query.protocol.SemanticQuery;
+import io.aibi.query.result.FreshnessLookup;
 import io.aibi.query.result.Lineage;
 import io.aibi.query.result.QueryResult;
 import io.aibi.query.result.ResultCache;
@@ -38,6 +40,8 @@ public final class QueryService {
   private final ResultStore store;
   private final QueryLimits limits;
   private final ObservationRegistry observations;
+  private final DataVersions versions;
+  private final FreshnessLookup freshness;
   private final QueryParser parser = new QueryParser();
 
   public QueryService(
@@ -48,6 +52,30 @@ public final class QueryService {
       ResultStore store,
       QueryLimits limits,
       ObservationRegistry observations) {
+    this(
+        semantics,
+        compiler,
+        executor,
+        cache,
+        store,
+        limits,
+        observations,
+        executor::dataVersion,
+        FreshnessLookup.NONE);
+  }
+
+  public QueryService(
+      SemanticRepository semantics,
+      SemanticCompiler compiler,
+      QueryExecutor executor,
+      ResultCache cache,
+      ResultStore store,
+      QueryLimits limits,
+      ObservationRegistry observations,
+      DataVersions versions,
+      FreshnessLookup freshness) {
+    this.versions = versions;
+    this.freshness = freshness;
     this.semantics = semantics;
     this.compiler = compiler;
     this.executor = executor;
@@ -75,7 +103,7 @@ public final class QueryService {
   /** Parses, compiles and runs a query for a user. */
   public QueryResult execute(SemanticQuery query, Scope scope) {
     CompiledQuery compiled = compile(query, scope);
-    String dataVersion = executor.dataVersion(compiled.dataSource());
+    String dataVersion = versions.version(compiled.dataSource());
     String key =
         Hashing.shortSha256(
             compiled.fingerprint()
@@ -91,7 +119,7 @@ public final class QueryService {
     if (!"bypass".equals(cacheMode)) {
       Optional<QueryResult> hit = cache.get(key);
       if (hit.isPresent()) {
-        return hit.get().asCached();
+        return current(hit.get().asCached(), compiled, scope);
       }
       if ("only".equals(cacheMode)) {
         throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
@@ -104,7 +132,12 @@ public final class QueryService {
             .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
             .observe(() -> run(compiled, scope, dataVersion));
     cache.put(key, java.util.Objects.requireNonNull(result));
-    return result;
+    return current(result, compiled, scope);
+  }
+
+  /** The result with the datasets' freshness as of now (cached results included). */
+  private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
+    return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
   }
 
   /**
@@ -113,7 +146,7 @@ public final class QueryService {
    */
   public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
     CompiledQuery compiled = compile(query, model, scope);
-    return run(compiled, scope, executor.dataVersion(compiled.dataSource()));
+    return run(compiled, scope, versions.version(compiled.dataSource()));
   }
 
   private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {
@@ -168,7 +201,8 @@ public final class QueryService {
         lineage,
         compiled.warnings(),
         false,
-        compiled.sql());
+        compiled.sql(),
+        List.of());
   }
 
   /** Full rows of a stored result, checked against the caller. */

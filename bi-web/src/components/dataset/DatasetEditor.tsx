@@ -13,16 +13,18 @@ import {
 import { formatTime, type AuditEntry, type TablePreview } from '../../lib/datasource'
 import { DatasetStatusBadge } from './DatasetsView'
 import { FieldsTab } from './FieldsTab'
+import { FreshnessTab } from './FreshnessTab'
 import { MetricsTab } from './MetricsTab'
 import { ModelTab } from './ModelTab'
 import { PublishDialog } from './PublishDialog'
 
-type Tab = 'model' | 'fields' | 'metrics' | 'preview' | 'activity'
+type Tab = 'model' | 'fields' | 'metrics' | 'freshness' | 'preview' | 'activity'
 
 const TABS: [Tab, string][] = [
   ['model', '表关系'],
   ['fields', '字段'],
   ['metrics', '指标'],
+  ['freshness', '数据更新'],
   ['preview', '数据预览'],
   ['activity', '操作记录'],
 ]
@@ -265,6 +267,7 @@ export function DatasetEditor({
         {tab === 'model' && <ModelTab ctx={ctx} />}
         {tab === 'fields' && <FieldsTab ctx={ctx} />}
         {tab === 'metrics' && <MetricsTab ctx={ctx} />}
+        {tab === 'freshness' && <FreshnessTab ctx={ctx} />}
         {tab === 'preview' && <PreviewTab ctx={ctx} />}
         {tab === 'activity' && <ActivityTab datasetKey={datasetKey} revision={view.version} />}
       </section>

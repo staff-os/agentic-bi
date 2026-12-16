@@ -14,6 +14,7 @@ import {
 import { formatCell } from '../../lib/format'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
+import { FreshnessNote } from '../FreshnessNote'
 import { ResultTable } from '../ResultTable'
 
 interface Loaded {
@@ -232,6 +233,7 @@ export function WidgetCard({
       {data && !error && (
         <p className="widget-foot">
           口径：{data.result.lineage.calibers.join('、') || '—'}
+          <FreshnessNote list={data.result.freshness} />
           {loadedAt && ` · ${clock(loadedAt)} 数据`}
           {data.result.cached && ' · 缓存'}
           {data.ignored.length > 0 &&

@@ -3,6 +3,7 @@ package io.aibi.app.config;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.aibi.datasource.DataSourceService;
+import io.aibi.freshness.FreshnessService;
 import io.aibi.governance.limits.ResourceLimits;
 import io.aibi.permission.PermissionDirectory;
 import io.aibi.query.QueryLimits;
@@ -180,7 +181,8 @@ public class CoreConfig {
       ResultStore store,
       QueryLimits limits,
       Clock clock,
-      ObservationRegistry observations) {
+      ObservationRegistry observations,
+      FreshnessService freshness) {
     return new QueryService(
         semantics,
         new SemanticCompiler(permissions, time),
@@ -188,7 +190,9 @@ public class CoreConfig {
         new ResultCache(clock, Duration.ofMinutes(10), 5_000),
         store,
         limits,
-        observations);
+        observations,
+        freshness,
+        freshness);
   }
 
   @Bean

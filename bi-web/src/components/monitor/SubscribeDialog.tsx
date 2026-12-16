@@ -14,6 +14,7 @@ import {
 } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { ChannelChoice, RecipientPicker } from './RecipientPicker'
+import { ReadinessFields } from './ReadinessFields'
 
 /**
  * Creates or changes a subscription of a dashboard. A new one takes the dashboard's current
@@ -254,6 +255,7 @@ export function SubscribeDialog({
             所有组件都没有数据时不发送
           </label>
         </fieldset>
+        <ReadinessFields value={form.readiness} onChange={(readiness) => set({ readiness })} />
         <p className="muted">每位收件人收到的是按自己数据权限计算的数字。</p>
         {tried && problem && (
           <p className="error" role="alert">

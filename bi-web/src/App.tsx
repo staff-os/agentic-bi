@@ -71,6 +71,7 @@ export function App() {
   const [autoAsk, setAutoAsk] = useState(false)
   // A table picked in a data source's detail to start a dataset on.
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
+  const [openDataset, setOpenDataset] = useState<string | null>(null)
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(null)
   const [canBuild, setCanBuild] = useState(false)
@@ -109,6 +110,7 @@ export function App() {
     setQuestion('')
     setAutoAsk(false)
     setModelOn(null)
+    setOpenDataset(null)
     setBoard(null)
     setItem(null)
     setVisit((v) => v + 1)
@@ -232,6 +234,11 @@ export function App() {
               setTab('monitor')
               setVisit((v) => v + 1)
             }}
+            onOpenDataset={(key) => {
+              setOpenDataset(key)
+              setTab('dataset')
+              setVisit((v) => v + 1)
+            }}
           />
         </main>
       )}
@@ -250,6 +257,7 @@ export function App() {
         <DatasetsView
           key={visit}
           preset={modelOn}
+          open={openDataset}
           onAsk={(q) => {
             setQuestion(q)
             setAutoAsk(false)

@@ -40,7 +40,8 @@ public final class MonitorCodec {
           "cadence",
           "recipients",
           "channels",
-          "skipEmpty");
+          "skipEmpty",
+          "readiness");
   private static final Set<String> ALERT_KEYS =
       Set.of(
           "type",
@@ -51,7 +52,9 @@ public final class MonitorCodec {
           "condition",
           "time",
           "recipients",
-          "channels");
+          "channels",
+          "readiness");
+  private static final Set<String> READINESS_KEYS = Set.of("wait", "maxHours", "onTimeout");
   private static final Set<String> CADENCE_KEYS = Set.of("every", "days", "day", "time");
   private static final Set<String> CONDITION_KEYS =
       Set.of("kind", "op", "value", "compare", "direction", "percent");
@@ -124,6 +127,10 @@ public final class MonitorCodec {
     strings(
         n.putArray("channels"),
         spec.channels().stream().sorted().map(c -> c.name().toLowerCase(Locale.ROOT)).toList());
+    ObjectNode r = n.putObject("readiness");
+    r.put("wait", spec.readiness().hold());
+    r.put("maxHours", spec.readiness().maxHours());
+    r.put("onTimeout", spec.readiness().onTimeout().name().toLowerCase(Locale.ROOT));
     return n;
   }
 
@@ -188,7 +195,8 @@ public final class MonitorCodec {
         cadence(n.path("cadence")),
         list(n.path("recipients"), "recipients"),
         channels(n.path("channels")),
-        n.path("skipEmpty").asBoolean(true));
+        n.path("skipEmpty").asBoolean(true),
+        readiness(n.path("readiness")));
   }
 
   private AlertSpec alert(JsonNode n) {
@@ -218,7 +226,31 @@ public final class MonitorCodec {
         condition(n.path("condition")),
         time(n, "time"),
         list(n.path("recipients"), "recipients"),
-        channels(n.path("channels")));
+        channels(n.path("channels")),
+        readiness(n.path("readiness")));
+  }
+
+  /** Missing means the item predates readiness and never waits. */
+  private Readiness readiness(JsonNode r) {
+    if (r.isMissingNode() || r.isNull()) {
+      return Readiness.NONE;
+    }
+    if (!r.isObject()) {
+      throw invalid("readiness", "需要一个对象");
+    }
+    keys(r, READINESS_KEYS, "readiness");
+    int hours = r.path("maxHours").asInt(Readiness.DEFAULT.maxHours());
+    if (!Readiness.HOURS.contains(hours)) {
+      throw invalid("readiness.maxHours", "最长等待只能是 1、2、4 或 8 小时");
+    }
+    String timeout = r.path("onTimeout").asString("send");
+    Readiness.OnTimeout on;
+    try {
+      on = Readiness.OnTimeout.valueOf(timeout.toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw invalid("readiness.onTimeout", "超时处理只能是 send 或 skip");
+    }
+    return new Readiness(r.path("wait").asBoolean(false), hours, on);
   }
 
   private Cadence cadence(JsonNode c) {

@@ -1,0 +1,130 @@
+/** Data freshness: how current each dataset is, as shown on answers, widgets and the dataset page. */
+
+export type FreshnessStatus = 'FRESH' | 'LATE' | 'UNKNOWN' | 'UNDECLARED'
+
+/** One dataset behind a result. */
+export interface DataFreshness {
+  dataset: string
+  name: string
+  latest: string | null
+  status: FreshnessStatus | string
+  note: string | null
+}
+
+/** One dataset's freshness, as its page shows it. */
+export interface DatasetFreshness {
+  dataset: string
+  name: string
+  dataSource: string
+  rule: string
+  ruleText: string | null
+  probeable: boolean
+  latest: string | null
+  expected: string | null
+  status: FreshnessStatus
+  statusLabel: string
+  note: string | null
+  checkedAt: string | null
+  changedAt: string | null
+  notifiedAt: string | null
+}
+
+/** A data source's daily metadata sync. */
+export interface SyncScheduleView {
+  dataSource: string
+  available: boolean
+  enabled: boolean
+  time: string
+  next: string | null
+  lastRun: string | null
+  lastResult: string | null
+  lastOk: boolean
+}
+
+/** Whether a scheduled send waits for its data. */
+export interface Readiness {
+  wait: boolean
+  maxHours: number
+  onTimeout: 'send' | 'skip'
+}
+
+/** What a new subscription or alert proposes. */
+export const DEFAULT_READINESS: Readiness = { wait: true, maxHours: 4, onTimeout: 'send' }
+
+export const WAIT_HOURS = [1, 2, 4, 8]
+
+/** {@code 2026-12-14} as {@code 12-14}. */
+export function shortDay(day: string | null | undefined): string {
+  return day ? day.slice(5, 10) : '无数据'
+}
+
+/**
+ * The line under a result: the earliest date among its datasets, whether any is late, and the
+ * reasons for a tooltip. Null when nothing is known.
+ */
+export function freshnessLine(
+  list: DataFreshness[] | undefined,
+): { text: string; late: boolean; detail: string } | null {
+  const known = (list ?? []).filter((f) => f.latest !== null || f.status === 'LATE')
+  if (known.length === 0) return null
+  const days = known.map((f) => f.latest).filter((d): d is string => d !== null)
+  const earliest = days.length === 0 ? null : days.reduce((a, b) => (a < b ? a : b))
+  const late = known.filter((f) => f.status === 'LATE')
+  return {
+    text: `数据截至 ${shortDay(earliest)}`,
+    late: late.length > 0,
+    detail: late
+      .map((f) => f.note ?? `${f.name}数据延迟`)
+      .concat(late.length === 0 ? known.map((f) => `${f.name}：截至 ${shortDay(f.latest)}`) : [])
+      .join('\n'),
+  }
+}
+
+/** A badge tone for a status. */
+export function statusTone(status: string): 'ok' | 'bad' | 'muted' {
+  if (status === 'FRESH') return 'ok'
+  if (status === 'LATE') return 'bad'
+  return 'muted'
+}
+
+const RULE = /^T\+(\d) (\d{2}):(\d{2})$/
+
+/** The parts of a declared rule; null when it is empty or malformed. */
+export function parseRule(text: string): { lag: number; time: string } | null {
+  const m = RULE.exec(text.trim())
+  if (!m) return null
+  return { lag: Number(m[1]), time: `${m[2]}:${m[3]}` }
+}
+
+/** The rule text for its parts. */
+export function ruleOf(lag: number, time: string): string {
+  return `T+${lag} ${time}`
+}
+
+/** Why a rule text is wrong, or null when it is empty or well formed. */
+export function ruleProblem(text: string): string | null {
+  const t = text.trim()
+  if (t === '') return null
+  const p = parseRule(t)
+  if (!p) return '格式应为「T+N HH:MM」，例如 T+1 06:00'
+  if (p.lag > 7) return '最多延迟 7 天'
+  if (p.time > '23:59' || Number(p.time.slice(3)) > 59) return '时间应在 00:00 到 23:59 之间'
+  return null
+}
+
+/** A rule in words. */
+export function describeRule(lag: number, time: string): string {
+  const day = ['今天', '昨天', '前天'][lag] ?? `${lag} 天前`
+  return `每天 ${time} 后应包含${day}的数据`
+}
+
+/** How a readiness setting reads in a list. */
+export function readinessLabel(r: Readiness | undefined): string {
+  if (!r || !r.wait) return '不等待数据'
+  return `等待数据就绪，最多 ${r.maxHours} 小时，超时${r.onTimeout === 'skip' ? '跳过本次' : '仍发送'}`
+}
+
+/** The call a data pipeline makes when it has loaded new data. */
+export function notifyCommand(origin: string, dataset: string): string {
+  return `curl -X POST -H "Authorization: Bearer <令牌>" ${origin}/api/v1/freshness/datasets/${dataset}/updated`
+}

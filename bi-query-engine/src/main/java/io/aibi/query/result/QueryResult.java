@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param warnings notes for the user
  * @param cached served from cache
  * @param sql the executed SQL (shown to users with SQL access only)
+ * @param freshness how current each dataset behind the result is, at the time it is returned
  */
 public record QueryResult(
     String status,
@@ -32,17 +33,27 @@ public record QueryResult(
     Lineage lineage,
     List<String> warnings,
     boolean cached,
-    String sql) {
+    String sql,
+    List<DataFreshness> freshness) {
 
   public QueryResult {
     columns = List.copyOf(columns);
     rows = List.copyOf(rows);
     warnings = List.copyOf(warnings);
+    freshness = freshness == null ? List.of() : List.copyOf(freshness);
+  }
+
+  /** A copy with the given freshness. */
+  public QueryResult withFreshness(List<DataFreshness> current) {
+    return new QueryResult(
+        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, cached, sql,
+        current);
   }
 
   /** A copy marked as served from cache. */
   public QueryResult asCached() {
     return new QueryResult(
-        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, true, sql);
+        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, true, sql,
+        freshness);
   }
 }

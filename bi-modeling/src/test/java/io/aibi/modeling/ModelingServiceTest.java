@@ -94,7 +94,7 @@ class ModelingServiceTest {
             draft.domain(),
             draft.dataSource(),
             "省份 × 渠道 × 日",
-            "T+1",
+            "T+1 06:00",
             draft.base(),
             draft.joins(),
             draft.timeField(),
@@ -394,6 +394,33 @@ class ModelingServiceTest {
         .anyMatch(m -> m.contains("不是度量"))
         .anyMatch(m -> m.contains("nope"))
         .anyMatch(m -> m.contains("取值个数"));
+  }
+
+  @Test
+  void theUpdateTimeMustBeWellFormed() {
+    DatasetRecord r = createTraffic();
+    for (String bad : List.of("T+8 06:00", "T+1 6:00", "daily", "T+1 24:00")) {
+      DatasetSpec d = r.draft();
+      DatasetSpec draft =
+          new DatasetSpec(
+              d.key(),
+              d.name(),
+              d.description(),
+              d.domain(),
+              d.dataSource(),
+              d.grain(),
+              bad,
+              d.base(),
+              d.joins(),
+              d.timeField(),
+              d.fields(),
+              d.dimensions(),
+              d.metrics());
+      assertThat(fx.service.validate(ModelingFixture.TENANT, "traffic_daily", draft).issues())
+          .filteredOn(i -> i.target().equals("freshness"))
+          .singleElement()
+          .satisfies(i -> assertThat(i.message()).contains("T+N HH:MM"));
+    }
   }
 
   @Test

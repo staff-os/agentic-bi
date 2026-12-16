@@ -1454,3 +1454,61 @@ table.grid.compact td {
 .preview-rows th {
   overflow-wrap: anywhere;
 }
+
+/* Data freshness */
+.freshness.late {
+  color: var(--bad);
+}
+.rule-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 6px 0;
+}
+.rule-row label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.rule-row select,
+.rule-row input {
+  width: auto;
+}
+.freshness-tab h3 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}
+.freshness-tab h3:first-child {
+  margin-top: 4px;
+}
+.freshness-tab pre {
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.sync-schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.sync-schedule legend {
+  font-weight: 600;
+}
+.sync-schedule label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.sync-schedule input[type='time'] {
+  width: auto;
+}
+.sync-schedule p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.waiting {
+  margin-top: 4px;
+  color: var(--muted);
+}

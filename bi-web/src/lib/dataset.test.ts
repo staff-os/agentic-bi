@@ -163,6 +163,7 @@ describe('fields and dimensions', () => {
     expect(tabOf({ level: 'error', target: 'join:r', message: '' })).toBe('model')
     expect(tabOf({ level: 'error', target: 'metric:pv', message: '' })).toBe('metrics')
     expect(tabOf({ level: 'error', target: 'dataset', message: '' })).toBe('fields')
+    expect(tabOf({ level: 'error', target: 'freshness', message: '' })).toBe('freshness')
   })
 })
 

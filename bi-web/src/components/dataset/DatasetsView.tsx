@@ -7,6 +7,7 @@ import {
   type Options,
 } from '../../lib/dataset'
 import { formatTime } from '../../lib/datasource'
+import { shortDay, statusTone, type DatasetFreshness } from '../../lib/freshness'
 import { DatasetCreate } from './DatasetCreate'
 import { DatasetEditor } from './DatasetEditor'
 
@@ -20,12 +21,17 @@ export function DatasetStatusBadge({ status }: { status: DatasetStatus }) {
 export function DatasetsView({
   onAsk,
   preset,
+  open,
 }: {
   onAsk: (question: string) => void
   /** Opens the create form on this source and table (from a data source's table detail). */
   preset?: { dataSource: string; table: string } | null
+  /** Opens this dataset's editor (from a message about it). */
+  open?: string | null
 }) {
-  const [page, setPage] = useState<Page>(preset ? { kind: 'create' } : { kind: 'list' })
+  const [page, setPage] = useState<Page>(
+    preset ? { kind: 'create' } : open ? { kind: 'edit', key: open } : { kind: 'list' },
+  )
   const [options, setOptions] = useState<Options | null>(null)
   const [forbidden, setForbidden] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -92,9 +98,14 @@ function DatasetList({
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<DatasetStatus | ''>('')
   const [error, setError] = useState<string | null>(null)
+  const [freshness, setFreshness] = useState<Map<string, DatasetFreshness>>(new Map())
 
   useEffect(() => {
     api.datasets.list().then(setDatasets, (e: Error) => setError(e.message))
+    api.freshness.list().then(
+      (list) => setFreshness(new Map(list.map((f) => [f.dataset, f]))),
+      () => setFreshness(new Map()),
+    )
   }, [])
 
   const needle = q.trim().toLowerCase()
@@ -154,6 +165,7 @@ function DatasetList({
               <th scope="col">名称</th>
               <th scope="col">数据源 · 主表</th>
               <th scope="col">状态</th>
+              <th scope="col">数据截至</th>
               <th scope="col">字段</th>
               <th scope="col">指标</th>
               <th scope="col">更新</th>
@@ -174,6 +186,9 @@ function DatasetList({
                 <td>
                   <DatasetStatusBadge status={d.status} />
                 </td>
+                <td>
+                  <FreshnessCell f={freshness.get(d.key)} />
+                </td>
                 <td>{d.fields}</td>
                 <td>{d.metrics}</td>
                 <td>
@@ -186,5 +201,17 @@ function DatasetList({
         </table>
       )}
     </>
+  )
+}
+
+function FreshnessCell({ f }: { f: DatasetFreshness | undefined }) {
+  if (!f) return <span className="muted">—</span>
+  return (
+    <span title={f.note ?? f.ruleText ?? undefined}>
+      {shortDay(f.latest)}
+      {(f.status === 'LATE' || f.status === 'UNKNOWN') && (
+        <span className={`badge status-${statusTone(f.status)}`}>{f.statusLabel}</span>
+      )}
+    </span>
   )
 }

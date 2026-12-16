@@ -41,13 +41,15 @@ final class SubscriptionRunner {
    * @param owner the creator's profile
    * @param recipients profile lookup; an exception explains why a recipient is skipped
    * @param firedAt schedule time (or click time)
+   * @param footer blocks added under every message (data freshness)
    * @return overall status, summary and per-recipient results
    */
   RunOutcome run(
       MonitorItem item,
       UserProfile owner,
       Function<String, UserProfile> recipients,
-      Instant firedAt) {
+      Instant firedAt,
+      List<MessageBlock> footer) {
     SubscriptionSpec spec = (SubscriptionSpec) item.spec();
     DashboardSpec board;
     try {
@@ -76,18 +78,13 @@ final class SubscriptionRunner {
         results.add(new RecipientResult(user, Status.SKIPPED, e.getMessage()));
         continue;
       }
-      results.add(send(item, spec, widgets, p, title, firedAt));
+      results.add(send(item, spec, widgets, p, new Heading(title, firedAt, footer)));
     }
     return RunOutcome.of(results, false);
   }
 
   private RecipientResult send(
-      MonitorItem item,
-      SubscriptionSpec spec,
-      List<Widget> widgets,
-      UserProfile p,
-      String title,
-      Instant firedAt) {
+      MonitorItem item, SubscriptionSpec spec, List<Widget> widgets, UserProfile p, Heading h) {
     String user = p.userId();
     try {
       if (dashboards.get(p.scope(), spec.dashboard()).published() == null) {
@@ -137,6 +134,7 @@ final class SubscriptionRunner {
     if (spec.skipEmpty() && dataWidgets > 0 && withData == 0) {
       return new RecipientResult(user, Status.SKIPPED, "所有组件都没有数据，未发送");
     }
+    blocks.addAll(h.footer());
     MessageBody body =
         new MessageBody(
             blocks, List.of(new MessageAction("open_dashboard", "打开看板", spec.dashboard())));
@@ -146,12 +144,15 @@ final class SubscriptionRunner {
             spec.channels(),
             InboxMessage.Kind.SUBSCRIPTION,
             item.id(),
-            "sub:" + item.id() + ":" + firedAt.getEpochSecond(),
-            title,
+            "sub:" + item.id() + ":" + h.firedAt().getEpochSecond(),
+            h.title(),
             body);
     if (!r.delivered()) {
       return new RecipientResult(user, Status.SKIPPED, r.note());
     }
     return new RecipientResult(user, Status.SENT, r.note());
   }
+
+  /** What every recipient's message shares. */
+  private record Heading(String title, Instant firedAt, List<MessageBlock> footer) {}
 }

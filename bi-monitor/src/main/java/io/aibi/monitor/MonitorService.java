@@ -18,6 +18,7 @@ import io.aibi.monitor.MonitorRun.Status;
 import io.aibi.monitor.MonitorSpec.AlertSpec;
 import io.aibi.monitor.MonitorSpec.SubscriptionSpec;
 import io.aibi.query.QueryService;
+import io.aibi.query.protocol.SemanticQuery;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.DependentAssetProvider;
 import io.aibi.semantic.service.SemanticRepository;
@@ -27,6 +28,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -61,6 +63,8 @@ public final class MonitorService implements DependentAssetProvider {
   private final SubscriptionRunner subscriptions;
   private final AlertRunner alerts;
   private volatile Instant lastPurge = Instant.EPOCH;
+  private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm");
+  private volatile DataReadiness readiness = DataReadiness.ALWAYS;
 
   public MonitorService(
       MonitorStore store,
@@ -86,6 +90,11 @@ public final class MonitorService implements DependentAssetProvider {
     this.alerts = new AlertRunner(evaluator, deliverer);
   }
 
+  /** Where scheduled sends learn whether their data is updated; by default it always is. */
+  public void useReadiness(DataReadiness check) {
+    this.readiness = check;
+  }
+
   /**
    * An item as listed.
    *
@@ -97,6 +106,7 @@ public final class MonitorService implements DependentAssetProvider {
    * @param condition the alert condition as it reads, or null for subscriptions
    * @param last the latest run, or null
    * @param canEdit whether the caller may change it
+   * @param waiting why a due run is being held for its data, or null
    */
   public record ItemView(
       MonitorItem item,
@@ -106,7 +116,8 @@ public final class MonitorService implements DependentAssetProvider {
       String target,
       @Nullable String condition,
       @Nullable MonitorRun last,
-      boolean canEdit) {}
+      boolean canEdit,
+      @Nullable String waiting) {}
 
   /**
    * A user who can receive messages.
@@ -226,7 +237,56 @@ public final class MonitorService implements DependentAssetProvider {
         target,
         condition,
         last.isEmpty() ? null : last.get(0),
-        canEdit(i, s));
+        canEdit(i, s),
+        waiting(i));
+  }
+
+  /** Why a due run is being held, when it is. */
+  private @Nullable String waiting(MonitorItem i) {
+    Instant due = i.enabled() && i.spec().readiness().hold() ? next(i) : null;
+    if (due == null || due.isAfter(clock.instant())) {
+      return null;
+    }
+    DataReadiness.Check c = check(i);
+    if (c.ready()) {
+      return null;
+    }
+    Instant until = due.plus(Duration.ofHours(i.spec().readiness().maxHours()));
+    return "等待数据更新：" + c.reason() + "（最晚等到 " + TIME.format(until.atZone(zone)) + "）";
+  }
+
+  /** The readiness of the item's data; ready when it cannot be told. */
+  DataReadiness.Check check(MonitorItem i) {
+    try {
+      List<String> metrics;
+      LocalDate through = null;
+      if (i.spec() instanceof AlertSpec a) {
+        metrics = List.of(a.metric());
+        through = a.grain().period(today())[1];
+      } else {
+        metrics = subscriptionMetrics(i);
+      }
+      return readiness.check(i.tenant(), metrics, through);
+    } catch (RuntimeException e) {
+      return DataReadiness.Check.READY;
+    }
+  }
+
+  private List<String> subscriptionMetrics(MonitorItem i) {
+    SubscriptionSpec sub = (SubscriptionSpec) i.spec();
+    UserProfile owner = recipient(i.tenant(), i.owner());
+    DashboardSpec board = dashboards.get(owner.scope(), sub.dashboard()).published();
+    if (board == null) {
+      return List.of();
+    }
+    List<String> out = new ArrayList<>();
+    for (DashboardSpec.Widget w : board.widgets()) {
+      SemanticQuery q = w.query();
+      if (q != null && (sub.widgets().isEmpty() || sub.widgets().contains(w.id()))) {
+        q.metrics().forEach(m -> out.add(m.metric()));
+      }
+    }
+    return out.stream().distinct().toList();
   }
 
   private String dashboardTitle(Scope s, String id) {
@@ -454,7 +514,23 @@ public final class MonitorService implements DependentAssetProvider {
   /** Runs an item now, outside its schedule. */
   public MonitorRun runNow(Scope s, String id) {
     MonitorItem i = editable(s, id);
-    return run(i, clock.instant(), true);
+    return run(i, clock.instant(), true, null);
+  }
+
+  /** A run skipped because the data was still late at the end of the hold. */
+  private MonitorRun skipped(MonitorItem item, Instant firedAt, String reason) {
+    MonitorRun run =
+        new MonitorRun(
+            Ids.newId("run"),
+            item.id(),
+            firedAt,
+            false,
+            Status.SKIPPED,
+            "等待数据超时，本次未发送：" + reason,
+            List.of(),
+            clock.instant());
+    store.addRun(run);
+    return run;
   }
 
   /**
@@ -479,11 +555,27 @@ public final class MonitorService implements DependentAssetProvider {
         latest = n;
         n = cron.next(latest);
       }
+      String late = null;
+      if (i.spec().readiness().hold()) {
+        DataReadiness.Check c = check(i);
+        if (!c.ready()) {
+          Readiness r = i.spec().readiness();
+          if (now.isBefore(latest.toInstant().plus(Duration.ofHours(r.maxHours())))) {
+            continue;
+          }
+          late = c.reason();
+          if (r.onTimeout() == Readiness.OnTimeout.SKIP) {
+            Instant fired = latest.toInstant();
+            store.update(i.withFired(fired)).ifPresent(x -> ran.add(skipped(x, fired, c.reason())));
+            continue;
+          }
+        }
+      }
       Optional<MonitorItem> claimed = store.update(i.withFired(latest.toInstant()));
       if (claimed.isEmpty()) {
         continue;
       }
-      ran.add(run(claimed.get(), latest.toInstant(), false));
+      ran.add(run(claimed.get(), latest.toInstant(), false, late));
     }
     if (Duration.between(lastPurge, now).toHours() >= 1) {
       lastPurge = now;
@@ -504,15 +596,21 @@ public final class MonitorService implements DependentAssetProvider {
     return LocalDate.ofInstant(clock.instant(), zone);
   }
 
-  private MonitorRun run(MonitorItem item, Instant firedAt, boolean manual) {
+  /**
+   * Runs an item.
+   *
+   * @param late why the data is still late when the hold ran out and it sends anyway, or null
+   */
+  private MonitorRun run(MonitorItem item, Instant firedAt, boolean manual, @Nullable String late) {
     Function<String, UserProfile> people = user -> recipient(item.tenant(), user);
+    List<MessageBlock> footer = footer(item, late);
     RunOutcome out;
     try {
       if (item.spec() instanceof AlertSpec) {
-        out = alerts.run(item, people, today());
+        out = alerts.run(item, people, today(), footer);
       } else {
         UserProfile owner = recipient(item.tenant(), item.owner());
-        out = subscriptions.run(item, owner, people, firedAt);
+        out = subscriptions.run(item, owner, people, firedAt, footer);
       }
     } catch (BiException e) {
       out = RunOutcome.failed(String.valueOf(e.getMessage()));
@@ -526,12 +624,25 @@ public final class MonitorService implements DependentAssetProvider {
             firedAt,
             manual,
             out.status(),
-            out.summary(),
+            late == null ? out.summary() : "数据未就绪仍发送 · " + out.summary(),
             out.results(),
             clock.instant());
     store.addRun(run);
     afterRun(item.id(), run);
     return run;
+  }
+
+  /** The 数据截至 line under every message, and a warning when the data is late. */
+  private List<MessageBlock> footer(MonitorItem item, @Nullable String late) {
+    List<MessageBlock> out = new ArrayList<>();
+    if (late != null) {
+      out.add(MessageBlock.note("数据可能未更新", late));
+    }
+    LocalDate latest = check(item).latest();
+    if (latest != null) {
+      out.add(MessageBlock.text(null, "数据截至 " + latest));
+    }
+    return out;
   }
 
   /** A recipient's profile, or an exception that says why they are skipped. */

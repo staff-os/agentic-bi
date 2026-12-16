@@ -1,4 +1,5 @@
 import { SseParser } from './sse'
+import type { DatasetFreshness, SyncScheduleView } from './freshness'
 import type {
   AuditEntry,
   DataSourceDraft,
@@ -138,6 +139,7 @@ export const api = {
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
   dataSources: dataSourceApi(),
   datasets: datasetApi(),
+  freshness: freshnessApi(),
   dashboards: dashboardApi(),
   monitor: monitorApi(),
   inbox: inboxApi(),
@@ -269,6 +271,23 @@ function dataSourceApi() {
       call<TablePreview>(`${one(key)}/preview${query({ schema, name })}`),
     usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
     activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
+    syncSchedule: (key: string) => call<SyncScheduleView>(`${one(key)}/sync-schedule`),
+    saveSyncSchedule: (key: string, enabled: boolean, time: string) =>
+      call<SyncScheduleView>(`${one(key)}/sync-schedule`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled, time }),
+      }),
+  }
+}
+
+function freshnessApi() {
+  const base = '/api/v1/freshness/datasets'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  return {
+    list: () => call<DatasetFreshness[]>(base),
+    get: (key: string) => call<DatasetFreshness>(one(key)),
+    check: (key: string) => call<DatasetFreshness>(`${one(key)}/check`, { method: 'POST' }),
+    updated: (key: string) => call<DatasetFreshness>(`${one(key)}/updated`, { method: 'POST' }),
   }
 }
 

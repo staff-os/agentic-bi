@@ -293,9 +293,10 @@ export function issuesFor(issues: Issue[], target: string): Issue[] {
 }
 
 /** The editor tab an issue belongs to. */
-export function tabOf(issue: Issue): 'model' | 'fields' | 'metrics' {
+export function tabOf(issue: Issue): 'model' | 'fields' | 'metrics' | 'freshness' {
   if (issue.target.startsWith('join:')) return 'model'
   if (issue.target.startsWith('metric:')) return 'metrics'
+  if (issue.target === 'freshness') return 'freshness'
   return 'fields'
 }
 
