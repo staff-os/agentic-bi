@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/chat/ChatView'
 import { MyData } from './components/chat/MyData'
@@ -14,6 +14,13 @@ import { Sidebar, type MinePage } from './components/workspace/Sidebar'
 import { api, auth } from './lib/api'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
+import {
+  createPortalBridge,
+  currentMount,
+  isEmbeddedInPortal,
+  isPortalContext,
+  type PortalBridge,
+} from './lib/portal'
 import type { DemoUser, SessionInfo } from './lib/types'
 import type { PinnedDataset } from './lib/workspace'
 
@@ -21,6 +28,20 @@ type OrgTab = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission'
 type Tab = MinePage | OrgTab
 
 const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission']
+
+const TAB_TITLES: Record<Tab, string> = {
+  chat: '问数',
+  data: '我的数据',
+  analysis: '自助分析',
+  dashboard: '看板',
+  monitor: '订阅与告警',
+  inbox: '消息中心',
+  catalog: '指标目录',
+  datasource: '数据源',
+  dataset: '数据集',
+  steward: '口径治理',
+  permission: '数据权限',
+}
 
 /** Below this width the side bar starts collapsed. */
 const NARROW = 900
@@ -62,9 +83,18 @@ function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
 }
 
 export function App() {
+  const portalMode = isPortalContext()
+  const embedded = isEmbeddedInPortal()
+  const bridgeRef = useRef<PortalBridge | null>(null)
   const [user, setUser] = useState<string | null>(() =>
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
+  const [displayName, setDisplayName] = useState<string | null>(() =>
+    auth.token() ? sessionStorage.getItem('bi.user') : null,
+  )
+  const [authMode, setAuthMode] = useState<'staffos' | 'jwt'>('jwt')
+  const [booting, setBooting] = useState(() => !auth.token() && portalMode)
+  const [portalError, setPortalError] = useState<string | null>(null)
   // A shared dashboard link (?dashboard=…&view=…) opens that dashboard first.
   const [link] = useState(() => linkTarget(window.location.search))
   const [tab, setTab] = useState<Tab>(link ? 'dashboard' : 'chat')
@@ -96,6 +126,46 @@ export function App() {
   const [pinned, setPinned] = useState<PinnedDataset[]>([])
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < NARROW)
   const org = (ORG_TABS as string[]).includes(tab)
+
+  useEffect(() => {
+    const bridge = createPortalBridge()
+    bridgeRef.current = bridge
+    return () => {
+      bridge.destroy()
+      bridgeRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const pageTitle = `${TAB_TITLES[tab]} - 智析 BI`
+    document.title = pageTitle
+    const mount = currentMount()
+    const base = mount ? `${mount.mountPath}/` : '/'
+    bridgeRef.current?.notifyRouteChange(base + window.location.search, pageTitle)
+  }, [tab])
+
+  useEffect(() => {
+    if (user || !portalMode) return
+    let cancelled = false
+    api
+      .me()
+      .then((me) => {
+        if (cancelled) return
+        setUser(me.userId)
+        setDisplayName(me.displayName || me.userId)
+        setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
+        setPortalError(null)
+        setBooting(false)
+      })
+      .catch((e: Error) => {
+        if (cancelled) return
+        setPortalError(e.message)
+        setBooting(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user, portalMode])
 
   useEffect(() => {
     if (!user) return
@@ -173,11 +243,50 @@ export function App() {
   }
 
   if (!user) {
+    if (booting) {
+      return (
+        <main className="signin">
+          <h1>智析 BI</h1>
+          <p>正在校验 StaffOS 会话…</p>
+        </main>
+      )
+    }
+    if (portalMode && portalError) {
+      return (
+        <main className="signin">
+          <h1>智析 BI</h1>
+          <p role="alert">无法完成 StaffOS 登录校验：{portalError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setPortalError(null)
+              setBooting(true)
+              api
+                .me()
+                .then((me) => {
+                  setUser(me.userId)
+                  setDisplayName(me.displayName || me.userId)
+                  setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
+                  setBooting(false)
+                })
+                .catch((e: Error) => {
+                  setPortalError(e.message)
+                  setBooting(false)
+                })
+            }}
+          >
+            重试
+          </button>
+        </main>
+      )
+    }
     return (
       <SignIn
         onSignedIn={(u) => {
           sessionStorage.setItem('bi.user', u)
           setUser(u)
+          setDisplayName(u)
+          setAuthMode('jwt')
         }}
       />
     )
@@ -215,16 +324,19 @@ export function App() {
         >
           消息{unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
         </button>
-        <span className="user">{user}</span>
-        <button
-          type="button"
-          onClick={() => {
-            auth.clear()
-            setUser(null)
-          }}
-        >
-          退出
-        </button>
+        <span className="user">{displayName ?? user}</span>
+        {!(authMode === 'staffos' && embedded) && (
+          <button
+            type="button"
+            onClick={() => {
+              auth.clear()
+              setUser(null)
+              setDisplayName(null)
+            }}
+          >
+            退出
+          </button>
+        )}
       </header>
       {org ? (
         <div className="org">

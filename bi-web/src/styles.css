@@ -17,6 +17,28 @@
   background: var(--bg);
 }
 
+:root[data-theme='dark'] {
+  --bg: #11161f;
+  --panel: #18202c;
+  --ink: #e6ecf5;
+  --muted: #9aa7bd;
+  --line: #2a3547;
+  --accent: #5b8cff;
+  --warn: #f0b429;
+  --bad: #f97066;
+}
+
+:root[data-theme='blue-nssa'] {
+  --bg: #f2f6fc;
+  --panel: #ffffff;
+  --ink: #14223a;
+  --muted: #4b5e7a;
+  --line: #d4e0f2;
+  --accent: #165dff;
+  --warn: #b4690e;
+  --bad: #cb2634;
+}
+
 * {
   box-sizing: border-box;
 }

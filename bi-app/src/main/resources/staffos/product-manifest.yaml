@@ -1,0 +1,90 @@
+schemaVersion: "1.0"
+product:
+  key: bi
+  name: 智析 BI
+  version: 0.1.0
+  productLine: DATA
+  embedMode: iframe-sdk
+  sort: 40
+  description: AI 原生商业智能平台：语义问数、自助分析、看板、指标口径治理与数据权限
+routing:
+  frontend:
+    mountPath: /apps/bi
+    uri: http://bi-web:80
+    healthCheck: /index.html
+    requiredPermission: bi:entry
+  backend:
+    mountPath: /api/bi
+    uri: http://bi-api:8080
+    stripPrefix: 2
+    healthCheck: /actuator/health
+    responseTimeoutMs: 300000
+    ssePaths:
+      - /api/v1/sessions/*/events
+menus:
+  - code: bi:entry
+    name: 智析 BI
+    path: /
+    permissions:
+      - code: bi:query:use
+        name: 问数与指标查询
+        type: API
+        method: GET
+        url: /api/v1/semantic/catalog
+      - code: bi:dashboard:edit
+        name: 创建与管理看板
+        type: API
+        method: POST
+        url: /api/v1/dashboards
+      - code: bi:steward:manage
+        name: 数据源与模型治理
+        type: API
+        method: POST
+        url: /api/v1/datasources
+      - code: bi:sql:explore
+        name: 探索式 SQL 查询
+        type: API
+        method: POST
+        url: /api/v1/sql/execute
+      - code: bi:permission:admin
+        name: 数据权限管理
+        type: API
+        method: GET
+        url: /api/v1/permissions/datasets
+roleTemplates:
+  - code: bi:viewer
+    name: BI 查看者
+    description: 查看语义目录、问数对话和已共享的看板与分析
+    strategy: init_only
+    grants:
+      - bi:entry
+      - bi:query:use
+  - code: bi:analyst
+    name: BI 分析师
+    description: 问数分析、自助分析台、创建与发布看板、配置订阅与告警
+    strategy: init_only
+    grants:
+      - bi:entry
+      - bi:query:use
+      - bi:dashboard:edit
+  - code: bi:steward
+    name: BI 数据管理员
+    description: 维护数据源、数据集建模、指标口径变更评审与探索式 SQL
+    strategy: init_only
+    grants:
+      - bi:entry
+      - bi:query:use
+      - bi:dashboard:edit
+      - bi:steward:manage
+      - bi:sql:explore
+  - code: bi:admin
+    name: BI 平台管理员
+    description: 智析 BI 全部功能与行级数据权限、脱敏策略管理
+    strategy: init_only
+    grants:
+      - bi:entry
+      - bi:query:use
+      - bi:dashboard:edit
+      - bi:steward:manage
+      - bi:sql:explore
+      - bi:permission:admin

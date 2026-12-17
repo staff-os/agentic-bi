@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config'
 
 // The dev server proxies the API to the Spring Boot app; production builds are served by it.
 export default defineConfig({
+  base: './',
   plugins: [react()],
   server: {
     port: 5173,

@@ -1,0 +1,93 @@
+name: staffos-bi
+
+services:
+  bi-meta:
+    image: postgres:16-alpine
+    container_name: staffos-bi-meta
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${BI_DB_NAME:-bi}
+      POSTGRES_USER: ${BI_DB_USER:-bi}
+      POSTGRES_PASSWORD: ${BI_DB_PASSWORD:?BI_DB_PASSWORD must be set}
+    volumes:
+      - bi_meta:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${BI_DB_USER:-bi} -d ${BI_DB_NAME:-bi}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - bi_internal
+
+  bi-api:
+    image: ${JAVA_IMAGE:-eclipse-temurin:21-jre}
+    container_name: staffos-bi-api
+    restart: unless-stopped
+    depends_on:
+      bi-meta:
+        condition: service_healthy
+    volumes:
+      - ./bi-app.jar:/app/bi-app.jar:ro
+    entrypoint:
+      - java
+      - -Xms256m
+      - -Xmx1024m
+      - -XX:+UseG1GC
+      - -jar
+      - /app/bi-app.jar
+    environment:
+      SERVER_PORT: 8080
+      BI_DB_URL: jdbc:postgresql://bi-meta:5432/${BI_DB_NAME:-bi}
+      BI_DB_USER: ${BI_DB_USER:-bi}
+      BI_DB_PASSWORD: ${BI_DB_PASSWORD:?BI_DB_PASSWORD must be set}
+      BI_JWT_SECRET: ${BI_JWT_SECRET:?BI_JWT_SECRET must be set}
+      BI_DATASOURCE_SECRET_KEY: ${BI_DATASOURCE_SECRET_KEY:?BI_DATASOURCE_SECRET_KEY must be set}
+      BI_DATASOURCE_ALLOW_EMBEDDED: ${BI_DATASOURCE_ALLOW_EMBEDDED:-false}
+      BI_SECURITY_STAFFOS_ENABLED: "true"
+      BI_SECURITY_STAFFOS_GATEWAY_URL: ${BI_SECURITY_STAFFOS_GATEWAY_URL:-http://platform-gateway:20000}
+      BI_SECURITY_STAFFOS_PRODUCT_KEY: ${BI_SECURITY_STAFFOS_PRODUCT_KEY:-bi}
+      BI_SECURITY_STAFFOS_SESSION_COOKIE: ${BI_SECURITY_STAFFOS_SESSION_COOKIE:-STAFFOS_SID}
+      BI_SECURITY_STAFFOS_CACHE_TTL: ${BI_SECURITY_STAFFOS_CACHE_TTL:-15s}
+      BI_PLATFORM_DEMO_ENABLED: ${BI_PLATFORM_DEMO_ENABLED:-true}
+      BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || curl -fsS http://127.0.0.1:8080/actuator/health"]
+      start_period: 30s
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      bi_internal: {}
+      platform:
+        aliases:
+          - bi-api
+
+  bi-web:
+    image: ${NGINX_IMAGE:-nginx:latest}
+    container_name: staffos-bi-web
+    restart: unless-stopped
+    depends_on:
+      bi-api:
+        condition: service_healthy
+    volumes:
+      - ./dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks:
+      platform:
+        aliases:
+          - bi-web
+
+networks:
+  bi_internal:
+    internal: true
+  platform:
+    external: true
+    name: platform_net
+
+volumes:
+  bi_meta:

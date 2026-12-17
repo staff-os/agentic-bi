@@ -40,6 +40,12 @@ bi:
   security:
     jwt-secret: ${BI_JWT_SECRET:}
     issuer-uri: ${BI_OIDC_ISSUER:}
+    staffos:
+      enabled: ${BI_SECURITY_STAFFOS_ENABLED:false}
+      gateway-url: ${BI_SECURITY_STAFFOS_GATEWAY_URL:}
+      product-key: ${BI_SECURITY_STAFFOS_PRODUCT_KEY:bi}
+      session-cookie: ${BI_SECURITY_STAFFOS_SESSION_COOKIE:STAFFOS_SID}
+      cache-ttl: ${BI_SECURITY_STAFFOS_CACHE_TTL:15s}
   limits:
     default-rows: 1000
     max-rows: 10000
@@ -51,7 +57,7 @@ bi:
   datasource:
     # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
     secret-key: ${BI_DATASOURCE_SECRET_KEY:}
-    allow-embedded: false
+    allow-embedded: ${BI_DATASOURCE_ALLOW_EMBEDDED:false}
     block-link-local: true
     blocked-hosts:
       - metadata.google.internal
@@ -65,9 +71,9 @@ bi:
     semantic-models:
       - classpath*:semantic/*.yaml
     demo:
-      enabled: false
+      enabled: ${BI_PLATFORM_DEMO_ENABLED:false}
     llm:
-      enabled: false
+      enabled: ${BI_PLATFORM_LLM_ENABLED:false}
     analysis:
       ratio-threshold: 0.03
       point-threshold: 0.002
