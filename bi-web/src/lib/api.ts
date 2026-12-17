@@ -5,6 +5,14 @@ import {
   type SavedQuestion,
 } from './conversation'
 import { SseParser } from './sse'
+import type {
+  AnalysisLayout,
+  AnalysisRun,
+  AnalysisSummary,
+  FieldPanel,
+  OpenedAnalysis,
+  SaveAnalysis,
+} from './analysis'
 import { fileNameOf } from './dashboardView'
 import type { DatasetFreshness, SyncScheduleView } from './freshness'
 import type {
@@ -62,6 +70,7 @@ import type {
   DashboardView,
   DataView,
   QuestionWidget,
+  SemanticQuery,
   Visibility,
   Widget,
 } from './dashboard'
@@ -180,6 +189,7 @@ export const api = {
   freshness: freshnessApi(),
   metrics: metricApi(),
   dashboards: dashboardApi(),
+  analysis: analysisApi(),
   monitor: monitorApi(),
   inbox: inboxApi(),
   permissions: permissionApi(),
@@ -505,6 +515,58 @@ function dashboardApi() {
       return {
         blob: await res.blob(),
         fileName: fileNameOf(res.headers.get('Content-Disposition'), '看板.xlsx'),
+      }
+    },
+  }
+}
+
+function analysisApi() {
+  const one = (id: string) => `/api/v1/analyses/${encodeURIComponent(id)}`
+  return {
+    fields: () => call<FieldPanel>('/api/v1/analysis/fields'),
+    run: (layout: AnalysisLayout) =>
+      call<AnalysisRun>('/api/v1/analysis/run', { method: 'POST', body: JSON.stringify(layout) }),
+    fromQuery: (q: SemanticQuery) =>
+      call<{ layout: AnalysisLayout; dropped: string[] }>('/api/v1/analysis/from-query', {
+        method: 'POST',
+        body: JSON.stringify(q),
+      }),
+    values: (dimension: string) =>
+      call<string[]>(`/api/v1/analysis/dimensions/${encodeURIComponent(dimension)}/values`),
+    list: (scope: 'mine' | 'shared') =>
+      call<AnalysisSummary[]>(`/api/v1/analyses${query({ scope })}`),
+    get: (id: string) => call<OpenedAnalysis>(one(id)),
+    create: (body: SaveAnalysis) =>
+      call<OpenedAnalysis>('/api/v1/analyses', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: string, body: SaveAnalysis) =>
+      call<OpenedAnalysis>(one(id), { method: 'PUT', body: JSON.stringify(body) }),
+    share: (id: string, shared: boolean) =>
+      call<OpenedAnalysis>(`${one(id)}/sharing`, {
+        method: 'PUT',
+        body: JSON.stringify({ shared }),
+      }),
+    remove: (id: string) => call<undefined>(one(id), { method: 'DELETE' }),
+    /** The result as an Excel or CSV file, with column labels and the total row. */
+    export: async (
+      layout: AnalysisLayout,
+      format: 'xlsx' | 'csv',
+      title: string,
+    ): Promise<{ blob: Blob; fileName: string }> => {
+      const headers = new Headers({ 'Content-Type': 'application/json' })
+      const token = auth.token()
+      if (token) headers.set('Authorization', `Bearer ${token}`)
+      const res = await fetch(`/api/v1/analysis/export${query({ format, title })}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(layout),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
+        throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '导出失败')
+      }
+      return {
+        blob: await res.blob(),
+        fileName: fileNameOf(res.headers.get('Content-Disposition'), `${title}.${format}`),
       }
     },
   }

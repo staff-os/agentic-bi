@@ -34,6 +34,8 @@ export interface QueryResult {
   status: string
   columns: Column[]
   rows: Record<string, unknown>[]
+  /** The grand total row, when asked for. */
+  total?: Record<string, unknown> | null
   rowCount: number
   truncated: boolean
   resultId: string

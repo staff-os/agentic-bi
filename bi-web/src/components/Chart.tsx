@@ -1,15 +1,23 @@
 import { useEffect, useRef } from 'react'
-import { BarChart, LineChart } from 'echarts/charts'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
 import type { ChartSpec, QueryResult } from '../lib/types'
 
-echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, SVGRenderer])
+echarts.use([
+  BarChart,
+  LineChart,
+  PieChart,
+  GridComponent,
+  LegendComponent,
+  TooltipComponent,
+  SVGRenderer,
+])
 
 /**
- * Line or bar chart for a query result, following the agent's chart suggestion. With onPick,
- * clicking a bar (its category) or a line (its series) reports the column and value; the same
+ * Line, bar, horizontal bar, stacked bar or pie chart for a query result. With onPick, clicking a
+ * bar or slice (its category) or a line (its series) reports the column and value; the same
  * choices are offered as buttons for keyboard users.
  */
 export function Chart({
@@ -38,29 +46,56 @@ export function Chart({
     const seriesKeys = spec.series
       ? [...new Set(result.rows.map((r) => String(r[spec.series as string])))]
       : spec.y
+    const metricOf = (key: string) => (spec.series ? spec.y[0] : key)
+    if (spec.type === 'pie') {
+      const metric = spec.y[0] ?? ''
+      chart.setOption({
+        tooltip: { trigger: 'item' },
+        legend: { show: true, type: 'scroll', bottom: 0 },
+        series: [
+          {
+            type: 'pie',
+            radius: ['35%', '65%'],
+            name: label(metric),
+            data: result.rows.map((r) => ({ name: String(r[x]), value: r[metric] as number })),
+          },
+        ],
+      })
+    }
+    const horizontal = spec.type === 'hbar'
     const series = seriesKeys.map((key) => ({
       name: spec.series ? key : label(key),
       type: spec.type === 'line' ? ('line' as const) : ('bar' as const),
+      ...(spec.type === 'stacked' ? { stack: 'total' } : {}),
       data: categories.map((cat) => {
         const row = result.rows.find(
           (r) => String(r[x]) === cat && (!spec.series || String(r[spec.series]) === key),
         )
-        const metric = spec.series ? spec.y[0] : key
+        const metric = metricOf(key)
         return row && metric ? (row[metric] as number | null) : null
       }),
     }))
-    chart.setOption({
-      tooltip: { trigger: 'axis' },
-      legend: { show: series.length > 1 },
-      grid: { left: 60, right: 20, top: 30, bottom: 30 },
-      xAxis: { type: 'category', data: categories },
-      yAxis: { type: 'value' },
-      series,
-    })
+    const category = { type: 'category' as const, data: categories }
+    const value = { type: 'value' as const }
+    if (spec.type !== 'pie') {
+      chart.setOption({
+        tooltip: { trigger: 'axis' },
+        legend: { show: series.length > 1, type: 'scroll', top: 0 },
+        grid: {
+          left: horizontal ? 90 : 60,
+          right: 20,
+          top: series.length > 1 ? 40 : 30,
+          bottom: 30,
+        },
+        xAxis: horizontal ? value : category,
+        yAxis: horizontal ? { ...category, inverse: true } : value,
+        series,
+      })
+    }
     chart.on('click', (p) => {
       const pick = pickRef.current
       if (!pick) return
-      if (spec.type === 'bar') pick(x, String(p.name))
+      if (spec.type !== 'line') pick(x, String(p.name))
       else if (spec.series) pick(spec.series, String(p.seriesName))
     })
     const resize = () => chart.resize()
@@ -72,7 +107,7 @@ export function Chart({
   }, [spec, result])
 
   if (!spec.x || spec.type === 'kpi' || spec.type === 'table') return null
-  const pickColumn = spec.type === 'bar' ? spec.x : spec.series
+  const pickColumn = spec.type === 'line' ? spec.series : spec.x
   const choices = pickColumn ? [...new Set(result.rows.map((r) => String(r[pickColumn])))] : []
   return (
     <>

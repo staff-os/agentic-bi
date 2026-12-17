@@ -1,3 +1,4 @@
+import type { SemanticQuery } from '../lib/dashboard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, followSession } from '../lib/api'
 import { turnContext, type AskOptions, type SavedQuestion } from '../lib/conversation'
@@ -12,6 +13,7 @@ export function ChatView({
   autoAsk = false,
   canBuildDashboards = false,
   onOpenDashboard,
+  onOpenAnalysis,
 }: {
   initialText?: string
   /** Ask initialText right away instead of only filling the box (e.g. 分析原因 from an alert). */
@@ -19,6 +21,8 @@ export function ChatView({
   /** Show 添加到看板 on answers (analysts, data stewards, admins). */
   canBuildDashboards?: boolean
   onOpenDashboard?: (id: string) => void
+  /** Opens an answer's query in 分析. */
+  onOpenAnalysis?: (query: SemanticQuery) => void
 }) {
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [current, setCurrent] = useState<string | null>(null)
@@ -186,6 +190,7 @@ export function ChatView({
               savedQuestions={savedSet}
               canBuildDashboards={canBuildDashboards}
               onOpenDashboard={onOpenDashboard}
+              onOpenAnalysis={onOpenAnalysis}
             />
           ))}
           {busy && (

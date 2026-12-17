@@ -199,6 +199,7 @@ function AnswerCard({
   savedQuestions,
   canBuildDashboards,
   onOpenDashboard,
+  onOpenAnalysis,
 }: {
   event: SessionEvent
   asked: string
@@ -207,6 +208,8 @@ function AnswerCard({
   savedQuestions?: ReadonlySet<string>
   canBuildDashboards: boolean
   onOpenDashboard?: (id: string) => void
+  /** Opens the answer's query in the analysis workbench. */
+  onOpenAnalysis?: (query: SemanticQuery) => void
 }) {
   const p = event.payload
   const [adding, setAdding] = useState(false)
@@ -287,6 +290,11 @@ function AnswerCard({
               添加到看板
             </button>
           )}
+          {query && onOpenAnalysis && (
+            <button type="button" onClick={() => onOpenAnalysis(query)}>
+              在分析中打开
+            </button>
+          )}
           {standalone && (
             <button
               type="button"
@@ -336,6 +344,7 @@ export function EventCard({
   savedQuestions,
   canBuildDashboards = false,
   onOpenDashboard,
+  onOpenAnalysis,
 }: {
   event: SessionEvent
   planNodes: Record<string, TaskNode[]>
@@ -347,6 +356,7 @@ export function EventCard({
   savedQuestions?: ReadonlySet<string>
   canBuildDashboards?: boolean
   onOpenDashboard?: (id: string) => void
+  onOpenAnalysis?: (query: SemanticQuery) => void
 }) {
   const p = event.payload
   switch (event.type) {
@@ -362,6 +372,7 @@ export function EventCard({
           savedQuestions={savedQuestions}
           canBuildDashboards={canBuildDashboards}
           onOpenDashboard={onOpenDashboard}
+          onOpenAnalysis={onOpenAnalysis}
         />
       )
     case 'clarification':

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/ChatView'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { DashboardsView } from './components/dashboard/DashboardsView'
@@ -9,12 +10,14 @@ import { MonitorView } from './components/monitor/MonitorView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { api, auth } from './lib/api'
+import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
 import type { DemoUser } from './lib/types'
 
 type Tab =
   | 'chat'
   | 'dashboard'
+  | 'analysis'
   | 'monitor'
   | 'catalog'
   | 'datasource'
@@ -80,6 +83,8 @@ export function App() {
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(link?.dashboard ?? null)
   const [canBuild, setCanBuild] = useState(false)
+  // An answer's query to open in 分析.
+  const [analysisQuery, setAnalysisQuery] = useState<SemanticQuery | null>(null)
   const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
@@ -118,6 +123,7 @@ export function App() {
     setOpenDataset(null)
     setOpenMetric(null)
     setBoard(null)
+    setAnalysisQuery(null)
     setItem(null)
     setVisit((v) => v + 1)
   }
@@ -135,6 +141,7 @@ export function App() {
   const tabs: [Tab, string][] = [
     ['chat', '问数'],
     ['dashboard', '看板'],
+    ['analysis', '分析'],
     ['monitor', '订阅与告警'],
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
@@ -184,6 +191,23 @@ export function App() {
           initialText={question}
           autoAsk={autoAsk}
           canBuildDashboards={canBuild}
+          onOpenDashboard={(id) => {
+            setBoard(id)
+            setTab('dashboard')
+            setVisit((v) => v + 1)
+          }}
+          onOpenAnalysis={(q) => {
+            setAnalysisQuery(q)
+            setTab('analysis')
+            setVisit((v) => v + 1)
+          }}
+        />
+      )}
+      {tab === 'analysis' && (
+        <AnalysisView
+          key={visit}
+          fromQuery={analysisQuery}
+          canSave={canBuild}
           onOpenDashboard={(id) => {
             setBoard(id)
             setTab('dashboard')

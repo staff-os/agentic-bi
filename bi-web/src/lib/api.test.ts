@@ -3,6 +3,7 @@ import { ApiError, api, auth, followSession } from './api'
 import type { SessionEvent } from './types'
 import type { DatasetSpec, JoinSpec } from './dataset'
 import type { DashboardSpec, Widget } from './dashboard'
+import { blankLayout } from './analysis'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -563,5 +564,73 @@ describe('dashboard api', () => {
     expect(body(10)).toEqual({ comment: null })
     expect(body(11)).toEqual({ comment: 'no' })
     expect(body(14)).toEqual({ metric: comp, dimension: 'area' })
+  })
+})
+
+describe('analysis api', () => {
+  const layout = blankLayout()
+
+  it('calls every analysis endpoint with the right method and body', async () => {
+    const save = { title: '周报', description: '', layout, shared: false }
+    const query = { version: 'sq/1', metrics: [{ metric: 'gmv' }], dimensions: [] }
+    const calls: [() => Promise<unknown>, string, string, unknown][] = [
+      [() => api.analysis.fields(), '/api/v1/analysis/fields', 'GET', undefined],
+      [() => api.analysis.run(layout), '/api/v1/analysis/run', 'POST', layout],
+      [() => api.analysis.fromQuery(query), '/api/v1/analysis/from-query', 'POST', query],
+      [
+        () => api.analysis.values('area 1'),
+        '/api/v1/analysis/dimensions/area%201/values',
+        'GET',
+        undefined,
+      ],
+      [() => api.analysis.list('shared'), '/api/v1/analyses?scope=shared', 'GET', undefined],
+      [() => api.analysis.get('a 1'), '/api/v1/analyses/a%201', 'GET', undefined],
+      [() => api.analysis.create(save), '/api/v1/analyses', 'POST', save],
+      [() => api.analysis.update('a', save), '/api/v1/analyses/a', 'PUT', save],
+      [() => api.analysis.share('a', true), '/api/v1/analyses/a/sharing', 'PUT', { shared: true }],
+    ]
+    for (const [i, [fn, url, method, body]] of calls.entries()) {
+      fetchMock.mockResolvedValueOnce(json({}))
+      await fn()
+      expect(fetchMock.mock.calls[i]?.[0]).toBe(url)
+      expect(fetchMock.mock.calls[i]?.[1]?.method ?? 'GET').toBe(method)
+      if (body !== undefined)
+        expect(JSON.parse(String(fetchMock.mock.calls[i]?.[1]?.body))).toEqual(body)
+    }
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(api.analysis.remove('a')).resolves.toBeUndefined()
+  })
+
+  it('exports the result as a file', async () => {
+    auth.set('tok')
+    fetchMock.mockResolvedValueOnce(
+      new Response('PK', {
+        status: 200,
+        headers: { 'Content-Disposition': "attachment; filename*=UTF-8''%E5%88%86%E6%9E%90.xlsx" },
+      }),
+    )
+    const file = await api.analysis.export(layout, 'xlsx', '分析')
+    expect(file.fileName).toBe('分析.xlsx')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      '/api/v1/analysis/export?format=xlsx&title=%E5%88%86%E6%9E%90',
+    )
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer tok',
+    )
+    fetchMock.mockResolvedValueOnce(
+      json({ code: 'BAD_LAYOUT', message: '请至少选择一个指标' }, 400),
+    )
+    await expect(api.analysis.export(layout, 'csv', 'x')).rejects.toMatchObject({
+      code: 'BAD_LAYOUT',
+      message: '请至少选择一个指标',
+    })
+    auth.clear()
+    fetchMock.mockResolvedValueOnce(new Response('oops', { status: 500 }))
+    await expect(api.analysis.export(layout, 'csv', 'x')).rejects.toMatchObject({
+      code: 'HTTP_500',
+      message: '导出失败',
+    })
+    fetchMock.mockResolvedValueOnce(new Response('a,b', { status: 200 }))
+    expect((await api.analysis.export(layout, 'csv', '周报')).fileName).toBe('周报.csv')
   })
 })

@@ -25,6 +25,107 @@
         },
         "type" : "object"
       },
+      "AnalysisLayout" : {
+        "properties" : {
+          "chart" : {
+            "type" : "string"
+          },
+          "column" : {
+            "type" : "string"
+          },
+          "conditions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LayoutCondition"
+            },
+            "type" : "array"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LayoutFilter"
+            },
+            "type" : "array"
+          },
+          "limit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "metrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sort" : {
+            "$ref" : "#/components/schemas/LayoutSort"
+          },
+          "time" : {
+            "$ref" : "#/components/schemas/LayoutTime"
+          },
+          "total" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "AnalysisRun" : {
+        "properties" : {
+          "query" : {
+            "description" : "语义查询，格式见查询协议 sq/1（与 POST /api/v1/query 相同）",
+            "type" : "object"
+          },
+          "result" : {
+            "$ref" : "#/components/schemas/QueryResult"
+          }
+        },
+        "type" : "object"
+      },
+      "AnalysisSharing" : {
+        "properties" : {
+          "shared" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "AnalysisSummary" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "layout" : {
+            "$ref" : "#/components/schemas/AnalysisLayout"
+          },
+          "mine" : {
+            "type" : "boolean"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "shared" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "AnswerFeedback" : {
         "properties" : {
           "comment" : {
@@ -1202,6 +1303,35 @@
         },
         "type" : "object"
       },
+      "FieldPanel" : {
+        "properties" : {
+          "datasets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PanelDataset"
+            },
+            "type" : "array"
+          },
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PanelDimension"
+            },
+            "type" : "array"
+          },
+          "grains" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PanelMetric"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "FieldSpec" : {
         "properties" : {
           "alias" : {
@@ -1269,6 +1399,20 @@
           },
           "time" : {
             "$ref" : "#/components/schemas/TimeFilter"
+          }
+        },
+        "type" : "object"
+      },
+      "FromQuery" : {
+        "properties" : {
+          "dropped" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "layout" : {
+            "$ref" : "#/components/schemas/AnalysisLayout"
           }
         },
         "type" : "object"
@@ -1612,6 +1756,66 @@
           "w" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LayoutCondition" : {
+        "properties" : {
+          "metric" : {
+            "type" : "string"
+          },
+          "op" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LayoutFilter" : {
+        "properties" : {
+          "dimension" : {
+            "type" : "string"
+          },
+          "op" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LayoutSort" : {
+        "properties" : {
+          "by" : {
+            "type" : "string"
+          },
+          "desc" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "LayoutTime" : {
+        "properties" : {
+          "compare" : {
+            "type" : "string"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "range" : {
+            "$ref" : "#/components/schemas/TimeRange"
           }
         },
         "type" : "object"
@@ -2276,6 +2480,42 @@
         },
         "type" : "object"
       },
+      "OpenedAnalysis" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "dropped" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "editable" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "layout" : {
+            "$ref" : "#/components/schemas/AnalysisLayout"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "shared" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Options" : {
         "properties" : {
           "dataSources" : {
@@ -2326,6 +2566,84 @@
             "type" : "string"
           },
           "role" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PanelDataset" : {
+        "properties" : {
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PanelDimension" : {
+        "properties" : {
+          "child" : {
+            "type" : "string"
+          },
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parent" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PanelMetric" : {
+        "properties" : {
+          "additive" : {
+            "type" : "boolean"
+          },
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "domainName" : {
+            "type" : "string"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "type" : {
             "type" : "string"
           },
           "unit" : {
@@ -2863,6 +3181,27 @@
           },
           "targets" : {
             "$ref" : "#/components/schemas/Targets"
+          }
+        },
+        "type" : "object"
+      },
+      "SaveAnalysis" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "layout" : {
+            "$ref" : "#/components/schemas/AnalysisLayout"
+          },
+          "shared" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3682,6 +4021,324 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/analyses" : {
+      "get" : {
+        "operationId" : "listAnalyses",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "scope",
+          "required" : false,
+          "schema" : {
+            "default" : "mine",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AnalysisSummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      },
+      "post" : {
+        "operationId" : "createAnalysis",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SaveAnalysis"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedAnalysis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analyses/{id}" : {
+      "delete" : {
+        "operationId" : "deleteAnalysis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      },
+      "get" : {
+        "operationId" : "openAnalysis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedAnalysis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateAnalysis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SaveAnalysis"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedAnalysis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analyses/{id}/sharing" : {
+      "put" : {
+        "operationId" : "shareAnalysis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnalysisSharing"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenedAnalysis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/dimensions/{key}/values" : {
+      "get" : {
+        "operationId" : "analysisValues",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/export" : {
+      "post" : {
+        "operationId" : "exportAnalysis",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "format",
+          "required" : false,
+          "schema" : {
+            "default" : "xlsx",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "title",
+          "required" : false,
+          "schema" : {
+            "default" : "分析",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnalysisLayout"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/fields" : {
+      "get" : {
+        "operationId" : "analysisFields",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FieldPanel"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/from-query" : {
+      "post" : {
+        "operationId" : "analysisFromQuery",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FromQuery"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/run" : {
+      "post" : {
+        "operationId" : "runAnalysis",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnalysisLayout"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnalysisRun"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-controller" ]
+      }
+    },
     "/api/v1/audit" : {
       "get" : {
         "operationId" : "latest",

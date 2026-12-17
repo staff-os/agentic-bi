@@ -160,3 +160,24 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "指标目录" tab
     And I start creating a composite metric
     Then the page should have no "AA" accessibility violations
+
+  Scenario: The analysis list, the workbench with a result, the value menu and the save dialog
+    Given I am signed in as "sam"
+    When I open the "分析" tab
+    Then the page should have no "AA" accessibility violations
+    When I start a new analysis
+    And I add the metric "GMV"
+    And I add the row dimension "大区"
+    And I set the column dimension "渠道"
+    And I add the analysis filter "渠道" with the value "直播"
+    And I set the analysis time range to "上周"
+    And I run the analysis
+    Then the page should have no "AA" accessibility violations
+    When I choose the chart "交叉表"
+    Then the page should have no "AA" accessibility violations
+    When I choose the chart "柱状图"
+    And I pick "华东" in the chart
+    Then the page should have no "AA" accessibility violations
+    When I open the save analysis dialog
+    Then the page should have no "AA" accessibility violations
+    And I close the dialog

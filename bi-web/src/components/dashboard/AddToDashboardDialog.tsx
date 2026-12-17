@@ -7,11 +7,14 @@ import type { ChartSpec } from '../../lib/types'
 export function AddToDashboardDialog({
   query,
   chart,
+  note,
   onDone,
   onClose,
 }: {
   query: SemanticQuery
   chart: ChartSpec | undefined
+  /** Shown in the dialog, e.g. how the chart will look on a dashboard. */
+  note?: string | null
   onDone: (dashboardId: string, title: string) => void
   onClose: () => void
 }) {
@@ -132,6 +135,11 @@ export function AddToDashboardDialog({
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
+        {note && (
+          <p className="warning" role="note">
+            {note}
+          </p>
+        )}
         <p className="muted">
           加入的是这个答案的查询方式，不是当前的数字：看板打开时会按查看者的权限重新计算。
         </p>
