@@ -1,0 +1,156 @@
+<div align="center">
+
+# agentic-bi
+
+**AI-Native Agentic Business Intelligence Platform — Models Reason & Plan; the Engine Computes & Enforces Security**
+
+[![CI](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml/badge.svg)](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml)
+[![Java](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)](https://adoptium.net/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring AI](https://img.shields.io/badge/Spring%20AI-2.1-6DB33F?logo=spring&logoColor=white)](https://spring.io/projects/spring-ai)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+
+[简体中文](./README.md) · **English**
+
+</div>
+
+---
+
+**agentic-bi** is an enterprise-ready, open-source **Agentic BI platform** built with a Spring Boot 4 (Java 21) modular monolith and a React 19 + TypeScript + HeroUI v3 + ECharts 6 frontend.
+
+It is engineered around one strict architectural boundary: **LLMs handle understanding, planning, and reasoning; the deterministic engine enforces SQL compilation, metric governance, and row/column-level security.**
+
+- **No Raw LLM-Generated SQL**: Models only emit constrained semantic queries (`sq/1`). An Apache Calcite-backed compiler generates dialect-specific SQL (PostgreSQL, MySQL, StarRocks, Doris, H2) and forcefully injects row-level policies, column masking, and security clearance checks.
+- **Fast Path + Verified Slow Path**: Everyday questions run on a multi-turn NLQ fast path with context carryover, clarification prompts, and metric lineage. Complex root-cause questions run on a **Plan → Human Confirmation (HITL) → Virtual-Thread DAG Execution → Isolated Verification Agent (`bi-review`)** slow path that checks every number against query evidence before delivery.
+- **Zero-Friction Local Demo**: Ships with a built-in H2 demo warehouse and 5 persona accounts — **no external database or LLM API key required** to explore the full BI, attribution, and governance loop.
+
+<p align="center">
+  <img src="docs/assets/screenshot-attribution.png" alt="agentic-bi Deep Attribution Report and Isolated Review" width="96%" />
+  <br />
+  <em>Deep attribution report: pinpoints province &amp; channel contributors, correlates operational incidents, and passes isolated numeric verification (<code>bi-review</code>).</em>
+</p>
+
+---
+
+## Why agentic-bi?
+
+| Capability | Traditional BI | Typical Text-to-SQL Tools | **agentic-bi** |
+| --- | --- | --- | --- |
+| **SQL & Metric Accuracy** | Manual SQL per dashboard; definition drift | LLM writes raw SQL; prone to hallucinations | **LLM emits `sq/1` semantic queries**; deterministic compiler enforces versioned metric definitions |
+| **Root-Cause Attribution** | Manual drill-down across multiple dashboards | Single-shot answers without cross-checking | **Planner → Human Confirmation → Concurrent DAG → Isolated Review Agent** |
+| **Row & Column Security** | Fragmented across views and reports | Easy to bypass or forget via prompts | **Injected at compile time** across NLQ, dashboards, self-service BI, alerts & SQL gateway |
+| **Metric Governance** | Ad-hoc changes with unclear blast radius | No versioning or approval workflow | **Dual-review workflow + 8-week dry-run diff + impact analysis + one-click rollback** |
+| **Knowledge Evolution** | Tribal knowledge in docs | Lost after chat ends | Automatically extracts aliases/definitions into steward-approved cards with replay validation |
+| **Time to First Value** | Heavy setup & modeling | Requires external DB & API keys | **One-click scripts & Docker quickstart** with built-in demo warehouse and 5 role accounts |
+
+---
+
+## Quick Start (1 Minute)
+
+### Option 1: One-Click Local Launcher (Recommended)
+
+Requires **JDK 21+** and **Node.js 24+**. The script checks your toolchain, builds on first run, starts both backend and frontend, and stops both cleanly on `Ctrl+C`:
+
+```powershell
+# Windows (PowerShell)
+.\scripts\start.ps1
+```
+
+```bash
+# macOS / Linux
+./scripts/start.sh
+```
+
+Then open **http://localhost:5173** (supports `-Rebuild` / `--rebuild` and `-NoBrowser` / `--no-browser`).
+
+### Option 2: Standalone Docker Quickstart (No JDK / Node Needed)
+
+```bash
+docker compose -f docker-compose.quickstart.yml up --build
+```
+
+Then open **http://localhost:8080** (override port via `AGENTIC_BI_PORT=3000`).
+
+### Built-In Demo Accounts
+
+| Account | Role | Data Scope & Clearance | Best For Trying |
+| --- | --- | --- | --- |
+| **`sam`** | Data Steward | All regions, supply-chain domain, SQL viewer, modeling & governance (L2) | **Recommended first**: root-cause attribution, multi-turn NLQ, metric reviews, modeling |
+| **`alice`** | East China Analyst | Row policy `area = 华东` (L1) | Row-level security isolation, dashboard drill-down, self-service BI |
+| **`bob`** | South China Analyst | Row policy `area = 华南` (L1) | Comparing the exact same dashboard/subscription against `alice` |
+| **`ada`** | Platform Admin | Unrestricted + Data Permissions console (L3) | Row rules, column masking & **impersonated permission preview** |
+| **`guest`** | Viewer | Read-only, East China public fields only (L0) | Read-only viewer experience and sensitive column hiding |
+
+### 3-Minute Demo Playbook
+
+1. **Deep Attribution + Isolated Verification**: Sign in as `sam`, ask `为什么上周华东GMV下滑了`, confirm the generated plan, and watch the 5-step DAG correlate the livestreaming outage (`INC-2041`) and pass `bi-review` verification.
+2. **Multi-Turn NLQ → Self-Service BI / Dashboard**: Ask `近8周GMV趋势` → click the follow-up pill `按大区拆开` → click `在分析中打开` or `添加到看板`.
+3. **Knowledge Evolution Card**: Ask `华东一区就是华东` to generate an alias evolution card awaiting steward confirmation.
+4. **Row/Column Security Impersonation (Dark Mode)**: Sign in as `ada`, toggle Dark Mode (top-right icon), open **Enterprise → Data Permissions → Preview**, select `alice` + dataset `交易渠道日汇总`, and verify masked/blocked PII columns and row-filtered query output.
+
+### Connecting Your Own LLM (Optional)
+
+By default, `BI_PLATFORM_LLM_ENABLED=false` runs on the built-in deterministic rule parser so every demo works out of the box without API keys. To plug in OpenAI, DeepSeek, Qwen, Ollama, or any Spring AI provider, add the corresponding Spring AI starter to `bi-app/pom.xml` (for example `spring-ai-starter-model-openai`) and enable LLM mode (automatically falls back to the rule parser on errors):
+
+```bash
+export BI_PLATFORM_LLM_ENABLED=true
+export SPRING_AI_OPENAI_BASE_URL=https://api.deepseek.com
+export SPRING_AI_OPENAI_API_KEY=your-api-key
+export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
+```
+
+---
+
+## Screenshots
+
+| Multi-Turn NLQ & Trend Insights | Self-Service Analysis Workbench |
+| :---: | :---: |
+| ![Multi-Turn NLQ](docs/assets/screenshot-nlq.png) | ![Self-Service Analysis](docs/assets/screenshot-analysis.png) |
+| **Enterprise Metric Catalog & Caliber Governance** | **Dark Mode · Row/Column Security Impersonation** |
+| ![Metric Catalog & Governance](docs/assets/screenshot-metrics.png) | ![Dark Mode Data Permissions](docs/assets/screenshot-permissions-dark.png) |
+
+---
+
+## Architecture
+
+<p align="center">
+  <img src="docs/assets/architecture.svg" alt="agentic-bi Architecture Diagram" width="100%" />
+</p>
+
+Architectural boundaries are enforced in CI via ArchUnit (`ArchitectureTest`):
+- `bi-review` (isolated verification agent) depends **only** on `bi-common`.
+- Only `bi-query-engine` touches JDBC and Apache Calcite.
+- `bi-semantic` sits at the bottom layer with zero circular dependencies.
+
+### Core Modules
+
+- **Semantic & Modeling**: `bi-semantic`, `bi-modeling`, `bi-metrics`, `bi-datasource`
+- **Deterministic Query & Security**: `bi-query-engine`, `bi-permission`, `bi-freshness`, `bi-governance`
+- **Agent Runtime & Verification**: `bi-agent-runtime`, `bi-review`, `bi-skill-hub`, `bi-evolution`
+- **Consumption & Delivery**: `bi-analysis`, `bi-dashboard`, `bi-monitor`, `bi-scheduler`, `bi-web`
+- **Quality & Packaging**: `bi-app`, `bi-api-contract`, `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
+
+---
+
+## Quality Gates
+
+- **Formatting & Static Analysis**: Spotless (`google-java-format` / Prettier), Checkstyle (0 violations), SpotBugs (0 defects), JSpecify null-safety, `no-new-violations.mjs` ratchet.
+- **Testing & Contracts**: Golden SQL snapshots across 3 dialects, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line coverage on `bi-web/src/lib`, Testcontainers integration tests (`-Pci`), and Cucumber/Playwright E2E + axe accessibility checks.
+- **Secret Scanning**: Gitleaks (`.gitleaks.toml`) enforced in CI.
+
+---
+
+## Roadmap
+
+- [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
+- [ ] **MCP Server**: Expose semantic queries, metric catalog, and verified attribution as standard MCP tools for external agents.
+- [ ] **Vector & Graph Semantic Retrieval**: Integrate `pgvector` / Neo4j for large-scale metric and business term recall.
+- [ ] **Isolated Python Analytics Sandbox**: Statistical anomaly detection, forecasting, and advanced diagnostics.
+- [ ] **Expanded Connectors & Channels**: ClickHouse, Hive, MaxCompute, CSV/file upload, and Slack / DingTalk / Feishu / Webhook alert delivery.
+
+---
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE). Issues, architecture discussions, and Pull Requests are welcome!

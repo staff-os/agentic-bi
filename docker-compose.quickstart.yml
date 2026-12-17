@@ -1,0 +1,39 @@
+# Standalone one-click quickstart for agentic-bi (zero external dependencies).
+# Usage:
+#   docker compose -f docker-compose.quickstart.yml up --build
+# Then open http://localhost:8080
+
+name: agentic-bi-quickstart
+
+services:
+  bi-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: api
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_PORT: 8080
+      BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+  bi-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web
+    depends_on:
+      bi-api:
+        condition: service_healthy
+    ports:
+      - "${AGENTIC_BI_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
