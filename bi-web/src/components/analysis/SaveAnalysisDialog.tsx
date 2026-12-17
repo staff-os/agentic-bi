@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { Button } from '@heroui/react'
+import { useState } from 'react'
 import { api } from '../../lib/api'
 import type { AnalysisLayout, OpenedAnalysis } from '../../lib/analysis'
+import { BiDialog } from '../ui'
 
 /** Saves the analysis: over the opened one (保存) or as a new one (另存为 / first save). */
 export function SaveAnalysisDialog({
@@ -16,7 +18,6 @@ export function SaveAnalysisDialog({
   onSaved: (a: OpenedAnalysis) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const overwrite = mode === 'save' && current !== null && current.editable
   // 另存为 always makes a new analysis; 保存 of a new one is a first save.
   const copy = mode === 'saveAs'
@@ -27,11 +28,6 @@ export function SaveAnalysisDialog({
   const [shared, setShared] = useState(overwrite ? current.shared : false)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
 
   const submit = async () => {
     if (!title.trim()) {
@@ -47,7 +43,7 @@ export function SaveAnalysisDialog({
           ? await api.analysis.update(current.id, { ...body, updatedAt: current.updatedAt })
           : await api.analysis.create(body)
       onSaved(saved)
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -55,21 +51,22 @@ export function SaveAnalysisDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog"
-      aria-label={copy ? '另存为分析' : '保存分析'}
+    <BiDialog
+      title={copy ? '另存为新的分析' : '保存分析'}
+      ariaLabel={copy ? '另存为分析' : '保存分析'}
       onClose={onClose}
     >
-      <h3>{copy ? '另存为新的分析' : '保存分析'}</h3>
       <form
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
-        <div className="field">
-          <label htmlFor="sa-title">标题</label>
+        <div className="field flex flex-col gap-1.5">
+          <label htmlFor="sa-title" className="text-xs font-medium text-foreground">
+            标题
+          </label>
           <input
             id="sa-title"
             maxLength={60}
@@ -77,8 +74,10 @@ export function SaveAnalysisDialog({
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="sa-desc">说明</label>
+        <div className="field flex flex-col gap-1.5">
+          <label htmlFor="sa-desc" className="text-xs font-medium text-foreground">
+            说明
+          </label>
           <textarea
             id="sa-desc"
             maxLength={500}
@@ -87,24 +86,29 @@ export function SaveAnalysisDialog({
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
-        <label className="check">
-          <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-          共享给本租户（其他人按各自的数据权限看到结果，不能修改）
+        <label className="check flex cursor-pointer items-start gap-2 rounded-xl bg-surface-secondary/60 p-3 text-xs leading-relaxed text-foreground">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={shared}
+            onChange={(e) => setShared(e.target.checked)}
+          />
+          <span>共享给本租户（其他人按各自的数据权限看到结果，不能修改）</span>
         </label>
         {error && (
-          <p className="error" role="alert">
+          <p className="error m-0" role="alert">
             {error}
           </p>
         )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
+        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
+          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
             取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
+          </Button>
+          <Button type="submit" variant="primary" size="sm" className="primary" isDisabled={busy}>
             保存
-          </button>
+          </Button>
         </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

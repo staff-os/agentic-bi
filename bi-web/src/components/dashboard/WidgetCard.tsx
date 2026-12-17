@@ -1,3 +1,15 @@
+import { Skeleton } from '@heroui/react'
+import {
+  BellPlus,
+  ChevronRight,
+  Code2,
+  Download,
+  MessageSquarePlus,
+  MoreHorizontal,
+  RefreshCw,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -81,6 +93,7 @@ export function WidgetCard({
     value: string
     targets: { key: string; name: string }[]
   } | null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   // Only a click on 刷新 skips the cache, not every later filter change.
   const tokens = useRef({ refresh, own, reload })
   const path = state.drill?.[widget.id] ?? []
@@ -89,6 +102,22 @@ export function WidgetCard({
   const request = JSON.stringify(dataRequest(state, { draft, widget: widget.id }))
   const widgetJson = JSON.stringify(widget)
   const key = `${request}|${widgetJson}|${refresh}|${own}|${unsaved}|${reload}`
+
+  useEffect(() => {
+    if (!menu) return
+    const onDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
 
   useEffect(() => {
     if (widget.kind === 'text') return
@@ -133,7 +162,7 @@ export function WidgetCard({
   const error = loading ? null : (loaded.error ?? csvError)
   const loadedAt = loaded.at
 
-  const dimName = (key: string) => catalog?.dimensions.find((d) => d.key === key)?.name ?? key
+  const dimName = (k: string) => catalog?.dimensions.find((d) => d.key === k)?.name ?? k
   const linked = Object.values(state.linkage).flat()
   // A drilled widget shows a finer dimension than the dashboard links on: it only drills further.
   const canLink = widget.linkage && path.length === 0
@@ -166,35 +195,42 @@ export function WidgetCard({
 
   return (
     <section
-      className={`widget kind-${widget.kind} h-${widget.layout.h}`}
+      className={`widget kind-${widget.kind} h-${widget.layout.h} flex flex-col rounded-2xl border border-border bg-surface p-4 shadow-xs transition-shadow duration-150 hover:shadow-md`}
       style={{ gridColumn: `span ${widget.layout.w}` }}
       aria-label={widget.title || '组件'}
     >
-      <div className="widget-head">
-        <h3>{widget.title || '未命名组件'}</h3>
+      <div className="widget-head mb-2 flex items-center justify-between gap-2">
+        <h3 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
+          {widget.title || '未命名组件'}
+        </h3>
         {widget.kind !== 'text' && (
-          <div className="widget-menu">
+          <div ref={menuRef} className="widget-menu relative shrink-0">
             <button
               type="button"
-              className="link"
+              className="link inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted transition-colors hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
               aria-expanded={menu}
               aria-label={`${widget.title || '组件'}的更多操作`}
               onClick={() => setMenu((m) => !m)}
             >
-              ⋯
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
             </button>
             {menu && (
-              <ul className="menu" role="menu">
+              <ul
+                className="menu absolute top-full right-0 z-30 m-0 mt-1 flex min-w-[164px] list-none flex-col gap-0.5 rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+                role="menu"
+              >
                 <li role="none">
                   <button
                     type="button"
                     role="menuitem"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                     onClick={() => {
                       setOwn((n) => n + 1)
                       setMenu(false)
                     }}
                   >
-                    刷新
+                    <RefreshCw className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                    <span>刷新</span>
                   </button>
                 </li>
                 <li role="none">
@@ -202,21 +238,25 @@ export function WidgetCard({
                     type="button"
                     role="menuitem"
                     disabled={!data}
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-45"
                     onClick={() => void exportCsv()}
                   >
-                    导出 CSV
+                    <Download className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                    <span>导出 CSV</span>
                   </button>
                 </li>
                 <li role="none">
                   <button
                     type="button"
                     role="menuitem"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                     onClick={() => {
                       setMenu(false)
                       onAsk(followUpQuestion(widget, state))
                     }}
                   >
-                    在问数中追问
+                    <MessageSquarePlus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                    <span>在问数中追问</span>
                   </button>
                 </li>
                 {onAlert && (
@@ -224,12 +264,14 @@ export function WidgetCard({
                     <button
                       type="button"
                       role="menuitem"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                       onClick={() => {
                         setMenu(false)
                         onAlert()
                       }}
                     >
-                      设置告警
+                      <BellPlus className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      <span>设置告警</span>
                     </button>
                   </li>
                 )}
@@ -237,12 +279,14 @@ export function WidgetCard({
                   <button
                     type="button"
                     role="menuitem"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                     onClick={() => {
                       setShowQuery((v) => !v)
                       setMenu(false)
                     }}
                   >
-                    {showQuery ? '隐藏查询' : '查看查询'}
+                    <Code2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                    <span>{showQuery ? '隐藏查询' : '查看查询'}</span>
                   </button>
                 </li>
               </ul>
@@ -250,30 +294,42 @@ export function WidgetCard({
           </div>
         )}
       </div>
+
       {toolbar}
+
       {path.length > 0 && onDrill && (
-        <nav className="drill-path" aria-label="下钻路径">
+        <nav
+          className="drill-path mb-2 flex flex-wrap items-center gap-1 rounded-lg bg-surface-secondary/70 px-2.5 py-1 text-xs"
+          aria-label="下钻路径"
+        >
           {breadcrumb(catalog, path).map((part, i, all) =>
             i === all.length - 1 ? (
-              <span key={part.depth} aria-current="location">
+              <span
+                key={part.depth}
+                aria-current="location"
+                className="font-semibold text-foreground"
+              >
                 {part.label}
               </span>
             ) : (
-              <span key={part.depth}>
+              <span key={part.depth} className="inline-flex items-center gap-1">
                 <button
                   type="button"
-                  className="link"
+                  className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
                   onClick={() => onDrill(path.slice(0, part.depth))}
                 >
                   {part.label}
                 </button>
-                <span aria-hidden="true"> › </span>
+                <ChevronRight className="h-3 w-3 text-muted" aria-hidden="true" />
               </span>
             ),
           )}
-          {data?.drill && <span className="muted small"> · 按{dimName(data.drill.at)}</span>}
+          {data?.drill && (
+            <span className="muted small text-[11px] text-muted">· 按{dimName(data.drill.at)}</span>
+          )}
         </nav>
       )}
+
       {pick && (
         <DrillMenu
           value={pick.value}
@@ -290,11 +346,25 @@ export function WidgetCard({
           onClose={() => setPick(null)}
         />
       )}
-      <div className="widget-body">
-        {widget.kind === 'text' && <p className="widget-text">{widget.text}</p>}
-        {loading && <p role="status">加载中…</p>}
+
+      <div className="widget-body flex flex-1 flex-col justify-center">
+        {widget.kind === 'text' && (
+          <p className="widget-text m-0 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
+            {widget.text}
+          </p>
+        )}
+        {loading && (
+          <div className="flex flex-col gap-2.5 py-4" role="status">
+            <span className="visually-hidden">加载中…</span>
+            <Skeleton className="h-5 w-1/3 rounded-lg" />
+            <Skeleton className="h-28 w-full rounded-xl" />
+          </div>
+        )}
         {error && (
-          <p className="widget-error" role="alert">
+          <p
+            className="widget-error m-0 rounded-xl bg-danger-soft px-3.5 py-2.5 text-xs text-danger-soft-foreground"
+            role="alert"
+          >
             {error}
           </p>
         )}
@@ -311,17 +381,32 @@ export function WidgetCard({
           />
         )}
         {showQuery && widget.query && (
-          <div className="widget-query">
-            <pre aria-label="语义查询">{JSON.stringify(widget.query, null, 2)}</pre>
-            {data?.result.sql && <pre aria-label="SQL">{data.result.sql}</pre>}
+          <div className="widget-query mt-3 flex flex-col gap-2">
+            <pre
+              aria-label="语义查询"
+              className="m-0 max-h-48 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3 font-mono text-[11px] text-foreground"
+            >
+              {JSON.stringify(widget.query, null, 2)}
+            </pre>
+            {data?.result.sql && (
+              <pre
+                aria-label="SQL"
+                className="m-0 max-h-48 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3 font-mono text-[11px] text-foreground"
+              >
+                {data.result.sql}
+              </pre>
+            )}
           </div>
         )}
       </div>
+
       {unsaved && widget.kind !== 'text' && (
-        <p className="widget-foot">未保存的组件：保存草稿后才会应用看板筛选。</p>
+        <p className="widget-foot m-0 mt-2 border-t border-separator/60 pt-2 text-[11px] text-warning-soft-foreground">
+          未保存的组件：保存草稿后才会应用看板筛选。
+        </p>
       )}
       {data && !error && (
-        <p className="widget-foot">
+        <p className="widget-foot bi-num m-0 mt-2 border-t border-separator/60 pt-2 text-[11px] text-muted">
           口径：{data.result.lineage.calibers.join('、') || '—'}
           <FreshnessNote list={data.result.freshness} />
           {loadedAt && ` · ${clock(loadedAt)} 数据`}
@@ -360,24 +445,37 @@ function DrillMenu({
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="drill-menu" role="group" aria-label={`对「${value}」的操作`}>
-      <strong>{value}</strong>
+    <div
+      className="drill-menu mb-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-accent/25 bg-accent-soft/50 px-3 py-2 text-xs"
+      role="group"
+      aria-label={`对「${value}」的操作`}
+    >
+      <strong className="mr-1 text-foreground">{value}</strong>
       {targets.map((t, i) => (
         <button
           type="button"
           key={t.key}
           ref={i === 0 ? first : undefined}
           onClick={() => onDrill(t.key)}
+          className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
         >
           下钻到 {t.name}
         </button>
       ))}
       {canLink && (
-        <button type="button" onClick={onLink}>
+        <button
+          type="button"
+          onClick={onLink}
+          className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
+        >
           按「{value}」筛选看板
         </button>
       )}
-      <button type="button" className="link" onClick={onClose}>
+      <button
+        type="button"
+        className="link ml-auto cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs text-muted hover:text-foreground"
+        onClick={onClose}
+      >
         取消
       </button>
     </div>
@@ -399,17 +497,36 @@ function WidgetContent({
   onPick: (column: string, value: string) => void
 }) {
   const result = data.result
-  if (result.rows.length === 0) return <p className="empty">所选范围内没有数据</p>
+  if (result.rows.length === 0) {
+    return <p className="empty m-0 py-8 text-center text-xs text-muted">所选范围内没有数据</p>
+  }
   if (widget.kind === 'kpi') {
     const k = kpiFigures(result)
     const change = typeof k.change === 'number' ? k.change : null
     return (
-      <div className="kpi">
-        <p className="kpi-value">{k.metric ? formatCell(k.value, k.metric) : '—'}</p>
+      <div className="kpi flex flex-col justify-center gap-2 py-3">
+        <p className="kpi-value bi-num m-0 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+          {k.metric ? formatCell(k.value, k.metric) : '—'}
+        </p>
         {k.changeColumn && (
-          <p className={`kpi-change ${change === null ? '' : change >= 0 ? 'up' : 'down'}`}>
-            {k.changeColumn.label.replace(/^.*\s/, '')} {formatCell(k.change, k.changeColumn)}
-            {change !== null && (change >= 0 ? ' ▲' : ' ▼')}
+          <p
+            className={`kpi-change bi-num m-0 inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              change === null
+                ? 'bg-default-soft text-default-soft-foreground'
+                : change >= 0
+                  ? 'up bg-success-soft text-success-soft-foreground'
+                  : 'down bg-danger-soft text-danger-soft-foreground'
+            }`}
+          >
+            {change !== null &&
+              (change >= 0 ? (
+                <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
+              ))}
+            <span>
+              {k.changeColumn.label.replace(/^.*\s/, '')} {formatCell(k.change, k.changeColumn)}
+            </span>
           </p>
         )}
       </div>
@@ -443,17 +560,29 @@ function TableLinks({
   if (!column) return null
   const values = [...new Set(result.rows.map((r) => String(r[column.name])))].slice(0, 30)
   return (
-    <div className="pick-list" role="group" aria-label={`点击${column.label}的取值`}>
-      {values.map((v) => (
-        <button
-          type="button"
-          key={v}
-          aria-pressed={picked.includes(v)}
-          onClick={() => onPick(column.name, v)}
-        >
-          {v}
-        </button>
-      ))}
+    <div
+      className="pick-list mt-2.5 flex flex-wrap gap-1.5"
+      role="group"
+      aria-label={`点击${column.label}的取值`}
+    >
+      {values.map((v) => {
+        const active = picked.includes(v)
+        return (
+          <button
+            type="button"
+            key={v}
+            aria-pressed={active}
+            onClick={() => onPick(column.name, v)}
+            className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+              active
+                ? 'border-accent bg-accent text-accent-foreground'
+                : 'border-border bg-surface-secondary/70 text-foreground hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'
+            }`}
+          >
+            {v}
+          </button>
+        )
+      })}
     </div>
   )
 }

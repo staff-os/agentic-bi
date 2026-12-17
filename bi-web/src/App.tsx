@@ -1,3 +1,19 @@
+import { Alert, Button, Card, Spinner } from '@heroui/react'
+import {
+  ArrowRight,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Database,
+  Layers,
+  Lock,
+  LogOut,
+  Moon,
+  Palette,
+  ShieldCheck,
+  Sun,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/chat/ChatView'
@@ -10,24 +26,35 @@ import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
-import { Sidebar, type MinePage } from './components/workspace/Sidebar'
+import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
 import { api, auth } from './lib/api'
+import { currentTheme } from './lib/chartTheme'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
 import {
+  applyPortalTheme,
   createPortalBridge,
   currentMount,
   isEmbeddedInPortal,
   isPortalContext,
   type PortalBridge,
+  type PortalTheme,
 } from './lib/portal'
 import type { DemoUser, SessionInfo } from './lib/types'
 import type { PinnedDataset } from './lib/workspace'
 
-type OrgTab = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission'
+type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
 const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission']
+
+const ORG_TAB_ICONS: Record<OrgTab, LucideIcon> = {
+  catalog: BookOpen,
+  datasource: Database,
+  dataset: Layers,
+  steward: ShieldCheck,
+  permission: Lock,
+}
 
 const TAB_TITLES: Record<Tab, string> = {
   chat: '问数',
@@ -43,42 +70,119 @@ const TAB_TITLES: Record<Tab, string> = {
   permission: '数据权限',
 }
 
+const THEME_CYCLE: PortalTheme[] = ['light', 'dark', 'blue-nssa']
+const THEME_LABEL: Record<PortalTheme, string> = {
+  light: '浅色主题',
+  dark: '深色主题',
+  'blue-nssa': '企业蓝主题',
+}
+
 /** Below this width the side bar starts collapsed. */
 const NARROW = 900
 
 /** How often the unread count is refreshed while the app is open. */
 const UNREAD_EVERY_MS = 60_000
 
+function BrandMark({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
+  const box = size === 'lg' ? 'h-11 w-11 rounded-2xl' : 'h-8 w-8 rounded-xl'
+  const icon = size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex ${box} shrink-0 items-center justify-center bg-accent text-accent-foreground shadow-sm`}
+    >
+      <BarChart3 className={icon} />
+    </span>
+  )
+}
+
 /** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
 function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
   const [users, setUsers] = useState<Record<string, DemoUser>>({})
   const [error, setError] = useState<string | null>(null)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
   useEffect(() => {
     api.demoUsers().then(setUsers, (e: Error) => setError(e.message))
   }, [])
+
+  const entries = Object.entries(users)
+
   return (
-    <main className="signin">
-      <h1>智析 BI</h1>
-      <p>选择一个演示账号登录：</p>
-      {error && <p role="alert">{error}</p>}
-      <ul>
-        {Object.entries(users).map(([id, u]) => (
-          <li key={id}>
-            <button
-              type="button"
-              onClick={() =>
-                void api.signIn(id).then(
-                  () => onSignedIn(id),
-                  (e: Error) => setError(e.message),
-                )
-              }
-            >
-              {u.name}（{id}）
-            </button>
-          </li>
-        ))}
-      </ul>
-    </main>
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+      <main className="signin w-full max-w-[440px]">
+        <Card className="rounded-2xl border border-border bg-surface p-7 shadow-lg">
+          <div className="mb-6 flex items-center gap-3.5">
+            <BrandMark size="lg" />
+            <div>
+              <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground">智析 BI</h1>
+              <p className="mt-0.5 mb-0 text-xs text-muted">企业级智能问数、看板与指标治理平台</p>
+            </div>
+          </div>
+
+          <p className="mt-0 mb-3 text-sm font-medium text-foreground">选择一个演示账号登录：</p>
+
+          {error && (
+            <Alert status="danger" className="mb-4" role="alert">
+              <Alert.Content>
+                <Alert.Description>{error}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          )}
+
+          <ul className="m-0 grid list-none gap-2.5 p-0">
+            {entries.map(([id, u]) => {
+              const initials = (u.name || id).slice(0, 1).toUpperCase()
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    onClick={() => {
+                      setBusyId(id)
+                      setError(null)
+                      void api.signIn(id).then(
+                        () => onSignedIn(id),
+                        (e: Error) => {
+                          setError(e.message)
+                          setBusyId(null)
+                        },
+                      )
+                    }}
+                    className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-left transition-all duration-150 hover:border-accent/50 hover:bg-surface-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <span className="flex min-w-0 items-center gap-3">
+                      <span
+                        aria-hidden="true"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent-soft-foreground"
+                      >
+                        {initials}
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-foreground">
+                          {u.name}（{id}）
+                        </span>
+                        {u.roles.length > 0 && (
+                          <span className="block text-xs text-muted">{u.roles.join(' · ')}</span>
+                        )}
+                      </span>
+                    </span>
+                    {busyId === id ? (
+                      <Spinner size="sm" />
+                    ) : (
+                      <ArrowRight
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-accent"
+                      />
+                    )}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </Card>
+      </main>
+    </div>
   )
 }
 
@@ -86,6 +190,9 @@ export function App() {
   const portalMode = isPortalContext()
   const embedded = isEmbeddedInPortal()
   const bridgeRef = useRef<PortalBridge | null>(null)
+  const [theme, setTheme] = useState<PortalTheme>(() => currentTheme())
+  // When embedded inside StaffOS Portal, hide the redundant top chrome by default.
+  const [hideChrome, setHideChrome] = useState<boolean>(embedded)
   const [user, setUser] = useState<string | null>(() =>
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
@@ -128,7 +235,13 @@ export function App() {
   const org = (ORG_TABS as string[]).includes(tab)
 
   useEffect(() => {
-    const bridge = createPortalBridge()
+    const bridge = createPortalBridge({
+      onInit: ({ theme: next, hideChrome: nextHide }) => {
+        setTheme(next)
+        if (nextHide) setHideChrome(true)
+      },
+      onThemeChange: (next) => setTheme(next),
+    })
     bridgeRef.current = bridge
     return () => {
       bridge.destroy()
@@ -196,6 +309,12 @@ export function App() {
     return () => window.clearInterval(timer)
   }, [user, tab, unreadTick])
 
+  const cycleTheme = () => {
+    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ?? 'light'
+    applyPortalTheme(next)
+    setTheme(next)
+  }
+
   const go = (next: Tab) => {
     setTab(next)
     setQuestion('')
@@ -245,39 +364,59 @@ export function App() {
   if (!user) {
     if (booting) {
       return (
-        <main className="signin">
-          <h1>智析 BI</h1>
-          <p>正在校验 StaffOS 会话…</p>
-        </main>
+        <div className="flex min-h-screen items-center justify-center bg-background px-4">
+          <main className="signin w-full max-w-[400px]">
+            <Card className="flex flex-col items-center gap-4 rounded-2xl border border-border bg-surface p-8 text-center shadow-lg">
+              <BrandMark size="lg" />
+              <h1 className="m-0 text-lg font-semibold text-foreground">智析 BI</h1>
+              <div className="flex items-center gap-2.5 text-sm text-muted">
+                <Spinner size="sm" />
+                <p className="m-0">正在校验 StaffOS 会话…</p>
+              </div>
+            </Card>
+          </main>
+        </div>
       )
     }
     if (portalMode && portalError) {
       return (
-        <main className="signin">
-          <h1>智析 BI</h1>
-          <p role="alert">无法完成 StaffOS 登录校验：{portalError}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setPortalError(null)
-              setBooting(true)
-              api
-                .me()
-                .then((me) => {
-                  setUser(me.userId)
-                  setDisplayName(me.displayName || me.userId)
-                  setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
-                  setBooting(false)
-                })
-                .catch((e: Error) => {
-                  setPortalError(e.message)
-                  setBooting(false)
-                })
-            }}
-          >
-            重试
-          </button>
-        </main>
+        <div className="flex min-h-screen items-center justify-center bg-background px-4">
+          <main className="signin w-full max-w-[440px]">
+            <Card className="rounded-2xl border border-border bg-surface p-7 shadow-lg">
+              <div className="mb-4 flex items-center gap-3">
+                <BrandMark size="lg" />
+                <h1 className="m-0 text-lg font-semibold text-foreground">智析 BI</h1>
+              </div>
+              <Alert status="danger" className="mb-5" role="alert">
+                <Alert.Content>
+                  <Alert.Description>无法完成 StaffOS 登录校验：{portalError}</Alert.Description>
+                </Alert.Content>
+              </Alert>
+              <Button
+                type="button"
+                variant="primary"
+                onPress={() => {
+                  setPortalError(null)
+                  setBooting(true)
+                  api
+                    .me()
+                    .then((me) => {
+                      setUser(me.userId)
+                      setDisplayName(me.displayName || me.userId)
+                      setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
+                      setBooting(false)
+                    })
+                    .catch((e: Error) => {
+                      setPortalError(e.message)
+                      setBooting(false)
+                    })
+                }}
+              >
+                重试
+              </Button>
+            </Card>
+          </main>
+        </div>
       )
     }
     return (
@@ -291,6 +430,7 @@ export function App() {
       />
     )
   }
+
   const orgTabs: [OrgTab, string][] = [
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
@@ -299,102 +439,312 @@ export function App() {
     ...(canManage ? ([['permission', '数据权限']] as [OrgTab, string][]) : []),
   ]
   const session = sessions.find((x) => x.id === current) ?? null
-  return (
-    <div className="app">
-      <header>
-        <h1>智析 BI</h1>
-        <nav aria-label="主导航" className="spaces">
-          <button type="button" aria-current={!org ? 'page' : undefined} onClick={() => go('chat')}>
-            我的
-          </button>
-          <button
-            type="button"
-            aria-current={org ? 'page' : undefined}
-            onClick={() => go('catalog')}
-          >
-            企业
-          </button>
-        </nav>
-        <button
-          type="button"
-          className="inbox-button"
-          aria-current={tab === 'inbox' ? 'page' : undefined}
-          aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
-          onClick={() => go('inbox')}
-        >
-          消息{unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
-        </button>
-        <span className="user">{displayName ?? user}</span>
-        {!(authMode === 'staffos' && embedded) && (
-          <button
-            type="button"
-            onClick={() => {
-              auth.clear()
-              setUser(null)
-              setDisplayName(null)
+  const userLabel = displayName ?? user
+  const userInitial = userLabel.slice(0, 1).toUpperCase()
+  const ThemeIcon = theme === 'dark' ? Moon : theme === 'blue-nssa' ? Palette : Sun
+
+  const orgContent = (
+    <>
+      {tab === 'catalog' && (
+        <MetricsView
+          key={visit}
+          open={openMetric}
+          onOpenDashboard={openBoard}
+          onOpenItem={(id) => {
+            go('monitor')
+            setItem(id)
+          }}
+          onAsk={(q) => ask(q, true)}
+        />
+      )}
+      {tab === 'datasource' && (
+        <DataSourcesView
+          key={visit}
+          onModel={(dataSource, table) => {
+            go('dataset')
+            setModelOn({ dataSource, table })
+          }}
+        />
+      )}
+      {tab === 'dataset' && (
+        <DatasetsView
+          key={visit}
+          preset={modelOn}
+          open={openDataset}
+          onAsk={(q) => ask(q, false)}
+        />
+      )}
+      {tab === 'steward' && (
+        <StewardView
+          key={visit}
+          onOpenMetric={(key) => {
+            go('catalog')
+            setOpenMetric(key)
+          }}
+          onAsk={(q) => ask(q, true)}
+        />
+      )}
+      {tab === 'permission' && canManage && <PermissionsView key={visit} />}
+    </>
+  )
+
+  const mineContent = (
+    <>
+      {tab === 'chat' && (
+        <ChatView
+          key={visit}
+          session={session}
+          userName={user}
+          initialText={question}
+          autoAsk={autoAsk}
+          initialPinned={pinned}
+          canBuildDashboards={canBuild}
+          onCreated={(s) => {
+            setSessions((list) => [s, ...list])
+            setCurrent(s.id)
+          }}
+          onChanged={sessionChanged}
+          onDeleted={sessionDeleted}
+          onOpenDashboard={openBoard}
+          onOpenAnalysis={(q) => {
+            go('analysis')
+            setAnalysisQuery(q)
+          }}
+        />
+      )}
+      {tab === 'data' && (
+        <MyData
+          onAsk={(d) => {
+            go('chat')
+            setPinned([d])
+          }}
+        />
+      )}
+      {tab === 'analysis' && (
+        <AnalysisView
+          key={visit}
+          fromQuery={analysisQuery}
+          canSave={canBuild}
+          onOpenDashboard={openBoard}
+        />
+      )}
+      {tab === 'dashboard' && (
+        <DashboardsView
+          key={visit}
+          user={user}
+          openId={board}
+          openView={board && board === link?.dashboard ? link.view : null}
+          onAsk={(q) => ask(q, false)}
+        />
+      )}
+      {tab === 'monitor' && (
+        <main className="datasources bi-page-shell mx-auto w-full max-w-[1360px] min-w-0 px-6 py-6">
+          <MonitorView
+            key={visit}
+            me={user}
+            focus={item}
+            onRan={() => setUnreadTick((t) => t + 1)}
+            onOpenDashboard={openBoard}
+          />
+        </main>
+      )}
+      {tab === 'inbox' && (
+        <main className="datasources bi-page-shell mx-auto w-full max-w-[1360px] min-w-0 px-6 py-6">
+          <InboxView
+            key={visit}
+            onRead={() => setUnreadTick((t) => t + 1)}
+            onAsk={(q) => ask(q, true)}
+            onOpenDashboard={openBoard}
+            onOpenItem={(id) => {
+              go('monitor')
+              setItem(id)
             }}
-          >
-            退出
-          </button>
-        )}
-      </header>
-      {org ? (
-        <div className="org">
-          <nav aria-label="企业导航" className="org-tabs">
-            {orgTabs.map(([key, label]) => (
+            onOpenDataset={(key) => {
+              go('dataset')
+              setOpenDataset(key)
+            }}
+            onOpenMetric={(key) => {
+              go('catalog')
+              setOpenMetric(key)
+            }}
+          />
+        </main>
+      )}
+    </>
+  )
+
+  return (
+    <div className="app flex h-screen flex-col bg-background text-foreground">
+      {!hideChrome && (
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-separator bg-surface/95 px-4 backdrop-blur-md sm:px-5">
+          <div className="flex items-center gap-2.5">
+            <BrandMark />
+            <h1 className="m-0 text-[15px] font-semibold tracking-tight text-foreground">
+              智析 BI
+            </h1>
+          </div>
+
+          <nav aria-label="主导航" className="spaces flex flex-1 items-center justify-center">
+            <div className="inline-flex items-center gap-1 rounded-full border border-separator bg-surface-secondary p-1">
               <button
                 type="button"
-                key={key}
-                aria-current={tab === key ? 'page' : undefined}
-                onClick={() => go(key)}
+                aria-current={!org ? 'page' : undefined}
+                onClick={() => go('chat')}
+                className={`cursor-pointer rounded-full border-0 px-4 py-1 text-sm transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  !org
+                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    : 'bg-transparent font-medium text-muted hover:text-foreground'
+                }`}
               >
-                {label}
+                我的
               </button>
-            ))}
+              <button
+                type="button"
+                aria-current={org ? 'page' : undefined}
+                onClick={() => go('catalog')}
+                className={`cursor-pointer rounded-full border-0 px-4 py-1 text-sm transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  org
+                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    : 'bg-transparent font-medium text-muted hover:text-foreground'
+                }`}
+              >
+                企业
+              </button>
+            </div>
           </nav>
-          {tab === 'catalog' && (
-            <MetricsView
-              key={visit}
-              open={openMetric}
-              onOpenDashboard={openBoard}
-              onOpenItem={(id) => {
-                go('monitor')
-                setItem(id)
-              }}
-              onAsk={(q) => ask(q, true)}
-            />
-          )}
-          {tab === 'datasource' && (
-            <DataSourcesView
-              key={visit}
-              onModel={(dataSource, table) => {
-                go('dataset')
-                setModelOn({ dataSource, table })
-              }}
-            />
-          )}
-          {tab === 'dataset' && (
-            <DatasetsView
-              key={visit}
-              preset={modelOn}
-              open={openDataset}
-              onAsk={(q) => ask(q, false)}
-            />
-          )}
-          {tab === 'steward' && (
-            <StewardView
-              key={visit}
-              onOpenMetric={(key) => {
-                go('catalog')
-                setOpenMetric(key)
-              }}
-              onAsk={(q) => ask(q, true)}
-            />
-          )}
-          {tab === 'permission' && canManage && <PermissionsView key={visit} />}
+
+          <div className="flex items-center gap-2">
+            {!embedded && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                aria-label={`切换主题（当前：${THEME_LABEL[theme]}）`}
+                className="text-muted hover:text-foreground"
+                onPress={cycleTheme}
+              >
+                <ThemeIcon className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
+
+            <button
+              type="button"
+              className={`inbox-button inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                tab === 'inbox'
+                  ? 'border-accent/30 bg-accent-soft text-accent-soft-foreground'
+                  : 'border-transparent bg-transparent text-muted hover:bg-surface-secondary hover:text-foreground'
+              }`}
+              aria-current={tab === 'inbox' ? 'page' : undefined}
+              aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
+              onClick={() => go('inbox')}
+            >
+              <Bell className="h-4 w-4" aria-hidden="true" />
+              <span>消息</span>
+              {unread > 0 && (
+                <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[11px] leading-none font-semibold text-danger-foreground">
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+            </button>
+
+            <div className="hidden items-center gap-2 rounded-full border border-separator bg-surface-secondary/70 py-1 pr-3 pl-1 sm:flex">
+              <span
+                aria-hidden="true"
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-soft-foreground"
+              >
+                {userInitial}
+              </span>
+              <span className="user text-xs font-medium text-foreground">{userLabel}</span>
+            </div>
+            <span className="user text-xs font-medium text-muted sm:hidden">{userLabel}</span>
+
+            {!(authMode === 'staffos' && embedded) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="gap-1.5 px-2.5 text-muted hover:text-foreground"
+                onPress={() => {
+                  auth.clear()
+                  setUser(null)
+                  setDisplayName(null)
+                }}
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>退出</span>
+              </Button>
+            )}
+          </div>
+        </header>
+      )}
+
+      {hideChrome ? (
+        <div
+          className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
+            collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[236px_1fr]'
+          }`}
+        >
+          <Sidebar
+            embedded
+            space={org ? 'org' : 'mine'}
+            onSpaceChange={(s) => go(s === 'org' ? 'catalog' : 'chat')}
+            page={tab}
+            orgTabs={orgTabs}
+            onNavigate={(p) => go(p)}
+            sessions={sessions}
+            current={tab === 'chat' ? current : null}
+            onNewTask={() => go('chat')}
+            onOpenSession={(id) => {
+              setTab('chat')
+              setCurrent(id)
+            }}
+            onSessionChanged={sessionChanged}
+            onSessionDeleted={sessionDeleted}
+            unread={unread}
+            collapsed={collapsed}
+            onToggle={() => setCollapsed((c) => !c)}
+          />
+          <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
+            {org ? orgContent : mineContent}
+          </div>
+        </div>
+      ) : org ? (
+        <div className="org flex min-h-0 flex-1 flex-col overflow-auto">
+          <nav
+            aria-label="企业导航"
+            className="org-tabs sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-separator bg-surface px-5"
+          >
+            {orgTabs.map(([key, label]) => {
+              const Icon = ORG_TAB_ICONS[key]
+              const active = tab === key
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => go(key)}
+                  className={`relative inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3.5 py-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
+                    active
+                      ? 'border-accent font-semibold text-accent'
+                      : 'border-transparent font-medium text-muted hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              )
+            })}
+          </nav>
+
+          <div className="flex-1">{orgContent}</div>
         </div>
       ) : (
-        <div className={collapsed ? 'mine collapsed' : 'mine'}>
+        <div
+          className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
+            collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[240px_1fr]'
+          }`}
+        >
           <Sidebar
             page={tab as MinePage}
             onNavigate={(p) => go(p)}
@@ -411,87 +761,8 @@ export function App() {
             collapsed={collapsed}
             onToggle={() => setCollapsed((c) => !c)}
           />
-          <div className="mine-main">
-            {tab === 'chat' && (
-              <ChatView
-                key={visit}
-                session={session}
-                userName={user}
-                initialText={question}
-                autoAsk={autoAsk}
-                initialPinned={pinned}
-                canBuildDashboards={canBuild}
-                onCreated={(s) => {
-                  setSessions((list) => [s, ...list])
-                  setCurrent(s.id)
-                }}
-                onChanged={sessionChanged}
-                onDeleted={sessionDeleted}
-                onOpenDashboard={openBoard}
-                onOpenAnalysis={(q) => {
-                  go('analysis')
-                  setAnalysisQuery(q)
-                }}
-              />
-            )}
-            {tab === 'data' && (
-              <MyData
-                onAsk={(d) => {
-                  go('chat')
-                  setPinned([d])
-                }}
-              />
-            )}
-            {tab === 'analysis' && (
-              <AnalysisView
-                key={visit}
-                fromQuery={analysisQuery}
-                canSave={canBuild}
-                onOpenDashboard={openBoard}
-              />
-            )}
-            {tab === 'dashboard' && (
-              <DashboardsView
-                key={visit}
-                user={user}
-                openId={board}
-                openView={board && board === link?.dashboard ? link.view : null}
-                onAsk={(q) => ask(q, false)}
-              />
-            )}
-            {tab === 'monitor' && (
-              <main className="datasources">
-                <MonitorView
-                  key={visit}
-                  me={user}
-                  focus={item}
-                  onRan={() => setUnreadTick((t) => t + 1)}
-                  onOpenDashboard={openBoard}
-                />
-              </main>
-            )}
-            {tab === 'inbox' && (
-              <main className="datasources">
-                <InboxView
-                  key={visit}
-                  onRead={() => setUnreadTick((t) => t + 1)}
-                  onAsk={(q) => ask(q, true)}
-                  onOpenDashboard={openBoard}
-                  onOpenItem={(id) => {
-                    go('monitor')
-                    setItem(id)
-                  }}
-                  onOpenDataset={(key) => {
-                    go('dataset')
-                    setOpenDataset(key)
-                  }}
-                  onOpenMetric={(key) => {
-                    go('catalog')
-                    setOpenMetric(key)
-                  }}
-                />
-              </main>
-            )}
+          <div className="mine-main relative flex min-w-0 flex-col overflow-auto">
+            {mineContent}
           </div>
         </div>
       )}

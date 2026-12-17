@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Button } from '@heroui/react'
+import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { widgetFromAnswer, type DashboardSummary, type SemanticQuery } from '../../lib/dashboard'
 import type { ChartSpec } from '../../lib/types'
+import { BiDialog, BiSelect } from '../ui'
 
 /** Adds a 问数 answer (its query and chart type) to an existing or a new dashboard's draft. */
 export function AddToDashboardDialog({
@@ -18,7 +20,6 @@ export function AddToDashboardDialog({
   onDone: (dashboardId: string, title: string) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const [boards, setBoards] = useState<DashboardSummary[] | null>(null)
   const [target, setTarget] = useState<'existing' | 'new'>('existing')
   const [boardId, setBoardId] = useState('')
@@ -28,8 +29,6 @@ export function AddToDashboardDialog({
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
     api.dashboards.list().then(
       (all) => {
         const mine = all.filter((b) => b.canEdit)
@@ -62,7 +61,7 @@ export function AddToDashboardDialog({
       }
       await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title))
       onDone(id, name)
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -70,29 +69,30 @@ export function AddToDashboardDialog({
   }
 
   return (
-    <dialog ref={ref} className="publish-dialog" aria-label="添加到看板" onClose={onClose}>
-      <h3>添加到看板</h3>
+    <BiDialog title="添加到看板" onClose={onClose}>
       <form
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
-        <fieldset>
-          <legend>加到</legend>
+        <fieldset className="m-0 flex flex-col gap-2.5 border-0 p-0">
+          <legend className="mb-1 text-xs font-semibold text-foreground">加到</legend>
           {boards && boards.length > 0 && (
-            <div className="target-row">
-              <label className="radio">
+            <div className="target-row flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface-secondary/50 p-3">
+              <label className="radio inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
                 <input
                   type="radio"
                   name="target"
                   checked={target === 'existing'}
                   onChange={() => setTarget('existing')}
                 />
-                已有看板
+                <span>已有看板</span>
               </label>
-              <select
+              <BiSelect
                 aria-label="选择看板"
+                wrapperClassName="flex-1 min-w-[180px]"
                 value={boardId}
                 disabled={target !== 'existing'}
                 onChange={(e) => setBoardId(e.target.value)}
@@ -102,18 +102,18 @@ export function AddToDashboardDialog({
                     {b.title}
                   </option>
                 ))}
-              </select>
+              </BiSelect>
             </div>
           )}
-          <div className="target-row">
-            <label className="radio">
+          <div className="target-row flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface-secondary/50 p-3">
+            <label className="radio inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
               <input
                 type="radio"
                 name="target"
                 checked={target === 'new'}
                 onChange={() => setTarget('new')}
               />
-              新建看板
+              <span>新建看板</span>
             </label>
             <input
               aria-label="新看板名称"
@@ -122,11 +122,15 @@ export function AddToDashboardDialog({
               value={newTitle}
               disabled={target !== 'new'}
               onChange={(e) => setNewTitle(e.target.value)}
+              className="bi-input min-w-[180px] flex-1"
             />
           </div>
         </fieldset>
-        <div className="field">
-          <label htmlFor="ad-title">组件标题</label>
+
+        <div className="field flex flex-col gap-1.5">
+          <label htmlFor="ad-title" className="text-xs font-medium text-foreground">
+            组件标题
+          </label>
           <input
             id="ad-title"
             placeholder="留空则自动生成"
@@ -135,28 +139,38 @@ export function AddToDashboardDialog({
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
+
         {note && (
-          <p className="warning" role="note">
+          <p className="warning m-0" role="note">
             {note}
           </p>
         )}
-        <p className="muted">
+
+        <p className="muted m-0 text-xs leading-relaxed text-muted">
           加入的是这个答案的查询方式，不是当前的数字：看板打开时会按查看者的权限重新计算。
         </p>
+
         {error && (
-          <p className="error" role="alert">
+          <p className="error m-0" role="alert">
             {error}
           </p>
         )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
+
+        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
+          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
             取消
-          </button>
-          <button type="submit" className="primary" disabled={busy || boards === null}>
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            className="primary"
+            isDisabled={busy || boards === null}
+          >
             添加
-          </button>
+          </Button>
         </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

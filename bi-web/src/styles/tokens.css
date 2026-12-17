@@ -1,0 +1,127 @@
+/*
+ * 智析 BI Design Tokens — HeroUI v3 semantic bridge + StaffOS Portal 3-theme support
+ * (light / dark / blue-nssa).
+ */
+@layer theme {
+  :root,
+  :host {
+    --radius: 0.5rem;
+    --field-radius: 0.5rem;
+    --field-border-width: 1px;
+    --field-border: var(--border);
+
+    /* Enterprise cobalt-blue accent with WCAG AA contrast (>= 4.5:1) on white text */
+    --accent: oklch(0.546 0.215 262.88);
+    --accent-foreground: oklch(100% 0 0);
+
+    --font-sans:
+      'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+      'Microsoft YaHei', sans-serif;
+    --font-mono: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    /* Legacy variable aliases so every view shares HeroUI tokens consistently */
+    --bg: var(--background);
+    --panel: var(--surface);
+    --ink: var(--foreground);
+    --line: var(--border);
+    --warn: var(--warning-soft-foreground);
+    --bad: var(--danger);
+    --ok: var(--success-soft-foreground);
+  }
+
+  :root,
+  .light,
+  [data-theme='light'] {
+    --background: oklch(0.976 0.002 264);
+    --surface: oklch(100% 0 0);
+    --surface-secondary: oklch(0.962 0.003 264);
+    --surface-tertiary: oklch(0.942 0.004 264);
+    --border: oklch(0.905 0.006 264);
+    --separator: oklch(0.925 0.005 264);
+    --muted: oklch(0.495 0.015 264);
+    --field-border: oklch(0.875 0.008 264);
+    --surface-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    --card-shadow-hover:
+      0 8px 20px -6px rgba(15, 23, 42, 0.09), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  }
+
+  .dark,
+  [data-theme='dark'] {
+    --accent: oklch(0.64 0.185 258);
+    --accent-foreground: oklch(100% 0 0);
+    --background: oklch(0.145 0.012 262);
+    --surface: oklch(0.195 0.014 262);
+    --surface-secondary: oklch(0.235 0.015 262);
+    --surface-tertiary: oklch(0.275 0.016 262);
+    --overlay: oklch(0.215 0.015 262);
+    --border: oklch(0.295 0.016 262);
+    --separator: oklch(0.26 0.014 262);
+    --field-background: oklch(0.175 0.012 262);
+    --field-border: oklch(0.32 0.018 262);
+    --muted: oklch(0.71 0.015 262);
+    --surface-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --card-shadow-hover: 0 12px 28px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+
+  /* StaffOS NSSA Enterprise Blue theme */
+  [data-theme='blue-nssa'] {
+    color-scheme: light;
+    --accent: #165dff;
+    --accent-foreground: #ffffff;
+    --accent-hover: #0e4de0;
+    --accent-soft: #e8f1ff;
+    --accent-soft-foreground: #1248d6;
+    --accent-soft-hover: #d9e8ff;
+    --success: #00b42a;
+    --success-foreground: #ffffff;
+    --success-soft: #e8ffea;
+    --success-soft-foreground: #008026;
+    --warning: #ff7d00;
+    --warning-foreground: #ffffff;
+    --warning-soft: #fff3e5;
+    --warning-soft-foreground: #b85600;
+    --danger: #f53f3f;
+    --danger-foreground: #ffffff;
+    --danger-soft: #ffece8;
+    --danger-soft-foreground: #cb2634;
+    --background: #f5f7fb;
+    --surface: #ffffff;
+    --surface-secondary: #f0f4fa;
+    --surface-tertiary: #e5ecf7;
+    --foreground: #14223a;
+    --surface-foreground: #14223a;
+    --muted: #556782;
+    --border: #dce5f2;
+    --separator: #e7eef8;
+    --field-background: #ffffff;
+    --field-border: #ccd8eb;
+    --focus: #165dff;
+    --surface-shadow: 0 1px 2px 0 rgba(20, 34, 58, 0.04), 0 0 0 1px rgba(22, 93, 255, 0.05);
+    --card-shadow-hover: 0 10px 24px -8px rgba(20, 34, 58, 0.12), 0 0 0 1px rgba(22, 93, 255, 0.18);
+  }
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--foreground);
+    background-color: var(--background);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--background);
+    color: var(--foreground);
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

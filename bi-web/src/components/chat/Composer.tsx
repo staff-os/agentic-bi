@@ -1,3 +1,5 @@
+import { Button } from '@heroui/react'
+import { AtSign, Database, Search, SendHorizontal, X } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import {
   dropMention,
@@ -104,28 +106,41 @@ export function Composer({
   const listId = `${id}-data`
   return (
     <form
-      className={large ? 'composer large' : 'composer'}
+      className={`composer relative flex flex-col rounded-2xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 ${
+        large
+          ? 'large p-4 shadow-[0_12px_36px_-10px_rgba(15,23,42,0.12)]'
+          : 'px-4 py-3 shadow-[0_8px_28px_-8px_rgba(15,23,42,0.12)]'
+      }`}
       onSubmit={(e) => {
         e.preventDefault()
         if (!busy && value.trim()) onSend()
       }}
     >
       {pinned.length > 0 && (
-        <ul className="pinned" aria-label="限定的数据">
+        <ul
+          className="pinned m-0 mb-2 flex list-none flex-wrap gap-1.5 p-0"
+          aria-label="限定的数据"
+        >
           {pinned.map((d) => (
-            <li key={d.key} className="chip">
-              {d.name}
+            <li
+              key={d.key}
+              className="chip inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-soft-foreground"
+            >
+              <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{d.name}</span>
               <button
                 type="button"
+                className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-current opacity-70 hover:bg-accent/20 hover:opacity-100"
                 aria-label={`取消限定「${d.name}」`}
                 onClick={() => onPinnedChange(pinned.filter((x) => x.key !== d.key))}
               >
-                ✕
+                <X className="h-3 w-3" aria-hidden="true" />
               </button>
             </li>
           ))}
         </ul>
       )}
+
       <label htmlFor={`${id}-q`} className="visually-hidden">
         问题
       </label>
@@ -139,6 +154,9 @@ export function Composer({
         aria-autocomplete="list"
         aria-controls={picker ? listId : undefined}
         aria-activedescendant={picker && listed[active] ? `${listId}-${active}` : undefined}
+        className={`w-full resize-none border-0 bg-transparent text-foreground placeholder:text-muted focus:outline-none ${
+          large ? 'text-[15px] leading-relaxed' : 'text-sm leading-relaxed'
+        }`}
         onChange={(e) => {
           onChange(e.target.value)
           follow(e.target.value, e.target.selectionStart)
@@ -148,34 +166,55 @@ export function Composer({
           window.setTimeout(() => setPicker((p) => (p?.start === null ? p : null)), 150)
         }
       />
+
       {picker && (
-        <div className="data-picker">
+        <div
+          className={`data-picker absolute right-3 left-3 z-30 rounded-xl border border-border bg-overlay p-2 shadow-xl ${
+            large ? 'top-full mt-2' : 'bottom-full mb-2'
+          }`}
+        >
           {picker.start === null && (
-            <input
-              aria-label="搜索数据"
-              placeholder="按数据集或指标名称搜索"
-              ref={search}
-              value={picker.query}
-              onChange={(e) => {
-                setPicker({ start: null, query: e.target.value })
-                setActive(0)
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') setPicker(null)
-                if (e.key === 'Enter' && listed[active]) {
-                  e.preventDefault()
-                  choose(listed[active])
-                }
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  const step = e.key === 'ArrowDown' ? 1 : -1
-                  setActive((a) => (listed.length ? (a + step + listed.length) % listed.length : 0))
-                }
-              }}
-            />
+            <div className="relative mb-2">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                aria-hidden="true"
+              />
+              <input
+                aria-label="搜索数据"
+                placeholder="按数据集或指标名称搜索"
+                ref={search}
+                value={picker.query}
+                className="bi-input w-full py-1.5 pr-3 pl-8 text-xs"
+                onChange={(e) => {
+                  setPicker({ start: null, query: e.target.value })
+                  setActive(0)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') setPicker(null)
+                  if (e.key === 'Enter' && listed[active]) {
+                    e.preventDefault()
+                    choose(listed[active])
+                  }
+                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    const step = e.key === 'ArrowDown' ? 1 : -1
+                    setActive((a) =>
+                      listed.length ? (a + step + listed.length) % listed.length : 0,
+                    )
+                  }
+                }}
+              />
+            </div>
           )}
-          <ul id={listId} role="listbox" aria-label="选择数据">
-            {listed.length === 0 && <li className="empty">没有匹配的数据</li>}
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label="选择数据"
+            className="m-0 flex max-h-60 list-none flex-col gap-0.5 overflow-y-auto p-0"
+          >
+            {listed.length === 0 && (
+              <li className="empty px-3 py-4 text-center text-xs text-muted">没有匹配的数据</li>
+            )}
             {listed.map((c, i) => (
               <li
                 key={c.key}
@@ -183,41 +222,64 @@ export function Composer({
                 role="option"
                 aria-selected={i === active}
                 tabIndex={-1}
-                className={i === active ? 'active' : undefined}
+                className={`flex cursor-pointer flex-col gap-0.5 rounded-lg px-3 py-2 text-xs transition-colors ${
+                  i === active
+                    ? 'active bg-accent-soft text-accent-soft-foreground'
+                    : 'text-foreground hover:bg-surface-secondary'
+                }`}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   choose(c)
                 }}
               >
-                <strong>{c.name}</strong>
-                <span className="muted">{c.metrics.slice(0, 4).join('、') || '暂无指标'}</span>
+                <strong className="font-semibold">{c.name}</strong>
+                <span className="muted truncate text-[11px] text-muted">
+                  {c.metrics.slice(0, 4).join('、') || '暂无指标'}
+                </span>
               </li>
             ))}
           </ul>
         </div>
       )}
-      <div className="composer-bar">
-        <button
-          type="button"
-          className="ghost"
-          aria-expanded={picker !== null}
-          onClick={() => {
-            setPicker((p) => (p ? null : { start: null, query: '' }))
-            setActive(0)
-            requestAnimationFrame(() => search.current?.focus())
-          }}
-        >
-          @ 选择数据
-        </button>
-        {notice && (
-          <span className="notice" role="status">
-            {notice}
+
+      <div className="composer-bar mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-separator/70 pt-2.5">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-label="@ 选择数据"
+            className="ghost inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-secondary/70 px-3 py-1 text-xs font-medium text-muted transition-[color,border-color] hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            aria-expanded={picker !== null}
+            onClick={() => {
+              setPicker((p) => (p ? null : { start: null, query: '' }))
+              setActive(0)
+              requestAnimationFrame(() => search.current?.focus())
+            }}
+          >
+            <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>选择数据</span>
+          </button>
+          {notice && (
+            <span className="notice text-xs text-warning-soft-foreground" role="status">
+              {notice}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3">
+          <span className="hint hidden text-[11px] text-muted sm:inline">
+            Enter 发送，Shift+Enter 换行
           </span>
-        )}
-        <span className="hint">Enter 发送，Shift+Enter 换行</span>
-        <button type="submit" className="send" disabled={busy || !value.trim()}>
-          发送
-        </button>
+          <Button
+            type="submit"
+            variant="primary"
+            size="sm"
+            className="send gap-1.5 rounded-xl px-3.5"
+            isDisabled={busy || !value.trim()}
+          >
+            <span>发送</span>
+            <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </form>
   )

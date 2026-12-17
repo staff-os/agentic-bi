@@ -64,7 +64,10 @@ export function isPortalContext(): boolean {
 
 export function applyPortalTheme(theme: PortalTheme): void {
   if (typeof document !== 'undefined') {
-    document.documentElement.dataset.theme = theme
+    const root = document.documentElement
+    root.dataset.theme = theme
+    root.classList.remove('light', 'dark')
+    root.classList.add(theme === 'dark' ? 'dark' : 'light')
   }
 }
 

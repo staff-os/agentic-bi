@@ -1,7 +1,9 @@
-import type { SemanticQuery } from '../../lib/dashboard'
+import { Alert, Button } from '@heroui/react'
+import { ArrowDown, Bookmark, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, followSession } from '../../lib/api'
 import type { AskOptions, SavedQuestion } from '../../lib/conversation'
+import type { SemanticQuery } from '../../lib/dashboard'
 import type { SessionEvent, SessionInfo } from '../../lib/types'
 import {
   confirmedPlans,
@@ -183,14 +185,28 @@ export function ChatView({
 
   if (!session) {
     return (
-      <main className="conversation new-task">
-        <div className="hero">
-          <h2>
-            {greeting(userName)}
-            <span>今天想要分析什么？</span>
-          </h2>
+      <main className="conversation new-task flex min-h-full flex-col items-center justify-center px-5 py-10">
+        <div className="hero flex w-full max-w-[760px] flex-col gap-6">
+          <div className="flex flex-col items-center text-center">
+            <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-xs font-medium text-accent-soft-foreground">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>智能问数工作台</span>
+            </span>
+            <h2 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              {greeting(userName)}
+              <span className="mt-1.5 block text-base font-normal text-muted">
+                今天想要分析什么？
+              </span>
+            </h2>
+          </div>
+
           {composer(true)}
-          <div className="shortcuts" role="group" aria-label="快捷入口">
+
+          <div
+            className="shortcuts flex flex-wrap justify-center gap-2"
+            role="group"
+            aria-label="快捷入口"
+          >
             {SHORTCUTS.map((s) => (
               <button
                 type="button"
@@ -199,38 +215,51 @@ export function ChatView({
                   setText(s.text)
                   requestAnimationFrame(() => box.current?.focus())
                 }}
+                className="cursor-pointer rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-all duration-150 hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 {s.label}
               </button>
             ))}
           </div>
+
           {saved.length > 0 && (
-            <div className="saved" role="group" aria-label="我的常用问题">
-              <h3>
-                我的常用问题
+            <div
+              className="saved rounded-2xl border border-border bg-surface/80 p-4 shadow-2xs"
+              role="group"
+              aria-label="我的常用问题"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
+                  <Bookmark className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <span>我的常用问题</span>
+                </h3>
                 <button
                   type="button"
-                  className="link"
+                  className="link cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium text-accent hover:underline"
                   aria-expanded={managing}
                   onClick={() => setManaging((m) => !m)}
                 >
                   {managing ? '完成' : '管理'}
                 </button>
-              </h3>
-              <ul>
+              </div>
+              <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
                 {saved.slice(0, managing ? saved.length : 6).map((q) => (
-                  <li key={q.id}>
-                    <button type="button" onClick={() => void send(q.question)}>
+                  <li key={q.id} className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void send(q.question)}
+                      className="cursor-pointer rounded-xl border border-border bg-surface-secondary/70 px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
+                    >
                       {q.question}
                     </button>
                     {managing && (
                       <button
                         type="button"
-                        className="link"
+                        className="link inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-danger hover:bg-danger-soft"
                         aria-label={`删除常用问题「${q.question}」`}
                         onClick={() => void removeSaved(q.id)}
                       >
-                        删除
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </li>
@@ -238,10 +267,13 @@ export function ChatView({
               </ul>
             </div>
           )}
+
           {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
+            <Alert status="danger" className="error" role="alert">
+              <Alert.Content>
+                <Alert.Description>{error}</Alert.Description>
+              </Alert.Content>
+            </Alert>
           )}
         </div>
       </main>
@@ -249,46 +281,54 @@ export function ChatView({
   }
 
   return (
-    <main className="conversation">
-      <header className="conversation-head">
-        <h2>{session.title}</h2>
+    <main className="conversation relative flex h-full min-h-0 flex-col bg-surface">
+      <header className="conversation-head flex h-12 shrink-0 items-center justify-between gap-3 border-b border-separator/80 bg-surface/90 px-6 backdrop-blur-md">
+        <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
+          {session.title}
+        </h2>
         <SessionMenu session={session} onChanged={onChanged} onDeleted={onDeleted} />
       </header>
+
       <div
-        className="turns"
+        className="turns min-h-0 flex-1 overflow-y-auto px-5 pt-6 pb-8"
         ref={scroller}
         onScroll={(e) => {
           const el = e.currentTarget
           setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK)
         }}
       >
-        <div className="column" aria-live="polite">
+        <div className="column mx-auto flex w-full max-w-[820px] flex-col gap-8" aria-live="polite">
           {turns.map((t, i) => (
-            <div className="turn" key={t.user?.seq ?? `t${i}`}>
+            <div className="turn flex flex-col gap-5" key={t.user?.seq ?? `t${i}`}>
               <UserMessage turn={t} />
               <AssistantTurn turn={t} ctx={ctx} />
             </div>
           ))}
         </div>
       </div>
+
       {!atBottom && (
-        <button
+        <Button
           type="button"
-          className="to-bottom"
+          variant="secondary"
+          size="sm"
+          isIconOnly
+          className="to-bottom absolute bottom-36 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-surface shadow-md"
           aria-label="回到最新"
-          onClick={() => {
+          onPress={() => {
             const el = scroller.current
             if (el) el.scrollTop = el.scrollHeight
             setAtBottom(true)
           }}
         >
-          ↓
-        </button>
+          <ArrowDown className="h-4 w-4" aria-hidden="true" />
+        </Button>
       )}
-      <div className="column dock">
+
+      <div className="column dock relative mx-auto w-full max-w-[860px] shrink-0 bg-gradient-to-t from-surface via-surface/96 to-transparent px-5 pt-3 pb-4">
         {composer(false)}
         {error && (
-          <p className="error" role="alert">
+          <p className="error mt-2 mb-0" role="alert">
             {error}
           </p>
         )}

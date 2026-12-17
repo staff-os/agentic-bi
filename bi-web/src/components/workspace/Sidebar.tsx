@@ -1,3 +1,20 @@
+import {
+  Bell,
+  BellRing,
+  BookOpen,
+  Database,
+  Layers,
+  LayoutDashboard,
+  LineChart,
+  Lock,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pin,
+  ShieldCheck,
+  SquarePen,
+  type LucideIcon,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { shortTime } from '../../lib/conversation'
@@ -7,23 +24,37 @@ import { SessionMenu } from './SessionMenu'
 
 /** Pages of the personal space. */
 export type MinePage = 'chat' | 'analysis' | 'dashboard' | 'monitor' | 'data' | 'inbox'
+/** Pages of the organization governance space. */
+export type OrgPage = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission'
 
-const ENTRIES: [MinePage, string, string][] = [
-  ['analysis', '我的分析', '▤'],
-  ['dashboard', '我的看板', '▦'],
-  ['monitor', '我的订阅', '◷'],
-  ['data', '我的数据', '◫'],
+const ENTRIES: [MinePage, string, LucideIcon][] = [
+  ['analysis', '我的分析', LineChart],
+  ['dashboard', '我的看板', LayoutDashboard],
+  ['monitor', '我的订阅', BellRing],
+  ['data', '我的数据', Database],
 ]
+
+const ORG_ICONS: Record<OrgPage, LucideIcon> = {
+  catalog: BookOpen,
+  datasource: Database,
+  dataset: Layers,
+  steward: ShieldCheck,
+  permission: Lock,
+}
 
 /** Recent pushes listed under 历史记录. */
 const RECENT_MESSAGES = 20
 
 /**
- * The personal space's side bar: a new task, the 我的 pages, and the history of conversations and
- * pushed messages.
+ * Workspace sidebar: compact, low-contrast rail with a single top row, personal/enterprise
+ * navigation (when embedded in StaffOS without a redundant top header), and session history.
  */
 export function Sidebar({
+  embedded = false,
+  space = 'mine',
+  onSpaceChange,
   page,
+  orgTabs = [],
   onNavigate,
   sessions,
   current,
@@ -35,8 +66,13 @@ export function Sidebar({
   collapsed,
   onToggle,
 }: {
-  page: MinePage
-  onNavigate: (page: MinePage) => void
+  /** Embedded inside StaffOS Portal (no redundant outer header; space switcher lives in rail). */
+  embedded?: boolean
+  space?: 'mine' | 'org'
+  onSpaceChange?: (space: 'mine' | 'org') => void
+  page: MinePage | OrgPage
+  orgTabs?: [OrgPage, string][]
+  onNavigate: (page: MinePage | OrgPage) => void
   sessions: SessionInfo[]
   current: string | null
   onNewTask: () => void
@@ -58,108 +94,325 @@ export function Sidebar({
     )
   }, [history, unread])
 
+  const isNewTask = page === 'chat' && current === null
+
   return (
-    <aside className={collapsed ? 'sidebar collapsed' : 'sidebar'} aria-label="我的">
-      <button
-        type="button"
-        className="ghost collapse"
-        aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
-        aria-expanded={!collapsed}
-        onClick={onToggle}
+    <aside
+      className={`sidebar flex min-h-0 flex-col border-r border-separator/90 bg-surface-secondary/65 px-2.5 py-2.5 ${
+        collapsed ? 'collapsed items-center' : ''
+      }`}
+      aria-label="我的"
+    >
+      {/* Top rail controls: zero wasted empty row */}
+      <div
+        className={`mb-2.5 flex w-full items-center gap-1.5 ${
+          collapsed ? 'justify-center' : 'justify-between'
+        }`}
       >
-        {collapsed ? '»' : '«'}
-      </button>
-      <nav aria-label="我的导航">
-        <button
-          type="button"
-          className="new-task"
-          aria-current={page === 'chat' && current === null ? 'page' : undefined}
-          onClick={onNewTask}
-        >
-          <span aria-hidden="true">⊕</span>
-          <span className="label">新建任务</span>
-        </button>
-        {ENTRIES.map(([key, label, icon]) => (
+        {!collapsed && embedded && onSpaceChange ? (
+          <nav
+            aria-label="主导航"
+            className="inline-flex flex-1 items-center rounded-xl border border-separator/80 bg-surface-tertiary/70 p-0.5"
+          >
+            <button
+              type="button"
+              aria-current={space === 'mine' ? 'page' : undefined}
+              onClick={() => onSpaceChange('mine')}
+              className={`flex-1 cursor-pointer rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+                space === 'mine'
+                  ? 'bg-surface font-semibold text-accent shadow-xs'
+                  : 'bg-transparent font-medium text-muted hover:text-foreground'
+              }`}
+            >
+              我的
+            </button>
+            <button
+              type="button"
+              aria-current={space === 'org' ? 'page' : undefined}
+              onClick={() => onSpaceChange('org')}
+              className={`flex-1 cursor-pointer rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+                space === 'org'
+                  ? 'bg-surface font-semibold text-accent shadow-xs'
+                  : 'bg-transparent font-medium text-muted hover:text-foreground'
+              }`}
+            >
+              企业
+            </button>
+          </nav>
+        ) : !collapsed ? (
           <button
             type="button"
-            key={key}
-            aria-current={page === key ? 'page' : undefined}
-            title={collapsed ? label : undefined}
-            onClick={() => onNavigate(key)}
+            className={`new-task flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              isNewTask
+                ? 'border-accent bg-accent text-accent-foreground shadow-xs'
+                : 'border-border bg-surface text-foreground shadow-2xs hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'
+            }`}
+            aria-current={isNewTask ? 'page' : undefined}
+            onClick={onNewTask}
           >
-            <span aria-hidden="true">{icon}</span>
-            <span className="label">{label}</span>
+            <SquarePen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="label">新建任务</span>
           </button>
-        ))}
-      </nav>
-      {!collapsed && (
-        <section className="history" aria-label="历史记录">
-          <h2>历史记录</h2>
-          <div className="segmented" role="group" aria-label="历史类型">
-            <button
-              type="button"
-              aria-pressed={history === 'tasks'}
-              onClick={() => setHistory('tasks')}
+        ) : null}
+
+        <button
+          type="button"
+          className="ghost sidebar-toggle inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+          aria-expanded={!collapsed}
+          onClick={onToggle}
+        >
+          {collapsed ? (
+            <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {space === 'org' && embedded ? (
+        <nav aria-label="企业导航" className="flex w-full flex-col gap-0.5">
+          {orgTabs.map(([key, label]) => {
+            const Icon = ORG_ICONS[key]
+            const active = page === key
+            return (
+              <button
+                type="button"
+                key={key}
+                aria-current={active ? 'page' : undefined}
+                title={collapsed ? label : undefined}
+                onClick={() => onNavigate(key)}
+                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  collapsed ? 'justify-center px-0' : ''
+                } ${
+                  active
+                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && <span className="label">{label}</span>}
+              </button>
+            )
+          })}
+        </nav>
+      ) : (
+        <>
+          <nav aria-label="我的导航" className="flex w-full flex-col gap-0.5">
+            {(embedded || collapsed) && (
+              <button
+                type="button"
+                className={`new-task mb-1.5 flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-left text-[13px] font-semibold transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  collapsed ? 'justify-center px-0' : 'justify-center'
+                } ${
+                  isNewTask
+                    ? 'border-accent bg-accent text-accent-foreground shadow-xs'
+                    : 'border-border bg-surface text-foreground shadow-2xs hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'
+                }`}
+                aria-current={isNewTask ? 'page' : undefined}
+                title={collapsed ? '新建任务' : undefined}
+                onClick={onNewTask}
+              >
+                <SquarePen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && <span className="label">新建任务</span>}
+              </button>
+            )}
+
+            {ENTRIES.map(([key, label, Icon]) => {
+              const active = page === key
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  aria-current={active ? 'page' : undefined}
+                  title={collapsed ? label : undefined}
+                  onClick={() => onNavigate(key)}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    collapsed ? 'justify-center px-0' : ''
+                  } ${
+                    active
+                      ? 'bg-surface font-semibold text-accent shadow-xs'
+                      : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {!collapsed && <span className="label">{label}</span>}
+                </button>
+              )
+            })}
+
+            {embedded && (
+              <button
+                type="button"
+                aria-current={page === 'inbox' ? 'page' : undefined}
+                aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
+                title={collapsed ? '消息中心' : undefined}
+                onClick={() => onNavigate('inbox')}
+                className={`inbox-button flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  collapsed ? 'justify-center px-0' : ''
+                } ${
+                  page === 'inbox'
+                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
+                }`}
+              >
+                <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {!collapsed && (
+                  <>
+                    <span className="label flex-1">消息中心</span>
+                    {unread > 0 && (
+                      <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] leading-none font-semibold text-danger-foreground">
+                        {unread > 99 ? '99+' : unread}
+                      </span>
+                    )}
+                  </>
+                )}
+              </button>
+            )}
+          </nav>
+
+          {!collapsed && (
+            <section
+              className="history mt-4 flex min-h-0 flex-1 flex-col border-t border-separator/80 pt-3"
+              aria-label="历史记录"
             >
-              任务
-            </button>
-            <button
-              type="button"
-              aria-pressed={history === 'pushes'}
-              onClick={() => setHistory('pushes')}
-            >
-              推送
-              {unread > 0 && <span className="count">{unread > 99 ? '99+' : unread}</span>}
-            </button>
-          </div>
-          {history === 'tasks' && (
-            <nav aria-label="会话列表">
-              {sessions.length === 0 && <p className="muted">还没有对话</p>}
-              <ul>
-                {sessions.map((s) => (
-                  <li key={s.id} className={s.id === current ? 'active' : undefined}>
-                    <button
-                      type="button"
-                      className="session"
-                      aria-current={s.id === current && page === 'chat' ? 'true' : undefined}
-                      onClick={() => onOpenSession(s.id)}
-                    >
-                      {s.pinned && (
-                        <span className="pin" aria-label="已置顶">
-                          📌
+              <div className="mb-2 flex items-center justify-between px-1">
+                <h2 className="m-0 text-[11px] font-semibold tracking-wider text-muted uppercase">
+                  历史记录
+                </h2>
+              </div>
+
+              <div
+                className="segmented mb-2 flex rounded-xl bg-surface-tertiary/70 p-0.5"
+                role="group"
+                aria-label="历史类型"
+              >
+                <button
+                  type="button"
+                  aria-pressed={history === 'tasks'}
+                  onClick={() => setHistory('tasks')}
+                  className={`flex-1 cursor-pointer rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+                    history === 'tasks'
+                      ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                      : 'bg-transparent font-medium text-muted hover:text-foreground'
+                  }`}
+                >
+                  任务
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={history === 'pushes'}
+                  onClick={() => setHistory('pushes')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+                    history === 'pushes'
+                      ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                      : 'bg-transparent font-medium text-muted hover:text-foreground'
+                  }`}
+                >
+                  <span>推送</span>
+                  {unread > 0 && (
+                    <span className="count bi-num inline-flex min-w-4 items-center justify-center rounded-full bg-accent px-1 py-0.5 text-[10px] leading-none font-semibold text-accent-foreground">
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {history === 'tasks' && (
+                <nav aria-label="会话列表" className="min-h-0 flex-1 overflow-y-auto pr-0.5">
+                  {sessions.length === 0 && (
+                    <p className="muted px-2 py-6 text-center text-xs text-muted">还没有对话</p>
+                  )}
+                  <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                    {sessions.map((s) => {
+                      const active = s.id === current && page === 'chat'
+                      return (
+                        <li
+                          key={s.id}
+                          className={`group relative flex items-center rounded-xl transition-[color,border-color,box-shadow] ${
+                            active
+                              ? 'active bg-surface shadow-xs ring-1 ring-accent/15'
+                              : 'hover:bg-surface/75'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            className={`session flex min-w-0 flex-1 cursor-pointer items-center gap-2 truncate border-0 bg-transparent py-2 pr-1 pl-2.5 text-left text-[13px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
+                              active ? 'font-semibold text-accent' : 'text-foreground/90'
+                            }`}
+                            aria-current={active ? 'true' : undefined}
+                            onClick={() => onOpenSession(s.id)}
+                          >
+                            {s.pinned ? (
+                              <span
+                                className="pin inline-flex shrink-0 text-accent"
+                                aria-label="已置顶"
+                              >
+                                <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+                              </span>
+                            ) : (
+                              <MessageSquare
+                                className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-accent' : 'text-muted/70'}`}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="truncate">{s.title}</span>
+                          </button>
+                          <SessionMenu
+                            session={s}
+                            onChanged={onSessionChanged}
+                            onDeleted={onSessionDeleted}
+                          />
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </nav>
+              )}
+
+              {history === 'pushes' && (
+                <ul
+                  className="pushes m-0 flex min-h-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-0 pr-0.5"
+                  aria-label="最近推送"
+                >
+                  {messages === null && (
+                    <li className="muted px-2 py-3 text-xs text-muted">加载中…</li>
+                  )}
+                  {messages?.length === 0 && (
+                    <li className="muted px-2 py-6 text-center text-xs text-muted">还没有推送</li>
+                  )}
+                  {messages?.map((m) => (
+                    <li key={m.id}>
+                      <button
+                        type="button"
+                        className={`session flex w-full cursor-pointer flex-col gap-0.5 rounded-xl border-0 bg-transparent px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-surface/80 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
+                          m.readAt ? 'text-muted' : 'unread font-medium text-foreground'
+                        }`}
+                        onClick={() => onNavigate('inbox')}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          {!m.readAt && (
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                            />
+                          )}
+                          <span className="truncate">{m.title}</span>
                         </span>
-                      )}
-                      {s.title}
-                    </button>
-                    <SessionMenu
-                      session={s}
-                      onChanged={onSessionChanged}
-                      onDeleted={onSessionDeleted}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </nav>
+                        <time
+                          dateTime={m.createdAt}
+                          className="bi-num text-[11px] font-normal text-muted"
+                        >
+                          {shortTime(m.createdAt)}
+                        </time>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           )}
-          {history === 'pushes' && (
-            <ul className="pushes" aria-label="最近推送">
-              {messages === null && <li className="muted">加载中…</li>}
-              {messages?.length === 0 && <li className="muted">还没有推送</li>}
-              {messages?.map((m) => (
-                <li key={m.id}>
-                  <button
-                    type="button"
-                    className={m.readAt ? 'session' : 'session unread'}
-                    onClick={() => onNavigate('inbox')}
-                  >
-                    {m.title}
-                    <time dateTime={m.createdAt}>{shortTime(m.createdAt)}</time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        </>
       )}
     </aside>
   )

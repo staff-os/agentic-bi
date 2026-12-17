@@ -11,37 +11,45 @@ export function ResultTable({
   rowsHidden?: boolean
 }) {
   return (
-    <div className="result">
+    <div className="result mt-2.5 flex flex-col gap-2">
       {!rowsHidden && (
-        <table aria-label="查询结果">
-          <thead>
-            <tr>
-              {result.columns.map((c) => (
-                <th key={c.name} scope="col" title={c.caliber ?? undefined}>
-                  {c.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((row, i) => (
-              <tr key={i}>
+        <div className="bi-table-wrap">
+          <table className="bi-table" aria-label="查询结果">
+            <thead>
+              <tr>
                 {result.columns.map((c) => (
-                  <td key={c.name}>{formatCell(row[c.name], c)}</td>
+                  <th key={c.name} scope="col" title={c.caliber ?? undefined}>
+                    {c.label}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {result.rows.map((row, i) => (
+                <tr key={i}>
+                  {result.columns.map((c) => (
+                    <td key={c.name} className="bi-num">
+                      {formatCell(row[c.name], c)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-      <p className="lineage">
-        口径：{result.lineage.calibers.join('、') || '—'}
+      <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
+        <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
         <FreshnessNote list={result.freshness} />
-        {result.truncated && `（仅显示前 ${result.rows.length} 行，共 ${result.rowCount} 行）`}
+        {result.truncated && (
+          <span className="bi-num">
+            （仅显示前 {result.rows.length} 行，共 {result.rowCount} 行）
+          </span>
+        )}
       </p>
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
-        <p key={w} className="warning" role="note">
+        <p key={w} className="warning m-0" role="note">
           {w}
         </p>
       ))}

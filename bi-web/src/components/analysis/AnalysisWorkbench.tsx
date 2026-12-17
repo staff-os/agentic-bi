@@ -1,3 +1,14 @@
+import { Button } from '@heroui/react'
+import {
+  ArrowLeft,
+  CopyPlus,
+  Download,
+  FileSpreadsheet,
+  LayoutDashboard,
+  Play,
+  Save,
+  Undo2,
+} from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -12,6 +23,7 @@ import {
 } from '../../lib/analysis'
 import { AddToDashboardDialog } from '../dashboard/AddToDashboardDialog'
 import { saveFile } from '../dashboard/viewerHooks'
+import { EmptyState, StatusChip } from '../ui'
 import { ConfigZones, FieldList } from './AnalysisConfig'
 import { AnalysisResult } from './AnalysisResult'
 import { SaveAnalysisDialog } from './SaveAnalysisDialog'
@@ -140,66 +152,124 @@ export function AnalysisWorkbench({
       : null
 
   return (
-    <div className="workbench">
-      <div className="page-head">
-        <div>
-          <button type="button" className="back" onClick={onBack}>
-            ← 分析
-          </button>
-          <h2>
-            {title}
-            {dirty && <span className="badge warn-badge">未保存</span>}
-            {saved?.shared && <span className="badge">已共享</span>}
-          </h2>
+    <div className="workbench flex flex-col gap-4">
+      <div className="page-head flex flex-wrap items-start justify-between gap-4 border-b border-separator pb-4">
+        <div className="min-w-0 flex-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label="← 分析"
+            className="back mb-1.5 -ml-2 h-7 gap-1.5 px-2 text-xs text-muted hover:text-foreground"
+            onPress={onBack}
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>分析</span>
+          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="m-0 text-xl font-semibold tracking-tight text-foreground">{title}</h2>
+            {dirty && (
+              <StatusChip color="warning" className="warn-badge">
+                未保存
+              </StatusChip>
+            )}
+            {saved?.shared && <StatusChip color="accent">已共享</StatusChip>}
+          </div>
           {saved && !saved.editable && (
-            <p className="muted">
+            <p className="muted mt-1 mb-0 text-xs text-muted">
               这是 {saved.owner} 共享的分析，你可以调整后「另存为」自己的分析。
             </p>
           )}
         </div>
-        <div className="actions">
-          <button type="button" disabled={history.length === 0} onClick={undo}>
-            撤销
-          </button>
+
+        <div className="actions flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="gap-1.5"
+            isDisabled={history.length === 0}
+            onPress={undo}
+          >
+            <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>撤销</span>
+          </Button>
           {canSave && editable && (
-            <button type="button" className="primary" onClick={() => setSaving('save')}>
-              保存
-            </button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="primary gap-1.5"
+              onPress={() => setSaving('save')}
+            >
+              <Save className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>保存</span>
+            </Button>
           )}
           {canSave && saved && (
-            <button type="button" onClick={() => setSaving('saveAs')}>
-              另存为
-            </button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => setSaving('saveAs')}
+            >
+              <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>另存为</span>
+            </Button>
           )}
           {canSave && run && (
-            <button type="button" onClick={() => setAdding(true)}>
-              添加到看板
-            </button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => setAdding(true)}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>添加到看板</span>
+            </Button>
           )}
           {run && (
             <>
-              <button type="button" onClick={() => void exportAs('xlsx')}>
-                导出 Excel
-              </button>
-              <button type="button" onClick={() => void exportAs('csv')}>
-                导出 CSV
-              </button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-1.5"
+                onPress={() => void exportAs('xlsx')}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>导出 Excel</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-1.5"
+                onPress={() => void exportAs('csv')}
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>导出 CSV</span>
+              </Button>
             </>
           )}
         </div>
       </div>
+
       {dropped.length > 0 && (
-        <p className="warning" role="note">
+        <p className="warning m-0" role="note">
           已去掉你看不到或已删除的：{dropped.join('、')}
         </p>
       )}
+
       {notice && (
-        <p className="notice ok" role="status">
-          {notice.text}
+        <p className="notice ok m-0 flex flex-wrap items-center gap-2" role="status">
+          <span>{notice.text}</span>
           {notice.dashboard && (
             <button
               type="button"
-              className="link"
+              className="link cursor-pointer border-0 bg-transparent p-0 font-semibold text-accent hover:underline"
               onClick={() => onOpenDashboard(notice.dashboard ?? '')}
             >
               打开看板
@@ -207,11 +277,12 @@ export function AnalysisWorkbench({
           )}
         </p>
       )}
-      <div className="workbench-body">
+
+      <div className="workbench-body grid gap-4 lg:grid-cols-[260px_1fr]">
         <FieldList fields={fields} layout={layout} onChange={change} />
-        <div className="workbench-main">
+        <div className="workbench-main flex min-w-0 flex-col gap-4">
           <form
-            className="config"
+            className="config flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4 shadow-xs"
             aria-label="配置"
             onSubmit={(e) => {
               e.preventDefault()
@@ -219,22 +290,34 @@ export function AnalysisWorkbench({
             }}
           >
             <ConfigZones fields={fields} layout={layout} onChange={change} />
-            <div className="config-actions">
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? '查询中…' : '查询'}
-              </button>
+            <div className="config-actions flex flex-wrap items-center gap-3 border-t border-separator/70 pt-3">
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                className="primary gap-1.5"
+                isDisabled={busy}
+              >
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{busy ? '查询中…' : '查询'}</span>
+              </Button>
               {stale && (
-                <span className="warn" role="status">
+                <span
+                  className="warn text-xs font-medium text-warning-soft-foreground"
+                  role="status"
+                >
                   配置已修改，点击查询更新
                 </span>
               )}
             </div>
           </form>
+
           {error && (
-            <p className="error" role="alert">
+            <p className="error m-0" role="alert">
               {error}
             </p>
           )}
+
           {run && (
             <AnalysisResult
               fields={fields}
@@ -244,9 +327,11 @@ export function AnalysisWorkbench({
               onPick={(a) => changeAndRun(a.apply(shownLayout))}
             />
           )}
-          {!run && !busy && !error && <p className="empty">选择指标和维度后点击「查询」。</p>}
+
+          {!run && !busy && !error && <EmptyState title="选择指标和维度后点击「查询」。" />}
         </div>
       </div>
+
       {saving && (
         <SaveAnalysisDialog
           mode={saving}

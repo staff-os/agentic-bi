@@ -12,6 +12,7 @@ describe('portal', () => {
   afterEach(() => {
     window.history.replaceState({}, '', '/')
     delete document.documentElement.dataset.theme
+    document.documentElement.classList.remove('light', 'dark')
     vi.restoreAllMocks()
   })
 
@@ -66,6 +67,8 @@ describe('portal', () => {
       }),
     )
     expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(document.documentElement.classList.contains('dark')).toBe(true)
+    expect(document.documentElement.classList.contains('light')).toBe(false)
     expect(onInit).toHaveBeenCalledWith({ theme: 'dark', productKey: 'bi', hideChrome: true })
 
     window.dispatchEvent(
@@ -79,10 +82,13 @@ describe('portal', () => {
       }),
     )
     expect(document.documentElement.dataset.theme).toBe('blue-nssa')
+    expect(document.documentElement.classList.contains('light')).toBe(true)
+    expect(document.documentElement.classList.contains('dark')).toBe(false)
     expect(onThemeChange).toHaveBeenCalledWith('blue-nssa')
 
     applyPortalTheme('light')
     expect(document.documentElement.dataset.theme).toBe('light')
+    expect(document.documentElement.classList.contains('light')).toBe(true)
 
     // Top-level window calls should be safe no-ops.
     bridge.notifyRouteChange('/apps/bi/', '智析 BI')
