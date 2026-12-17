@@ -1,3 +1,24 @@
+import { Alert, Button, Spinner } from '@heroui/react'
+import {
+  ArrowLeft,
+  ArrowRight,
+  BellPlus,
+  ChevronDown,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  Link2,
+  Maximize2,
+  Minimize2,
+  Pencil,
+  Plus,
+  Printer,
+  RefreshCw,
+  Save,
+  Send,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
@@ -37,6 +58,7 @@ import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
 import { SubscribeDialog } from '../monitor/SubscribeDialog'
+import { BiSelect, EmptyState, StatusChip } from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { WidgetCard } from './WidgetCard'
@@ -84,6 +106,7 @@ export function DashboardPage({
   const [exportMenu, setExportMenu] = useState(false)
   const [exporting, setExporting] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
+  const exportRef = useRef<HTMLDivElement>(null)
   const pendingView = useRef(initialView)
   const viewed = view && !editing ? visibleSpec(view) : null
   const auto = useAutoReload(viewed?.autoRefresh ?? 0)
@@ -92,6 +115,15 @@ export function DashboardPage({
     (widget: string, list: DataFreshness[]) => setFreshness((f) => ({ ...f, [widget]: list })),
     [],
   )
+
+  useEffect(() => {
+    if (!exportMenu) return
+    const close = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportMenu(false)
+    }
+    document.addEventListener('mousedown', close)
+    return () => document.removeEventListener('mousedown', close)
+  }, [exportMenu])
 
   const load = useCallback(
     (keepState: boolean) =>
@@ -149,15 +181,34 @@ export function DashboardPage({
 
   if (error) {
     return (
-      <>
-        <button type="button" className="back" onClick={onBack}>
-          ← 看板
-        </button>
-        <p role="alert">{error}</p>
-      </>
+      <div className="flex flex-col gap-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="← 看板"
+          className="back w-fit gap-1.5 text-muted"
+          onPress={onBack}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>看板</span>
+        </Button>
+        <Alert status="danger" role="alert">
+          <Alert.Content>
+            <Alert.Description>{error}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      </div>
     )
   }
-  if (!view) return <p role="status">加载中…</p>
+  if (!view) {
+    return (
+      <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted">
+        <Spinner size="sm" />
+        <span>加载中…</span>
+      </p>
+    )
+  }
 
   const shown = editing ? draft : visibleSpec(view)
   const edit = (next: DashboardSpec) => {
@@ -278,6 +329,7 @@ export function DashboardPage({
   const presenting = presentation.presenting
   // What the server holds for the version being shown; requests may only use its filters.
   const stored = editing ? (view.draft ?? null) : visibleSpec(view)
+
   const toolbar = (w: Widget, i: number) => {
     if (!editing || !draft) return undefined
     const setLayout = (patch: Partial<Widget['layout']>) =>
@@ -287,8 +339,13 @@ export function DashboardPage({
       })
     const name = w.title || '组件'
     return (
-      <div className="widget-tools" role="group" aria-label={`${name}的布局`}>
-        <select
+      <div
+        className="widget-tools mb-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-separator bg-surface-secondary/70 p-1.5 text-xs"
+        role="group"
+        aria-label={`${name}的布局`}
+      >
+        <BiSelect
+          size="sm"
           aria-label={`${name}的宽度`}
           value={w.layout.w}
           onChange={(e) => setLayout({ w: Number(e.target.value) })}
@@ -298,8 +355,9 @@ export function DashboardPage({
               宽 {x.label}
             </option>
           ))}
-        </select>
-        <select
+        </BiSelect>
+        <BiSelect
+          size="sm"
           aria-label={`${name}的高度`}
           value={w.layout.h}
           onChange={(e) => setLayout({ h: e.target.value as Height })}
@@ -309,107 +367,171 @@ export function DashboardPage({
               高 {x.label}
             </option>
           ))}
-        </select>
+        </BiSelect>
         <button
           type="button"
           disabled={i === 0}
           aria-label={`前移${name}`}
           onClick={() => edit({ ...draft, widgets: moveWidget(draft.widgets, i, -1) })}
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-surface-tertiary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
-          ←
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           disabled={i === widgets.length - 1}
           aria-label={`后移${name}`}
           onClick={() => edit({ ...draft, widgets: moveWidget(draft.widgets, i, 1) })}
+          className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-surface-tertiary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
-          →
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <button type="button" onClick={() => setDialog({ kind: 'edit', widget: w })}>
-          编辑
+        <button
+          type="button"
+          onClick={() => setDialog({ kind: 'edit', widget: w })}
+          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2 text-xs font-medium text-foreground hover:bg-surface-tertiary"
+        >
+          <Pencil className="h-3 w-3 text-muted" aria-hidden="true" />
+          <span>编辑</span>
         </button>
         <button
           type="button"
           disabled={draft.widgets.length >= 30}
           onClick={() => edit({ ...draft, widgets: copyWidget(draft.widgets, i) })}
+          className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2 text-xs font-medium text-foreground hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-40"
         >
-          复制
+          <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
+          <span>复制</span>
         </button>
         <button
           type="button"
-          className="danger"
+          className="danger ml-auto inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-danger/30 bg-surface px-2 text-xs font-medium text-danger hover:bg-danger-soft"
           aria-label={`删除${name}`}
           onClick={() => edit({ ...draft, widgets: draft.widgets.filter((x) => x.id !== w.id) })}
         >
-          删除
+          <Trash2 className="h-3 w-3" aria-hidden="true" />
+          <span>删除</span>
         </button>
       </div>
     )
   }
 
   return (
-    <div className={`dashboard-page${presenting ? ' presenting' : ''}`} ref={pageRef}>
+    <div
+      className={`dashboard-page flex flex-col gap-3${
+        presenting ? ' presenting fixed inset-0 z-50 overflow-auto bg-background p-6' : ''
+      }`}
+      ref={pageRef}
+    >
       <p className="sr-only" role="status">
         {presenting ? '已进入全屏展示，按 Esc 退出' : ''}
       </p>
+
       {!presenting && (
-        <button type="button" className="back" onClick={editing ? leaveEdit : onBack}>
-          ← 看板
-        </button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-label="← 看板"
+          className="back -ml-2 w-fit gap-1.5 text-xs text-muted hover:text-foreground"
+          onPress={editing ? leaveEdit : onBack}
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>看板</span>
+        </Button>
       )}
-      <div className="page-head">
-        <h2>{shown?.title ?? '看板'}</h2>
-        <span className={`badge db-${view.status.toLowerCase()}`}>{STATUS_LABEL[view.status]}</span>
-        <span className="badge">{VISIBILITY_LABEL[view.visibility]}</span>
-        <div className="head-actions">
+
+      <div className="page-head flex flex-wrap items-center gap-2.5 border-b border-separator pb-3.5">
+        <h2 className="m-0 text-xl font-semibold tracking-tight text-foreground">
+          {shown?.title ?? '看板'}
+        </h2>
+        <StatusChip
+          color={view.status === 'PUBLISHED' ? 'success' : 'warning'}
+          className={`db-${view.status.toLowerCase()}`}
+        >
+          {STATUS_LABEL[view.status]}
+        </StatusChip>
+        <StatusChip color={view.visibility === 'TENANT' ? 'accent' : 'default'}>
+          {VISIBILITY_LABEL[view.visibility]}
+        </StatusChip>
+
+        <div className="head-actions ml-auto flex flex-wrap items-center gap-2">
           {!editing && (
-            <button
+            <Button
               type="button"
-              onClick={() => {
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => {
                 setRefresh((r) => r + 1)
                 auto.touch()
               }}
             >
-              刷新
-            </button>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>刷新</span>
+            </Button>
           )}
           {!editing && (
-            <button
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               aria-pressed={presenting}
-              onClick={presenting ? presentation.exit : presentation.enter}
+              className="gap-1.5"
+              onPress={presenting ? presentation.exit : presentation.enter}
             >
-              {presenting ? '退出全屏' : '全屏'}
-            </button>
+              {presenting ? (
+                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{presenting ? '退出全屏' : '全屏'}</span>
+            </Button>
           )}
           {!editing && !presenting && view.published && (
-            <div className="export-menu">
-              <button
+            <div ref={exportRef} className="export-menu relative">
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 aria-expanded={exportMenu}
-                disabled={exporting}
-                onClick={() => setExportMenu((m) => !m)}
+                isDisabled={exporting}
+                className="gap-1.5"
+                onPress={() => setExportMenu((m) => !m)}
               >
-                {exporting ? '导出中…' : '导出 ▾'}
-              </button>
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{exporting ? '导出中…' : '导出'}</span>
+                <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+              </Button>
               {exportMenu && (
-                <ul className="menu" role="menu" aria-label="导出">
+                <ul
+                  className="menu absolute top-full right-0 z-30 m-0 mt-1.5 flex min-w-[172px] list-none flex-col gap-0.5 rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+                  role="menu"
+                  aria-label="导出"
+                >
                   <li role="none">
-                    <button type="button" role="menuitem" onClick={() => void exportXlsx()}>
-                      导出 Excel
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
+                      onClick={() => void exportXlsx()}
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      <span>导出 Excel</span>
                     </button>
                   </li>
                   <li role="none">
                     <button
                       type="button"
                       role="menuitem"
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
                       onClick={() => {
                         setExportMenu(false)
                         window.print()
                       }}
                     >
-                      打印 / 另存为 PDF
+                      <Printer className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      <span>打印 / 另存为 PDF</span>
                     </button>
                   </li>
                 </ul>
@@ -417,101 +539,175 @@ export function DashboardPage({
             </div>
           )}
           {!editing && !presenting && view.published && (
-            <button type="button" onClick={() => void copyLink()}>
-              复制链接
-            </button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => void copyLink()}
+            >
+              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>复制链接</span>
+            </Button>
           )}
           {!editing && !presenting && canSubscribe && view.published && (
-            <button type="button" onClick={() => setMonitor({ kind: 'subscribe' })}>
-              订阅
-            </button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => setMonitor({ kind: 'subscribe' })}
+            >
+              <BellPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>订阅</span>
+            </Button>
           )}
           {!editing && !presenting && view.canEdit && (
-            <button
+            <Button
               type="button"
-              className="primary"
-              onClick={() => {
+              variant="primary"
+              size="sm"
+              className="primary gap-1.5"
+              onPress={() => {
                 setDraft(view.draft ?? null)
                 setEditing(true)
                 setNotice(null)
               }}
             >
-              编辑
-            </button>
+              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>编辑</span>
+            </Button>
           )}
           {editing && (
             <>
-              <button type="button" onClick={leaveEdit}>
+              <Button type="button" variant="ghost" size="sm" onPress={leaveEdit}>
                 退出编辑
-              </button>
-              <button type="button" disabled={busy || !dirty} onClick={() => void save()}>
-                保存草稿
-              </button>
-              <button
+              </Button>
+              <Button
                 type="button"
-                className="primary"
-                disabled={busy || (draft?.widgets.length ?? 0) === 0}
-                onClick={() => void publish()}
+                variant="secondary"
+                size="sm"
+                className="gap-1.5"
+                isDisabled={busy || !dirty}
+                onPress={() => void save()}
               >
-                发布
-              </button>
-              <button type="button" className="danger" onClick={() => setConfirmDelete(true)}>
-                删除
-              </button>
+                <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>保存草稿</span>
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="primary gap-1.5"
+                isDisabled={busy || (draft?.widgets.length ?? 0) === 0}
+                onPress={() => void publish()}
+              >
+                <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>发布</span>
+              </Button>
+              <Button
+                type="button"
+                variant="danger-soft"
+                size="sm"
+                className="danger gap-1.5"
+                onPress={() => setConfirmDelete(true)}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>删除</span>
+              </Button>
             </>
           )}
         </div>
       </div>
-      {!editing && shown?.description && <p className="muted">{shown.description}</p>}
-      {!editing && shown && (
-        <p className="db-status muted small">
-          {summary?.through && (
-            <span
-              className={summary.late.length > 0 ? 'freshness late' : 'freshness'}
-              title={summary.detail}
-            >
-              数据截至 {shortDay(summary.through)} ·{' '}
-            </span>
-          )}
-          已更新 {clock(auto.updatedAt)}
-          {autoLabel && ` · ${autoLabel}`}
-          {autoLabel && auto.paused && '（已暂停：页面不在前台）'}
-        </p>
+
+      {!editing && shown?.description && (
+        <p className="muted m-0 text-sm text-muted">{shown.description}</p>
       )}
+
+      {!editing && shown && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p className="db-status muted small bi-num m-0">
+            {summary?.through && (
+              <span
+                className={
+                  summary.late.length > 0
+                    ? 'freshness late font-medium text-warning-soft-foreground'
+                    : 'freshness'
+                }
+                title={summary.detail}
+              >
+                数据截至 {shortDay(summary.through)} ·{' '}
+              </span>
+            )}
+            已更新 {clock(auto.updatedAt)}
+            {autoLabel && ` · ${autoLabel}`}
+            {autoLabel && auto.paused && '（已暂停：页面不在前台）'}
+          </p>
+          {view.publishedAt && !presenting && (
+            <p className="muted small bi-num m-0">
+              {view.owner} 创建 · 第 {view.publishedVersion} 版，{view.publishedBy} 于{' '}
+              {formatTime(view.publishedAt)} 发布
+            </p>
+          )}
+        </div>
+      )}
+
       {summary && summary.late.length > 0 && (
-        <p className="notice bad" role="status">
+        <p
+          className="notice bad m-0 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2 text-xs text-danger-soft-foreground"
+          role="status"
+        >
           数据延迟：
           {summary.late.map((f) => f.note ?? `${f.name}未按时更新`).join('；')}
         </p>
       )}
-      {view.publishedAt && !editing && !presenting && (
-        <p className="muted small">
-          {view.owner} 创建 · 第 {view.publishedVersion} 版，{view.publishedBy} 于{' '}
-          {formatTime(view.publishedAt)} 发布
-        </p>
-      )}
+
       {notice && (
-        <p className={`notice ${notice.ok ? 'ok' : 'bad'}`} role={notice.ok ? 'status' : 'alert'}>
+        <p
+          className={`notice m-0 rounded-xl border px-3.5 py-2 text-xs ${
+            notice.ok
+              ? 'ok border-success/30 bg-success-soft text-success-soft-foreground'
+              : 'bad border-danger/30 bg-danger-soft text-danger-soft-foreground'
+          }`}
+          role={notice.ok ? 'status' : 'alert'}
+        >
           {notice.text}
         </p>
       )}
+
       {confirmDelete && (
-        <div className="confirm" role="alertdialog" aria-label="确认删除看板">
-          <p>删除后看板和其中的组件都无法恢复，已共享给团队的看板也会一并消失。确定删除吗？</p>
-          <div className="actions">
-            <button type="button" onClick={() => setConfirmDelete(false)}>
+        <div
+          className="confirm flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-soft/60 p-4 text-sm"
+          role="alertdialog"
+          aria-label="确认删除看板"
+        >
+          <p className="m-0 text-foreground">
+            删除后看板和其中的组件都无法恢复，已共享给团队的看板也会一并消失。确定删除吗？
+          </p>
+          <div className="actions flex items-center gap-2">
+            <Button type="button" variant="ghost" size="sm" onPress={() => setConfirmDelete(false)}>
               取消
-            </button>
-            <button type="button" className="danger" disabled={busy} onClick={() => void remove()}>
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              className="danger"
+              isDisabled={busy}
+              onPress={() => void remove()}
+            >
               删除看板
-            </button>
+            </Button>
           </div>
         </div>
       )}
+
       {editing && draft && (
-        <div className="dashboard-settings">
-          <div className="field">
-            <label htmlFor="db-title">名称</label>
+        <div className="dashboard-settings grid gap-4 rounded-2xl border border-border bg-surface p-4 shadow-2xs md:grid-cols-2 lg:grid-cols-4">
+          <div className="field flex flex-col gap-1.5">
+            <label htmlFor="db-title" className="text-xs font-medium text-foreground">
+              名称
+            </label>
             <input
               id="db-title"
               value={draft.title}
@@ -519,8 +715,10 @@ export function DashboardPage({
               onChange={(e) => edit({ ...draft, title: e.target.value })}
             />
           </div>
-          <div className="field grow">
-            <label htmlFor="db-desc">描述</label>
+          <div className="field grow flex flex-col gap-1.5">
+            <label htmlFor="db-desc" className="text-xs font-medium text-foreground">
+              描述
+            </label>
             <input
               id="db-desc"
               value={draft.description}
@@ -528,9 +726,11 @@ export function DashboardPage({
               onChange={(e) => edit({ ...draft, description: e.target.value })}
             />
           </div>
-          <div className="field">
-            <label htmlFor="db-auto">自动刷新</label>
-            <select
+          <div className="field flex flex-col gap-1.5">
+            <label htmlFor="db-auto" className="text-xs font-medium text-foreground">
+              自动刷新
+            </label>
+            <BiSelect
               id="db-auto"
               aria-describedby="db-auto-hint"
               value={draft.autoRefresh ?? 0}
@@ -541,30 +741,36 @@ export function DashboardPage({
                   {o.label}
                 </option>
               ))}
-            </select>
-            <span id="db-auto-hint" className="muted small">
+            </BiSelect>
+            <span id="db-auto-hint" className="muted small text-[11px] leading-snug text-muted">
               查看时按此间隔重新取数；数据没有变化时用缓存，不增加数据源压力。
             </span>
           </div>
-          <fieldset>
-            <legend>可见范围</legend>
-            {(['TENANT', 'PRIVATE'] as Visibility[]).map((v) => (
-              <label key={v} className="radio">
-                <input
-                  type="radio"
-                  name="visibility"
-                  checked={visibility === v}
-                  onChange={() => {
-                    setVisibility(v)
-                    setDirty(true)
-                  }}
-                />
-                {VISIBILITY_LABEL[v]}
-              </label>
-            ))}
+          <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+            <legend className="mb-1 text-xs font-medium text-foreground">可见范围</legend>
+            <div className="flex flex-wrap gap-3 pt-1">
+              {(['TENANT', 'PRIVATE'] as Visibility[]).map((v) => (
+                <label
+                  key={v}
+                  className="radio inline-flex cursor-pointer items-center gap-1.5 text-sm text-foreground"
+                >
+                  <input
+                    type="radio"
+                    name="visibility"
+                    checked={visibility === v}
+                    onChange={() => {
+                      setVisibility(v)
+                      setDirty(true)
+                    }}
+                  />
+                  <span>{VISIBILITY_LABEL[v]}</span>
+                </label>
+              ))}
+            </div>
           </fieldset>
         </div>
       )}
+
       {shown && (
         <FilterBar
           key={editing ? 'edit' : 'view'}
@@ -577,21 +783,32 @@ export function DashboardPage({
           onReset={() => setState(initialState(shown))}
           configure={
             editing && catalog ? (
-              <button type="button" onClick={() => setDialog({ kind: 'filters' })}>
-                设置筛选器
-              </button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="gap-1.5"
+                onPress={() => setDialog({ kind: 'filters' })}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>设置筛选器</span>
+              </Button>
             ) : undefined
           }
         />
       )}
+
       {widgets.length === 0 && (
-        <p className="empty">
-          {editing
-            ? '看板还没有组件。点击「添加组件」，或在问数里把答案加到这个看板。'
-            : '这个看板还没有组件。'}
-        </p>
+        <EmptyState
+          title={
+            editing
+              ? '看板还没有组件。点击「添加组件」，或在问数里把答案加到这个看板。'
+              : '这个看板还没有组件。'
+          }
+        />
       )}
-      <div className="dashboard-grid">
+
+      <div className="dashboard-grid grid grid-cols-12 gap-4">
         {widgets.map((w, i) => (
           <WidgetCard
             key={`${w.id}-${editing ? 'd' : 'p'}`}
@@ -623,23 +840,33 @@ export function DashboardPage({
           />
         ))}
       </div>
+
       {editing && draft && catalog && (
-        <div className="actions">
-          <button
+        <div className="actions mt-2 flex items-center gap-3">
+          <Button
             type="button"
-            disabled={draft.widgets.length >= 30}
-            onClick={() => setDialog({ kind: 'new' })}
+            variant="secondary"
+            size="sm"
+            aria-label="+ 添加组件"
+            className="gap-1.5"
+            isDisabled={draft.widgets.length >= 30}
+            onPress={() => setDialog({ kind: 'new' })}
           >
-            + 添加组件
-          </button>
-          {draft.widgets.length >= 30 && <span className="muted">一个看板最多 30 个组件</span>}
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            <span>添加组件</span>
+          </Button>
+          {draft.widgets.length >= 30 && (
+            <span className="muted text-xs text-muted">一个看板最多 30 个组件</span>
+          )}
         </div>
       )}
+
       {dirty && editing && (
-        <p className="muted" role="status">
+        <p className="muted m-0 text-xs text-muted" role="status">
           有未保存的修改。新增的筛选器和组件保存草稿后才会生效。
         </p>
       )}
+
       {monitor?.kind === 'subscribe' && view.published && (
         <SubscribeDialog
           me={me}

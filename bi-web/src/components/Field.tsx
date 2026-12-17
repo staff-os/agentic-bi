@@ -15,11 +15,16 @@ export function Field({
   const id = useId()
   const msg = `${id}-msg`
   return (
-    <div className={error ? 'field invalid' : 'field'}>
-      <label htmlFor={id}>{label}</label>
+    <div className={`field flex flex-col gap-1.5 ${error ? 'invalid' : ''}`.trim()}>
+      <label htmlFor={id} className="text-xs font-medium text-foreground">
+        {label}
+      </label>
       {children(id, error || hint ? msg : undefined)}
       {(error || hint) && (
-        <span id={msg} className={error ? 'error' : 'muted'}>
+        <span
+          id={msg}
+          className={error ? 'error text-xs font-medium text-danger' : 'muted text-xs text-muted'}
+        >
           {error ?? hint}
         </span>
       )}

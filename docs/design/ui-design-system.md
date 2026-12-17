@@ -1,0 +1,60 @@
+# 前端 UI 设计系统（HeroUI v3 + Tailwind CSS v4）
+
+本文档说明 `bi-web` 的现代 UI 架构、三套 StaffOS 门户主题映射、公共组件原语、ECharts 主题联动以及 E2E/无障碍契约。
+
+## 1. 技术栈与样式分层
+
+- **组件与样式底座**：`@heroui/react`（v3，原生支持 React 19 与 React Aria Components）+ `@heroui/styles` + `tailwindcss`（v4，`@tailwindcss/vite`）
+- **图标体系**：`lucide-react`（全面替代早期 Unicode 字符图标）
+- **数据可视化**：ECharts 6（SVG 渲染）+ `src/lib/chartTheme.ts` 三主题动态适配
+- **样式入口与层级**：`src/styles/app.css` 按 `@layer theme, base, components, utilities;` 组织：
+  - `src/styles/tokens.css`：品牌主色、企业级 BI 密度参数与三套门户主题变量映射
+  - `src/styles/bi-components.css`：数据表、弹窗、原生下拉、语义徽标、提示横幅等通用原语样式
+  - `src/styles/bi-modules.css`：企业治理子页面、分析台配置区、看板全屏/打印与响应式布局样式
+
+## 2. 三套 StaffOS Portal 主题映射
+
+`src/lib/portal.ts` 中的 `applyPortalTheme(theme)` 同时维护 `<html>` 的 `data-theme` 属性与 `light`/`dark` 类名：
+
+| 主题值 | `<html>` 类名 | 设计定位 | ECharts 联动 |
+| :--- | :--- | :--- | :--- |
+| `light` | `.light` | 默认现代浅色工作台（高对比企业钴蓝主色 + 柔和中性表面） | `chartTokens('light')` |
+| `dark` | `.dark` | 深色低眩光工作台（层次化深灰表面 + 柔和天蓝主色） | `chartTokens('dark')` |
+| `blue-nssa` | `.light` | StaffOS NSSA 企业蓝主题（`#165dff` 品牌蓝 + 冷白淡蓝画布） | `chartTokens('blue-nssa')` |
+
+- 独立运行（非 iframe 嵌入）时，顶栏展示品牌标识、主导航、消息中心、用户信息、退出与三主题切换按钮；嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时自动隐藏重复的顶部外壳栏（产品标识、顶栏菜单、顶栏消息、用户信息），并将「我的 / 企业」空间切换与子模块导航收口至单一可折叠左侧工作栏，避免与门户顶栏叠床架屋。
+- `Chart.tsx` 通过 `MutationObserver` 监听 `html[data-theme]` 与 `class` 变化，实时切换图表调色板、坐标轴、虚线网格和悬浮 Tooltip 质感。
+
+## 3. 公共 UI 原语（`src/components/ui/`）
+
+- `PageShell`：**全站唯一的标准页面外框容器**（`w-full max-w-[1360px] mx-auto px-6 py-6`，带 `.bi-page-shell` 钩子）。除「问数」对话阅读列外，所有个人空间与企业治理页面必须统一包裹在 `PageShell` 中，禁止各页面自行拼写 `max-w-4xl`/`max-w-6xl`/`max-w-7xl` 或漏写 `w-full`。
+- `BiSelect`：HeroUI 视觉风格的原生 `<select>` 封装，保留键盘交互与 Playwright `.selectOption()` 兼容性。
+- `BiDialog`：基于原生 `<dialog>` + `showModal()` 的现代弹窗外壳（视口居中 `margin: auto`、背景虚化、固定标题栏与底部 `footer` 操作栏、ESC 关闭与焦点管理）。
+- `PageHeader`：统一页面标题区（保留 `.page-head` 语义钩子，支持返回按钮、状态徽标与右侧操作组）。
+- `StatusChip`：基于 HeroUI `Chip` 的语义状态标签（附带 `.badge` 类钩子）。
+- `EmptyState`：统一的空数据展示表面。
+
+## 4. UI 工程防线（避免样式与布局回归）
+
+为避免 Tailwind v4 / HeroUI v3 共存及多页面迭代再次出现“宽度不一、弹窗贴左上角、表头错位、按钮隐藏、组件色被覆盖”等问题，所有前端改动需遵守以下 4 条硬性防线：
+
+1. **统一容器原语**：新建或重构页面必须复用 `PageShell`、`PageHeader`、`BiDialog`、`BiSelect`，不得在业务页面手写零散容器宽度或裸 `<dialog>`。
+2. **禁止与 Tailwind v4 工具类及 HeroUI Slot 撞名**：
+   - 禁止新增与 Tailwind 核心工具类同名的语义类（如 `.collapse`、`.grid`、`.table`、`.hidden`、`.block`）；遗留 `table.grid` 已在 `bi-components.css` 强制 `display: table !important;`。
+   - 自定义 `.chip` / `.badge` 规则必须加 `:not([data-slot='chip'])`，防止覆盖 HeroUI `<Chip>` 的语义背景色。
+   - 随主题切换的容器避免在 `background-color` 上挂 `transition-all`，改用 `transition-[color,border-color,box-shadow]`，防止深浅主题切换瞬间出现白底闪烁。
+3. **自动化布局不变量门禁**：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验：
+   - `.bi-page-shell` 宽度必须等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
+   - 所有可见 `<table>` 必须保持 `display: table` 且 `thead` 宽度与表格一致；
+   - 所有打开的 `dialog[open]` 必须水平居中且不超出视口上下边界；
+   - 侧栏折叠按钮不可被 `visibility: collapse/hidden` 隐藏；
+   - 数据集星型表关系图 `svg.star rect.node` 不得退回浏览器默认纯黑填充 `rgb(0, 0, 0)`。
+4. **旧样式迁移全量对照 + 交付前真实浏览器截图核验**：清理或重构全局 CSS 时必须对照 TSX 中引用的旧类名防止漏迁；涉及布局、弹窗、主题或全局 CSS 改动时，必须通过真实浏览器截取核心页面与详情子页并人工肉眼确认后再发布。
+
+## 5. 无障碍与 E2E 语义契约
+
+后续迭代修改 UI 时需继续维持以下契约，避免破坏 WCAG 2.1 AA（`@axe-core/playwright`）与既有 17 套 Cucumber 用例：
+
+- 表单筛选与配置下拉继续使用原生 `<select>`（推荐 `BiSelect`），保持 `<label>` 绑定或 `aria-label`。
+- 保留既有关键语义类与结构：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.db-status`、`.dashboard-page.presenting`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`.definition-text`、看板维度筛选 `<details>/<summary>`、`monitor` 操作展开行 `tr.row-actions-line`。
+- 保留特定按钮可访问名称：`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`、`@ 选择数据`。

@@ -1,3 +1,4 @@
+import { Code2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
   CHART_LABEL,
@@ -50,47 +51,77 @@ export function AnalysisResult({
   const table = kind === 'pivot' || (view === 'pivot' && layout.column) ? 'pivot' : 'detail'
 
   return (
-    <section className="analysis-result" aria-label="分析结果">
-      <div className="chart-picker" role="group" aria-label="图表类型">
+    <section
+      className="analysis-result flex flex-col gap-4 rounded-2xl border border-border bg-surface p-5 shadow-xs"
+      aria-label="分析结果"
+    >
+      <div
+        className="chart-picker flex flex-wrap items-center gap-1.5 rounded-xl bg-surface-secondary/70 p-1.5"
+        role="group"
+        aria-label="图表类型"
+      >
         <button
           type="button"
           aria-pressed={layout.chart === 'auto'}
           onClick={() => onChart('auto')}
+          className={`cursor-pointer rounded-lg border-0 px-3 py-1 text-xs transition-all ${
+            layout.chart === 'auto'
+              ? 'bg-surface font-semibold text-accent shadow-2xs'
+              : 'bg-transparent font-medium text-muted hover:text-foreground'
+          }`}
         >
           自动（{CHART_LABEL[auto]}）
         </button>
         {CHARTS.map((c) => {
           const why = chartProblem(c, layout, result, fields)
+          const active = layout.chart === c
           return (
             <button
               type="button"
               key={c}
-              aria-pressed={layout.chart === c}
+              aria-pressed={active}
               disabled={why !== null}
               title={why ?? undefined}
               onClick={() => onChart(c)}
+              className={`cursor-pointer rounded-lg border-0 px-3 py-1 text-xs transition-all disabled:cursor-not-allowed disabled:opacity-40 ${
+                active
+                  ? 'bg-surface font-semibold text-accent shadow-2xs'
+                  : 'bg-transparent font-medium text-muted hover:text-foreground'
+              }`}
             >
               {CHART_LABEL[c]}
             </button>
           )
         })}
       </div>
+
       {problem && (
-        <p className="warning" role="note">
+        <p className="warning m-0" role="note">
           {problem}，已改用表格显示。
         </p>
       )}
+
       {kind === 'kpi' && <KpiCards result={result} />}
+
       {kind !== 'kpi' && kind !== 'table' && kind !== 'pivot' && (
-        <Chart
-          spec={spec}
-          result={result}
-          onPick={(dimension, value) => setMenu(dimension === PERIOD ? null : { dimension, value })}
-          picked={menu ? [menu.value] : []}
-        />
+        <div className="rounded-xl border border-separator/80 bg-surface-secondary/25 p-3">
+          <Chart
+            spec={spec}
+            result={result}
+            onPick={(dimension, value) =>
+              setMenu(dimension === PERIOD ? null : { dimension, value })
+            }
+            picked={menu ? [menu.value] : []}
+          />
+        </div>
       )}
+
       {menu && (
-        <div className="pick-menu" role="group" aria-label={`对「${menu.value}」的操作`}>
+        <div
+          className="pick-menu flex flex-wrap items-center gap-1.5 rounded-xl border border-accent/25 bg-accent-soft/50 px-3 py-2 text-xs"
+          role="group"
+          aria-label={`对「${menu.value}」的操作`}
+        >
           {actions.map((a) => (
             <button
               type="button"
@@ -99,22 +130,37 @@ export function AnalysisResult({
                 setMenu(null)
                 onPick(a)
               }}
+              className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
             >
               {a.label}
             </button>
           ))}
-          <button type="button" className="link" onClick={() => setMenu(null)}>
+          <button
+            type="button"
+            className="link ml-auto cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs text-muted hover:text-foreground"
+            onClick={() => setMenu(null)}
+          >
             取消
           </button>
         </div>
       )}
+
       {layout.column && kind !== 'pivot' && (
-        <div className="tabs" role="tablist" aria-label="表格">
+        <div
+          className="tabs inline-flex w-fit items-center gap-1 rounded-xl bg-surface-secondary p-1"
+          role="tablist"
+          aria-label="表格"
+        >
           <button
             type="button"
             role="tab"
             aria-selected={view === 'detail'}
             onClick={() => setView('detail')}
+            className={`cursor-pointer rounded-lg border-0 px-3 py-1 text-xs transition-all ${
+              view === 'detail'
+                ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                : 'bg-transparent font-medium text-muted hover:text-foreground'
+            }`}
           >
             明细表
           </button>
@@ -123,31 +169,49 @@ export function AnalysisResult({
             role="tab"
             aria-selected={view === 'pivot'}
             onClick={() => setView('pivot')}
+            className={`cursor-pointer rounded-lg border-0 px-3 py-1 text-xs transition-all ${
+              view === 'pivot'
+                ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                : 'bg-transparent font-medium text-muted hover:text-foreground'
+            }`}
           >
             交叉表
           </button>
         </div>
       )}
+
       {table === 'pivot' ? (
         <PivotTable result={result} layout={layout} />
       ) : (
         <DetailTable result={withShares(result, layout, fields)} />
       )}
-      <p className="lineage">
-        口径：{result.lineage.calibers.join('、') || '—'}
-        <FreshnessNote list={result.freshness} /> · 共 {result.rows.length} 行
-        {result.rows.length >= layout.limit && `（只显示前 ${layout.limit} 行）`}
-        {result.truncated && `（结果过多，仅显示前 ${result.rows.length} 行）`}
+
+      <p className="lineage bi-num m-0 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+        <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
+        <FreshnessNote list={result.freshness} />
+        <span>· 共 {result.rows.length} 行</span>
+        {result.rows.length >= layout.limit && <span>（只显示前 {layout.limit} 行）</span>}
+        {result.truncated && <span>（结果过多，仅显示前 {result.rows.length} 行）</span>}
         {result.sql && (
-          <button type="button" className="link" onClick={() => setShowSql((s) => !s)}>
-            {showSql ? '隐藏 SQL' : '查看 SQL'}
+          <button
+            type="button"
+            className="link ml-2 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
+            onClick={() => setShowSql((s) => !s)}
+          >
+            <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{showSql ? '隐藏 SQL' : '查看 SQL'}</span>
           </button>
         )}
       </p>
-      {showSql && result.sql && <pre className="sql">{result.sql}</pre>}
+
+      {showSql && result.sql && (
+        <pre className="sql m-0 max-h-60 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3.5 font-mono text-xs text-foreground">
+          {result.sql}
+        </pre>
+      )}
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
-        <p key={w} className="warning" role="note">
+        <p key={w} className="warning m-0" role="note">
           {w}
         </p>
       ))}
@@ -158,13 +222,18 @@ export function AnalysisResult({
 function KpiCards({ result }: { result: QueryResult }) {
   const row = result.rows[0] ?? {}
   return (
-    <div className="kpi-cards">
+    <div className="kpi-cards grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {result.columns
         .filter((c) => c.role === 'metric' || c.role === 'compare')
         .map((c) => (
-          <div className="kpi-card" key={c.name}>
-            <div className="muted">{c.label}</div>
-            <div className="kpi-value">{formatCell(row[c.name], c)}</div>
+          <div
+            className="kpi-card rounded-2xl border border-border bg-surface-secondary/50 p-4"
+            key={c.name}
+          >
+            <div className="muted text-xs font-medium text-muted">{c.label}</div>
+            <div className="kpi-value bi-num mt-1.5 text-2xl font-bold tracking-tight text-foreground">
+              {formatCell(row[c.name], c)}
+            </div>
           </div>
         ))}
     </div>
@@ -174,8 +243,8 @@ function KpiCards({ result }: { result: QueryResult }) {
 function DetailTable({ result }: { result: QueryResult }) {
   const total = result.total
   return (
-    <div className="result">
-      <table aria-label="明细表">
+    <div className="result bi-table-wrap">
+      <table className="bi-table" aria-label="明细表">
         <thead>
           <tr>
             {result.columns.map((c) => (
@@ -190,16 +259,18 @@ function DetailTable({ result }: { result: QueryResult }) {
           {result.rows.map((row, i) => (
             <tr key={i}>
               {result.columns.map((c) => (
-                <td key={c.name}>{formatCell(row[c.name], c)}</td>
+                <td key={c.name} className="bi-num">
+                  {formatCell(row[c.name], c)}
+                </td>
               ))}
             </tr>
           ))}
         </tbody>
         {total && (
-          <tfoot>
+          <tfoot className="bg-surface-secondary/70 font-semibold">
             <tr>
               {result.columns.map((c, i) => (
-                <td key={c.name}>
+                <td key={c.name} className="bi-num border-t border-separator px-3.5 py-2.5">
                   {i === 0 && (total[c.name] ?? null) === null
                     ? '合计'
                     : formatCell(total[c.name], c)}
@@ -218,52 +289,60 @@ function PivotTable({ result, layout }: { result: QueryResult; layout: AnalysisL
   if (!p) return null
   const many = p.metrics.length > 1
   return (
-    <div className="result">
-      <table aria-label="交叉表" className="pivot">
-        <thead>
-          <tr>
-            {p.keys.map((k) => (
-              <th key={k.name} scope="col" rowSpan={many ? 2 : 1}>
-                {k.label}
-              </th>
-            ))}
-            {p.values.map((v) => (
-              <th key={v} scope="colgroup" colSpan={p.metrics.length}>
-                {v}
-                {!many && p.metrics[0] ? ` · ${p.metrics[0].label}` : ''}
-              </th>
-            ))}
-          </tr>
-          {many && (
+    <div className="result flex flex-col gap-2">
+      <div className="bi-table-wrap">
+        <table aria-label="交叉表" className="pivot bi-table">
+          <thead>
             <tr>
-              {p.values.map((v) =>
-                p.metrics.map((m) => (
-                  <th key={`${v}-${m.name}`} scope="col">
-                    {m.label}
-                  </th>
-                )),
-              )}
-            </tr>
-          )}
-        </thead>
-        <tbody>
-          {p.lines.map((line) => (
-            <tr key={JSON.stringify(line.key)}>
-              {line.key.map((v, i) => (
-                <td key={i}>{String(v ?? '—')}</td>
+              {p.keys.map((k) => (
+                <th key={k.name} scope="col" rowSpan={many ? 2 : 1}>
+                  {k.label}
+                </th>
               ))}
-              {line.cells.map((cell, vi) =>
-                cell.map((value, mi) => {
-                  const m = p.metrics[mi]
-                  return <td key={`${vi}-${mi}`}>{m ? formatCell(value, m) : '—'}</td>
-                }),
-              )}
+              {p.values.map((v) => (
+                <th key={v} scope="colgroup" colSpan={p.metrics.length}>
+                  {v}
+                  {!many && p.metrics[0] ? ` · ${p.metrics[0].label}` : ''}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+            {many && (
+              <tr>
+                {p.values.map((v) =>
+                  p.metrics.map((m) => (
+                    <th key={`${v}-${m.name}`} scope="col">
+                      {m.label}
+                    </th>
+                  )),
+                )}
+              </tr>
+            )}
+          </thead>
+          <tbody>
+            {p.lines.map((line) => (
+              <tr key={JSON.stringify(line.key)}>
+                {line.key.map((v, i) => (
+                  <td key={i} className="font-medium">
+                    {String(v ?? '—')}
+                  </td>
+                ))}
+                {line.cells.map((cell, vi) =>
+                  cell.map((value, mi) => {
+                    const m = p.metrics[mi]
+                    return (
+                      <td key={`${vi}-${mi}`} className="bi-num">
+                        {m ? formatCell(value, m) : '—'}
+                      </td>
+                    )
+                  }),
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {p.cut && (
-        <p className="warning" role="note">
+        <p className="warning m-0" role="note">
           列维度的取值超过 50 个，只显示前 50 列。
         </p>
       )}

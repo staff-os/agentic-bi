@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { Button } from '@heroui/react'
+import { Play, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 import { api } from '../../lib/api'
 import {
   FORMAT_LABEL,
@@ -11,6 +13,7 @@ import {
   type Polarity,
   type Replay,
 } from '../../lib/metrics'
+import { BiDialog, BiSelect } from '../ui'
 import { ReplayTable } from './ReplayTable'
 
 /** Creates a composite metric from atomic ones; its first version goes straight to review. */
@@ -25,17 +28,13 @@ export function CompositeDialog({
   onCreated: (key: string) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const [form, setForm] = useState<NewComposite>(blankComposite)
   const [synonyms, setSynonyms] = useState('')
   const [dimension, setDimension] = useState(dimensions[0]?.key ?? '')
   const [preview, setPreview] = useState<Replay | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
+
   const set = (patch: Partial<NewComposite>) => setForm((f) => ({ ...f, ...patch }))
   const request = (): NewComposite => ({
     ...form,
@@ -58,7 +57,7 @@ export function CompositeDialog({
       if (submitting) {
         await api.metrics.createComposite(request(), dimension)
         onCreated(form.key.trim())
-        ref.current?.close()
+        onClose()
       } else {
         setPreview(await api.metrics.previewComposite(request(), dimension))
         setBusy(null)
@@ -70,31 +69,54 @@ export function CompositeDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog"
-      aria-label="新建复合指标"
+    <BiDialog
+      title="新建复合指标"
+      subtitle="由已有原子指标组合计算，首版口径提交后经另一位管理员评审生效。"
+      wide
       onClose={onClose}
+      footer={
+        <>
+          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
+            取消
+          </Button>
+          <Button
+            type="submit"
+            form="composite-metric-form"
+            variant="primary"
+            size="sm"
+            className="primary"
+            isDisabled={busy !== null}
+          >
+            {busy === 'submit' ? '提交中…' : '提交评审'}
+          </Button>
+        </>
+      }
     >
-      <h3>新建复合指标</h3>
       <form
+        id="composite-metric-form"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           void run(true)
         }}
       >
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="cm-name">名称</label>
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-name" className="text-xs font-medium text-foreground">
+              名称
+            </label>
             <input
               id="cm-name"
               maxLength={50}
+              placeholder="例如：客单价"
               value={form.name}
               onChange={(e) => set({ name: e.target.value })}
             />
           </div>
-          <div className="field">
-            <label htmlFor="cm-key">标识</label>
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-key" className="text-xs font-medium text-foreground">
+              标识
+            </label>
             <input
               id="cm-key"
               className="mono"
@@ -105,43 +127,58 @@ export function CompositeDialog({
             />
           </div>
         </div>
-        <div className="field">
-          <label htmlFor="cm-expression">表达式</label>
+
+        <div className="field m-0 flex flex-col gap-2 rounded-xl border border-separator bg-surface-secondary/45 p-3.5">
+          <label htmlFor="cm-expression" className="text-xs font-semibold text-foreground">
+            表达式
+          </label>
           <input
             id="cm-expression"
-            className="mono"
+            className="mono w-full"
             placeholder="如 gmv / order_cnt"
             value={form.expression}
             onChange={(e) => set({ expression: e.target.value })}
           />
-          <div className="chips" role="group" aria-label="可用指标">
+          <div className="chips flex flex-wrap gap-1.5 pt-0.5" role="group" aria-label="可用指标">
             {metrics.map((m) => (
               <button
                 type="button"
                 key={m.key}
-                className="chip"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/50 hover:bg-accent-soft hover:text-accent-soft-foreground"
                 onClick={() => set({ expression: insertMetric(form.expression, m.key) })}
               >
-                {m.name}（{m.key}）
+                <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
+                <span>
+                  {m.name}（<span className="mono">{m.key}</span>）
+                </span>
               </button>
             ))}
           </div>
-          <p className="muted small">只能用原子指标、数字、+ − × ÷ 和括号，最多 5 个指标。</p>
+          <p className="muted small m-0 text-[11px] text-muted">
+            只能用原子指标、数字、+ − × ÷ 和括号，最多 5 个指标。
+          </p>
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="cm-unit">单位</label>
+
+        <div className="grid gap-3.5 sm:grid-cols-3">
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-unit" className="text-xs font-medium text-foreground">
+              单位
+            </label>
             <input
               id="cm-unit"
               maxLength={16}
+              placeholder="如 元、%"
               value={form.unit}
               onChange={(e) => set({ unit: e.target.value })}
             />
           </div>
-          <div className="field">
-            <label htmlFor="cm-format">格式</label>
-            <select
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-format" className="text-xs font-medium text-foreground">
+              格式
+            </label>
+            <BiSelect
               id="cm-format"
+              wrapperClassName="w-full"
               value={form.format}
               onChange={(e) => set({ format: e.target.value })}
             >
@@ -150,12 +187,15 @@ export function CompositeDialog({
                   {l}
                 </option>
               ))}
-            </select>
+            </BiSelect>
           </div>
-          <div className="field">
-            <label htmlFor="cm-polarity">方向</label>
-            <select
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-polarity" className="text-xs font-medium text-foreground">
+              方向
+            </label>
+            <BiSelect
               id="cm-polarity"
+              wrapperClassName="w-full"
               value={form.polarity}
               onChange={(e) => set({ polarity: e.target.value as Polarity })}
             >
@@ -164,41 +204,57 @@ export function CompositeDialog({
                   {POLARITY_LABEL[p]}
                 </option>
               ))}
-            </select>
+            </BiSelect>
           </div>
         </div>
-        <div className="field">
-          <label htmlFor="cm-synonyms">同义词</label>
-          <input
-            id="cm-synonyms"
-            placeholder="多个用逗号分隔"
-            value={synonyms}
-            onChange={(e) => setSynonyms(e.target.value)}
-          />
+
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-synonyms" className="text-xs font-medium text-foreground">
+              同义词
+            </label>
+            <input
+              id="cm-synonyms"
+              placeholder="多个用逗号分隔"
+              value={synonyms}
+              onChange={(e) => setSynonyms(e.target.value)}
+            />
+          </div>
+          <div className="field m-0 flex flex-col gap-1.5">
+            <label htmlFor="cm-description" className="text-xs font-medium text-foreground">
+              说明
+            </label>
+            <input
+              id="cm-description"
+              maxLength={500}
+              placeholder="描述该指标的业务含义"
+              value={form.description}
+              onChange={(e) => set({ description: e.target.value })}
+            />
+          </div>
         </div>
-        <div className="field">
-          <label htmlFor="cm-description">说明</label>
-          <input
-            id="cm-description"
-            maxLength={500}
-            value={form.description}
-            onChange={(e) => set({ description: e.target.value })}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor="cm-reason">新建原因（提交时必填）</label>
+
+        <div className="field m-0 flex flex-col gap-1.5">
+          <label htmlFor="cm-reason" className="text-xs font-medium text-foreground">
+            新建原因（提交时必填）
+          </label>
           <input
             id="cm-reason"
             maxLength={500}
+            placeholder="说明引入该复合指标的业务背景"
             value={form.reason}
             onChange={(e) => set({ reason: e.target.value })}
           />
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="cm-dimension">上周拆分维度</label>
-            <select
+
+        <div className="flex flex-wrap items-end gap-3 rounded-xl border border-separator bg-surface-secondary/35 p-3.5">
+          <div className="field m-0 min-w-[200px] flex-1 flex-col gap-1.5">
+            <label htmlFor="cm-dimension" className="text-xs font-medium text-foreground">
+              上周拆分维度
+            </label>
+            <BiSelect
               id="cm-dimension"
+              wrapperClassName="w-full"
               value={dimension}
               onChange={(e) => setDimension(e.target.value)}
             >
@@ -208,12 +264,21 @@ export function CompositeDialog({
                   {d.name}
                 </option>
               ))}
-            </select>
+            </BiSelect>
           </div>
-          <button type="button" disabled={busy !== null} onClick={() => void run(false)}>
-            {busy === 'preview' ? '试算中…' : '试算'}
-          </button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="gap-1.5"
+            isDisabled={busy !== null}
+            onPress={() => void run(false)}
+          >
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{busy === 'preview' ? '试算中…' : '试算'}</span>
+          </Button>
         </div>
+
         {preview && (
           <ReplayTable
             replay={preview}
@@ -224,20 +289,13 @@ export function CompositeDialog({
             dimensionName={dimensions.find((d) => d.key === preview.dimension)?.name}
           />
         )}
+
         {error && (
-          <p className="error" role="alert">
+          <p className="error m-0" role="alert">
             {error}
           </p>
         )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy !== null}>
-            {busy === 'submit' ? '提交中…' : '提交评审'}
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

@@ -1,5 +1,25 @@
+import { Button, Chip } from '@heroui/react'
+import {
+  BarChart2,
+  Check,
+  CheckCircle2,
+  Circle,
+  Copy,
+  Database,
+  LayoutDashboard,
+  ListChecks,
+  Loader2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  Table2,
+  ThumbsDown,
+  ThumbsUp,
+  X,
+  XCircle,
+} from 'lucide-react'
 import { useState } from 'react'
-import type { SemanticQuery } from '../lib/dashboard'
 import { api } from '../lib/api'
 import {
   answerExtras,
@@ -10,9 +30,10 @@ import {
   REASONS,
   type AskOptions,
 } from '../lib/conversation'
+import type { SemanticQuery } from '../lib/dashboard'
 import { credibilityLabel } from '../lib/format'
-import { answerText, defaultView, sourceNames } from '../lib/workspace'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
+import { answerText, defaultView, sourceNames } from '../lib/workspace'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
 import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
@@ -48,39 +69,114 @@ function PlanCard({
       setBusy(false)
     }
   }
+  const doneCount = nodes.filter((n) => n.status === 'DONE').length
+  const allDone = nodes.length > 0 && doneCount === nodes.length
   return (
-    <section className="card plan" aria-label="分析计划">
-      <h3>分析计划 · {payload.skill as string}</h3>
-      <p>{payload.description as string}</p>
-      <ol>
-        {nodes.map((n) => (
-          <li key={n.id} data-status={n.status}>
-            <span>{n.title}</span>
-            <span className="status">{STATUS[n.status] ?? n.status}</span>
-            {n.summary && <p className="summary">{n.summary}</p>}
-          </li>
-        ))}
+    <section
+      className="card plan flex flex-col gap-3.5 rounded-2xl border border-border/90 bg-surface-secondary/35 p-4"
+      aria-label="分析计划"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5">
+          <span
+            aria-hidden="true"
+            className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground"
+          >
+            <ListChecks className="h-4 w-4" />
+          </span>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="m-0 text-sm font-semibold text-foreground">分析计划</h3>
+              <span className="mono rounded-md bg-surface px-1.5 py-0.5 text-[11px] text-muted ring-1 ring-separator">
+                {payload.skill as string}
+              </span>
+            </div>
+            <p className="mt-0.5 mb-0 text-xs leading-relaxed text-muted">
+              {payload.description as string}
+            </p>
+          </div>
+        </div>
+        {nodes.length > 0 && (
+          <Chip size="sm" variant="soft" color={allDone ? 'success' : 'accent'} className="bi-num">
+            {doneCount}/{nodes.length} 已完成
+          </Chip>
+        )}
+      </div>
+
+      <ol className="relative m-0 ml-3 flex list-none flex-col gap-2.5 border-l border-border/90 py-0.5 pl-5">
+        {nodes.map((n, idx) => {
+          const isDone = n.status === 'DONE'
+          const isRunning = n.status === 'RUNNING'
+          const isFailed = n.status === 'FAILED'
+          const color = isDone ? 'success' : isRunning ? 'accent' : isFailed ? 'danger' : 'default'
+          return (
+            <li key={n.id} data-status={n.status} className="relative flex flex-col gap-0.5">
+              <span
+                aria-hidden="true"
+                className="absolute top-0.5 -left-[27px] flex h-4 w-4 items-center justify-center rounded-full bg-surface"
+              >
+                {isDone ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-success-soft-foreground" />
+                ) : isRunning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                ) : isFailed ? (
+                  <XCircle className="h-3.5 w-3.5 text-danger" />
+                ) : (
+                  <Circle className="h-3 w-3 text-muted/60" />
+                )}
+              </span>
+              <div className="flex items-center justify-between gap-2 text-[13px]">
+                <span className="font-medium text-foreground">
+                  <span className="bi-num mr-1 text-xs text-muted">{idx + 1}.</span>
+                  {n.title}
+                </span>
+                <Chip size="sm" variant="soft" color={color} className="status shrink-0">
+                  {STATUS[n.status] ?? n.status}
+                </Chip>
+              </div>
+              {n.summary && (
+                <p className="summary m-0 text-xs leading-relaxed text-muted">{n.summary}</p>
+              )}
+            </li>
+          )
+        })}
       </ol>
+
       {!confirmed && (
-        <button type="button" onClick={confirm} disabled={busy}>
-          确认并执行
-        </button>
+        <div className="flex justify-start pl-3">
+          <Button type="button" variant="primary" size="sm" isDisabled={busy} onPress={confirm}>
+            确认并执行
+          </Button>
+        </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert" className="error m-0">
+          {error}
+        </p>
+      )}
     </section>
   )
 }
 
 function ReportCard({ report }: { report: Report }) {
   return (
-    <section className="card report" aria-label="分析报告">
-      <h3>{report.title}</h3>
-      <p className="conclusion">{report.conclusion}</p>
-      <ul>
+    <section
+      className="card report flex flex-col gap-3.5 rounded-2xl border border-border bg-surface p-5 shadow-xs"
+      aria-label="分析报告"
+    >
+      <h3 className="m-0 text-base font-semibold tracking-tight text-foreground">{report.title}</h3>
+      <p className="conclusion m-0 rounded-xl border-l-3 border-accent bg-accent-soft/55 px-4 py-3 text-sm leading-relaxed font-medium text-foreground">
+        {report.conclusion}
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
         {report.claims.map((c, i) => (
-          <li key={i} data-kind={c.kind}>
-            {c.kind === 'INFERENCE' && <span className="tag">推断</span>}
-            {c.text}
+          <li
+            key={i}
+            data-kind={c.kind}
+            className="flex items-start gap-2.5 rounded-xl bg-surface-secondary/45 px-3.5 py-2.5 text-[13px] leading-relaxed"
+          >
+            {c.kind === 'INFERENCE' && <span className="tag accent mt-0.5 shrink-0">推断</span>}
+            <span>{c.text}</span>
           </li>
         ))}
       </ul>
@@ -89,15 +185,29 @@ function ReportCard({ report }: { report: Report }) {
 }
 
 function ReviewCard({ review }: { review: Review }) {
+  const pass = review.verdict === 'PASS'
   return (
-    <section className="card review" aria-label="审查结论">
-      <p>
-        审查：<strong>{review.verdict === 'PASS' ? '通过' : '未通过'}</strong>
-        ，可信度 <strong>{credibilityLabel(review.credibility)}</strong>，核对数字{' '}
-        {review.checkedFigures} 处
+    <section
+      className={`card review flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
+        pass
+          ? 'border-success/30 bg-success-soft/50 text-foreground'
+          : 'border-warning/35 bg-warning-soft/50 text-foreground'
+      }`}
+      aria-label="审查结论"
+    >
+      <p className="m-0 flex flex-wrap items-center gap-1.5">
+        <ShieldCheck
+          className={`h-4 w-4 shrink-0 ${pass ? 'text-success-soft-foreground' : 'text-warning-soft-foreground'}`}
+          aria-hidden="true"
+        />
+        <span>
+          审查：<strong>{pass ? '通过' : '未通过'}</strong>，可信度{' '}
+          <strong>{credibilityLabel(review.credibility)}</strong>，核对数字{' '}
+          <span className="bi-num font-semibold">{review.checkedFigures}</span> 处
+        </span>
       </p>
       {review.issues.length > 0 && (
-        <ul>
+        <ul className="m-0 list-disc pl-5 text-xs text-muted">
           {review.issues.map((i, k) => (
             <li key={k}>{i.problem}</li>
           ))}
@@ -127,14 +237,19 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
     }
   }
   return (
-    <span className="feedback">
+    <span className="feedback inline-flex flex-wrap items-center gap-1.5">
       <button
         type="button"
         aria-label="回答有用"
         aria-pressed={rating === 'up'}
         onClick={() => void rate('up')}
+        className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+          rating === 'up'
+            ? 'border-accent/40 bg-accent-soft text-accent-soft-foreground'
+            : 'border-border bg-surface text-muted hover:bg-surface-secondary hover:text-foreground'
+        }`}
       >
-        👍
+        <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -144,24 +259,37 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
           setDone(false)
           setAsking(true)
         }}
+        className={`inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border transition-colors ${
+          rating === 'down' || asking
+            ? 'border-danger/40 bg-danger-soft text-danger-soft-foreground'
+            : 'border-border bg-surface text-muted hover:bg-surface-secondary hover:text-foreground'
+        }`}
       >
-        👎
+        <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
-      {done && <span role="status">已收到反馈</span>}
-      {error && <span role="alert">{error}</span>}
+      {done && (
+        <span role="status" className="text-xs font-medium text-success-soft-foreground">
+          已收到反馈
+        </span>
+      )}
+      {error && (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
       {asking && (
         <form
-          className="feedback-form"
+          className="feedback-form mt-2 flex w-full flex-col gap-3 rounded-xl border border-border bg-surface-secondary/70 p-3.5 text-xs"
           aria-label="反馈问题"
           onSubmit={(e) => {
             e.preventDefault()
             void rate('down', { reason, comment: comment.trim() || undefined })
           }}
         >
-          <fieldset>
-            <legend>哪里不对？</legend>
+          <fieldset className="m-0 flex flex-wrap gap-3 border-0 p-0">
+            <legend className="mb-1.5 text-xs font-semibold text-foreground">哪里不对？</legend>
             {REASONS.map((r) => (
-              <label key={r.value}>
+              <label key={r.value} className="inline-flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
                   name={`reason-${seq}`}
@@ -169,18 +297,27 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
                   checked={reason === r.value}
                   onChange={() => setReason(r.value)}
                 />
-                {r.label}
+                <span>{r.label}</span>
               </label>
             ))}
           </fieldset>
-          <label>
+          <label className="flex flex-col gap-1 font-medium text-muted">
             补充说明（选填）
-            <input value={comment} maxLength={500} onChange={(e) => setComment(e.target.value)} />
+            <input
+              className="bi-input w-full text-xs"
+              value={comment}
+              maxLength={500}
+              onChange={(e) => setComment(e.target.value)}
+            />
           </label>
-          <button type="submit">提交</button>
-          <button type="button" className="link" onClick={() => setAsking(false)}>
-            取消
-          </button>
+          <div className="flex items-center gap-2">
+            <Button type="submit" variant="primary" size="sm">
+              提交
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onPress={() => setAsking(false)}>
+              取消
+            </Button>
+          </div>
         </form>
       )}
     </span>
@@ -250,105 +387,225 @@ function AnswerCard({
     }
   }
   return (
-    <section className="answer" aria-label="回答">
-      <p className="conclusion">{p.text as string}</p>
+    <section className="answer flex flex-col gap-3" aria-label="回答">
+      <p className="conclusion m-0 text-[15px] leading-relaxed font-medium text-foreground">
+        {p.text as string}
+      </p>
+
       {result && result.lineage.datasets.length > 0 && (
-        <p className="source-line">
-          数据来源：{sourceNames(result.lineage.datasets, datasetNames)}
+        <p className="source-line m-0 flex items-center gap-1.5 text-xs text-muted">
+          <Database className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+          <span>数据来源：{sourceNames(result.lineage.datasets, datasetNames)}</span>
         </p>
       )}
+
       {followUp && (
-        <p className="follow-up">
-          {followUpText(followUp)}
+        <p className="follow-up m-0 flex flex-wrap items-center gap-2 rounded-lg bg-surface-secondary/80 px-3 py-1.5 text-xs text-muted">
+          <span>{followUpText(followUp)}</span>
           {asked && (
-            <button type="button" className="link" onClick={() => onAsk(asked, { fresh: true })}>
+            <button
+              type="button"
+              className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
+              onClick={() => onAsk(asked, { fresh: true })}
+            >
               不沿用上文
             </button>
           )}
         </p>
       )}
+
       {conditions.length > 0 ? (
-        <div className="conditions">
-          <span id={`understood-${event.seq}`}>理解为</span>
-          <ul aria-labelledby={`understood-${event.seq}`}>
+        <div className="conditions flex flex-wrap items-center gap-1.5 text-xs">
+          <span id={`understood-${event.seq}`} className="font-medium text-muted">
+            理解为
+          </span>
+          <ul
+            aria-labelledby={`understood-${event.seq}`}
+            className="m-0 flex list-none flex-wrap items-center gap-1.5 p-0"
+          >
             {conditions.map((c) => (
-              <li key={c.kind + c.label} className={`chip ${c.kind}`}>
-                {c.label}
+              <li
+                key={c.kind + c.label}
+                className={`chip ${c.kind} inline-flex items-center gap-1 rounded-full border border-border bg-surface-secondary px-2.5 py-0.5 text-xs font-medium text-foreground`}
+              >
+                <span>{c.label}</span>
                 {c.remove && (
                   <button
                     type="button"
+                    className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted hover:bg-surface-tertiary hover:text-foreground"
                     aria-label={`去掉「${c.label}」`}
                     title={c.remove}
                     onClick={() => onAsk(c.remove ?? '')}
                   >
-                    ✕
+                    <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 )}
               </li>
             ))}
           </ul>
-          {source && <span className="source">{source}</span>}
+          {source && (
+            <span className="source rounded-full bg-surface-secondary/70 px-2 py-0.5 text-[11px] text-muted">
+              {source}
+            </span>
+          )}
         </div>
       ) : (
-        understood.length > 0 && <p className="understood">理解为：{understood.join('；')}</p>
+        understood.length > 0 && (
+          <p className="understood m-0 text-xs text-muted">理解为：{understood.join('；')}</p>
+        )
       )}
+
       {result && hasChart && (
-        <div className="view-switch" role="group" aria-label="展示方式">
-          <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>
-            图表
+        <div
+          className="view-switch inline-flex w-fit items-center gap-1 rounded-xl bg-surface-secondary p-1"
+          role="group"
+          aria-label="展示方式"
+        >
+          <button
+            type="button"
+            aria-pressed={view === 'chart'}
+            onClick={() => setView('chart')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border-0 px-3 py-1 text-xs transition-all ${
+              view === 'chart'
+                ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                : 'bg-transparent font-medium text-muted hover:text-foreground'
+            }`}
+          >
+            <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>图表</span>
           </button>
-          <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>
-            表格
+          <button
+            type="button"
+            aria-pressed={view === 'table'}
+            onClick={() => setView('table')}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border-0 px-3 py-1 text-xs transition-all ${
+              view === 'table'
+                ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                : 'bg-transparent font-medium text-muted hover:text-foreground'
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>表格</span>
           </button>
         </div>
       )}
-      {result && chart && hasChart && view === 'chart' && <Chart spec={chart} result={result} />}
+
+      {result && chart && hasChart && view === 'chart' && (
+        <div className="rounded-xl border border-separator/80 bg-surface-secondary/30 p-3">
+          <Chart spec={chart} result={result} />
+        </div>
+      )}
+
       {result && <ResultTable result={result} rowsHidden={hasChart && view === 'chart'} />}
+
       {suggestions.length > 0 && (
-        <div className="suggestions" role="group" aria-label="你还可以问">
-          <span>你还可以问</span>
+        <div
+          className="suggestions flex flex-wrap items-center gap-1.5 pt-1"
+          role="group"
+          aria-label="你还可以问"
+        >
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
+            <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
+            <span>你还可以问</span>
+          </span>
           {suggestions.map((q) => (
-            <button type="button" key={q} onClick={() => onAsk(q)}>
+            <button
+              type="button"
+              key={q}
+              onClick={() => onAsk(q)}
+              className="cursor-pointer rounded-full border border-border bg-surface-secondary/60 px-3 py-1 text-xs text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
+            >
               {q}
             </button>
           ))}
         </div>
       )}
+
       {result && (
-        <div className="answer-actions">
+        <div className="answer-actions flex flex-wrap items-center gap-1.5 border-t border-separator/70 pt-3">
           <Feedback sessionId={event.sessionId} seq={event.seq} />
-          <button type="button" onClick={() => void copy()}>
-            复制
+
+          <button
+            type="button"
+            onClick={() => void copy()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+          >
+            {copied ? (
+              <Check className="h-3.5 w-3.5 text-success-soft-foreground" aria-hidden="true" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>复制</span>
           </button>
+
           {query && canBuildDashboards && (
-            <button type="button" onClick={() => setAdding(true)}>
-              添加到看板
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>添加到看板</span>
             </button>
           )}
+
           {query && onOpenAnalysis && (
-            <button type="button" onClick={() => onOpenAnalysis(query)}>
-              在分析中打开
+            <button
+              type="button"
+              onClick={() => onOpenAnalysis(query)}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>在分析中打开</span>
             </button>
           )}
+
           {standalone && (
             <button
               type="button"
+              aria-label={isSaved ? '★ 已收藏' : '☆ 收藏'}
               aria-pressed={isSaved}
               title={isSaved ? `已在常用问题中：${standalone}` : `将保存为：${standalone}`}
               onClick={() => void save()}
               disabled={isSaved}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default ${
+                isSaved
+                  ? 'border-warning/30 bg-warning-soft text-warning-soft-foreground'
+                  : 'border-border bg-surface text-muted hover:bg-surface-secondary hover:text-foreground'
+              }`}
             >
-              {isSaved ? '★ 已收藏' : '☆ 收藏'}
+              <Star className={`h-3.5 w-3.5 ${isSaved ? 'fill-current' : ''}`} aria-hidden="true" />
+              <span>{isSaved ? '已收藏' : '收藏'}</span>
             </button>
           )}
-          {copied && <span role="status">已复制结论和表格</span>}
-          {saved && standalone && <span role="status">已加入常用问题：{standalone}</span>}
-          {error && <span role="alert">{error}</span>}
+
+          {copied && (
+            <span role="status" className="text-xs text-success-soft-foreground">
+              已复制结论和表格
+            </span>
+          )}
+          {saved && standalone && (
+            <span role="status" className="text-xs text-success-soft-foreground">
+              已加入常用问题：{standalone}
+            </span>
+          )}
+          {error && (
+            <span role="alert" className="text-xs text-danger">
+              {error}
+            </span>
+          )}
           {added && (
-            <span role="status">
-              已加入「{added.title}」的草稿，发布后其他人可见。
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 text-xs text-success-soft-foreground"
+            >
+              <span>已加入「{added.title}」的草稿，发布后其他人可见。</span>
               {onOpenDashboard && (
-                <button type="button" className="link" onClick={() => onOpenDashboard(added.id)}>
+                <button
+                  type="button"
+                  className="link cursor-pointer border-0 bg-transparent p-0 font-semibold text-accent hover:underline"
+                  onClick={() => onOpenDashboard(added.id)}
+                >
                   打开看板
                 </button>
               )}
@@ -356,6 +613,7 @@ function AnswerCard({
           )}
         </div>
       )}
+
       {adding && query && (
         <AddToDashboardDialog
           query={query}
@@ -399,7 +657,11 @@ export function EventCard({
   const p = event.payload
   switch (event.type) {
     case 'user_message':
-      return <div className="bubble user">{bubbleText(p)}</div>
+      return (
+        <div className="bubble user max-w-[82%] self-end rounded-2xl rounded-tr-sm bg-accent px-4 py-2.5 text-sm text-accent-foreground">
+          {bubbleText(p)}
+        </div>
+      )
     case 'answer':
       return (
         <AnswerCard
@@ -416,32 +678,44 @@ export function EventCard({
       )
     case 'out_of_scope':
       return (
-        <section className="card out-of-scope" aria-label="不在所选数据中">
-          <p>{p.text as string}</p>
-          <button
+        <section
+          className="card out-of-scope flex flex-col items-start gap-2.5 rounded-xl border border-warning/35 bg-warning-soft/50 p-4 text-sm"
+          aria-label="不在所选数据中"
+        >
+          <p className="m-0 text-foreground">{p.text as string}</p>
+          <Button
             type="button"
-            onClick={() => onAsk(p.question as string, { datasets: [], fresh: turn?.fresh })}
+            variant="secondary"
+            size="sm"
+            onPress={() => onAsk(p.question as string, { datasets: [], fresh: turn?.fresh })}
           >
             取消限定后重问
-          </button>
+          </Button>
         </section>
       )
     case 'clarification':
       return (
-        <section className="card clarify" aria-label="需要澄清">
-          <p>{p.question as string}</p>
-          {clarifyOptions(p).map((o) => (
-            <button
-              type="button"
-              key={o.value}
-              onClick={() => {
-                const { text, choice } = choiceFor(p, o)
-                onAsk(text, { choice, fresh: turn?.fresh })
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
+        <section
+          className="card clarify flex flex-col gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/40 p-4 text-sm"
+          aria-label="需要澄清"
+        >
+          <p className="m-0 font-medium text-foreground">{p.question as string}</p>
+          <div className="flex flex-wrap gap-2">
+            {clarifyOptions(p).map((o) => (
+              <Button
+                key={o.value}
+                type="button"
+                variant="secondary"
+                size="sm"
+                onPress={() => {
+                  const { text, choice } = choiceFor(p, o)
+                  onAsk(text, { choice, fresh: turn?.fresh })
+                }}
+              >
+                {o.label}
+              </Button>
+            ))}
+          </div>
         </section>
       )
     case 'plan_proposed': {
@@ -460,13 +734,13 @@ export function EventCard({
       return <ReviewCard review={p.review as Review} />
     case 'settlement_proposed':
       return (
-        <p className="note" role="status">
+        <p className="note notice m-0" role="status">
           已生成口径沉淀卡片，等待数据管理员确认。
         </p>
       )
     case 'error':
       return (
-        <p className="error" role="alert">
+        <p className="error m-0" role="alert">
           {(p.message as string) ?? '出错了'}
         </p>
       )

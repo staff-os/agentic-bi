@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { Alert, Button, Spinner } from '@heroui/react'
+import { LayoutDashboard, Plus, Search } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { STATUS_LABEL, VISIBILITY_LABEL, type DashboardSummary } from '../../lib/dashboard'
 import { formatTime } from '../../lib/datasource'
 import type { Catalog } from '../../lib/types'
+import { BiDialog, BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { DashboardPage } from './DashboardPage'
 
 type Scope = 'all' | 'mine' | 'shared'
@@ -36,7 +39,7 @@ export function DashboardsView({
   }, [])
 
   return (
-    <main className="datasources dashboards">
+    <PageShell className="datasources dashboards">
       {open ? (
         <DashboardPage
           id={open}
@@ -53,7 +56,7 @@ export function DashboardsView({
       ) : (
         <DashboardList user={user} canCreate={canCreate} onOpen={setOpen} />
       )}
-    </main>
+    </PageShell>
   )
 }
 
@@ -82,77 +85,138 @@ function DashboardList({
       (scope === 'all' || (scope === 'mine' ? d.owner === user : d.owner !== user)) &&
       (!needle || d.title.toLowerCase().includes(needle)),
   )
+
   return (
     <>
-      <div className="page-head">
-        <h2>看板</h2>
-        {canCreate && (
-          <button type="button" className="primary" onClick={() => setCreating(true)}>
-            新建看板
-          </button>
-        )}
-      </div>
-      <p className="muted">
-        把常看的指标放在一起。团队每个人打开同一个看板，看到的都是自己数据权限内的数字。
-      </p>
-      <div className="filters">
-        <input
-          type="search"
-          aria-label="搜索看板"
-          placeholder="按名称搜索"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <select aria-label="范围" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
+      <PageHeader
+        title="看板"
+        subtitle="把常看的指标放在一起。团队每个人打开同一个看板，看到的都是自己数据权限内的数字。"
+        actions={
+          canCreate && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="primary gap-1.5"
+              onPress={() => setCreating(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>新建看板</span>
+            </Button>
+          )
+        }
+      />
+
+      <div className="filters mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            aria-label="搜索看板"
+            placeholder="按名称搜索"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="bi-input w-full py-1.5 pr-3 pl-9"
+          />
+        </div>
+        <BiSelect
+          aria-label="范围"
+          value={scope}
+          onChange={(e) => setScope(e.target.value as Scope)}
+        >
           <option value="all">全部</option>
           <option value="mine">我创建的</option>
           <option value="shared">共享给我的</option>
-        </select>
+        </BiSelect>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {items === null && !error && <p role="status">加载中…</p>}
-      {items && shown.length === 0 && (
-        <p className="empty">
-          {q || scope !== 'all'
-            ? '没有符合条件的看板。'
-            : canCreate
-              ? '还没有看板。可以在问数里把答案加到看板，或者点「新建看板」。'
-              : '还没有共享给你的看板。'}
+
+      {error && (
+        <Alert status="danger" className="mb-4" role="alert">
+          <Alert.Content>
+            <Alert.Description>{error}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
+
+      {items === null && !error && (
+        <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted">
+          <Spinner size="sm" />
+          <span>加载中…</span>
         </p>
       )}
-      {shown.length > 0 && (
-        <table className="grid" aria-label="看板列表">
-          <thead>
-            <tr>
-              <th scope="col">名称</th>
-              <th scope="col">创建人</th>
-              <th scope="col">状态</th>
-              <th scope="col">可见范围</th>
-              <th scope="col">更新</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  <button type="button" className="link" onClick={() => onOpen(d.id)}>
-                    {d.title}
-                  </button>
-                  <div className="muted small">{d.widgets} 个组件</div>
-                </td>
-                <td>{d.owner}</td>
-                <td>
-                  <span className={`badge db-${d.status.toLowerCase()}`}>
-                    {STATUS_LABEL[d.status]}
-                  </span>
-                </td>
-                <td>{VISIBILITY_LABEL[d.visibility]}</td>
-                <td>{formatTime(d.updatedAt)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+      {items && shown.length === 0 && (
+        <EmptyState
+          icon={<LayoutDashboard className="h-5 w-5" aria-hidden="true" />}
+          title={
+            q || scope !== 'all'
+              ? '没有符合条件的看板。'
+              : canCreate
+                ? '还没有看板。可以在问数里把答案加到看板，或者点「新建看板」。'
+                : '还没有共享给你的看板。'
+          }
+          action={
+            canCreate && !q && scope === 'all' ? (
+              <Button type="button" variant="primary" size="sm" onPress={() => setCreating(true)}>
+                新建看板
+              </Button>
+            ) : undefined
+          }
+        />
       )}
+
+      {shown.length > 0 && (
+        <div className="bi-table-wrap">
+          <table className="grid" aria-label="看板列表">
+            <thead>
+              <tr>
+                <th scope="col">名称</th>
+                <th scope="col">创建人</th>
+                <th scope="col">状态</th>
+                <th scope="col">可见范围</th>
+                <th scope="col">更新</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((d) => (
+                <tr key={d.id}>
+                  <td>
+                    <button
+                      type="button"
+                      className="link cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-semibold text-foreground transition-colors hover:text-accent"
+                      onClick={() => onOpen(d.id)}
+                    >
+                      {d.title}
+                    </button>
+                    <div className="muted small bi-num mt-0.5 text-xs text-muted">
+                      {d.widgets} 个组件
+                    </div>
+                  </td>
+                  <td className="text-sm text-muted">{d.owner}</td>
+                  <td>
+                    <StatusChip
+                      color={d.status === 'PUBLISHED' ? 'success' : 'warning'}
+                      className={`db-${d.status.toLowerCase()}`}
+                    >
+                      {STATUS_LABEL[d.status]}
+                    </StatusChip>
+                  </td>
+                  <td>
+                    <StatusChip color={d.visibility === 'TENANT' ? 'accent' : 'default'}>
+                      {VISIBILITY_LABEL[d.visibility]}
+                    </StatusChip>
+                  </td>
+                  <td className="bi-num text-xs text-muted">{formatTime(d.updatedAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {creating && <CreateDialog onCreated={onOpen} onClose={() => setCreating(false)} />}
     </>
   )
@@ -165,19 +229,15 @@ function CreateDialog({
   onCreated: (id: string) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
+
   return (
-    <dialog ref={ref} className="publish-dialog" aria-label="新建看板" onClose={onClose}>
-      <h3>新建看板</h3>
+    <BiDialog title="新建看板" onClose={onClose}>
       <form
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
           if (!title.trim()) {
@@ -194,38 +254,44 @@ function CreateDialog({
           )
         }}
       >
-        <div className="field">
-          <label htmlFor="nd-title">名称</label>
+        <div className="field flex flex-col gap-1.5">
+          <label htmlFor="nd-title" className="text-xs font-medium text-foreground">
+            名称
+          </label>
           <input
             id="nd-title"
             maxLength={64}
+            placeholder="例如：华东大区销售周报"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
         </div>
-        <div className="field">
-          <label htmlFor="nd-desc">描述（可选）</label>
+        <div className="field flex flex-col gap-1.5">
+          <label htmlFor="nd-desc" className="text-xs font-medium text-foreground">
+            描述（可选）
+          </label>
           <input
             id="nd-desc"
             maxLength={500}
+            placeholder="简述该看板关注的业务目标"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
         </div>
         {error && (
-          <p className="error" role="alert">
+          <p className="error m-0" role="alert">
             {error}
           </p>
         )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
+        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
+          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
             取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
+          </Button>
+          <Button type="submit" variant="primary" size="sm" className="primary" isDisabled={busy}>
             创建
-          </button>
+          </Button>
         </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

@@ -1,3 +1,5 @@
+import { Alert, Button, Spinner } from '@heroui/react'
+import { BookOpen, Plus, Search, Tags } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -9,6 +11,7 @@ import {
   type MetricEntry,
 } from '../../lib/metrics'
 import type { Catalog } from '../../lib/types'
+import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { CompositeDialog } from './CompositeDialog'
 import { MetricDetailPage } from './MetricDetailPage'
 
@@ -51,7 +54,7 @@ export function MetricsView({
 
   if (page) {
     return (
-      <main className="datasources">
+      <PageShell className="datasources">
         <MetricDetailPage
           key={page}
           metricKey={page}
@@ -64,105 +67,168 @@ export function MetricsView({
           onOpenItem={onOpenItem}
           onAsk={onAsk}
         />
-      </main>
+      </PageShell>
     )
   }
+
   const shown = filterCatalog(rows ?? [], q, domain, type)
   return (
-    <main className="datasources catalog">
-      <div className="page-head">
-        <h2>指标目录</h2>
-        {steward && (
-          <button type="button" className="primary" onClick={() => setCreating(true)}>
-            + 新建复合指标
-          </button>
-        )}
-      </div>
-      <p className="muted">
-        每个指标的定义、来源和口径版本。点击指标查看详情
-        {steward &&
-          '；数据管理员可以在详情中修改口径，修改经另一位数据管理员或平台管理员评审后生效'}
-        。{steward && reviews > 0 && ` 当前有 ${reviews} 个口径变更待评审，见「口径治理」。`}
-      </p>
-      <div className="filters">
-        <input
-          type="search"
-          aria-label="搜索指标"
-          placeholder="搜索指标名称、标识、同义词"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        <select aria-label="域" value={domain} onChange={(e) => setDomain(e.target.value)}>
+    <PageShell className="datasources catalog">
+      <PageHeader
+        title="指标目录"
+        subtitle={
+          <>
+            每个指标的定义、来源和口径版本。点击指标查看详情
+            {steward &&
+              '；数据管理员可以在详情中修改口径，修改经另一位数据管理员或平台管理员评审后生效'}
+            。{steward && reviews > 0 && ` 当前有 ${reviews} 个口径变更待评审，见「口径治理」。`}
+          </>
+        }
+        actions={
+          steward && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              aria-label="+ 新建复合指标"
+              className="primary gap-1.5"
+              onPress={() => setCreating(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>新建复合指标</span>
+            </Button>
+          )
+        }
+      />
+
+      <div className="filters mb-4 flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            aria-label="搜索指标"
+            placeholder="搜索指标名称、标识、同义词"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="bi-input w-full py-1.5 pr-3 pl-9"
+          />
+        </div>
+        <BiSelect aria-label="域" value={domain} onChange={(e) => setDomain(e.target.value)}>
           <option value="">全部域</option>
           {domainsOf(rows ?? []).map((d) => (
             <option key={d.key} value={d.key}>
               {d.name}
             </option>
           ))}
-        </select>
-        <select aria-label="类型" value={type} onChange={(e) => setType(e.target.value)}>
+        </BiSelect>
+        <BiSelect aria-label="类型" value={type} onChange={(e) => setType(e.target.value)}>
           <option value="">全部类型</option>
           <option value="atomic">原子</option>
           <option value="composite">复合</option>
-        </select>
+        </BiSelect>
       </div>
-      {error && <p role="alert">{error}</p>}
-      {rows === null && !error && <p role="status">加载中…</p>}
-      {rows && shown.length === 0 && <p className="empty">没有符合条件的指标。</p>}
-      {shown.length > 0 && (
-        <table aria-label="指标" className="grid">
-          <thead>
-            <tr>
-              <th scope="col">指标</th>
-              <th scope="col">定义</th>
-              <th scope="col">类型</th>
-              <th scope="col">单位</th>
-              <th scope="col">当前口径</th>
-              <th scope="col">状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((m) => (
-              <tr key={m.key}>
-                <td>
-                  <button type="button" className="link" onClick={() => setPage(m.key)}>
-                    {m.name}
-                  </button>
-                  <div className="muted mono">{m.key}</div>
-                </td>
-                <td className="definition-cell">
-                  {m.definition || m.description}
-                  {m.synonyms.length > 0 && (
-                    <div className="muted small">同义词：{m.synonyms.join('、')}</div>
-                  )}
-                </td>
-                <td>{TYPE_LABEL[m.type]}</td>
-                <td>{m.unit}</td>
-                <td className="mono">{versionOf(m.currentCaliber)}</td>
-                <td>
-                  {catalogStatus(m) && (
-                    <span className={`badge ${m.pending === 'review' ? 'warn-badge' : ''}`}>
-                      {catalogStatus(m)}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+
+      {error && (
+        <Alert status="danger" className="mb-4" role="alert">
+          <Alert.Content>
+            <Alert.Description>{error}</Alert.Description>
+          </Alert.Content>
+        </Alert>
       )}
+      {rows === null && !error && (
+        <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted">
+          <Spinner size="sm" />
+          <span>加载中…</span>
+        </p>
+      )}
+      {rows && shown.length === 0 && (
+        <EmptyState
+          icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
+          title="没有符合条件的指标。"
+        />
+      )}
+
+      {shown.length > 0 && (
+        <div className="bi-table-wrap">
+          <table aria-label="指标" className="grid">
+            <thead>
+              <tr>
+                <th scope="col">指标</th>
+                <th scope="col">定义</th>
+                <th scope="col">类型</th>
+                <th scope="col">单位</th>
+                <th scope="col">当前口径</th>
+                <th scope="col">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((m) => (
+                <tr key={m.key}>
+                  <td>
+                    <button
+                      type="button"
+                      className="link cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-semibold text-foreground transition-colors hover:text-accent"
+                      onClick={() => setPage(m.key)}
+                    >
+                      {m.name}
+                    </button>
+                    <div className="muted mono mt-0.5 text-xs text-muted">{m.key}</div>
+                  </td>
+                  <td className="definition-cell max-w-md text-xs leading-relaxed text-foreground">
+                    {m.definition || m.description}
+                    {m.synonyms.length > 0 && (
+                      <div className="muted small mt-0.5 text-[11px] text-muted">
+                        同义词：{m.synonyms.join('、')}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <StatusChip color={m.type === 'composite' ? 'accent' : 'default'}>
+                      {TYPE_LABEL[m.type]}
+                    </StatusChip>
+                  </td>
+                  <td className="text-xs text-muted">{m.unit || '—'}</td>
+                  <td className="mono text-xs text-muted">{versionOf(m.currentCaliber)}</td>
+                  <td>
+                    {catalogStatus(m) && (
+                      <StatusChip
+                        color={m.pending === 'review' ? 'warning' : 'default'}
+                        className={m.pending === 'review' ? 'warn-badge' : ''}
+                      >
+                        {catalogStatus(m)}
+                      </StatusChip>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {catalog && (
-        <>
-          <h2>维度</h2>
-          <ul>
+        <section className="mt-8 rounded-2xl border border-border bg-surface p-5 shadow-xs">
+          <h2 className="m-0 mb-3 flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
+            <Tags className="h-4 w-4 text-accent" aria-hidden="true" />
+            <span>维度</span>
+          </h2>
+          <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
             {catalog.dimensions.map((d) => (
-              <li key={d.key}>
-                {d.name}：{d.values.slice(0, 12).join('、')}
+              <li
+                key={d.key}
+                className="rounded-xl border border-separator/80 bg-surface-secondary/50 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
+              >
+                <span className="font-semibold text-foreground">{d.name}：</span>
+                <span className="text-muted">{d.values.slice(0, 12).join('、')}</span>
               </li>
             ))}
           </ul>
-        </>
+        </section>
       )}
+
       {creating && (
         <CompositeDialog
           metrics={(rows ?? [])
@@ -176,6 +242,6 @@ export function MetricsView({
           onClose={() => setCreating(false)}
         />
       )}
-    </main>
+    </PageShell>
   )
 }

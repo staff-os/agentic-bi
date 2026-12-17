@@ -1,0 +1,7 @@
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss';
+@import '@heroui/styles';
+@import './tokens.css';
+@import './bi-components.css';
+@import './bi-modules.css';

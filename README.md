@@ -26,7 +26,7 @@
 | `bi-scheduler` | 订阅报告：cron 调度、补跑合并、审查不通过则扣发 |
 | `bi-governance` | JWT 资源服务器 → Scope、审计切面、按用户限流、资源配额、统一错误体 |
 | `bi-app` | 启动模块：装配、Flyway、JDBC 存储（会话、事件、审计、发件箱、数据源、数据集、看板、订阅与告警、消息、用户目录、数据权限）、REST + 可重放 SSE、ShedLock 定时任务（订阅告警、新鲜度探测、定时同步）、指标变更记录 |
-| `bi-web` | React + TypeScript + ECharts 前端：问数、看板、订阅与告警、消息中心、计划确认、报告与审查、指标目录与指标详情、口径修改与评审、复合指标、数据源、数据集建模、口径治理、数据权限、数据更新、自助分析（分析台） |
+| `bi-web` | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端：问数、看板、订阅与告警、消息中心、计划确认、报告与审查、指标目录与指标详情、口径修改与评审、复合指标、数据源、数据集建模、口径治理、数据权限、数据更新、自助分析（分析台） |
 | `e2e` | Cucumber + Playwright 端到端测试 |
 | `bi-api-contract` | 已评审的 OpenAPI 契约快照 |
 
@@ -67,7 +67,7 @@ cd bi-web && npm install && npm run dev
 | `bi.security.staffos.cache-ttl` / `BI_SECURITY_STAFFOS_CACHE_TTL` | 已校验会话上下文的短期缓存时长（默认 `15s`） |
 | `bi.platform.demo.enabled` / `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`，演示/验收环境可设为 `true`） |
 
-前端 `bi-web` 使用相对资源路径（`base: './'`），在 `/apps/<productKey>/` 下自动将 `/api/...` 请求路由至 `/api/<productKey>/api/...`，并通过同源 `postMessage`（频道 `staffos-platform-portal-v1`）与 StaffOS 门户联动浅色/深色主题、浏览器标题（`ROUTE_SYNC`）和会话过期（`SESSION_EXPIRED`）。
+前端 `bi-web` 基于 HeroUI v3 与 Tailwind CSS v4 语义设计系统（详见 [docs/design/ui-design-system.md](docs/design/ui-design-system.md)），使用相对资源路径（`base: './'`），在 `/apps/<productKey>/` 下自动将 `/api/...` 请求路由至 `/api/<productKey>/api/...`，并通过同源 `postMessage`（频道 `staffos-platform-portal-v1`）与 StaffOS 门户联动浅色 / 深色 / `blue-nssa` 三套主题（同步驱动页面与 ECharts 主题）、浏览器标题（`ROUTE_SYNC`）和会话过期（`SESSION_EXPIRED`）。
 
 ## 数据源配置
 

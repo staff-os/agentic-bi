@@ -1,0 +1,374 @@
+/*
+ * Shared enterprise BI component polish built on HeroUI v3 CSS variables.
+ * Keeps dense tables, dialogs, badges, alerts, and native form controls visually
+ * cohesive with @heroui/react components across all three portal themes.
+ */
+@layer components {
+  .bi-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-size: 0.875em;
+  }
+
+  /* Polished native dialog compatible with showModal() and Playwright getByRole('dialog') */
+  dialog {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 1.125rem;
+    width: min(620px, calc(100vw - 2.5rem));
+    max-width: calc(100vw - 2.5rem);
+    max-height: min(86vh, calc(100vh - 3rem));
+    background: var(--overlay);
+    color: var(--overlay-foreground);
+    box-shadow:
+      0 24px 60px -12px rgba(15, 23, 42, 0.24),
+      0 8px 20px -6px rgba(15, 23, 42, 0.1),
+      0 0 0 1px rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+    animation: bi-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  dialog::backdrop {
+    background: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(6px);
+    animation: bi-fade-in 140ms ease-out;
+  }
+
+  .dark dialog::backdrop,
+  [data-theme='dark'] dialog::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+  }
+
+  dialog.bi-dialog-wide,
+  dialog.wide {
+    width: min(820px, calc(100vw - 2.5rem));
+  }
+
+  dialog.widget-dialog {
+    width: min(920px, calc(100vw - 2.5rem));
+  }
+
+  dialog:not(.bi-dialog) > h3 {
+    margin: 0;
+    padding: 1.125rem 1.5rem;
+    border-bottom: 1px solid var(--separator);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--foreground);
+    flex-shrink: 0;
+  }
+
+  dialog:not(.bi-dialog) > form,
+  dialog:not(.bi-dialog) > .widget-dialog-layout,
+  dialog:not(.bi-dialog) > div {
+    padding: 1.25rem 1.5rem;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  dialog:not(.bi-dialog) .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--separator);
+  }
+
+  /* HeroUI-styled native select wrapper (100% compatible with Playwright .selectOption) */
+  .bi-select-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .bi-select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    width: 100%;
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    background-color: var(--field-background);
+    background-image: none;
+    color: var(--field-foreground);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    padding: 0.4375rem 2rem 0.4375rem 0.75rem;
+    box-shadow: var(--field-shadow);
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
+    cursor: pointer;
+  }
+
+  .bi-select.bi-select-sm {
+    font-size: 0.8125rem;
+    padding: 0.3125rem 1.85rem 0.3125rem 0.625rem;
+  }
+
+  .bi-select:hover:not(:disabled) {
+    border-color: var(--field-border-hover);
+    background: var(--field-hover);
+  }
+
+  .bi-select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
+  }
+
+  .bi-select:disabled {
+    opacity: var(--disabled-opacity);
+    cursor: not-allowed;
+  }
+
+  .bi-select-icon {
+    position: absolute;
+    right: 0.625rem;
+    width: 0.9375rem;
+    height: 0.9375rem;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  /* HeroUI-styled native inputs & textareas used across dense BI forms */
+  .bi-input,
+  .field input:not([type='checkbox']):not([type='radio']),
+  .field textarea,
+  .field select:not(.bi-select),
+  .filters input:not([type='checkbox']):not([type='radio']),
+  .filters select:not(.bi-select),
+  dialog input:not([type='checkbox']):not([type='radio']),
+  dialog textarea,
+  dialog select:not(.bi-select) {
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    background: var(--field-background);
+    color: var(--field-foreground);
+    font: inherit;
+    font-size: 0.875rem;
+    line-height: 1.35rem;
+    padding: 0.4375rem 0.75rem;
+    box-shadow: var(--field-shadow);
+    transition:
+      border-color 150ms ease,
+      background-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .field select:not(.bi-select),
+  .filters select:not(.bi-select),
+  dialog select:not(.bi-select):not([multiple]) {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding-right: 2rem;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 0.95rem 0.95rem;
+  }
+
+  .bi-input:hover:not(:disabled),
+  .field input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  .field textarea:hover:not(:disabled),
+  .field select:hover:not(:disabled),
+  .filters input:hover:not(:disabled),
+  .filters select:hover:not(:disabled),
+  dialog input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  dialog textarea:hover:not(:disabled),
+  dialog select:hover:not(:disabled) {
+    border-color: var(--field-border-hover);
+  }
+
+  .bi-input:focus-visible,
+  .field input:not([type='checkbox']):not([type='radio']):focus-visible,
+  .field textarea:focus-visible,
+  .field select:focus-visible,
+  .filters input:focus-visible,
+  .filters select:focus-visible,
+  dialog input:not([type='checkbox']):not([type='radio']):focus-visible,
+  dialog textarea:focus-visible,
+  dialog select:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
+  }
+
+  /* Modern HeroUI-inspired data tables */
+  .bi-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    box-shadow: var(--surface-shadow);
+  }
+
+  table.grid,
+  .bi-table {
+    display: table !important;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    box-shadow: var(--surface-shadow);
+    font-size: 0.875rem;
+  }
+
+  .bi-table-wrap > table.grid,
+  .bi-table-wrap > .bi-table {
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  table.grid thead th,
+  .bi-table thead th {
+    background: var(--surface-secondary);
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-align: left;
+    padding: 0.625rem 0.875rem;
+    border-bottom: 1px solid var(--separator);
+    white-space: nowrap;
+  }
+
+  table.grid tbody td,
+  .bi-table tbody td {
+    padding: 0.6875rem 0.875rem;
+    border-bottom: 1px solid var(--separator);
+    color: var(--foreground);
+    vertical-align: middle;
+  }
+
+  table.grid tbody tr:last-child td,
+  .bi-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  table.grid tbody tr:hover td,
+  .bi-table tbody tr:hover td {
+    background: color-mix(in oklab, var(--accent) 4%, var(--surface));
+  }
+
+  /* Semantic alerts & banners */
+  .bi-alert,
+  .warning[role='note'],
+  .notice[role='status'],
+  p.error[role='alert'] {
+    border-radius: 0.625rem;
+    padding: 0.625rem 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+  }
+
+  .warning[role='note'] {
+    background: var(--warning-soft);
+    color: var(--warning-soft-foreground);
+    border: 1px solid color-mix(in oklab, var(--warning) 30%, transparent);
+  }
+
+  .notice[role='status'],
+  .notice.ok {
+    background: var(--success-soft);
+    color: var(--success-soft-foreground);
+    border: 1px solid color-mix(in oklab, var(--success) 30%, transparent);
+  }
+
+  p.error[role='alert'] {
+    background: var(--danger-soft);
+    color: var(--danger-soft-foreground);
+    border: 1px solid color-mix(in oklab, var(--danger) 30%, transparent);
+  }
+
+  /* Unified badges & tags (preserving .badge and .tag E2E hooks without overriding HeroUI <Chip>) */
+  .badge:not([data-slot='chip']),
+  .tag:not([data-slot='chip']) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-radius: 9999px;
+    padding: 0.125rem 0.5625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    background: var(--default-soft);
+    color: var(--default-soft-foreground);
+    white-space: nowrap;
+  }
+
+  .badge:not([data-slot='chip']).ok,
+  .badge:not([data-slot='chip']).db-published,
+  .badge:not([data-slot='chip']).freshness-fresh,
+  .badge:not([data-slot='chip']).status-active,
+  .badge:not([data-slot='chip']).status-published {
+    background: var(--success-soft);
+    color: var(--success-soft-foreground);
+  }
+
+  .badge:not([data-slot='chip']).warn-badge,
+  .badge:not([data-slot='chip']).db-draft,
+  .badge:not([data-slot='chip']).freshness-late,
+  .badge:not([data-slot='chip']).status-draft,
+  .badge:not([data-slot='chip']).status-pending {
+    background: var(--warning-soft);
+    color: var(--warning-soft-foreground);
+  }
+
+  .badge:not([data-slot='chip']).bad,
+  .badge:not([data-slot='chip']).danger,
+  .badge:not([data-slot='chip']).status-failed,
+  .badge:not([data-slot='chip']).status-error,
+  .badge:not([data-slot='chip']).status-rejected {
+    background: var(--danger-soft);
+    color: var(--danger-soft-foreground);
+  }
+
+  .badge:not([data-slot='chip']).accent,
+  .tag:not([data-slot='chip']).accent {
+    background: var(--accent-soft);
+    color: var(--accent-soft-foreground);
+  }
+
+  /* Smooth fade/scale keyframes for dialogs & popovers */
+  @keyframes bi-dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes bi-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

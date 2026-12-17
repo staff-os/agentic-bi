@@ -1,6 +1,99 @@
 import AxeBuilder from '@axe-core/playwright'
 import { Then } from '@cucumber/cucumber'
+import type { Page } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+
+/**
+ * Programmatic UI layout invariants checked on every scanned page and dialog to prevent
+ * recurring visual regressions (shrink-to-fit page widths, Tailwind `.grid`/`.collapse`
+ * collisions, off-center or clipped `<dialog>` modals).
+ */
+async function assertLayoutInvariants(page: Page): Promise<void> {
+  const issues = await page.evaluate(() => {
+    const problems: string[] = []
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+
+    // 1. PageShell width consistency: must fill available container up to 1360px.
+    document.querySelectorAll<HTMLElement>('.bi-page-shell').forEach((el) => {
+      const rect = el.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return
+      const parent = el.parentElement
+      const expected = Math.min(parent ? parent.clientWidth : vw, 1360)
+      if (Math.abs(rect.width - expected) > 8) {
+        problems.push(
+          `PageShell width drift: rendered ${Math.round(rect.width)}px, expected ~${Math.round(expected)}px`,
+        )
+      }
+    })
+
+    // 2. Table layout integrity: never turned into CSS grid; thead must span full table width.
+    document.querySelectorAll<HTMLTableElement>('table').forEach((table) => {
+      const rect = table.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return
+      const style = window.getComputedStyle(table)
+      if (style.display !== 'table') {
+        problems.push(
+          `Table "${table.getAttribute('aria-label') ?? ''}" has display="${style.display}" instead of "table"`,
+        )
+      }
+      const thead = table.querySelector('thead')
+      if (thead) {
+        const thRect = thead.getBoundingClientRect()
+        if (thRect.width > 0 && Math.abs(thRect.width - rect.width) > 8) {
+          problems.push(
+            `Table "${table.getAttribute('aria-label') ?? ''}" thead width (${Math.round(thRect.width)}px) != table width (${Math.round(rect.width)}px)`,
+          )
+        }
+      }
+    })
+
+    // 3. Open native dialogs must be centered and fit inside the viewport.
+    document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dialog) => {
+      const rect = dialog.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return
+      const centerX = rect.left + rect.width / 2
+      if (Math.abs(centerX - vw / 2) > 12) {
+        problems.push(
+          `Dialog "${dialog.getAttribute('aria-label') ?? ''}" is off-center (centerX=${Math.round(centerX)}, viewport/2=${Math.round(vw / 2)})`,
+        )
+      }
+      if (rect.top < 0 || rect.bottom > vh + 2) {
+        problems.push(
+          `Dialog "${dialog.getAttribute('aria-label') ?? ''}" overflows viewport vertically (top=${Math.round(rect.top)}, bottom=${Math.round(rect.bottom)}, vh=${vh})`,
+        )
+      }
+    })
+
+    // 4. Sidebar collapse toggle must never be hidden by Tailwind's `.collapse` utility.
+    document
+      .querySelectorAll<HTMLButtonElement>(
+        'button[aria-label="收起侧栏"], button[aria-label="展开侧栏"]',
+      )
+      .forEach((btn) => {
+        const style = window.getComputedStyle(btn)
+        if (style.visibility === 'collapse' || style.visibility === 'hidden') {
+          problems.push(`Sidebar toggle button has visibility="${style.visibility}"`)
+        }
+      })
+
+    // 5. Diagram SVGs (e.g. dataset star schema) must never fall back to raw browser black fill.
+    document.querySelectorAll<SVGRectElement>('svg.star rect.node').forEach((node) => {
+      const rect = node.getBoundingClientRect()
+      if (rect.width === 0 || rect.height === 0) return
+      const fill = window.getComputedStyle(node).fill
+      if (fill === 'rgb(0, 0, 0)') {
+        problems.push('SVG diagram node fell back to unstyled default fill rgb(0, 0, 0)')
+      }
+    })
+
+    return problems
+  })
+
+  if (issues.length > 0) {
+    throw new Error(`UI layout invariant violations:\n${issues.join('\n')}`)
+  }
+}
 
 Then(
   'the page should have no {string} accessibility violations',
@@ -10,5 +103,6 @@ Then(
     const result = await new AxeBuilder({ page: this.page }).withTags(tags).analyze()
     const found = result.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help}`)
     if (found.length > 0) throw new Error(`Accessibility violations:\n${found.join('\n')}`)
+    await assertLayoutInvariants(this.page)
   },
 )

@@ -1,3 +1,5 @@
+import { Alert, Button, Spinner } from '@heroui/react'
+import { BellRing, History, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { visibleSpec, type Widget } from '../../lib/dashboard'
@@ -13,6 +15,7 @@ import {
   type MonitorRun,
 } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
+import { EmptyState, PageHeader, StatusChip } from '../ui'
 import { AlertDialog } from './AlertDialog'
 import { SubscribeDialog } from './SubscribeDialog'
 
@@ -138,18 +141,32 @@ export function MonitorView({
   const columns = kind === 'ALERT' ? 7 : 6
 
   return (
-    <section className="monitor-view" aria-label="订阅与告警">
-      <div className="page-head">
-        <h2>订阅与告警</h2>
-        <div className="head-actions">
-          {canCreate && catalog && (
-            <button type="button" className="primary" onClick={() => setDialog({ kind: 'alert' })}>
-              新建告警
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="tabs" role="tablist" aria-label="类型">
+    <section className="monitor-view flex w-full flex-col gap-4" aria-label="订阅与告警">
+      <PageHeader
+        title="订阅与告警"
+        subtitle="按周期自动推送看板摘要，或在核心指标触及阈值时及时预警。"
+        actions={
+          canCreate &&
+          catalog && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="primary gap-1.5"
+              onPress={() => setDialog({ kind: 'alert' })}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>新建告警</span>
+            </Button>
+          )
+        }
+      />
+
+      <div
+        className="tabs inline-flex w-fit items-center gap-1 rounded-xl bg-surface-secondary p-1"
+        role="tablist"
+        aria-label="类型"
+      >
         {(
           [
             ['ALERT', '告警'],
@@ -162,159 +179,255 @@ export function MonitorView({
             key={k}
             aria-selected={kind === k}
             onClick={() => setKind(k)}
+            className={`cursor-pointer rounded-lg border-0 px-3.5 py-1.5 text-xs transition-all ${
+              kind === k
+                ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                : 'bg-transparent font-medium text-muted hover:text-foreground'
+            }`}
           >
             {label}
             {items && ` ${items.filter((i) => i.kind === k).length}`}
           </button>
         ))}
       </div>
+
       {notice && (
-        <p className={`notice ${notice.ok ? 'ok' : 'bad'}`} role={notice.ok ? 'status' : 'alert'}>
+        <p
+          className={`notice m-0 rounded-xl border px-3.5 py-2 text-xs ${
+            notice.ok
+              ? 'ok border-success/30 bg-success-soft text-success-soft-foreground'
+              : 'bad border-danger/30 bg-danger-soft text-danger-soft-foreground'
+          }`}
+          role={notice.ok ? 'status' : 'alert'}
+        >
           {notice.text}
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
-      {items === null && !error && <p role="status">加载中…</p>}
-      {items && shown.length === 0 && (
-        <p className="empty">
-          {kind === 'ALERT'
-            ? canCreate
-              ? '还没有告警规则。点击「新建告警」，或在看板指标卡的「⋯」菜单里设置告警。'
-              : '还没有告警规则。'
-            : canCreate
-              ? '还没有订阅。打开一个已发布的看板，点击「订阅」。'
-              : '还没有订阅。'}
+      {error && (
+        <Alert status="danger" role="alert">
+          <Alert.Content>
+            <Alert.Description>{error}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      )}
+      {items === null && !error && (
+        <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted">
+          <Spinner size="sm" />
+          <span>加载中…</span>
         </p>
       )}
+      {items && shown.length === 0 && (
+        <EmptyState
+          icon={<BellRing className="h-5 w-5" aria-hidden="true" />}
+          title={
+            kind === 'ALERT'
+              ? canCreate
+                ? '还没有告警规则。点击「新建告警」，或在看板指标卡的「⋯」菜单里设置告警。'
+                : '还没有告警规则。'
+              : canCreate
+                ? '还没有订阅。打开一个已发布的看板，点击「订阅」。'
+                : '还没有订阅。'
+          }
+        />
+      )}
+
       {shown.length > 0 && (
-        <table className="grid monitor-table" aria-label={kind === 'ALERT' ? '告警' : '订阅'}>
-          <thead>
-            <tr>
-              <th scope="col">名称</th>
-              <th scope="col">{kind === 'ALERT' ? '指标' : '看板'}</th>
-              {kind === 'ALERT' && <th scope="col">条件</th>}
-              <th scope="col">{kind === 'ALERT' ? '检查' : '周期'}</th>
-              <th scope="col">下次运行</th>
-              <th scope="col">最近结果</th>
-              <th scope="col">状态</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((i) => (
-              <Fragment key={i.id}>
-                <tr className={i.id === focus ? 'focused' : undefined}>
-                  <td>
-                    {i.name}
-                    {i.owner !== me && <div className="muted small">{i.owner} 创建</div>}
-                  </td>
-                  <td>
-                    {i.spec.type === 'subscription' ? (
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() =>
-                          i.spec.type === 'subscription' && onOpenDashboard(i.spec.dashboard)
-                        }
-                      >
-                        {i.target}
-                      </button>
-                    ) : (
-                      i.target
-                    )}
-                  </td>
-                  {kind === 'ALERT' && <td>{i.condition}</td>}
-                  <td>{i.cadence}</td>
-                  <td>{i.enabled ? shortTime(i.next) : '—'}</td>
-                  <td>
-                    {i.last ? (
-                      <>
-                        <span className={`badge run-${i.last.status.toLowerCase()}`}>
-                          {RUN_STATUS_LABEL[i.last.status]}
-                        </span>{' '}
-                        {i.last.summary}
-                        <div className="muted small">{shortTime(i.last.createdAt)}</div>
-                      </>
-                    ) : (
-                      <span className="muted">尚未运行</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className={i.enabled ? 'badge status-ok' : 'badge warn-badge'}>
-                      {itemState(i)}
-                    </span>
-                    {i.pausedReason && <div className="muted small">{i.pausedReason}</div>}
-                    {i.waiting && (
-                      <div className="waiting small">
-                        <span className="badge warn-badge">等待数据</span> {i.waiting}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-                <tr className="row-actions-line">
-                  <td colSpan={columns}>
-                    <div className="row-actions">
-                      {i.canEdit && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={busy === i.id}
-                            onClick={() => void runNow(i)}
-                          >
-                            {i.kind === 'ALERT' ? '立即检查' : '立即发送'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy === i.id}
-                            onClick={() => void toggle(i)}
-                          >
-                            {i.enabled ? '暂停' : '恢复'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy === i.id || (i.kind === 'ALERT' && !catalog)}
-                            onClick={() => void edit(i)}
-                          >
-                            编辑
-                          </button>
-                        </>
+        <div className="bi-table-wrap">
+          <table className="grid monitor-table" aria-label={kind === 'ALERT' ? '告警' : '订阅'}>
+            <thead>
+              <tr>
+                <th scope="col">名称</th>
+                <th scope="col">{kind === 'ALERT' ? '指标' : '看板'}</th>
+                {kind === 'ALERT' && <th scope="col">条件</th>}
+                <th scope="col">{kind === 'ALERT' ? '检查' : '周期'}</th>
+                <th scope="col">下次运行</th>
+                <th scope="col">最近结果</th>
+                <th scope="col">状态</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((i) => (
+                <Fragment key={i.id}>
+                  <tr className={i.id === focus ? 'focused bg-accent-soft/40' : undefined}>
+                    <td>
+                      <div className="font-medium text-foreground">{i.name}</div>
+                      {i.owner !== me && (
+                        <div className="muted small text-xs text-muted">{i.owner} 创建</div>
                       )}
-                      <button
-                        type="button"
-                        aria-expanded={runsOf?.id === i.id}
-                        onClick={() => showRuns(i)}
-                      >
-                        运行记录
-                      </button>
-                      {i.canEdit && (
-                        <button type="button" className="danger" onClick={() => setConfirm(i)}>
-                          删除
-                        </button>
-                      )}
-                    </div>
-                    {confirm?.id === i.id && (
-                      <div className="confirm" role="alertdialog" aria-label="确认删除">
-                        <p>删除「{i.name}」？已发出的消息会保留，运行记录会一并删除。</p>
-                        <button type="button" onClick={() => setConfirm(null)}>
-                          取消
-                        </button>
+                    </td>
+                    <td>
+                      {i.spec.type === 'subscription' ? (
                         <button
                           type="button"
-                          className="danger"
-                          disabled={busy === i.id}
-                          onClick={() => void remove(i)}
+                          className="link cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-medium text-accent hover:underline"
+                          onClick={() =>
+                            i.spec.type === 'subscription' && onOpenDashboard(i.spec.dashboard)
+                          }
                         >
-                          删除
+                          {i.target}
                         </button>
+                      ) : (
+                        <span className="text-sm">{i.target}</span>
+                      )}
+                    </td>
+                    {kind === 'ALERT' && <td className="text-xs text-foreground">{i.condition}</td>}
+                    <td className="text-xs text-muted">{i.cadence}</td>
+                    <td className="bi-num text-xs text-muted">
+                      {i.enabled ? shortTime(i.next) : '—'}
+                    </td>
+                    <td>
+                      {i.last ? (
+                        <div className="flex flex-col gap-0.5 text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusChip
+                              color={
+                                i.last.status === 'FAILED'
+                                  ? 'danger'
+                                  : i.last.status === 'TRIGGERED' || i.last.status === 'PARTIAL'
+                                    ? 'warning'
+                                    : 'success'
+                              }
+                              className={`run-${i.last.status.toLowerCase()}`}
+                            >
+                              {RUN_STATUS_LABEL[i.last.status]}
+                            </StatusChip>
+                            <span>{i.last.summary}</span>
+                          </div>
+                          <div className="muted small bi-num text-[11px] text-muted">
+                            {shortTime(i.last.createdAt)}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="muted text-xs text-muted">尚未运行</span>
+                      )}
+                    </td>
+                    <td>
+                      <StatusChip
+                        color={i.enabled ? 'success' : 'warning'}
+                        className={i.enabled ? 'status-ok' : 'warn-badge'}
+                      >
+                        {itemState(i)}
+                      </StatusChip>
+                      {i.pausedReason && (
+                        <div className="muted small mt-0.5 text-[11px] text-muted">
+                          {i.pausedReason}
+                        </div>
+                      )}
+                      {i.waiting && (
+                        <div className="waiting small mt-1 flex items-center gap-1 text-[11px] text-muted">
+                          <StatusChip color="warning" className="warn-badge">
+                            等待数据
+                          </StatusChip>
+                          <span>{i.waiting}</span>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                  <tr className="row-actions-line">
+                    <td colSpan={columns} className="bg-surface-secondary/35 py-2">
+                      <div className="row-actions flex flex-wrap items-center gap-1.5">
+                        {i.canEdit && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="gap-1"
+                              isDisabled={busy === i.id}
+                              onPress={() => void runNow(i)}
+                            >
+                              <Play className="h-3 w-3" aria-hidden="true" />
+                              <span>{i.kind === 'ALERT' ? '立即检查' : '立即发送'}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="gap-1"
+                              isDisabled={busy === i.id}
+                              onPress={() => void toggle(i)}
+                            >
+                              <Pause className="h-3 w-3" aria-hidden="true" />
+                              <span>{i.enabled ? '暂停' : '恢复'}</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              className="gap-1"
+                              isDisabled={busy === i.id || (i.kind === 'ALERT' && !catalog)}
+                              onPress={() => void edit(i)}
+                            >
+                              <Pencil className="h-3 w-3" aria-hidden="true" />
+                              <span>编辑</span>
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-expanded={runsOf?.id === i.id}
+                          className="gap-1"
+                          onPress={() => showRuns(i)}
+                        >
+                          <History className="h-3 w-3" aria-hidden="true" />
+                          <span>运行记录</span>
+                        </Button>
+                        {i.canEdit && (
+                          <Button
+                            type="button"
+                            variant="danger-soft"
+                            size="sm"
+                            className="danger ml-auto gap-1"
+                            onPress={() => setConfirm(i)}
+                          >
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>删除</span>
+                          </Button>
+                        )}
                       </div>
-                    )}
-                    {runsOf?.id === i.id && <Runs runs={runsOf.runs} />}
-                  </td>
-                </tr>
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
+                      {confirm?.id === i.id && (
+                        <div
+                          className="confirm mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/35 bg-danger-soft/60 p-3 text-xs"
+                          role="alertdialog"
+                          aria-label="确认删除"
+                        >
+                          <p className="m-0 text-foreground">
+                            删除「{i.name}」？已发出的消息会保留，运行记录会一并删除。
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onPress={() => setConfirm(null)}
+                            >
+                              取消
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="danger"
+                              size="sm"
+                              className="danger"
+                              isDisabled={busy === i.id}
+                              onPress={() => void remove(i)}
+                            >
+                              删除
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                      {runsOf?.id === i.id && <Runs runs={runsOf.runs} />}
+                    </td>
+                  </tr>
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
+
       {dialog?.kind === 'alert' && catalog && (
         <AlertDialog
           me={me}
@@ -359,42 +472,61 @@ export function MonitorView({
 
 /** The latest runs and each recipient's outcome. */
 function Runs({ runs }: { runs: MonitorRun[] | null }) {
-  if (runs === null) return <p role="status">加载中…</p>
-  if (runs.length === 0) return <p className="muted">还没有运行记录。</p>
+  if (runs === null) {
+    return (
+      <p role="status" className="m-0 py-2 text-xs text-muted">
+        加载中…
+      </p>
+    )
+  }
+  if (runs.length === 0) {
+    return <p className="muted m-0 py-2 text-xs text-muted">还没有运行记录。</p>
+  }
   return (
-    <table className="grid runs" aria-label="运行记录">
-      <thead>
-        <tr>
-          <th scope="col">时间</th>
-          <th scope="col">方式</th>
-          <th scope="col">结果</th>
-          <th scope="col">收件人明细</th>
-        </tr>
-      </thead>
-      <tbody>
-        {runs.map((r) => (
-          <tr key={r.id}>
-            <td>{shortTime(r.createdAt)}</td>
-            <td>{r.manual ? '手动' : '定时'}</td>
-            <td>
-              <span className={`badge run-${r.status.toLowerCase()}`}>
-                {RUN_STATUS_LABEL[r.status]}
-              </span>{' '}
-              {r.summary}
-            </td>
-            <td>
-              <ul className="plain">
-                {r.recipients.map((x) => (
-                  <li key={x.user}>
-                    {x.user} · {RUN_STATUS_LABEL[x.status]}
-                    {x.note ? `（${x.note}）` : ''}
-                  </li>
-                ))}
-              </ul>
-            </td>
+    <div className="bi-table-wrap mt-2.5">
+      <table className="grid runs" aria-label="运行记录">
+        <thead>
+          <tr>
+            <th scope="col">时间</th>
+            <th scope="col">方式</th>
+            <th scope="col">结果</th>
+            <th scope="col">收件人明细</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {runs.map((r) => (
+            <tr key={r.id}>
+              <td className="bi-num text-xs text-muted">{shortTime(r.createdAt)}</td>
+              <td className="text-xs">{r.manual ? '手动' : '定时'}</td>
+              <td className="text-xs">
+                <StatusChip
+                  color={
+                    r.status === 'FAILED'
+                      ? 'danger'
+                      : r.status === 'TRIGGERED' || r.status === 'PARTIAL'
+                        ? 'warning'
+                        : 'success'
+                  }
+                  className={`run-${r.status.toLowerCase()} mr-1.5`}
+                >
+                  {RUN_STATUS_LABEL[r.status]}
+                </StatusChip>
+                <span>{r.summary}</span>
+              </td>
+              <td className="text-xs">
+                <ul className="plain m-0 list-none p-0">
+                  {r.recipients.map((x) => (
+                    <li key={x.user}>
+                      {x.user} · {RUN_STATUS_LABEL[x.status]}
+                      {x.note ? `（${x.note}）` : ''}
+                    </li>
+                  ))}
+                </ul>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   )
 }
