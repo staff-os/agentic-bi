@@ -71,6 +71,7 @@ public final class SpecValidator {
     Map<String, TableMeta> byAlias = tablesByAlias(spec, type, tables, out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
+    CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
     dimensions(spec, previous, model, out);
     metrics(spec, previous, model, out);
     if (previous != null) {
@@ -172,16 +173,9 @@ public final class SpecValidator {
       if (!keys.add(f.key())) {
         out.add(Issue.error(target, "字段标识 " + f.key() + " 重复"));
       }
-      if (!FieldInference.SAFE_COLUMN.matcher(f.column()).matches()) {
-        out.add(Issue.error(target, "列名 " + f.column() + " 含有平台暂不支持的字符"));
-      }
-      if (spec.tableOf(f.alias()).isEmpty()) {
-        out.add(Issue.error(target, "字段所在的表 " + f.alias() + " 已不在数据集中"));
-      } else {
-        TableMeta t = byAlias.get(f.alias());
-        if (t != null && !hasColumn(t, f.column())) {
-          out.add(Issue.error(target, "表结构已变化：" + t.name() + " 已没有列 " + f.column()));
-        }
+      // Calculated fields have no column; CalcChecks checks their expression.
+      if (!f.calculated()) {
+        column(spec, f, byAlias, target, out);
       }
       if (f.sensitivity() < 0 || f.sensitivity() > 3) {
         out.add(Issue.error(target, "敏感级别只能是 0–3"));
@@ -201,6 +195,24 @@ public final class SpecValidator {
         out.add(
             Issue.warning(
                 target, "字段 " + f.name() + " 疑似个人信息，当前敏感级别为 " + f.sensitivity() + "，请确认"));
+      }
+    }
+  }
+
+  private static void column(
+      DatasetSpec spec,
+      FieldSpec f,
+      Map<String, TableMeta> byAlias,
+      String target,
+      List<Issue> out) {
+    if (!FieldInference.SAFE_COLUMN.matcher(f.column()).matches()) {
+      out.add(Issue.error(target, "列名 " + f.column() + " 含有平台暂不支持的字符"));
+    } else if (spec.tableOf(f.alias()).isEmpty()) {
+      out.add(Issue.error(target, "字段所在的表 " + f.alias() + " 已不在数据集中"));
+    } else {
+      TableMeta t = byAlias.get(f.alias());
+      if (t != null && !hasColumn(t, f.column())) {
+        out.add(Issue.error(target, "表结构已变化：" + t.name() + " 已没有列 " + f.column()));
       }
     }
   }

@@ -109,7 +109,15 @@ public final class SemanticModelValidator {
       if (!seen.add(f.key())) {
         problems.add(what + ": duplicate field " + f.key());
       }
-      if (!FIELD_EXPR.matcher(f.expr()).matches() || !aliases.contains(f.alias())) {
+      if (f.calculated()) {
+        if (f.uses().isEmpty()
+            || !aliases.containsAll(f.uses())
+            || f.expr().contains(";")
+            || f.expr().contains("--")
+            || f.expr().contains("/*")) {
+          problems.add(what + ": calculated field " + f.key() + " expression is invalid");
+        }
+      } else if (!FIELD_EXPR.matcher(f.expr()).matches() || !aliases.contains(f.alias())) {
         problems.add(what + ": field " + f.key() + " expression '" + f.expr() + "' is invalid");
       }
       if (f.dimension() != null && model.dimension(f.dimension()).isEmpty()) {

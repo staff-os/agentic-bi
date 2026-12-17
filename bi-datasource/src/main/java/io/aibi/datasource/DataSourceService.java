@@ -382,9 +382,19 @@ public final class DataSourceService implements AutoCloseable {
    */
   public TablePreview select(
       String tenant, String key, String sql, List<Object> params, Map<String, MaskPattern> masked) {
+    return select(tenant, key, sql, params, masked, options.previewRows());
+  }
+
+  /** {@link #select(String, String, String, List, Map)} reading at most {@code maxRows} rows. */
+  public TablePreview select(
+      String tenant,
+      String key,
+      String sql,
+      List<Object> params,
+      Map<String, MaskPattern> masked,
+      int maxRows) {
     try (Connection c = connection(get(tenant, key))) {
-      return PreviewReader.query(
-          c, sql, params, options.previewRows(), options.previewTimeout(), masked);
+      return PreviewReader.query(c, sql, params, maxRows, options.previewTimeout(), masked);
     } catch (SQLException e) {
       throw new BiException(
           ErrorCode.INVALID_QUERY,

@@ -57,6 +57,7 @@ import type {
   DatasetSpec,
   DatasetSummary,
   DatasetView,
+  FieldSpec,
   JoinCheck,
   JoinSpec,
   JoinSuggestion,
@@ -64,6 +65,7 @@ import type {
   PublishResult,
   Validation,
 } from './dataset'
+import type { CalcCheck, GroupCount } from './calc'
 import type {
   DashboardSpec,
   DashboardSummary,
@@ -407,6 +409,10 @@ function datasetApi() {
       post<JoinCheck>(`${one(key)}/joins/check`, { draft, join }),
     collectValues: (key: string, draft: DatasetSpec, field: string) =>
       post<CollectedValues>(`${one(key)}/fields/${encodeURIComponent(field)}/values`, draft),
+    checkCalc: (key: string, draft: DatasetSpec, field: FieldSpec) =>
+      post<CalcCheck>(`${one(key)}/calc/check`, { draft, field }),
+    previewGroups: (key: string, draft: DatasetSpec, field: FieldSpec) =>
+      post<GroupCount[]>(`${one(key)}/calc/groups`, { draft, field }),
     preview: (key: string, draft: DatasetSpec) => post<TablePreview>(`${one(key)}/preview`, draft),
     trial: (key: string, draft: DatasetSpec, metric: string) =>
       post<QueryResult>(`${one(key)}/metrics/${encodeURIComponent(metric)}/trial`, draft),

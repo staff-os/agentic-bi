@@ -12,7 +12,9 @@ import io.aibi.datasource.TablePreview;
 import io.aibi.governance.audit.AuditRecord;
 import io.aibi.governance.audit.Audited;
 import io.aibi.governance.security.CurrentScope;
+import io.aibi.modeling.CalcFieldService;
 import io.aibi.modeling.DatasetSpec;
+import io.aibi.modeling.DatasetSpec.FieldSpec;
 import io.aibi.modeling.DatasetSpec.JoinSpec;
 import io.aibi.modeling.Issue;
 import io.aibi.modeling.ModelingService;
@@ -180,6 +182,14 @@ public class DatasetController {
    */
   public record JoinCheckRequest(DatasetSpec draft, JoinSpec join) {}
 
+  /**
+   * A calculated or group field to check against a draft.
+   *
+   * @param draft the draft as edited
+   * @param field the field, added to the draft or replacing the one with its key
+   */
+  public record CalcRequest(DatasetSpec draft, FieldSpec field) {}
+
   @GetMapping
   public List<Summary> listDatasets() {
     Scope scope = steward();
@@ -289,6 +299,24 @@ public class DatasetController {
       @PathVariable String key, @PathVariable String field, @RequestBody DatasetSpec draft) {
     Scope scope = steward();
     return service.collectValues(scope.tenant(), key, draft, field);
+  }
+
+  @PostMapping("/{key}/calc/check")
+  @Audited("dataset.check-calc")
+  public CalcFieldService.CalcCheck checkCalc(
+      @PathVariable String key, @RequestBody CalcRequest request) {
+    Scope scope = steward();
+    return service.calculated().check(scope.tenant(), key, request.draft(), request.field(), scope);
+  }
+
+  @PostMapping("/{key}/calc/groups")
+  @Audited("dataset.preview-groups")
+  public List<CalcFieldService.GroupCount> previewGroups(
+      @PathVariable String key, @RequestBody CalcRequest request) {
+    Scope scope = steward();
+    return service
+        .calculated()
+        .groups(scope.tenant(), key, request.draft(), request.field(), scope);
   }
 
   @PostMapping("/{key}/preview")

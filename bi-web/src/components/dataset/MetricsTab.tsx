@@ -169,7 +169,7 @@ function AggInputs({
             <option value="">选择字段</option>
             {fields.map((f) => (
               <option key={f.key} value={f.key}>
-                {f.name}（{f.column}）
+                {f.name}（{f.calc ? '计算字段' : f.column}）
               </option>
             ))}
           </select>

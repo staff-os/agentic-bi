@@ -45,6 +45,74 @@ class SemanticModelTest {
     assertThat(model.dimension("area").orElseThrow().normalize("华东大区")).isEqualTo("华东");
   }
 
+  private SemanticModel withField(Dataset.DatasetField extra) {
+    Dataset d = model.dataset("ds_trade").orElseThrow();
+    List<Dataset.DatasetField> fields = new java.util.ArrayList<>(d.fields());
+    fields.add(extra);
+    return model.toBuilder()
+        .putDataset(
+            new Dataset(
+                d.key(),
+                d.name(),
+                d.domain(),
+                d.type(),
+                d.grain(),
+                d.dataSource(),
+                d.baseTable(),
+                d.baseAlias(),
+                d.joins(),
+                d.timeField(),
+                d.freshnessSla(),
+                fields))
+        .build();
+  }
+
+  @Test
+  void calculatedFieldsMayOnlyReadTheDatasetsTables() {
+    var net =
+        new Dataset.DatasetField(
+            "net",
+            "(f.pay_amount - f.refund_amount)",
+            "DECIMAL",
+            io.aibi.semantic.model.Enums.SemanticType.MEASURE,
+            0,
+            null,
+            "净收入",
+            List.of("f"));
+    assertThat(net.calculated()).isTrue();
+    assertThat(net.alias()).isEqualTo("f");
+    assertThat(model.dataset("ds_trade").orElseThrow().fields())
+        .noneMatch(Dataset.DatasetField::calculated);
+    new io.aibi.semantic.service.SemanticModelValidator().validate(withField(net));
+
+    var foreign =
+        new Dataset.DatasetField(
+            "x",
+            "(z.a + 1)",
+            "DECIMAL",
+            io.aibi.semantic.model.Enums.SemanticType.MEASURE,
+            0,
+            null,
+            "x",
+            List.of("z"));
+    var injected =
+        new Dataset.DatasetField(
+            "y",
+            "(f.pay_amount); DROP TABLE t",
+            "DECIMAL",
+            io.aibi.semantic.model.Enums.SemanticType.MEASURE,
+            0,
+            null,
+            "y",
+            List.of("f"));
+    for (var bad : List.of(foreign, injected)) {
+      assertThatThrownBy(
+              () -> new io.aibi.semantic.service.SemanticModelValidator().validate(withField(bad)))
+          .isInstanceOf(SemanticModelException.class)
+          .hasMessageContaining("calculated field " + bad.key());
+    }
+  }
+
   @Test
   void caliberPriorityIsExplicitThenPersonalThenDefault() {
     assertThat(resolver.resolve(model, "pay_cvr", "pay_cvr@v1", "alice").source())

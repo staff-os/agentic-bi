@@ -14,11 +14,19 @@ import {
   type FieldSpec,
   type Role,
 } from '../../lib/dataset'
+import { MAX_CALC_FIELDS, calcSummary, isCalc, removeCalcField, usersOf } from '../../lib/calc'
+import { CalcFieldDialog } from './CalcFieldDialog'
 import type { EditorContext } from './DatasetEditor'
+import { GroupFieldDialog } from './GroupFieldDialog'
+
+type CalcDialog = { kind: 'expression' | 'group'; field: FieldSpec | null }
 
 export function FieldsTab({ ctx }: { ctx: EditorContext }) {
   const { draft, setDraft, readOnly } = ctx
   const [open, setOpen] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<CalcDialog | null>(null)
+  const [blocked, setBlocked] = useState<string | null>(null)
+  const calcCount = draft.fields.filter(isCalc).length
   const existing = ctx.options.dimensions.map((d) => d.key)
   const field = draft.fields.find((f) => f.key === open) ?? null
   const datasetIssues = issuesFor(ctx.issues, 'dataset')
@@ -27,6 +35,32 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
       <p className="muted">
         字段角色决定它在问数中的用法：维度用来分组和筛选，度量用来计算指标，时间用于时间范围和趋势，标识（ID、编码、手机号等）不直接参与分析。
       </p>
+      {!readOnly && (
+        <div className="row calc-actions">
+          <button
+            type="button"
+            disabled={calcCount >= MAX_CALC_FIELDS}
+            onClick={() => setDialog({ kind: 'expression', field: null })}
+          >
+            + 计算字段
+          </button>
+          <button
+            type="button"
+            disabled={calcCount >= MAX_CALC_FIELDS}
+            onClick={() => setDialog({ kind: 'group', field: null })}
+          >
+            + 分组字段
+          </button>
+          <span className="muted">
+            用表达式或分组生成数仓里没有的字段，最多 {MAX_CALC_FIELDS} 个（已有 {calcCount} 个）。
+          </span>
+        </div>
+      )}
+      {blocked && (
+        <p role="alert" className="error">
+          {blocked}
+        </p>
+      )}
       {datasetIssues.map((i, n) => (
         <p key={n} className={i.level === 'error' ? 'error' : 'warn'}>
           {i.message}
@@ -61,6 +95,22 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
                       onChange={(patch) => setDraft(updateField(draft, f.key, patch))}
                       onRole={(r) => setDraft(setRole(draft, f.key, r, existing))}
                       onTime={() => setDraft({ ...draft, timeField: f.key })}
+                      onEdit={() =>
+                        setDialog({
+                          kind: f.calc?.kind === 'group' ? 'group' : 'expression',
+                          field: f,
+                        })
+                      }
+                      onRemove={() => {
+                        const users = usersOf(draft, f.key)
+                        if (users.length > 0) {
+                          setBlocked(`「${f.name}」被${users.join('、')}使用，不能删除`)
+                          return
+                        }
+                        setBlocked(null)
+                        if (open === f.key) setOpen(null)
+                        setDraft(removeCalcField(draft, f.key))
+                      }}
                       disabled={readOnly}
                     />
                   ))}
@@ -73,6 +123,12 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
           <DimensionPanel ctx={ctx} field={field} onClose={() => setOpen(null)} />
         )}
       </div>
+      {dialog?.kind === 'expression' && (
+        <CalcFieldDialog ctx={ctx} field={dialog.field} onClose={() => setDialog(null)} />
+      )}
+      {dialog?.kind === 'group' && (
+        <GroupFieldDialog ctx={ctx} field={dialog.field} onClose={() => setDialog(null)} />
+      )}
     </div>
   )
 }
@@ -85,6 +141,8 @@ function FieldRow({
   onChange,
   onRole,
   onTime,
+  onEdit,
+  onRemove,
   disabled,
 }: {
   ctx: EditorContext
@@ -94,8 +152,17 @@ function FieldRow({
   onChange: (patch: Partial<FieldSpec>) => void
   onRole: (r: Role) => void
   onTime: () => void
+  onEdit: () => void
+  onRemove: () => void
   disabled: boolean
 }) {
+  const calc = f.calc
+  const label = calc ? f.key : f.column
+  const roles: Role[] = calc
+    ? calc.kind === 'group'
+      ? ['DIMENSION']
+      : ['DIMENSION', 'MEASURE']
+    : ROLE_ORDER
   const { draft } = ctx
   const dim = f.dimension
     ? (draft.dimensions.find((d) => d.key === f.dimension) ??
@@ -104,19 +171,24 @@ function FieldRow({
   const shared = f.dimension !== null && !draft.dimensions.some((d) => d.key === f.dimension)
   const policy = f.dimension ? ctx.view.rowPolicies[f.dimension] : undefined
   const problems = issuesFor(ctx.issues, `field:${f.key}`)
-  const isJoinKey = draft.joins.some((j) =>
-    j.keys.some((k) => (f.alias === draft.base.alias ? k.baseColumn : k.lookupColumn) === f.column),
-  )
+  const isJoinKey =
+    !calc &&
+    draft.joins.some((j) =>
+      j.keys.some(
+        (k) => (f.alias === draft.base.alias ? k.baseColumn : k.lookupColumn) === f.column,
+      ),
+    )
   return (
     <tr className={active ? 'active' : undefined}>
       <td>
-        <span className="mono">{f.column}</span>
-        {f.alias !== draft.base.alias && <span className="muted"> ({f.alias})</span>}
-        <div className="muted mono">{f.dataType}</div>
+        {calc && <span className="tag">{calc.kind === 'group' ? '分组' : '计算'}</span>}
+        <span className="mono">{label}</span>
+        {!calc && f.alias !== draft.base.alias && <span className="muted"> ({f.alias})</span>}
+        {!calc && <div className="muted mono">{f.dataType}</div>}
       </td>
       <td>
         <input
-          aria-label={`${f.column} 显示名`}
+          aria-label={`${label} 显示名`}
           value={f.name}
           disabled={disabled}
           onChange={(e) => onChange({ name: e.target.value })}
@@ -124,12 +196,12 @@ function FieldRow({
       </td>
       <td>
         <select
-          aria-label={`${f.column} 角色`}
+          aria-label={`${label} 角色`}
           value={f.role}
           disabled={disabled}
           onChange={(e) => onRole(e.target.value as Role)}
         >
-          {ROLE_ORDER.map((r) => (
+          {roles.map((r) => (
             <option key={r} value={r}>
               {ROLE_LABEL[r]}
             </option>
@@ -150,7 +222,7 @@ function FieldRow({
       </td>
       <td>
         <select
-          aria-label={`${f.column} 敏感级别`}
+          aria-label={`${label} 敏感级别`}
           value={f.sensitivity}
           disabled={disabled}
           onChange={(e) => onChange({ sensitivity: Number(e.target.value) })}
@@ -165,13 +237,34 @@ function FieldRow({
       <td>
         <input
           type="checkbox"
-          aria-label={`隐藏 ${f.column}`}
+          aria-label={`隐藏 ${label}`}
           checked={f.hidden}
           disabled={disabled}
           onChange={(e) => onChange({ hidden: e.target.checked })}
         />
       </td>
       <td>
+        {calc && (
+          <div className="calc-summary">
+            <span className="mono">{calcSummary(f, draft.fields)}</span>
+            {!disabled && (
+              <>
+                {' '}
+                <button type="button" className="link" onClick={onEdit}>
+                  编辑
+                </button>{' '}
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`删除字段「${f.name}」`}
+                  onClick={onRemove}
+                >
+                  删除
+                </button>
+              </>
+            )}
+          </div>
+        )}
         {f.role === 'DIMENSION' && dim && (
           <button type="button" className="link" onClick={onOpen} aria-expanded={active}>
             维度：{dim.name}

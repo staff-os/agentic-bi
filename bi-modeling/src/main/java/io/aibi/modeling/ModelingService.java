@@ -61,6 +61,7 @@ public final class ModelingService {
   private final QueryService queries;
   private final PermissionEngine permissions;
   private final Clock clock;
+  private final CalcFieldService calcValues;
 
   /** A service whose previews apply only the model's global row policies. */
   public ModelingService(
@@ -90,6 +91,12 @@ public final class ModelingService {
     this.queries = queries;
     this.permissions = permissions;
     this.clock = clock;
+    this.calcValues = new CalcFieldService(this, dataSources);
+  }
+
+  /** Checks and previews for calculated and group fields. */
+  public CalcFieldService calculated() {
+    return calcValues;
   }
 
   // ---------------------------------------------------------------- reading
@@ -414,14 +421,11 @@ public final class ModelingService {
   public record CollectedValues(List<ValueCount> values, boolean truncated) {}
 
   public CollectedValues collectValues(String tenant, String key, DatasetSpec draft, String field) {
-    DataSourceRecord source = sourceOf(tenant, key, draft);
     FieldSpec f =
         draft
             .field(field)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "字段 " + field + " 不存在"));
-    String table = draft.tableOf(f.alias()).orElseThrow(() -> invalid("field", "字段所在的表已不在数据集中"));
-    List<ValueCount> values =
-        dataSources.distinctValues(tenant, source.key(), table, f.column(), MAX_VALUES + 1);
+    List<ValueCount> values = calcValues.distinct(tenant, key, draft, f, MAX_VALUES + 1);
     boolean truncated = values.size() > MAX_VALUES;
     return new CollectedValues(truncated ? values.subList(0, MAX_VALUES) : values, truncated);
   }
@@ -440,7 +444,7 @@ public final class ModelingService {
     if (!structural.isEmpty()) {
       throw issues("草稿中有错误，修正后才能预览", structural);
     }
-    Dataset ds = SpecCompiler.dataset(draft);
+    Dataset ds = SpecCompiler.dataset(draft, SpecCompiler.dialect(type));
     List<DatasetField> shown =
         ds.fields().stream().filter(f -> !draft.field(f.key()).orElseThrow().hidden()).toList();
     return rows(tenant, source.key(), ds, shown, scope);
@@ -702,7 +706,7 @@ public final class ModelingService {
         .build();
   }
 
-  private static String from(Dataset ds) {
+  static String from(Dataset ds) {
     StringBuilder sb = new StringBuilder(ds.baseTable() + " " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
@@ -715,11 +719,11 @@ public final class ModelingService {
     return sb.toString();
   }
 
-  private String rowFilter(Dataset ds, Scope scope, List<Object> params) {
+  String rowFilter(Dataset ds, Scope scope, List<Object> params) {
     return RowSql.where(permissions.rowFilters(semantics.current(), ds, scope), params);
   }
 
-  private Optional<DatasetRecord> find(String tenant, String key) {
+  Optional<DatasetRecord> find(String tenant, String key) {
     return store
         .find(key)
         .filter(r ->
@@ -740,7 +744,7 @@ public final class ModelingService {
     throw new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在");
   }
 
-  private DataSourceRecord sourceOf(String tenant, String key, DatasetSpec draft) {
+  DataSourceRecord sourceOf(String tenant, String key, DatasetSpec draft) {
     DatasetRecord r = editable(tenant, key);
     if (!r.draft().dataSource().equals(draft.dataSource())
         || !r.draft().base().equals(draft.base())) {
@@ -761,7 +765,7 @@ public final class ModelingService {
         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "表 " + table + " 不存在，请先同步元数据"));
   }
 
-  private static DataSourceType modelable(DataSourceRecord source) {
+  static DataSourceType modelable(DataSourceRecord source) {
     DataSourceType type = source.type();
     try {
       SpecCompiler.dialect(type);

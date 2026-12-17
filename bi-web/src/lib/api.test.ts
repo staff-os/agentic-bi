@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api, auth, followSession } from './api'
 import type { SessionEvent } from './types'
-import type { DatasetSpec, JoinSpec } from './dataset'
+import type { DatasetSpec, FieldSpec, JoinSpec } from './dataset'
 import type { DashboardSpec, Widget } from './dashboard'
 import { blankLayout } from './analysis'
 
@@ -350,6 +350,7 @@ describe('data source api', () => {
 describe('dataset api', () => {
   it('calls every dataset endpoint with the right method and body', async () => {
     const d = { key: 'traffic' } as unknown as DatasetSpec
+    const calc = { key: 'net' } as unknown as FieldSpec
     const join = { alias: 'r' } as unknown as JoinSpec
     const calls: [() => Promise<unknown>, string, string, unknown][] = [
       [() => api.datasets.list(), '/api/v1/datasets', 'GET', undefined],
@@ -387,6 +388,18 @@ describe('dataset api', () => {
         '/api/v1/datasets/t/fields/channel/values',
         'POST',
         d,
+      ],
+      [
+        () => api.datasets.checkCalc('t', d, calc),
+        '/api/v1/datasets/t/calc/check',
+        'POST',
+        { draft: d, field: calc },
+      ],
+      [
+        () => api.datasets.previewGroups('t', d, calc),
+        '/api/v1/datasets/t/calc/groups',
+        'POST',
+        { draft: d, field: calc },
       ],
       [() => api.datasets.preview('t', d), '/api/v1/datasets/t/preview', 'POST', d],
       [() => api.datasets.trial('t', d, 'pv'), '/api/v1/datasets/t/metrics/pv/trial', 'POST', d],

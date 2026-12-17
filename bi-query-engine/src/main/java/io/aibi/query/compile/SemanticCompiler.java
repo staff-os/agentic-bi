@@ -394,13 +394,13 @@ public final class SemanticCompiler {
     Dataset ds = br.dataset();
     DatasetField timeField = timeField(ds, br.timeField());
     Set<String> aliases = new LinkedHashSet<>();
-    aliases.add(timeField.alias());
+    aliases.addAll(timeField.uses());
     List<String> groupBy = new ArrayList<>();
     Sql select = new Sql().add("SELECT ");
     List<Sql> items = new ArrayList<>();
     for (BoundDim d : dims) {
       DatasetField f = ds.fieldForDimension(d.dim().key()).orElseThrow();
-      aliases.add(f.alias());
+      aliases.addAll(f.uses());
       groupBy.add(f.expr());
       items.add(new Sql().add(f.expr() + " AS " + d.column()));
     }
@@ -451,7 +451,7 @@ public final class SemanticCompiler {
 
   private static Sql rowFilter(RowFilter rf, Set<String> aliases) {
     if (rf instanceof RowFilter.In in) {
-      aliases.add(in.field().alias());
+      aliases.addAll(in.field().uses());
       return Predicates.inList(in.field().expr(), in.values());
     }
     RowFilter.AnyOf any = (RowFilter.AnyOf) rf;
@@ -464,7 +464,7 @@ public final class SemanticCompiler {
       List<RowFilter.In> branch = any.branches().get(i);
       for (int j = 0; j < branch.size(); j++) {
         RowFilter.In in = branch.get(j);
-        aliases.add(in.field().alias());
+        aliases.addAll(in.field().uses());
         or.add(j == 0 ? "" : " AND ").add(Predicates.inList(in.field().expr(), in.values()));
       }
       or.add(")");
@@ -543,7 +543,7 @@ public final class SemanticCompiler {
 
   private Sql agg(Dataset ds, Aggregation a, MetricCaliber c, Set<String> aliases) {
     DatasetField f = ds.field(a.field()).orElseThrow();
-    aliases.add(f.alias());
+    aliases.addAll(f.uses());
     Sql value = new Sql();
     if (c.filters().isEmpty()) {
       value.add(f.expr());
@@ -552,7 +552,7 @@ public final class SemanticCompiler {
       for (int i = 0; i < c.filters().size(); i++) {
         FieldFilter ff = c.filters().get(i);
         DatasetField cf = ds.field(ff.field()).orElseThrow();
-        aliases.add(cf.alias());
+        aliases.addAll(cf.uses());
         value.add(i == 0 ? "" : " AND ").add(Predicates.predicate(cf.expr(), ff.op(), ff.values()));
       }
       value.add(" THEN " + f.expr() + " END");
@@ -597,7 +597,7 @@ public final class SemanticCompiler {
           Map.of("field", name, "dataset", ds.key()));
     }
     permissions.requireField(ds, f, ctx.scope());
-    aliases.add(f.alias());
+    aliases.addAll(f.uses());
     List<Object> values = Predicates.values(n.value(), dim, f);
     return Predicates.predicate(f.expr(), java.util.Objects.requireNonNull(n.op()), values);
   }

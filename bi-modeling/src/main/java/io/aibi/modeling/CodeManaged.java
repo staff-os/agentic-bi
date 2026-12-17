@@ -35,7 +35,8 @@ final class CodeManaged {
               f.sensitivity(),
               false,
               f.dimension(),
-              false));
+              false,
+              null));
     }
     List<JoinSpec> joins = new ArrayList<>();
     for (Dataset.Join j : ds.joins()) {

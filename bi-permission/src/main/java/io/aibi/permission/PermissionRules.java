@@ -140,10 +140,14 @@ final class PermissionRules {
         groups(t.groups(), groups, field + ".groups"));
   }
 
-  /** Fields a row condition may use: dimensions and identifiers, not measures or time. */
+  /**
+   * Fields a row condition may use: dimensions and identifiers on a column, not measures, time or
+   * calculated fields (row rules are pushed down to the physical table).
+   */
   static boolean filterable(DatasetField f) {
-    return f.semanticType() == SemanticType.DIMENSION
-        || f.semanticType() == SemanticType.IDENTIFIER;
+    return !f.calculated()
+        && (f.semanticType() == SemanticType.DIMENSION
+            || f.semanticType() == SemanticType.IDENTIFIER);
   }
 
   /**
@@ -218,6 +222,9 @@ final class PermissionRules {
       throw invalid(field, "规则「" + rule + "」有空条件");
     }
     DatasetField f = field(ds, c.field(), field + ".field");
+    if (f.calculated()) {
+      throw invalid(field + ".field", "字段「" + label(f) + "」是计算字段，不能用作行权限条件");
+    }
     if (!filterable(f)) {
       throw invalid(field + ".field", "字段「" + label(f) + "」是度量或时间，不能用作行权限条件");
     }

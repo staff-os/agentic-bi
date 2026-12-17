@@ -134,6 +134,31 @@ class PermissionServiceTest {
   }
 
   @Test
+  void calculatedFieldsCannotFilterRows() {
+    var column =
+        new io.aibi.semantic.model.Dataset.DatasetField(
+            "channel",
+            "f.channel",
+            "VARCHAR",
+            io.aibi.semantic.model.Enums.SemanticType.DIMENSION,
+            0,
+            "channel",
+            "渠道");
+    var calculated =
+        new io.aibi.semantic.model.Dataset.DatasetField(
+            "channel_cat",
+            "CASE WHEN f.channel IN ('直播') THEN '内容' ELSE '其他' END",
+            "VARCHAR",
+            io.aibi.semantic.model.Enums.SemanticType.DIMENSION,
+            0,
+            "channel_cat",
+            "渠道大类",
+            List.of("f"));
+    assertThat(PermissionRules.filterable(column)).isTrue();
+    assertThat(PermissionRules.filterable(calculated)).isFalse();
+  }
+
+  @Test
   void staleVersionsAreRejected() {
     UserGroup g = group("a", List.of(), Map.of());
     fails(

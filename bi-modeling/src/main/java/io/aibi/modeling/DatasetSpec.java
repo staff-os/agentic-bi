@@ -86,6 +86,24 @@ public record DatasetSpec(
   }
 
   /** A copy with other fields. */
+  /** A copy with this field replacing the one with its key, or added at the end. */
+  public DatasetSpec withField(FieldSpec next) {
+    List<FieldSpec> list = new java.util.ArrayList<>();
+    boolean replaced = false;
+    for (FieldSpec f : fields) {
+      if (f.key().equals(next.key())) {
+        list.add(next);
+        replaced = true;
+      } else {
+        list.add(f);
+      }
+    }
+    if (!replaced) {
+      list.add(next);
+    }
+    return withFields(list);
+  }
+
   public DatasetSpec withFields(List<FieldSpec> next) {
     return new DatasetSpec(
         key,
@@ -209,10 +227,62 @@ public record DatasetSpec(
       int sensitivity,
       boolean hidden,
       @Nullable String dimension,
-      boolean suspectedSensitive) {
+      boolean suspectedSensitive,
+      @Nullable Calc calc) {
     public FieldSpec {
       description = description == null ? "" : description;
       name = name == null || name.isBlank() ? key : name;
+      column = column == null ? "" : column;
+    }
+
+    /** Whether the field is computed (an expression or a grouping) rather than a column. */
+    public boolean calculated() {
+      return calc != null;
+    }
+  }
+
+  /**
+   * How a calculated field is computed.
+   *
+   * @param kind {@code expression} or {@code group}
+   * @param expression the expression, for {@code expression}
+   * @param source the grouped field, for {@code group}
+   * @param mode {@code values} or {@code ranges}, for {@code group}
+   * @param groups the groups: a name and its values (values mode), or one name per range
+   * @param breaks ascending range boundaries (ranges mode)
+   * @param other name for values in no group; {@code null} keeps the value itself (values mode)
+   */
+  public record Calc(
+      String kind,
+      @Nullable String expression,
+      @Nullable String source,
+      @Nullable String mode,
+      List<Group> groups,
+      List<Double> breaks,
+      @Nullable String other) {
+    public static final String EXPRESSION = "expression";
+    public static final String GROUP = "group";
+
+    public Calc {
+      kind = kind == null ? EXPRESSION : kind;
+      groups = groups == null ? List.of() : List.copyOf(groups);
+      breaks = breaks == null ? List.of() : List.copyOf(breaks);
+    }
+
+    public static Calc expression(String expression) {
+      return new Calc(EXPRESSION, expression, null, null, List.of(), List.of(), null);
+    }
+
+    public boolean group() {
+      return GROUP.equals(kind);
+    }
+  }
+
+  /** A named group of values. */
+  public record Group(String name, List<String> values) {
+    public Group {
+      name = name == null ? "" : name;
+      values = values == null ? List.of() : List.copyOf(values);
     }
   }
 

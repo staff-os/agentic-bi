@@ -56,7 +56,14 @@ Feature: Automated WCAG AA scan of the main pages
     Then the page should have no "AA" accessibility violations
     When I open the editor tab "字段"
     Then the page should have no "AA" accessibility violations
-    When I open the editor tab "数据更新"
+    When I open the calculated field dialog
+    Then the page should have no "AA" accessibility violations
+    When I close the dialog
+    And I open the group field dialog
+    And I read the values of the source field
+    Then the page should have no "AA" accessibility violations
+    When I close the dialog
+    And I open the editor tab "数据更新"
     Then the page should have no "AA" accessibility violations
 
   Scenario: Dashboard list, a shared dashboard and its editor

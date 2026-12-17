@@ -54,8 +54,17 @@ public final class SpecCompiler {
     };
   }
 
-  /** The semantic dataset a draft publishes as; hidden fields are left out. */
+  /** The semantic dataset a draft publishes as, in H2 SQL (enough for keys and structure). */
   public static Dataset dataset(DatasetSpec spec) {
+    return dataset(spec, "h2");
+  }
+
+  /**
+   * The semantic dataset a draft publishes as; hidden fields are left out. Calculated fields become
+   * SQL expressions in the dialect; one that does not translate is left out (the validator reports
+   * why).
+   */
+  public static Dataset dataset(DatasetSpec spec, String dialect) {
     List<Dataset.Join> joins = new ArrayList<>();
     for (JoinSpec j : spec.joins()) {
       joins.add(new Dataset.Join(j.table(), j.alias(), on(spec, j), j.cardinality(), j.type()));
@@ -65,15 +74,34 @@ public final class SpecCompiler {
       if (f.hidden() && !f.key().equals(spec.timeField()) && !usedByMetrics(spec, f.key())) {
         continue;
       }
-      fields.add(
-          new DatasetField(
-              f.key(),
-              f.alias() + "." + f.column(),
-              f.dataType(),
-              f.role(),
-              f.sensitivity(),
-              f.dimension(),
-              f.description().isBlank() ? f.name() : f.name() + "：" + f.description()));
+      String description = f.description().isBlank() ? f.name() : f.name() + "：" + f.description();
+      if (!f.calculated()) {
+        fields.add(
+            new DatasetField(
+                f.key(),
+                f.alias() + "." + f.column(),
+                f.dataType(),
+                f.role(),
+                f.sensitivity(),
+                f.dimension(),
+                description));
+        continue;
+      }
+      try {
+        CalcSql.Rendered r = CalcSql.render(spec, f, dialect);
+        fields.add(
+            new DatasetField(
+                f.key(),
+                r.sql(),
+                CalcSql.dataType(r.type()),
+                f.role(),
+                Math.max(f.sensitivity(), r.sensitivity()),
+                f.dimension(),
+                description,
+                r.uses()));
+      } catch (CalcExpression.CalcError e) {
+        // Left out: SpecValidator blocks publishing with the reason.
+      }
     }
     return new Dataset(
         spec.key(),
@@ -139,7 +167,7 @@ public final class SpecCompiler {
                   .map(v -> new Dimension.DimensionValue(v.value(), v.aliases()))
                   .toList()));
     }
-    b.putDataset(dataset(spec));
+    b.putDataset(dataset(spec, dialect(type)));
     for (MetricSpec m : spec.metrics()) {
       putMetric(b, current, spec, m, owner, today);
     }
@@ -243,7 +271,7 @@ public final class SpecCompiler {
       }
       Map<String, Integer> sensitivity = new HashMap<>();
       for (FieldSpec f : spec.fields()) {
-        if (f.alias().equals(alias)) {
+        if (!f.calculated() && f.alias().equals(alias)) {
           sensitivity.merge(f.column(), f.sensitivity(), Math::max);
         }
       }
@@ -264,7 +292,8 @@ public final class SpecCompiler {
     }
   }
 
-  private static boolean usedByMetrics(DatasetSpec spec, String field) {
+  /** Whether a metric of the spec aggregates or filters on the field. */
+  static boolean usedByMetrics(DatasetSpec spec, String field) {
     for (MetricSpec m : spec.metrics()) {
       for (AggSpec a : java.util.Arrays.asList(m.aggregation(), m.numerator(), m.denominator())) {
         if (a != null && a.field().equals(field)) {

@@ -38,6 +38,25 @@ export interface FieldSpec {
   hidden: boolean
   dimension: string | null
   suspectedSensitive: boolean
+  /** How a calculated or group field is computed; absent for a column. */
+  calc?: Calc | null
+}
+
+/** A named group of values of a group field. */
+export interface CalcGroup {
+  name: string
+  values: string[]
+}
+
+/** How a calculated field is computed: an expression, or groups of another field's values. */
+export interface Calc {
+  kind: 'expression' | 'group'
+  expression: string | null
+  source: string | null
+  mode: 'values' | 'ranges' | null
+  groups: CalcGroup[]
+  breaks: number[]
+  other: string | null
 }
 
 export interface ValueSpec {
@@ -305,7 +324,7 @@ export function updateField(d: DatasetSpec, key: string, patch: Partial<FieldSpe
 }
 
 /** Dimensions the dataset creates that no field binds any more are dropped. */
-function pruneDimensions(d: DatasetSpec): DatasetSpec {
+export function pruneDimensions(d: DatasetSpec): DatasetSpec {
   const bound = new Set(d.fields.map((f) => f.dimension).filter(Boolean))
   return { ...d, dimensions: d.dimensions.filter((x) => bound.has(x.key)) }
 }

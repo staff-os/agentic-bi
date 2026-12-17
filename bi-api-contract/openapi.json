@@ -198,6 +198,77 @@
         },
         "type" : "object"
       },
+      "Calc" : {
+        "properties" : {
+          "breaks" : {
+            "items" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "array"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Group"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "other" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CalcCheck" : {
+        "properties" : {
+          "issues" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Issue"
+            },
+            "type" : "array"
+          },
+          "masked" : {
+            "type" : "boolean"
+          },
+          "samples" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sensitivity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CalcRequest" : {
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/DatasetSpec"
+          },
+          "field" : {
+            "$ref" : "#/components/schemas/FieldSpec"
+          }
+        },
+        "type" : "object"
+      },
       "CaliberChange" : {
         "properties" : {
           "caliberId" : {
@@ -1337,6 +1408,9 @@
           "alias" : {
             "type" : "string"
           },
+          "calc" : {
+            "$ref" : "#/components/schemas/Calc"
+          },
           "column" : {
             "type" : "string"
           },
@@ -1487,6 +1561,32 @@
           },
           "clearance" : {
             "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Group" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupCount" : {
+        "properties" : {
+          "group" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int64",
             "type" : "integer"
           }
         },
@@ -5000,6 +5100,81 @@
                 "schema" : {
                   "items" : {
                     "$ref" : "#/components/schemas/AuditRecord"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/calc/check" : {
+      "post" : {
+        "operationId" : "checkCalc",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CalcRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CalcCheck"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/calc/groups" : {
+      "post" : {
+        "operationId" : "previewGroups",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CalcRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/GroupCount"
                   },
                   "type" : "array"
                 }

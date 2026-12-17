@@ -88,6 +88,7 @@ public record Dataset(
    * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
    * @param dimension bound dimension key
    * @param description what the field means
+   * @param uses table aliases the expression reads; for a plain column, its own alias
    */
   public record DatasetField(
       String key,
@@ -96,12 +97,40 @@ public record Dataset(
       SemanticType semanticType,
       int sensitivity,
       @Nullable String dimension,
-      String description) {
+      String description,
+      List<String> uses) {
 
-    /** The table alias in {@link #expr()}. */
+    private static final java.util.regex.Pattern COLUMN =
+        java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*");
+
+    public DatasetField {
+      uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
+    }
+
+    public DatasetField(
+        String key,
+        String expr,
+        String dataType,
+        SemanticType semanticType,
+        int sensitivity,
+        @Nullable String dimension,
+        String description) {
+      this(key, expr, dataType, semanticType, sensitivity, dimension, description, List.of());
+    }
+
+    /** Whether the field is an expression over columns rather than one {@code alias.column}. */
+    public boolean calculated() {
+      return !COLUMN.matcher(expr).matches();
+    }
+
+    /** The first table alias the field reads ({@code ""} when none). */
     public String alias() {
+      return uses.isEmpty() ? "" : uses.get(0);
+    }
+
+    private static List<String> prefix(String expr) {
       int dot = expr.indexOf('.');
-      return dot < 0 ? "" : expr.substring(0, dot);
+      return dot < 0 ? List.of() : List.of(expr.substring(0, dot));
     }
   }
 }

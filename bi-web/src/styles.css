@@ -2669,3 +2669,92 @@ table.pivot th[scope='colgroup'] {
   gap: 6px;
   white-space: nowrap;
 }
+
+/* ---- calculated and group fields ---- */
+.calc-actions {
+  align-items: center;
+  margin: 8px 0 12px;
+}
+.calc-summary {
+  margin-bottom: 4px;
+  word-break: break-all;
+}
+dialog.calc-dialog {
+  width: min(760px, 94vw);
+}
+.calc-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.calc-dialog .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+.calc-dialog .row .field {
+  flex: 1 1 180px;
+}
+.calc-dialog textarea {
+  width: 100%;
+  font-size: 14px;
+}
+.calc-dialog fieldset.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.calc-dialog fieldset.inline legend {
+  float: left;
+  margin-right: 8px;
+  font-weight: 600;
+}
+.calc-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+.calc-groups fieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.calc-groups legend.row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 4px;
+}
+.calc-groups label.check {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+.calc-check {
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.calc-check p {
+  margin: 2px 0;
+}
+.calc-check.ok {
+  background: #eef8ee;
+}
+.calc-check.error {
+  background: #fdeeee;
+  color: #a12020;
+}
+.calc-dialog form > button {
+  align-self: flex-start;
+}

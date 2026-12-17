@@ -129,7 +129,8 @@ public final class FieldInference {
               sensitivity,
               role == SemanticType.IDENTIFIER && !suspected,
               dimension,
-              suspected));
+              suspected,
+              null));
     }
     return new Result(fields, dims, skipped);
   }

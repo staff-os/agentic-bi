@@ -242,4 +242,92 @@ class DatasetApiTest extends ApiTestSupport {
       mvc.perform(as(get("/api/v1/datasets"), token(user))).andExpect(status().isForbidden());
     }
   }
+
+  @Test
+  void calculatedFieldsAreCheckedAndGroupsPreviewed() throws Exception {
+    String sam = token("sam");
+    DatasetSpec d = draft(create(sam, "traffic_calc"));
+    FieldSpec engaged =
+        new FieldSpec(
+            "engaged",
+            "f",
+            "",
+            "",
+            io.aibi.semantic.model.Enums.SemanticType.MEASURE,
+            "有效访客数",
+            "",
+            0,
+            false,
+            null,
+            false,
+            DatasetSpec.Calc.expression("[访客数] - [跳出访客数]"));
+    String check =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_calc/calc/check"),
+                sam,
+                mapper.writeValueAsString(Map.of("draft", d, "field", engaged))));
+    assertThat(JsonPath.<String>read(check, "$.type")).isEqualTo("数字");
+    assertThat(JsonPath.<List<String>>read(check, "$.samples")).isNotEmpty();
+
+    FieldSpec wrong =
+        new FieldSpec(
+            "bad",
+            "f",
+            "",
+            "",
+            io.aibi.semantic.model.Enums.SemanticType.MEASURE,
+            "错的",
+            "",
+            0,
+            false,
+            null,
+            false,
+            DatasetSpec.Calc.expression("[访客] + 1"));
+    String bad =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_calc/calc/check"),
+                sam,
+                mapper.writeValueAsString(Map.of("draft", d, "field", wrong))));
+    assertThat(JsonPath.<List<String>>read(bad, "$.issues[*].message"))
+        .containsExactly("错的：第 1 个字符：未知字段「访客」");
+
+    FieldSpec cat =
+        new FieldSpec(
+            "channel_cat",
+            "f",
+            "",
+            "",
+            io.aibi.semantic.model.Enums.SemanticType.DIMENSION,
+            "渠道大类",
+            "",
+            0,
+            false,
+            null,
+            false,
+            new DatasetSpec.Calc(
+                DatasetSpec.Calc.GROUP,
+                null,
+                "channel",
+                "values",
+                List.of(new DatasetSpec.Group("内容", List.of("直播", "推荐"))),
+                List.of(),
+                "其他"));
+    String groups =
+        body(
+            json(
+                post("/api/v1/datasets/traffic_calc/calc/groups"),
+                sam,
+                mapper.writeValueAsString(Map.of("draft", d, "field", cat))));
+    assertThat(JsonPath.<List<String>>read(groups, "$[*].group"))
+        .containsExactlyInAnyOrder("内容", "其他");
+
+    mvc.perform(
+            json(
+                post("/api/v1/datasets/traffic_calc/calc/check"),
+                token("alice"),
+                mapper.writeValueAsString(Map.of("draft", d, "field", engaged))))
+        .andExpect(status().isForbidden());
+  }
 }
