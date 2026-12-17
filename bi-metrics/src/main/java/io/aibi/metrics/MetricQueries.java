@@ -3,6 +3,7 @@ package io.aibi.metrics;
 import io.aibi.common.BiException;
 import io.aibi.common.ErrorCode;
 import io.aibi.common.Scope;
+import io.aibi.metrics.MetricViews.AtomicDatasetOption;
 import io.aibi.metrics.MetricViews.CaliberEditor;
 import io.aibi.metrics.MetricViews.CaliberReview;
 import io.aibi.metrics.MetricViews.CaliberVersion;
@@ -19,6 +20,7 @@ import io.aibi.semantic.model.Dimension;
 import io.aibi.semantic.model.Domain;
 import io.aibi.semantic.model.Enums.CaliberStatus;
 import io.aibi.semantic.model.Enums.MetricType;
+import io.aibi.semantic.model.Enums.SemanticType;
 import io.aibi.semantic.model.FieldFilter;
 import io.aibi.semantic.model.Metric;
 import io.aibi.semantic.model.MetricCaliber;
@@ -101,7 +103,7 @@ public final class MetricQueries {
                 d.description(),
                 d.domain(),
                 domainName(m, d.domain()),
-                "composite",
+                type(d.type()),
                 d.unit(),
                 d.format(),
                 null,
@@ -180,6 +182,38 @@ public final class MetricQueries {
     return replayer.trend(m, key, scope);
   }
 
+  /** Visible datasets and their fields/dimensions for creating an atomic metric. */
+  public List<AtomicDatasetOption> atomicOptions(Scope scope) {
+    Access.requireSteward(scope);
+    SemanticModel m = semantics.current();
+    List<AtomicDatasetOption> out = new ArrayList<>();
+    for (Dataset ds : m.datasets()) {
+      if (!SemanticSearch.visible(m, ds.domain(), scope)) {
+        continue;
+      }
+      List<EditorField> fields = editorFields(m, ds);
+      String defaultTime =
+          ds.fields().stream()
+              .filter(f -> f.semanticType() == SemanticType.TIME)
+              .map(Dataset.DatasetField::key)
+              .findFirst()
+              .orElse("");
+      List<KeyName> dims = dimensionsOf(m, Set.of(ds.key()), scope);
+      out.add(
+          new AtomicDatasetOption(
+              ds.key(),
+              ds.name(),
+              ds.domain(),
+              domainName(m, ds.domain()),
+              ds.dataSource(),
+              ds.baseTable(),
+              defaultTime,
+              fields,
+              dims));
+    }
+    return out;
+  }
+
   /** Versions waiting for review, oldest submission first. */
   public List<CaliberReview> reviews(Scope scope) {
     Access.requireSteward(scope);
@@ -229,8 +263,7 @@ public final class MetricQueries {
       Optional<CompositeDefinition> d = store.composite(key).filter(x -> !x.active());
       Optional<CaliberChange> first = store.changes(key).stream().findFirst();
       if (d.isPresent() && first.isPresent()) {
-        String expression = String.valueOf(first.get().definition().expression());
-        return d.get().toMetric(first.get().caliberId(), expression);
+        return d.get().toMetric(first.get().caliberId(), first.get().definition().expression());
       }
     }
     throw new BiException(ErrorCode.NOT_FOUND, "指标 " + key + " 不存在或你没有权限查看");
@@ -372,29 +405,35 @@ public final class MetricQueries {
       @Nullable CaliberChange open,
       Scope scope) {
     String dataset = current != null ? current.dataset() : open == null ? "" : open.dataset();
-    List<EditorField> fields = new ArrayList<>();
-    List<KeyName> dims = new ArrayList<>();
     Set<String> datasets = new LinkedHashSet<>(m.datasetsOf(metric.key()));
     if (!dataset.isEmpty()) {
       datasets.add(dataset);
     }
     Dataset ds = m.dataset(dataset).orElse(null);
-    if (ds != null) {
-      for (Dataset.DatasetField f : ds.fields()) {
-        String dim = f.dimension();
-        List<String> values =
-            dim == null
-                ? List.of()
-                : m.dimension(dim).map(MetricQueries::valuesOf).orElse(List.of());
-        fields.add(
-            new EditorField(
-                f.key(),
-                CaliberText.field(f.key(), ds),
-                f.semanticType().name(),
-                f.dataType(),
-                values));
-      }
+    List<EditorField> fields = ds == null ? List.of() : editorFields(m, ds);
+    List<KeyName> dims = dimensionsOf(m, datasets, scope);
+    return new CaliberEditor(fields, dims, atomicMetrics(m, scope));
+  }
+
+  private static List<EditorField> editorFields(SemanticModel m, Dataset ds) {
+    List<EditorField> fields = new ArrayList<>();
+    for (Dataset.DatasetField f : ds.fields()) {
+      String dim = f.dimension();
+      List<String> values =
+          dim == null ? List.of() : m.dimension(dim).map(MetricQueries::valuesOf).orElse(List.of());
+      fields.add(
+          new EditorField(
+              f.key(),
+              CaliberText.field(f.key(), ds),
+              f.semanticType().name(),
+              f.dataType(),
+              values));
     }
+    return fields;
+  }
+
+  private static List<KeyName> dimensionsOf(SemanticModel m, Set<String> datasets, Scope scope) {
+    List<KeyName> dims = new ArrayList<>();
     for (Dimension d : m.dimensions()) {
       boolean everywhere =
           !datasets.isEmpty()
@@ -405,7 +444,7 @@ public final class MetricQueries {
         dims.add(new KeyName(d.key(), d.name()));
       }
     }
-    return new CaliberEditor(fields, dims, atomicMetrics(m, scope));
+    return dims;
   }
 
   static List<KeyName> atomicMetrics(SemanticModel m, Scope scope) {
@@ -422,7 +461,8 @@ public final class MetricQueries {
 
   private static String candidateText(SemanticModel m, CompositeDefinition d, CaliberChange c) {
     return CaliberText.describe(
-        c.definition().toCaliber(d.key(), c.version(), "", "", CaliberStatus.DRAFT, null), m);
+        c.definition().toCaliber(d.key(), c.version(), c.dataset(), "", CaliberStatus.DRAFT, null),
+        m);
   }
 
   /** {@code f.pay_amount} as {@code pay_amount}. */

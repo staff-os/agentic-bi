@@ -127,24 +127,24 @@ export function CaliberEditorPanel({
           </div>
         ) : (
           <>
-            <div className="field-row" role="radiogroup" aria-label="计算方式">
-              <label>
+            <div className="bi-choice-group mb-3" role="radiogroup" aria-label="计算方式">
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="ce-mode"
                   checked={form.mode === 'plain'}
                   onChange={() => set({ mode: 'plain' })}
                 />
-                聚合
+                <span>聚合</span>
               </label>
-              <label>
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="ce-mode"
                   checked={form.mode === 'ratio'}
                   onChange={() => set({ mode: 'ratio', additivity: 'NON_ADDITIVE' })}
                 />
-                比率（分子 / 分母）
+                <span>比率（分子 / 分母）</span>
               </label>
             </div>
             {form.mode === 'plain' ? (
@@ -232,7 +232,7 @@ export function CaliberEditorPanel({
           {(tried && problem) || error}
         </p>
       )}
-      <div className="field-row">
+      <div className="bi-field-action-row mb-3">
         <div className="field">
           <label htmlFor="ce-dimension">上周拆分维度</label>
           <select

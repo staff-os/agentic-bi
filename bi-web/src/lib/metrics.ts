@@ -176,6 +176,53 @@ export interface CaliberReview {
   newMetric: boolean
 }
 
+export interface AtomicDatasetOption {
+  key: string
+  name: string
+  domain: string
+  domainName: string
+  dataSource: string
+  baseTable: string
+  defaultTimeField: string
+  fields: EditorField[]
+  dimensions: KeyName[]
+}
+
+export interface NewAtomic {
+  key: string
+  name: string
+  synonyms: string[]
+  description: string
+  dataset: string
+  unit: string
+  format: string
+  polarity: Polarity
+  definition: Definition
+  reason: string
+}
+
+export interface AtomicForm {
+  key: string
+  name: string
+  synonyms: string
+  description: string
+  dataset: string
+  unit: string
+  format: string
+  polarity: Polarity
+  mode: 'plain' | 'ratio'
+  fn: AggFunction
+  field: string
+  numFn: AggFunction
+  numField: string
+  denFn: AggFunction
+  denField: string
+  filters: FilterRow[]
+  timeField: string
+  additivity: Additivity
+  reason: string
+}
+
 export interface NewComposite {
   key: string
   name: string
@@ -473,6 +520,87 @@ export function blankComposite(): NewComposite {
     expression: '',
     reason: '',
   }
+}
+
+/** A new atomic metric's form, initialized from the chosen dataset when available. */
+export function blankAtomic(dataset?: AtomicDatasetOption): AtomicForm {
+  return {
+    key: '',
+    name: '',
+    synonyms: '',
+    description: '',
+    dataset: dataset?.key ?? '',
+    unit: '',
+    format: 'number',
+    polarity: 'HIGHER_BETTER',
+    mode: 'plain',
+    fn: 'SUM',
+    field: '',
+    numFn: 'SUM',
+    numField: '',
+    denFn: 'SUM',
+    denField: '',
+    filters: [],
+    timeField: dataset?.defaultTimeField ?? '',
+    additivity: 'ADDITIVE',
+    reason: '',
+  }
+}
+
+/** Widest additivity allowed for the atomic calculation mode/function. */
+export function inferAtomicAdditivity(form: Pick<AtomicForm, 'mode' | 'fn'>): Additivity {
+  if (form.mode === 'ratio') return 'NON_ADDITIVE'
+  if (form.fn === 'SUM' || form.fn === 'COUNT') return 'ADDITIVE'
+  if (form.fn === 'MIN' || form.fn === 'MAX') return 'SEMI_ADDITIVE'
+  return 'NON_ADDITIVE'
+}
+
+/** Converts an atomic metric form into the API request payload. */
+export function toNewAtomic(form: AtomicForm, fields: EditorField[]): NewAtomic {
+  const caliber: CaliberForm = {
+    mode: form.mode,
+    fn: form.fn,
+    field: form.field,
+    numFn: form.numFn,
+    numField: form.numField,
+    denFn: form.denFn,
+    denField: form.denField,
+    filters: form.filters,
+    timeField: form.timeField,
+    additivity: form.additivity,
+    expression: '',
+    reason: form.reason,
+  }
+  return {
+    key: form.key.trim(),
+    name: form.name.trim(),
+    synonyms: form.synonyms
+      .split(/[,，、]/)
+      .map((s) => s.trim())
+      .filter(Boolean),
+    description: form.description.trim(),
+    dataset: form.dataset,
+    unit: form.unit.trim(),
+    format: form.format,
+    polarity: form.polarity,
+    definition: fromForm(caliber, fields),
+    reason: form.reason.trim(),
+  }
+}
+
+/** What stops an atomic metric being previewed or submitted, or null. */
+export function atomicProblem(a: AtomicForm, submitting: boolean): string | null {
+  if (!a.dataset) return '请选择来源数据集'
+  if (!a.name.trim()) return '请填写名称'
+  if (!/^[a-z][a-z0-9_]{1,62}$/.test(a.key.trim())) {
+    return '标识只能用小写字母开头，包含小写字母、数字和下划线，2–63 个字符'
+  }
+  if (a.mode === 'plain' && !a.field) return '请选择统计字段'
+  if (a.mode === 'ratio' && (!a.numField || !a.denField)) return '请选择分子和分母字段'
+  if (!a.timeField) return '请选择时间字段'
+  if (submitting && !a.reason.trim()) return '请填写新建原因'
+  if (a.reason.trim().length > 500) return '新建原因最多 500 字'
+  return null
 }
 
 /** What stops a composite metric being tried or submitted, or null. */

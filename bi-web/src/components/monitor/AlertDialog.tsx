@@ -145,7 +145,7 @@ export function AlertDialog({
           <legend>检查</legend>
           <div className="target-row">
             {(['week', 'day', 'month'] as Grain[]).map((g) => (
-              <label className="radio" key={g}>
+              <label className="bi-choice" key={g}>
                 <input
                   type="radio"
                   name="grain"
@@ -172,7 +172,7 @@ export function AlertDialog({
         <fieldset>
           <legend>条件</legend>
           <div className="target-row">
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="cond"
@@ -219,7 +219,7 @@ export function AlertDialog({
             </label>
           </div>
           <div className="target-row">
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="cond"

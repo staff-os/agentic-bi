@@ -6,6 +6,7 @@ import io.aibi.metrics.DefaultPointer;
 import io.aibi.metrics.Definition;
 import io.aibi.metrics.MetricChangeStore;
 import io.aibi.metrics.Replay;
+import io.aibi.semantic.model.Enums.MetricType;
 import io.aibi.semantic.model.Enums.Polarity;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -31,7 +32,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
           + " updated_at";
   private static final String DEFINITION =
       "metric_key, name, synonyms, description, domain, unit, format, polarity, owner, active,"
-          + " created_by, created_at";
+          + " created_by, created_at, metric_type";
   private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {};
 
   private final JdbcClient jdbc;
@@ -144,20 +145,21 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
       d.active(),
       d.createdBy(),
       Timestamp.from(d.createdAt()),
+      d.type().name(),
       d.key()
     };
     int n =
         jdbc.sql(
                 "UPDATE metric_definition SET name = ?, synonyms = ?, description = ?, domain = ?,"
                     + " unit = ?, format = ?, polarity = ?, owner = ?, active = ?, created_by = ?,"
-                    + " created_at = ? WHERE metric_key = ?")
+                    + " created_at = ?, metric_type = ? WHERE metric_key = ?")
             .params(values)
             .update();
     if (n == 0) {
       jdbc.sql(
               "INSERT INTO metric_definition (name, synonyms, description, domain, unit, format,"
-                  + " polarity, owner, active, created_by, created_at, metric_key)"
-                  + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                  + " polarity, owner, active, created_by, created_at, metric_type, metric_key)"
+                  + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .params(values)
           .update();
     }
@@ -236,7 +238,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
         rs.getString(9),
         rs.getBoolean(10),
         rs.getString(11),
-        rs.getTimestamp(12).toInstant());
+        rs.getTimestamp(12).toInstant(),
+        MetricType.valueOf(rs.getString(13)));
   }
 
   private @Nullable String replay(@Nullable Replay r) {

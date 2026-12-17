@@ -183,7 +183,7 @@ export function GroupFieldDialog({
         </div>
         <fieldset className="inline">
           <legend>分组方式</legend>
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="gf-mode"
@@ -195,7 +195,7 @@ export function GroupFieldDialog({
             />
             按取值
           </label>
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="gf-mode"
@@ -290,7 +290,7 @@ export function GroupFieldDialog({
             </button>
             <fieldset className="inline">
               <legend>未分组的取值{rest.length ? `（${rest.length} 个）` : ''}</legend>
-              <label className="radio">
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="gf-other"
@@ -311,7 +311,7 @@ export function GroupFieldDialog({
                   changed()
                 }}
               />
-              <label className="radio">
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="gf-other"

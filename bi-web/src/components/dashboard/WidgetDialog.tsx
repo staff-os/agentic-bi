@@ -176,7 +176,7 @@ export function WidgetDialog({
             <legend>类型</legend>
             <div className="row">
               {KINDS.map((k) => (
-                <label key={k} className="radio">
+                <label key={k} className="bi-choice">
                   <input
                     type="radio"
                     name="kind"

@@ -12,6 +12,7 @@ import {
 } from '../../lib/metrics'
 import type { Catalog } from '../../lib/types'
 import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
+import { AtomicDialog } from './AtomicDialog'
 import { CompositeDialog } from './CompositeDialog'
 import { MetricDetailPage } from './MetricDetailPage'
 
@@ -37,7 +38,7 @@ export function MetricsView({
   const [q, setQ] = useState('')
   const [domain, setDomain] = useState('')
   const [type, setType] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [creating, setCreating] = useState<'atomic' | 'composite' | null>(null)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -86,17 +87,30 @@ export function MetricsView({
         }
         actions={
           steward && (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              aria-label="+ 新建复合指标"
-              className="primary gap-1.5"
-              onPress={() => setCreating(true)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>新建复合指标</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                aria-label="+ 新建原子指标"
+                className="primary gap-1.5"
+                onPress={() => setCreating('atomic')}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>新建原子指标</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-label="+ 新建复合指标"
+                className="gap-1.5"
+                onPress={() => setCreating('composite')}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>新建复合指标</span>
+              </Button>
+            </div>
           )
         }
       />
@@ -229,7 +243,17 @@ export function MetricsView({
         </section>
       )}
 
-      {creating && (
+      {creating === 'atomic' && (
+        <AtomicDialog
+          onCreated={(key) => {
+            setRevision((r) => r + 1)
+            setPage(key)
+          }}
+          onClose={() => setCreating(null)}
+        />
+      )}
+
+      {creating === 'composite' && (
         <CompositeDialog
           metrics={(rows ?? [])
             .filter((m) => m.type === 'atomic' && m.currentCaliber)
@@ -239,7 +263,7 @@ export function MetricsView({
             setRevision((r) => r + 1)
             setPage(key)
           }}
-          onClose={() => setCreating(false)}
+          onClose={() => setCreating(null)}
         />
       )}
     </PageShell>

@@ -208,7 +208,7 @@ function FieldRow({
           ))}
         </select>
         {f.role === 'TIME' && (
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="time-field"

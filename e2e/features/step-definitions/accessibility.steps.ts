@@ -87,6 +87,67 @@ async function assertLayoutInvariants(page: Page): Promise<void> {
       }
     })
 
+    // 6. Native radio/checkbox choice labels must keep control and text horizontal (never stacked by HeroUI `.radio`).
+    document
+      .querySelectorAll<HTMLLabelElement>('label.bi-choice, label.check, label.radio')
+      .forEach((label) => {
+        const rect = label.getBoundingClientRect()
+        if (rect.width === 0 || rect.height === 0) return
+        const style = window.getComputedStyle(label)
+        if (style.flexDirection === 'column' || style.flexDirection === 'column-reverse') {
+          problems.push(
+            `Choice label "${label.textContent?.trim() ?? ''}" has flex-direction="${style.flexDirection}" instead of row`,
+          )
+        }
+      })
+
+    // 7. Side-by-side labelled fields in the same visual row must align at the top (hints must not push controls up).
+    document
+      .querySelectorAll<HTMLElement>('.row, .field-row, .bi-form-grid-2, .bi-form-grid-3')
+      .forEach((row) => {
+        const rowRect = row.getBoundingClientRect()
+        if (rowRect.width === 0 || rowRect.height === 0) return
+        const fields = Array.from(row.children).filter((el): el is HTMLElement =>
+          el.classList.contains('field'),
+        )
+        if (fields.length < 2) return
+        const measured = fields
+          .map((f) => ({
+            label: f.querySelector('label')?.textContent?.trim() ?? '',
+            rect: f.getBoundingClientRect(),
+          }))
+          .filter((x) => x.rect.width > 0 && x.rect.height > 0)
+        for (let i = 1; i < measured.length; i++) {
+          const prev = measured[i - 1]!
+          const cur = measured[i]!
+          // Only compare fields placed side-by-side (not wrapped onto a new line).
+          if (cur.rect.left > prev.rect.left + 20 && Math.abs(cur.rect.top - prev.rect.top) < 40) {
+            if (Math.abs(cur.rect.top - prev.rect.top) > 4) {
+              problems.push(
+                `Form fields "${prev.label}" (top=${Math.round(prev.rect.top)}px) and "${cur.label}" (top=${Math.round(cur.rect.top)}px) are misaligned in the same row`,
+              )
+            }
+          }
+        }
+      })
+
+    // 8. Form inputs and selects must never overflow the right edge of their containing form/dialog.
+    document.querySelectorAll<HTMLElement>('form, dialog[open]').forEach((container) => {
+      const cRect = container.getBoundingClientRect()
+      if (cRect.width === 0 || cRect.height === 0) return
+      container
+        .querySelectorAll<HTMLElement>('input:not([type="hidden"]), select, textarea')
+        .forEach((ctrl) => {
+          const r = ctrl.getBoundingClientRect()
+          if (r.width === 0 || r.height === 0) return
+          if (r.right > cRect.right + 4) {
+            problems.push(
+              `Form control "${ctrl.getAttribute('aria-label') ?? ctrl.id}" overflows its container right edge (${Math.round(r.right)}px > ${Math.round(cRect.right)}px)`,
+            )
+          }
+        })
+    })
+
     return problems
   })
 

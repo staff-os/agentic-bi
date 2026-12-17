@@ -17,12 +17,14 @@ import type {
 import { fileNameOf } from './dashboardView'
 import type { DatasetFreshness, SyncScheduleView } from './freshness'
 import type {
+  AtomicDatasetOption,
   CaliberChange,
   CaliberReview,
   Compared,
   Definition,
   MetricDetail,
   MetricEntry,
+  NewAtomic,
   NewComposite,
   Replay,
 } from './metrics'
@@ -391,6 +393,11 @@ function metricApi() {
       post<CaliberChange>(`${base}/composites`, { metric, dimension: dimension || null }),
     previewComposite: (metric: NewComposite, dimension?: string) =>
       post<Replay>(`${base}/composites/preview`, { metric, dimension: dimension || null }),
+    atomicOptions: () => call<AtomicDatasetOption[]>(`${base}/atomics/options`),
+    createAtomic: (metric: NewAtomic, dimension?: string) =>
+      post<CaliberChange>(`${base}/atomics`, { metric, dimension: dimension || null }),
+    previewAtomic: (metric: NewAtomic, dimension?: string) =>
+      post<Replay>(`${base}/atomics/preview`, { metric, dimension: dimension || null }),
   }
 }
 

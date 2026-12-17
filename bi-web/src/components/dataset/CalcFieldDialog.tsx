@@ -181,7 +181,7 @@ export function CalcFieldDialog({
         </div>
         <fieldset className="inline">
           <legend>角色</legend>
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="cf-role"
@@ -190,7 +190,7 @@ export function CalcFieldDialog({
             />
             度量（结果为数字，可被指标聚合）
           </label>
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="cf-role"

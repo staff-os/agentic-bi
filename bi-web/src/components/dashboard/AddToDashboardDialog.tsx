@@ -81,7 +81,7 @@ export function AddToDashboardDialog({
           <legend className="mb-1 text-xs font-semibold text-foreground">加到</legend>
           {boards && boards.length > 0 && (
             <div className="target-row flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface-secondary/50 p-3">
-              <label className="radio inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
+              <label className="bi-choice shrink-0 text-sm font-medium text-foreground">
                 <input
                   type="radio"
                   name="target"
@@ -106,7 +106,7 @@ export function AddToDashboardDialog({
             </div>
           )}
           <div className="target-row flex flex-wrap items-center gap-3 rounded-xl border border-separator bg-surface-secondary/50 p-3">
-            <label className="radio inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-medium text-foreground">
+            <label className="bi-choice shrink-0 text-sm font-medium text-foreground">
               <input
                 type="radio"
                 name="target"

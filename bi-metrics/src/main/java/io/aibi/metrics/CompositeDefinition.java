@@ -6,16 +6,17 @@ import io.aibi.semantic.model.Metric;
 import io.aibi.semantic.model.MetricExpression;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
- * A composite metric created in the platform. It joins the semantic layer when its first version is
- * approved.
+ * A metric created in metric management (atomic or composite). It joins the semantic layer when its
+ * first version is approved.
  *
  * @param key metric key
  * @param name display name
  * @param synonyms names users say
  * @param description definition in plain words
- * @param domain owning domain, that of its inputs
+ * @param domain owning domain
  * @param unit unit
  * @param format number, percent or currency
  * @param polarity which direction is good
@@ -23,6 +24,7 @@ import java.util.List;
  * @param active true once its first version is approved
  * @param createdBy who created it
  * @param createdAt when
+ * @param type atomic or composite
  */
 public record CompositeDefinition(
     String key,
@@ -36,27 +38,33 @@ public record CompositeDefinition(
     String owner,
     boolean active,
     String createdBy,
-    Instant createdAt) {
+    Instant createdAt,
+    MetricType type) {
 
   public CompositeDefinition {
     synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
+    type = type == null ? MetricType.COMPOSITE : type;
   }
 
   /** The semantic-layer metric, whose default caliber is {@code caliberId}. */
-  public Metric toMetric(String caliberId, String expression) {
+  public Metric toMetric(String caliberId, @Nullable String expression) {
+    List<String> dependsOn =
+        type == MetricType.COMPOSITE
+            ? MetricExpression.metrics(String.valueOf(expression))
+            : List.of();
     return new Metric(
         key,
         name,
         synonyms,
         description,
         domain,
-        MetricType.COMPOSITE,
+        type,
         unit,
         format,
         polarity,
         caliberId,
         owner,
-        MetricExpression.metrics(expression));
+        dependsOn);
   }
 
   /** A copy marked active. */
@@ -73,6 +81,7 @@ public record CompositeDefinition(
         owner,
         true,
         createdBy,
-        createdAt);
+        createdAt,
+        type);
   }
 }

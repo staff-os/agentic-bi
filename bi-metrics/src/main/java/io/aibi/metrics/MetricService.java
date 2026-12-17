@@ -30,7 +30,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,7 +39,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MetricService {
   private static final System.Logger LOG = System.getLogger(MetricService.class.getName());
-  private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{1,62}");
 
   private final SemanticRepository semantics;
   private final MetricChangeStore store;
@@ -261,6 +259,121 @@ public final class MetricService {
     return previous;
   }
 
+  // ---------------------------------------------------------------- atomics
+
+  /** Creates an atomic metric and submits its first version for review. */
+  public synchronized CaliberChange createAtomic(
+      Scope scope, NewAtomic req, @Nullable String dimension) {
+    Access.requireSteward(scope);
+    SemanticModel m = semantics.current();
+    CompositeDefinition d = atomic(scope, m, req);
+    return submitNewMetric(
+        scope, d, req.dataset(), requireAtomicDefinition(req), req.reason(), dimension);
+  }
+
+  /** Test-runs an unsaved atomic metric. */
+  public Replay previewAtomic(Scope scope, NewAtomic req, @Nullable String dimension) {
+    Access.requireSteward(scope);
+    SemanticModel m = semantics.current();
+    CompositeDefinition d = atomic(scope, m, req);
+    Definition def = requireAtomicDefinition(req);
+    return previewNewMetric(scope, m, d, req.dataset(), def, dimension);
+  }
+
+  private CompositeDefinition atomic(Scope scope, SemanticModel m, NewAtomic req) {
+    DefinitionCheck.identity(m, store, req.key(), req.name());
+    if (req.dataset().isEmpty()) {
+      throw DefinitionCheck.invalid("请选择来源数据集");
+    }
+    Dataset ds =
+        m.dataset(req.dataset())
+            .filter(x -> SemanticSearch.visible(m, x.domain(), scope))
+            .orElseThrow(() -> DefinitionCheck.invalid("来源数据集 " + req.dataset() + " 不存在或你没有权限查看"));
+    DefinitionCheck.atomic(requireAtomicDefinition(req), ds);
+    return new CompositeDefinition(
+        req.key(),
+        req.name(),
+        req.synonyms(),
+        req.description(),
+        ds.domain(),
+        req.unit(),
+        req.format(),
+        req.polarity(),
+        scope.userId(),
+        false,
+        scope.userId(),
+        now(),
+        MetricType.ATOMIC);
+  }
+
+  private static Definition requireAtomicDefinition(NewAtomic req) {
+    if (req.definition() == null) {
+      throw DefinitionCheck.invalid("请填写计算方式");
+    }
+    return req.definition();
+  }
+
+  private CaliberChange submitNewMetric(
+      Scope scope,
+      CompositeDefinition d,
+      String dataset,
+      Definition def,
+      String reason,
+      @Nullable String dimension) {
+    String why = DefinitionCheck.reason(reason);
+    store.saveComposite(d);
+    var now = now();
+    CaliberChange c =
+        new CaliberChange(
+            d.key() + "@v1",
+            d.key(),
+            1,
+            dataset,
+            def,
+            why,
+            Status.DRAFT,
+            scope.userId(),
+            now,
+            null,
+            null,
+            null,
+            null,
+            null,
+            now);
+    store.insert(c);
+    Replay run;
+    try {
+      run = run(scope, c, dimension);
+    } catch (RuntimeException e) {
+      store.delete(c.caliberId());
+      store.deleteComposite(d.key());
+      throw e;
+    }
+    CaliberChange next = c.submitted(run, now());
+    save(next, c);
+    return next;
+  }
+
+  private Replay previewNewMetric(
+      Scope scope,
+      SemanticModel m,
+      CompositeDefinition d,
+      String dataset,
+      Definition def,
+      @Nullable String dimension) {
+    MetricCaliber c = def.toCaliber(d.key(), 1, dataset, "", CaliberStatus.ACTIVE, null);
+    SemanticModel candidate =
+        candidate(m, b -> b.putMetric(d.toMetric(c.id(), def.expression())).putCaliber(c));
+    if (dimension != null && candidate.dimension(dimension).isEmpty()) {
+      throw DefinitionCheck.invalid("维度 " + dimension + " 不存在");
+    }
+    try {
+      return replayer.compare(candidate, d.key(), null, c.id(), dimension, scope);
+    } catch (BiException e) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "试算失败：" + e.getMessage(), e);
+    }
+  }
+
   // ---------------------------------------------------------------- composites
 
   /**
@@ -309,38 +422,8 @@ public final class MetricService {
     Access.requireSteward(scope);
     SemanticModel m = semantics.current();
     CompositeDefinition d = composite(scope, m, req);
-    String why = DefinitionCheck.reason(req.reason());
-    store.saveComposite(d);
-    var now = now();
-    CaliberChange c =
-        new CaliberChange(
-            d.key() + "@v1",
-            d.key(),
-            1,
-            "",
-            Definition.composite(req.expression()),
-            why,
-            Status.DRAFT,
-            scope.userId(),
-            now,
-            null,
-            null,
-            null,
-            null,
-            null,
-            now);
-    store.insert(c);
-    Replay run;
-    try {
-      run = run(scope, c, dimension);
-    } catch (RuntimeException e) {
-      store.delete(c.caliberId());
-      store.deleteComposite(d.key());
-      throw e;
-    }
-    CaliberChange next = c.submitted(run, now());
-    save(next, c);
-    return next;
+    return submitNewMetric(
+        scope, d, "", Definition.composite(req.expression()), req.reason(), dimension);
   }
 
   /** Test-runs an unsaved composite metric. */
@@ -348,35 +431,11 @@ public final class MetricService {
     Access.requireSteward(scope);
     SemanticModel m = semantics.current();
     CompositeDefinition d = composite(scope, m, req);
-    Definition def = Definition.composite(req.expression());
-    MetricCaliber c = def.toCaliber(d.key(), 1, "", "", CaliberStatus.ACTIVE, null);
-    SemanticModel candidate =
-        candidate(m, b -> b.putMetric(d.toMetric(c.id(), req.expression())).putCaliber(c));
-    return replayer.compare(candidate, d.key(), null, c.id(), dimension, scope);
+    return previewNewMetric(scope, m, d, "", Definition.composite(req.expression()), dimension);
   }
 
   private CompositeDefinition composite(Scope scope, SemanticModel m, NewComposite req) {
-    String key = req.key();
-    if (!KEY.matcher(key).matches()) {
-      throw DefinitionCheck.invalid("标识只能用小写字母开头，包含小写字母、数字和下划线，2–63 个字符");
-    }
-    if (m.metric(key).isPresent() || store.composite(key).isPresent()) {
-      throw DefinitionCheck.invalid("已有标识为 " + key + " 的指标");
-    }
-    String name = req.name();
-    if (name.isEmpty() || name.length() > 50) {
-      throw DefinitionCheck.invalid("请填写 1–50 个字的名称");
-    }
-    Set<String> taken = new LinkedHashSet<>();
-    m.metrics()
-        .forEach(x -> {
-          taken.add(x.name());
-          taken.addAll(x.synonyms());
-        });
-    store.composites().forEach(x -> taken.add(x.name()));
-    if (taken.contains(name)) {
-      throw DefinitionCheck.invalid("名称「" + name + "」已被其他指标使用");
-    }
+    DefinitionCheck.identity(m, store, req.key(), req.name());
     List<String> inputs;
     try {
       inputs = MetricExpression.metrics(req.expression());
@@ -395,8 +454,8 @@ public final class MetricService {
       domain = domain.isEmpty() ? x.domain() : domain;
     }
     return new CompositeDefinition(
-        key,
-        name,
+        req.key(),
+        req.name(),
         req.synonyms(),
         req.description(),
         domain,
@@ -406,7 +465,8 @@ public final class MetricService {
         scope.userId(),
         false,
         scope.userId(),
-        now());
+        now(),
+        MetricType.COMPOSITE);
   }
 
   // ---------------------------------------------------------------- startup
@@ -437,7 +497,7 @@ public final class MetricService {
         semantics.update(b -> {
           CompositeDefinition d = store.composite(c.metric()).orElse(null);
           if (d != null && semantics.current().metric(c.metric()).isEmpty()) {
-            b.putMetric(d.toMetric(c.caliberId(), String.valueOf(c.definition().expression())));
+            b.putMetric(d.toMetric(c.caliberId(), c.definition().expression()));
           }
           CaliberStatus s =
               c.status() == Status.ACTIVE ? CaliberStatus.ACTIVE : CaliberStatus.RETIRED;
@@ -538,7 +598,7 @@ public final class MetricService {
             SemanticModel cur = semantics.current();
             Metric metric =
                 fresh != null && cur.metric(c.metric()).isEmpty()
-                    ? fresh.toMetric(active.id(), String.valueOf(active.expression()))
+                    ? fresh.toMetric(active.id(), active.expression())
                     : cur.metric(c.metric()).orElseThrow().withDefaultCaliber(active.id());
             b.putCaliber(active).putMetric(metric);
             for (VerifiedQuery q : cur.verifiedQueries()) {
@@ -630,7 +690,7 @@ public final class MetricService {
     }
     return store
         .composite(c.metric())
-        .map(d -> d.toMetric(c.caliberId(), String.valueOf(expression)))
+        .map(d -> d.toMetric(c.caliberId(), expression))
         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "指标 " + c.metric() + " 不存在"));
   }
 

@@ -7,9 +7,11 @@ import io.aibi.metrics.CaliberChange;
 import io.aibi.metrics.Definition;
 import io.aibi.metrics.MetricService;
 import io.aibi.metrics.MetricService.NewComposite;
+import io.aibi.metrics.MetricViews.AtomicDatasetOption;
 import io.aibi.metrics.MetricViews.CaliberReview;
 import io.aibi.metrics.MetricViews.MetricDetail;
 import io.aibi.metrics.MetricViews.MetricEntry;
+import io.aibi.metrics.NewAtomic;
 import io.aibi.metrics.Replay;
 import io.aibi.semantic.model.MetricCaliber;
 import java.util.List;
@@ -74,6 +76,14 @@ public class MetricController {
    * @param dimension split last week by this dimension
    */
   public record CompositeRequest(NewComposite metric, @Nullable String dimension) {}
+
+  /**
+   * A new atomic metric and the dimension to split its test run by.
+   *
+   * @param metric the metric
+   * @param dimension split last week by this dimension
+   */
+  public record AtomicRequest(NewAtomic metric, @Nullable String dimension) {}
 
   @GetMapping
   public List<MetricEntry> listMetrics() {
@@ -179,6 +189,24 @@ public class MetricController {
   @PostMapping("/composites/preview")
   public Replay previewCompositeMetric(@RequestBody CompositeRequest request) {
     return metrics.previewComposite(CurrentScope.get(), request.metric(), request.dimension());
+  }
+
+  @GetMapping("/atomics/options")
+  public List<AtomicDatasetOption> listAtomicOptions() {
+    return metrics.read().atomicOptions(CurrentScope.get());
+  }
+
+  @PostMapping("/atomics")
+  @Audited("metric.atomic.create")
+  public ResponseEntity<CaliberChange> createAtomicMetric(@RequestBody AtomicRequest request) {
+    Scope scope = CurrentScope.get();
+    CaliberChange c = metrics.createAtomic(scope, request.metric(), request.dimension());
+    return ResponseEntity.status(HttpStatus.CREATED).body(c);
+  }
+
+  @PostMapping("/atomics/preview")
+  public Replay previewAtomicMetric(@RequestBody AtomicRequest request) {
+    return metrics.previewAtomic(CurrentScope.get(), request.metric(), request.dimension());
   }
 
   private static @Nullable String dimension(@Nullable ReplayRequest r) {

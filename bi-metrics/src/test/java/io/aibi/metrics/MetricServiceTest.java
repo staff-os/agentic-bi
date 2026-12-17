@@ -415,6 +415,119 @@ class MetricServiceTest {
         .isEqualTo("refund_amount@v1");
   }
 
+  @Test
+  void anAtomicMetricIsReviewedQueryableAndRestored() {
+    var options = f.service.read().atomicOptions(SAM);
+    assertThat(options).extracting(MetricViews.AtomicDatasetOption::key).contains("ds_trade");
+    assertThat(options)
+        .filteredOn(o -> o.key().equals("ds_trade"))
+        .singleElement()
+        .satisfies(o -> {
+          assertThat(o.defaultTimeField()).isEqualTo("dt");
+          assertThat(o.fields())
+              .extracting(MetricViews.EditorField::key)
+              .contains("pay_amount", "dt");
+          assertThat(o.dimensions()).extracting(MetricViews.KeyName::key).contains("area");
+        });
+    assertThatThrownBy(() -> f.service.read().atomicOptions(ALICE)).hasMessageContaining("数据管理员");
+
+    NewAtomic netGmv =
+        new NewAtomic(
+            "net_gmv",
+            "净成交额",
+            List.of("净GMV"),
+            "非测试账号的有效支付金额",
+            "ds_trade",
+            "元",
+            "currency",
+            Polarity.HIGHER_BETTER,
+            gmvPositive(),
+            "核算直播以外的有效成交额");
+
+    Replay preview = f.service.previewAtomic(SAM, netGmv, "area");
+    assertThat(preview.weeks()).allMatch(r -> r.before() == null && r.after() != null);
+    assertThat(preview.breakdown()).extracting(Replay.Compared::label).contains("华东");
+
+    CaliberChange first = f.service.createAtomic(SAM, netGmv, "area");
+    assertThat(first.status()).isEqualTo(Status.REVIEW);
+    assertThat(first.dataset()).isEqualTo("ds_trade");
+    assertThat(f.service.read().catalog(SAM))
+        .filteredOn(r -> r.key().equals("net_gmv"))
+        .singleElement()
+        .satisfies(r -> {
+          assertThat(r.type()).isEqualTo("atomic");
+          assertThat(r.pendingNew()).isTrue();
+          assertThat(r.definition()).contains("求和");
+        });
+    assertThat(f.service.read().catalog(ALICE)).noneMatch(r -> r.key().equals("net_gmv"));
+    MetricDetail pending = f.service.read().detail(ADA, "net_gmv");
+    assertThat(pending.type()).isEqualTo("atomic");
+    assertThat(pending.lineage().dataset()).isEqualTo("ds_trade");
+    assertThat(pending.actions().review()).isTrue();
+
+    // Reject -> edit draft -> resubmit -> approve.
+    f.service.reject(ADA, "net_gmv", 1, "补充原因");
+    f.service.update(SAM, "net_gmv", 1, gmvPositive(), "按财务口径新增有效成交额");
+    f.service.submit(SAM, "net_gmv", 1, null);
+    f.service.approve(ADA, "net_gmv", 1, "同意");
+
+    assertThat(f.semantics.current().metric("net_gmv"))
+        .isPresent()
+        .get()
+        .satisfies(x -> {
+          assertThat(x.type()).isEqualTo(io.aibi.semantic.model.Enums.MetricType.ATOMIC);
+          assertThat(x.defaultCaliber()).isEqualTo("net_gmv@v1");
+        });
+    assertThat(f.service.read().trend(ALICE, "net_gmv")).hasSize(Replayer.WEEKS);
+
+    var fresh = new InMemorySemanticRepository(DemoModel.load(MetricFixture.ANCHOR));
+    f.restarted(fresh).restore();
+    assertThat(fresh.current().metric("net_gmv"))
+        .isPresent()
+        .get()
+        .satisfies(x -> {
+          assertThat(x.type()).isEqualTo(io.aibi.semantic.model.Enums.MetricType.ATOMIC);
+          assertThat(x.defaultCaliber()).isEqualTo("net_gmv@v1");
+        });
+  }
+
+  @Test
+  void atomicRequestsAreCheckedAndDeletable() {
+    NewAtomic badDataset =
+        new NewAtomic(
+            "bad_atomic",
+            "无效原子",
+            List.of(),
+            "",
+            "ds_gone",
+            "元",
+            "number",
+            Polarity.HIGHER_BETTER,
+            gmvPositive(),
+            "原因");
+    assertThatThrownBy(() -> f.service.createAtomic(SAM, badDataset, null))
+        .hasMessageContaining("来源数据集");
+    assertThat(f.store.composites()).isEmpty();
+
+    NewAtomic ok =
+        new NewAtomic(
+            "temp_atomic",
+            "临时原子指标",
+            List.of(),
+            "",
+            "ds_trade",
+            "元",
+            "number",
+            Polarity.HIGHER_BETTER,
+            gmvPositive(),
+            "临时测试");
+    f.service.createAtomic(SAM, ok, null);
+    f.service.withdraw(SAM, "temp_atomic", 1);
+    f.service.delete(SAM, "temp_atomic", 1);
+    assertThat(f.store.composites()).isEmpty();
+    assertThat(f.service.read().catalog(SAM)).noneMatch(r -> r.key().equals("temp_atomic"));
+  }
+
   private static NewComposite with(NewComposite b, String key, String name, String expression) {
     return new NewComposite(
         key,

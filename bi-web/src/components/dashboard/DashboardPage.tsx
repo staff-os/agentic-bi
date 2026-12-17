@@ -750,10 +750,7 @@ export function DashboardPage({
             <legend className="mb-1 text-xs font-medium text-foreground">可见范围</legend>
             <div className="flex flex-wrap gap-3 pt-1">
               {(['TENANT', 'PRIVATE'] as Visibility[]).map((v) => (
-                <label
-                  key={v}
-                  className="radio inline-flex cursor-pointer items-center gap-1.5 text-sm text-foreground"
-                >
+                <label key={v} className="bi-choice text-sm text-foreground">
                   <input
                     type="radio"
                     name="visibility"

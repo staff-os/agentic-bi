@@ -170,6 +170,55 @@
         },
         "type" : "object"
       },
+      "AtomicDatasetOption" : {
+        "properties" : {
+          "baseTable" : {
+            "type" : "string"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "defaultTimeField" : {
+            "type" : "string"
+          },
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyName"
+            },
+            "type" : "array"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "domainName" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/EditorField"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AtomicRequest" : {
+        "properties" : {
+          "dimension" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "$ref" : "#/components/schemas/NewAtomic"
+          }
+        },
+        "type" : "object"
+      },
       "AuditRecord" : {
         "properties" : {
           "action" : {
@@ -2539,6 +2588,45 @@
             "type" : "string"
           },
           "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "NewAtomic" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "definition" : {
+            "$ref" : "#/components/schemas/Definition"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "format" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "polarity" : {
+            "enum" : [ "HIGHER_BETTER", "LOWER_BETTER", "NEUTRAL" ],
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "synonyms" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "unit" : {
             "type" : "string"
           }
         },
@@ -6383,6 +6471,83 @@
                     "$ref" : "#/components/schemas/MetricEntry"
                   },
                   "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/atomics" : {
+      "post" : {
+        "operationId" : "createAtomicMetric",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AtomicRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/atomics/options" : {
+      "get" : {
+        "operationId" : "listAtomicOptions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AtomicDatasetOption"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/atomics/preview" : {
+      "post" : {
+        "operationId" : "previewAtomicMetric",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AtomicRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Replay"
                 }
               }
             },

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  atomicProblem,
+  blankAtomic,
   blankComposite,
   catalogStatus,
   compositeProblem,
@@ -7,16 +9,19 @@ import {
   filterCatalog,
   formProblem,
   fromForm,
+  inferAtomicAdditivity,
   insertMetric,
   openVersion,
   percent,
   replaySummary,
   rollbackTarget,
   toForm,
+  toNewAtomic,
   trendResult,
   value,
   versionOf,
   weekLabel,
+  type AtomicDatasetOption,
   type CaliberVersion,
   type Definition,
   type EditorField,
@@ -287,5 +292,52 @@ describe('composite form', () => {
     expect(compositeProblem({ ...c, name: '' }, false)).toBe('请填写名称')
     expect(compositeProblem({ ...c, key: 'A' }, false)).toContain('标识')
     expect(compositeProblem({ ...c, expression: ' ' }, false)).toBe('请填写表达式')
+  })
+})
+
+describe('atomic form', () => {
+  const ds: AtomicDatasetOption = {
+    key: 'ds_trade',
+    name: '交易日汇总',
+    domain: 'trade',
+    domainName: '交易',
+    dataSource: 'warehouse',
+    baseTable: 'fct_trade_di',
+    defaultTimeField: 'dt',
+    fields: FIELDS,
+    dimensions: [{ key: 'channel', name: '渠道' }],
+  }
+
+  it('infers additivity and validates an atomic metric form', () => {
+    expect(inferAtomicAdditivity({ mode: 'plain', fn: 'SUM' })).toBe('ADDITIVE')
+    expect(inferAtomicAdditivity({ mode: 'plain', fn: 'MIN' })).toBe('SEMI_ADDITIVE')
+    expect(inferAtomicAdditivity({ mode: 'plain', fn: 'COUNT_DISTINCT' })).toBe('NON_ADDITIVE')
+    expect(inferAtomicAdditivity({ mode: 'ratio', fn: 'SUM' })).toBe('NON_ADDITIVE')
+
+    const base = {
+      ...blankAtomic(ds),
+      name: '净成交额',
+      key: 'net_gmv',
+      field: 'pay_amount',
+      synonyms: '净GMV，有效成交额',
+      filters: [{ field: 'is_test_account', op: 'eq', values: '0' }],
+    }
+    expect(atomicProblem(base, false)).toBeNull()
+    expect(atomicProblem(base, true)).toBe('请填写新建原因')
+    expect(atomicProblem({ ...base, dataset: '' }, false)).toBe('请选择来源数据集')
+    expect(atomicProblem({ ...base, name: '' }, false)).toBe('请填写名称')
+    expect(atomicProblem({ ...base, key: 'NetGmv' }, false)).toContain('标识')
+    expect(atomicProblem({ ...base, field: '' }, false)).toBe('请选择统计字段')
+    expect(atomicProblem({ ...base, mode: 'ratio', numField: 'a', denField: '' }, false)).toBe(
+      '请选择分子和分母字段',
+    )
+    expect(atomicProblem({ ...base, timeField: '' }, false)).toBe('请选择时间字段')
+    expect(atomicProblem({ ...base, reason: '长'.repeat(501) }, true)).toBe('新建原因最多 500 字')
+
+    const req = toNewAtomic({ ...base, reason: '财务口径' }, FIELDS)
+    expect(req.dataset).toBe('ds_trade')
+    expect(req.synonyms).toEqual(['净GMV', '有效成交额'])
+    expect(req.definition.aggregation).toEqual({ fn: 'SUM', field: 'pay_amount' })
+    expect(req.definition.filters).toEqual([{ field: 'is_test_account', op: 'eq', values: [0] }])
   })
 })

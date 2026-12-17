@@ -160,4 +160,45 @@ class MetricApiTest extends ApiTestSupport {
         .andExpect(status().isNoContent());
     mvc.perform(as(get("/api/v1/metrics/api_aov"), sam)).andExpect(status().isNotFound());
   }
+
+  @Test
+  void atomicMetricsAreOptionedPreviewedAndCreatedForReview() throws Exception {
+    String sam = token("sam");
+    String ada = token("ada");
+    mvc.perform(as(get("/api/v1/metrics/atomics/options"), token("alice")))
+        .andExpect(status().isForbidden());
+    List<String> datasets =
+        JsonPath.read(body(as(get("/api/v1/metrics/atomics/options"), sam)), "$[*].key");
+    assertThat(datasets).contains("ds_trade");
+
+    String metric =
+        "{'metric':{'key':'api_net_gmv','name':'接口净成交额','dataset':'ds_trade',"
+            + "'format':'currency','unit':'元','polarity':'HIGHER_BETTER',"
+            + "'definition':{'aggregation':{'fn':'SUM','field':'pay_amount'},"
+            + "'filters':[{'field':'is_test_account','op':'eq','values':[0]}],"
+            + "'timeField':'dt','additivity':'ADDITIVE'},'reason':'测试新建原子指标'},"
+            + "'dimension':'area'}";
+    String preview = body(json(post("/api/v1/metrics/atomics/preview"), sam, q(metric)));
+    assertThat((List<Object>) JsonPath.read(preview, "$.breakdown")).isNotEmpty();
+    mvc.perform(
+            json(
+                post("/api/v1/metrics/atomics/preview"),
+                sam,
+                q(metric.replace("ds_trade", "ds_missing"))))
+        .andExpect(status().isBadRequest());
+
+    mvc.perform(json(post("/api/v1/metrics/atomics"), sam, q(metric)))
+        .andExpect(status().isCreated());
+    String detail = body(as(get("/api/v1/metrics/api_net_gmv"), ada));
+    assertThat((String) JsonPath.read(detail, "$.type")).isEqualTo("atomic");
+    assertThat((String) JsonPath.read(detail, "$.lineage.dataset")).isEqualTo("ds_trade");
+    assertThat((Boolean) JsonPath.read(detail, "$.actions.review")).isTrue();
+    mvc.perform(as(get("/api/v1/metrics/api_net_gmv"), token("alice")))
+        .andExpect(status().isNotFound());
+
+    body(as(post("/api/v1/metrics/api_net_gmv/changes/1/withdraw"), sam));
+    mvc.perform(as(delete("/api/v1/metrics/api_net_gmv/changes/1"), sam))
+        .andExpect(status().isNoContent());
+    mvc.perform(as(get("/api/v1/metrics/api_net_gmv"), sam)).andExpect(status().isNotFound());
+  }
 }

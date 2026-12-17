@@ -34,22 +34,34 @@
 - `StatusChip`：基于 HeroUI `Chip` 的语义状态标签（附带 `.badge` 类钩子）。
 - `EmptyState`：统一的空数据展示表面。
 
-## 4. UI 工程防线（避免样式与布局回归）
+## 4. UI 工程防线与表单排版规范（避免样式与布局回归）
 
-为避免 Tailwind v4 / HeroUI v3 共存及多页面迭代再次出现“宽度不一、弹窗贴左上角、表头错位、按钮隐藏、组件色被覆盖”等问题，所有前端改动需遵守以下 4 条硬性防线：
+为避免 Tailwind v4 / HeroUI v3 共存及多页面迭代再次出现“宽度不一、弹窗贴左上角、表头错位、单选纵向堆叠、带提示字段上下错位、按钮隐藏、组件色被覆盖”等问题，所有前端改动需遵守以下硬性防线（详见 [bi-web/AGENTS.md](../../bi-web/AGENTS.md)）：
 
 1. **统一容器原语**：新建或重构页面必须复用 `PageShell`、`PageHeader`、`BiDialog`、`BiSelect`，不得在业务页面手写零散容器宽度或裸 `<dialog>`。
 2. **禁止与 Tailwind v4 工具类及 HeroUI Slot 撞名**：
    - 禁止新增与 Tailwind 核心工具类同名的语义类（如 `.collapse`、`.grid`、`.table`、`.hidden`、`.block`）；遗留 `table.grid` 已在 `bi-components.css` 强制 `display: table !important;`。
+   - **禁止在自研原生表单上使用与 HeroUI v3 冲突的组件类名**（如 `.radio`、`.radio-group`、`.checkbox`、`.checkbox-group`、`.fieldset`）。HeroUI `.radio` 默认 `flex-direction: column`，直接用于 `<label className="radio">` 会导致圆点与文案上下错乱；原生单选/复选必须统一使用 `.bi-choice-group` + `.bi-choice`。
    - 自定义 `.chip` / `.badge` 规则必须加 `:not([data-slot='chip'])`，防止覆盖 HeroUI `<Chip>` 的语义背景色。
    - 随主题切换的容器避免在 `background-color` 上挂 `transition-all`，改用 `transition-[color,border-color,box-shadow]`，防止深浅主题切换瞬间出现白底闪烁。
-3. **自动化布局不变量门禁**：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验：
-   - `.bi-page-shell` 宽度必须等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
-   - 所有可见 `<table>` 必须保持 `display: table` 且 `thead` 宽度与表格一致；
-   - 所有打开的 `dialog[open]` 必须水平居中且不超出视口上下边界；
-   - 侧栏折叠按钮不可被 `visibility: collapse/hidden` 隐藏；
-   - 数据集星型表关系图 `svg.star rect.node` 不得退回浏览器默认纯黑填充 `rgb(0, 0, 0)`。
-4. **旧样式迁移全量对照 + 交付前真实浏览器截图核验**：清理或重构全局 CSS 时必须对照 TSX 中引用的旧类名防止漏迁；涉及布局、弹窗、主题或全局 CSS 改动时，必须通过真实浏览器截取核心页面与详情子页并人工肉眼确认后再发布。
+3. **表单排版 5 条硬规则**：
+   - **顶部对齐**：包含 `<Field>` 的多列表单行必须使用 `.bi-form-grid-2` / `.bi-form-grid-3`（`align-items: start`）或 `.row` / `.field-row`（`align-items: flex-start`），严禁 `align-items: flex-end`，确保一列带 `hint`/`error` 时左右输入框顶边严格对齐。
+   - **行内单选/复选**：使用 `.bi-choice-group` + `.bi-choice`，保证控件与文案同行水平居中对齐，图标不拉伸。
+   - **分组边界与留白**：多区块表单通过 `<fieldset>` / `<legend>` 或圆角卡片分区，口径条件等嵌套列表使用独立子区块（`.metric-subblock` 或圆角卡片）与顶部操作行。
+   - **单行控件条与操作行分离**：无标签筛选条件/关联键行使用 `.bi-inline-row`（`align-items: center`）；左侧带标签下拉 + 右侧按钮行使用 `.bi-field-action-row`（`align-items: flex-end`）。
+   - **控件全覆盖与防溢出**：所有表单容器内的 `<input>` / `<select>` / `<textarea>` 必须统一套用 `bi-components.css` 令牌样式并设置 `min-width: 0`。
+4. **静态单测 + E2E 运行时双门禁**：
+   - 静态门禁：`bi-web/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名并校验核心表单 CSS 规则。
+   - 运行时门禁：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验 8 项几何不变量：
+     - `.bi-page-shell` 宽度等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
+     - 所有可见 `<table>` 保持 `display: table` 且 `thead` 宽度与表格一致；
+     - 所有打开的 `dialog[open]` 水平居中且不超出视口上下边界；
+     - 侧栏折叠按钮不可被 `visibility: collapse/hidden` 隐藏；
+     - 数据集星型表关系图 `svg.star rect.node` 不得退回纯黑填充 `rgb(0, 0, 0)`；
+     - 所有原生单选/复选标签 `flexDirection` 不得为 `column`；
+     - 同一视觉行内并排的多个 `.field` 顶边偏差 `≤ 4px`；
+     - 表单控件右边界不得超出所在 `form` / `dialog`（误差 `≤ 4px`）。
+5. **旧样式迁移全量对照 + 交付前真实浏览器截图核验**：清理或重构全局 CSS 时必须对照 TSX 中引用的旧类名防止漏迁；涉及布局、弹窗、表单、主题或全局 CSS 改动时，必须通过真实浏览器核验核心页面与表单弹窗后再发布。
 
 ## 5. 无障碍与 E2E 语义契约
 

@@ -358,7 +358,7 @@ function JoinDialog({
           </fieldset>
           <fieldset>
             <legend>关联方式</legend>
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="join-type"
@@ -367,7 +367,7 @@ function JoinDialog({
               />
               左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
             </label>
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="join-type"
@@ -381,7 +381,7 @@ function JoinDialog({
             <fieldset>
               <legend>加入数据集的维表字段</legend>
               {suggestion.fields.map((f) => (
-                <label className="radio" key={f.key}>
+                <label className="bi-choice" key={f.key}>
                   <input
                     type="checkbox"
                     checked={include.has(f.key)}

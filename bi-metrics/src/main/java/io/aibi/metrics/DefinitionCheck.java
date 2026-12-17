@@ -8,18 +8,44 @@ import io.aibi.semantic.model.Enums.Additivity;
 import io.aibi.semantic.model.Enums.AggFunction;
 import io.aibi.semantic.model.Enums.SemanticType;
 import io.aibi.semantic.model.FieldFilter;
+import io.aibi.semantic.model.SemanticModel;
+import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** Checks a proposed definition against its dataset, with messages a data steward can act on. */
 final class DefinitionCheck {
   static final int MAX_REASON = 500;
   static final int MAX_VALUES = 100;
+  private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{1,62}");
 
   private static final Set<String> OPS =
       Set.of("eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "between", "like", "is_null");
 
   private DefinitionCheck() {}
+
+  static void identity(SemanticModel m, MetricChangeStore store, String key, String name) {
+    if (!KEY.matcher(key).matches()) {
+      throw invalid("标识只能用小写字母开头，包含小写字母、数字和下划线，2–63 个字符");
+    }
+    if (m.metric(key).isPresent() || store.composite(key).isPresent()) {
+      throw invalid("已有标识为 " + key + " 的指标");
+    }
+    if (name.isEmpty() || name.length() > 50) {
+      throw invalid("请填写 1–50 个字的名称");
+    }
+    Set<String> taken = new LinkedHashSet<>();
+    m.metrics()
+        .forEach(x -> {
+          taken.add(x.name());
+          taken.addAll(x.synonyms());
+        });
+    store.composites().forEach(x -> taken.add(x.name()));
+    if (taken.contains(name)) {
+      throw invalid("名称「" + name + "」已被其他指标使用");
+    }
+  }
 
   static String reason(@Nullable String reason) {
     String r = reason == null ? "" : reason.strip();

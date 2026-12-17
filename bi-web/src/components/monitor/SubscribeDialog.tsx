@@ -122,7 +122,7 @@ export function SubscribeDialog({
                 ['month', '每月'],
               ] as [Every, string][]
             ).map(([k, label]) => (
-              <label className="radio" key={k}>
+              <label className="bi-choice" key={k}>
                 <input
                   type="radio"
                   name="every"
@@ -188,7 +188,7 @@ export function SubscribeDialog({
         <fieldset>
           <legend>内容</legend>
           <div className="target-row">
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="content"
@@ -197,7 +197,7 @@ export function SubscribeDialog({
               />
               全部组件
             </label>
-            <label className="radio">
+            <label className="bi-choice">
               <input
                 type="radio"
                 name="content"

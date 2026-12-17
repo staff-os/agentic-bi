@@ -186,6 +186,30 @@ public final class MetricViews {
       String key, String name, String semanticType, String dataType, List<String> values) {}
 
   /**
+   * A dataset available when creating an atomic metric from metric management.
+   *
+   * @param key dataset key
+   * @param name dataset name
+   * @param domain domain key
+   * @param domainName domain name
+   * @param dataSource data source key
+   * @param baseTable base table name
+   * @param defaultTimeField default time field key on this dataset, empty if none
+   * @param fields fields of the dataset
+   * @param dimensions dimensions available for breakdown during test runs
+   */
+  public record AtomicDatasetOption(
+      String key,
+      String name,
+      String domain,
+      String domainName,
+      String dataSource,
+      String baseTable,
+      String defaultTimeField,
+      List<EditorField> fields,
+      List<KeyName> dimensions) {}
+
+  /**
    * A version waiting for review.
    *
    * @param metric metric key
@@ -197,7 +221,7 @@ public final class MetricViews {
    * @param reason why
    * @param diff what changes
    * @param maxChange largest weekly change in the test run
-   * @param newMetric true for a new composite metric
+   * @param newMetric true for a new metric created in metric management
    */
   public record CaliberReview(
       String metric,

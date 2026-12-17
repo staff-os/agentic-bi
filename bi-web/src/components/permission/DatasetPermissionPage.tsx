@@ -178,7 +178,7 @@ export function DatasetPermissionPage({
           <>
             <fieldset className="inline">
               <legend>未命中任何规则的用户</legend>
-              <label className="radio">
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="unmatched"
@@ -187,7 +187,7 @@ export function DatasetPermissionPage({
                 />
                 看不到数据（推荐）
               </label>
-              <label className="radio">
+              <label className="bi-choice">
                 <input
                   type="radio"
                   name="unmatched"

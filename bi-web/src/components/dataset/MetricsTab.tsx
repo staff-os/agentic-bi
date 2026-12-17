@@ -312,24 +312,24 @@ function MetricForm({
       </fieldset>
       <fieldset disabled={fixed}>
         <legend>计算方式</legend>
-        <div className="radio-row">
-          <label className="radio">
+        <div className="bi-choice-group mb-3" role="radiogroup" aria-label="计算方式">
+          <label className="bi-choice">
             <input
               type="radio"
               name="metric-kind"
               checked={!ratio}
               onChange={() => setRatio(false)}
             />
-            聚合
+            <span>聚合</span>
           </label>
-          <label className="radio">
+          <label className="bi-choice">
             <input
               type="radio"
               name="metric-kind"
               checked={ratio}
               onChange={() => setRatio(true)}
             />
-            比率（分子 / 分母）
+            <span>比率（分子 / 分母）</span>
           </label>
         </div>
         {!ratio && cur.aggregation && (
@@ -362,57 +362,66 @@ function MetricForm({
         {(errors.aggregation || errors.ratio) && (
           <p className="error">{errors.aggregation ?? errors.ratio}</p>
         )}
-        <h4>口径条件</h4>
-        <p className="muted">只统计满足条件的行，例如“是否测试账号 等于 0”。多个条件同时满足。</p>
-        {m.filters.map((f, i) => (
-          <div className="row filter-row" key={i}>
-            <select
-              aria-label={`条件 ${i + 1} 字段`}
-              value={f.field}
-              onChange={(e) => setFilter(i, { field: e.target.value })}
-            >
-              <option value="">字段</option>
-              {draft.fields.map((x) => (
-                <option key={x.key} value={x.key}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label={`条件 ${i + 1} 运算符`}
-              value={f.op}
-              onChange={(e) => setFilter(i, { op: e.target.value })}
-            >
-              {Object.entries(OP_LABEL).map(([op, label]) => (
-                <option key={op} value={op}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label={`条件 ${i + 1} 取值`}
-              placeholder="多个取值用逗号分隔"
-              disabled={f.op === 'is_null'}
-              defaultValue={f.values.join('，')}
-              onBlur={(e) => setFilter(i, { values: parseList(e.target.value) })}
-            />
+        <div className="metric-subblock">
+          <div className="metric-subblock-head">
+            <h4>口径条件</h4>
             <button
               type="button"
-              className="link"
-              onClick={() => update({ filters: m.filters.filter((_, n) => n !== i) })}
+              className="bi-link-btn text-xs"
+              onClick={() =>
+                update({ filters: [...m.filters, { field: '', op: 'eq', values: [] }] })
+              }
             >
-              删除
+              + 添加条件
             </button>
           </div>
-        ))}
-        {errors.filters && <p className="error">{errors.filters}</p>}
-        <button
-          type="button"
-          className="link"
-          onClick={() => update({ filters: [...m.filters, { field: '', op: 'eq', values: [] }] })}
-        >
-          添加条件
-        </button>
+          <p className="muted small m-0">
+            只统计满足条件的行，例如“是否测试账号 等于 0”。多个条件同时满足。
+          </p>
+          {m.filters.map((f, i) => (
+            <div className="bi-inline-row" key={i}>
+              <select
+                aria-label={`条件 ${i + 1} 字段`}
+                value={f.field}
+                onChange={(e) => setFilter(i, { field: e.target.value })}
+              >
+                <option value="">字段</option>
+                {draft.fields.map((x) => (
+                  <option key={x.key} value={x.key}>
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={`条件 ${i + 1} 运算符`}
+                value={f.op}
+                onChange={(e) => setFilter(i, { op: e.target.value })}
+              >
+                {Object.entries(OP_LABEL).map(([op, label]) => (
+                  <option key={op} value={op}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <input
+                aria-label={`条件 ${i + 1} 取值`}
+                className="min-w-[160px] flex-1"
+                placeholder="多个取值用逗号分隔"
+                disabled={f.op === 'is_null'}
+                defaultValue={f.values.join('，')}
+                onBlur={(e) => setFilter(i, { values: parseList(e.target.value) })}
+              />
+              <button
+                type="button"
+                className="bi-link-btn text-xs"
+                onClick={() => update({ filters: m.filters.filter((_, n) => n !== i) })}
+              >
+                删除
+              </button>
+            </div>
+          ))}
+          {errors.filters && <p className="error m-0">{errors.filters}</p>}
+        </div>
         <Field label="可加性" hint="决定按维度汇总时能否直接相加">
           {(id, d) => (
             <select
@@ -472,7 +481,7 @@ function MetricForm({
           </Field>
         </div>
       </fieldset>
-      <p className="muted">
+      <p className="metric-formula-bar">
         计算方式：<span className="mono">{formula(cur, draft.fields)}</span>
       </p>
       <div className="actions">
