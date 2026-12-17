@@ -2,6 +2,7 @@ import { After, Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { send, signedIn } from './dashboard.steps.ts'
+import { orgNav } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -60,15 +61,24 @@ After({ tags: '@permissions' }, async function () {
   }
 })
 
-const nav = (w: BiWorld): Locator => w.page.getByRole('navigation', { name: '主导航' })
+const nav = (w: BiWorld): Locator => orgNav(w)
+
+const openOrg = async (w: BiWorld): Promise<void> => {
+  await w.page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('button', { name: '企业', exact: true })
+    .click()
+}
 
 Then('I should not see the tab {string}', async function (this: BiWorld, tab: string) {
+  await openOrg(this)
   // The capabilities load after sign-in; wait for a tab that is always there first.
   await expect(nav(this).getByRole('button', { name: '口径治理' })).toBeVisible()
   await expect(nav(this).getByRole('button', { name: tab })).toHaveCount(0)
 })
 
 Then('I should see the tab {string}', async function (this: BiWorld, tab: string) {
+  await openOrg(this)
   await expect(nav(this).getByRole('button', { name: tab })).toBeVisible()
 })
 

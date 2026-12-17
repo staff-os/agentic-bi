@@ -1,6 +1,7 @@
 import { Given, Then, When, type DataTable } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { openTab } from './session.steps.ts'
 
 const form = (w: BiWorld) => w.page.getByRole('form', { name: '连接信息' })
 
@@ -101,10 +102,7 @@ Then('the column {string} should be masked', async function (this: BiWorld, colu
 Given(
   'a data source {string} with key {string} connected to {string}',
   async function (this: BiWorld, name: string, key: string, database: string) {
-    await this.page
-      .getByRole('navigation', { name: '主导航' })
-      .getByRole('button', { name: '数据源' })
-      .click()
+    await openTab(this, '数据源')
     await this.page.getByRole('button', { name: '新建数据源' }).click()
     await this.page.getByRole('button', { name: /^H2 内存库/ }).click()
     await form(this).getByLabel('显示名称', { exact: true }).fill(name)

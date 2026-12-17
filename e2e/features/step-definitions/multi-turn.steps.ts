@@ -8,13 +8,9 @@ const lastAnswer = (w: BiWorld) => w.page.getByRole('region', { name: '回答' }
 
 async function waitForAnswer(w: BiWorld, bubbles: number) {
   await expect(w.page.locator('.bubble.user')).toHaveCount(bubbles)
-  // The newest question has an answer after it.
+  // The newest question's turn has an answer in it.
   await expect(
-    w.page
-      .locator('.bubble.user')
-      .last()
-      .locator('xpath=following-sibling::section[@aria-label="回答"]')
-      .first(),
+    w.page.locator('.turn').last().getByRole('region', { name: '回答' }).first(),
   ).toBeVisible({ timeout: ANSWER_TIMEOUT })
 }
 
@@ -106,7 +102,7 @@ Then('I should be told it was saved as {string}', async function (this: BiWorld,
 })
 
 When('I start a new conversation', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '新对话' }).click()
+  await this.page.getByRole('button', { name: '新建任务' }).click()
 })
 
 Then('I should see {string} among my saved questions', async function (this: BiWorld, q: string) {

@@ -93,4 +93,10 @@ public class JdbcSessionEventStore implements SessionEventStore {
     l.add(listener);
     return () -> l.remove(listener);
   }
+
+  @Override
+  public void deleteSession(String sessionId) {
+    jdbc.sql("DELETE FROM session_event WHERE session_id = ?").param(sessionId).update();
+    locks.remove(sessionId);
+  }
 }

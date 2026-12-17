@@ -15,6 +15,7 @@ public final class EventType {
   public static final String REPORT = "report";
   public static final String REVIEW = "review";
   public static final String ERROR = "error";
+  public static final String OUT_OF_SCOPE = "out_of_scope";
   public static final String TURN_DONE = "turn_done";
 
   private EventType() {}

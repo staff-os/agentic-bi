@@ -11,6 +11,17 @@ Feature: Automated WCAG AA scan of the main pages
     Then I should get an answer table with the column "GMV"
     And the page should have no "AA" accessibility violations
 
+  Scenario: New task, a limited conversation with the data picker open, and 我的数据
+    Given I am signed in as "sam"
+    Then the page should have no "AA" accessibility violations
+    When I pick the data "库存日快照" with @
+    And I ask "上周各大区期末库存"
+    Then I should get an answer table with the column "期末库存"
+    When I open the data picker
+    Then the page should have no "AA" accessibility violations
+    When I open the "我的数据" tab
+    Then the page should have no "AA" accessibility violations
+
   Scenario: Metric catalog
     Given I am signed in as "alice"
     When I open the "指标目录" tab

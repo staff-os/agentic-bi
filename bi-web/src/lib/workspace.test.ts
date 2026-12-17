@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest'
+import type { QueryResult, SessionEvent } from './types'
+import {
+  answerText,
+  defaultView,
+  confirmedPlans,
+  dataChoices,
+  dropMention,
+  filterChoices,
+  greeting,
+  groupTurns,
+  lastPinned,
+  mentionAt,
+  messageDatasets,
+  pin,
+  planNodes,
+  sourceNames,
+  visibleReplies,
+  MAX_PINNED,
+  SHORTCUTS,
+  TURN_STATUS,
+} from './workspace'
+
+/** The item at i, failing the test when there is none. */
+function nth<T>(xs: T[], i: number): T {
+  const x = xs[i]
+  if (x === undefined) throw new Error(`no item ${i}`)
+  return x
+}
+
+let n = 0
+const ev = (type: string, payload: Record<string, unknown> = {}): SessionEvent => ({
+  sessionId: 's',
+  seq: ++n,
+  type,
+  payload,
+  at: `2026-12-15T10:00:${String(n).padStart(2, '0')}Z`,
+})
+
+const nodes = [
+  {
+    id: 'a',
+    title: '定位异常',
+    tool: 'q',
+    status: 'TODO',
+    dependsOn: [],
+    summary: null,
+    error: null,
+  },
+  {
+    id: 'b',
+    title: '拆解原因',
+    tool: 'q',
+    status: 'TODO',
+    dependsOn: ['a'],
+    summary: null,
+    error: null,
+  },
+]
+
+describe('turns', () => {
+  it('groups each message with the replies after it and reads their state', () => {
+    const events = [
+      ev('settlement_proposed'),
+      ev('user_message', { text: '上周GMV' }),
+      ev('intent', { intent: 'QUERY' }),
+      ev('answer', { text: '972 万' }),
+      ev('turn_done'),
+      ev('user_message', { text: '上周卖得怎么样' }),
+      ev('intent'),
+      ev('clarification'),
+      ev('turn_done', { awaiting: 'clarification' }),
+      ev('user_message', { text: '为什么' }),
+      ev('intent'),
+      ev('plan_proposed', { planId: 'p', nodes }),
+      ev('turn_done', { awaiting: 'plan', planId: 'p' }),
+      ev('user_message', { text: '出错的' }),
+      ev('intent'),
+      ev('error', { message: 'x' }),
+      ev('turn_done'),
+      ev('user_message', { text: '还在跑' }),
+    ]
+    const turns = groupTurns(events)
+    expect(turns.map((t) => t.status)).toEqual([
+      'running',
+      'done',
+      'clarify',
+      'confirm',
+      'error',
+      'running',
+    ])
+    expect(nth(turns, 0).user).toBeNull()
+    expect(nth(turns, 1).steps.map((s) => s.state)).toEqual(['done', 'done', 'done'])
+    expect(nth(turns, 2).steps.map((s) => s.state)).toEqual(['done', 'done', 'todo'])
+    expect(nth(turns, 3).steps.map((s) => s.label)).toEqual([
+      '理解问题',
+      '定位异常',
+      '拆解原因',
+      '审查结论',
+    ])
+    expect(nth(turns, 4).steps.map((s) => s.state)).toEqual(['done', 'failed', 'todo'])
+    expect(nth(turns, 5).steps.map((s) => s.state)).toEqual(['running', 'todo', 'todo'])
+    expect(nth(turns, 5).at).toBe(nth(turns, 5).user?.at)
+    expect(visibleReplies(nth(turns, 1)).map((e) => e.type)).toEqual(['answer'])
+    expect(TURN_STATUS[nth(turns, 3).status]).toBe('等你确认')
+  })
+
+  it('follows plan nodes as they run', () => {
+    const events = [
+      ev('user_message', { text: '为什么' }),
+      ev('intent'),
+      ev('plan_proposed', { planId: 'p', nodes }),
+      ev('turn_done', { awaiting: 'plan', planId: 'p' }),
+      ev('plan_confirmed', { planId: 'p' }),
+      ev('node_started', { node: 'a' }),
+      ev('node_done', { node: 'a', summary: '华东 -12%' }),
+      ev('node_started', { node: 'b' }),
+      ev('node_failed', { node: 'zz' }),
+    ]
+    const turn = nth(groupTurns(events), 0)
+    expect(turn.status).toBe('running')
+    expect(turn.steps.map((s) => s.state)).toEqual(['done', 'done', 'running', 'running'])
+    expect(nth(turn.steps, 1).summary).toBe('华东 -12%')
+    expect(nth(Object.values(planNodes(events)), 0).map((x) => x.status)).toEqual([
+      'DONE',
+      'RUNNING',
+    ])
+    expect(nth(nth(Object.values(planNodes(events)), 0), 0).summary).toBe('华东 -12%')
+    expect(confirmedPlans(events)).toEqual(new Set(['p']))
+    expect(planNodes([ev('plan_proposed', { planId: 3 }), ev('intent', {})])).toEqual({})
+    expect(confirmedPlans([ev('plan_confirmed', {})]).size).toBe(0)
+    const done = groupTurns([
+      ...events,
+      ev('node_done', { node: 'b' }),
+      ev('review'),
+      ev('turn_done'),
+    ])
+    expect(nth(done, 0).steps.every((s) => s.state === 'done')).toBe(true)
+  })
+
+  it('handles an empty log and a turn with no replies yet', () => {
+    expect(groupTurns([])).toEqual([])
+    const t = nth(groupTurns([ev('user_message', { text: 'x' })]), 0)
+    expect(t.status).toBe('running')
+    expect(nth(t.steps, 0).state).toBe('running')
+  })
+})
+
+describe('pinned data', () => {
+  const inventory = { key: 'ds_inventory', name: '库存日快照' }
+  it('reads the datasets of a message and of the latest one', () => {
+    const m = ev('user_message', { datasets: [inventory, { key: 1 }, null] })
+    expect(messageDatasets(m)).toEqual([inventory])
+    expect(messageDatasets(null)).toEqual([])
+    expect(messageDatasets(ev('user_message', { datasets: 'x' }))).toEqual([])
+    expect(lastPinned([m, ev('answer'), ev('user_message', {})])).toEqual([])
+    expect(lastPinned([ev('user_message', {}), m, ev('answer')])).toEqual([inventory])
+    expect(lastPinned([])).toEqual([])
+  })
+
+  it('pins up to the limit and ignores duplicates', () => {
+    let list = pin([], inventory).list
+    expect(pin(list, inventory)).toEqual({ list, refused: null })
+    list = pin(list, { key: 'a', name: 'A' }).list
+    list = pin(list, { key: 'b', name: 'B' }).list
+    expect(list).toHaveLength(MAX_PINNED)
+    const r = pin(list, { key: 'c', name: 'C' })
+    expect(r.list).toBe(list)
+    expect(r.refused).toContain('最多')
+  })
+})
+
+describe('mentions', () => {
+  it('finds an @ that starts a word, up to the caret', () => {
+    expect(mentionAt('@库存', 3)).toEqual({ start: 0, query: '库存' })
+    expect(mentionAt('看 @交易', 5)).toEqual({ start: 2, query: '交易' })
+    expect(mentionAt('看 @', 3)).toEqual({ start: 2, query: '' })
+    expect(mentionAt('a@b.com', 7)).toBeNull()
+    expect(mentionAt('@库存 的', 5)).toBeNull()
+    expect(mentionAt('没有', 2)).toBeNull()
+    expect(mentionAt('@' + 'x'.repeat(21), 22)).toBeNull()
+  })
+
+  it('removes the mention text', () => {
+    expect(dropMention('看 @库 GMV', 4, 2)).toEqual({ text: '看  GMV', caret: 2 })
+  })
+
+  it('lists and filters datasets by name, key or metric', () => {
+    const choices = dataChoices(
+      [
+        { key: 'ds_trade', name: '交易渠道日汇总', domain: 'trade' },
+        { key: 'ds_inventory', name: '库存日快照', domain: 'supply' },
+      ],
+      [
+        { name: 'GMV', datasets: ['ds_trade'] },
+        { name: '期末库存', datasets: ['ds_inventory'] },
+      ] as never,
+    )
+    expect(nth(choices, 0).metrics).toEqual(['GMV'])
+    expect(filterChoices(choices, ' ').length).toBe(2)
+    expect(filterChoices(choices, '库存').map((c) => c.key)).toEqual(['ds_inventory'])
+    expect(filterChoices(choices, 'TRADE').map((c) => c.key)).toEqual(['ds_trade'])
+    expect(filterChoices(choices, 'gmv').map((c) => c.key)).toEqual(['ds_trade'])
+    expect(filterChoices(choices, '利润')).toEqual([])
+  })
+})
+
+describe('text', () => {
+  it('copies an answer with its table', () => {
+    const result = {
+      columns: [
+        { name: 'area', label: '大区' },
+        { name: 'gmv', label: '', format: 'currency', unit: 'CNY' },
+      ],
+      rows: [{ area: '华东', gmv: null }],
+    } as unknown as QueryResult
+    expect(answerText('合计 1 万', result)).toBe('合计 1 万\n\n大区\tgmv\n华东\t—')
+    expect(answerText('只有文字', undefined)).toBe('只有文字')
+    expect(answerText('空', { columns: [], rows: [] } as unknown as QueryResult)).toBe('空')
+  })
+
+  it('shows trends as a chart and the rest as a table', () => {
+    const spec = (type: string, x: string | null = 'dt') => ({
+      type,
+      x,
+      y: ['gmv'],
+      series: null,
+      percent: false,
+    })
+    expect(defaultView(spec('line'))).toBe('chart')
+    expect(defaultView(spec('bar'))).toBe('table')
+    expect(defaultView(spec('kpi'))).toBeNull()
+    expect(defaultView(spec('table'))).toBeNull()
+    expect(defaultView(spec('bar', null))).toBeNull()
+    expect(defaultView(undefined)).toBeNull()
+  })
+
+  it('names sources, greets and offers shortcuts', () => {
+    expect(sourceNames(['ds_trade', 'x'], new Map([['ds_trade', '交易渠道日汇总']]))).toBe(
+      '交易渠道日汇总、x',
+    )
+    expect(greeting('alice')).toBe('你好，alice')
+    expect(greeting('')).toBe('你好')
+    expect(SHORTCUTS.length).toBeGreaterThan(0)
+  })
+})

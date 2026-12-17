@@ -24,7 +24,17 @@ public final class InMemorySessionStore implements SessionStore {
   public List<Session> byOwner(String tenant, String owner) {
     return sessions.values().stream()
         .filter(s -> s.tenant().equals(tenant) && s.owner().equals(owner))
-        .sorted(Comparator.comparing(Session::createdAt).reversed())
+        .sorted(Comparator.comparing(Session::pinned).thenComparing(Session::createdAt).reversed())
         .toList();
+  }
+
+  @Override
+  public void update(Session session) {
+    sessions.put(session.id(), session);
+  }
+
+  @Override
+  public void delete(String id) {
+    sessions.remove(id);
   }
 }

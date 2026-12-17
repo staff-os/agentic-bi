@@ -47,4 +47,9 @@ public final class InMemorySessionEventStore implements SessionEventStore {
     l.add(listener);
     return () -> l.remove(listener);
   }
+
+  @Override
+  public void deleteSession(String sessionId) {
+    events.remove(sessionId);
+  }
 }

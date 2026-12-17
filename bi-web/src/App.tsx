@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnalysisView } from './components/analysis/AnalysisView'
-import { ChatView } from './components/ChatView'
+import { ChatView } from './components/chat/ChatView'
+import { MyData } from './components/chat/MyData'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
@@ -9,22 +10,20 @@ import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
+import { Sidebar, type MinePage } from './components/workspace/Sidebar'
 import { api, auth } from './lib/api'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
-import type { DemoUser } from './lib/types'
+import type { DemoUser, SessionInfo } from './lib/types'
+import type { PinnedDataset } from './lib/workspace'
 
-type Tab =
-  | 'chat'
-  | 'dashboard'
-  | 'analysis'
-  | 'monitor'
-  | 'catalog'
-  | 'datasource'
-  | 'dataset'
-  | 'steward'
-  | 'permission'
-  | 'inbox'
+type OrgTab = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission'
+type Tab = MinePage | OrgTab
+
+const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission']
+
+/** Below this width the side bar starts collapsed. */
+const NARROW = 900
 
 /** How often the unread count is refreshed while the app is open. */
 const UNREAD_EVERY_MS = 60_000
@@ -90,6 +89,13 @@ export function App() {
   const [item, setItem] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
   const [unreadTick, setUnreadTick] = useState(0)
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  // The open conversation in 问数; null is a new task.
+  const [current, setCurrent] = useState<string | null>(null)
+  // Data a new task starts limited to.
+  const [pinned, setPinned] = useState<PinnedDataset[]>([])
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < NARROW)
+  const org = (ORG_TABS as string[]).includes(tab)
 
   useEffect(() => {
     if (!user) return
@@ -101,6 +107,11 @@ export function App() {
       (c) => setCanManage(c.canManage),
       () => setCanManage(false),
     )
+  }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    api.sessions().then(setSessions, () => setSessions([]))
   }, [user])
 
   useEffect(() => {
@@ -125,7 +136,40 @@ export function App() {
     setBoard(null)
     setAnalysisQuery(null)
     setItem(null)
+    setPinned([])
+    setCurrent(null)
     setVisit((v) => v + 1)
+  }
+
+  /** Starts a new task with a question (asked right away when auto). */
+  const ask = (q: string, auto: boolean) => {
+    go('chat')
+    setQuestion(q)
+    setAutoAsk(auto)
+  }
+
+  const openBoard = (id: string) => {
+    go('dashboard')
+    setBoard(id)
+  }
+
+  const sessionChanged = (s: SessionInfo) =>
+    setSessions((list) => {
+      const rest = list.filter((x) => x.id !== s.id)
+      const pinnedOnes = rest.filter((x) => x.pinned)
+      const others = rest.filter((x) => !x.pinned)
+      return s.pinned
+        ? [s, ...pinnedOnes, ...others]
+        : [...pinnedOnes, s, ...others].sort(
+            (a, b) =>
+              Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+              b.createdAt.localeCompare(a.createdAt),
+          )
+    })
+
+  const sessionDeleted = (id: string) => {
+    setSessions((list) => list.filter((x) => x.id !== id))
+    if (current === id) go('chat')
   }
 
   if (!user) {
@@ -138,32 +182,29 @@ export function App() {
       />
     )
   }
-  const tabs: [Tab, string][] = [
-    ['chat', '问数'],
-    ['dashboard', '看板'],
-    ['analysis', '分析'],
-    ['monitor', '订阅与告警'],
+  const orgTabs: [OrgTab, string][] = [
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
     ['dataset', '数据集'],
     ['steward', '口径治理'],
-    ...(canManage ? ([['permission', '数据权限']] as [Tab, string][]) : []),
+    ...(canManage ? ([['permission', '数据权限']] as [OrgTab, string][]) : []),
   ]
+  const session = sessions.find((x) => x.id === current) ?? null
   return (
     <div className="app">
       <header>
         <h1>智析 BI</h1>
-        <nav aria-label="主导航">
-          {tabs.map(([key, label]) => (
-            <button
-              type="button"
-              key={key}
-              aria-current={tab === key ? 'page' : undefined}
-              onClick={() => go(key)}
-            >
-              {label}
-            </button>
-          ))}
+        <nav aria-label="主导航" className="spaces">
+          <button type="button" aria-current={!org ? 'page' : undefined} onClick={() => go('chat')}>
+            我的
+          </button>
+          <button
+            type="button"
+            aria-current={org ? 'page' : undefined}
+            onClick={() => go('catalog')}
+          >
+            企业
+          </button>
         </nav>
         <button
           type="button"
@@ -185,161 +226,163 @@ export function App() {
           退出
         </button>
       </header>
-      {tab === 'chat' && (
-        <ChatView
-          key={visit}
-          initialText={question}
-          autoAsk={autoAsk}
-          canBuildDashboards={canBuild}
-          onOpenDashboard={(id) => {
-            setBoard(id)
-            setTab('dashboard')
-            setVisit((v) => v + 1)
-          }}
-          onOpenAnalysis={(q) => {
-            setAnalysisQuery(q)
-            setTab('analysis')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'analysis' && (
-        <AnalysisView
-          key={visit}
-          fromQuery={analysisQuery}
-          canSave={canBuild}
-          onOpenDashboard={(id) => {
-            setBoard(id)
-            setTab('dashboard')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'dashboard' && (
-        <DashboardsView
-          key={visit}
-          user={user}
-          openId={board}
-          openView={board && board === link?.dashboard ? link.view : null}
-          onAsk={(q) => {
-            setQuestion(q)
-            setAutoAsk(false)
-            setTab('chat')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'monitor' && (
-        <main className="datasources">
-          <MonitorView
-            key={visit}
-            me={user}
-            focus={item}
-            onRan={() => setUnreadTick((t) => t + 1)}
-            onOpenDashboard={(id) => {
-              setBoard(id)
-              setTab('dashboard')
-              setVisit((v) => v + 1)
-            }}
-          />
-        </main>
-      )}
-      {tab === 'inbox' && (
-        <main className="datasources">
-          <InboxView
-            key={visit}
-            onRead={() => setUnreadTick((t) => t + 1)}
-            onAsk={(q) => {
-              setQuestion(q)
-              setAutoAsk(true)
+      {org ? (
+        <div className="org">
+          <nav aria-label="企业导航" className="org-tabs">
+            {orgTabs.map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                aria-current={tab === key ? 'page' : undefined}
+                onClick={() => go(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          {tab === 'catalog' && (
+            <MetricsView
+              key={visit}
+              open={openMetric}
+              onOpenDashboard={openBoard}
+              onOpenItem={(id) => {
+                go('monitor')
+                setItem(id)
+              }}
+              onAsk={(q) => ask(q, true)}
+            />
+          )}
+          {tab === 'datasource' && (
+            <DataSourcesView
+              key={visit}
+              onModel={(dataSource, table) => {
+                go('dataset')
+                setModelOn({ dataSource, table })
+              }}
+            />
+          )}
+          {tab === 'dataset' && (
+            <DatasetsView
+              key={visit}
+              preset={modelOn}
+              open={openDataset}
+              onAsk={(q) => ask(q, false)}
+            />
+          )}
+          {tab === 'steward' && (
+            <StewardView
+              key={visit}
+              onOpenMetric={(key) => {
+                go('catalog')
+                setOpenMetric(key)
+              }}
+              onAsk={(q) => ask(q, true)}
+            />
+          )}
+          {tab === 'permission' && canManage && <PermissionsView key={visit} />}
+        </div>
+      ) : (
+        <div className={collapsed ? 'mine collapsed' : 'mine'}>
+          <Sidebar
+            page={tab as MinePage}
+            onNavigate={(p) => go(p)}
+            sessions={sessions}
+            current={tab === 'chat' ? current : null}
+            onNewTask={() => go('chat')}
+            onOpenSession={(id) => {
               setTab('chat')
-              setVisit((v) => v + 1)
+              setCurrent(id)
             }}
-            onOpenDashboard={(id) => {
-              setBoard(id)
-              setTab('dashboard')
-              setVisit((v) => v + 1)
-            }}
-            onOpenItem={(id) => {
-              setItem(id)
-              setTab('monitor')
-              setVisit((v) => v + 1)
-            }}
-            onOpenDataset={(key) => {
-              setOpenDataset(key)
-              setTab('dataset')
-              setVisit((v) => v + 1)
-            }}
-            onOpenMetric={(key) => {
-              setOpenMetric(key)
-              setTab('catalog')
-              setVisit((v) => v + 1)
-            }}
+            onSessionChanged={sessionChanged}
+            onSessionDeleted={sessionDeleted}
+            unread={unread}
+            collapsed={collapsed}
+            onToggle={() => setCollapsed((c) => !c)}
           />
-        </main>
+          <div className="mine-main">
+            {tab === 'chat' && (
+              <ChatView
+                key={visit}
+                session={session}
+                userName={user}
+                initialText={question}
+                autoAsk={autoAsk}
+                initialPinned={pinned}
+                canBuildDashboards={canBuild}
+                onCreated={(s) => {
+                  setSessions((list) => [s, ...list])
+                  setCurrent(s.id)
+                }}
+                onChanged={sessionChanged}
+                onDeleted={sessionDeleted}
+                onOpenDashboard={openBoard}
+                onOpenAnalysis={(q) => {
+                  go('analysis')
+                  setAnalysisQuery(q)
+                }}
+              />
+            )}
+            {tab === 'data' && (
+              <MyData
+                onAsk={(d) => {
+                  go('chat')
+                  setPinned([d])
+                }}
+              />
+            )}
+            {tab === 'analysis' && (
+              <AnalysisView
+                key={visit}
+                fromQuery={analysisQuery}
+                canSave={canBuild}
+                onOpenDashboard={openBoard}
+              />
+            )}
+            {tab === 'dashboard' && (
+              <DashboardsView
+                key={visit}
+                user={user}
+                openId={board}
+                openView={board && board === link?.dashboard ? link.view : null}
+                onAsk={(q) => ask(q, false)}
+              />
+            )}
+            {tab === 'monitor' && (
+              <main className="datasources">
+                <MonitorView
+                  key={visit}
+                  me={user}
+                  focus={item}
+                  onRan={() => setUnreadTick((t) => t + 1)}
+                  onOpenDashboard={openBoard}
+                />
+              </main>
+            )}
+            {tab === 'inbox' && (
+              <main className="datasources">
+                <InboxView
+                  key={visit}
+                  onRead={() => setUnreadTick((t) => t + 1)}
+                  onAsk={(q) => ask(q, true)}
+                  onOpenDashboard={openBoard}
+                  onOpenItem={(id) => {
+                    go('monitor')
+                    setItem(id)
+                  }}
+                  onOpenDataset={(key) => {
+                    go('dataset')
+                    setOpenDataset(key)
+                  }}
+                  onOpenMetric={(key) => {
+                    go('catalog')
+                    setOpenMetric(key)
+                  }}
+                />
+              </main>
+            )}
+          </div>
+        </div>
       )}
-      {tab === 'catalog' && (
-        <MetricsView
-          key={visit}
-          open={openMetric}
-          onOpenDashboard={(id) => {
-            setBoard(id)
-            setTab('dashboard')
-            setVisit((v) => v + 1)
-          }}
-          onOpenItem={(id) => {
-            setItem(id)
-            setTab('monitor')
-            setVisit((v) => v + 1)
-          }}
-          onAsk={(q) => {
-            setQuestion(q)
-            setAutoAsk(true)
-            setTab('chat')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'datasource' && (
-        <DataSourcesView
-          key={visit}
-          onModel={(dataSource, table) => {
-            setModelOn({ dataSource, table })
-            setTab('dataset')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'dataset' && (
-        <DatasetsView
-          key={visit}
-          preset={modelOn}
-          open={openDataset}
-          onAsk={(q) => {
-            setQuestion(q)
-            setAutoAsk(false)
-            setTab('chat')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'steward' && (
-        <StewardView
-          key={visit}
-          onOpenMetric={(key) => {
-            setOpenMetric(key)
-            setTab('catalog')
-            setVisit((v) => v + 1)
-          }}
-          onAsk={(q) => {
-            setQuestion(q)
-            setAutoAsk(true)
-            setTab('chat')
-            setVisit((v) => v + 1)
-          }}
-        />
-      )}
-      {tab === 'permission' && canManage && <PermissionsView key={visit} />}
     </div>
   )
 }

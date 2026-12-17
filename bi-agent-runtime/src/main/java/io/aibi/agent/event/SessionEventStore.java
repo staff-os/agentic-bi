@@ -15,4 +15,7 @@ public interface SessionEventStore {
 
   /** Subscribes to new events of a session; close the handle to stop. */
   AutoCloseable subscribe(String sessionId, Consumer<SessionEvent> listener);
+
+  /** Removes every event of a deleted session. */
+  void deleteSession(String sessionId);
 }

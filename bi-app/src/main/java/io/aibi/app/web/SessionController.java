@@ -22,7 +22,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -69,11 +71,21 @@ public class SessionController {
    * @param text the message
    * @param fresh ask it as a new question, without the previous answer as context
    * @param choice the option picked on a clarification, when the message answers one
+   * @param datasets datasets the question is limited to (at most 3)
    */
   public record Message(
       @NotBlank @Size(max = 2000) String text,
       @Nullable Boolean fresh,
-      @Valid @Nullable Choice choice) {}
+      @Valid @Nullable Choice choice,
+      @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets) {}
+
+  /**
+   * Changes to a session.
+   *
+   * @param title new title
+   * @param pinned pin or unpin
+   */
+  public record SessionChange(@Nullable @Size(max = 200) String title, @Nullable Boolean pinned) {}
 
   /**
    * An option picked on a clarification.
@@ -101,6 +113,19 @@ public class SessionController {
     return agent.sessions(CurrentScope.get());
   }
 
+  @Audited("session.update")
+  @PatchMapping("/{id}")
+  public Session updateSession(@PathVariable String id, @RequestBody @Valid SessionChange change) {
+    return agent.updateSession(id, CurrentScope.get(), change.title(), change.pinned());
+  }
+
+  @Audited("session.delete")
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> deleteSession(@PathVariable String id) {
+    agent.deleteSession(id, CurrentScope.get());
+    return ResponseEntity.noContent().build();
+  }
+
   @Audited("session.message")
   @PostMapping("/{id}/messages")
   public ResponseEntity<Map<String, Object>> message(
@@ -115,7 +140,9 @@ public class SessionController {
     AgentService.Ask how =
         new AgentService.Ask(
             Boolean.TRUE.equals(msg.fresh()),
-            c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()));
+            c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
+            msg.datasets() == null ? List.of() : msg.datasets());
+    agent.limitedTo(how.datasets(), scope);
     executor.submit(() -> agent.ask(id, msg.text(), scope, how));
     return ResponseEntity.accepted()
         .body(Map.of("accepted", true, "settlementCards", cards.size()));

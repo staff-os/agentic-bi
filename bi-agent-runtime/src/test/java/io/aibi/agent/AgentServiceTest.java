@@ -192,4 +192,54 @@ class AgentServiceTest {
     List<SessionEvent> events = turn(sid, "上周GMV", guest);
     assertThat(last(events, EventType.ERROR).payload()).containsEntry("code", "PERMISSION_DENIED");
   }
+
+  @Test
+  void questionsCanBeLimitedToChosenDatasets() {
+    String sid = F.agent.createSession(alice, "限定").id();
+    AgentService.Ask inventory = new AgentService.Ask(false, null, List.of("ds_inventory"));
+    long before = F.events.after(sid, 0).size();
+    F.agent.ask(sid, "上周各大区期末库存", alice, inventory);
+    List<SessionEvent> ok = F.events.after(sid, before);
+    assertThat(last(ok, EventType.USER_MESSAGE).payload().get("datasets"))
+        .isEqualTo(List.of(Map.of("key", "ds_inventory", "name", "库存日快照")));
+    assertThat(types(ok)).contains(EventType.ANSWER);
+
+    before = F.events.after(sid, 0).size();
+    F.agent.ask(sid, "上周GMV", alice, inventory);
+    List<SessionEvent> outside = F.events.after(sid, before);
+    Map<String, Object> p = last(outside, EventType.OUT_OF_SCOPE).payload();
+    assertThat((String) p.get("text")).contains("GMV");
+    assertThat(p).containsEntry("question", "上周GMV");
+    assertThat(types(outside)).doesNotContain(EventType.ANSWER);
+  }
+
+  @Test
+  void limitingToUnknownOrTooManyDatasetsIsRefused() {
+    assertThatThrownBy(() -> F.agent.limitedTo(List.of("ds_nope"), alice))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("ds_nope");
+    assertThatThrownBy(() -> F.agent.limitedTo(List.of("a", "b", "c", "d"), alice))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("最多");
+  }
+
+  @Test
+  void sessionsCanBePinnedRenamedAndDeleted() {
+    Scope carol = DemoModel.analyst("carol", "华东");
+    String first = F.agent.createSession(carol, "第一个").id();
+    String second = F.agent.createSession(carol, "第二个").id();
+    F.agent.ask(first, "上周GMV", carol);
+
+    Session pinned = F.agent.updateSession(first, carol, " 置顶的 ", true);
+    assertThat(pinned.title()).isEqualTo("置顶的");
+    assertThat(F.agent.sessions(carol)).extracting(Session::id).startsWith(first, second);
+    assertThat(F.agent.updateSession(first, carol, null, false).title()).isEqualTo("置顶的");
+    assertThatThrownBy(() -> F.agent.updateSession(first, carol, "  ", null))
+        .isInstanceOf(BiException.class);
+    assertThatThrownBy(() -> F.agent.deleteSession(first, alice)).isInstanceOf(BiException.class);
+
+    F.agent.deleteSession(first, carol);
+    assertThat(F.agent.sessions(carol)).extracting(Session::id).containsExactly(second);
+    assertThat(F.events.after(first, 0)).isEmpty();
+  }
 }

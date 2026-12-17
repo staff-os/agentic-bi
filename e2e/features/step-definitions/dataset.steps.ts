@@ -174,7 +174,7 @@ Then('I should be refused access to datasets', async function (this: BiWorld) {
 When('I start a dataset from this table', async function (this: BiWorld) {
   await this.page.getByRole('button', { name: '新建数据集', exact: true }).click()
   await expect(
-    this.page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: '数据集' }),
+    this.page.getByRole('navigation', { name: '企业导航' }).getByRole('button', { name: '数据集' }),
   ).toHaveAttribute('aria-current', 'page')
 })
 

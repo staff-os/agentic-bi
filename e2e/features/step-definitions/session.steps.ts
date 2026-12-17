@@ -1,6 +1,40 @@
 import { Given, Then, When } from '@cucumber/cucumber'
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+
+/** Pages of the personal space, by the names the features use. */
+const MINE: Record<string, string> = {
+  问数: '新建任务',
+  看板: '我的看板',
+  分析: '我的分析',
+  订阅与告警: '我的订阅',
+  我的数据: '我的数据',
+}
+
+/** The tab bar of the 企业 space. */
+export const orgNav = (w: BiWorld): Locator => w.page.getByRole('navigation', { name: '企业导航' })
+
+/**
+ * Opens a page: one of the personal space's side bar entries, or a tab of the 企业 space (switching
+ * to it first).
+ */
+export async function openTab(w: BiWorld, tab: string): Promise<void> {
+  const mine = MINE[tab]
+  const space = w.page.getByRole('navigation', { name: '主导航' })
+  if (mine) {
+    await space.getByRole('button', { name: '我的', exact: true }).click()
+    const entry = w.page
+      .getByRole('navigation', { name: '我的导航' })
+      .getByRole('button', { name: mine })
+    await entry.click()
+    await expect(entry).toHaveAttribute('aria-current', 'page')
+    return
+  }
+  await space.getByRole('button', { name: '企业', exact: true }).click()
+  const entry = orgNav(w).getByRole('button', { name: tab, exact: true })
+  await entry.click()
+  await expect(entry).toHaveAttribute('aria-current', 'page')
+}
 
 Given('I am not signed in', async function (this: BiWorld) {
   await this.actor('anonymous')
@@ -17,13 +51,7 @@ Given('I am signed in as {string}', async function (this: BiWorld, user: string)
 })
 
 When('I open the {string} tab', async function (this: BiWorld, tab: string) {
-  await this.page
-    .getByRole('navigation', { name: '主导航' })
-    .getByRole('button', { name: tab })
-    .click()
-  await expect(
-    this.page.getByRole('navigation', { name: '主导航' }).getByRole('button', { name: tab }),
-  ).toHaveAttribute('aria-current', 'page')
+  await openTab(this, tab)
 })
 
 Then('I should see the demo users to sign in with', async function (this: BiWorld) {

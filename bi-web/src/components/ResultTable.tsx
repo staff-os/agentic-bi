@@ -2,30 +2,38 @@ import { formatCell } from '../lib/format'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
 
-/** Result rows with column labels, units and caliber lineage. */
-export function ResultTable({ result }: { result: QueryResult }) {
+/** Result rows with column labels, units and caliber lineage; only the lineage when rowsHidden. */
+export function ResultTable({
+  result,
+  rowsHidden = false,
+}: {
+  result: QueryResult
+  rowsHidden?: boolean
+}) {
   return (
     <div className="result">
-      <table aria-label="查询结果">
-        <thead>
-          <tr>
-            {result.columns.map((c) => (
-              <th key={c.name} scope="col" title={c.caliber ?? undefined}>
-                {c.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {result.rows.map((row, i) => (
-            <tr key={i}>
+      {!rowsHidden && (
+        <table aria-label="查询结果">
+          <thead>
+            <tr>
               {result.columns.map((c) => (
-                <td key={c.name}>{formatCell(row[c.name], c)}</td>
+                <th key={c.name} scope="col" title={c.caliber ?? undefined}>
+                  {c.label}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {result.rows.map((row, i) => (
+              <tr key={i}>
+                {result.columns.map((c) => (
+                  <td key={c.name}>{formatCell(row[c.name], c)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       <p className="lineage">
         口径：{result.lineage.calibers.join('、') || '—'}
         <FreshnessNote list={result.freshness} />

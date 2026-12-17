@@ -1,7 +1,9 @@
 package io.aibi.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -121,5 +123,45 @@ class AgentApiTest extends ApiTestSupport {
     String sid = newSession(alice);
     mvc.perform(json(post("/api/v1/sessions/" + sid + "/messages"), alice, q("{'text':''}")))
         .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void sessionsCanBePinnedRenamedAndDeletedByTheirOwner() throws Exception {
+    String alice = token("alice");
+    String sid = newSession(alice);
+    String renamed =
+        body(json(patch("/api/v1/sessions/" + sid), alice, q("{'title':'华东周报','pinned':true}")));
+    assertThat((String) JsonPath.read(renamed, "$.title")).isEqualTo("华东周报");
+    assertThat((Boolean) JsonPath.read(renamed, "$.pinned")).isTrue();
+    String listed = body(as(get("/api/v1/sessions"), alice));
+    assertThat((String) JsonPath.read(listed, "$[0].id")).isEqualTo(sid);
+
+    mvc.perform(json(patch("/api/v1/sessions/" + sid), token("bob"), q("{'pinned':false}")))
+        .andExpect(status().isForbidden());
+    mvc.perform(as(delete("/api/v1/sessions/" + sid), token("bob")))
+        .andExpect(status().isForbidden());
+    mvc.perform(as(delete("/api/v1/sessions/" + sid), alice)).andExpect(status().isNoContent());
+    mvc.perform(as(get("/api/v1/sessions/" + sid + "/history"), alice))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aQuestionCanBeLimitedToChosenDatasets() throws Exception {
+    String sam = token("sam");
+    String sid = newSession(sam);
+    mvc.perform(
+            json(
+                post("/api/v1/sessions/" + sid + "/messages"),
+                sam,
+                q("{'text':'上周GMV','datasets':['ds_nope']}")))
+        .andExpect(status().isBadRequest());
+    mvc.perform(
+            json(
+                post("/api/v1/sessions/" + sid + "/messages"),
+                sam,
+                q("{'text':'上周GMV','datasets':['ds_inventory']}")))
+        .andExpect(status().isAccepted());
+    List<Map<String, Object>> events = waitTurns(sid, sam, 1);
+    assertThat(types(events)).contains("out_of_scope").doesNotContain("answer");
   }
 }

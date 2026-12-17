@@ -31,6 +31,8 @@ export interface AskOptions {
   /** Ask without the previous answer as context. */
   fresh?: boolean
   choice?: Choice
+  /** Keys of the datasets the question is limited to. */
+  datasets?: string[]
 }
 
 export interface SavedQuestion {
@@ -149,7 +151,7 @@ export function turnContext(
     if (e.type === 'user_message') {
       asked = typeof e.payload.text === 'string' ? e.payload.text : ''
       fresh = e.payload.fresh === true
-    } else if (e.type === 'answer' || e.type === 'clarification') {
+    } else if (['answer', 'clarification', 'out_of_scope'].includes(e.type)) {
       out.set(e.seq, { asked, fresh })
     }
   }
@@ -160,11 +162,12 @@ export function turnContext(
 export function messageBody(
   text: string,
   opts: AskOptions = {},
-): { text: string; fresh?: boolean; choice?: Choice } {
+): { text: string; fresh?: boolean; choice?: Choice; datasets?: string[] } {
   return {
     text,
     ...(opts.fresh ? { fresh: true } : {}),
     ...(opts.choice ? { choice: opts.choice } : {}),
+    ...(opts.datasets && opts.datasets.length > 0 ? { datasets: opts.datasets } : {}),
   }
 }
 

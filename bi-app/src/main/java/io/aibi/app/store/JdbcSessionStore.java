@@ -27,7 +27,8 @@ public class JdbcSessionStore implements SessionStore {
 
   @Override
   public Optional<Session> find(String id) {
-    return jdbc.sql("SELECT id, tenant, owner, title, created_at FROM chat_session WHERE id = ?")
+    return jdbc.sql(
+            "SELECT id, tenant, owner, title, created_at, pinned FROM chat_session WHERE id = ?")
         .param(id)
         .query(JdbcSessionStore::row)
         .optional();
@@ -36,8 +37,8 @@ public class JdbcSessionStore implements SessionStore {
   @Override
   public List<Session> byOwner(String tenant, String owner) {
     return jdbc.sql(
-            "SELECT id, tenant, owner, title, created_at FROM chat_session"
-                + " WHERE tenant = ? AND owner = ? ORDER BY created_at DESC")
+            "SELECT id, tenant, owner, title, created_at, pinned FROM chat_session"
+                + " WHERE tenant = ? AND owner = ? ORDER BY pinned DESC, created_at DESC")
         .params(tenant, owner)
         .query(JdbcSessionStore::row)
         .list();
@@ -49,6 +50,19 @@ public class JdbcSessionStore implements SessionStore {
         rs.getString("tenant"),
         rs.getString("owner"),
         rs.getString("title"),
-        rs.getTimestamp("created_at").toInstant());
+        rs.getTimestamp("created_at").toInstant(),
+        rs.getBoolean("pinned"));
+  }
+
+  @Override
+  public void update(Session s) {
+    jdbc.sql("UPDATE chat_session SET title = ?, pinned = ? WHERE id = ?")
+        .params(s.title(), s.pinned(), s.id())
+        .update();
+  }
+
+  @Override
+  public void delete(String id) {
+    jdbc.sql("DELETE FROM chat_session WHERE id = ?").param(id).update();
   }
 }

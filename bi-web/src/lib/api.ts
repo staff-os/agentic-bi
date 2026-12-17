@@ -150,6 +150,13 @@ export const api = {
   sessions: () => call<SessionInfo[]>('/api/v1/sessions'),
   newSession: (title: string) =>
     call<SessionInfo>('/api/v1/sessions', { method: 'POST', body: JSON.stringify({ title }) }),
+  updateSession: (sessionId: string, change: { title?: string; pinned?: boolean }) =>
+    call<SessionInfo>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(change),
+    }),
+  deleteSession: (sessionId: string) =>
+    call<undefined>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
   send: (sessionId: string, text: string, opts: AskOptions = {}) =>
     call<{ accepted: boolean; settlementCards: number }>(`/api/v1/sessions/${sessionId}/messages`, {
       method: 'POST',

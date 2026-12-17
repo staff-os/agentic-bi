@@ -1873,6 +1873,16 @@
           "choice" : {
             "$ref" : "#/components/schemas/Choice"
           },
+          "datasets" : {
+            "items" : {
+              "maxLength" : 64,
+              "minLength" : 0,
+              "type" : "string"
+            },
+            "maxItems" : 3,
+            "minItems" : 0,
+            "type" : "array"
+          },
           "fresh" : {
             "type" : "boolean"
           },
@@ -3281,10 +3291,26 @@
           "owner" : {
             "type" : "string"
           },
+          "pinned" : {
+            "type" : "boolean"
+          },
           "tenant" : {
             "type" : "string"
           },
           "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SessionChange" : {
+        "properties" : {
+          "pinned" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "maxLength" : 200,
+            "minLength" : 0,
             "type" : "string"
           }
         },
@@ -7895,6 +7921,59 @@
             "application/json" : {
               "schema" : {
                 "$ref" : "#/components/schemas/NewSession"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Session"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "session-controller" ]
+      }
+    },
+    "/api/v1/sessions/{id}" : {
+      "delete" : {
+        "operationId" : "deleteSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "session-controller" ]
+      },
+      "patch" : {
+        "operationId" : "updateSession",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SessionChange"
               }
             }
           },

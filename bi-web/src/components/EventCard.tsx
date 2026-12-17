@@ -11,6 +11,7 @@ import {
   type AskOptions,
 } from '../lib/conversation'
 import { credibilityLabel } from '../lib/format'
+import { answerText, defaultView, sourceNames } from '../lib/workspace'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
@@ -200,8 +201,10 @@ function AnswerCard({
   canBuildDashboards,
   onOpenDashboard,
   onOpenAnalysis,
+  datasetNames,
 }: {
   event: SessionEvent
+  datasetNames: ReadonlyMap<string, string>
   asked: string
   onAsk: (text: string, opts?: AskOptions) => void
   onSaved?: () => void
@@ -215,10 +218,23 @@ function AnswerCard({
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<{ id: string; title: string } | null>(null)
   const [saved, setSaved] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const result = p.result as QueryResult | undefined
   const query = p.query as SemanticQuery | undefined
   const chart = p.chart as ChartSpec | undefined
+  const first = defaultView(chart)
+  const hasChart = first !== null
+  const [view, setView] = useState<'chart' | 'table'>(first ?? 'table')
+  const copy = async () => {
+    setError(null)
+    try {
+      await navigator.clipboard.writeText(answerText(p.text as string, result))
+      setCopied(true)
+    } catch {
+      setError('复制失败，请手动选择文字复制')
+    }
+  }
   const { conditions, followUp, suggestions, standalone } = answerExtras(p)
   const isSaved = saved || (standalone !== null && (savedQuestions?.has(standalone) ?? false))
   const understood = Array.isArray(p.understood) ? (p.understood as string[]) : []
@@ -234,8 +250,13 @@ function AnswerCard({
     }
   }
   return (
-    <section className="card answer" aria-label="回答">
-      <p>{p.text as string}</p>
+    <section className="answer" aria-label="回答">
+      <p className="conclusion">{p.text as string}</p>
+      {result && result.lineage.datasets.length > 0 && (
+        <p className="source-line">
+          数据来源：{sourceNames(result.lineage.datasets, datasetNames)}
+        </p>
+      )}
       {followUp && (
         <p className="follow-up">
           {followUpText(followUp)}
@@ -271,8 +292,18 @@ function AnswerCard({
       ) : (
         understood.length > 0 && <p className="understood">理解为：{understood.join('；')}</p>
       )}
-      {result && chart && <Chart spec={chart} result={result} />}
-      {result && <ResultTable result={result} />}
+      {result && hasChart && (
+        <div className="view-switch" role="group" aria-label="展示方式">
+          <button type="button" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>
+            图表
+          </button>
+          <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>
+            表格
+          </button>
+        </div>
+      )}
+      {result && chart && hasChart && view === 'chart' && <Chart spec={chart} result={result} />}
+      {result && <ResultTable result={result} rowsHidden={hasChart && view === 'chart'} />}
       {suggestions.length > 0 && (
         <div className="suggestions" role="group" aria-label="你还可以问">
           <span>你还可以问</span>
@@ -285,6 +316,10 @@ function AnswerCard({
       )}
       {result && (
         <div className="answer-actions">
+          <Feedback sessionId={event.sessionId} seq={event.seq} />
+          <button type="button" onClick={() => void copy()}>
+            复制
+          </button>
           {query && canBuildDashboards && (
             <button type="button" onClick={() => setAdding(true)}>
               添加到看板
@@ -306,7 +341,7 @@ function AnswerCard({
               {isSaved ? '★ 已收藏' : '☆ 收藏'}
             </button>
           )}
-          <Feedback sessionId={event.sessionId} seq={event.seq} />
+          {copied && <span role="status">已复制结论和表格</span>}
           {saved && standalone && <span role="status">已加入常用问题：{standalone}</span>}
           {error && <span role="alert">{error}</span>}
           {added && (
@@ -345,8 +380,11 @@ export function EventCard({
   canBuildDashboards = false,
   onOpenDashboard,
   onOpenAnalysis,
+  datasetNames = new Map(),
 }: {
   event: SessionEvent
+  /** Dataset names by key, for an answer's data source line. */
+  datasetNames?: ReadonlyMap<string, string>
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
   /** The message this answer or clarification answers. */
@@ -373,7 +411,20 @@ export function EventCard({
           canBuildDashboards={canBuildDashboards}
           onOpenDashboard={onOpenDashboard}
           onOpenAnalysis={onOpenAnalysis}
+          datasetNames={datasetNames}
         />
+      )
+    case 'out_of_scope':
+      return (
+        <section className="card out-of-scope" aria-label="不在所选数据中">
+          <p>{p.text as string}</p>
+          <button
+            type="button"
+            onClick={() => onAsk(p.question as string, { datasets: [], fresh: turn?.fresh })}
+          >
+            取消限定后重问
+          </button>
+        </section>
       )
     case 'clarification':
       return (

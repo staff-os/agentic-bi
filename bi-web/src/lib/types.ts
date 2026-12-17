@@ -9,6 +9,7 @@ export interface SessionInfo {
   id: string
   title: string
   createdAt: string
+  pinned?: boolean
 }
 
 export interface SessionEvent {

@@ -107,6 +107,11 @@ describe('turns', () => {
     expect(messageBody('x')).toEqual({ text: 'x' })
     const choice = { kind: 'replace', text: 'a', value: 'b', label: 'b' }
     expect(messageBody('x', { fresh: true, choice })).toEqual({ text: 'x', fresh: true, choice })
+    expect(messageBody('x', { datasets: [] })).toEqual({ text: 'x' })
+    expect(messageBody('x', { datasets: ['ds_trade'] })).toEqual({
+      text: 'x',
+      datasets: ['ds_trade'],
+    })
   })
 })
 

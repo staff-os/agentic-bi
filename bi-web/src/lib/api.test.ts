@@ -64,12 +64,16 @@ describe('api', () => {
   it('posts messages, plan confirmations and card actions', async () => {
     fetchMock.mockImplementation(async () => json({ accepted: true }))
     await api.send('s1', '上周GMV')
+    await api.updateSession('s 1', { pinned: true })
+    await api.deleteSession('s1')
     await api.confirmPlan('p1', { addDimensions: [], removeNodes: [] })
     await api.cardAction('c1', 'confirm')
     await api.cards()
     await api.demoUsers()
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
       '/api/v1/sessions/s1/messages',
+      '/api/v1/sessions/s%201',
+      '/api/v1/sessions/s1',
       '/api/v1/plans/p1/confirm',
       '/api/v1/evolution/cards/c1/confirm',
       '/api/v1/evolution/cards',

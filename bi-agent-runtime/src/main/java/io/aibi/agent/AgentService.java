@@ -35,6 +35,7 @@ import io.aibi.review.ReviewResult;
 import io.aibi.semantic.model.Dimension;
 import io.aibi.semantic.model.SemanticModel;
 import io.aibi.semantic.service.SemanticRepository;
+import io.aibi.semantic.service.SemanticSearch;
 import io.aibi.skill.Skill;
 import io.aibi.skill.SkillRegistry;
 import io.aibi.skill.SkillTier;
@@ -75,9 +76,20 @@ public final class AgentService {
    * @param fresh ask it as a new question, without the previous answer as context
    * @param choice the option picked on a clarification, if the message answers one
    */
-  public record Ask(boolean fresh, Turn.@Nullable Choice choice) {
+  public record Ask(boolean fresh, Turn.@Nullable Choice choice, List<String> datasets) {
     /** A plain message. */
     public static final Ask PLAIN = new Ask(false, null);
+
+    /** Most datasets a question may be limited to. */
+    public static final int MAX_DATASETS = 3;
+
+    public Ask {
+      datasets = datasets == null ? List.of() : List.copyOf(datasets);
+    }
+
+    public Ask(boolean fresh, Turn.@Nullable Choice choice) {
+      this(fresh, choice, List.of());
+    }
   }
 
   /** A plan and what it runs with. */
@@ -137,6 +149,31 @@ public final class AgentService {
     return sessions.byOwner(scope.tenant(), scope.userId());
   }
 
+  /** Renames or pins one of the caller's sessions. */
+  public Session updateSession(
+      String id, Scope scope, @Nullable String title, @Nullable Boolean pinned) {
+    Session s = session(id, scope);
+    if (title != null) {
+      String t = title.strip();
+      if (t.isEmpty()) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "会话标题不能为空");
+      }
+      s = s.withTitle(t);
+    }
+    if (pinned != null) {
+      s = s.withPinned(pinned);
+    }
+    sessions.update(s);
+    return s;
+  }
+
+  /** Deletes one of the caller's sessions with its events. */
+  public void deleteSession(String id, Scope scope) {
+    session(id, scope);
+    sessions.delete(id);
+    events.deleteSession(id);
+  }
+
   // ------------------------------------------------------------------ turns
 
   /** Handles one user message; progress goes to the session's event log. */
@@ -159,6 +196,10 @@ public final class AgentService {
     if (choice != null) {
       said.put("choice", choice.label());
     }
+    List<Map<String, String>> limited = limitedTo(how.datasets(), scope);
+    if (!limited.isEmpty()) {
+      said.put("datasets", limited);
+    }
     events.append(sessionId, EventType.USER_MESSAGE, said);
     try {
       String text =
@@ -169,7 +210,7 @@ public final class AgentService {
       events.append(sessionId, EventType.INTENT, Map.of("intent", intent.name()));
       if (intent == Intent.QUERY) {
         QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
-        answer(sessionId, text, scope, new Turn(previous, choice));
+        answer(sessionId, text, scope, new Turn(previous, choice), how.datasets());
       } else {
         propose(sessionId, text, intent, scope);
       }
@@ -190,9 +231,56 @@ public final class AgentService {
     return null;
   }
 
-  private void answer(String sessionId, String message, Scope scope, Turn turn) {
+  /**
+   * The datasets a question is limited to, as {@code key} and {@code name}; refuses ones that do
+   * not exist or that the user may not see.
+   */
+  public List<Map<String, String>> limitedTo(List<String> keys, Scope scope) {
+    if (keys.size() > Ask.MAX_DATASETS) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "最多限定 " + Ask.MAX_DATASETS + " 个数据集");
+    }
     SemanticModel model = semantics.current();
-    ParseOutcome outcome = parser.parse(message, model, scope, turn);
+    List<Map<String, String>> out = new ArrayList<>();
+    for (String key : keys) {
+      var ds = model.dataset(key).orElse(null);
+      if (ds == null || !SemanticSearch.visible(model, ds.domain(), scope)) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "数据集 " + key + " 不存在或你无权访问");
+      }
+      out.add(Map.of("key", ds.key(), "name", ds.name()));
+    }
+    return out;
+  }
+
+  /** The model with only the metrics computed on the given datasets (all when none are given). */
+  static SemanticModel limitTo(SemanticModel model, List<String> datasets) {
+    if (datasets.isEmpty()) {
+      return model;
+    }
+    SemanticModel.Builder b = model.toBuilder();
+    for (var m : model.metrics()) {
+      if (model.datasetsOf(m.key()).stream().noneMatch(datasets::contains)) {
+        b.removeMetric(m.key());
+      }
+    }
+    return b.build();
+  }
+
+  private void answer(
+      String sessionId, String message, Scope scope, Turn turn, List<String> datasets) {
+    SemanticModel model = semantics.current();
+    if (!datasets.isEmpty()) {
+      List<String> outside = outsideMetrics(message, model, scope, turn, datasets);
+      if (!outside.isEmpty()) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("text", "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。");
+        p.put("question", message);
+        p.put("metrics", outside);
+        events.append(sessionId, EventType.OUT_OF_SCOPE, p);
+        events.append(sessionId, EventType.TURN_DONE, Map.of());
+        return;
+      }
+    }
+    ParseOutcome outcome = parser.parse(message, limitTo(model, datasets), scope, turn);
     if (outcome instanceof ParseOutcome.Clarify c) {
       clarify(sessionId, message, c);
       return;
@@ -228,6 +316,22 @@ public final class AgentService {
         suggestions.forAnswer(frame, model, scope, f -> answerable(f, model, scope)));
     events.append(sessionId, EventType.ANSWER, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of());
+  }
+
+  /**
+   * Names of the metrics the question asks for, read against all data, that are not computed on any
+   * of the chosen datasets.
+   */
+  private List<String> outsideMetrics(
+      String message, SemanticModel model, Scope scope, Turn turn, List<String> datasets) {
+    if (parser.parse(message, model, scope, turn) instanceof ParseOutcome.Understood u) {
+      return u.query().metrics().stream()
+          .map(m -> m.metric())
+          .filter(k -> model.datasetsOf(k).stream().noneMatch(datasets::contains))
+          .map(k -> model.metric(k).map(x -> x.name()).orElse(k))
+          .toList();
+    }
+    return List.of();
   }
 
   private boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
