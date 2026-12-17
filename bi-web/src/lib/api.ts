@@ -4,6 +4,7 @@ import {
   type AskOptions,
   type SavedQuestion,
 } from './conversation'
+import { apiUrl, isPortalContext, postSessionExpired } from './portal'
 import { SseParser } from './sse'
 import type {
   AnalysisLayout,
@@ -117,13 +118,27 @@ export const auth = {
   clear: () => sessionStorage.removeItem(TOKEN_KEY),
 }
 
+/** Current signed-in user summary from {@code /api/v1/auth/me}. */
+export interface AuthMe {
+  userId: string
+  displayName: string
+  email: string | null
+  tenant: string
+  roles: string[]
+  clearance: number
+  authMode: 'staffos' | 'jwt' | string
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   const token = auth.token()
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-  const res = await fetch(path, { ...init, headers })
+  const res = await fetch(apiUrl(path), { ...init, headers })
   if (!res.ok) {
+    if (res.status === 401 && !token && isPortalContext() && path !== '/api/v1/auth/me') {
+      postSessionExpired('unauthorized')
+    }
     const body = (await res.json().catch(() => ({}))) as {
       code?: string
       message?: string
@@ -141,6 +156,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  me: () => call<AuthMe>('/api/v1/auth/me'),
   demoUsers: () => call<Record<string, DemoUser>>('/api/v1/dev/users'),
   signIn: async (user: string) => {
     const r = await call<{ token: string }>(`/api/v1/dev/token/${encodeURIComponent(user)}`, {
@@ -207,7 +223,9 @@ export const api = {
     const headers = new Headers()
     const token = auth.token()
     if (token) headers.set('Authorization', `Bearer ${token}`)
-    const res = await fetch(`/api/v1/results/${encodeURIComponent(resultId)}/csv`, { headers })
+    const res = await fetch(apiUrl(`/api/v1/results/${encodeURIComponent(resultId)}/csv`), {
+      headers,
+    })
     if (!res.ok) throw new ApiError(res.status, 'HTTP_' + res.status, '导出失败')
     return res.blob()
   },
@@ -443,7 +461,7 @@ export function followSession(
         const token = auth.token()
         if (token) headers.Authorization = `Bearer ${token}`
         if (lastSeq > 0) headers['Last-Event-ID'] = String(lastSeq)
-        const res = await fetch(`/api/v1/sessions/${sessionId}/events`, {
+        const res = await fetch(apiUrl(`/api/v1/sessions/${sessionId}/events`), {
           headers,
           signal: controller.signal,
         })
@@ -516,7 +534,7 @@ function dashboardApi() {
       const headers = new Headers({ 'Content-Type': 'application/json' })
       const token = auth.token()
       if (token) headers.set('Authorization', `Bearer ${token}`)
-      const res = await fetch(`${one(id)}/export`, {
+      const res = await fetch(apiUrl(`${one(id)}/export`), {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -568,7 +586,7 @@ function analysisApi() {
       const headers = new Headers({ 'Content-Type': 'application/json' })
       const token = auth.token()
       if (token) headers.set('Authorization', `Bearer ${token}`)
-      const res = await fetch(`/api/v1/analysis/export${query({ format, title })}`, {
+      const res = await fetch(apiUrl(`/api/v1/analysis/export${query({ format, title })}`), {
         method: 'POST',
         headers,
         body: JSON.stringify(layout),

@@ -29,13 +29,35 @@ public final class ScopeAuthentication extends AbstractAuthenticationToken {
    * @param jwt the token
    */
   public ScopeAuthentication(Scope scope, Scope identity, Jwt jwt) {
+    this(
+        scope,
+        identity,
+        jwt.getTokenValue(),
+        jwt.getClaimAsString("name"),
+        jwt.getClaimAsString("email"));
+  }
+
+  /**
+   * An authentication built from a non-JWT trusted session (such as StaffOS gateway BFF).
+   *
+   * @param scope the effective scope: identity plus platform grants
+   * @param identity the identity carried by the upstream session
+   * @param credential opaque credential identifier
+   * @param displayName user display name, or null to fall back to {@code scope.userId()}
+   * @param email user email, if any
+   */
+  public ScopeAuthentication(
+      Scope scope,
+      Scope identity,
+      String credential,
+      @Nullable String displayName,
+      @Nullable String email) {
     super(scope.roles().stream().map(r -> new SimpleGrantedAuthority("ROLE_" + r)).toList());
     this.scope = scope;
     this.identity = identity;
-    this.token = jwt.getTokenValue();
-    String name = jwt.getClaimAsString("name");
-    this.displayName = name == null || name.isBlank() ? scope.userId() : name;
-    this.email = jwt.getClaimAsString("email");
+    this.token = credential;
+    this.displayName = displayName == null || displayName.isBlank() ? scope.userId() : displayName;
+    this.email = email;
     setAuthenticated(true);
   }
 

@@ -51,6 +51,24 @@ cd bi-web && npm install && npm run dev
 
 可以试试：“上周各大区GMV”、“近8周GMV趋势”、“为什么上周华东GMV下滑了”（演示数据在上周植入了华东直播渠道的下滑和对应的业务事件）、“华东一区就是华东”（生成别名沉淀卡片）。
 
+## StaffOS Platform 集成与容器化部署
+
+仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
+
+- [deploy/docker-compose.yml](deploy/docker-compose.yml)：独立元数据库（PostgreSQL 16）、后端 `bi-api` 与前端 `bi-web`（Nginx），加入外部网络 `platform_net`，对外统一经 StaffOS `platform-gateway` 暴露。
+- [deploy/.env.example](deploy/.env.example)：部署环境变量模板（所有密钥占位符部署时需替换为随机值）。
+- [deploy/staffos/product-manifest.yaml](deploy/staffos/product-manifest.yaml)（同步由后端 `GET /.well-known/staffos-manifest.yaml` 提供）：声明产品标识 `bi`（智析 BI）、前端路由 `/apps/bi`、后端路由 `/api/bi`（`stripPrefix: 2`）、入口权限 `bi:entry` 与 4 套角色模板（`bi:viewer`、`bi:analyst`、`bi:steward`、`bi:admin`）。
+
+| StaffOS 集成配置 | 说明 |
+| --- | --- |
+| `bi.security.staffos.enabled` / `BI_SECURITY_STAFFOS_ENABLED` | 启用 StaffOS 网关 BFF 会话认证（默认 `false`）；未携带 `Bearer` 令牌时校验 `STAFFOS_SID` 与 `X-Platform-*` 头并回查网关 `/auth/me` |
+| `bi.security.staffos.gateway-url` / `BI_SECURITY_STAFFOS_GATEWAY_URL` | 内部网关地址（如 `http://platform-gateway:20000`） |
+| `bi.security.staffos.product-key` / `BI_SECURITY_STAFFOS_PRODUCT_KEY` | 校验用户授权的产品标识（默认 `bi`） |
+| `bi.security.staffos.cache-ttl` / `BI_SECURITY_STAFFOS_CACHE_TTL` | 已校验会话上下文的短期缓存时长（默认 `15s`） |
+| `bi.platform.demo.enabled` / `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`，演示/验收环境可设为 `true`） |
+
+前端 `bi-web` 使用相对资源路径（`base: './'`），在 `/apps/<productKey>/` 下自动将 `/api/...` 请求路由至 `/api/<productKey>/api/...`，并通过同源 `postMessage`（频道 `staffos-platform-portal-v1`）与 StaffOS 门户联动浅色/深色主题、浏览器标题（`ROUTE_SYNC`）和会话过期（`SESSION_EXPIRED`）。
+
 ## 数据源配置
 
 | 配置 | 说明 |
