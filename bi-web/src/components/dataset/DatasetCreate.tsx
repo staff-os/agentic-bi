@@ -3,6 +3,7 @@ import { ApiError, api } from '../../lib/api'
 import { uniqueKey, type CreateRequest, type Options } from '../../lib/dataset'
 import type { TableSummary } from '../../lib/datasource'
 import { Field } from '../Field'
+import { TableTreePicker } from './TableTreePicker'
 
 type Errors = Partial<Record<keyof CreateRequest, string>>
 
@@ -36,6 +37,7 @@ export function DatasetCreate({
     ...(preset ? { key: keyFor(preset.table) } : {}),
   })
   const [keyTouched, setKeyTouched] = useState(false)
+  const [selectedSchema, setSelectedSchema] = useState<string | null>(null)
   const [tables, setTables] = useState<TableSummary[] | null>(null)
   const [q, setQ] = useState('')
   const [errors, setErrors] = useState<Errors>({})
@@ -57,11 +59,13 @@ export function DatasetCreate({
   const set = <K extends keyof CreateRequest>(k: K, v: CreateRequest[K]) =>
     setForm((f) => ({ ...f, [k]: v }))
 
-  const pickTable = (name: string) => {
+  const pickTable = (table: TableSummary) => {
+    setSelectedSchema(table.schema)
+    setErrors((prev) => (prev.table ? { ...prev, table: undefined } : prev))
     setForm((f) => ({
       ...f,
-      table: name,
-      key: keyTouched ? f.key : keyFor(name),
+      table: table.name,
+      key: keyTouched ? f.key : keyFor(table.name),
     }))
   }
 
@@ -90,10 +94,6 @@ export function DatasetCreate({
     }
   }
 
-  const needle = q.trim().toLowerCase()
-  const shown = (tables ?? []).filter(
-    (t) => !needle || t.name.toLowerCase().includes(needle) || (t.remarks ?? '').includes(q.trim()),
-  )
   return (
     <>
       <button type="button" className="link back" onClick={onCancel}>
@@ -125,6 +125,9 @@ export function DatasetCreate({
                     value={form.dataSource}
                     onChange={(e) => {
                       setTables(null)
+                      setSelectedSchema(null)
+                      setQ('')
+                      setErrors((prev) => (prev.table ? { ...prev, table: undefined } : prev))
                       setForm((f) => ({ ...f, dataSource: e.target.value, table: '' }))
                     }}
                   >
@@ -141,7 +144,7 @@ export function DatasetCreate({
                   <input
                     id={id}
                     type="search"
-                    placeholder="表名或注释"
+                    placeholder="表名、Schema 或注释"
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
                   />
@@ -152,27 +155,17 @@ export function DatasetCreate({
             {tables?.length === 0 && (
               <p className="empty">这个数据源还没有同步到表，请先在数据源详情中同步元数据。</p>
             )}
-            {shown.length > 0 && (
-              <div className="table-picker" role="radiogroup" aria-label="主表">
-                {shown.map((t) => (
-                  <label
-                    key={`${t.schema}.${t.name}`}
-                    className={form.table === t.name ? 'picked' : ''}
-                  >
-                    <input
-                      type="radio"
-                      name="table"
-                      value={t.name}
-                      checked={form.table === t.name}
-                      onChange={() => pickTable(t.name)}
-                    />
-                    <span className="mono">{t.name}</span>
-                    <span className="muted">
-                      {t.remarks || '无注释'} · {t.columnCount} 列
-                    </span>
-                  </label>
-                ))}
-              </div>
+            {tables && tables.length > 0 && (
+              <TableTreePicker
+                key={form.dataSource}
+                dataSourceKey={form.dataSource}
+                tables={tables}
+                query={q}
+                onClearQuery={() => setQ('')}
+                selectedTable={form.table}
+                selectedSchema={selectedSchema}
+                onSelect={pickTable}
+              />
             )}
             {errors.table && <p className="error">{errors.table}</p>}
           </fieldset>
