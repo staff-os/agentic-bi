@@ -46,6 +46,11 @@ public enum Dialect {
         default -> throw new IllegalArgumentException("Unsupported grain " + grain);
       };
     }
+    if (this == H2 && "week".equals(grain)) {
+      // H2's DATE_TRUNC('week', ...) uses the JVM locale's first day of week (Sunday in en_US),
+      // whereas iso_week always truncates to Monday like PostgreSQL and StarRocks.
+      return "CAST(DATE_TRUNC('iso_week', " + expr + ") AS DATE)";
+    }
     return "CAST(DATE_TRUNC('" + grain + "', " + expr + ") AS DATE)";
   }
 }

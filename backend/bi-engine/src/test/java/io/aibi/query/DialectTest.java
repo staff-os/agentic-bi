@@ -23,8 +23,16 @@ class DialectTest {
 
   @Test
   void otherDialectsUseDateTrunc() {
+    assertThat(Dialect.of("h2").bucket("x", "week"))
+        .isEqualTo("CAST(DATE_TRUNC('iso_week', x) AS DATE)");
+    assertThat(Dialect.of("h2").bucket("x", "month"))
+        .isEqualTo("CAST(DATE_TRUNC('month', x) AS DATE)");
+    assertThat(Dialect.of("postgresql").bucket("x", "week"))
+        .isEqualTo("CAST(DATE_TRUNC('week', x) AS DATE)");
     assertThat(Dialect.of("postgresql").bucket("x", "month"))
         .isEqualTo("CAST(DATE_TRUNC('month', x) AS DATE)");
+    assertThat(Dialect.of("starrocks").bucket("x", "week"))
+        .isEqualTo("CAST(DATE_TRUNC('week', x) AS DATE)");
     assertThat(Dialect.of("doris")).isEqualTo(Dialect.STARROCKS);
     assertThatThrownBy(() -> Dialect.of("oracle")).isInstanceOf(IllegalArgumentException.class);
   }
