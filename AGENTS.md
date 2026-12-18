@@ -1,0 +1,32 @@
+# AGENTS.md — 智析 BI（agentic-bi）仓库协作与工程指南
+
+本文件为所有在 `bi-platform` 仓库中协作的开发者与 AI Agent 提供全局架构边界、UI 设计规范引用与交付门禁。子模块规范见 [`bi-web/AGENTS.md`](./bi-web/AGENTS.md) 与 [`e2e/AGENTS.md`](./e2e/AGENTS.md)。
+
+## 1. 仓库结构
+
+- `backend/`：Spring Boot 4（Java 21）模块化单体后端（语义层编译 `sq/1`、Apache Calcite、快慢双路径 Agent、隔离审查 `bi-review`、行列级权限引擎）
+- `bi-web/`：React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + ECharts 6 前端工作台
+- `bi-api-contract/`：前后端接口契约
+- `e2e/`：Playwright + Cucumber 端到端与 WCAG 2.1 AA 无障碍回归套件
+- `docs/`：设计文档（`docs/design/`）与交互原型（`docs/prototypes/`）
+
+## 2. UI 设计系统强制约束
+
+进行任何前端界面开发、样式调整或组件重构前，**必须先阅读**：
+1. 根目录 [`DESIGN.md`](./DESIGN.md)：**石墨极简（Monochrome Graphite）** 设计 Token、85/10/5 色彩克制定律、双栏研报架构（Dialogue + Research Artifact）规范。
+2. [`bi-web/AGENTS.md`](./bi-web/AGENTS.md)：HeroUI v3 / Tailwind v4 类名防碰撞规则、表单排版 5 条铁律、E2E 语义钩子清单。
+
+**核心红线**：
+- 严禁回退为高饱和蓝气泡、多色亮绿「完成」药丸堆砌或无层次灰框布局；一切颜色必须绑定 `src/styles/tokens.css` 语义变量。
+- 对话区底部 `Composer` 必须采用零遮挡停靠布局（`shrink-0`），不得浮盖裁切对话正文。
+- 所有改动必须完整保留 `docs/design/ui-design-system.md` 第 5 节列出的无障碍角色与 E2E 语义类名。
+
+## 3. 构建与验证门禁
+
+- **前端门禁**（在 `bi-web/` 下执行）：
+  ```bash
+  npm run check   # prettier + eslint(--max-warnings 0) + tsc + vitest(含 formGuardrails)
+  npm run build   # 生产构建校验
+  ```
+- **后端验证**（如改动 Java 代码）：在 `backend/` 执行 `mvn test` 或对应模块测试。
+- **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。

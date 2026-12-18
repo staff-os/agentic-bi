@@ -1,6 +1,7 @@
 /*
- * 智析 BI Design Tokens — HeroUI v3 semantic bridge + StaffOS Portal 3-theme support
- * (light / dark / blue-nssa).
+ * 智析 BI Design Tokens — Monochrome Graphite (light) + Executive Midnight Slate (dark)
+ * + StaffOS Portal blue-nssa compatibility.
+ * See DESIGN.md for the 85/10/5 color discipline and elevation architecture.
  */
 @layer theme {
   :root,
@@ -10,14 +11,18 @@
     --field-border-width: 1px;
     --field-border: var(--border);
 
-    /* Enterprise cobalt-blue accent with WCAG AA contrast (>= 4.5:1) on white text */
-    --accent: oklch(0.546 0.215 262.88);
-    --accent-foreground: oklch(100% 0 0);
+    /* Monochrome Graphite primary control ink (Obsidian #18181B) */
+    --accent: #18181b;
+    --accent-foreground: #ffffff;
+    --accent-hover: #27272a;
+    --accent-soft: #f4f4f5;
+    --accent-soft-foreground: #18181b;
+    --accent-soft-hover: #e4e4e7;
 
     --font-sans:
-      'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
+      'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB',
       'Microsoft YaHei', sans-serif;
-    --font-mono: ui-monospace, 'JetBrains Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
     /* Legacy variable aliases so every view shares HeroUI tokens consistently */
     --bg: var(--background);
@@ -32,35 +37,102 @@
   :root,
   .light,
   [data-theme='light'] {
-    --background: oklch(0.976 0.002 264);
-    --surface: oklch(100% 0 0);
-    --surface-secondary: oklch(0.962 0.003 264);
-    --surface-tertiary: oklch(0.942 0.004 264);
-    --border: oklch(0.905 0.006 264);
-    --separator: oklch(0.925 0.005 264);
-    --muted: oklch(0.495 0.015 264);
-    --field-border: oklch(0.875 0.008 264);
-    --surface-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 0 0 1px rgba(15, 23, 42, 0.04);
+    color-scheme: light;
+    --background: #fafafa;
+    --surface: #ffffff;
+    --surface-foreground: #18181b;
+    --surface-secondary: #f4f4f5;
+    --surface-tertiary: #e4e4e7;
+    --overlay: #ffffff;
+    --overlay-foreground: #18181b;
+    --foreground: #18181b;
+    --muted: #71717a;
+    --border: rgba(24, 24, 27, 0.11);
+    --separator: rgba(24, 24, 27, 0.08);
+    --field-background: #ffffff;
+    --field-foreground: #18181b;
+    --field-border: rgba(24, 24, 27, 0.14);
+    --field-border-hover: rgba(24, 24, 27, 0.28);
+    --field-hover: #fafafa;
+    --focus: #18181b;
+
+    /* Single Mineral Teal semantic accent (citations, verified badges, dataset pills) */
+    --bi-teal: #0f766e;
+    --bi-teal-soft: rgba(15, 118, 110, 0.085);
+    --bi-teal-border: rgba(15, 118, 110, 0.24);
+    --bi-code-bg: #18181b;
+    --bi-code-fg: #e4e4e7;
+
+    /* Restrained Data-Only Semantics */
+    --success: #0f766e;
+    --success-foreground: #ffffff;
+    --success-soft: rgba(15, 118, 110, 0.085);
+    --success-soft-foreground: #0f766e;
+    --danger: #be123c;
+    --danger-foreground: #ffffff;
+    --danger-soft: rgba(190, 18, 60, 0.08);
+    --danger-soft-foreground: #be123c;
+    --warning: #b45309;
+    --warning-foreground: #ffffff;
+    --warning-soft: rgba(180, 83, 9, 0.09);
+    --warning-soft-foreground: #92400e;
+
+    --surface-shadow: 0 1px 2px 0 rgba(24, 24, 27, 0.04), 0 0 0 1px rgba(24, 24, 27, 0.06);
     --card-shadow-hover:
-      0 8px 20px -6px rgba(15, 23, 42, 0.09), 0 2px 6px -2px rgba(15, 23, 42, 0.04);
+      0 6px 18px -6px rgba(24, 24, 27, 0.1), 0 2px 6px -2px rgba(24, 24, 27, 0.04),
+      0 0 0 1px rgba(24, 24, 27, 0.12);
   }
 
+  /* Executive Midnight Slate (Unified Hue-222 Dark Elevation) */
   .dark,
   [data-theme='dark'] {
-    --accent: oklch(0.64 0.185 258);
-    --accent-foreground: oklch(100% 0 0);
-    --background: oklch(0.145 0.012 262);
-    --surface: oklch(0.195 0.014 262);
-    --surface-secondary: oklch(0.235 0.015 262);
-    --surface-tertiary: oklch(0.275 0.016 262);
-    --overlay: oklch(0.215 0.015 262);
-    --border: oklch(0.295 0.016 262);
-    --separator: oklch(0.26 0.014 262);
-    --field-background: oklch(0.175 0.012 262);
-    --field-border: oklch(0.32 0.018 262);
-    --muted: oklch(0.71 0.015 262);
-    --surface-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
-    --card-shadow-hover: 0 12px 28px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.14);
+    color-scheme: dark;
+    --accent: #3b82f6;
+    --accent-foreground: #ffffff;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --accent-soft-foreground: #93c5fd;
+    --accent-soft-hover: rgba(59, 130, 246, 0.22);
+
+    --background: #0f172a;
+    --surface: #131d33;
+    --surface-foreground: #f1f5f9;
+    --surface-secondary: #0b111e;
+    --surface-tertiary: #1a2642;
+    --overlay: #162038;
+    --overlay-foreground: #f1f5f9;
+    --foreground: #f1f5f9;
+    --muted: #94a3b8;
+    --border: rgba(148, 163, 184, 0.16);
+    --separator: rgba(148, 163, 184, 0.12);
+    --field-background: #0c1322;
+    --field-foreground: #f1f5f9;
+    --field-border: rgba(148, 163, 184, 0.22);
+    --field-border-hover: rgba(148, 163, 184, 0.36);
+    --field-hover: #131d33;
+    --focus: #60a5fa;
+
+    --bi-teal: #2dd4bf;
+    --bi-teal-soft: rgba(45, 212, 191, 0.12);
+    --bi-teal-border: rgba(45, 212, 191, 0.28);
+    --bi-code-bg: #080d18;
+    --bi-code-fg: #e2e8f0;
+
+    --success: #34d399;
+    --success-foreground: #06281c;
+    --success-soft: rgba(52, 211, 153, 0.12);
+    --success-soft-foreground: #34d399;
+    --danger: #f87171;
+    --danger-foreground: #2b090c;
+    --danger-soft: rgba(248, 113, 113, 0.13);
+    --danger-soft-foreground: #fca5a5;
+    --warning: #fbbf24;
+    --warning-foreground: #291a03;
+    --warning-soft: rgba(251, 191, 36, 0.13);
+    --warning-soft-foreground: #fcd34d;
+
+    --surface-shadow: 0 0 0 1px rgba(148, 163, 184, 0.14);
+    --card-shadow-hover: 0 10px 26px -8px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(148, 163, 184, 0.24);
   }
 
   /* StaffOS NSSA Enterprise Blue theme */
@@ -72,6 +144,11 @@
     --accent-soft: #e8f1ff;
     --accent-soft-foreground: #1248d6;
     --accent-soft-hover: #d9e8ff;
+    --bi-teal: #165dff;
+    --bi-teal-soft: #e8f1ff;
+    --bi-teal-border: rgba(22, 93, 255, 0.24);
+    --bi-code-bg: #14223a;
+    --bi-code-fg: #e8effa;
     --success: #00b42a;
     --success-foreground: #ffffff;
     --success-soft: #e8ffea;

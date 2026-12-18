@@ -1,4 +1,4 @@
-import { Button, Chip } from '@heroui/react'
+import { Button } from '@heroui/react'
 import {
   BarChart2,
   Check,
@@ -70,24 +70,23 @@ function PlanCard({
     }
   }
   const doneCount = nodes.filter((n) => n.status === 'DONE').length
-  const allDone = nodes.length > 0 && doneCount === nodes.length
   return (
     <section
-      className="card plan flex flex-col gap-3.5 rounded-2xl border border-border/90 bg-surface-secondary/35 p-4"
+      className="card plan flex flex-col gap-3 rounded-xl border border-separator bg-surface p-4"
       aria-label="分析计划"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-start gap-2.5">
           <span
             aria-hidden="true"
-            className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground"
+            className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-secondary text-foreground"
           >
-            <ListChecks className="h-4 w-4" />
+            <ListChecks className="h-3.5 w-3.5" />
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="m-0 text-sm font-semibold text-foreground">分析计划</h3>
-              <span className="mono rounded-md bg-surface px-1.5 py-0.5 text-[11px] text-muted ring-1 ring-separator">
+              <h3 className="m-0 text-[13.5px] font-semibold text-foreground">分析计划</h3>
+              <span className="mono rounded bg-surface-secondary px-1.5 py-0.5 text-[11px] text-muted">
                 {payload.skill as string}
               </span>
             </div>
@@ -97,18 +96,22 @@ function PlanCard({
           </div>
         </div>
         {nodes.length > 0 && (
-          <Chip size="sm" variant="soft" color={allDone ? 'success' : 'accent'} className="bi-num">
-            {doneCount}/{nodes.length} 已完成
-          </Chip>
+          <span className="bi-num text-xs font-medium text-muted">
+            {doneCount} / {nodes.length} 已完成
+          </span>
         )}
       </div>
 
-      <ol className="relative m-0 ml-3 flex list-none flex-col gap-2.5 border-l border-border/90 py-0.5 pl-5">
+      <ol className="relative m-0 ml-2.5 flex list-none flex-col gap-2.5 border-l border-separator py-0.5 pl-5">
         {nodes.map((n, idx) => {
           const isDone = n.status === 'DONE'
           const isRunning = n.status === 'RUNNING'
           const isFailed = n.status === 'FAILED'
-          const color = isDone ? 'success' : isRunning ? 'accent' : isFailed ? 'danger' : 'default'
+          const statusTone = isFailed
+            ? 'text-danger'
+            : isRunning
+              ? 'text-foreground font-semibold'
+              : 'text-muted'
           return (
             <li key={n.id} data-status={n.status} className="relative flex flex-col gap-0.5">
               <span
@@ -116,13 +119,13 @@ function PlanCard({
                 className="absolute top-0.5 -left-[27px] flex h-4 w-4 items-center justify-center rounded-full bg-surface"
               >
                 {isDone ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-success-soft-foreground" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-muted" />
                 ) : isRunning ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-foreground" />
                 ) : isFailed ? (
                   <XCircle className="h-3.5 w-3.5 text-danger" />
                 ) : (
-                  <Circle className="h-3 w-3 text-muted/60" />
+                  <Circle className="h-3 w-3 text-muted/50" />
                 )}
               </span>
               <div className="flex items-center justify-between gap-2 text-[13px]">
@@ -130,9 +133,9 @@ function PlanCard({
                   <span className="bi-num mr-1 text-xs text-muted">{idx + 1}.</span>
                   {n.title}
                 </span>
-                <Chip size="sm" variant="soft" color={color} className="status shrink-0">
+                <span className={`status mono shrink-0 text-[11px] ${statusTone}`}>
                   {STATUS[n.status] ?? n.status}
-                </Chip>
+                </span>
               </div>
               {n.summary && (
                 <p className="summary m-0 text-xs leading-relaxed text-muted">{n.summary}</p>
@@ -161,11 +164,13 @@ function PlanCard({
 function ReportCard({ report }: { report: Report }) {
   return (
     <section
-      className="card report flex flex-col gap-3.5 rounded-2xl border border-border bg-surface p-5 shadow-xs"
+      className="card report flex flex-col gap-3 rounded-xl border border-separator bg-surface p-4"
       aria-label="分析报告"
     >
-      <h3 className="m-0 text-base font-semibold tracking-tight text-foreground">{report.title}</h3>
-      <p className="conclusion m-0 rounded-xl border-l-3 border-accent bg-accent-soft/55 px-4 py-3 text-sm leading-relaxed font-medium text-foreground">
+      <h3 className="m-0 text-[15px] font-semibold tracking-tight text-foreground">
+        {report.title}
+      </h3>
+      <p className="conclusion bi-callout-stripe m-0 text-[13.5px] leading-relaxed font-medium text-foreground">
         {report.conclusion}
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
@@ -173,7 +178,7 @@ function ReportCard({ report }: { report: Report }) {
           <li
             key={i}
             data-kind={c.kind}
-            className="flex items-start gap-2.5 rounded-xl bg-surface-secondary/45 px-3.5 py-2.5 text-[13px] leading-relaxed"
+            className="flex items-start gap-2.5 rounded-lg border border-separator/80 bg-background px-3 py-2 text-[13px] leading-relaxed"
           >
             {c.kind === 'INFERENCE' && <span className="tag accent mt-0.5 shrink-0">推断</span>}
             <span>{c.text}</span>
@@ -188,16 +193,14 @@ function ReviewCard({ review }: { review: Review }) {
   const pass = review.verdict === 'PASS'
   return (
     <section
-      className={`card review flex flex-col gap-2 rounded-xl border p-3.5 text-xs ${
-        pass
-          ? 'border-success/30 bg-success-soft/50 text-foreground'
-          : 'border-warning/35 bg-warning-soft/50 text-foreground'
+      className={`card review bi-callout-stripe flex flex-col gap-1.5 text-xs ${
+        pass ? 'bi-callout-teal' : 'bi-callout-danger'
       }`}
       aria-label="审查结论"
     >
-      <p className="m-0 flex flex-wrap items-center gap-1.5">
+      <p className="m-0 flex flex-wrap items-center gap-1.5 text-foreground">
         <ShieldCheck
-          className={`h-4 w-4 shrink-0 ${pass ? 'text-success-soft-foreground' : 'text-warning-soft-foreground'}`}
+          className={`h-4 w-4 shrink-0 ${pass ? 'text-success-soft-foreground' : 'text-danger'}`}
           aria-hidden="true"
         />
         <span>

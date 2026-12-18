@@ -517,6 +517,139 @@
     color: var(--accent-soft-foreground);
   }
 
+  /* Monochrome Graphite: Mineral Teal semantic pills & badges */
+  .bi-teal-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    background: var(--bi-teal-soft);
+    color: var(--bi-teal);
+    border-radius: 9999px;
+    padding: 0.1875rem 0.625rem;
+    font-size: 0.72rem;
+    font-weight: 500;
+  }
+
+  .bi-teal-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: var(--bi-teal-soft);
+    color: var(--bi-teal);
+    border-radius: 0.375rem;
+    padding: 0.15rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+
+  .bi-dot-teal {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: var(--bi-teal);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  /* Two-Column Research Brief Workspace (V1 Monochrome Graphite) */
+  .bi-split-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.04fr) minmax(0, 0.96fr);
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .bi-split-workspace.bi-split-single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (max-width: 1120px) {
+    .bi-split-workspace {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .bi-artifact-pane {
+      display: none;
+    }
+  }
+
+  .bi-dialogue-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--background);
+  }
+
+  .bi-split-workspace:not(.bi-split-single) .bi-dialogue-pane {
+    border-right: 1px solid var(--separator);
+  }
+
+  .bi-artifact-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .bi-artifact-kicker {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
+    color: var(--bi-teal);
+  }
+
+  .bi-callout-stripe {
+    border-radius: 0.625rem;
+    background: var(--background);
+    border: 1px solid var(--separator);
+    border-left-width: 3px;
+    border-left-color: var(--foreground);
+    padding: 0.875rem 1rem;
+  }
+
+  .bi-callout-stripe.bi-callout-danger {
+    border-left-color: var(--danger);
+  }
+
+  .bi-callout-stripe.bi-callout-teal {
+    border-left-color: var(--bi-teal);
+  }
+
+  .bi-code-block {
+    background: var(--bi-code-bg);
+    color: var(--bi-code-fg);
+    border: 1px solid var(--separator);
+    border-radius: 0.625rem;
+    padding: 0.9375rem 1.0625rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.65;
+    overflow-x: auto;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* Editorial prompt card replacing saturated chat bubbles */
+  .bi-prompt-card {
+    background: var(--surface);
+    border: 1px solid var(--separator);
+    border-radius: 0.75rem;
+    box-shadow: var(--surface-shadow);
+    padding: 0.875rem 1.125rem;
+  }
+
+  /* Prevent HeroUI's unprefixed .label { color: var(--foreground) } from hiding text on dark buttons */
+  .sidebar .new-task .label {
+    color: inherit;
+  }
+
   /* Smooth fade/scale keyframes for dialogs & popovers */
   @keyframes bi-dialog-in {
     from {

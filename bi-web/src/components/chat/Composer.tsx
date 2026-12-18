@@ -106,10 +106,8 @@ export function Composer({
   const listId = `${id}-data`
   return (
     <form
-      className={`composer relative flex flex-col rounded-2xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent/60 focus-within:ring-4 focus-within:ring-accent/10 ${
-        large
-          ? 'large p-4 shadow-[0_12px_36px_-10px_rgba(15,23,42,0.12)]'
-          : 'px-4 py-3 shadow-[0_8px_28px_-8px_rgba(15,23,42,0.12)]'
+      className={`composer relative flex flex-col rounded-xl border border-border bg-surface transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15 ${
+        large ? 'large p-4 shadow-sm' : 'px-3.5 py-2.5 shadow-2xs'
       }`}
       onSubmit={(e) => {
         e.preventDefault()
@@ -122,15 +120,12 @@ export function Composer({
           aria-label="限定的数据"
         >
           {pinned.map((d) => (
-            <li
-              key={d.key}
-              className="chip inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-medium text-accent-soft-foreground"
-            >
+            <li key={d.key} className="chip bi-teal-chip">
               <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>{d.name}</span>
               <button
                 type="button"
-                className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-current opacity-70 hover:bg-accent/20 hover:opacity-100"
+                className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-current opacity-70 hover:opacity-100"
                 aria-label={`取消限定「${d.name}」`}
                 onClick={() => onPinnedChange(pinned.filter((x) => x.key !== d.key))}
               >
@@ -242,12 +237,12 @@ export function Composer({
         </div>
       )}
 
-      <div className="composer-bar mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-separator/70 pt-2.5">
+      <div className="composer-bar mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2">
         <div className="flex items-center gap-2">
           <button
             type="button"
             aria-label="@ 选择数据"
-            className="ghost inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-surface-secondary/70 px-3 py-1 text-xs font-medium text-muted transition-[color,border-color] hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="ghost inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-secondary/70 px-2.5 py-1 text-xs font-medium text-muted transition-[color,border-color] hover:border-foreground/30 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             aria-expanded={picker !== null}
             onClick={() => {
               setPicker((p) => (p ? null : { start: null, query: '' }))
@@ -273,7 +268,7 @@ export function Composer({
             type="submit"
             variant="primary"
             size="sm"
-            className="send gap-1.5 rounded-xl px-3.5"
+            className="send gap-1.5 rounded-lg px-3.5"
             isDisabled={busy || !value.trim()}
           >
             <span>发送</span>

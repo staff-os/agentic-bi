@@ -86,12 +86,12 @@ const NARROW = 900
 const UNREAD_EVERY_MS = 60_000
 
 function BrandMark({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
-  const box = size === 'lg' ? 'h-11 w-11 rounded-2xl' : 'h-8 w-8 rounded-xl'
+  const box = size === 'lg' ? 'h-11 w-11 rounded-xl' : 'h-7 w-7 rounded-lg'
   const icon = size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex ${box} shrink-0 items-center justify-center bg-accent text-accent-foreground shadow-sm`}
+      className={`inline-flex ${box} shrink-0 items-center justify-center bg-accent text-accent-foreground`}
     >
       <BarChart3 className={icon} />
     </span>
@@ -167,7 +167,11 @@ function SignIn({
           <h2 className="mt-0 mb-5 text-base font-semibold text-foreground">账号登录</h2>
 
           {error && (
-            <Alert status="danger" className="mb-4" role="alert">
+            <Alert
+              status="danger"
+              className="mb-4 rounded-xl border border-danger/30 bg-danger-soft text-danger-soft-foreground"
+              role="alert"
+            >
               <Alert.Content>
                 <Alert.Description>{error}</Alert.Description>
               </Alert.Content>
@@ -651,23 +655,21 @@ export function App() {
   return (
     <div className="app flex h-screen flex-col bg-background text-foreground">
       {!hideChrome && (
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-separator bg-surface/95 px-4 backdrop-blur-md sm:px-5">
+        <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-separator bg-surface px-4 sm:px-5">
           <div className="flex items-center gap-2.5">
             <BrandMark />
-            <h1 className="m-0 text-[15px] font-semibold tracking-tight text-foreground">
-              智析 BI
-            </h1>
+            <h1 className="m-0 text-[15px] font-bold tracking-tight text-foreground">智析 BI</h1>
           </div>
 
           <nav aria-label="主导航" className="spaces flex flex-1 items-center justify-center">
-            <div className="inline-flex items-center gap-1 rounded-full border border-separator bg-surface-secondary p-1">
+            <div className="inline-flex items-center gap-0.5 rounded-lg border border-separator bg-surface-secondary p-0.5">
               <button
                 type="button"
                 aria-current={!org ? 'page' : undefined}
                 onClick={() => go('chat')}
-                className={`cursor-pointer rounded-full border-0 px-4 py-1 text-sm transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`cursor-pointer rounded-md border-0 px-4 py-1 text-[13px] transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   !org
-                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
                     : 'bg-transparent font-medium text-muted hover:text-foreground'
                 }`}
               >
@@ -677,9 +679,9 @@ export function App() {
                 type="button"
                 aria-current={org ? 'page' : undefined}
                 onClick={() => go('catalog')}
-                className={`cursor-pointer rounded-full border-0 px-4 py-1 text-sm transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`cursor-pointer rounded-md border-0 px-4 py-1 text-[13px] transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   org
-                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
                     : 'bg-transparent font-medium text-muted hover:text-foreground'
                 }`}
               >
@@ -688,7 +690,7 @@ export function App() {
             </div>
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {!embedded && (
               <Button
                 type="button"
@@ -705,9 +707,9 @@ export function App() {
 
             <button
               type="button"
-              className={`inbox-button inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+              className={`inbox-button inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                 tab === 'inbox'
-                  ? 'border-accent/30 bg-accent-soft text-accent-soft-foreground'
+                  ? 'border-border bg-surface-secondary text-foreground'
                   : 'border-transparent bg-transparent text-muted hover:bg-surface-secondary hover:text-foreground'
               }`}
               aria-current={tab === 'inbox' ? 'page' : undefined}
@@ -717,16 +719,16 @@ export function App() {
               <Bell className="h-4 w-4" aria-hidden="true" />
               <span>消息</span>
               {unread > 0 && (
-                <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[11px] leading-none font-semibold text-danger-foreground">
+                <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] leading-none font-semibold text-danger-foreground">
                   {unread > 99 ? '99+' : unread}
                 </span>
               )}
             </button>
 
-            <div className="hidden items-center gap-2 rounded-full border border-separator bg-surface-secondary/70 py-1 pr-3 pl-1 sm:flex">
+            <div className="hidden items-center gap-2 rounded-lg border border-separator bg-surface-secondary/75 py-1 pr-2.5 pl-1.5 sm:flex">
               <span
                 aria-hidden="true"
-                className="flex h-6 w-6 items-center justify-center rounded-full bg-accent-soft text-xs font-semibold text-accent-soft-foreground"
+                className="flex h-5 w-5 items-center justify-center rounded-md bg-accent text-[11px] font-semibold text-accent-foreground"
               >
                 {userInitial}
               </span>

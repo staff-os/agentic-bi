@@ -1,5 +1,5 @@
 import { Alert, Button } from '@heroui/react'
-import { ArrowDown, Bookmark, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, followSession } from '../../lib/api'
 import type { AskOptions, SavedQuestion } from '../../lib/conversation'
@@ -19,13 +19,18 @@ import {
 import { SessionMenu } from '../workspace/SessionMenu'
 import { AssistantTurn, UserMessage, type TurnContext } from './AssistantTurn'
 import { Composer } from './Composer'
+import {
+  extractArtifact,
+  ResearchArtifactPane,
+  type ArtifactSnapshot,
+} from './ResearchArtifactPane'
 
 /** How close to the end (px) still counts as being at the bottom. */
 const BOTTOM_SLACK = 80
 
 /**
  * A conversation with the assistant: a new task (greeting and a big question box) or an open
- * session, its turns streamed and resumed over SSE, the box below.
+ * session rendered in the Monochrome Graphite two-column Research Artifact layout.
  */
 export function ChatView({
   session,
@@ -77,6 +82,15 @@ export function ChatView({
   const box = useRef<HTMLTextAreaElement | null>(null)
   const scroller = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
+  // Research artifact panel toggle & selected turn index (resets cleanly per session).
+  const [artifactPref, setArtifactPref] = useState<{ sid: string | null; open: boolean }>({
+    sid: null,
+    open: true,
+  })
+  const [focusedTurnPref, setFocusedTurnPref] = useState<{
+    sid: string | null
+    index: number | null
+  }>({ sid: null, index: null })
 
   useEffect(() => {
     api.analysis.fields().then(
@@ -109,9 +123,38 @@ export function ChatView({
   }, [events, atBottom])
 
   const turns = useMemo(() => groupTurns(events), [events])
+  const allPlanNodes = useMemo(() => planNodes(events), [events])
+  const allConfirmedPlans = useMemo(() => confirmedPlans(events), [events])
   const busy = turns.at(-1)?.status === 'running'
   const datasetNames = useMemo(() => new Map(choices.map((c) => [c.key, c.name])), [choices])
   const savedSet = useMemo(() => new Set(saved.map((q) => q.question)), [saved])
+
+  const artifactsByTurn = useMemo(() => {
+    const map = new Map<number, ArtifactSnapshot>()
+    turns.forEach((turn, idx) => {
+      const snap = extractArtifact(turn, idx, allPlanNodes)
+      if (snap) map.set(idx, snap)
+    })
+    return map
+  }, [turns, allPlanNodes])
+
+  const latestArtifactIndex = useMemo(() => {
+    let last: number | null = null
+    for (const idx of artifactsByTurn.keys()) last = idx
+    return last
+  }, [artifactsByTurn])
+
+  const selectedArtifactIndex =
+    focusedTurnPref.sid === current &&
+    focusedTurnPref.index !== null &&
+    artifactsByTurn.has(focusedTurnPref.index)
+      ? focusedTurnPref.index
+      : latestArtifactIndex
+
+  const activeArtifact =
+    selectedArtifactIndex !== null ? (artifactsByTurn.get(selectedArtifactIndex) ?? null) : null
+  const artifactVisible =
+    activeArtifact !== null && (artifactPref.sid === current ? artifactPref.open : true)
 
   const send = useCallback(
     async (message: string, opts: AskOptions = {}) => {
@@ -132,6 +175,7 @@ export function ChatView({
         await api.send(sid, value, { ...opts, datasets: limit })
         setText('')
         setAtBottom(true)
+        setFocusedTurnPref({ sid, index: null })
       } catch (e) {
         setError((e as Error).message)
       }
@@ -156,9 +200,9 @@ export function ChatView({
     }
   }
 
-  const ctx: TurnContext = {
-    planNodes: planNodes(events),
-    planConfirmed: confirmedPlans(events),
+  const baseCtx: TurnContext = {
+    planNodes: allPlanNodes,
+    planConfirmed: allConfirmedPlans,
     datasetNames,
     onAsk: (t, opts) => void send(t, opts),
     onSaved: loadSaved,
@@ -185,14 +229,14 @@ export function ChatView({
 
   if (!session) {
     return (
-      <main className="conversation new-task flex min-h-full flex-col items-center justify-center px-5 py-10">
-        <div className="hero flex w-full max-w-[760px] flex-col gap-6">
+      <main className="conversation new-task flex min-h-full flex-col items-center justify-center bg-background px-5 py-10">
+        <div className="hero flex w-full max-w-[740px] flex-col gap-6">
           <div className="flex flex-col items-center text-center">
-            <span className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-accent/20 bg-accent-soft px-3 py-1 text-xs font-medium text-accent-soft-foreground">
+            <span className="bi-teal-pill mb-3">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>智能问数工作台</span>
+              <span>智能问数与研报工作台</span>
             </span>
-            <h2 className="m-0 text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            <h2 className="m-0 text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
               {greeting(userName)}
               <span className="mt-1.5 block text-base font-normal text-muted">
                 今天想要分析什么？
@@ -215,7 +259,7 @@ export function ChatView({
                   setText(s.text)
                   requestAnimationFrame(() => box.current?.focus())
                 }}
-                className="cursor-pointer rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-all duration-150 hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="cursor-pointer rounded-full border border-border bg-surface px-3.5 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-[border-color,background-color] duration-150 hover:border-foreground/40 hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 {s.label}
               </button>
@@ -224,18 +268,18 @@ export function ChatView({
 
           {saved.length > 0 && (
             <div
-              className="saved rounded-2xl border border-border bg-surface/80 p-4 shadow-2xs"
+              className="saved rounded-xl border border-separator bg-surface p-4 shadow-2xs"
               role="group"
               aria-label="我的常用问题"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase">
-                  <Bookmark className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                  <Bookmark className="h-3.5 w-3.5 text-foreground" aria-hidden="true" />
                   <span>我的常用问题</span>
                 </h3>
                 <button
                   type="button"
-                  className="link cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium text-accent hover:underline"
+                  className="link cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs font-medium text-foreground hover:underline"
                   aria-expanded={managing}
                   onClick={() => setManaging((m) => !m)}
                 >
@@ -248,7 +292,7 @@ export function ChatView({
                     <button
                       type="button"
                       onClick={() => void send(q.question)}
-                      className="cursor-pointer rounded-xl border border-border bg-surface-secondary/70 px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
+                      className="cursor-pointer rounded-lg border border-separator bg-background px-3 py-1.5 text-left text-xs text-foreground transition-colors hover:border-foreground/30 hover:bg-surface-secondary"
                     >
                       {q.question}
                     </button>
@@ -281,56 +325,121 @@ export function ChatView({
   }
 
   return (
-    <main className="conversation relative flex h-full min-h-0 flex-col bg-surface">
-      <header className="conversation-head flex h-12 shrink-0 items-center justify-between gap-3 border-b border-separator/80 bg-surface/90 px-6 backdrop-blur-md">
-        <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
-          {session.title}
-        </h2>
-        <SessionMenu session={session} onChanged={onChanged} onDeleted={onDeleted} />
+    <main className="conversation relative flex h-full min-h-0 flex-col bg-background">
+      <header className="conversation-head flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-separator bg-surface px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
+            {session.title}
+          </h2>
+          {pinned.length > 0 && (
+            <span className="hidden items-center gap-1 rounded-md bg-surface-secondary px-2 py-0.5 text-[11.5px] font-medium text-muted sm:inline-flex">
+              <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{pinned.map((d) => d.name).join('、')}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {activeArtifact && (
+            <button
+              type="button"
+              aria-pressed={artifactVisible}
+              onClick={() => setArtifactPref({ sid: current, open: !artifactVisible })}
+              className={`hidden cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors xl:inline-flex ${
+                artifactVisible
+                  ? 'border-accent bg-accent text-accent-foreground'
+                  : 'border-border bg-surface text-muted hover:text-foreground'
+              }`}
+            >
+              <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>研报视图</span>
+            </button>
+          )}
+          <SessionMenu session={session} onChanged={onChanged} onDeleted={onDeleted} />
+        </div>
       </header>
 
-      <div
-        className="turns min-h-0 flex-1 overflow-y-auto px-5 pt-6 pb-8"
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK)
-        }}
-      >
-        <div className="column mx-auto flex w-full max-w-[820px] flex-col gap-8" aria-live="polite">
-          {turns.map((t, i) => (
-            <div className="turn flex flex-col gap-5" key={t.user?.seq ?? `t${i}`}>
-              <UserMessage turn={t} />
-              <AssistantTurn turn={t} ctx={ctx} />
+      <div className={`bi-split-workspace ${artifactVisible ? '' : 'bi-split-single'}`}>
+        <section className="bi-dialogue-pane relative">
+          <div
+            className="turns min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6"
+            ref={scroller}
+            onScroll={(e) => {
+              const el = e.currentTarget
+              setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < BOTTOM_SLACK)
+            }}
+          >
+            <div
+              className={`column mx-auto flex w-full flex-col gap-7 ${
+                artifactVisible ? 'max-w-[720px]' : 'max-w-[820px]'
+              }`}
+              aria-live="polite"
+            >
+              {turns.map((t, i) => {
+                const hasTurnArtifact = artifactsByTurn.has(i)
+                const turnCtx: TurnContext = hasTurnArtifact
+                  ? {
+                      ...baseCtx,
+                      artifactActive: artifactVisible && selectedArtifactIndex === i,
+                      onFocusArtifact: () => {
+                        setFocusedTurnPref({ sid: current, index: i })
+                        setArtifactPref({ sid: current, open: true })
+                      },
+                    }
+                  : baseCtx
+                return (
+                  <div className="turn flex flex-col gap-4" key={t.user?.seq ?? `t${i}`}>
+                    <UserMessage turn={t} />
+                    <AssistantTurn turn={t} ctx={turnCtx} />
+                  </div>
+                )
+              })}
             </div>
-          ))}
-        </div>
-      </div>
+          </div>
 
-      {!atBottom && (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          isIconOnly
-          className="to-bottom absolute bottom-36 left-1/2 z-10 -translate-x-1/2 rounded-full border border-border bg-surface shadow-md"
-          aria-label="回到最新"
-          onPress={() => {
-            const el = scroller.current
-            if (el) el.scrollTop = el.scrollHeight
-            setAtBottom(true)
-          }}
-        >
-          <ArrowDown className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      )}
+          {!atBottom && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              isIconOnly
+              className="to-bottom absolute right-6 bottom-[148px] z-10 rounded-full border border-border bg-surface text-foreground shadow-md"
+              aria-label="回到最新"
+              onPress={() => {
+                const el = scroller.current
+                if (el) el.scrollTop = el.scrollHeight
+                setAtBottom(true)
+              }}
+            >
+              <ArrowDown className="h-4 w-4" aria-hidden="true" />
+            </Button>
+          )}
 
-      <div className="column dock relative mx-auto w-full max-w-[860px] shrink-0 bg-gradient-to-t from-surface via-surface/96 to-transparent px-5 pt-3 pb-4">
-        {composer(false)}
-        {error && (
-          <p className="error mt-2 mb-0" role="alert">
-            {error}
-          </p>
+          {/* Docked Zero-Overlap Composer */}
+          <div className="dock shrink-0 border-t border-separator bg-background px-6 py-3">
+            <div
+              className={`column mx-auto w-full ${
+                artifactVisible ? 'max-w-[720px]' : 'max-w-[820px]'
+              }`}
+            >
+              {composer(false)}
+              {error && (
+                <p className="error mt-2 mb-0" role="alert">
+                  {error}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {artifactVisible && activeArtifact && (
+          <ResearchArtifactPane
+            key={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
+            snapshot={activeArtifact}
+            datasetNames={datasetNames}
+            onOpenAnalysis={onOpenAnalysis}
+            onClose={() => setArtifactPref({ sid: current, open: false })}
+          />
         )}
       </div>
     </main>

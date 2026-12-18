@@ -1,9 +1,11 @@
-import { Chip, Spinner } from '@heroui/react'
+import { Spinner } from '@heroui/react'
 import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Circle,
+  Database,
+  FileText,
   Loader2,
   Sparkles,
   XCircle,
@@ -33,7 +35,7 @@ function StepIcon({ state }: { state: TurnStep['state'] }) {
       )
     case 'running':
       return (
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-accent" aria-hidden="true" />
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" aria-hidden="true" />
       )
     case 'failed':
       return <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
@@ -52,22 +54,33 @@ export interface TurnContext {
   canBuildDashboards: boolean
   onOpenDashboard?: (id: string) => void
   onOpenAnalysis?: (query: SemanticQuery) => void
+  onFocusArtifact?: () => void
+  artifactActive?: boolean
 }
 
-/** The user's message of a turn, with the data it was limited to. */
+/** The user's message of a turn, rendered as an editorial prompt card (Monochrome Graphite). */
 export function UserMessage({ turn }: { turn: Turn }) {
   const user = turn.user
   if (!user) return null
   const limited = messageDatasets(user)
   return (
-    <div className="user-message flex flex-col items-end gap-1">
-      <div className="bubble user max-w-[82%] rounded-2xl rounded-tr-sm bg-accent px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-accent-foreground shadow-xs">
+    <div className="user-message bi-prompt-card flex flex-col gap-1.5">
+      <div className="meta flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
+        <span className="bi-num inline-flex items-center gap-1.5">
+          <span>提问</span>
+          <span aria-hidden="true">·</span>
+          <time dateTime={user.at}>{shortTime(user.at)}</time>
+        </span>
+        {limited.length > 0 && (
+          <span className="inline-flex items-center gap-1 rounded-md bg-surface-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
+            <Database className="h-3 w-3 text-muted" aria-hidden="true" />
+            <span>限定：{limited.map((d) => d.name).join('、')}</span>
+          </span>
+        )}
+      </div>
+      <div className="bubble user text-[16px] leading-snug font-semibold tracking-tight whitespace-pre-wrap text-foreground">
         {bubbleText(user.payload)}
       </div>
-      <p className="meta bi-num m-0 px-1 text-[11px] text-muted">
-        {limited.length > 0 && <span>限定：{limited.map((d) => d.name).join('、')} · </span>}
-        <time dateTime={user.at}>{shortTime(user.at)}</time>
-      </p>
     </div>
   )
 }
@@ -82,54 +95,75 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
   const asked = typeof turn.user?.payload.text === 'string' ? turn.user.payload.text : ''
   const fresh = turn.user?.payload.fresh === true
 
-  const statusColor =
-    turn.status === 'error' ? 'danger' : turn.status === 'running' ? 'accent' : 'success'
+  const statusDot =
+    turn.status === 'error'
+      ? 'bg-danger'
+      : turn.status === 'running'
+        ? 'bg-foreground animate-pulse'
+        : turn.status === 'confirm' || turn.status === 'clarify'
+          ? 'bg-warning'
+          : 'bi-dot-teal'
 
   return (
     <article
       className={`assistant ${turn.status} flex flex-col gap-3.5`}
       aria-label="智析助手的回复"
     >
-      <header className="assistant-head flex flex-wrap items-center gap-2.5">
+      <header className="assistant-head flex flex-wrap items-center gap-2">
         <span
-          className="who inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent-soft-foreground ring-1 ring-accent/15"
+          className="who inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground"
           aria-hidden="true"
         >
           <Sparkles className="h-3.5 w-3.5" />
         </span>
-        <span className="name text-sm font-semibold text-foreground">智析助手</span>
+        <span className="name text-[13.5px] font-semibold text-foreground">智析助手</span>
+        <span
+          className="status inline-flex items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-muted"
+          role={running ? 'status' : undefined}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} aria-hidden="true" />
+          <span>{TURN_STATUS[turn.status]}</span>
+        </span>
         {turn.at && (
           <time dateTime={turn.at} className="bi-num text-xs text-muted">
             {shortTime(turn.at)}
           </time>
         )}
-        <Chip
-          size="sm"
-          variant="soft"
-          color={statusColor}
-          className="status"
-          role={running ? 'status' : undefined}
-        >
-          {TURN_STATUS[turn.status]}
-        </Chip>
-        <button
-          type="button"
-          className="link steps-toggle ml-auto inline-flex cursor-pointer items-center gap-1 rounded-full border border-separator bg-surface-secondary/70 px-2.5 py-0.5 text-xs font-medium text-muted transition-colors hover:border-border hover:bg-surface-secondary hover:text-foreground"
-          aria-expanded={open}
-          onClick={() => setToggled(!open)}
-        >
-          {open ? (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+
+        <div className="ml-auto flex items-center gap-1.5">
+          {ctx.onFocusArtifact && (
+            <button
+              type="button"
+              onClick={ctx.onFocusArtifact}
+              className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                ctx.artifactActive
+                  ? 'border-border bg-surface text-foreground shadow-2xs'
+                  : 'border-separator bg-transparent text-muted hover:bg-surface hover:text-foreground'
+              }`}
+            >
+              <FileText className="h-3 w-3" aria-hidden="true" />
+              <span>右侧研报</span>
+            </button>
           )}
-          <span className="bi-num">{turn.steps.length} 步</span>
-        </button>
+          <button
+            type="button"
+            className="link steps-toggle inline-flex cursor-pointer items-center gap-1 rounded-md border border-separator bg-surface px-2 py-0.5 text-[11.5px] font-medium text-muted transition-colors hover:border-border hover:text-foreground"
+            aria-expanded={open}
+            onClick={() => setToggled(!open)}
+          >
+            {open ? (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span className="bi-num">{turn.steps.length} 步</span>
+          </button>
+        </div>
       </header>
 
       {open && (
         <ol
-          className="steps m-0 ml-9 flex list-none flex-col gap-1.5 rounded-xl border border-separator/80 bg-surface-secondary/50 px-3.5 py-2.5 text-xs"
+          className="steps m-0 flex list-none flex-col gap-1.5 rounded-xl border border-separator bg-surface px-3.5 py-2.5 text-xs"
           aria-label="执行步骤"
         >
           {turn.steps.map((s, i) => (
@@ -146,7 +180,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
         </ol>
       )}
 
-      <div className="assistant-body ml-9 flex flex-col gap-4">
+      <div className="assistant-body flex flex-col gap-4">
         {replies.map((e) => (
           <EventCard
             key={e.seq}

@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智析 BI — V2 极客暗夜工作台 (Linear × Vercel)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Obsidian Precision Token World */
+      --obs-base: #090A0D;
+      --obs-rail: #0C0E12;
+      --obs-panel: #101218;
+      --obs-elevated: #161922;
+      --obs-hover: rgba(255, 255, 255, 0.045);
+      --obs-active: rgba(255, 255, 255, 0.08);
+
+      --line-subtle: rgba(255, 255, 255, 0.065);
+      --line-default: rgba(255, 255, 255, 0.10);
+      --line-strong: rgba(255, 255, 255, 0.16);
+
+      --txt-primary: #F3F4F6;
+      --txt-secondary: #A1A7B5;
+      --txt-tertiary: #6B7280;
+      --txt-muted: #4B5260;
+
+      --indigo: #7C8AFF;
+      --indigo-solid: #5E6AD2;
+      --indigo-soft: rgba(124, 138, 255, 0.12);
+      --indigo-border: rgba(124, 138, 255, 0.30);
+
+      --emerald: #34D399;
+      --emerald-soft: rgba(52, 211, 153, 0.11);
+      --rose: #F87171;
+      --rose-soft: rgba(248, 113, 113, 0.12);
+      --amber: #FBBF24;
+      --amber-soft: rgba(251, 191, 36, 0.12);
+
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--obs-base);
+      color: var(--txt-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    button { font-family: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+    .mono { font-family: var(--font-mono); }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Layout: 52px Rail + 232px Context Sidebar + Main Workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: 52px 232px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Ultra-slim Icon Rail */
+    .icon-rail {
+      background: var(--obs-rail);
+      border-right: 1px solid var(--line-subtle);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 0;
+      gap: 6px;
+    }
+    .rail-brand {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(145deg, #6E7BF2, #4C56C0);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      margin-bottom: 10px;
+      box-shadow: 0 0 0 1px rgba(255,255,255,0.16), 0 4px 12px rgba(94, 106, 210, 0.35);
+    }
+    .rail-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      color: var(--txt-tertiary);
+      position: relative;
+      transition: background 140ms, color 140ms;
+    }
+    .rail-btn:hover { background: var(--obs-hover); color: var(--txt-primary); }
+    .rail-btn.active {
+      background: var(--obs-active);
+      color: var(--txt-primary);
+      box-shadow: inset 0 0 0 1px var(--line-default);
+    }
+    .rail-btn.active::before {
+      content: '';
+      position: absolute;
+      left: -9px;
+      width: 2.5px;
+      height: 16px;
+      border-radius: 0 3px 3px 0;
+      background: var(--indigo);
+    }
+    .rail-divider {
+      width: 22px;
+      height: 1px;
+      background: var(--line-subtle);
+      margin: 6px 0;
+    }
+    .rail-spacer { flex: 1; }
+    .rail-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #1F2433;
+      border: 1px solid var(--line-strong);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--indigo);
+      display: grid;
+      place-items: center;
+    }
+
+    /* Command Sidebar */
+    .side-nav {
+      background: var(--obs-base);
+      border-right: 1px solid var(--line-subtle);
+      display: flex;
+      flex-direction: column;
+      padding: 12px 10px;
+      gap: 14px;
+      min-height: 0;
+    }
+    .workspace-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px;
+    }
+    .ws-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .ws-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--indigo);
+      background: var(--indigo-soft);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .cmd-trigger {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 7px;
+      background: var(--obs-panel);
+      border: 1px solid var(--line-default);
+      color: var(--txt-tertiary);
+      font-size: 12.5px;
+      transition: border-color 140ms, color 140ms;
+    }
+    .cmd-trigger:hover { border-color: var(--line-strong); color: var(--txt-secondary); }
+    .cmd-trigger kbd {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--txt-tertiary);
+      background: rgba(255,255,255,0.05);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--line-subtle);
+    }
+
+    .seg-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--obs-panel);
+      border: 1px solid var(--line-subtle);
+      padding: 2px;
+      border-radius: 7px;
+    }
+    .seg-btn {
+      height: 24px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--txt-tertiary);
+      transition: background 140ms, color 140ms;
+    }
+    .seg-btn.active {
+      background: var(--obs-elevated);
+      color: var(--txt-primary);
+      box-shadow: inset 0 0 0 1px var(--line-default);
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--txt-tertiary);
+      padding: 0 8px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--txt-secondary);
+      transition: background 120ms, color 120ms;
+    }
+    .nav-link:hover { background: var(--obs-hover); color: var(--txt-primary); }
+    .nav-link.active {
+      background: var(--obs-elevated);
+      color: var(--txt-primary);
+      font-weight: 500;
+      box-shadow: inset 0 0 0 1px var(--line-subtle);
+    }
+    .nav-link .shortcut {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--txt-muted);
+    }
+
+    .runs-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-top: -6px;
+    }
+    .run-item {
+      padding: 8px 9px;
+      border-radius: 7px;
+      text-align: left;
+      border: 1px solid transparent;
+      transition: background 120ms, border-color 120ms;
+    }
+    .run-item:hover { background: var(--obs-hover); }
+    .run-item.active {
+      background: var(--obs-panel);
+      border-color: var(--line-default);
+    }
+    .run-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.5);
+      flex-shrink: 0;
+    }
+    .run-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--txt-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .run-sub {
+      margin-top: 3px;
+      padding-left: 12px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--txt-tertiary);
+    }
+
+    /* Main Analytical Canvas */
+    .canvas {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100vh;
+      background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(94, 106, 210, 0.08), transparent 60%), var(--obs-base);
+      position: relative;
+    }
+
+    .top-bar {
+      height: 46px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--line-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      background: rgba(9, 10, 13, 0.85);
+      backdrop-filter: blur(10px);
+    }
+    .breadcrumb {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      min-width: 0;
+    }
+    .crumb-muted { color: var(--txt-tertiary); }
+    .crumb-sep { color: var(--txt-muted); }
+    .crumb-current { font-weight: 500; color: var(--txt-primary); }
+    .pill-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      border: 1px solid var(--line-default);
+      color: var(--txt-secondary);
+      background: var(--obs-panel);
+    }
+    .pill-tag.verified {
+      color: var(--emerald);
+      border-color: rgba(52, 211, 153, 0.25);
+      background: var(--emerald-soft);
+    }
+
+    .bar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-ghost {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--txt-secondary);
+      border: 1px solid var(--line-subtle);
+      background: var(--obs-panel);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 140ms, color 140ms, background 140ms;
+    }
+    .btn-ghost:hover { border-color: var(--line-strong); color: var(--txt-primary); background: var(--obs-elevated); }
+    .btn-primary {
+      height: 28px;
+      padding: 0 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--indigo-solid);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+      transition: filter 140ms, transform 120ms;
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-primary:active { transform: scale(0.97); }
+
+    /* Scroll Content */
+    .canvas-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 26px 24px;
+    }
+    .container {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* Prompt Header Strip (Linear Issue-style header, not a chat bubble) */
+    .query-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line-subtle);
+    }
+    .query-title {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--txt-primary);
+    }
+    .query-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--txt-tertiary);
+    }
+    .meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--txt-secondary);
+    }
+
+    /* Interactive 5-Node Horizontal DAG Pipeline */
+    .dag-card {
+      background: var(--obs-panel);
+      border: 1px solid var(--line-default);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .dag-top {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+    }
+    .dag-nodes {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      padding: 12px;
+      gap: 8px;
+    }
+    .dag-node {
+      padding: 10px 11px;
+      border-radius: 8px;
+      background: var(--obs-base);
+      border: 1px solid var(--line-subtle);
+      text-align: left;
+      transition: border-color 140ms, background 140ms;
+      position: relative;
+    }
+    .dag-node:hover { border-color: var(--line-strong); background: var(--obs-elevated); }
+    .dag-node.active {
+      border-color: var(--indigo-border);
+      background: rgba(94, 106, 210, 0.08);
+      box-shadow: 0 0 0 1px rgba(124, 138, 255, 0.12);
+    }
+    .node-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .node-idx {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--txt-tertiary);
+    }
+    .node-ms {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--emerald);
+    }
+    .node-name {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--txt-primary);
+      margin-bottom: 3px;
+    }
+    .node-val {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--txt-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Live DAG Step Inspector Bar */
+    .dag-inspector {
+      border-top: 1px solid var(--line-subtle);
+      background: rgba(0, 0, 0, 0.28);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      font-size: 12px;
+    }
+    .inspector-text { color: var(--txt-secondary); }
+    .inspector-text strong { color: var(--txt-primary); font-weight: 500; }
+    .inspector-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--indigo);
+      background: var(--indigo-soft);
+      padding: 3px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    /* Precision Bento Grid */
+    .kpi-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+    .metric-box {
+      background: var(--obs-panel);
+      border: 1px solid var(--line-subtle);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 140ms;
+    }
+    .metric-box:hover { border-color: var(--line-default); }
+    .metric-box.alert {
+      border-color: rgba(248, 113, 113, 0.25);
+      background: linear-gradient(180deg, rgba(248, 113, 113, 0.05), var(--obs-panel));
+    }
+    .metric-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--txt-tertiary);
+      letter-spacing: 0.02em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .metric-val {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      color: var(--txt-primary);
+      line-height: 1.15;
+    }
+    .metric-sub {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--txt-secondary);
+    }
+
+    /* Main Analytical Split Grid */
+    .viz-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      gap: 12px;
+    }
+    .panel {
+      background: var(--obs-panel);
+      border: 1px solid var(--line-subtle);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--txt-primary);
+    }
+    .panel-tabs {
+      display: flex;
+      gap: 4px;
+    }
+    .mini-tab {
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      color: var(--txt-tertiary);
+      transition: background 120ms, color 120ms;
+    }
+    .mini-tab.active {
+      background: var(--obs-elevated);
+      color: var(--txt-primary);
+      box-shadow: inset 0 0 0 1px var(--line-default);
+    }
+
+    /* Divergence Bar List */
+    .bar-rows { display: flex; flex-direction: column; gap: 11px; }
+    .bar-row {
+      display: grid;
+      grid-template-columns: 76px 1fr 116px;
+      align-items: center;
+      gap: 12px;
+    }
+    .bar-label { font-size: 12.5px; color: var(--txt-secondary); }
+    .bar-rail {
+      height: 7px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    .bar-meter {
+      height: 100%;
+      border-radius: 4px;
+    }
+    .bar-num {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    /* Incident & Verdict Row */
+    .verdict-panel {
+      background: var(--obs-panel);
+      border: 1px solid var(--line-subtle);
+      border-radius: 10px;
+      padding: 16px 18px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 20px;
+    }
+    .verdict-copy {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .verdict-p {
+      font-size: 13.5px;
+      color: var(--txt-secondary);
+      line-height: 1.68;
+    }
+    .verdict-p strong { color: var(--txt-primary); font-weight: 500; }
+    .incident-box {
+      background: rgba(248, 113, 113, 0.06);
+      border: 1px solid rgba(248, 113, 113, 0.22);
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .inc-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--rose);
+    }
+
+    /* Raycast-style Docked Command Composer (Zero Overlap) */
+    .command-dock {
+      flex-shrink: 0;
+      padding: 10px 26px 14px;
+      background: rgba(9, 10, 13, 0.94);
+      border-top: 1px solid var(--line-subtle);
+      display: flex;
+      justify-content: center;
+    }
+    .command-bar {
+      width: 100%;
+      max-width: 1080px;
+      background: var(--obs-panel);
+      border: 1px solid var(--line-default);
+      border-radius: 11px;
+      box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.6);
+      padding: 9px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .command-bar:focus-within {
+      border-color: var(--indigo-border);
+      box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--indigo-border);
+    }
+    .cmd-input-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .cmd-tag {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--indigo);
+      background: var(--indigo-soft);
+      border: 1px solid var(--indigo-border);
+      padding: 2px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+    .cmd-input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--txt-primary);
+      font-family: inherit;
+      font-size: 13.5px;
+    }
+    .cmd-input::placeholder { color: var(--txt-tertiary); }
+    .cmd-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 6px;
+      border-top: 1px solid var(--line-subtle);
+      font-size: 11.5px;
+      color: var(--txt-tertiary);
+    }
+    .cmd-hints {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .hint-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      transition: color 120ms;
+    }
+    .hint-pill:hover { color: var(--txt-primary); }
+
+    /* Command Palette Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(4px);
+      display: none;
+      place-items: start center;
+      padding-top: 14vh;
+      z-index: 60;
+    }
+    .modal-backdrop.open { display: grid; }
+    .cmd-modal {
+      width: 540px;
+      background: var(--obs-elevated);
+      border: 1px solid var(--line-strong);
+      border-radius: 12px;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.8);
+      overflow: hidden;
+    }
+    .cmd-modal-input {
+      width: 100%;
+      padding: 14px 16px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--line-subtle);
+      outline: none;
+      color: var(--txt-primary);
+      font-size: 14px;
+    }
+    .cmd-modal-list { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+    .cmd-opt {
+      padding: 8px 10px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--txt-secondary);
+      text-align: left;
+    }
+    .cmd-opt:hover { background: var(--obs-active); color: var(--txt-primary); }
+
+    .toast {
+      position: fixed;
+      top: 56px;
+      right: 20px;
+      background: var(--obs-elevated);
+      border: 1px solid var(--line-strong);
+      color: var(--txt-primary);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      opacity: 0;
+      transform: translateY(-6px);
+      transition: opacity 150ms, transform 150ms var(--ease);
+      pointer-events: none;
+      z-index: 80;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 99px; }
+  </style>
+</head>
+<body>
+  <div class="workbench">
+    <!-- Leftmost 52px Icon Rail -->
+    <aside class="icon-rail">
+      <div class="rail-brand" title="智析 BI">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>
+      </div>
+      <button class="rail-btn active" title="智能问数与归因"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+      <button class="rail-btn" title="自助分析台" onclick="showToast('切换至：自助分析台')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="13" y="6" width="3" height="11"/></svg></button>
+      <button class="rail-btn" title="交互看板" onclick="showToast('切换至：交互看板')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg></button>
+      <button class="rail-btn" title="订阅与告警" onclick="showToast('切换至：订阅与告警')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>
+      <div class="rail-divider"></div>
+      <button class="rail-btn" title="企业指标与口径治理" onclick="showToast('切换至：企业指标目录')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg></button>
+      <button class="rail-btn" title="行列级安全与权限预览" onclick="showToast('切换至：数据权限与身份模拟')"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></button>
+      <div class="rail-spacer"></div>
+      <button class="rail-btn" title="快速命令 (⌘K)" onclick="openCmdPalette()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></button>
+      <div class="rail-avatar" title="系统管理员 · 密级 3">AD</div>
+    </aside>
+
+    <!-- Context Sidebar -->
+    <aside class="side-nav">
+      <div class="workspace-header">
+        <div class="ws-title">智析 BI <span class="ws-badge">SQ/1</span></div>
+        <button class="rail-btn" style="width:26px;height:26px;" title="新建任务" onclick="showToast('已创建空白归因任务')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+
+      <button class="cmd-trigger" onclick="openCmdPalette()">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span>搜索指标、任务或表…</span>
+        <kbd>⌘K</kbd>
+      </button>
+
+      <div class="seg-control">
+        <button class="seg-btn active" onclick="toggleSeg(this)">我的视图</button>
+        <button class="seg-btn" onclick="toggleSeg(this); showToast('已切换至企业治理视图')">企业治理</button>
+      </div>
+
+      <div class="section-title"><span>工作区</span></div>
+      <div class="nav-list">
+        <button class="nav-link active"><span>智能问数</span><span class="shortcut">G I</span></button>
+        <button class="nav-link" onclick="showToast('打开我的分析 (12)')"><span>我的分析</span><span class="shortcut">12</span></button>
+        <button class="nav-link" onclick="showToast('打开我的看板 (4)')"><span>我的看板</span><span class="shortcut">4</span></button>
+        <button class="nav-link" onclick="showToast('打开我的订阅 (3)')"><span>我的订阅</span><span class="shortcut">3</span></button>
+        <button class="nav-link" onclick="showToast('打开我的数据')"><span>我的数据</span><span class="shortcut">8 表</span></button>
+      </div>
+
+      <div class="section-title" style="margin-top:4px;">
+        <span>执行记录</span>
+        <span class="mono" style="font-size:10px;color:var(--txt-muted);">任务</span>
+      </div>
+      <div class="runs-list">
+        <button class="run-item active">
+          <div class="run-top"><span class="status-dot"></span><span class="run-name">为什么上周华东GMV下滑了</span></div>
+          <div class="run-sub">anomaly-attribution · 5/5 · 10:17</div>
+        </button>
+        <button class="run-item" onclick="showToast('切换任务：近8周各大区GMV趋势')">
+          <div class="run-top"><span class="status-dot" style="background:var(--indigo);box-shadow:none;"></span><span class="run-name">近8周各大区GMV趋势</span></div>
+          <div class="run-sub">fast-nlq · sq/1 · 昨天</div>
+        </button>
+        <button class="run-item" onclick="showToast('切换任务：华南货架转化率波动排查')">
+          <div class="run-top"><span class="status-dot"></span><span class="run-name">华南货架转化率波动排查</span></div>
+          <div class="run-sub">anomaly-attribution · 5/5 · 12-15</div>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workbench Canvas -->
+    <main class="canvas">
+      <header class="top-bar">
+        <div class="breadcrumb">
+          <span class="crumb-muted">智析助手</span>
+          <span class="crumb-sep">/</span>
+          <span class="crumb-current">为什么上周华东GMV下滑了</span>
+          <span class="pill-tag">交易渠道日汇总</span>
+          <span class="pill-tag verified">bi-review PASS</span>
+        </div>
+        <div class="bar-actions">
+          <button class="btn-ghost" onclick="showToast('已复制 Calcite 编译 SQL 到剪贴板')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            sq/1 SQL
+          </button>
+          <button class="btn-ghost" onclick="showToast('已在自助分析台打开当前视图')">在分析中打开</button>
+          <button class="btn-primary" onclick="showToast('已固定至「华东经营监控看板」')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+            添加到看板
+          </button>
+        </div>
+      </header>
+
+      <div class="canvas-scroll">
+        <div class="container">
+          <!-- Query Header -->
+          <div class="query-header">
+            <div>
+              <h1 class="query-title">为什么上周华东GMV下滑了</h1>
+              <div class="query-meta">
+                <span class="meta-chip">数据集：<strong>交易渠道日汇总</strong></span>
+                <span>·</span>
+                <span class="meta-chip mono">metric: gmv@v2</span>
+                <span>·</span>
+                <span class="meta-chip tabular">2026-12-18 10:17</span>
+                <span>·</span>
+                <span class="meta-chip mono" style="color:var(--emerald);">5/5 并发核验 1.37s</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Horizontal Clickable 5-Step DAG Execution Strip -->
+          <section class="dag-card">
+            <div class="dag-top">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-weight:600;color:var(--txt-primary);">DAG 归因执行流</span>
+                <span class="mono" style="font-size:11px;color:var(--indigo);background:var(--indigo-soft);padding:1px 6px;border-radius:4px;">anomaly-attribution</span>
+              </div>
+              <span class="mono" style="font-size:11px;color:var(--txt-tertiary);">点击任意节点查看算子摘要与语义校验</span>
+            </div>
+            <div class="dag-nodes" id="dag-nodes">
+              <button class="dag-node" data-step="0" onclick="selectDag(0)">
+                <div class="node-head"><span class="node-idx">STEP 01</span><span class="node-ms">180ms</span></div>
+                <div class="node-name">确认 GMV 环比</div>
+                <div class="node-val">460.74万 (-9.64%)</div>
+              </button>
+              <button class="dag-node" data-step="1" onclick="selectDag(1)">
+                <div class="node-head"><span class="node-idx">STEP 02</span><span class="node-ms">240ms</span></div>
+                <div class="node-name">按 province 拆解</div>
+                <div class="node-val">上海贡献 39.8%</div>
+              </button>
+              <button class="dag-node active" data-step="2" onclick="selectDag(2)">
+                <div class="node-head"><span class="node-idx">STEP 03</span><span class="node-ms">220ms</span></div>
+                <div class="node-name">按 channel 拆解</div>
+                <div class="node-val" style="color:var(--rose);">直播 -49.78万 (101.3%)</div>
+              </button>
+              <button class="dag-node" data-step="3" onclick="selectDag(3)">
+                <div class="node-head"><span class="node-idx">STEP 04</span><span class="node-ms">310ms</span></div>
+                <div class="node-name">召回业务事件</div>
+                <div class="node-val" style="color:var(--amber);">命中 INC-2041</div>
+              </button>
+              <button class="dag-node" data-step="4" onclick="selectDag(4)">
+                <div class="node-head"><span class="node-idx">STEP 05</span><span class="node-ms">420ms</span></div>
+                <div class="node-name">隔离审查核验</div>
+                <div class="node-val" style="color:var(--emerald);">bi-review 5/5 PASS</div>
+              </button>
+            </div>
+            <div class="dag-inspector">
+              <div class="inspector-text" id="dag-detail">
+                <strong>Step 03 · 渠道下钻：</strong>按 <code>channel</code> 拆解华东 GMV，「直播」单周下滑 <strong>-49.78 万</strong>（贡献率 101.3%），货架电商逆势增长 +4.12 万。
+              </div>
+              <span class="inspector-code" id="dag-sq1">sq/1 → GROUP BY channel WHERE area='华东'</span>
+            </div>
+          </section>
+
+          <!-- 4-Card Monochrome Precision KPI Strip -->
+          <section class="kpi-strip">
+            <div class="metric-box">
+              <div class="metric-label"><span>上周华东 GMV</span><span class="mono">W50</span></div>
+              <div class="metric-val tabular">460.74<span style="font-size:13px;color:var(--txt-tertiary);margin-left:3px;">万</span></div>
+              <div class="metric-sub">基准期 509.91 万</div>
+            </div>
+            <div class="metric-box alert">
+              <div class="metric-label"><span>周环比变动</span><span class="mono" style="color:var(--rose);">ANOMALY</span></div>
+              <div class="metric-val tabular" style="color:var(--rose);">-9.64%</div>
+              <div class="metric-sub" style="color:var(--rose);">净变动 -49.17 万</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label"><span>主因定位</span><span class="mono">CHANNEL</span></div>
+              <div class="metric-val tabular" style="font-size:20px;padding-top:3px;">直播电商</div>
+              <div class="metric-sub">-49.78 万 · 贡献 101.3%</div>
+            </div>
+            <div class="metric-box">
+              <div class="metric-label"><span>关联运维事件</span><span class="mono" style="color:var(--amber);">P1 INC</span></div>
+              <div class="metric-val mono" style="font-size:20px;padding-top:3px;color:var(--amber);">INC-2041</div>
+              <div class="metric-sub">12-08 ~ 12-10 · 推流故障</div>
+            </div>
+          </section>
+
+          <!-- Dual Interactive Visualization Panels -->
+          <section class="viz-grid">
+            <!-- Left: 8-Week GMV Trend SVG -->
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">华东近 8 周 GMV 趋势与 W50 异动点</span>
+                <span class="mono" style="font-size:11px;color:var(--txt-tertiary);">单位：万元 · 支付口径 v2</span>
+              </div>
+              <svg viewBox="0 0 520 175" style="width:100%;height:auto;display:block;">
+                <defs>
+                  <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#7C8AFF" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#7C8AFF" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <!-- Gridlines -->
+                <g stroke="rgba(255,255,255,0.06)" stroke-width="1">
+                  <line x1="36" y1="24" x2="500" y2="24"/>
+                  <line x1="36" y1="68" x2="500" y2="68"/>
+                  <line x1="36" y1="112" x2="500" y2="112"/>
+                  <line x1="36" y1="148" x2="500" y2="148"/>
+                </g>
+                <!-- Y Labels -->
+                <g fill="#6B7280" font-family="JetBrains Mono" font-size="10">
+                  <text x="6" y="28">540</text>
+                  <text x="6" y="72">500</text>
+                  <text x="6" y="116">460</text>
+                </g>
+                <!-- Anomaly Band -->
+                <rect x="448" y="20" width="52" height="128" rx="6" fill="rgba(248,113,113,0.08)"/>
+                <!-- Area -->
+                <path d="M52,72 L116,64 L180,55 L244,61 L308,48 L372,56 L436,57 L484,111 L484,148 L52,148 Z" fill="url(#areaGrad)"/>
+                <!-- Line -->
+                <path d="M52,72 L116,64 L180,55 L244,61 L308,48 L372,56 L436,57" fill="none" stroke="#7C8AFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M436,57 L484,111" fill="none" stroke="#F87171" stroke-width="2.2" stroke-dasharray="4 3" stroke-linecap="round"/>
+                <!-- Points -->
+                <g fill="#090A0D" stroke="#7C8AFF" stroke-width="2">
+                  <circle cx="52" cy="72" r="3.5"/>
+                  <circle cx="116" cy="64" r="3.5"/>
+                  <circle cx="180" cy="55" r="3.5"/>
+                  <circle cx="244" cy="61" r="3.5"/>
+                  <circle cx="308" cy="48" r="3.5"/>
+                  <circle cx="372" cy="56" r="3.5"/>
+                  <circle cx="436" cy="57" r="4"/>
+                </g>
+                <!-- Anomaly Point -->
+                <circle cx="484" cy="111" r="8" fill="rgba(248,113,113,0.22)"/>
+                <circle cx="484" cy="111" r="4" fill="#F87171"/>
+                <text x="415" y="46" fill="#A1A7B5" font-family="JetBrains Mono" font-size="10.5">509.91</text>
+                <text x="446" y="132" fill="#F87171" font-family="JetBrains Mono" font-weight="600" font-size="11">460.74</text>
+                <!-- X Labels -->
+                <g fill="#6B7280" font-family="JetBrains Mono" font-size="10" text-anchor="middle">
+                  <text x="52" y="166">W43</text>
+                  <text x="116" y="166">W44</text>
+                  <text x="180" y="166">W45</text>
+                  <text x="244" y="166">W46</text>
+                  <text x="308" y="166">W47</text>
+                  <text x="372" y="166">W48</text>
+                  <text x="436" y="166">W49</text>
+                  <text x="484" y="166" fill="#F87171">W50</text>
+                </g>
+              </svg>
+            </div>
+
+            <!-- Right: Switchable Dimension Contribution Bars -->
+            <div class="panel">
+              <div class="panel-head">
+                <span class="panel-title">维度贡献度拆解</span>
+                <div class="panel-tabs">
+                  <button class="mini-tab active" onclick="switchDim(this, 'channel')">按渠道</button>
+                  <button class="mini-tab" onclick="switchDim(this, 'province')">按省份</button>
+                </div>
+              </div>
+              <div class="bar-rows" id="dim-channel">
+                <div class="bar-row">
+                  <span class="bar-label">直播电商</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:94%;background:var(--rose);"></div></div>
+                  <span class="bar-num" style="color:var(--rose);">-49.78万 <span style="color:var(--txt-tertiary);">101%</span></span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">私域复购</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:15%;background:var(--amber);"></div></div>
+                  <span class="bar-num" style="color:var(--txt-secondary);">-3.51万 <span style="color:var(--txt-tertiary);">7%</span></span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">货架电商</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:18%;background:var(--emerald);"></div></div>
+                  <span class="bar-num" style="color:var(--emerald);">+4.12万 <span style="color:var(--txt-tertiary);">-8%</span></span>
+                </div>
+              </div>
+              <div class="bar-rows" id="dim-province" style="display:none;">
+                <div class="bar-row">
+                  <span class="bar-label">上海</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:70%;background:var(--rose);"></div></div>
+                  <span class="bar-num" style="color:var(--rose);">-19.55万 <span style="color:var(--txt-tertiary);">39.8%</span></span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">浙江</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:52%;background:var(--indigo);"></div></div>
+                  <span class="bar-num" style="color:var(--txt-secondary);">-14.22万 <span style="color:var(--txt-tertiary);">28.9%</span></span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">江苏</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:38%;background:var(--indigo);"></div></div>
+                  <span class="bar-num" style="color:var(--txt-secondary);">-10.80万 <span style="color:var(--txt-tertiary);">22.0%</span></span>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">安徽及其他</span>
+                  <div class="bar-rail"><div class="bar-meter" style="width:16%;background:var(--txt-tertiary);"></div></div>
+                  <span class="bar-num" style="color:var(--txt-secondary);">-4.60万 <span style="color:var(--txt-tertiary);">9.3%</span></span>
+                </div>
+              </div>
+              <div style="margin-top:auto;padding-top:10px;border-top:1px solid var(--line-subtle);display:flex;justify-content:space-between;font-size:11.5px;color:var(--txt-tertiary);">
+                <span>加总校验误差 &lt; 0.01%</span>
+                <span class="mono" style="color:var(--emerald);">VERIFIED</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Executive Conclusion + Ops Incident Card -->
+          <section class="verdict-panel">
+            <div class="verdict-copy">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="panel-title">异动归因结论</span>
+                <span class="pill-tag verified">5/5 逐数核验通过</span>
+              </div>
+              <p class="verdict-p">
+                上周华东区 GMV 为 <strong>460.74 万</strong>（环比 <strong>-9.64%</strong>，净减 <strong>-49.17 万</strong>）。下钻证据表明，全部下滑由<strong>直播渠道中断</strong>单一驱动（-49.78 万，贡献 101.3%），上海、浙江两地受直播基地停播影响最为显著；同期货架渠道保持稳健正增长（+4.12 万），排除区域性消费需求萎缩。
+              </p>
+            </div>
+            <div class="incident-box">
+              <div class="inc-badge">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span>INC-2041 · 2026-12-08 ~ 12-10</span>
+              </div>
+              <div style="font-size:13px;font-weight:600;color:var(--txt-primary);">直播推流平台故障，华东直播间大面积无法开播</div>
+              <div style="font-size:12px;color:var(--txt-secondary);line-height:1.5;">运维事件召回系统自动关联 · 时间窗与直播渠道跌落波谷重合度 96%</div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Raycast Glass Command Dock -->
+      <div class="command-dock">
+        <div class="command-bar">
+          <div class="cmd-input-row">
+            <span class="cmd-tag">@ 交易渠道日汇总</span>
+            <input id="v2-input" class="cmd-input" type="text" placeholder="继续追问，例如：剔除故障日后华东直播是否恢复，或输入 @ 切换数据集…" />
+            <button class="btn-primary" onclick="sendV2()">发送 ↵</button>
+          </div>
+          <div class="cmd-footer">
+            <div class="cmd-hints">
+              <span class="hint-pill" onclick="fillV2('按天对比华东直播在12月11日后的恢复斜率')">↗ 12-11 后恢复情况</span>
+              <span class="hint-pill" onclick="fillV2('查看华东与华南同期直播转化率对比')">↗ 对比华南同期</span>
+              <span class="hint-pill" onclick="openCmdPalette()">⌘K 命令面板</span>
+            </div>
+            <div class="mono" style="font-size:11px;color:var(--txt-muted);">Calcite sq/1 · bi-review ON</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ⌘K Command Palette -->
+  <div class="modal-backdrop" id="cmd-modal" onclick="if(event.target===this) closeCmdPalette()">
+    <div class="cmd-modal">
+      <input class="cmd-modal-input" id="palette-input" placeholder="输入命令、指标名、表名或角色模拟…" />
+      <div class="cmd-modal-list">
+        <button class="cmd-opt" onclick="closeCmdPalette(); showToast('已新建空白深度归因任务')"><span>新建深度归因任务</span><span class="mono" style="font-size:11px;">⌘N</span></button>
+        <button class="cmd-opt" onclick="closeCmdPalette(); showToast('已打开指标口径：GMV v2')"><span>查看指标口径：GMV v2</span><span class="mono" style="font-size:11px;">METRIC</span></button>
+        <button class="cmd-opt" onclick="closeCmdPalette(); showToast('已切换权限模拟视图：alice (华东)')"><span>以 alice (华东分析师) 身份模拟预览</span><span class="mono" style="font-size:11px;">RLS</span></button>
+        <button class="cmd-opt" onclick="closeCmdPalette(); showToast('已导出当前归因报告为 Markdown')"><span>导出当前归因报告 (Markdown)</span><span class="mono" style="font-size:11px;">EXPORT</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const dagDetails = [
+      { html: '<strong>Step 01 · 同比/环比确认：</strong>华东区 W50 GMV 为 <strong>460.74 万</strong>，较 W49（509.91 万）下降 <strong>-9.64%</strong>，超过 -5% 异动阈值，触发慢路径归因。', code: 'sq/1 → SUM(gmv@v2) OVER W50 vs W49' },
+      { html: '<strong>Step 02 · 省份拆解：</strong>按 <code>province</code> 下钻，<strong>上海</strong>贡献 39.8% 降幅（-19.55 万），浙江 -14.22 万（28.9%），江苏 -10.80 万（22.0%）。', code: 'sq/1 → GROUP BY province ORDER BY delta ASC' },
+      { html: '<strong>Step 03 · 渠道下钻：</strong>按 <code>channel</code> 拆解华东 GMV，「直播」单周下滑 <strong>-49.78 万</strong>（贡献率 101.3%），货架电商逆势增长 +4.12 万。', code: "sq/1 → GROUP BY channel WHERE area='华东'" },
+      { html: '<strong>Step 04 · 业务事件召回：</strong>向量+时间窗检索命中运维事故单 <strong>INC-2041</strong>（12-08~12-10 华东直播推流中断），与直播渠道跌幅强相关。', code: 'event-recall → INC-2041 (score=0.96)' },
+      { html: '<strong>Step 05 · 隔离审查核验：</strong>独立审查 Agent <code>bi-review</code> 逐一比对 5 项结论数值与底层 SQL 结果，全部一致无幻觉，放行输出。', code: 'bi-review → 5/5 ASSERTIONS PASSED' }
+    ];
+    function selectDag(idx) {
+      document.querySelectorAll('.dag-node').forEach((n, i) => n.classList.toggle('active', i === idx));
+      document.getElementById('dag-detail').innerHTML = dagDetails[idx].html;
+      document.getElementById('dag-sq1').textContent = dagDetails[idx].code;
+    }
+    function switchDim(btn, dim) {
+      btn.parentElement.querySelectorAll('.mini-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('dim-channel').style.display = dim === 'channel' ? 'flex' : 'none';
+      document.getElementById('dim-province').style.display = dim === 'province' ? 'flex' : 'none';
+    }
+    function toggleSeg(btn) {
+      btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function openCmdPalette() {
+      const m = document.getElementById('cmd-modal');
+      m.classList.add('open');
+      setTimeout(() => document.getElementById('palette-input').focus(), 40);
+    }
+    function closeCmdPalette() { document.getElementById('cmd-modal').classList.remove('open'); }
+    function fillV2(text) {
+      const inp = document.getElementById('v2-input');
+      inp.value = text;
+      inp.focus();
+    }
+    function sendV2() {
+      const inp = document.getElementById('v2-input');
+      if (!inp.value.trim()) { showToast('请输入追问指令'); return; }
+      showToast('已提交语义查询：「' + inp.value.trim().slice(0, 18) + '…」');
+      inp.value = '';
+    }
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window.__t2);
+      window.__t2 = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+    document.getElementById('v2-input').addEventListener('keydown', e => { if (e.key === 'Enter') sendV2(); });
+    document.addEventListener('keydown', e => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openCmdPalette(); }
+      if (e.key === 'Escape') closeCmdPalette();
+    });
+  </script>
+</body>
+</html>

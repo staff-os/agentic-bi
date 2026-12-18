@@ -14,12 +14,12 @@
 
 ## 2. 三套 StaffOS Portal 主题映射
 
-`src/lib/portal.ts` 中的 `applyPortalTheme(theme)` 同时维护 `<html>` 的 `data-theme` 属性与 `light`/`dark` 类名：
+完整色彩克制规范与双栏研报设计语言详见根目录 [`DESIGN.md`](../../DESIGN.md)。`src/lib/portal.ts` 中的 `applyPortalTheme(theme)` 同时维护 `<html>` 的 `data-theme` 属性与 `light`/`dark` 类名：
 
 | 主题值 | `<html>` 类名 | 设计定位 | ECharts 联动 |
 | :--- | :--- | :--- | :--- |
-| `light` | `.light` | 默认现代浅色工作台（高对比企业钴蓝主色 + 柔和中性表面） | `chartTokens('light')` |
-| `dark` | `.dark` | 深色低眩光工作台（层次化深灰表面 + 柔和天蓝主色） | `chartTokens('dark')` |
+| `light` | `.light` | **石墨极简（Monochrome Graphite）**：90% 纯中性石墨灰底 + 墨黑主控（`#18181B`）+ 单点矿石青（`#0F766E`）+ 绯红数据异动信号（`#BE123C`） | `chartTokens('light')` |
+| `dark` | `.dark` | **深海曜石（Executive Midnight）**：Hue 222 深海蓝灰四级微层叠表面 + 柔和天际蓝主色（`#3B82F6`）与降饱和语义色 | `chartTokens('dark')` |
 | `blue-nssa` | `.light` | StaffOS NSSA 企业蓝主题（`#165dff` 品牌蓝 + 冷白淡蓝画布） | `chartTokens('blue-nssa')` |
 
 - 独立运行（非 iframe 嵌入）时，顶栏展示品牌标识、主导航、消息中心、用户信息、退出与三主题切换按钮；嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时自动隐藏重复的顶部外壳栏（产品标识、顶栏菜单、顶栏消息、用户信息），并将「我的 / 企业」空间切换与子模块导航收口至单一可折叠左侧工作栏，避免与门户顶栏叠床架屋。

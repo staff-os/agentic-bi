@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智析 BI — V1 温润研报双栏流 (Claude × Notion)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Editorial Warmth Token World */
+      --paper-canvas: #FAF9F5;
+      --paper-sidebar: #F2EFE9;
+      --paper-elevated: #FFFFFF;
+      --paper-inset: #EFECE5;
+      --paper-hover: rgba(25, 24, 22, 0.045);
+
+      --ink-primary: #1C1B18;
+      --ink-secondary: #57534C;
+      --ink-tertiary: #847E75;
+      --ink-muted: #A6A096;
+
+      --hairline: rgba(28, 27, 24, 0.09);
+      --hairline-strong: rgba(28, 27, 24, 0.15);
+
+      --terracotta: #C45633;
+      --terracotta-hover: #AE4828;
+      --terracotta-soft: rgba(196, 86, 51, 0.09);
+      --terracotta-border: rgba(196, 86, 51, 0.22);
+
+      --sage: #2A6F4E;
+      --sage-soft: rgba(42, 111, 78, 0.09);
+      --amber: #B45309;
+      --amber-soft: rgba(180, 83, 9, 0.09);
+      --crimson: #B9382C;
+      --crimson-soft: rgba(185, 56, 44, 0.09);
+
+      --font-serif: 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      --shadow-card: 0 1px 2px rgba(28, 27, 24, 0.04), 0 0 0 1px rgba(28, 27, 24, 0.07);
+      --shadow-float: 0 12px 32px -8px rgba(28, 27, 24, 0.10), 0 2px 6px rgba(28, 27, 24, 0.04), 0 0 0 1px rgba(28, 27, 24, 0.08);
+      --ease: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      background: var(--paper-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      font-size: 14px;
+      line-height: 1.55;
+      overflow: hidden;
+    }
+
+    button {
+      font-family: inherit;
+      background: none;
+      border: none;
+      color: inherit;
+      cursor: pointer;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); }
+
+    /* Shell */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      height: 100vh;
+      width: 100vw;
+      transition: grid-template-columns 240ms var(--ease);
+    }
+    .app-shell.sidebar-collapsed {
+      grid-template-columns: 64px 1fr;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--paper-sidebar);
+      border-right: 1px solid var(--hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px;
+      gap: 16px;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px;
+    }
+    .brand-mark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink-primary);
+    }
+    .brand-logo {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--terracotta);
+      color: #FFFBF7;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.22);
+    }
+    .brand-name {
+      font-family: var(--font-serif);
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .brand-tag {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-left: 2px;
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      display: grid;
+      place-items: center;
+      color: var(--ink-secondary);
+      transition: background 150ms var(--ease), color 150ms var(--ease);
+      flex-shrink: 0;
+    }
+    .icon-btn:hover { background: var(--paper-hover); color: var(--ink-primary); }
+
+    /* Workspace Switcher in Sidebar */
+    .space-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: rgba(28, 27, 24, 0.055);
+      padding: 3px;
+      border-radius: 9px;
+      gap: 2px;
+    }
+    .space-btn {
+      height: 28px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background 160ms var(--ease), color 160ms var(--ease), box-shadow 160ms var(--ease);
+    }
+    .space-btn.active {
+      background: var(--paper-elevated);
+      color: var(--ink-primary);
+      box-shadow: 0 1px 2px rgba(28,27,24,0.08);
+    }
+
+    .new-task-btn {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 9px;
+      background: var(--paper-elevated);
+      box-shadow: var(--shadow-card);
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      transition: transform 120ms var(--ease), box-shadow 160ms var(--ease);
+    }
+    .new-task-btn:hover {
+      box-shadow: 0 2px 6px rgba(28,27,24,0.08), 0 0 0 1px rgba(28,27,24,0.12);
+    }
+    .new-task-btn:active { transform: scale(0.98); }
+    .new-task-btn .plus-badge {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      background: var(--terracotta-soft);
+      color: var(--terracotta);
+      display: grid;
+      place-items: center;
+    }
+    .new-task-btn kbd {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .nav-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      padding: 6px 10px 4px;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      color: var(--ink-secondary);
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+      text-align: left;
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .nav-item:hover { background: var(--paper-hover); color: var(--ink-primary); }
+    .nav-item.active {
+      background: rgba(196, 86, 51, 0.09);
+      color: var(--terracotta);
+      font-weight: 500;
+    }
+    .nav-item svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.85; }
+    .nav-count {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--ink-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .history-section {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      border-top: 1px solid var(--hairline);
+      padding-top: 12px;
+    }
+    .history-tabs {
+      display: flex;
+      gap: 12px;
+      padding: 0 10px 8px;
+    }
+    .history-tab {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      padding-bottom: 4px;
+      border-bottom: 1.5px solid transparent;
+      transition: color 140ms, border-color 140ms;
+    }
+    .history-tab.active {
+      color: var(--ink-primary);
+      border-bottom-color: var(--terracotta);
+    }
+    .history-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .history-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      text-align: left;
+      transition: background 140ms var(--ease);
+    }
+    .history-item:hover { background: var(--paper-hover); }
+    .history-item.active {
+      background: var(--paper-elevated);
+      box-shadow: var(--shadow-card);
+    }
+    .history-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .history-meta {
+      font-size: 11px;
+      color: var(--ink-tertiary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot-verified {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--sage);
+      display: inline-block;
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--hairline);
+      padding-top: 12px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+    .avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #2C2A26;
+      color: #FAF9F5;
+      font-size: 12px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .user-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .user-name { font-size: 13px; font-weight: 500; color: var(--ink-primary); }
+    .user-role { font-size: 11px; color: var(--ink-tertiary); }
+
+    /* Main Workspace */
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-width: 0;
+      background: var(--paper-canvas);
+    }
+
+    .topbar {
+      height: 52px;
+      padding: 0 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--hairline);
+      flex-shrink: 0;
+    }
+    .thread-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .thread-title {
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dataset-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      background: var(--paper-inset);
+      padding: 3px 9px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .pill-action {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 140ms, color 140ms;
+    }
+    .pill-action:hover { background: var(--paper-hover); color: var(--ink-primary); }
+    .pill-action.primary {
+      background: var(--ink-primary);
+      color: var(--paper-canvas);
+    }
+    .pill-action.primary:hover { background: #33312C; }
+
+    /* Split Content: Left Dialogue + Right Artifact Brief */
+    .split-workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .split-workspace.artifact-closed {
+      grid-template-columns: 1fr 0px;
+    }
+
+    /* Left Dialogue Pane */
+    .dialogue-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      position: relative;
+      border-right: 1px solid var(--hairline);
+    }
+
+    .dialogue-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 32px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Editorial User Prompt (Not a clunky blue bubble!) */
+    .user-prompt-block {
+      background: var(--paper-inset);
+      border-radius: 14px;
+      padding: 16px 20px;
+      border: 1px solid rgba(28, 27, 24, 0.05);
+    }
+    .prompt-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .prompt-author {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .prompt-text {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.45;
+      letter-spacing: -0.01em;
+    }
+
+    /* Assistant Turn */
+    .assistant-turn {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .assistant-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .assistant-badge {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--terracotta-soft);
+      color: var(--terracotta);
+      display: grid;
+      place-items: center;
+    }
+    .assistant-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .status-note {
+      font-size: 12px;
+      color: var(--sage);
+      background: var(--sage-soft);
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .meta-time {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-left: auto;
+    }
+
+    /* Minimalist Reasoning Stepper (Replaces 90s box with 5 green "完成" pills) */
+    .reasoning-card {
+      border: 1px solid var(--hairline);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.55);
+      overflow: hidden;
+    }
+    .reasoning-summary {
+      width: 100%;
+      padding: 11px 15px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background 140ms;
+    }
+    .reasoning-summary:hover { background: rgba(28, 27, 24, 0.025); }
+    .reasoning-tag {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-tertiary);
+      background: var(--paper-inset);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .reasoning-progress {
+      margin-left: auto;
+      font-size: 12px;
+      color: var(--sage);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .reasoning-steps {
+      border-top: 1px solid var(--hairline);
+      padding: 10px 15px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .reasoning-steps.collapsed { display: none; }
+
+    .step-row {
+      display: grid;
+      grid-template-columns: 20px 1fr auto;
+      gap: 10px;
+      padding: 8px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 140ms;
+      position: relative;
+    }
+    .step-row:hover { background: rgba(28, 27, 24, 0.035); }
+    .step-row.selected { background: var(--terracotta-soft); }
+    .step-rail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 3px;
+    }
+    .step-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1.5px solid var(--sage);
+      color: var(--sage);
+      display: grid;
+      place-items: center;
+      background: var(--paper-elevated);
+      flex-shrink: 0;
+    }
+    .step-line {
+      width: 1px;
+      flex: 1;
+      background: var(--hairline-strong);
+      margin-top: 4px;
+    }
+    .step-row:last-child .step-line { display: none; }
+    .step-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+    .step-desc {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      margin-top: 2px;
+      line-height: 1.5;
+    }
+    .step-metric {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-tertiary);
+      white-space: nowrap;
+      padding-top: 2px;
+    }
+
+    /* Editorial Narrative Prose */
+    .narrative {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: 14.5px;
+      line-height: 1.72;
+      color: var(--ink-primary);
+    }
+    .narrative strong { font-weight: 600; color: var(--ink-primary); }
+    .inline-num {
+      font-family: var(--font-mono);
+      font-size: 13.5px;
+      font-weight: 500;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--paper-inset);
+    }
+    .inline-num.down {
+      color: var(--crimson);
+      background: var(--crimson-soft);
+    }
+    .inline-cite {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--terracotta);
+      background: var(--terracotta-soft);
+      padding: 1px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+
+    /* Artifact Launch Reference Card inside dialogue */
+    .artifact-link-card {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--paper-elevated);
+      box-shadow: var(--shadow-card);
+      transition: box-shadow 160ms var(--ease), transform 140ms var(--ease);
+      text-align: left;
+    }
+    .artifact-link-card:hover {
+      box-shadow: 0 6px 18px -6px rgba(28, 27, 24, 0.10), 0 0 0 1px var(--terracotta-border);
+      transform: translateY(-1px);
+    }
+    .artifact-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
+      background: var(--terracotta-soft);
+      color: var(--terracotta);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .artifact-info { flex: 1; min-width: 0; }
+    .artifact-info-title { font-size: 13.5px; font-weight: 600; color: var(--ink-primary); }
+    .artifact-info-sub { font-size: 12px; color: var(--ink-tertiary); margin-top: 2px; }
+
+    /* Follow-up Suggestion Chips */
+    .followup-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .followup-chip {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      background: var(--paper-elevated);
+      border: 1px solid var(--hairline-strong);
+      padding: 6px 12px;
+      border-radius: 99px;
+      transition: border-color 140ms, color 140ms, background 140ms;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .followup-chip:hover {
+      border-color: var(--terracotta-border);
+      color: var(--terracotta);
+      background: var(--terracotta-soft);
+    }
+
+    /* Docked Warm Composer (Zero Content Overlap) */
+    .composer-wrap {
+      flex-shrink: 0;
+      padding: 12px 32px 18px;
+      background: var(--paper-canvas);
+      border-top: 1px solid var(--hairline);
+    }
+    .composer {
+      background: var(--paper-elevated);
+      border-radius: 15px;
+      box-shadow: var(--shadow-card);
+      padding: 11px 14px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: box-shadow 180ms var(--ease);
+    }
+    .composer:focus-within {
+      box-shadow: 0 14px 36px -8px rgba(28, 27, 24, 0.14), 0 0 0 1.5px var(--terracotta-border);
+    }
+    .composer-tags {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctx-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--terracotta);
+      background: var(--terracotta-soft);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+    .composer-input {
+      width: 100%;
+      border: none;
+      outline: none;
+      resize: none;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink-primary);
+      background: transparent;
+      min-height: 24px;
+    }
+    .composer-input::placeholder { color: var(--ink-muted); }
+    .composer-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .composer-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tool-chip {
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 140ms, color 140ms;
+    }
+    .tool-chip:hover { background: var(--paper-hover); color: var(--ink-primary); }
+    .send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      background: var(--terracotta);
+      color: #FFFBF7;
+      display: grid;
+      place-items: center;
+      transition: background 140ms, transform 120ms;
+    }
+    .send-btn:hover { background: var(--terracotta-hover); }
+    .send-btn:active { transform: scale(0.95); }
+
+    /* Right Artifact Panel (The Executive Research Brief) */
+    .artifact-pane {
+      background: var(--paper-elevated);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .artifact-header {
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .artifact-tabs {
+      display: flex;
+      gap: 4px;
+      background: var(--paper-inset);
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .artifact-tab {
+      height: 26px;
+      padding: 0 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      transition: background 140ms, color 140ms, box-shadow 140ms;
+    }
+    .artifact-tab.active {
+      background: var(--paper-elevated);
+      color: var(--ink-primary);
+      box-shadow: 0 1px 2px rgba(28,27,24,0.08);
+    }
+    .verified-seal {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--sage);
+      background: var(--sage-soft);
+      padding: 4px 10px;
+      border-radius: 99px;
+      cursor: pointer;
+    }
+
+    .artifact-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 26px 28px 36px;
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: flex; flex-direction: column; gap: 24px; }
+
+    /* Report Header inside Artifact */
+    .report-kicker {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--terracotta);
+      margin-bottom: 6px;
+    }
+    .report-h1 {
+      font-family: var(--font-serif);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--ink-primary);
+      letter-spacing: -0.015em;
+    }
+    .report-subtitle {
+      font-size: 13px;
+      color: var(--ink-tertiary);
+      margin-top: 6px;
+    }
+
+    /* Hero KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .kpi-card {
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--paper-canvas);
+      border: 1px solid var(--hairline);
+    }
+    .kpi-label {
+      font-size: 11.5px;
+      color: var(--ink-tertiary);
+      font-weight: 500;
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-family: var(--font-serif);
+      font-size: 24px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+    .kpi-value.down { color: var(--crimson); }
+    .kpi-delta {
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+      margin-top: 5px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Section Heading */
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .sec-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      letter-spacing: 0.01em;
+    }
+    .sec-meta {
+      font-size: 11.5px;
+      color: var(--ink-tertiary);
+    }
+
+    /* Contribution Bars */
+    .contrib-list {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .contrib-item {
+      display: grid;
+      grid-template-columns: 74px 1fr 104px;
+      align-items: center;
+      gap: 12px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      transition: background 140ms;
+    }
+    .contrib-item:hover { background: var(--paper-canvas); }
+    .contrib-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+    .bar-track {
+      height: 8px;
+      background: var(--paper-inset);
+      border-radius: 99px;
+      overflow: hidden;
+      position: relative;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--crimson);
+      transition: width 400ms var(--ease);
+    }
+    .bar-fill.muted { background: #C88A78; }
+    .bar-fill.positive { background: var(--sage); }
+    .contrib-val {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-primary);
+    }
+    .contrib-pct {
+      font-size: 11px;
+      color: var(--ink-tertiary);
+      margin-left: 4px;
+    }
+
+    /* Incident Callout */
+    .incident-card {
+      padding: 15px 17px;
+      border-radius: 11px;
+      background: #FDF8F5;
+      border: 1px solid var(--terracotta-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .incident-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .incident-id {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--terracotta);
+      background: var(--terracotta-soft);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .incident-window {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-tertiary);
+    }
+    .incident-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .incident-desc {
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      line-height: 1.55;
+    }
+
+    /* Data Table & SQL Tabs */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    .data-table th {
+      text-align: left;
+      padding: 9px 10px;
+      font-weight: 500;
+      color: var(--ink-tertiary);
+      border-bottom: 1px solid var(--hairline-strong);
+      font-size: 11.5px;
+    }
+    .data-table td {
+      padding: 10px;
+      border-bottom: 1px solid var(--hairline);
+      color: var(--ink-primary);
+    }
+    .data-table tr:hover td { background: var(--paper-canvas); }
+    .num-right { text-align: right !important; font-family: var(--font-mono); }
+
+    .code-block {
+      background: #23211E;
+      color: #EAE5DC;
+      border-radius: 10px;
+      padding: 16px 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      overflow-x: auto;
+    }
+    .code-kw { color: #E28B6B; }
+    .code-str { color: #9CC7A8; }
+    .code-cm { color: #8A8479; }
+
+    .audit-box {
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: #F4F9F6;
+      border: 1px solid rgba(42, 111, 78, 0.2);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .audit-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(28,27,24,0.14); border-radius: 99px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--ink-primary);
+      color: var(--paper-canvas);
+      padding: 9px 15px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      box-shadow: var(--shadow-float);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 180ms, transform 180ms var(--ease);
+      z-index: 50;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="app-shell" id="shell">
+    <!-- Warm Stone Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-row">
+        <a class="brand-mark" href="#">
+          <div class="brand-logo">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 6-7"/></svg>
+          </div>
+          <div>
+            <span class="brand-name">智析 BI</span>
+            <span class="brand-tag">Editorial</span>
+          </div>
+        </a>
+        <button class="icon-btn" title="折叠侧边栏" onclick="document.getElementById('shell').classList.toggle('sidebar-collapsed')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
+
+      <div class="space-switch" role="tablist">
+        <button class="space-btn active" onclick="switchSpace(this, 'personal')">我的工作台</button>
+        <button class="space-btn" onclick="switchSpace(this, 'enterprise')">企业治理</button>
+      </div>
+
+      <button class="new-task-btn" onclick="showToast('已创建新的分析对话')">
+        <span class="plus-badge">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>
+        </span>
+        <span>新建分析任务</span>
+        <kbd>⌘N</kbd>
+      </button>
+
+      <nav class="nav-group" id="nav-personal">
+        <button class="nav-item active" onclick="selectNav(this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>智能问数与归因</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this); showToast('切换至：我的自助分析台')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7" rx="1"/><rect x="13" y="6" width="3" height="11" rx="1"/></svg>
+          <span>我的分析</span>
+          <span class="nav-count">12</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this); showToast('切换至：我的交互看板')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>我的看板</span>
+          <span class="nav-count">4</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this); showToast('切换至：我的订阅与预警')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>我的订阅</span>
+          <span class="nav-count">3</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this); showToast('切换至：我的数据目录')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>我的数据</span>
+        </button>
+      </nav>
+
+      <nav class="nav-group" id="nav-enterprise" style="display:none;">
+        <button class="nav-item active" onclick="selectNav(this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span>指标目录与口径</span>
+          <span class="nav-count">38</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>数据集与星型建模</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>行列级数据权限</span>
+        </button>
+        <button class="nav-item" onclick="selectNav(this)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+          <span>业务别名沉淀</span>
+          <span class="nav-count">2</span>
+        </button>
+      </nav>
+
+      <div class="history-section">
+        <div class="history-tabs">
+          <button class="history-tab active" onclick="toggleHistoryTab(this)">历史任务</button>
+          <button class="history-tab" onclick="toggleHistoryTab(this)">定时推送</button>
+        </div>
+        <div class="history-list">
+          <button class="history-item active">
+            <div class="history-title">为什么上周华东GMV下滑了</div>
+            <div class="history-meta"><span class="dot-verified"></span> 归因已核验 · 10:17</div>
+          </button>
+          <button class="history-item" onclick="showToast('加载历史任务：近8周各区GMV走势')">
+            <div class="history-title">近8周各大区GMV趋势对比</div>
+            <div class="history-meta">快路径问数 · 昨天</div>
+          </button>
+          <button class="history-item" onclick="showToast('加载历史任务：双十二直播渠道ROI复盘')">
+            <div class="history-title">直播渠道退货率异常排查</div>
+            <div class="history-meta"><span class="dot-verified"></span> 归因已核验 · 12-15</div>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="avatar">系</div>
+        <div class="user-meta">
+          <div class="user-name">系统管理员</div>
+          <div class="user-role">密级 3 · 全域视图</div>
+        </div>
+        <button class="icon-btn" title="消息通知" onclick="showToast('暂无未读告警消息')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-area">
+      <header class="topbar">
+        <div class="thread-heading">
+          <span class="thread-title">为什么上周华东GMV下滑了</span>
+          <span class="dataset-pill">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            交易渠道日汇总
+          </span>
+        </div>
+        <div class="topbar-actions">
+          <button class="pill-action" onclick="showToast('已将本次归因拆解导入自助分析台')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            在分析中打开
+          </button>
+          <button class="pill-action" onclick="showToast('已收藏到「华东经营看板」')">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>
+            添加到看板
+          </button>
+          <button class="pill-action primary" id="toggle-artifact-btn" onclick="toggleArtifact()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
+            <span>研报视图</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="split-workspace" id="split-workspace">
+        <!-- Left: Calm Conversational Stream -->
+        <section class="dialogue-pane">
+          <div class="dialogue-scroll">
+            <div class="user-prompt-block">
+              <div class="prompt-header">
+                <span class="prompt-author">
+                  <span>系统管理员</span>
+                  <span>·</span>
+                  <span class="tabular">12-18 10:17</span>
+                </span>
+                <span class="dataset-pill">限定：交易渠道日汇总</span>
+              </div>
+              <div class="prompt-text">为什么上周华东GMV下滑了</div>
+            </div>
+
+            <div class="assistant-turn">
+              <div class="assistant-meta">
+                <div class="assistant-badge">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"/></svg>
+                </div>
+                <span class="assistant-name">智析助手</span>
+                <span class="status-note">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                  bi-review 逐数核验通过
+                </span>
+                <span class="meta-time tabular">5 步 DAG · 1.4s</span>
+              </div>
+
+              <!-- Collapsible Hairline Reasoning Trace -->
+              <div class="reasoning-card">
+                <button class="reasoning-summary" onclick="toggleSteps()">
+                  <svg id="chevron-steps" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="transition:transform 160ms; transform:rotate(90deg);"><polyline points="9 18 15 12 9 6"/></svg>
+                  <span>分析计划</span>
+                  <span class="reasoning-tag">anomaly-attribution</span>
+                  <span class="reasoning-progress tabular">5 / 5 已完成</span>
+                </button>
+                <div class="reasoning-steps" id="reasoning-steps">
+                  <div class="step-row" onclick="highlightStep(this, 'report')">
+                    <div class="step-rail"><span class="step-dot"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="step-line"></span></div>
+                    <div>
+                      <div class="step-title">1. 确认 GMV 的周环比变化</div>
+                      <div class="step-desc">上周 GMV 460.74 万，对比期 509.91 万，周环比 -9.64%</div>
+                    </div>
+                    <span class="step-metric">180ms</span>
+                  </div>
+                  <div class="step-row" onclick="highlightStep(this, 'report')">
+                    <div class="step-rail"><span class="step-dot"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="step-line"></span></div>
+                    <div>
+                      <div class="step-title">2. 按 province 拆解 GMV 变化</div>
+                      <div class="step-desc">「上海」贡献了 39.8% 的变化（-19.55 万），浙江与江苏紧随其后</div>
+                    </div>
+                    <span class="step-metric">240ms</span>
+                  </div>
+                  <div class="step-row selected" onclick="highlightStep(this, 'report')">
+                    <div class="step-rail"><span class="step-dot"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="step-line"></span></div>
+                    <div>
+                      <div class="step-title">3. 按 channel 拆解 GMV 变化</div>
+                      <div class="step-desc">「直播」渠道单点贡献 101.3% 的降幅（-49.78 万），抵消货架增长</div>
+                    </div>
+                    <span class="step-metric">220ms</span>
+                  </div>
+                  <div class="step-row" onclick="highlightStep(this, 'report')">
+                    <div class="step-rail"><span class="step-dot"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span><span class="step-line"></span></div>
+                    <div>
+                      <div class="step-title">4. 召回同期相关业务事件</div>
+                      <div class="step-desc">命中 1 条高相关事故单：INC-2041 直播推流平台故障</div>
+                    </div>
+                    <span class="step-metric">310ms</span>
+                  </div>
+                  <div class="step-row" onclick="highlightStep(this, 'lineage')">
+                    <div class="step-rail"><span class="step-dot"><svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg></span></div>
+                    <div>
+                      <div class="step-title">5. 汇总证据并由 bi-review 核验</div>
+                      <div class="step-desc">全部 5 处指标数字与 sq/1 编译结果一致，无口径漂移</div>
+                    </div>
+                    <span class="step-metric">420ms</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Editorial Narrative Answer -->
+              <div class="narrative">
+                <p>
+                  上周华东区 GMV 录得 <span class="inline-num tabular">460.74 万</span>，较前一周（<span class="inline-num tabular">509.91 万</span>）下降 <span class="inline-num down tabular">-9.64%</span>（净减少 <span class="inline-num down tabular">-49.17 万</span>）。
+                </p>
+                <p>
+                  经跨维度下钻与业务事件交叉印证，本次下滑<strong>并非区域整体需求走弱</strong>，而是高度集中于<strong>直播渠道的偶发技术故障</strong>：直播渠道单周骤降 <span class="inline-num down tabular">-49.78 万</span>（贡献率 <span class="inline-num tabular">101.3%</span>），与运维事故单 <span class="inline-cite" onclick="switchArtifactTab('report')">INC-2041</span>（12月8日–10日华东直播推流中断）时间窗口完全吻合；同期货架电商反而实现正向增长（<span class="inline-num tabular">+4.12 万</span>）。
+                </p>
+              </div>
+
+              <!-- Interactive Artifact Card -->
+              <button class="artifact-link-card" onclick="openArtifactPanel()">
+                <div class="artifact-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </div>
+                <div class="artifact-info">
+                  <div class="artifact-info-title">华东 GMV 异动归因研报</div>
+                  <div class="artifact-info-sub">含渠道/省份贡献度拆解、INC-2041 证据链与 sq/1 溯源 · 已在右侧展开</div>
+                </div>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--ink-tertiary)" stroke-width="1.8"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+
+              <!-- Suggested Next Questions -->
+              <div class="followup-row">
+                <button class="followup-chip" onclick="fillPrompt('剔除 12月8日-10日故障期后，华东直播日均GMV是否恢复正常？')">
+                  <span>剔除故障日后直播是否恢复？</span>
+                </button>
+                <button class="followup-chip" onclick="fillPrompt('对比一下华南与华北上周同期直播渠道表现')">
+                  <span>对比华南/华北同期直播表现</span>
+                </button>
+                <button class="followup-chip" onclick="fillPrompt('按天画出华东近14天直播与货架GMV趋势')">
+                  <span>画出近14天分渠道日趋势</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Warm Composer -->
+          <div class="composer-wrap">
+            <div class="composer">
+              <div class="composer-tags">
+                <span class="ctx-chip">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                  交易渠道日汇总
+                  <span style="opacity:0.6;cursor:pointer;margin-left:2px" onclick="showToast('已切换为全库语义检索')">×</span>
+                </span>
+              </div>
+              <textarea id="composer-input" class="composer-input" rows="1" placeholder="继续追问，或输入 @ 限定数据集与指标口径…"></textarea>
+              <div class="composer-footer">
+                <div class="composer-tools">
+                  <button class="tool-chip" onclick="showToast('已打开数据集与指标选择器（@）')">
+                    <span>@ 选择数据</span>
+                  </button>
+                  <button class="tool-chip" onclick="showToast('当前模式：自动快慢双路径')">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    <span>深度归因</span>
+                  </button>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span style="font-size:11.5px;color:var(--ink-muted);">Enter 发送</span>
+                  <button class="send-btn" onclick="submitPrompt()" title="发送">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right: Pinned Research Artifact Canvas -->
+        <aside class="artifact-pane">
+          <div class="artifact-header">
+            <div class="artifact-tabs">
+              <button class="artifact-tab active" data-tab="report" onclick="switchArtifactTab('report')">归因研报</button>
+              <button class="artifact-tab" data-tab="table" onclick="switchArtifactTab('table')">明细数据</button>
+              <button class="artifact-tab" data-tab="lineage" onclick="switchArtifactTab('lineage')">sq/1 溯源</button>
+            </div>
+            <button class="verified-seal" onclick="switchArtifactTab('lineage')">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+              bi-review 已核验
+            </button>
+          </div>
+
+          <div class="artifact-body">
+            <!-- Tab 1: Executive Report -->
+            <div class="tab-panel active" id="panel-report">
+              <div>
+                <div class="report-kicker">ANOMALY ATTRIBUTION BRIEF · W50</div>
+                <h1 class="report-h1">华东区上周 GMV 异动归因报告</h1>
+                <div class="report-subtitle">口径版本：GMV v2（支付口径，剔除秒退） · 统计周期：2026-12-07 ~ 12-13</div>
+              </div>
+
+              <div class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-label">上周华东 GMV</div>
+                  <div class="kpi-value tabular">460.74<span style="font-size:13px;font-weight:500;margin-left:2px;">万</span></div>
+                  <div class="kpi-delta tabular">对比期 509.91 万</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">周环比变化</div>
+                  <div class="kpi-value down tabular">-9.64%</div>
+                  <div class="kpi-delta tabular" style="color:var(--crimson);">净减 -49.17 万</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">首要归因因子</div>
+                  <div class="kpi-value tabular" style="font-size:20px;padding-top:3px;">直播渠道</div>
+                  <div class="kpi-delta tabular" style="color:var(--terracotta);">贡献 101.3% 降幅</div>
+                </div>
+              </div>
+
+              <!-- Channel Breakdown -->
+              <div>
+                <div class="sec-head">
+                  <span class="sec-title">按渠道拆解变化贡献</span>
+                  <span class="sec-meta">channel 维度 · 净额变动</span>
+                </div>
+                <div class="contrib-list">
+                  <div class="contrib-item">
+                    <span class="contrib-name">直播电商</span>
+                    <div class="bar-track"><div class="bar-fill" style="width:94%;"></div></div>
+                    <div class="contrib-val tabular">-49.78万<span class="contrib-pct">101.3%</span></div>
+                  </div>
+                  <div class="contrib-item">
+                    <span class="contrib-name">私域复购</span>
+                    <div class="bar-track"><div class="bar-fill muted" style="width:14%;"></div></div>
+                    <div class="contrib-val tabular">-3.51万<span class="contrib-pct">7.1%</span></div>
+                  </div>
+                  <div class="contrib-item">
+                    <span class="contrib-name">货架电商</span>
+                    <div class="bar-track"><div class="bar-fill positive" style="width:16%;"></div></div>
+                    <div class="contrib-val tabular" style="color:var(--sage);">+4.12万<span class="contrib-pct">-8.4%</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Province Breakdown -->
+              <div>
+                <div class="sec-head">
+                  <span class="sec-title">按省份拆解变化贡献</span>
+                  <span class="sec-meta">province 维度 · 华东区域</span>
+                </div>
+                <div class="contrib-list">
+                  <div class="contrib-item">
+                    <span class="contrib-name">上海</span>
+                    <div class="bar-track"><div class="bar-fill" style="width:66%;"></div></div>
+                    <div class="contrib-val tabular">-19.55万<span class="contrib-pct">39.8%</span></div>
+                  </div>
+                  <div class="contrib-item">
+                    <span class="contrib-name">浙江</span>
+                    <div class="bar-track"><div class="bar-fill muted" style="width:48%;"></div></div>
+                    <div class="contrib-val tabular">-14.22万<span class="contrib-pct">28.9%</span></div>
+                  </div>
+                  <div class="contrib-item">
+                    <span class="contrib-name">江苏</span>
+                    <div class="bar-track"><div class="bar-fill muted" style="width:36%;"></div></div>
+                    <div class="contrib-val tabular">-10.80万<span class="contrib-pct">22.0%</span></div>
+                  </div>
+                  <div class="contrib-item">
+                    <span class="contrib-name">安徽及其他</span>
+                    <div class="bar-track"><div class="bar-fill muted" style="width:16%;"></div></div>
+                    <div class="contrib-val tabular">-4.60万<span class="contrib-pct">9.3%</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Linked Incident Evidence -->
+              <div>
+                <div class="sec-head">
+                  <span class="sec-title">同期关联业务事件</span>
+                  <span class="sec-meta">自动召回 · 置信度 0.96</span>
+                </div>
+                <div class="incident-card">
+                  <div class="incident-top">
+                    <span class="incident-id">运维事故单 INC-2041</span>
+                    <span class="incident-window">2026-12-08 ~ 2026-12-10</span>
+                  </div>
+                  <div class="incident-title">直播推流平台故障，华东直播间大面积无法开播</div>
+                  <div class="incident-desc">华东 CDN 边缘推流节点异常导致上海、杭州核心基地主播连续 52 小时开播受阻，直接造成直播渠道订单跌落，与数据下钻定位完全吻合。</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Detailed Table -->
+            <div class="tab-panel" id="panel-table">
+              <div>
+                <div class="report-kicker">UNDERLYING DATASET RESULT</div>
+                <h2 class="report-h1" style="font-size:18px;">华东区渠道 × 省份周环比明细</h2>
+              </div>
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>省份</th>
+                    <th>主渠道</th>
+                    <th class="num-right">上周 GMV</th>
+                    <th class="num-right">对比期</th>
+                    <th class="num-right">净变动</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td>上海</td><td>直播</td><td class="num-right">142.10万</td><td class="num-right">161.65万</td><td class="num-right" style="color:var(--crimson);">-19.55万</td></tr>
+                  <tr><td>浙江</td><td>直播</td><td class="num-right">128.44万</td><td class="num-right">142.66万</td><td class="num-right" style="color:var(--crimson);">-14.22万</td></tr>
+                  <tr><td>江苏</td><td>直播</td><td class="num-right">114.80万</td><td class="num-right">125.60万</td><td class="num-right" style="color:var(--crimson);">-10.80万</td></tr>
+                  <tr><td>上海</td><td>货架电商</td><td class="num-right">46.90万</td><td class="num-right">42.78万</td><td class="num-right" style="color:var(--sage);">+4.12万</td></tr>
+                  <tr><td>安徽及其他</td><td>私域复购</td><td class="num-right">28.50万</td><td class="num-right">33.10万</td><td class="num-right" style="color:var(--crimson);">-4.60万</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Tab 3: sq/1 & bi-review Lineage -->
+            <div class="tab-panel" id="panel-lineage">
+              <div>
+                <div class="report-kicker">DETERMINISTIC SEMANTIC LAYER · SQ/1</div>
+                <h2 class="report-h1" style="font-size:18px;">语义查询编译与隔离审查核验</h2>
+              </div>
+              <div class="audit-box">
+                <div style="font-size:13px;font-weight:600;color:var(--sage);">bi-review 隔离审查 Agent · 5 / 5 校验通过</div>
+                <div class="audit-row"><span>GMV 总额与周环比口径一致 (v2)</span><span class="mono" style="color:var(--sage);">PASS</span></div>
+                <div class="audit-row"><span>省份拆解加总闭环误差 (&lt; 0.01%)</span><span class="mono" style="color:var(--sage);">PASS</span></div>
+                <div class="audit-row"><span>渠道贡献度与事故单时间窗对齐</span><span class="mono" style="color:var(--sage);">PASS</span></div>
+                <div class="audit-row"><span>行级权限与列密级编译注入 (admin/L3)</span><span class="mono" style="color:var(--sage);">PASS</span></div>
+              </div>
+              <pre class="code-block"><span class="code-cm">-- Compiled by Apache Calcite from sq/1 (metric: gmv@v2)</span>
+<span class="code-kw">SELECT</span> province, channel,
+       <span class="code-kw">SUM</span>(<span class="code-kw">CASE WHEN</span> dt <span class="code-kw">BETWEEN</span> <span class="code-str">'2026-12-07'</span> <span class="code-kw">AND</span> <span class="code-str">'2026-12-13'</span> <span class="code-kw">THEN</span> pay_amt <span class="code-kw">END</span>) <span class="code-kw">AS</span> gmv_curr,
+       <span class="code-kw">SUM</span>(<span class="code-kw">CASE WHEN</span> dt <span class="code-kw">BETWEEN</span> <span class="code-str">'2026-11-30'</span> <span class="code-kw">AND</span> <span class="code-str">'2026-12-06'</span> <span class="code-kw">THEN</span> pay_amt <span class="code-kw">END</span>) <span class="code-kw">AS</span> gmv_prev
+<span class="code-kw">FROM</span> dw.fact_channel_trade_daily
+<span class="code-kw">WHERE</span> area = <span class="code-str">'华东'</span> <span class="code-kw">AND</span> is_instant_refund = <span class="code-str">false</span>
+<span class="code-kw">GROUP BY</span> province, channel;</pre>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+    }
+    function switchSpace(btn, mode) {
+      btn.parentElement.querySelectorAll('.space-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('nav-personal').style.display = mode === 'personal' ? 'flex' : 'none';
+      document.getElementById('nav-enterprise').style.display = mode === 'enterprise' ? 'flex' : 'none';
+    }
+    function selectNav(btn) {
+      btn.parentElement.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function toggleHistoryTab(btn) {
+      btn.parentElement.querySelectorAll('.history-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function toggleSteps() {
+      const steps = document.getElementById('reasoning-steps');
+      const chev = document.getElementById('chevron-steps');
+      const collapsed = steps.classList.toggle('collapsed');
+      chev.style.transform = collapsed ? 'rotate(0deg)' : 'rotate(90deg)';
+    }
+    function highlightStep(el, tab) {
+      document.querySelectorAll('.step-row').forEach(r => r.classList.remove('selected'));
+      el.classList.add('selected');
+      switchArtifactTab(tab);
+    }
+    function switchArtifactTab(tab) {
+      document.querySelectorAll('.artifact-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.getElementById('panel-' + tab).classList.add('active');
+    }
+    function toggleArtifact() {
+      document.getElementById('split-workspace').classList.toggle('artifact-closed');
+    }
+    function openArtifactPanel() {
+      document.getElementById('split-workspace').classList.remove('artifact-closed');
+    }
+    function fillPrompt(text) {
+      const inp = document.getElementById('composer-input');
+      inp.value = text;
+      inp.focus();
+    }
+    function submitPrompt() {
+      const inp = document.getElementById('composer-input');
+      if (!inp.value.trim()) { showToast('请输入追问内容'); return; }
+      showToast('已发送追问：「' + inp.value.trim().slice(0, 18) + '…」');
+      inp.value = '';
+    }
+    document.getElementById('composer-input').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitPrompt(); }
+    });
+  </script>
+</body>
+</html>

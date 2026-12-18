@@ -98,29 +98,29 @@ export function Sidebar({
 
   return (
     <aside
-      className={`sidebar flex min-h-0 flex-col border-r border-separator/90 bg-surface-secondary/65 px-2.5 py-2.5 ${
+      className={`sidebar flex min-h-0 flex-col border-r border-separator bg-surface-secondary px-2.5 py-3 ${
         collapsed ? 'collapsed items-center' : ''
       }`}
       aria-label="我的"
     >
       {/* Top rail controls: zero wasted empty row */}
       <div
-        className={`mb-2.5 flex w-full items-center gap-1.5 ${
+        className={`mb-3 flex w-full items-center gap-1.5 ${
           collapsed ? 'justify-center' : 'justify-between'
         }`}
       >
         {!collapsed && embedded && onSpaceChange ? (
           <nav
             aria-label="主导航"
-            className="inline-flex flex-1 items-center rounded-xl border border-separator/80 bg-surface-tertiary/70 p-0.5"
+            className="inline-flex flex-1 items-center rounded-lg border border-separator bg-surface-tertiary/70 p-0.5"
           >
             <button
               type="button"
               aria-current={space === 'mine' ? 'page' : undefined}
               onClick={() => onSpaceChange('mine')}
-              className={`flex-1 cursor-pointer rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+              className={`flex-1 cursor-pointer rounded-md border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
                 space === 'mine'
-                  ? 'bg-surface font-semibold text-accent shadow-xs'
+                  ? 'bg-surface font-semibold text-foreground shadow-2xs'
                   : 'bg-transparent font-medium text-muted hover:text-foreground'
               }`}
             >
@@ -130,9 +130,9 @@ export function Sidebar({
               type="button"
               aria-current={space === 'org' ? 'page' : undefined}
               onClick={() => onSpaceChange('org')}
-              className={`flex-1 cursor-pointer rounded-[10px] border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
+              className={`flex-1 cursor-pointer rounded-md border-0 py-1 text-xs transition-[color,border-color,box-shadow] duration-150 ${
                 space === 'org'
-                  ? 'bg-surface font-semibold text-accent shadow-xs'
+                  ? 'bg-surface font-semibold text-foreground shadow-2xs'
                   : 'bg-transparent font-medium text-muted hover:text-foreground'
               }`}
             >
@@ -142,22 +142,22 @@ export function Sidebar({
         ) : !collapsed ? (
           <button
             type="button"
-            className={`new-task flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+            className={`new-task flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[13px] font-medium transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               isNewTask
-                ? 'border-accent bg-accent text-accent-foreground shadow-xs'
-                : 'border-border bg-surface text-foreground shadow-2xs hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'
+                ? 'border-accent bg-accent text-accent-foreground'
+                : 'border-accent bg-accent text-accent-foreground hover:opacity-90'
             }`}
             aria-current={isNewTask ? 'page' : undefined}
             onClick={onNewTask}
           >
             <SquarePen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="label">新建任务</span>
+            <span className="label text-current">新建任务</span>
           </button>
         ) : null}
 
         <button
           type="button"
-          className="ghost sidebar-toggle inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent text-muted transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="ghost sidebar-toggle inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
           aria-expanded={!collapsed}
           onClick={onToggle}
@@ -214,7 +214,7 @@ export function Sidebar({
                 onClick={onNewTask}
               >
                 <SquarePen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="label">新建任务</span>}
+                {!collapsed && <span className="label text-current">新建任务</span>}
               </button>
             )}
 
@@ -227,11 +227,11 @@ export function Sidebar({
                   aria-current={active ? 'page' : undefined}
                   title={collapsed ? label : undefined}
                   onClick={() => onNavigate(key)}
-                  className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                     collapsed ? 'justify-center px-0' : ''
                   } ${
                     active
-                      ? 'bg-surface font-semibold text-accent shadow-xs'
+                      ? 'bg-surface font-semibold text-foreground shadow-2xs'
                       : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
                   }`}
                 >

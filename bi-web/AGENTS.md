@@ -1,13 +1,13 @@
-# bi-web 前端工程与表单排版约束
+# bi-web 前端工程、视觉设计与表单排版约束
 
-本文件定义 `bi-web`（React 19 + HeroUI v3 + Tailwind CSS v4）的硬性工程规则，任何新建或修改前端页面、弹窗与表单的改动都必须遵守。
+本文件定义 `bi-web`（React 19 + HeroUI v3 + Tailwind CSS v4）的硬性工程规则与视觉落地规范，任何新建或修改前端页面、对话研报视图、弹窗与表单的改动都必须同时遵守本文件与根目录 [`DESIGN.md`](../DESIGN.md)。
 
 ## 1. 严禁与 HeroUI v3 / Tailwind v4 类名碰撞
 
-- `@heroui/styles` 导出了无前缀的结构类名（如 `.radio { display: flex; flex-direction: column }`、`.radio-group`、`.checkbox`、`.fieldset`、`.chip`、`.badge`、`.tabs`），Tailwind v4 导出了 `.grid`、`.collapse`、`.table` 等工具类。
+- `@heroui/styles` 导出了无前缀的结构类名（如 `.radio { display: flex; flex-direction: column }`、`.radio-group`、`.checkbox`、`.fieldset`、`.chip`、`.badge`、`.tabs`、`.label { color: var(--foreground) }`），Tailwind v4 导出了 `.grid`、`.collapse`、`.table` 等工具类。
 - **硬规则**：
-  - 原生单选/复选选项一律使用 `.bi-choice-group` + `<label className="bi-choice">`，**禁止**在自研原生标签上使用 `.radio`、`.radio-group`、`.checkbox`、`.checkbox-group`、`.fieldset`。
-  - 新增公共样式类必须使用 `bi-` 前缀命名空间（如 `.bi-form-grid-2`、`.bi-inline-row`、`.bi-link-btn`）。
+  - 原生单选/复选选项一律使用 `.bi-choice-group` + `<label className="bi-choice">`，**禁止**在自研原生标签上使用 `.radio`、`.radio-group`、`.checkbox`、`.checkbox-group`、`.fieldset`；在深色/反色按钮内部避免裸用 `.label`（如必须保留须显式继承 `color: inherit` / `text-current`）。
+  - 新增公共样式类必须使用 `bi-` 前缀命名空间（如 `.bi-form-grid-2`、`.bi-inline-row`、`.bi-link-btn`、`.bi-split-workspace`、`.bi-artifact-pane`）。
   - 该约束由 `src/lib/formGuardrails.test.ts` 在 `npm run check` 时自动扫描并阻断违规代码。
 
 ## 2. 表单排版 5 条铁律
@@ -20,7 +20,23 @@
    - 左侧带 `<label>` 字段 + 右侧独立操作按钮（如“上周拆分维度 + 试算”）使用 `.bi-field-action-row`（`align-items: flex-end`，且左侧字段不挂底部的 `hint`）。
 5. **所有表单控件统一使用设计系统样式**：原生 `<select>` 优先使用 `BiSelect`；所有表单容器内的 `<input>` / `<select>` / `<textarea>` 必须命中 `bi-components.css` 样式规则并具备 `min-width: 0`，禁止出现未美化的浏览器原生控件或横向溢出容器。
 
-## 3. 交付前必跑门禁
+## 3. 石墨极简（Monochrome Graphite）视觉与双栏研报规范
+
+详见 [`DESIGN.md`](../DESIGN.md)，落地时必须遵守以下约束：
+
+1. **85 / 10 / 5 色彩克制**：
+   - 所有界面表面、边框、侧栏与辅助信息绑定 `tokens.css` 的石墨中性变量（`--background` / `--surface` / `--surface-secondary` / `--border` / `--separator`），禁止散写硬编码色值。
+   - 浅色主控操作使用 `--accent`（纯墨黑 `#18181B`），语义点缀（数据限定芯片、核验盾牌、研报眉标、正向增长）使用 `--bi-teal`（矿石青 `#0F766E`），异动/错误仅在真实数据信号与左侧 3px 锚线上使用 `--danger`（绯红 `#BE123C`）。
+   - 深色模式保持统一深海蓝灰（Hue 222）四级微层叠表面与降饱和语义色，同时兼容 StaffOS `blue-nssa` 主题。
+2. **双栏研报架构（`ChatView` + `ResearchArtifactPane`）**：
+   - 会话产出 `report`、`review` 或带结果集的 `answer` 时，桌面宽屏支持双栏展示：左栏承载安静对话、极简步骤时间线与停靠式 `Composer`；右栏承载可切换的 `归因研报` / `明细数据` / `sq/1 溯源` 研报画布，并通过顶栏「研报视图」按钮支持随时收起/展开。
+   - **禁止**把 `Composer` 设为绝对定位盖在滚动内容上方；必须保持 Flex 底部停靠（`shrink-0` + 细线上边界），保证零文字裁切。
+   - **禁止**在 `PlanCard` 步骤列表重复堆砌高饱和绿色大胶囊；使用克制的竖线时间轴 + 低调状态文字标签。
+3. **E2E 与无障碍契约保护**：
+   - 任何视觉改版不得移除或破坏既有语义类名与可访问名称：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`@ 选择数据`、`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`。
+
+## 4. 交付前必跑门禁
 
 - 每次改动后必须执行 `npm run check`（包含 Prettier、ESLint、TypeScript 类型检查与含 `formGuardrails.test.ts` 的 Vitest 单测）及 `npm run build`。
+- 涉及视觉或布局改动时，必须在真实浏览器中核验浅色（石墨极简）与深色（深海曜石）两套主题，确保无重叠、无裁切、无控制台报错。
 - E2E 无障碍扫描（`e2e/features/step-definitions/accessibility.steps.ts`）会自动执行 8 项运行时几何布局不变量校验（含单选方向、同行字段顶边对齐与控件溢出检查）。

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智析 BI — V1 双栏研报 · 3 套企业级克制配色方案对比</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: #0B111E;
+      color: #F8FAFC;
+      -webkit-font-smoothing: antialiased;
+    }
+    .layout { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+    .switcher-bar {
+      height: 50px;
+      padding: 0 18px;
+      background: #0F172A;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+    .brand-tag {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #F8FAFC;
+      white-space: nowrap;
+    }
+    .badge-v1 {
+      font-size: 11px;
+      font-weight: 600;
+      color: #93C5FD;
+      background: rgba(59, 130, 246, 0.16);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 3px;
+      border-radius: 10px;
+    }
+    .tab-btn {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: #94A3B8;
+      font-size: 12.5px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      transition: background 140ms, color 140ms;
+    }
+    .tab-btn:hover { color: #FFFFFF; background: rgba(255, 255, 255, 0.06); }
+    .tab-btn.active {
+      background: #FFFFFF;
+      color: #0F172A;
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    .swatches { display: inline-flex; align-items: center; gap: 3px; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      border: 1px solid rgba(15, 23, 42, 0.22);
+    }
+    .right-tools { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+    .tool-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: rgba(255, 255, 255, 0.04);
+      color: #E2E8F0;
+      font-size: 12px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 140ms, border-color 140ms;
+    }
+    .tool-btn:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(148, 163, 184, 0.4); }
+
+    .stage { flex: 1; position: relative; min-height: 0; }
+    iframe { width: 100%; height: 100%; border: none; display: block; }
+
+    .palette-drawer {
+      position: absolute;
+      top: 12px;
+      right: 18px;
+      width: 390px;
+      background: rgba(15, 23, 42, 0.95);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 12px;
+      padding: 16px 18px;
+      color: #F1F5F9;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 40;
+    }
+    .palette-drawer.open { display: flex; }
+    .p-title { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    .p-sub { font-size: 12px; color: #93C5FD; }
+    .p-desc { font-size: 12.5px; color: #CBD5E1; line-height: 1.6; }
+    .token-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14); }
+    .tok { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #CBD5E1; }
+    .tok-box { width: 20px; height: 20px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.2); flex-shrink: 0; }
+    .tok-hex { font-family: ui-monospace, monospace; font-size: 10.5px; color: #94A3B8; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <header class="switcher-bar">
+      <div class="brand-tag">
+        <span class="badge-v1">V1 双栏研报布局</span>
+        <span>企业级克制配色对比</span>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-btn active" data-key="cobalt" onclick="loadTheme('cobalt')">
+          <span class="swatches">
+            <span class="dot" style="background:#F8FAFC;"></span>
+            <span class="dot" style="background:#1D4ED8;"></span>
+          </span>
+          配色 A · 典雅云蓝 (Cobalt)
+        </button>
+        <button class="tab-btn" data-key="graphite" onclick="loadTheme('graphite')">
+          <span class="swatches">
+            <span class="dot" style="background:#FAFAFA;"></span>
+            <span class="dot" style="background:#18181B;"></span>
+            <span class="dot" style="background:#0F766E;"></span>
+          </span>
+          配色 B · 石墨极简 (Graphite)
+        </button>
+        <button class="tab-btn" data-key="midnight" onclick="loadTheme('midnight')">
+          <span class="swatches">
+            <span class="dot" style="background:#0F172A;"></span>
+            <span class="dot" style="background:#3B82F6;"></span>
+          </span>
+          配色 C · 深海曜石 (Midnight)
+        </button>
+      </nav>
+
+      <div class="right-tools">
+        <button class="tool-btn" onclick="toggleDrawer()">色板规范</button>
+        <a class="tool-btn" id="open-standalone" href="v1-enterprise-cobalt.html" target="_blank">独立打开 ↗</a>
+      </div>
+    </header>
+
+    <div class="stage">
+      <iframe id="frame" src="v1-enterprise-cobalt.html" title="智析 BI 企业级配色预览"></iframe>
+
+      <aside class="palette-drawer" id="drawer">
+        <div class="p-title">
+          <span id="d-name">配色 A · 典雅云蓝 (Classic Cobalt)</span>
+          <button onclick="toggleDrawer()" style="background:none;border:none;color:#94A3B8;cursor:pointer;font-size:16px;">×</button>
+        </div>
+        <div class="p-sub" id="d-ref">参考：Stripe Dashboard × Snowflake × 飞书企业版</div>
+        <div class="p-desc" id="d-desc">以冷灰蓝同色相中性灰（85%）构建呼吸感结构，严格收束为单一企业深钴蓝（#1D4ED8）作为品牌主色；红/绿仅用于真实数据正负变动与事故单 3px 左侧锚线，彻底消除杂色干扰。</div>
+        <div class="token-grid" id="d-tokens"></div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const themes = {
+      cobalt: {
+        file: 'v1-enterprise-cobalt.html',
+        name: '配色 A · 典雅云蓝 (Classic Cobalt)',
+        ref: '参考：Stripe Dashboard × Snowflake × 飞书企业版',
+        desc: '以冷灰蓝同色相中性阶（85%）构建清晰结构，单一企业深钴蓝（#1D4ED8）统领主操作与品牌识别；红/绿仅保留给真实数据异动数值与事故单 3px 左侧锚线，最稳重、零接受门槛。',
+        tokens: [
+          ['主画布', '#F8FAFC'], ['侧边栏', '#F1F5F9'],
+          ['品牌主色', '#1D4ED8'], ['主文字', '#0F172A'],
+          ['负向异动', '#DC2626'], ['正向/核验', '#059669']
+        ]
+      },
+      graphite: {
+        file: 'v1-enterprise-graphite.html',
+        name: '配色 B · 石墨极简 (Monochrome Graphite)',
+        ref: '参考：Palantir Foundry × Vercel × 金融资管研报',
+        desc: '90% 纯中性石墨黑白灰打底，主按钮与选中态收敛为高级纯墨黑（#18181B），仅用一抹低饱和矿石青（#0F766E）点缀语义核验与数据上下文，冷静、权威、极度耐看。',
+        tokens: [
+          ['主画布', '#FAFAFA'], ['侧边栏', '#F4F4F5'],
+          ['主控墨黑', '#18181B'], ['语义矿石青', '#0F766E'],
+          ['负向异动', '#BE123C'], ['次级文字', '#52525B']
+        ]
+      },
+      midnight: {
+        file: 'v1-enterprise-midnight.html',
+        name: '配色 C · 深海曜石 (Executive Midnight)',
+        ref: '参考：Databricks × Linear × 企业数据指挥舱',
+        desc: '统一深海蓝灰（Hue 222）四级微层叠表面，避免纯黑高反差刺眼；采用低饱和天际蓝（#3B82F6）与柔和暗夜语义色，兼具长时间盯数护眼与专业分析大屏质感。',
+        tokens: [
+          ['侧边栏', '#0B111E'], ['主画布', '#0F172A'],
+          ['研报卡片', '#131D33'], ['品牌天际蓝', '#3B82F6'],
+          ['柔和异动红', '#F87171'], ['柔和核验绿', '#34D399']
+        ]
+      }
+    };
+
+    function renderTokens(list) {
+      document.getElementById('d-tokens').innerHTML = list.map(([lbl, hex]) => `
+        <div class="tok">
+          <span class="tok-box" style="background:${hex};"></span>
+          <div><div>${lbl}</div><div class="tok-hex">${hex}</div></div>
+        </div>
+      `).join('');
+    }
+
+    function loadTheme(key) {
+      const t = themes[key];
+      document.getElementById('frame').src = t.file;
+      document.getElementById('open-standalone').href = t.file;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.key === key));
+      document.getElementById('d-name').textContent = t.name;
+      document.getElementById('d-ref').textContent = t.ref;
+      document.getElementById('d-desc').textContent = t.desc;
+      renderTokens(t.tokens);
+    }
+
+    function toggleDrawer() { document.getElementById('drawer').classList.toggle('open'); }
+    renderTokens(themes.cobalt.tokens);
+
+    document.addEventListener('keydown', e => {
+      if (e.key === '1') loadTheme('cobalt');
+      if (e.key === '2') loadTheme('graphite');
+      if (e.key === '3') loadTheme('midnight');
+    });
+  </script>
+</body>
+</html>

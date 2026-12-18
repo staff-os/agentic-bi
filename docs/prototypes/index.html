@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智析 BI — 4 套主流产品风格 UI 改版原型预览</title>
+  <style>
+    :root {
+      --bar-bg: rgba(17, 20, 27, 0.94);
+      --bar-border: rgba(255, 255, 255, 0.11);
+      --txt: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #38BDF8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: #0B0D12;
+      color: var(--txt);
+      -webkit-font-smoothing: antialiased;
+    }
+    .layout {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+    }
+    .switcher-bar {
+      height: 48px;
+      padding: 0 16px;
+      background: var(--bar-bg);
+      border-bottom: 1px solid var(--bar-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+    .brand-tag {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fff;
+      white-space: nowrap;
+    }
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #38BDF8;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+    }
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 3px;
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    .tab-btn {
+      height: 30px;
+      padding: 0 13px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+      transition: background 140ms, color 140ms;
+    }
+    .tab-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+    .tab-btn.active {
+      background: #FFFFFF;
+      color: #0F172A;
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    .swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .right-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .tool-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: #E2E8F0;
+      font-size: 12px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 140ms, border-color 140ms;
+    }
+    .tool-btn:hover { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.26); }
+
+    .stage {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+      background: #fff;
+    }
+
+    /* Info Drawer Overlay */
+    .info-drawer {
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      width: 380px;
+      background: rgba(15, 18, 25, 0.94);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 16px 18px;
+      color: #F1F5F9;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 40;
+    }
+    .info-drawer.open { display: flex; }
+    .info-title { font-size: 14px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+    .info-ref { font-size: 11.5px; color: #38BDF8; }
+    .info-desc { font-size: 12.5px; color: #CBD5E1; line-height: 1.6; }
+    .info-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: #94A3B8;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding-top: 10px;
+    }
+    .info-list li strong { color: #E2E8F0; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <header class="switcher-bar">
+      <div class="brand-tag">
+        <span class="brand-dot"></span>
+        <span>智析 BI · UI 改版原型对比</span>
+      </div>
+
+      <nav class="tabs" id="proto-tabs">
+        <button class="tab-btn active" data-key="v1" onclick="loadProto('v1')">
+          <span class="swatch" style="background:#C45633;"></span>
+          V1 温润研报流 (Claude×Notion)
+        </button>
+        <button class="tab-btn" data-key="v2" onclick="loadProto('v2')">
+          <span class="swatch" style="background:#7C8AFF;"></span>
+          V2 极客暗夜台 (Linear×Vercel)
+        </button>
+        <button class="tab-btn" data-key="v3" onclick="loadProto('v3')">
+          <span class="swatch" style="background:#2563EB;"></span>
+          V3 现代企业云 (Stripe×飞书)
+        </button>
+        <button class="tab-btn" data-key="v4" onclick="loadProto('v4')">
+          <span class="swatch" style="background:#0F766E;"></span>
+          V4 沉浸多维画布 (Arc×Apple)
+        </button>
+      </nav>
+
+      <div class="right-tools">
+        <button class="tool-btn" onclick="toggleInfo()">设计说明</button>
+        <a class="tool-btn" id="open-standalone" href="v1-editorial-claude.html" target="_blank">独立打开 ↗</a>
+      </div>
+    </header>
+
+    <div class="stage">
+      <iframe id="proto-frame" src="v1-editorial-claude.html" title="智析 BI 原型预览"></iframe>
+
+      <aside class="info-drawer" id="info-drawer">
+        <div class="info-title">
+          <span id="info-name">V1 · Editorial Warmth 温润研报双栏流</span>
+          <button onclick="toggleInfo()" style="background:none;border:none;color:#94A3B8;cursor:pointer;font-size:16px;">×</button>
+        </div>
+        <div class="info-ref" id="info-ref">参考：Claude Artifacts × Notion AI × Perplexity</div>
+        <div class="info-desc" id="info-desc">温润纸感底色 + 衬线标题层级，彻底消除冰冷的传统后台味。左侧保持安静的对话与极简步骤线，右侧固定展开「深度归因研报 Artifact」，支持切换研报 / 明细 / sq/1 溯源。</div>
+        <ul class="info-list" id="info-points">
+          <li><strong>适合场景：</strong>管理层经营复盘、深度异动研报阅读、AI 智库感</li>
+          <li><strong>核心改造：</strong>用可折叠极简步骤线 + 右侧研报画布替代 5 个绿色「完成」药丸堆砌</li>
+        </ul>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    const protos = {
+      v1: {
+        file: 'v1-editorial-claude.html',
+        name: 'V1 · Editorial Warmth 温润研报双栏流',
+        ref: '参考：Claude Artifacts × Notion AI × Perplexity',
+        desc: '温润骨白纸感画布 + 衬线标题层级 + 陶土暖橙点缀，彻底消除冰冷的旧式后台味。左侧保持安静对话与极简推理线，右侧固定展开「归因研报 Artifact」（支持切换研报 / 明细 / sq/1 溯源）。',
+        points: [
+          '<strong>适合场景：</strong>高管经营分析、深度归因研报阅读、高信任感知识工作台',
+          '<strong>核心改造：</strong>取消蓝气泡与 5 个亮绿「完成」药丸，采用对话 + Artifact 双栏协作'
+        ]
+      },
+      v2: {
+        file: 'v2-precision-linear.html',
+        name: 'V2 · Precision Dark 极客暗夜工作台',
+        ref: '参考：Linear × Vercel Dashboard × Raycast',
+        desc: '52px 极窄图标轨 + ⌘K 命令面板 + 横向可点击 5 步 DAG 流水线，搭配黑曜石微层叠面板与等宽数字，呈现极高的信息密度与工程精密感。',
+        points: [
+          '<strong>适合场景：</strong>数据分析师、数据工程师、高频排障与语义 SQL 溯源',
+          '<strong>核心改造：</strong>把竖向分析计划改造为横向可点选 DAG 管道 + 实时算子检查条'
+        ]
+      },
+      v3: {
+        file: 'v3-luminous-enterprise.html',
+        name: 'V3 · Luminous Enterprise 现代云端协作 BI',
+        ref: '参考：Stripe Dashboard × 飞书 × Tableau Pulse',
+        desc: '以 Stripe 标志性的三层微阴影纯白卡片取代生硬 1px 灰框，保留熟悉的「我的 / 企业」顶栏与左侧导航心智，将归因结果升格为「核心结论横幅 + 2×2 Bento 洞察网格」。',
+        points: [
+          '<strong>适合场景：</strong>全员通用企业级 SaaS、从现有界面平滑升级、最低用户迁移成本',
+          '<strong>核心改造：</strong>默认收起 5 步 DAG 抽屉，首屏直接展示 KPI 走势、渠道/省份贡献与事故单'
+        ]
+      },
+      v4: {
+        file: 'v4-spatial-canvas.html',
+        name: 'V4 · Spatial Canvas 沉浸式多维画布',
+        ref: '参考：Arc Browser × Apple macOS × Observable Notebook',
+        desc: '柔雾渐变外框 + 悬浮圆角主画布，将「我的 / 企业」空间直接融入半透明侧边栏（消除冗余顶栏）；取消传统聊天气泡，改用杂志级非对称画布 + 真实渠道瀑布桥图与故障时间轴。',
+        points: [
+          '<strong>适合场景：</strong>旗舰级 AI-Native BI 定位、产品差异化演示、下一代探索式分析',
+          '<strong>核心改造：</strong>去聊天化文档流 + 交互式瀑布桥图 / 省份磁贴 / 故障日级时间轴三视图'
+        ]
+      }
+    };
+
+    function loadProto(key) {
+      const p = protos[key];
+      document.getElementById('proto-frame').src = p.file;
+      document.getElementById('open-standalone').href = p.file;
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.key === key));
+      document.getElementById('info-name').textContent = p.name;
+      document.getElementById('info-ref').textContent = p.ref;
+      document.getElementById('info-desc').textContent = p.desc;
+      document.getElementById('info-points').innerHTML = p.points.map(x => `<li>${x}</li>`).join('');
+    }
+    function toggleInfo() {
+      document.getElementById('info-drawer').classList.toggle('open');
+    }
+    document.addEventListener('keydown', e => {
+      if (e.key >= '1' && e.key <= '4' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        loadProto('v' + e.key);
+      }
+    });
+  </script>
+</body>
+</html>
