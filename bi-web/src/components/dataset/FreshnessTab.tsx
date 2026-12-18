@@ -109,24 +109,32 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
       {state && (
         <>
           <dl className="props">
-            <dt>状态</dt>
-            <dd>
-              <span className={`badge status-${statusTone(state.status)}`}>
-                {state.statusLabel}
-              </span>
-            </dd>
-            <dt>数据截至</dt>
-            <dd>{state.latest ?? '—'}</dd>
+            <div>
+              <dt>状态</dt>
+              <dd>
+                <span className={`badge status-${statusTone(state.status)}`}>
+                  {state.statusLabel}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>数据截至</dt>
+              <dd>{state.latest ?? '—'}</dd>
+            </div>
             {state.expected && (
-              <>
+              <div>
                 <dt>应更新至</dt>
                 <dd>{state.expected}</dd>
-              </>
+              </div>
             )}
-            <dt>最近检查</dt>
-            <dd>{state.checkedAt ? formatTime(state.checkedAt) : '—'}</dd>
-            <dt>最近更新</dt>
-            <dd>{state.changedAt ? formatTime(state.changedAt) : '—'}</dd>
+            <div>
+              <dt>最近检查</dt>
+              <dd>{state.checkedAt ? formatTime(state.checkedAt) : '—'}</dd>
+            </div>
+            <div>
+              <dt>最近更新</dt>
+              <dd>{state.changedAt ? formatTime(state.changedAt) : '—'}</dd>
+            </div>
           </dl>
           {state.note && (
             <p role="note" className="warning">

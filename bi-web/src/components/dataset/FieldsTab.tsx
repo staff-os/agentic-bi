@@ -373,15 +373,19 @@ function DimensionPanel({
       </div>
       {sharedDim && (
         <dl className="props">
-          <dt>标识</dt>
-          <dd className="mono">{sharedDim.key}</dd>
-          <dt>同义词</dt>
-          <dd>{sharedDim.synonyms.join('、') || '—'}</dd>
+          <div>
+            <dt>标识</dt>
+            <dd className="mono">{sharedDim.key}</dd>
+          </div>
+          <div>
+            <dt>同义词</dt>
+            <dd>{sharedDim.synonyms.join('、') || '—'}</dd>
+          </div>
           {sharedDim.rowPolicyAttribute && (
-            <>
+            <div>
               <dt>行级权限</dt>
               <dd>按用户的 {sharedDim.rowPolicyAttribute} 属性过滤</dd>
-            </>
+            </div>
           )}
         </dl>
       )}

@@ -291,128 +291,132 @@ function JoinDialog({
       onClose={onClose}
     >
       <h3>{editing ? `编辑关联 ${editing.table}` : '添加关联表'}</h3>
-      {!editing && (
-        <div className="field">
-          <label htmlFor="join-table">维表</label>
-          <select id="join-table" value={table} onChange={(e) => pick(e.target.value)}>
-            <option value="">选择一张表</option>
-            {choices.map((t) => (
-              <option key={`${t.schema}.${t.name}`} value={t.name}>
-                {t.name}
-                {t.remarks ? `（${t.remarks}）` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-      {(editing || suggestion) && (
-        <>
-          <fieldset>
-            <legend>关联键</legend>
-            {keys.length === 0 && <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>}
-            {keys.map((k, i) => (
-              <div className="row key-row" key={i}>
-                <select
-                  aria-label={`主表列 ${i + 1}`}
-                  value={k.baseColumn}
-                  onChange={(e) => setKey(i, { baseColumn: e.target.value })}
-                >
-                  <option value="">主表列</option>
-                  {baseColumns.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <span>=</span>
-                <select
-                  aria-label={`维表列 ${i + 1}`}
-                  value={k.lookupColumn}
-                  onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
-                >
-                  <option value="">维表列</option>
-                  {lookupColumns.map((c) => (
-                    <option key={c.name} value={c.name}>
-                      {c.name}
-                      {c.primaryKey ? '（主键）' : ''}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="link"
-                  aria-label={`删除关联键 ${i + 1}`}
-                  onClick={() => setKeys((ks) => ks.filter((_, n) => n !== i))}
-                >
-                  删除
-                </button>
-              </div>
-            ))}
-            <button
-              type="button"
-              className="link"
-              onClick={() => setKeys((ks) => [...ks, { baseColumn: '', lookupColumn: '' }])}
-            >
-              添加关联键
-            </button>
-          </fieldset>
-          <fieldset>
-            <legend>关联方式</legend>
-            <label className="bi-choice">
-              <input
-                type="radio"
-                name="join-type"
-                checked={type === 'LEFT'}
-                onChange={() => setType('LEFT')}
-              />
-              左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
-            </label>
-            <label className="bi-choice">
-              <input
-                type="radio"
-                name="join-type"
-                checked={type === 'INNER'}
-                onChange={() => setType('INNER')}
-              />
-              内关联：只保留维表能匹配上的主表行
-            </label>
-          </fieldset>
-          {suggestion && suggestion.fields.length > 0 && (
-            <fieldset>
-              <legend>加入数据集的维表字段</legend>
-              {suggestion.fields.map((f) => (
-                <label className="bi-choice" key={f.key}>
-                  <input
-                    type="checkbox"
-                    checked={include.has(f.key)}
-                    onChange={(e) =>
-                      setInclude((s) => {
-                        const n = new Set(s)
-                        if (e.target.checked) n.add(f.key)
-                        else n.delete(f.key)
-                        return n
-                      })
-                    }
-                  />
-                  <span className="mono">{f.column}</span> {f.name}
-                </label>
+      <div className="bi-dialog-body">
+        {!editing && (
+          <div className="field">
+            <label htmlFor="join-table">维表</label>
+            <select id="join-table" value={table} onChange={(e) => pick(e.target.value)}>
+              <option value="">选择一张表</option>
+              {choices.map((t) => (
+                <option key={`${t.schema}.${t.name}`} value={t.name}>
+                  {t.name}
+                  {t.remarks ? `（${t.remarks}）` : ''}
+                </option>
               ))}
+            </select>
+          </div>
+        )}
+        {(editing || suggestion) && (
+          <>
+            <fieldset>
+              <legend>关联键</legend>
+              {keys.length === 0 && (
+                <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>
+              )}
+              {keys.map((k, i) => (
+                <div className="row key-row" key={i}>
+                  <select
+                    aria-label={`主表列 ${i + 1}`}
+                    value={k.baseColumn}
+                    onChange={(e) => setKey(i, { baseColumn: e.target.value })}
+                  >
+                    <option value="">主表列</option>
+                    {baseColumns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <span>=</span>
+                  <select
+                    aria-label={`维表列 ${i + 1}`}
+                    value={k.lookupColumn}
+                    onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
+                  >
+                    <option value="">维表列</option>
+                    {lookupColumns.map((c) => (
+                      <option key={c.name} value={c.name}>
+                        {c.name}
+                        {c.primaryKey ? '（主键）' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="link"
+                    aria-label={`删除关联键 ${i + 1}`}
+                    onClick={() => setKeys((ks) => ks.filter((_, n) => n !== i))}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="link"
+                onClick={() => setKeys((ks) => [...ks, { baseColumn: '', lookupColumn: '' }])}
+              >
+                添加关联键
+              </button>
             </fieldset>
-          )}
-        </>
-      )}
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      <div className="actions">
-        <button type="button" className="primary" disabled={!valid} onClick={confirm}>
-          确定并检查
-        </button>
-        <button type="button" onClick={() => ref.current?.close()}>
-          取消
-        </button>
+            <fieldset>
+              <legend>关联方式</legend>
+              <label className="bi-choice">
+                <input
+                  type="radio"
+                  name="join-type"
+                  checked={type === 'LEFT'}
+                  onChange={() => setType('LEFT')}
+                />
+                左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
+              </label>
+              <label className="bi-choice">
+                <input
+                  type="radio"
+                  name="join-type"
+                  checked={type === 'INNER'}
+                  onChange={() => setType('INNER')}
+                />
+                内关联：只保留维表能匹配上的主表行
+              </label>
+            </fieldset>
+            {suggestion && suggestion.fields.length > 0 && (
+              <fieldset>
+                <legend>加入数据集的维表字段</legend>
+                {suggestion.fields.map((f) => (
+                  <label className="bi-choice" key={f.key}>
+                    <input
+                      type="checkbox"
+                      checked={include.has(f.key)}
+                      onChange={(e) =>
+                        setInclude((s) => {
+                          const n = new Set(s)
+                          if (e.target.checked) n.add(f.key)
+                          else n.delete(f.key)
+                          return n
+                        })
+                      }
+                    />
+                    <span className="mono">{f.column}</span> {f.name}
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </>
+        )}
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" className="primary" disabled={!valid} onClick={confirm}>
+            确定并检查
+          </button>
+          <button type="button" onClick={() => ref.current?.close()}>
+            取消
+          </button>
+        </div>
       </div>
     </dialog>
   )
