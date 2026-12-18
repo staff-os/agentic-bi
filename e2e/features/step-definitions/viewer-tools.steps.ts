@@ -1,6 +1,7 @@
 import { Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { signInWithPassword } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -47,7 +48,15 @@ Then(
   'the widget {string} should show the drill path {string}',
   async function (this: BiWorld, title: string, path: string) {
     const nav = widget(this, title).getByRole('navigation', { name: '下钻路径' })
-    await expect(nav).toContainText(path.replace(/\s*›\s*/g, ' › '))
+    const parts = path.split(/\s*›\s*/).filter(Boolean)
+    const pattern = new RegExp(
+      parts.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s*›?\\s*'),
+    )
+    await expect(nav).toContainText(pattern)
+    const current = parts.at(-1)
+    if (current) {
+      await expect(nav.locator('[aria-current="location"]')).toHaveText(current)
+    }
   },
 )
 
@@ -63,7 +72,7 @@ When(
 )
 
 When('I export the dashboard to Excel', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '导出 ▾' }).click()
+  await this.page.getByRole('button', { name: /^导出(\s*▾)?$/ }).click()
   const download = this.page.waitForEvent('download')
   await this.page.getByRole('menuitem', { name: '导出 Excel' }).click()
   this.notes.set('download', (await download).suggestedFilename())
@@ -97,9 +106,12 @@ When('I copy the dashboard link', async function (this: BiWorld) {
 When('{string} opens the copied link', async function (this: BiWorld, user: string) {
   const link = this.notes.get('link')
   if (!link) throw new Error('No link was copied')
+  const returning = this.actors.has(user)
   await this.actor(user)
   await this.page.goto(link)
-  await this.page.getByRole('button', { name: new RegExp(`（${user}）`) }).click()
+  if (!returning) {
+    await signInWithPassword(this, user)
+  }
 })
 
 Then('the dashboard {string} should be open', async function (this: BiWorld, title: string) {

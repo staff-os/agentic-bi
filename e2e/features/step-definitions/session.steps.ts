@@ -23,9 +23,11 @@ export async function openTab(w: BiWorld, tab: string): Promise<void> {
   const space = w.page.getByRole('navigation', { name: '主导航' })
   if (mine) {
     await space.getByRole('button', { name: '我的', exact: true }).click()
-    const entry = w.page
-      .getByRole('navigation', { name: '我的导航' })
-      .getByRole('button', { name: mine })
+    const scope =
+      mine === '新建任务'
+        ? w.page.getByRole('complementary', { name: '我的' })
+        : w.page.getByRole('navigation', { name: '我的导航' })
+    const entry = scope.getByRole('button', { name: mine })
     await entry.click()
     await expect(entry).toHaveAttribute('aria-current', 'page')
     return
@@ -43,15 +45,19 @@ Given('I am not signed in', async function (this: BiWorld) {
 
 const E2E_PASSWORD = process.env.BI_AUTH_BOOTSTRAP_PASSWORD ?? 'Admin@123456'
 
+export async function signInWithPassword(w: BiWorld, user: string): Promise<void> {
+  await w.page.getByLabel('账号').fill(user)
+  await w.page.getByLabel('密码', { exact: true }).fill(E2E_PASSWORD)
+  await w.page.getByRole('button', { name: '登录' }).click()
+}
+
 Given('I am signed in as {string}', async function (this: BiWorld, user: string) {
   // Coming back to an actor from earlier in the scenario: still signed in, start from home.
   const returning = this.actors.has(user)
   await this.actor(user)
   await this.page.goto('/')
   if (!returning) {
-    await this.page.getByLabel('账号').fill(user)
-    await this.page.getByLabel('密码', { exact: true }).fill(E2E_PASSWORD)
-    await this.page.getByRole('button', { name: '登录' }).click()
+    await signInWithPassword(this, user)
   }
   await expect(this.page.getByRole('navigation', { name: '主导航' })).toBeVisible()
 })
