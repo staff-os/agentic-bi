@@ -172,7 +172,7 @@ function buildKpis(
 /**
  * Right-hand Monochrome Graphite Research Artifact Pane (V1 two-column architecture).
  * Synchronizes with the active conversation turn and exposes 3 tabs:
- * 归因研报 (Executive Brief) · 明细数据 (Data / Step Matrix) · sq/1 溯源 (Review & SQL Lineage).
+ * 归因研报 (Executive Brief) · 明细数据 (Data / Step Matrix) · 口径溯源 (Caliber & Review Lineage).
  */
 export function ResearchArtifactPane({
   snapshot,
@@ -221,7 +221,7 @@ export function ResearchArtifactPane({
             [
               ['report', snapshot.report ? '归因研报' : '分析概览'],
               ['table', '明细数据'],
-              ['lineage', 'sq/1 溯源'],
+              ['lineage', '口径溯源'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -264,7 +264,7 @@ export function ResearchArtifactPane({
               className="bi-teal-pill cursor-pointer border-0"
             >
               <span className="bi-dot-teal" />
-              <span>sq/1 语义确权</span>
+              <span>口径已确权</span>
             </button>
           ) : null}
 
@@ -477,8 +477,8 @@ export function ResearchArtifactPane({
         {tab === 'lineage' && (
           <div className="flex flex-col gap-5">
             <div>
-              <div className="bi-artifact-kicker mb-1">DETERMINISTIC SEMANTIC LAYER · SQ/1</div>
-              <h3 className="m-0 text-base font-bold text-foreground">隔离审查与语义编译溯源</h3>
+              <div className="bi-artifact-kicker mb-1">CALIBER &amp; LINEAGE VERIFICATION</div>
+              <h3 className="m-0 text-base font-bold text-foreground">隔离审查与口径溯源</h3>
             </div>
 
             {snapshot.review && (
