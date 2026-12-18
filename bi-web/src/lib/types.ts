@@ -31,6 +31,77 @@ export interface Column {
   caliber?: string
 }
 
+export interface ResolvedTimePeriod {
+  start: string
+  end: string
+}
+
+export interface ResolvedTime {
+  start: string
+  end: string
+  compare?: Record<string, ResolvedTimePeriod>
+  timezone?: string
+  calendar?: string
+}
+
+export interface MetricTrace {
+  key: string
+  name: string
+  caliberId: string
+  version: number
+  source: 'DEFAULT' | 'PERSONAL' | 'EXPLICIT' | string
+  role: 'PRIMARY' | 'COMPONENT' | string
+  dataset: string
+  datasetName: string
+  table: string
+  summary: string
+  formula?: string | null
+  timeField: string
+  additivity: string
+  approver?: string | null
+  inputs?: string[]
+}
+
+export interface FieldTrace {
+  role: 'METRIC' | 'CALIBER_FILTER' | 'TIME' | 'DIMENSION' | 'QUERY_FILTER' | 'ROW_POLICY' | string
+  dataset: string
+  datasetName: string
+  fieldKey: string
+  fieldName: string
+  table: string
+  column: string
+  calculated?: boolean
+  joinInfo?: string | null
+  rule: string
+  masked?: boolean
+}
+
+export interface QueryLineage {
+  calibers: string[]
+  datasets: string[]
+  unverified: boolean
+  queryFingerprint?: string
+  sqlHash?: string
+  resolvedTime?: ResolvedTime | null
+  dataAsOf?: string
+  aclFingerprint?: string
+  modelVersion?: number
+  metrics?: MetricTrace[]
+  fields?: FieldTrace[]
+  rowFilters?: string[]
+  maskedFields?: string[]
+  sqlParams?: string[]
+}
+
+export interface StepLineage {
+  nodeId: string
+  title: string
+  tool: string
+  lineage: QueryLineage
+  sql?: string
+  freshness?: DataFreshness[]
+}
+
 export interface QueryResult {
   status: string
   columns: Column[]
@@ -41,7 +112,7 @@ export interface QueryResult {
   truncated: boolean
   resultId: string
   warnings: string[]
-  lineage: { calibers: string[]; datasets: string[]; unverified: boolean }
+  lineage: QueryLineage
   cached?: boolean
   sql?: string
   freshness?: DataFreshness[]

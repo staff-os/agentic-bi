@@ -185,7 +185,12 @@ public final class QueryService {
             dataVersion,
             compiled.aclFingerprint(),
             compiled.modelVersion(),
-            false);
+            false,
+            compiled.metricTraces(),
+            compiled.fieldTraces(),
+            compiled.rowFilters(),
+            compiled.maskedFields(),
+            compiled.params().stream().map(String::valueOf).toList());
     String resultId = Ids.newId("res");
     store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
     List<Map<String, Object>> preview =

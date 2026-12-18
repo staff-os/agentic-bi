@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  Database,
   FileText,
   PanelRightClose,
   ShieldCheck,
@@ -10,15 +9,20 @@ import { useMemo, useState } from 'react'
 import { bubbleText } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
 import { credibilityLabel, formatCell } from '../../lib/format'
+import type { DataFreshness } from '../../lib/freshness'
+import { mergeStepLineages } from '../../lib/lineage'
 import type {
   ChartSpec,
+  QueryLineage,
   QueryResult,
   Report,
   Review,
   SessionEvent,
+  StepLineage,
   TaskNode,
 } from '../../lib/types'
 import { defaultView, sourceNames, type Turn } from '../../lib/workspace'
+import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { ResultTable } from '../ResultTable'
 
@@ -38,6 +42,42 @@ export interface ArtifactSnapshot {
   result: QueryResult | null
   chart: ChartSpec | null
   query: SemanticQuery | null
+  stepLineages: StepLineage[]
+}
+
+function extractStepLineages(
+  reportEv: SessionEvent | undefined,
+  replies: SessionEvent[],
+  nodes: TaskNode[],
+): StepLineage[] {
+  const raw = reportEv?.payload.stepLineages
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw.filter(
+      (x): x is StepLineage =>
+        typeof x === 'object' && x !== null && 'lineage' in x && typeof x.nodeId === 'string',
+    )
+  }
+  const byId = new Map<string, TaskNode>()
+  for (const n of nodes) byId.set(n.id, n)
+  const out = new Map<string, StepLineage>()
+  for (const ev of replies) {
+    if (ev.type !== 'node_done') continue
+    const nodeId = typeof ev.payload.node === 'string' ? ev.payload.node : null
+    const lin = ev.payload.lineage as QueryLineage | undefined
+    if (!nodeId || !lin) continue
+    const node = byId.get(nodeId)
+    out.set(nodeId, {
+      nodeId,
+      title: typeof ev.payload.title === 'string' ? ev.payload.title : (node?.title ?? nodeId),
+      tool: typeof ev.payload.tool === 'string' ? ev.payload.tool : (node?.tool ?? ''),
+      lineage: lin,
+      sql: typeof ev.payload.sql === 'string' ? ev.payload.sql : undefined,
+      freshness: Array.isArray(ev.payload.freshness)
+        ? (ev.payload.freshness as DataFreshness[])
+        : undefined,
+    })
+  }
+  return [...out.values()]
 }
 
 /** Extracts the structured research brief payload from a conversation turn. */
@@ -61,6 +101,7 @@ export function extractArtifact(
   const chart = (answerEv?.payload.chart as ChartSpec | undefined) ?? null
   const query = (answerEv?.payload.query as SemanticQuery | undefined) ?? null
   const answerText = typeof answerEv?.payload.text === 'string' ? answerEv.payload.text : null
+  const stepLineages = extractStepLineages(reportEv, turn.replies, nodes)
 
   if (!report && !review && !result && nodes.length === 0) return null
 
@@ -79,6 +120,7 @@ export function extractArtifact(
     result,
     chart,
     query,
+    stepLineages,
   }
 }
 
@@ -189,8 +231,12 @@ export function ResearchArtifactPane({
 
   const kpis = useMemo(() => buildKpis(snapshot), [snapshot])
   const hasChart = snapshot.chart ? defaultView(snapshot.chart) !== null : false
-  const datasets = snapshot.result?.lineage.datasets ?? []
-  const calibers = snapshot.result?.lineage.calibers ?? []
+  const mergedLineage = useMemo(
+    () => snapshot.result?.lineage ?? mergeStepLineages(snapshot.stepLineages),
+    [snapshot.result, snapshot.stepLineages],
+  )
+  const datasets = mergedLineage?.datasets ?? []
+  const calibers = mergedLineage?.calibers ?? []
   const datasetSummary = datasets.length > 0 ? sourceNames(datasets, datasetNames) : null
 
   const { incidentClaims, regularClaims } = useMemo(() => {
@@ -524,47 +570,30 @@ export function ResearchArtifactPane({
               </div>
             )}
 
-            {(datasetSummary || calibers.length > 0) && (
-              <div className="flex flex-col gap-2 rounded-xl border border-separator bg-background p-4 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-foreground">
-                  <Database className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                  <span>语义血缘与口径边界</span>
-                </div>
-                {datasetSummary && (
-                  <div className="flex items-center justify-between text-muted">
-                    <span>命中数据集</span>
-                    <span className="font-medium text-foreground">{datasetSummary}</span>
-                  </div>
-                )}
-                {calibers.length > 0 && (
-                  <div className="flex items-center justify-between text-muted">
-                    <span>采用指标口径</span>
-                    <span className="mono font-medium text-foreground">{calibers.join('、')}</span>
-                  </div>
-                )}
-              </div>
-            )}
+            <CaliberLineageView
+              lineage={snapshot.result?.lineage ?? null}
+              sql={snapshot.result?.sql ?? null}
+              freshness={snapshot.result?.freshness}
+              stepLineages={snapshot.stepLineages}
+              datasetNames={datasetNames}
+              cached={snapshot.result?.cached}
+            />
 
-            {snapshot.result?.sql ? (
-              <div className="flex flex-col gap-2">
-                <div className="text-xs font-semibold text-foreground">
-                  Apache Calcite 编译 SQL（已注入行列级权限）
+            {!snapshot.result?.sql &&
+              snapshot.stepLineages.length === 0 &&
+              snapshot.nodes.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <div className="text-xs font-semibold text-foreground">DAG 算子执行链路</div>
+                  <pre className="bi-code-block">
+                    {snapshot.nodes
+                      .map(
+                        (n, i) =>
+                          `[${i + 1}] ${n.tool || 'semantic-node'} -> ${n.title} (${n.status})`,
+                      )
+                      .join('\n')}
+                  </pre>
                 </div>
-                <pre className="bi-code-block">{snapshot.result.sql}</pre>
-              </div>
-            ) : snapshot.nodes.length > 0 ? (
-              <div className="flex flex-col gap-2">
-                <div className="text-xs font-semibold text-foreground">DAG 算子执行链路</div>
-                <pre className="bi-code-block">
-                  {snapshot.nodes
-                    .map(
-                      (n, i) =>
-                        `[${i + 1}] ${n.tool || 'semantic-node'} -> ${n.title} (${n.status})`,
-                    )
-                    .join('\n')}
-                </pre>
-              </div>
-            ) : null}
+              )}
           </div>
         )}
       </div>

@@ -1,4 +1,4 @@
-import { Code2 } from 'lucide-react'
+import { Code2, Layers } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
   CHART_LABEL,
@@ -18,6 +18,7 @@ import {
 } from '../../lib/analysis'
 import { formatCell } from '../../lib/format'
 import type { ChartSpec, QueryResult } from '../../lib/types'
+import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { FreshnessNote, LateWarning } from '../FreshnessNote'
 
@@ -41,7 +42,9 @@ export function AnalysisResult({
 }) {
   const [menu, setMenu] = useState<{ dimension: string; value: string } | null>(null)
   const [view, setView] = useState<'detail' | 'pivot'>('detail')
+  const [showLineage, setShowLineage] = useState(false)
   const [showSql, setShowSql] = useState(false)
+  const emptyDatasetNames = useMemo(() => new Map<string, string>(), [])
   const { kind, problem } = effectiveChart(layout, result, fields)
   const auto = recommend(layout, result, fields)
   // A stable spec, so the chart is only redrawn when it changes.
@@ -192,6 +195,14 @@ export function AnalysisResult({
         <span>· 共 {result.rows.length} 行</span>
         {result.rows.length >= layout.limit && <span>（只显示前 {layout.limit} 行）</span>}
         {result.truncated && <span>（结果过多，仅显示前 {result.rows.length} 行）</span>}
+        <button
+          type="button"
+          className="link ml-2 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
+          onClick={() => setShowLineage((s) => !s)}
+        >
+          <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{showLineage ? '收起口径溯源' : '口径溯源'}</span>
+        </button>
         {result.sql && (
           <button
             type="button"
@@ -203,6 +214,19 @@ export function AnalysisResult({
           </button>
         )}
       </p>
+
+      {showLineage && (
+        <div className="rounded-xl border border-separator bg-surface-secondary/35 p-4">
+          <CaliberLineageView
+            lineage={result.lineage}
+            sql={null}
+            freshness={result.freshness}
+            datasetNames={emptyDatasetNames}
+            cached={result.cached}
+            compact
+          />
+        </div>
+      )}
 
       {showSql && result.sql && (
         <pre className="sql m-0 max-h-60 overflow-auto rounded-xl border border-separator bg-surface-secondary p-3.5 font-mono text-xs text-foreground">

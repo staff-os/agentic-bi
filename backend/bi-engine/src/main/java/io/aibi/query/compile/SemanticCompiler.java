@@ -60,6 +60,7 @@ public final class SemanticCompiler {
   private final MetricBinding metricBinding = new MetricBinding(binder, new CaliberResolver());
   private final PermissionEngine permissions;
   private final TimeResolver timeResolver;
+  private final LineageBuilder lineageBuilder;
   private final JsonMapper canonical =
       JsonMapper.builder()
           .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
@@ -77,6 +78,7 @@ public final class SemanticCompiler {
   public SemanticCompiler(PermissionEngine permissions, TimeResolver timeResolver) {
     this.permissions = permissions;
     this.timeResolver = timeResolver;
+    this.lineageBuilder = new LineageBuilder(binder, permissions);
   }
 
   record BoundMetric(
@@ -148,6 +150,20 @@ public final class SemanticCompiler {
     List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
     String acl = permissions.fingerprint(model, scope);
     String fingerprint = fingerprint(q, all, dims, time);
+    LineageBuilder.Built trace =
+        lineageBuilder.build(
+            new LineageBuilder.Input(
+                model,
+                scope,
+                q,
+                spec,
+                time,
+                grain,
+                metrics,
+                computed,
+                dims,
+                datasets.values(),
+                masks));
     return new CompiledQuery(
         q,
         dataSource,
@@ -165,7 +181,11 @@ public final class SemanticCompiler {
         Hashing.shortSha256(sql.text() + "|" + sql.params()),
         acl,
         model.version(),
-        masks);
+        masks,
+        trace.metrics(),
+        trace.fields(),
+        trace.rowFilters(),
+        trace.maskedFields());
   }
 
   // ---------------------------------------------------------------- binding

@@ -95,6 +95,9 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("range", range);
     data.put("compare", compare);
     data.put("calibers", r.lineage().calibers());
+    data.put("lineage", r.lineage());
+    data.put("sql", r.sql());
+    data.put("freshness", r.freshness());
     boolean halt = !significant && Boolean.parseBoolean(call.param("halt_if_flat", "false"));
     return new ToolOutput(summary, evidence, data, halt);
   }

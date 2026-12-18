@@ -2,6 +2,7 @@ package io.aibi.query.compile;
 
 import io.aibi.common.mask.MaskPattern;
 import io.aibi.query.protocol.SemanticQuery;
+import io.aibi.query.result.Lineage;
 import io.aibi.query.time.ResolvedTime;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,10 @@ import org.jspecify.annotations.Nullable;
  * @param aclFingerprint hash of the permissions in force
  * @param modelVersion semantic model version
  * @param masks result columns shown masked to this user, with how they are masked
+ * @param metricTraces structured caliber traces for queried metrics and composite components
+ * @param fieldTraces structured field-level lineage across measures, filters, time, dims and ACLs
+ * @param rowFilters human-readable row-level security predicates injected into the query
+ * @param maskedFields display names of columns masked for the caller
  */
 public record CompiledQuery(
     SemanticQuery query,
@@ -45,7 +50,11 @@ public record CompiledQuery(
     String sqlHash,
     String aclFingerprint,
     long modelVersion,
-    Map<String, MaskPattern> masks) {
+    Map<String, MaskPattern> masks,
+    List<Lineage.MetricTrace> metricTraces,
+    List<Lineage.FieldTrace> fieldTraces,
+    List<String> rowFilters,
+    List<String> maskedFields) {
 
   public CompiledQuery {
     params = List.copyOf(params);
@@ -54,5 +63,9 @@ public record CompiledQuery(
     datasets = List.copyOf(datasets);
     warnings = List.copyOf(warnings);
     masks = Map.copyOf(masks);
+    metricTraces = metricTraces == null ? List.of() : List.copyOf(metricTraces);
+    fieldTraces = fieldTraces == null ? List.of() : List.copyOf(fieldTraces);
+    rowFilters = rowFilters == null ? List.of() : List.copyOf(rowFilters);
+    maskedFields = maskedFields == null ? List.of() : List.copyOf(maskedFields);
   }
 }

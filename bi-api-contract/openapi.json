@@ -1510,6 +1510,44 @@
         },
         "type" : "object"
       },
+      "FieldTrace" : {
+        "properties" : {
+          "calculated" : {
+            "type" : "boolean"
+          },
+          "column" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "fieldKey" : {
+            "type" : "string"
+          },
+          "fieldName" : {
+            "type" : "string"
+          },
+          "joinInfo" : {
+            "type" : "string"
+          },
+          "masked" : {
+            "type" : "boolean"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "rule" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FilterSpec" : {
         "properties" : {
           "field" : {
@@ -2004,6 +2042,24 @@
             },
             "type" : "array"
           },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldTrace"
+            },
+            "type" : "array"
+          },
+          "maskedFields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricTrace"
+            },
+            "type" : "array"
+          },
           "modelVersion" : {
             "format" : "int64",
             "type" : "integer"
@@ -2014,8 +2070,20 @@
           "resolvedTime" : {
             "$ref" : "#/components/schemas/ResolvedTime"
           },
+          "rowFilters" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "sqlHash" : {
             "type" : "string"
+          },
+          "sqlParams" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "unverified" : {
             "type" : "boolean"
@@ -2511,6 +2579,60 @@
           },
           "unit" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricTrace" : {
+        "properties" : {
+          "additivity" : {
+            "type" : "string"
+          },
+          "approver" : {
+            "type" : "string"
+          },
+          "caliberId" : {
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "formula" : {
+            "type" : "string"
+          },
+          "inputs" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          },
+          "timeField" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
