@@ -26,9 +26,9 @@ It is engineered around one strict architectural boundary: **LLMs handle underst
 - **Zero-Friction Local Demo**: Ships with a built-in H2 demo warehouse and 5 persona accounts — **no external database or LLM API key required** to explore the full BI, attribution, and governance loop.
 
 <p align="center">
-  <img src="docs/assets/screenshot-attribution.png" alt="agentic-bi Deep Attribution Report and Isolated Review" width="96%" />
+  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi Two-Column NLQ Workspace with Isolated Review and Caliber Lineage" width="96%" />
   <br />
-  <em>Deep attribution report: pinpoints province &amp; channel contributors, correlates operational incidents, and passes isolated numeric verification (<code>bi-review</code>).</em>
+  <em>Two-column research workspace with isolated review &amp; caliber lineage: the left pane presents NLQ insights, trend charts, and follow-up suggestions; the right pane breaks down the certified metric definition (<code>gmv@v2</code>), effective time window &amp; freshness, field-level physical column mapping, and expandable security-injected compiled SQL.</em>
 </p>
 
 ---
