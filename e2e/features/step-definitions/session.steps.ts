@@ -41,12 +41,18 @@ Given('I am not signed in', async function (this: BiWorld) {
   await this.page.goto('/')
 })
 
+const E2E_PASSWORD = process.env.BI_AUTH_BOOTSTRAP_PASSWORD ?? 'Admin@123456'
+
 Given('I am signed in as {string}', async function (this: BiWorld, user: string) {
   // Coming back to an actor from earlier in the scenario: still signed in, start from home.
   const returning = this.actors.has(user)
   await this.actor(user)
   await this.page.goto('/')
-  if (!returning) await this.page.getByRole('button', { name: new RegExp(`（${user}）`) }).click()
+  if (!returning) {
+    await this.page.getByLabel('账号').fill(user)
+    await this.page.getByLabel('密码', { exact: true }).fill(E2E_PASSWORD)
+    await this.page.getByRole('button', { name: '登录' }).click()
+  }
   await expect(this.page.getByRole('navigation', { name: '主导航' })).toBeVisible()
 })
 
@@ -56,7 +62,9 @@ When('I open the {string} tab', async function (this: BiWorld, tab: string) {
 
 Then('I should see the demo users to sign in with', async function (this: BiWorld) {
   await expect(this.page.getByRole('heading', { name: '智析 BI' })).toBeVisible()
-  await expect(this.page.getByRole('button', { name: /（alice）/ })).toBeVisible()
+  await expect(this.page.getByLabel('账号')).toBeVisible()
+  await expect(this.page.getByLabel('密码', { exact: true })).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '登录' })).toBeVisible()
 })
 
 When('I sign out', async function (this: BiWorld) {

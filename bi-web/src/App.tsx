@@ -1,10 +1,11 @@
 import { Alert, Button, Card, Spinner } from '@heroui/react'
 import {
-  ArrowRight,
   BarChart3,
   Bell,
   BookOpen,
   Database,
+  Eye,
+  EyeOff,
   Layers,
   Lock,
   LogOut,
@@ -12,6 +13,7 @@ import {
   Palette,
   ShieldCheck,
   Sun,
+  User,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -40,7 +42,7 @@ import {
   type PortalBridge,
   type PortalTheme,
 } from './lib/portal'
-import type { DemoUser, SessionInfo } from './lib/types'
+import type { SessionInfo } from './lib/types'
 import type { PinnedDataset } from './lib/workspace'
 
 type OrgTab = OrgPage
@@ -96,23 +98,65 @@ function BrandMark({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   )
 }
 
-/** Sign-in with a demo user (dev and e2e profiles); production signs in through OIDC. */
-function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
-  const [users, setUsers] = useState<Record<string, DemoUser>>({})
+/** Standard username/password sign-in page for standalone deployments. */
+function SignIn({
+  theme,
+  onCycleTheme,
+  onSignedIn,
+}: {
+  theme: PortalTheme
+  onCycleTheme: () => void
+  onSignedIn: (userId: string, displayName: string) => void
+}) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [busyId, setBusyId] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
-  useEffect(() => {
-    api.demoUsers().then(setUsers, (e: Error) => setError(e.message))
-  }, [])
+  const ThemeIcon = theme === 'dark' ? Moon : theme === 'blue-nssa' ? Palette : Sun
 
-  const entries = Object.entries(users)
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const trimmed = username.trim()
+    if (!trimmed) {
+      setError('请输入账号')
+      return
+    }
+    if (!password) {
+      setError('请输入密码')
+      return
+    }
+    setSubmitting(true)
+    setError(null)
+    void api.login(trimmed, password).then(
+      (res) => onSignedIn(res.userId, res.displayName || res.userId),
+      (err: Error) => {
+        setError(err.message || '账号或密码错误')
+        setSubmitting(false)
+      },
+    )
+  }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <main className="signin w-full max-w-[440px]">
-        <Card className="rounded-2xl border border-border bg-surface p-7 shadow-lg">
-          <div className="mb-6 flex items-center gap-3.5">
+    <div className="relative flex min-h-screen items-center justify-center bg-background px-4 py-12">
+      <div className="absolute top-4 right-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          isIconOnly
+          aria-label={`切换主题（当前：${THEME_LABEL[theme]}）`}
+          className="text-muted hover:text-foreground"
+          onPress={onCycleTheme}
+        >
+          <ThemeIcon className="h-4 w-4" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <main className="signin w-full max-w-[420px]">
+        <Card className="rounded-2xl border border-border bg-surface p-8 shadow-lg">
+          <div className="mb-7 flex items-center gap-3.5">
             <BrandMark size="lg" />
             <div>
               <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground">智析 BI</h1>
@@ -120,7 +164,7 @@ function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
             </div>
           </div>
 
-          <p className="mt-0 mb-3 text-sm font-medium text-foreground">选择一个演示账号登录：</p>
+          <h2 className="mt-0 mb-5 text-base font-semibold text-foreground">账号登录</h2>
 
           {error && (
             <Alert status="danger" className="mb-4" role="alert">
@@ -130,56 +174,82 @@ function SignIn({ onSignedIn }: { onSignedIn: (user: string) => void }) {
             </Alert>
           )}
 
-          <ul className="m-0 grid list-none gap-2.5 p-0">
-            {entries.map(([id, u]) => {
-              const initials = (u.name || id).slice(0, 1).toUpperCase()
-              return (
-                <li key={id}>
-                  <button
-                    type="button"
-                    disabled={busyId !== null}
-                    onClick={() => {
-                      setBusyId(id)
-                      setError(null)
-                      void api.signIn(id).then(
-                        () => onSignedIn(id),
-                        (e: Error) => {
-                          setError(e.message)
-                          setBusyId(null)
-                        },
-                      )
-                    }}
-                    className="group flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-left transition-all duration-150 hover:border-accent/50 hover:bg-surface-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <span
-                        aria-hidden="true"
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-soft text-sm font-semibold text-accent-soft-foreground"
-                      >
-                        {initials}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-foreground">
-                          {u.name}（{id}）
-                        </span>
-                        {u.roles.length > 0 && (
-                          <span className="block text-xs text-muted">{u.roles.join(' · ')}</span>
-                        )}
-                      </span>
-                    </span>
-                    {busyId === id ? (
-                      <Spinner size="sm" />
-                    ) : (
-                      <ArrowRight
-                        aria-hidden="true"
-                        className="h-4 w-4 shrink-0 text-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-accent"
-                      />
-                    )}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <form onSubmit={handleSubmit} className="grid gap-4" noValidate>
+            <div className="grid gap-1.5">
+              <label htmlFor="login-username" className="text-sm font-medium text-foreground">
+                账号
+              </label>
+              <div className="relative">
+                <User
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+                <input
+                  id="login-username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  disabled={submitting}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="请输入账号"
+                  className="h-10 w-full rounded-xl border border-border bg-surface pr-3.5 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-1.5">
+              <label htmlFor="login-password" className="text-sm font-medium text-foreground">
+                密码
+              </label>
+              <div className="relative">
+                <Lock
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+                <input
+                  id="login-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  disabled={submitting}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="请输入密码"
+                  className="h-10 w-full rounded-xl border border-border bg-surface pr-10 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                />
+                <button
+                  type="button"
+                  tabIndex={0}
+                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <Button
+              type="submit"
+              variant="primary"
+              isDisabled={submitting}
+              className="mt-2 h-10 w-full rounded-xl font-medium"
+            >
+              {submitting ? (
+                <span className="inline-flex items-center gap-2">
+                  <Spinner size="sm" color="current" />
+                  <span>登录中…</span>
+                </span>
+              ) : (
+                '登录'
+              )}
+            </Button>
+          </form>
         </Card>
       </main>
     </div>
@@ -197,7 +267,9 @@ export function App() {
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
   const [displayName, setDisplayName] = useState<string | null>(() =>
-    auth.token() ? sessionStorage.getItem('bi.user') : null,
+    auth.token()
+      ? (sessionStorage.getItem('bi.displayName') ?? sessionStorage.getItem('bi.user'))
+      : null,
   )
   const [authMode, setAuthMode] = useState<'staffos' | 'jwt'>('jwt')
   const [booting, setBooting] = useState(() => !auth.token() && portalMode)
@@ -421,10 +493,13 @@ export function App() {
     }
     return (
       <SignIn
-        onSignedIn={(u) => {
+        theme={theme}
+        onCycleTheme={cycleTheme}
+        onSignedIn={(u, name) => {
           sessionStorage.setItem('bi.user', u)
+          sessionStorage.setItem('bi.displayName', name)
           setUser(u)
-          setDisplayName(u)
+          setDisplayName(name)
           setAuthMode('jwt')
         }}
       />
@@ -667,6 +742,8 @@ export function App() {
                 className="gap-1.5 px-2.5 text-muted hover:text-foreground"
                 onPress={() => {
                   auth.clear()
+                  sessionStorage.removeItem('bi.user')
+                  sessionStorage.removeItem('bi.displayName')
                   setUser(null)
                   setDisplayName(null)
                 }}

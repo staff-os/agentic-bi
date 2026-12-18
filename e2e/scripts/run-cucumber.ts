@@ -50,8 +50,9 @@ async function waitForHealth(server: ChildProcess | null, timeoutMs: number): Pr
 }
 
 async function main(): Promise<void> {
+  const backend = path.join(root, 'backend')
   const web = path.join(root, 'bi-web')
-  const jar = path.join(root, 'bi-app', 'target', 'bi-app.jar')
+  const jar = path.join(backend, 'bi-app', 'target', 'bi-app.jar')
   let server: ChildProcess | null = null
   if (!reuseExistingServer) {
     if (process.env.E2E_FORCE_BUILD === '1' || !existsSync(path.join(web, 'dist', 'index.html'))) {
@@ -61,7 +62,7 @@ async function main(): Promise<void> {
       await run(
         isWindows ? 'mvnw.cmd' : './mvnw',
         ['-q', 'package', '-pl', 'bi-app', '-am', '-DskipTests', '-Dquality.skip=true'],
-        root,
+        backend,
       )
     }
     const log = openSync(path.join(e2eDir, '.server.log'), 'w')

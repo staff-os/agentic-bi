@@ -23,7 +23,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$JarPath = Join-Path $RepoRoot 'bi-app\target\bi-app.jar'
+$BackendDir = Join-Path $RepoRoot 'backend'
+$JarPath = Join-Path $BackendDir 'bi-app\target\bi-app.jar'
 $WebDir = Join-Path $RepoRoot 'bi-web'
 $BackendLog = Join-Path $RepoRoot '.server.log'
 $BackendErrLog = Join-Path $RepoRoot '.server-err.log'
@@ -72,9 +73,9 @@ if (-not $BackendOnly) {
 
 if ($Rebuild -or -not (Test-Path $JarPath)) {
     Write-Step 'Building backend JAR (first run or -Rebuild)'
-    Push-Location $RepoRoot
+    Push-Location $BackendDir
     try {
-        & (Join-Path $RepoRoot 'mvnw.cmd') -q install -DskipTests '-Dquality.skip=true'
+        & (Join-Path $BackendDir 'mvnw.cmd') -q install -DskipTests '-Dquality.skip=true'
         if ($LASTEXITCODE -ne 0) {
             throw "Maven build failed with exit code $LASTEXITCODE."
         }

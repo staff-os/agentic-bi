@@ -49,6 +49,27 @@ describe('api', () => {
     expect(auth.token()).toBeNull()
   })
 
+  it('logs in with username and password and updates password', async () => {
+    fetchMock.mockResolvedValueOnce(
+      json({
+        token: 'jwt-1',
+        userId: 'admin',
+        displayName: '系统管理员',
+        email: 'admin@example.com',
+        roles: ['admin'],
+        clearance: 3,
+      }),
+    )
+    const res = await api.login('admin', 'Admin@123456')
+    expect(res.userId).toBe('admin')
+    expect(auth.token()).toBe('jwt-1')
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/auth/login')
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await api.changePassword('Admin@123456', 'NewPass@2026')
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/v1/auth/password')
+  })
+
   it('turns error bodies into ApiError with the stable code', async () => {
     fetchMock.mockResolvedValueOnce(
       json({ code: 'PERMISSION_DENIED', message: 'no access', details: {} }, 403),

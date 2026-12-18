@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
+      - working-directory: backend
+        run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
       - working-directory: bi-web
         run: npm ci && npm run build
       - working-directory: e2e
@@ -50,4 +51,5 @@ jobs:
           java-version: '21'
           cache: maven
       - name: Dependency tree (reviewed for unexpected upgrades)
+        working-directory: backend
         run: ./mvnw -B -ntp -q dependency:tree -DoutputFile=target/deps.txt -DappendOutput=true

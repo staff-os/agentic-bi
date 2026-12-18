@@ -13,7 +13,7 @@ const RULES = [
   { id: 'java-disabled-test', glob: '*.java', pattern: '@Disabled', why: 'delete or fix the test' },
   { id: 'spotbugs-suppress', glob: '*.java', pattern: '@SuppressFBWarnings', why: 'fix the finding' },
   { id: 'checkstyle-off', glob: '*.java', pattern: 'CHECKSTYLE.OFF', why: 'follow the rule' },
-  { id: 'jdbc-outside-engine', glob: 'bi-agent-runtime/**/*.java', pattern: 'java.sql.', why: 'go through the query engine' },
+  { id: 'jdbc-outside-engine', glob: 'backend/bi-agent/**/*.java', pattern: 'java.sql.', why: 'go through the query engine' },
   { id: 'ts-eslint-disable', glob: '*.ts*', pattern: 'eslint-disable', why: 'fix the lint error' },
   { id: 'ts-any', glob: '*.ts*', pattern: ': any', why: 'type it' },
   { id: 'ts-ignore', glob: '*.ts*', pattern: '@ts-', why: 'fix the type error' },

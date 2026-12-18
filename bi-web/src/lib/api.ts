@@ -131,6 +131,16 @@ export interface AuthMe {
   authMode: 'staffos' | 'jwt' | string
 }
 
+/** Response from {@code POST /api/v1/auth/login}. */
+export interface LoginResult {
+  token: string
+  userId: string
+  displayName: string
+  email: string | null
+  roles: string[]
+  clearance: number
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   const token = auth.token()
@@ -159,6 +169,19 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   me: () => call<AuthMe>('/api/v1/auth/me'),
+  login: async (username: string, password: string): Promise<LoginResult> => {
+    const r = await call<LoginResult>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    })
+    auth.set(r.token)
+    return r
+  },
+  changePassword: (currentPassword: string, newPassword: string) =>
+    call<undefined>('/api/v1/auth/password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
   demoUsers: () => call<Record<string, DemoUser>>('/api/v1/dev/users'),
   signIn: async (user: string) => {
     const r = await call<{ token: string }>(`/api/v1/dev/token/${encodeURIComponent(user)}`, {

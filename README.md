@@ -74,10 +74,13 @@ docker compose -f docker-compose.quickstart.yml up --build
 
 启动完成后打开 **http://localhost:8080** 即可体验（如需更换端口，可设置 `AGENTIC_BI_PORT=3000`）。
 
-### 内置演示账号（一键切换）
+### 内置账号（账号密码登录）
+
+系统提供正式的账号密码登录入口（`POST /api/v1/auth/login`，BCrypt 加密存储于 `local_account` 表，支持 `POST /api/v1/auth/password` 修改本人密码）。本地 / 演示环境默认初始密码为 **`Admin@123456`**（可通过环境变量 `BI_AUTH_BOOTSTRAP_PASSWORD` 自定义）：
 
 | 账号 | 角色 | 数据范围 / 权限 | 推荐体验场景 |
 | --- | --- | --- | --- |
+| **`admin`** | 系统管理员 | 全部权限与无行限制（密级 3） | 独立部署默认超级管理员账号 |
 | **`sam`** | 数据管理员 | 华东 / 华南 / 华北、供应链域、SQL 查看、建模与口径治理（密级 2） | **默认推荐**：归因分析、多轮问数、指标评审、数据源与星型建模 |
 | **`alice`** | 华东分析师 | 行级权限限定 `area = 华东`（密级 1） | 对比行级权限隔离、看板下钻、自助分析 |
 | **`bob`** | 华南分析师 | 行级权限限定 `area = 华南`（密级 1） | 与 `alice` 对比同一看板/订阅下看到的区域数据差异 |
@@ -94,7 +97,7 @@ docker compose -f docker-compose.quickstart.yml up --build
 ### 接入自己的大模型（可选）
 
 - **默认零配置运行**：`BI_PLATFORM_LLM_ENABLED=false` 时自动使用内置规则解析器，无需任何 API Key 即可跑通上述全部功能。
-- **启用 LLM 解析**：系统通过 Spring AI `ChatClient`（见 [AgentConfig.java](bi-app/src/main/java/io/aibi/app/config/AgentConfig.java)）对接任意模型提供方（OpenAI / DeepSeek / 通义千问 / Ollama 等）。在 `bi-app/pom.xml` 引入对应 Spring AI starter（如 `spring-ai-starter-model-openai` 或 `spring-ai-starter-model-ollama`）后，配置环境变量即可启用；模型调用异常时会自动回退到规则解析器，不中断业务：
+- **启用 LLM 解析**：系统通过 Spring AI `ChatClient`（见 [AgentConfig.java](backend/bi-app/src/main/java/io/aibi/app/config/AgentConfig.java)）对接任意模型提供方（OpenAI / DeepSeek / 通义千问 / Ollama 等）。在 `backend/bi-app/pom.xml` 引入对应 Spring AI starter（如 `spring-ai-starter-model-openai` 或 `spring-ai-starter-model-ollama`）后，配置环境变量即可启用；模型调用异常时会自动回退到规则解析器，不中断业务：
 
 ```bash
 export BI_PLATFORM_LLM_ENABLED=true
@@ -121,33 +124,23 @@ export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
   <img src="docs/assets/architecture.svg" alt="agentic-bi 系统架构图" width="100%" />
 </p>
 
-架构规则由 `ArchitectureTest`（ArchUnit）在每次 CI 构建中强约束：**隔离审查模块 `bi-review` 只依赖 `bi-common`**、**仅 `bi-query-engine` 接触 JDBC / Apache Calcite**、**语义层处于最底层且全局无循环依赖**。
+架构规则由 `ArchitectureTest`（ArchUnit）在每次 CI 构建中强约束：**隔离审查模块 `backend/bi-review` 编译期仅依赖 `bi-core`（ArchUnit 进一步限定仅访问 `io.aibi.common..`）**、**仅 `backend/bi-engine` 接触 JDBC / Apache Calcite**、**语义层处于最底层且全局无循环依赖**。
 
 ### 模块一览
 
-| 模块 | 职责 |
-| --- | --- |
-| `bi-common` | Scope（租户、角色、行属性、密级）、错误码、ID、有序不可变集合工具 |
-| `bi-semantic` | 语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
-| `bi-query-engine` | 语义查询协议（`sq/1`）解析、时间解析（自然/财年）、语义编译（跨数据集、同环比、半可加、派生指标）、权限注入、多方言（H2 / PostgreSQL / StarRocks）、结果缓存、SQL 网关（Calcite 解析 + 表改写注入行策略）、演示数仓 |
-| `bi-datasource` | 数据源接入：连接参数白名单校验与 JDBC URL 生成、密码 AES-GCM 加密、分类报错的连接测试、只读连接池、元数据同步、表数据预览 |
-| `bi-modeling` | 数据集建模：建表时自动推断字段角色/显示名/敏感级别/维度、星型关联建议与唯一性/匹配率校验、计算字段与分组字段、草稿 → 发布到语义层、指标试算 |
-| `bi-dashboard` | 看板：指标卡/折线/柱状/表格/文本与 12 栅格布局、时间/维度筛选与点击联动、按查看者权限取数、自动刷新、维度层级下钻、无依赖整板导出 Excel、视图状态链接分享 |
-| `bi-monitor` | 订阅与告警：看板定时订阅（日/周/月）、指标阈值或同环比告警、按每位收件人自己的权限分别计算并投递（消息中心 + 邮件发件箱）、试运行、连续 5 次失败自动暂停 |
-| `bi-permission` | 数据权限：用户组与个人授权、数据集行规则（规则间 OR / 条件内 AND / 白名单）、列脱敏（全遮盖 / 保留前3后4 / 保留首字）、乐观锁、以用户身份模拟预览 |
-| `bi-freshness` | 数据新鲜度：更新时效声明（`T+N HH:MM`）、定时探测最新日期、缓存数据版本联动失效、订阅告警等待数据就绪、数据源每日定时同步与结构变更影响通知 |
-| `bi-metrics` | 指标管理与口径变更：指标目录与白话定义、版本差异与近 8 周试算对比、双人评审（提交人不能自批）、批准生效与回滚、新建原子指标（绑定已有数据集）与复合指标（如 `gmv / order_cnt`） |
-| `bi-analysis` | 自助分析：指标/行列维度/时间粒度/同环比/筛选/排序/前 N/合计配置、分析配置 ↔ 语义查询双向互转、跨数据集兼容性提示、保存/共享/另存为、导出 Excel / CSV |
-| `bi-skill-hub` | 四层技能库（meta / atomic / composite / scenario），`SKILL.md` 前置元数据加载与一致性校验 |
-| `bi-review` | 隔离审查 Agent：逐个核对报告中的数字与证据，仅依赖 `bi-common` |
-| `bi-agent-runtime` | 意图路由、问句解析（规则 + 可选 LLM）、多轮追问与澄清、推荐追问、常用问题与回答反馈、归因计划器、DAG 执行（虚拟线程）、分析工具、图表建议、会话事件 |
-| `bi-evolution` | 口径/别名沉淀卡片：识别、确认、回放验证、发布、回滚 |
-| `bi-scheduler` | 订阅报告：cron 调度、补跑合并、审查不通过则扣发 |
-| `bi-governance` | JWT 资源服务器 / StaffOS BFF 认证 → Scope、审计切面、按用户限流、资源配额、统一错误体 |
-| `bi-app` | 启动模块：装配、Flyway、JDBC 存储、REST + 可重放 SSE、ShedLock 定时任务 |
-| `bi-web` | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（支持浅色 / 深色 / `blue-nssa` 三套主题） |
-| `e2e` | Cucumber + Playwright 端到端测试与 axe WCAG 2.1 AA 无障碍扫描 |
-| `bi-api-contract` | 已评审的 OpenAPI 契约快照 |
+Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个高内聚 Maven 模块：
+
+| 模块 | 内部包 | 职责 |
+| --- | --- | --- |
+| `backend/bi-core` | `io.aibi.common`, `io.aibi.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
+| `backend/bi-engine` | `io.aibi.query`, `io.aibi.datasource` | 查询引擎与数据源：`sq/1` 语义查询解析与编译（跨数据集、同环比、半可加、派生/复合指标）、权限注入、多方言（H2 / PostgreSQL / StarRocks）、结果缓存、Calcite SQL 网关、演示数仓；数据源连接白名单校验、AES-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-review` | `io.aibi.review` | 隔离审查 Agent：逐个核对报告中的数字与证据，编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
+| `backend/bi-agent` | `io.aibi.agent`, `io.aibi.skill`, `io.aibi.evolution` | 智能分析与知识演化：意图路由、问句解析（规则 + 可选 LLM）、多轮追问与澄清、归因计划器、虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径/别名沉淀回放 |
+| `backend/bi-domain` | `io.aibi.modeling`, `io.aibi.metrics`, `io.aibi.analysis`, `io.aibi.dashboard`, `io.aibi.monitor`, `io.aibi.permission`, `io.aibi.freshness`, `io.aibi.scheduler` | BI 核心业务域：数据集建模（字段推断、星型关联、计算/分组字段）、指标双人评审与口径试算、自助分析、交互看板（联动/下钻/整板导出 Excel）、按人算权订阅与告警、行列级数据权限与模拟预览、数据新鲜度探测与报告调度 |
+| `backend/bi-app` | `io.aibi.app`, `io.aibi.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / StaffOS BFF 认证、审计切面、按用户限流、资源配额、Flyway 迁移、JDBC 存储、REST + 可重放 SSE、ShedLock 定时任务 |
+| `bi-web` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（支持浅色 / 深色 / `blue-nssa` 三套主题） |
+| `e2e` | — | Cucumber + Playwright 端到端测试与 axe WCAG 2.1 AA 无障碍扫描 |
+| `bi-api-contract` | — | 已评审的 OpenAPI 契约快照 |
 
 ---
 
@@ -244,12 +237,12 @@ export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
 
 | 门禁 | 命令 | 规则 |
 | --- | --- | --- |
-| 格式 | `./mvnw spotless:apply -pl '!bi-bom,!.'` / `npm run format` | google-java-format；Prettier |
-| 静态检查 | `./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
-| 单元与快照 | `./mvnw verify` | 黄金 SQL 快照（三种方言，`-Dgolden.update=true` 重新生成）、OpenAPI 契约快照（`-Dcontract.update=true`） |
+| 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `npm run format` | google-java-format；Prettier |
+| 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
+| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（三种方言，`-Dgolden.update=true` 重新生成）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、分支 ≥ 70% |
-| 集成测试 | `./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL 数据源） |
+| 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL 数据源） |
 | 禁止新增违规 | `node scripts/no-new-violations.mjs origin/main` | `@SuppressWarnings`、`@Disabled`、`eslint-disable`、`: any`、`@ts-*`、`@skip` 等只减不增 |
 | 端到端 | `cd e2e && npm run e2e` | Cucumber + Playwright（`@smoke` + `@core`；选中 0 个场景即失败） |
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA（含几何布局不变量校验），夜间运行 |

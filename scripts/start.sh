@@ -8,7 +8,8 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JAR_PATH="$REPO_ROOT/bi-app/target/bi-app.jar"
+BACKEND_DIR="$REPO_ROOT/backend"
+JAR_PATH="$BACKEND_DIR/bi-app/target/bi-app.jar"
 WEB_DIR="$REPO_ROOT/bi-web"
 BACKEND_LOG="$REPO_ROOT/.server.log"
 
@@ -55,7 +56,7 @@ fi
 
 if [[ "$REBUILD" == true || ! -f "$JAR_PATH" ]]; then
   step "Building backend JAR (first run or --rebuild)"
-  (cd "$REPO_ROOT" && ./mvnw -q install -DskipTests -Dquality.skip=true)
+  (cd "$BACKEND_DIR" && ./mvnw -q install -DskipTests -Dquality.skip=true)
 fi
 
 if [[ "$BACKEND_ONLY" == false && ! -d "$WEB_DIR/node_modules" ]]; then

@@ -30,11 +30,8 @@ jobs:
         with:
           filters: |
             backend:
-              - 'pom.xml'
-              - 'bi-!(web)/**'
+              - 'backend/**'
               - 'config/**'
-              - 'mvnw*'
-              - '.mvn/**'
             web:
               - 'bi-web/**'
             e2e:
@@ -69,17 +66,18 @@ jobs:
           java-version: '21'
           cache: maven
       # The ci profile also runs the @Tag("docker") tests on Testcontainers PostgreSQL.
-      - run: ./mvnw -B -ntp verify -Pci
+      - working-directory: backend
+        run: ./mvnw -B -ntp verify -Pci
       - name: Snapshot drift (golden SQL, OpenAPI contract)
-        run: git diff --exit-code -- '*/src/test/resources/golden' bi-api-contract
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' bi-api-contract
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: backend-reports
           path: |
-            */target/surefire-reports
-            */target/site/jacoco
-            */target/spotbugsXml.xml
+            backend/*/target/surefire-reports
+            backend/*/target/site/jacoco
+            backend/*/target/spotbugsXml.xml
           retention-days: 14
 
   web:
@@ -127,7 +125,8 @@ jobs:
           cache-dependency-path: |
             bi-web/package-lock.json
             e2e/package-lock.json
-      - run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
+      - working-directory: backend
+        run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
       - working-directory: bi-web
         run: npm ci && npm run build
       - working-directory: e2e

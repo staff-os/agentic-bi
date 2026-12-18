@@ -72,10 +72,13 @@ docker compose -f docker-compose.quickstart.yml up --build
 
 Then open **http://localhost:8080** (override port via `AGENTIC_BI_PORT=3000`).
 
-### Built-In Demo Accounts
+### Built-In Accounts (Username / Password Sign-In)
+
+Standalone deployments sign in with username and password (`POST /api/v1/auth/login`, BCrypt hashes in `local_account`, with self-service password change at `POST /api/v1/auth/password`). In local/demo mode, the default initial password is **`Admin@123456`** (override via `BI_AUTH_BOOTSTRAP_PASSWORD`):
 
 | Account | Role | Data Scope & Clearance | Best For Trying |
 | --- | --- | --- | --- |
+| **`admin`** | System Admin | Full access & unrestricted rows (L3) | Default standalone administrator account |
 | **`sam`** | Data Steward | All regions, supply-chain domain, SQL viewer, modeling & governance (L2) | **Recommended first**: root-cause attribution, multi-turn NLQ, metric reviews, modeling |
 | **`alice`** | East China Analyst | Row policy `area = 华东` (L1) | Row-level security isolation, dashboard drill-down, self-service BI |
 | **`bob`** | South China Analyst | Row policy `area = 华南` (L1) | Comparing the exact same dashboard/subscription against `alice` |
@@ -91,7 +94,7 @@ Then open **http://localhost:8080** (override port via `AGENTIC_BI_PORT=3000`).
 
 ### Connecting Your Own LLM (Optional)
 
-By default, `BI_PLATFORM_LLM_ENABLED=false` runs on the built-in deterministic rule parser so every demo works out of the box without API keys. To plug in OpenAI, DeepSeek, Qwen, Ollama, or any Spring AI provider, add the corresponding Spring AI starter to `bi-app/pom.xml` (for example `spring-ai-starter-model-openai`) and enable LLM mode (automatically falls back to the rule parser on errors):
+By default, `BI_PLATFORM_LLM_ENABLED=false` runs on the built-in deterministic rule parser so every demo works out of the box without API keys. To plug in OpenAI, DeepSeek, Qwen, Ollama, or any Spring AI provider, add the corresponding Spring AI starter to `backend/bi-app/pom.xml` (for example `spring-ai-starter-model-openai`) and enable LLM mode (automatically falls back to the rule parser on errors):
 
 ```bash
 export BI_PLATFORM_LLM_ENABLED=true
@@ -118,18 +121,22 @@ export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
   <img src="docs/assets/architecture.svg" alt="agentic-bi Architecture Diagram" width="100%" />
 </p>
 
-Architectural boundaries are enforced in CI via ArchUnit (`ArchitectureTest`):
-- `bi-review` (isolated verification agent) depends **only** on `bi-common`.
-- Only `bi-query-engine` touches JDBC and Apache Calcite.
-- `bi-semantic` sits at the bottom layer with zero circular dependencies.
+Architectural boundaries are enforced in CI via Maven module dependencies and ArchUnit (`ArchitectureTest`):
+- `backend/bi-review` (isolated verification agent) depends **only** on `bi-core` (and ArchUnit restricts it to `io.aibi.common..`).
+- Only `backend/bi-engine` touches JDBC and Apache Calcite.
+- The semantic layer (`io.aibi.semantic..` in `backend/bi-core`) sits at the bottom with zero circular dependencies.
 
 ### Core Modules
 
-- **Semantic & Modeling**: `bi-semantic`, `bi-modeling`, `bi-metrics`, `bi-datasource`
-- **Deterministic Query & Security**: `bi-query-engine`, `bi-permission`, `bi-freshness`, `bi-governance`
-- **Agent Runtime & Verification**: `bi-agent-runtime`, `bi-review`, `bi-skill-hub`, `bi-evolution`
-- **Consumption & Delivery**: `bi-analysis`, `bi-dashboard`, `bi-monitor`, `bi-scheduler`, `bi-web`
-- **Quality & Packaging**: `bi-app`, `bi-api-contract`, `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
+The Java backend lives under `backend/` as 6 cohesive Maven modules:
+
+- **`backend/bi-core`**: Shared primitives (`io.aibi.common`) and the semantic layer (`io.aibi.semantic`)
+- **`backend/bi-engine`**: `sq/1` semantic query compiler, SQL gateway (`io.aibi.query`), and data source connectors (`io.aibi.datasource`)
+- **`backend/bi-review`**: Isolated report verification agent (`io.aibi.review`)
+- **`backend/bi-agent`**: Agent runtime, four-tier skill hub, and knowledge evolution (`io.aibi.agent`, `io.aibi.skill`, `io.aibi.evolution`)
+- **`backend/bi-domain`**: Modeling, metrics governance, self-service analysis, dashboards, alerts/subscriptions, data permissions, freshness, and scheduler
+- **`backend/bi-app`**: Spring Boot entry point, security/audit/rate-limit governance, JDBC stores, Flyway migrations, and REST/SSE APIs
+- **Frontend & Quality**: `bi-web` (React 19), `bi-api-contract` (OpenAPI snapshot), `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
 
 ---
 
