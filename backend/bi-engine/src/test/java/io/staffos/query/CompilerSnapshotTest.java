@@ -1,0 +1,113 @@
+package io.staffos.query;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.staffos.query.compile.CompiledQuery;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.semantic.model.DataSource;
+import io.staffos.semantic.model.SemanticModel;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * Golden SQL snapshots per dialect. A change in generated SQL fails the build until the snapshot is
+ * reviewed and updated with {@code -Dgolden.update=true}; the diff then shows up in review.
+ */
+class CompilerSnapshotTest {
+  private static final Path GOLDEN = Path.of("src/test/resources/golden");
+  private static final QueryFixture F = QueryFixture.shared();
+
+  static Stream<Arguments> cases() {
+    List<String[]> queries =
+        List.of(
+            new String[] {
+              "gmv_by_channel_last_week",
+              "{'metrics':['gmv'],'dimensions':['channel'],'time':{'range':{'relative':'last_week'}},"
+                  + "'order_by':[{'field':'gmv','desc':true}]}"
+            },
+            new String[] {
+              "weekly_trend_east",
+              "{'metrics':['gmv','order_cnt'],'dimensions':['channel'],"
+                  + "'filters':{'field':'area','op':'eq','value':'华东区'},"
+                  + "'time':{'grain':'week','range':{'relative':'last_n_weeks','n':4}}}"
+            },
+            new String[] {
+              "ratio_with_compare_and_total",
+              "{'metrics':['gmv','pay_cvr'],'dimensions':['area'],"
+                  + "'time':{'range':{'relative':'last_week'},'compare':['wow','yoy']},"
+                  + "'options':{'rollup':'total'}}"
+            },
+            new String[] {
+              "drill_across_semi_additive",
+              "{'metrics':['gmv','stock_qty'],'dimensions':['area'],"
+                  + "'time':{'grain':'month','range':{'relative':'last_n_months','n':2}}}"
+            },
+            new String[] {
+              "derived_having_order",
+              "{'metrics':['gmv','order_cnt'],'derived':[{'name':'aov','expr':'gmv / order_cnt'}],"
+                  + "'dimensions':['province'],'having':{'field':'gmv','op':'gt','value':100000},"
+                  + "'time':{'range':{'relative':'this_month'}},'order_by':[{'field':'aov','desc':true}],"
+                  + "'limit':5}"
+            },
+            new String[] {
+              "explicit_old_caliber",
+              "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
+                  + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"
+            });
+    return Stream.of("h2", "postgres", "starrocks")
+        .flatMap(d -> queries.stream().map(q -> Arguments.of(d, q[0], q[1])));
+  }
+
+  @ParameterizedTest(name = "{0}/{1}")
+  @MethodSource("cases")
+  void matchesGolden(String dialect, String name, String query) throws IOException {
+    SemanticModel model = withDialect(F.semantics.current(), dialect);
+    CompiledQuery c =
+        F.compiler.compile(
+            Q.of(query),
+            model,
+            DemoModel.supplyAnalyst("alice", "华东", "华南"),
+            new SemanticCompiler.Limits(1000, 10000));
+    String actual = render(c);
+    Path file = GOLDEN.resolve(dialect).resolve(name + ".sql");
+    if (Boolean.getBoolean("golden.update") || !Files.exists(file)) {
+      Files.createDirectories(file.getParent());
+      Files.writeString(file, actual, StandardCharsets.UTF_8);
+    }
+    assertThat(actual)
+        .isEqualTo(Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n"));
+  }
+
+  static SemanticModel withDialect(SemanticModel model, String dialect) {
+    DataSource ds = model.dataSource("warehouse").orElseThrow();
+    return model.toBuilder()
+        .version(model.version())
+        .dataSources(List.of(new DataSource(ds.key(), dialect, ds.description())))
+        .build();
+  }
+
+  private static String render(CompiledQuery c) {
+    String sql =
+        c.sql()
+            .replace(" UNION ALL ", "\n  UNION ALL\n")
+            .replace("), ", "),\n")
+            .replace(" SELECT ", "\nSELECT ");
+    return "-- params: "
+        + c.params()
+        + "\n-- columns: "
+        + c.columns().stream().map(x -> x.name()).toList()
+        + "\n-- warnings: "
+        + c.warnings()
+        + "\n"
+        + sql
+        + "\n";
+  }
+}

@@ -122,18 +122,18 @@ export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
 </p>
 
 Architectural boundaries are enforced in CI via Maven module dependencies and ArchUnit (`ArchitectureTest`):
-- `backend/bi-review` (isolated verification agent) depends **only** on `bi-core` (and ArchUnit restricts it to `io.aibi.common..`).
+- `backend/bi-review` (isolated verification agent) depends **only** on `bi-core` (and ArchUnit restricts it to `io.staffos.common..`).
 - Only `backend/bi-engine` touches JDBC and Apache Calcite.
-- The semantic layer (`io.aibi.semantic..` in `backend/bi-core`) sits at the bottom with zero circular dependencies.
+- The semantic layer (`io.staffos.semantic..` in `backend/bi-core`) sits at the bottom with zero circular dependencies.
 
 ### Core Modules
 
 The Java backend lives under `backend/` as 6 cohesive Maven modules:
 
-- **`backend/bi-core`**: Shared primitives (`io.aibi.common`) and the semantic layer (`io.aibi.semantic`)
-- **`backend/bi-engine`**: `sq/1` semantic query compiler, SQL gateway (`io.aibi.query`), and data source connectors (`io.aibi.datasource`)
-- **`backend/bi-review`**: Isolated report verification agent (`io.aibi.review`)
-- **`backend/bi-agent`**: Agent runtime, four-tier skill hub, and knowledge evolution (`io.aibi.agent`, `io.aibi.skill`, `io.aibi.evolution`)
+- **`backend/bi-core`**: Shared primitives (`io.staffos.common`) and the semantic layer (`io.staffos.semantic`)
+- **`backend/bi-engine`**: `sq/1` semantic query compiler, SQL gateway (`io.staffos.query`), and data source connectors (`io.staffos.datasource`)
+- **`backend/bi-review`**: Isolated report verification agent (`io.staffos.review`)
+- **`backend/bi-agent`**: Agent runtime, four-tier skill hub, and knowledge evolution (`io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution`)
 - **`backend/bi-domain`**: Modeling, metrics governance, self-service analysis, dashboards, alerts/subscriptions, data permissions, freshness, and scheduler
 - **`backend/bi-app`**: Spring Boot entry point, security/audit/rate-limit governance, JDBC stores, Flyway migrations, and REST/SSE APIs
 - **Frontend & Quality**: `bi-web` (React 19), `bi-api-contract` (OpenAPI snapshot), `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)

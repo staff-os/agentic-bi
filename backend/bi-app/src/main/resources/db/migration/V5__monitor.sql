@@ -13,7 +13,7 @@ CREATE TABLE user_profile (
   PRIMARY KEY (tenant, user_id)
 );
 
--- Subscriptions and alert rules; spec is JSON in the format of io.aibi.monitor.MonitorCodec.
+-- Subscriptions and alert rules; spec is JSON in the format of io.staffos.monitor.MonitorCodec.
 CREATE TABLE monitor_item (
   id            VARCHAR(40)  PRIMARY KEY,
   tenant        VARCHAR(64)  NOT NULL,

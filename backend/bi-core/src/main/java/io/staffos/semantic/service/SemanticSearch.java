@@ -1,0 +1,195 @@
+package io.staffos.semantic.service;
+
+import io.staffos.common.Scope;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Domain;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.SemanticModel;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * Full-text recall over names, synonyms and value aliases, filtered by the domains the user may
+ * see. Every hit says what matched and whether it was exact, so the agent can decide whether to ask
+ * a clarifying question. A vector index can be added behind the same interface.
+ */
+public final class SemanticSearch {
+
+  /** What kind of object a hit is. */
+  public enum Kind {
+    METRIC,
+    DIMENSION,
+    DIMENSION_VALUE
+  }
+
+  /**
+   * One search hit.
+   *
+   * @param kind object kind
+   * @param key metric or dimension key
+   * @param name display name
+   * @param value the canonical dimension value for value hits
+   * @param matchedOn name, synonym, key, value or alias
+   * @param matchedText the text that matched
+   * @param exact the whole query or term equals the matched text
+   * @param score ranking score, higher is better
+   */
+  public record Hit(
+      Kind kind,
+      String key,
+      String name,
+      String value,
+      String matchedOn,
+      String matchedText,
+      boolean exact,
+      double score) {}
+
+  /** Searches with {@code text} as one term (exact or contains). */
+  public List<Hit> search(SemanticModel model, String text, Scope scope) {
+    String q = text.trim().toLowerCase(Locale.ROOT);
+    if (q.isEmpty()) {
+      return List.of();
+    }
+    List<Hit> hits = new ArrayList<>();
+    for (Metric m : model.metrics()) {
+      if (!visible(model, m.domain(), scope)) {
+        continue;
+      }
+      match(hits, Kind.METRIC, m.key(), m.name(), "", "key", m.key(), q);
+      match(hits, Kind.METRIC, m.key(), m.name(), "", "name", m.name(), q);
+      for (String s : m.synonyms()) {
+        match(hits, Kind.METRIC, m.key(), m.name(), "", "synonym", s, q);
+      }
+    }
+    for (Dimension d : model.dimensions()) {
+      if (!visible(model, d.domain(), scope)) {
+        continue;
+      }
+      match(hits, Kind.DIMENSION, d.key(), d.name(), "", "key", d.key(), q);
+      match(hits, Kind.DIMENSION, d.key(), d.name(), "", "name", d.name(), q);
+      for (String s : d.synonyms()) {
+        match(hits, Kind.DIMENSION, d.key(), d.name(), "", "synonym", s, q);
+      }
+      for (var v : d.values()) {
+        match(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "value", v.value(), q);
+        for (String a : v.aliases()) {
+          match(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "alias", a, q);
+        }
+      }
+    }
+    return dedupe(hits);
+  }
+
+  /**
+   * Finds every metric, dimension and value mentioned inside a sentence: the matched text must
+   * appear in the sentence. Longer matches win over shorter ones that they contain.
+   */
+  public List<Hit> mentions(SemanticModel model, String sentence, Scope scope) {
+    String s = sentence.toLowerCase(Locale.ROOT);
+    List<Hit> hits = new ArrayList<>();
+    for (Metric m : model.metrics()) {
+      if (!visible(model, m.domain(), scope)) {
+        continue;
+      }
+      contains(hits, Kind.METRIC, m.key(), m.name(), "", "name", m.name(), s);
+      for (String syn : m.synonyms()) {
+        contains(hits, Kind.METRIC, m.key(), m.name(), "", "synonym", syn, s);
+      }
+    }
+    for (Dimension d : model.dimensions()) {
+      if (!visible(model, d.domain(), scope)) {
+        continue;
+      }
+      contains(hits, Kind.DIMENSION, d.key(), d.name(), "", "name", d.name(), s);
+      for (String syn : d.synonyms()) {
+        contains(hits, Kind.DIMENSION, d.key(), d.name(), "", "synonym", syn, s);
+      }
+      for (var v : d.values()) {
+        contains(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "value", v.value(), s);
+        for (String a : v.aliases()) {
+          contains(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "alias", a, s);
+        }
+      }
+    }
+    List<Hit> ranked = dedupe(hits);
+    // Drop hits whose text is inside a longer hit's text ("转化率" inside "支付转化率").
+    List<Hit> kept = new ArrayList<>();
+    for (Hit h : ranked) {
+      boolean shadowed =
+          ranked.stream()
+              .anyMatch(o ->
+                  o != h
+                      && o.matchedText().length() > h.matchedText().length()
+                      && o.matchedText()
+                          .toLowerCase(Locale.ROOT)
+                          .contains(h.matchedText().toLowerCase(Locale.ROOT)));
+      if (!shadowed) {
+        kept.add(h);
+      }
+    }
+    return kept;
+  }
+
+  /** Domains visible to the scope: no role list means everyone; admins see all. */
+  public static boolean visible(SemanticModel model, String domainKey, Scope scope) {
+    Domain d = model.domain(domainKey).orElse(null);
+    if (d == null) {
+      return false;
+    }
+    if (scope.isAdmin() || d.visibleRoles().isEmpty()) {
+      return true;
+    }
+    return d.visibleRoles().stream().anyMatch(scope::hasRole);
+  }
+
+  private static void match(
+      List<Hit> hits,
+      Kind kind,
+      String key,
+      String name,
+      String value,
+      String on,
+      String text,
+      String q) {
+    String t = text.toLowerCase(Locale.ROOT);
+    if (t.equals(q)) {
+      hits.add(new Hit(kind, key, name, value, on, text, true, 10 + weight(on)));
+    } else if (t.contains(q) || q.contains(t)) {
+      hits.add(new Hit(kind, key, name, value, on, text, false, 5 + weight(on)));
+    }
+  }
+
+  private static void contains(
+      List<Hit> hits,
+      Kind kind,
+      String key,
+      String name,
+      String value,
+      String on,
+      String text,
+      String sentence) {
+    String t = text.toLowerCase(Locale.ROOT);
+    if (t.length() >= 2 && sentence.contains(t)) {
+      hits.add(new Hit(kind, key, name, value, on, text, true, t.length() + weight(on)));
+    }
+  }
+
+  private static double weight(String on) {
+    return switch (on) {
+      case "key", "name", "value" -> 0.5;
+      default -> 0.0;
+    };
+  }
+
+  private static List<Hit> dedupe(List<Hit> hits) {
+    Set<String> seen = new TreeSet<>();
+    return hits.stream()
+        .sorted(Comparator.comparingDouble(Hit::score).reversed())
+        .filter(h -> seen.add(h.kind() + "|" + h.key() + "|" + h.value()))
+        .toList();
+  }
+}

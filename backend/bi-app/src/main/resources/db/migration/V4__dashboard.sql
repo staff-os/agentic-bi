@@ -1,5 +1,5 @@
 -- Dashboards: the owner's draft and the version viewers see, both as JSON in the format of
--- io.aibi.dashboard.DashboardSpec. Widgets hold semantic queries, never data.
+-- io.staffos.dashboard.DashboardSpec. Widgets hold semantic queries, never data.
 
 CREATE TABLE dashboard (
   id                VARCHAR(40)  PRIMARY KEY,

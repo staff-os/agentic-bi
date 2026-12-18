@@ -97,7 +97,7 @@ docker compose -f docker-compose.quickstart.yml up --build
 ### 接入自己的大模型（可选）
 
 - **默认零配置运行**：`BI_PLATFORM_LLM_ENABLED=false` 时自动使用内置规则解析器，无需任何 API Key 即可跑通上述全部功能。
-- **启用 LLM 解析**：系统通过 Spring AI `ChatClient`（见 [AgentConfig.java](backend/bi-app/src/main/java/io/aibi/app/config/AgentConfig.java)）对接任意模型提供方（OpenAI / DeepSeek / 通义千问 / Ollama 等）。在 `backend/bi-app/pom.xml` 引入对应 Spring AI starter（如 `spring-ai-starter-model-openai` 或 `spring-ai-starter-model-ollama`）后，配置环境变量即可启用；模型调用异常时会自动回退到规则解析器，不中断业务：
+- **启用 LLM 解析**：系统通过 Spring AI `ChatClient`（见 [AgentConfig.java](backend/bi-app/src/main/java/io/staffos/app/config/AgentConfig.java)）对接任意模型提供方（OpenAI / DeepSeek / 通义千问 / Ollama 等）。在 `backend/bi-app/pom.xml` 引入对应 Spring AI starter（如 `spring-ai-starter-model-openai` 或 `spring-ai-starter-model-ollama`）后，配置环境变量即可启用；模型调用异常时会自动回退到规则解析器，不中断业务：
 
 ```bash
 export BI_PLATFORM_LLM_ENABLED=true
@@ -124,7 +124,7 @@ export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
   <img src="docs/assets/architecture.svg" alt="agentic-bi 系统架构图" width="100%" />
 </p>
 
-架构规则由 `ArchitectureTest`（ArchUnit）在每次 CI 构建中强约束：**隔离审查模块 `backend/bi-review` 编译期仅依赖 `bi-core`（ArchUnit 进一步限定仅访问 `io.aibi.common..`）**、**仅 `backend/bi-engine` 接触 JDBC / Apache Calcite**、**语义层处于最底层且全局无循环依赖**。
+架构规则由 `ArchitectureTest`（ArchUnit）在每次 CI 构建中强约束：**隔离审查模块 `backend/bi-review` 编译期仅依赖 `bi-core`（ArchUnit 进一步限定仅访问 `io.staffos.common..`）**、**仅 `backend/bi-engine` 接触 JDBC / Apache Calcite**、**语义层处于最底层且全局无循环依赖**。
 
 ### 模块一览
 
@@ -132,12 +132,12 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 | 模块 | 内部包 | 职责 |
 | --- | --- | --- |
-| `backend/bi-core` | `io.aibi.common`, `io.aibi.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
-| `backend/bi-engine` | `io.aibi.query`, `io.aibi.datasource` | 查询引擎与数据源：`sq/1` 语义查询解析与编译（跨数据集、同环比、半可加、派生/复合指标）、权限注入、多方言（H2 / PostgreSQL / StarRocks）、结果缓存、Calcite SQL 网关、演示数仓；数据源连接白名单校验、AES-GCM 凭据加密、只读连接池、元数据同步与表预览 |
-| `backend/bi-review` | `io.aibi.review` | 隔离审查 Agent：逐个核对报告中的数字与证据，编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
-| `backend/bi-agent` | `io.aibi.agent`, `io.aibi.skill`, `io.aibi.evolution` | 智能分析与知识演化：意图路由、问句解析（规则 + 可选 LLM）、多轮追问与澄清、归因计划器、虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径/别名沉淀回放 |
-| `backend/bi-domain` | `io.aibi.modeling`, `io.aibi.metrics`, `io.aibi.analysis`, `io.aibi.dashboard`, `io.aibi.monitor`, `io.aibi.permission`, `io.aibi.freshness`, `io.aibi.scheduler` | BI 核心业务域：数据集建模（字段推断、星型关联、计算/分组字段）、指标双人评审与口径试算、自助分析、交互看板（联动/下钻/整板导出 Excel）、按人算权订阅与告警、行列级数据权限与模拟预览、数据新鲜度探测与报告调度 |
-| `backend/bi-app` | `io.aibi.app`, `io.aibi.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / StaffOS BFF 认证、审计切面、按用户限流、资源配额、Flyway 迁移、JDBC 存储、REST + 可重放 SSE、ShedLock 定时任务 |
+| `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
+| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询解析与编译（跨数据集、同环比、半可加、派生/复合指标）、权限注入、多方言（H2 / PostgreSQL / StarRocks）、结果缓存、Calcite SQL 网关、演示数仓；数据源连接白名单校验、AES-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐个核对报告中的数字与证据，编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
+| `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：意图路由、问句解析（规则 + 可选 LLM）、多轮追问与澄清、归因计划器、虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径/别名沉淀回放 |
+| `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（字段推断、星型关联、计算/分组字段）、指标双人评审与口径试算、自助分析、交互看板（联动/下钻/整板导出 Excel）、按人算权订阅与告警、行列级数据权限与模拟预览、数据新鲜度探测与报告调度 |
+| `backend/bi-app` | `io.staffos.app`, `io.staffos.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / StaffOS BFF 认证、审计切面、按用户限流、资源配额、Flyway 迁移、JDBC 存储、REST + 可重放 SSE、ShedLock 定时任务 |
 | `bi-web` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（支持浅色 / 深色 / `blue-nssa` 三套主题） |
 | `e2e` | — | Cucumber + Playwright 端到端测试与 axe WCAG 2.1 AA 无障碍扫描 |
 | `bi-api-contract` | — | 已评审的 OpenAPI 契约快照 |

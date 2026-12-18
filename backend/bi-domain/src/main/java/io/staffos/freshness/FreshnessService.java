@@ -1,0 +1,339 @@
+package io.staffos.freshness;
+
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.query.exec.DataVersions;
+import io.staffos.query.exec.QueryExecutor;
+import io.staffos.query.result.DataFreshness;
+import io.staffos.query.result.FreshnessLookup;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.service.SemanticRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Probes published datasets for their latest date, judges them against their declared update time,
+ * and serves that to results (freshness), the result cache (data versions) and scheduled sends
+ * (readiness).
+ */
+public final class FreshnessService implements FreshnessLookup, DataVersions {
+  /** Repeated update notifications within this window are handled once. */
+  static final Duration NOTIFY_WINDOW = Duration.ofSeconds(10);
+
+  private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MM-dd");
+  private static final System.Logger LOG = System.getLogger(FreshnessService.class.getName());
+
+  private final SemanticRepository semantics;
+  private final QueryExecutor executor;
+  private final FreshnessStore store;
+  private final Clock clock;
+  private final ZoneId zone;
+  private final Duration interval;
+
+  /**
+   * @param interval how often a dataset is probed at most while it is not late
+   */
+  public FreshnessService(
+      SemanticRepository semantics,
+      QueryExecutor executor,
+      FreshnessStore store,
+      Clock clock,
+      ZoneId zone,
+      Duration interval) {
+    this.semantics = semantics;
+    this.executor = executor;
+    this.store = store;
+    this.clock = clock;
+    this.zone = zone;
+    this.interval = interval;
+  }
+
+  /**
+   * One dataset's freshness, as shown on its page and in lists.
+   *
+   * @param dataset dataset key
+   * @param name display name
+   * @param dataSource data source key
+   * @param rule declared update time, e.g. T+1 06:00; empty when not declared
+   * @param ruleText the rule in words; null when not declared
+   * @param probeable the dataset has a time field on its base table
+   * @param latest latest date found
+   * @param expected latest date the rule asks for now; null when not declared
+   * @param status status
+   * @param statusLabel status in words
+   * @param note why it is late or unknown; null otherwise
+   * @param checkedAt last successful probe
+   * @param changedAt when the data last changed (new latest date or update notification)
+   * @param notifiedAt last update notification
+   */
+  public record DatasetFreshness(
+      String dataset,
+      String name,
+      String dataSource,
+      String rule,
+      @Nullable String ruleText,
+      boolean probeable,
+      @Nullable LocalDate latest,
+      @Nullable LocalDate expected,
+      FreshnessStatus status,
+      String statusLabel,
+      @Nullable String note,
+      @Nullable Instant checkedAt,
+      @Nullable Instant changedAt,
+      @Nullable Instant notifiedAt) {}
+
+  /**
+   * Whether the data a send needs is there.
+   *
+   * @param ready all datasets are ready
+   * @param reason what is missing, for the run record; empty when ready
+   * @param latest the earliest latest date among the datasets, for the message footer
+   */
+  public record Readiness(boolean ready, String reason, @Nullable LocalDate latest) {}
+
+  /** Every published dataset, by name. */
+  public List<DatasetFreshness> list() {
+    return semantics.current().datasets().stream()
+        .sorted(Comparator.comparing(Dataset::name))
+        .map(this::view)
+        .toList();
+  }
+
+  public DatasetFreshness get(String key) {
+    return view(dataset(key));
+  }
+
+  /** Probes a dataset now. */
+  public DatasetFreshness check(String key) {
+    Dataset ds = dataset(key);
+    probe(ds);
+    return view(ds);
+  }
+
+  /**
+   * An update notification from the data pipeline: probes now and invalidates cached results even
+   * when the latest date did not change (a backfill). Repeats within {@link #NOTIFY_WINDOW} are
+   * ignored.
+   */
+  public DatasetFreshness updated(String key) {
+    Dataset ds = dataset(key);
+    Instant now = clock.instant();
+    FreshnessState s = state(ds);
+    Instant last = s.notifiedAt();
+    if (last != null && Duration.between(last, now).compareTo(NOTIFY_WINDOW) < 0) {
+      return view(ds);
+    }
+    store.save(s.notified(now));
+    probe(ds);
+    store.bump(ds.dataSource());
+    return view(ds);
+  }
+
+  /** Probes the datasets that are due; returns how many were probed. Called every minute. */
+  public int tick() {
+    Instant now = clock.instant();
+    int probed = 0;
+    for (Dataset ds : semantics.current().datasets()) {
+      if (FreshnessProbe.sql(ds).isEmpty()) {
+        continue;
+      }
+      FreshnessState s = state(ds);
+      Instant attempted = s.attemptedAt();
+      boolean due =
+          attempted == null
+              || Duration.between(attempted, now).compareTo(interval) >= 0
+              || status(ds, s) == FreshnessStatus.LATE;
+      if (due) {
+        probe(ds);
+        probed++;
+      }
+    }
+    return probed;
+  }
+
+  /**
+   * Whether the datasets have what a send needs: none is late, and each declared one reaches {@code
+   * through} when given. Datasets without a declared update time or whose state is unknown count as
+   * ready, so a send never waits on missing information.
+   */
+  public Readiness ready(List<String> datasets, @Nullable LocalDate through) {
+    List<String> missing = new ArrayList<>();
+    LocalDate earliest = null;
+    for (String key : datasets) {
+      Optional<Dataset> found = semantics.current().dataset(key);
+      if (found.isEmpty()) {
+        continue;
+      }
+      DatasetFreshness f = view(found.get());
+      LocalDate latest = f.latest();
+      if (latest != null && (earliest == null || latest.isBefore(earliest))) {
+        earliest = latest;
+      }
+      if (f.status() == FreshnessStatus.LATE) {
+        missing.add(f.name() + " 截至 " + day(latest) + "，应为 " + day(f.expected()));
+      } else if (f.status() == FreshnessStatus.FRESH
+          && through != null
+          && latest != null
+          && latest.isBefore(through)) {
+        missing.add(f.name() + " 截至 " + day(latest) + "，本次需要到 " + day(through));
+      }
+    }
+    return new Readiness(missing.isEmpty(), String.join("；", missing), earliest);
+  }
+
+  @Override
+  public List<DataFreshness> of(String tenant, List<String> datasets) {
+    List<DataFreshness> out = new ArrayList<>();
+    for (String key : datasets) {
+      semantics
+          .current()
+          .dataset(key)
+          .map(this::view)
+          .ifPresent(f ->
+              out.add(
+                  new DataFreshness(
+                      f.dataset(), f.name(), f.latest(), f.status().name(), f.note())));
+    }
+    return out;
+  }
+
+  /**
+   * The data source's version: bumped when a probe finds a new latest date or an update is
+   * notified. Before the first bump the hour stands in, which bounds how stale a cached result can
+   * get when nothing is known.
+   */
+  @Override
+  public String version(String dataSource) {
+    long v = store.version(dataSource);
+    return v == 0 ? "h" + clock.millis() / 3_600_000L : "v" + v;
+  }
+
+  // ------------------------------------------------------------------ internals
+
+  private Dataset dataset(String key) {
+    return semantics
+        .current()
+        .dataset(key)
+        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在或尚未发布"));
+  }
+
+  private FreshnessState state(Dataset ds) {
+    return store.find(ds.key()).orElseGet(() -> FreshnessState.initial(ds.key(), ds.dataSource()));
+  }
+
+  private void probe(Dataset ds) {
+    Optional<String> sql = FreshnessProbe.sql(ds);
+    FreshnessState s = state(ds);
+    Instant now = clock.instant();
+    if (sql.isEmpty()) {
+      return;
+    }
+    FreshnessState next;
+    try {
+      LocalDate latest = FreshnessProbe.latest(executor, ds, sql.get(), zone);
+      next = s.probed(latest, now);
+      if (s.checkedAt() != null && !java.util.Objects.equals(s.latest(), latest)) {
+        store.bump(ds.dataSource());
+      }
+    } catch (RuntimeException e) {
+      String why = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+      LOG.log(System.Logger.Level.WARNING, "Freshness probe of {0} failed: {1}", ds.key(), why);
+      next = s.failed(why.length() > 500 ? why.substring(0, 500) : why, now);
+    }
+    store.save(next);
+  }
+
+  private DatasetFreshness view(Dataset ds) {
+    FreshnessState s = state(ds);
+    boolean probeable = FreshnessProbe.sql(ds).isPresent();
+    Optional<FreshnessRule> rule = rule(ds);
+    LocalDate expected = rule.map(r -> r.expected(now())).orElse(null);
+    FreshnessStatus status = status(ds, s);
+    return new DatasetFreshness(
+        ds.key(),
+        ds.name(),
+        ds.dataSource(),
+        rule.map(FreshnessRule::text).orElse(""),
+        rule.map(FreshnessRule::describe).orElse(null),
+        probeable,
+        s.latest(),
+        expected,
+        status,
+        status.label(),
+        note(ds, s, status, rule.orElse(null), expected),
+        s.checkedAt(),
+        s.changedAt(),
+        s.notifiedAt());
+  }
+
+  private FreshnessStatus status(Dataset ds, FreshnessState s) {
+    Optional<FreshnessRule> rule = rule(ds);
+    if (rule.isEmpty() || FreshnessProbe.sql(ds).isEmpty()) {
+      return FreshnessStatus.UNDECLARED;
+    }
+    if (s.unknown()) {
+      return FreshnessStatus.UNKNOWN;
+    }
+    LocalDate latest = s.latest();
+    LocalDate expected = rule.get().expected(now());
+    return latest == null || latest.isBefore(expected)
+        ? FreshnessStatus.LATE
+        : FreshnessStatus.FRESH;
+  }
+
+  private static @Nullable String note(
+      Dataset ds,
+      FreshnessState s,
+      FreshnessStatus status,
+      @Nullable FreshnessRule rule,
+      @Nullable LocalDate expected) {
+    return switch (status) {
+      case LATE -> {
+        if (rule == null || expected == null) {
+          yield null;
+        }
+        LocalDate dueDay = expected.plusDays(rule.lagDays());
+        yield ds.name()
+            + "应于 "
+            + day(dueDay)
+            + " "
+            + rule.readyAt()
+            + " 前更新至 "
+            + day(expected)
+            + "，目前"
+            + (s.latest() == null ? "没有数据" : "截至 " + day(s.latest()));
+      }
+      case UNKNOWN ->
+          s.checkedAt() == null && s.error() == null
+              ? "尚未检查数据更新"
+              : "最近 " + s.failures() + " 次检查失败：" + s.error();
+      case FRESH, UNDECLARED -> null;
+    };
+  }
+
+  private static Optional<FreshnessRule> rule(Dataset ds) {
+    try {
+      return FreshnessRule.parse(ds.freshnessSla());
+    } catch (IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
+  private ZonedDateTime now() {
+    return clock.instant().atZone(zone);
+  }
+
+  private static String day(@Nullable LocalDate d) {
+    return d == null ? "无数据" : SHORT.format(d);
+  }
+}

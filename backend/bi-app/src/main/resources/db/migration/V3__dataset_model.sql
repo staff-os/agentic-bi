@@ -1,5 +1,5 @@
 -- Datasets modeled in the UI: the draft being edited and the version published to the
--- semantic layer, both as JSON in the format of io.aibi.modeling.DatasetSpec.
+-- semantic layer, both as JSON in the format of io.staffos.modeling.DatasetSpec.
 
 CREATE TABLE dataset_model (
   ds_key            VARCHAR(40)  PRIMARY KEY,

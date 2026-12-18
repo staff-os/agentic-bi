@@ -1,0 +1,103 @@
+package io.staffos.agent;
+
+import io.micrometer.observation.ObservationRegistry;
+import io.staffos.agent.event.InMemorySessionEventStore;
+import io.staffos.agent.nlq.QuestionParser;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.plan.PlanExecutor;
+import io.staffos.agent.tool.DrilldownTool;
+import io.staffos.agent.tool.EventRecallTool;
+import io.staffos.agent.tool.MetricChangeTool;
+import io.staffos.agent.tool.SemanticQueryTool;
+import io.staffos.agent.tool.SqlExploreTool;
+import io.staffos.agent.tool.ToolBox;
+import io.staffos.agent.tool.WriteReportTool;
+import io.staffos.query.QueryLimits;
+import io.staffos.query.QueryService;
+import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.query.demo.DemoWarehouse;
+import io.staffos.query.exec.JdbcQueryExecutor;
+import io.staffos.query.gateway.SqlGateway;
+import io.staffos.query.result.ResultCache;
+import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.TimeResolver;
+import io.staffos.review.ReviewAgent;
+import io.staffos.semantic.service.InMemorySemanticRepository;
+import io.staffos.skill.BuiltinTools;
+import io.staffos.skill.SkillRegistry;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import org.h2.jdbcx.JdbcDataSource;
+
+/** The agent wired over the H2 demo warehouse, anchored on 2026-12-15. */
+final class AgentFixture {
+  static final LocalDate ANCHOR = LocalDate.of(2026, 12, 15);
+  final Clock clock =
+      Clock.fixed(
+          ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZoneId.of("Asia/Shanghai"));
+  final InMemorySemanticRepository semantics =
+      new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+  final TimeResolver time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1);
+  final QueryService queries;
+  final SkillRegistry skills = new SkillRegistry(SkillRegistry.loadClasspath(), new BuiltinTools());
+  final InMemorySessionEventStore events = new InMemorySessionEventStore(clock);
+  final RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
+  final AgentService agent;
+
+  AgentFixture() {
+    this(new RuleBasedQuestionParser());
+  }
+
+  AgentFixture(QuestionParser parser) {
+    JdbcDataSource ds = new JdbcDataSource();
+    ds.setURL(
+        "jdbc:h2:mem:agent"
+            + System.identityHashCode(this)
+            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+    DemoWarehouse.load(ds, ANCHOR);
+    PermissionEngine permissions = new PermissionEngine();
+    JdbcQueryExecutor executor = new JdbcQueryExecutor(Map.of("warehouse", ds));
+    ResultStore store = new ResultStore(500);
+    queries =
+        new QueryService(
+            semantics,
+            new SemanticCompiler(permissions, time),
+            executor,
+            new ResultCache(clock, Duration.ofMinutes(5), 500),
+            store,
+            QueryLimits.DEFAULTS,
+            ObservationRegistry.NOOP);
+    SqlGateway gateway =
+        new SqlGateway(semantics, permissions, executor, store, QueryLimits.DEFAULTS);
+    ToolBox tools =
+        new ToolBox(
+            new BuiltinTools(),
+            List.of(
+                new SemanticQueryTool(queries),
+                new MetricChangeTool(queries, 0.03, 0.002),
+                new DrilldownTool(queries),
+                new EventRecallTool(semantics, time),
+                new WriteReportTool(),
+                new SqlExploreTool(gateway)));
+    agent =
+        new AgentService(
+            semantics,
+            queries,
+            parser,
+            skills,
+            new PlanExecutor(
+                tools, Executors.newVirtualThreadPerTaskExecutor(), Duration.ofSeconds(30)),
+            new ReviewAgent(),
+            events,
+            new InMemorySessionStore(),
+            clock);
+  }
+}
