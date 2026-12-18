@@ -1,0 +1,212 @@
+package io.staffos.app.web;
+
+import io.staffos.agent.AgentService;
+import io.staffos.agent.Session;
+import io.staffos.agent.event.SessionEvent;
+import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.Turn;
+import io.staffos.common.Scope;
+import io.staffos.evolution.EvolutionService;
+import io.staffos.evolution.SettlementCard;
+import io.staffos.governance.audit.Audited;
+import io.staffos.governance.security.CurrentScope;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+/**
+ * Conversations. Posting a message returns at once; progress arrives as server-sent events, which a
+ * client resumes after a disconnect with {@code Last-Event-ID}.
+ */
+@RestController
+@RequestMapping("/api/v1/sessions")
+public class SessionController {
+  private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
+  private final AgentService agent;
+  private final SessionEventStore events;
+  private final EvolutionService evolution;
+  private final ExecutorService executor;
+
+  public SessionController(
+      AgentService agent,
+      SessionEventStore events,
+      EvolutionService evolution,
+      ExecutorService agentExecutor) {
+    this.agent = agent;
+    this.events = events;
+    this.evolution = evolution;
+    this.executor = agentExecutor;
+  }
+
+  /**
+   * New session.
+   *
+   * @param title title
+   */
+  public record NewSession(@Size(max = 200) String title) {}
+
+  /**
+   * A user message.
+   *
+   * @param text the message
+   * @param fresh ask it as a new question, without the previous answer as context
+   * @param choice the option picked on a clarification, when the message answers one
+   * @param datasets datasets the question is limited to (at most 3)
+   */
+  public record Message(
+      @NotBlank @Size(max = 2000) String text,
+      @Nullable Boolean fresh,
+      @Valid @Nullable Choice choice,
+      @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets) {}
+
+  /**
+   * Changes to a session.
+   *
+   * @param title new title
+   * @param pinned pin or unpin
+   */
+  public record SessionChange(@Nullable @Size(max = 200) String title, @Nullable Boolean pinned) {}
+
+  /**
+   * An option picked on a clarification.
+   *
+   * @param kind replace, append or value
+   * @param text the ambiguous words
+   * @param value the chosen metric name, dimension key or replacement
+   * @param label what the button said
+   */
+  public record Choice(
+      @NotBlank @Pattern(regexp = "replace|append|value") String kind,
+      @NotBlank @Size(max = 2000) String text,
+      @NotBlank @Size(max = 200) String value,
+      @NotBlank @Size(max = 200) String label) {}
+
+  @Audited("session.create")
+  @PostMapping
+  public Session create(@RequestBody @Valid NewSession req) {
+    String title = req.title() == null || req.title().isBlank() ? "新对话" : req.title();
+    return agent.createSession(CurrentScope.get(), title);
+  }
+
+  @GetMapping
+  public List<Session> list() {
+    return agent.sessions(CurrentScope.get());
+  }
+
+  @Audited("session.update")
+  @PatchMapping("/{id}")
+  public Session updateSession(@PathVariable String id, @RequestBody @Valid SessionChange change) {
+    return agent.updateSession(id, CurrentScope.get(), change.title(), change.pinned());
+  }
+
+  @Audited("session.delete")
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> deleteSession(@PathVariable String id) {
+    agent.deleteSession(id, CurrentScope.get());
+    return ResponseEntity.noContent().build();
+  }
+
+  @Audited("session.message")
+  @PostMapping("/{id}/messages")
+  public ResponseEntity<Map<String, Object>> message(
+      @PathVariable String id, @RequestBody @Valid Message msg) {
+    Scope scope = CurrentScope.get();
+    agent.session(id, scope);
+    List<SettlementCard> cards = evolution.observe(msg.text(), scope);
+    for (SettlementCard c : cards) {
+      events.append(id, "settlement_proposed", Map.of("card", c));
+    }
+    Choice c = msg.choice();
+    AgentService.Ask how =
+        new AgentService.Ask(
+            Boolean.TRUE.equals(msg.fresh()),
+            c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
+            msg.datasets() == null ? List.of() : msg.datasets());
+    agent.limitedTo(how.datasets(), scope);
+    executor.submit(() -> agent.ask(id, msg.text(), scope, how));
+    return ResponseEntity.accepted()
+        .body(Map.of("accepted", true, "settlementCards", cards.size()));
+  }
+
+  @GetMapping("/{id}/history")
+  public List<SessionEvent> history(
+      @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
+    agent.session(id, CurrentScope.get());
+    return events.after(id, after);
+  }
+
+  @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter stream(
+      @PathVariable String id,
+      @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
+      @RequestParam(required = false) Long after) {
+    agent.session(id, CurrentScope.get());
+    long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
+    SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+    AtomicLong sent = new AtomicLong(from);
+    Object lock = new Object();
+    AutoCloseable sub =
+        events.subscribe(
+            id,
+            e -> {
+              synchronized (lock) {
+                if (e.seq() > sent.get()) {
+                  send(emitter, e);
+                  sent.set(e.seq());
+                }
+              }
+            });
+    Runnable close =
+        () -> {
+          try {
+            sub.close();
+          } catch (Exception ignored) {
+            // listener removal cannot fail in practice
+          }
+        };
+    emitter.onCompletion(close);
+    emitter.onTimeout(close);
+    emitter.onError(t -> close.run());
+    synchronized (lock) {
+      for (SessionEvent e : events.after(id, from)) {
+        if (e.seq() > sent.get()) {
+          send(emitter, e);
+          sent.set(e.seq());
+        }
+      }
+    }
+    return emitter;
+  }
+
+  private static void send(SseEmitter emitter, SessionEvent e) {
+    try {
+      emitter.send(
+          SseEmitter.event()
+              .id(String.valueOf(e.seq()))
+              .name(e.type())
+              .data(e, MediaType.APPLICATION_JSON));
+    } catch (IOException | IllegalStateException ex) {
+      emitter.completeWithError(ex);
+    }
+  }
+}

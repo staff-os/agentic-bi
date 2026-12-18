@@ -1,0 +1,52 @@
+package io.staffos.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.staffos.agent.event.SessionEvent;
+import io.staffos.agent.event.SessionEventStore;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.test.context.ActiveProfiles;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+/**
+ * Platform metadata on a real PostgreSQL: Flyway migrations and the event log's sequence under
+ * concurrent writers. Needs Docker; skipped where there is none (CI runs it).
+ */
+@Tag("docker")
+@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+@ActiveProfiles({"dev", "test"})
+class PostgresIntegrationTest {
+  @Container @ServiceConnection
+  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+  @Autowired SessionEventStore events;
+
+  @Test
+  void concurrentWritersGetGaplessSequenceNumbers() throws Exception {
+    try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+      List<Future<SessionEvent>> futures =
+          java.util.stream.IntStream.range(0, 40)
+              .mapToObj(i -> pool.submit(() -> events.append("s-pg", "probe", Map.of("i", i))))
+              .toList();
+      for (Future<SessionEvent> f : futures) {
+        f.get();
+      }
+    }
+    List<Long> seqs = events.after("s-pg", 0).stream().map(SessionEvent::seq).toList();
+    assertThat(seqs).hasSize(40);
+    assertThat(seqs.get(0)).isEqualTo(1L);
+    assertThat(seqs.get(39)).isEqualTo(40L);
+  }
+}

@@ -1,0 +1,217 @@
+package io.staffos.query;
+
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.common.Hashing;
+import io.staffos.common.Ids;
+import io.staffos.common.Scope;
+import io.staffos.query.compile.CompiledQuery;
+import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.exec.DataVersions;
+import io.staffos.query.exec.QueryExecutor;
+import io.staffos.query.exec.RowSet;
+import io.staffos.query.protocol.QueryParser;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.result.FreshnessLookup;
+import io.staffos.query.result.Lineage;
+import io.staffos.query.result.QueryResult;
+import io.staffos.query.result.ResultCache;
+import io.staffos.query.result.ResultStore;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticRepository;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
+ * result and return a preview with lineage. Every execution is observed (timer + trace span).
+ */
+public final class QueryService {
+  private final SemanticRepository semantics;
+  private final SemanticCompiler compiler;
+  private final QueryExecutor executor;
+  private final ResultCache cache;
+  private final ResultStore store;
+  private final QueryLimits limits;
+  private final ObservationRegistry observations;
+  private final DataVersions versions;
+  private final FreshnessLookup freshness;
+  private final QueryParser parser = new QueryParser();
+
+  public QueryService(
+      SemanticRepository semantics,
+      SemanticCompiler compiler,
+      QueryExecutor executor,
+      ResultCache cache,
+      ResultStore store,
+      QueryLimits limits,
+      ObservationRegistry observations) {
+    this(
+        semantics,
+        compiler,
+        executor,
+        cache,
+        store,
+        limits,
+        observations,
+        executor::dataVersion,
+        FreshnessLookup.NONE);
+  }
+
+  public QueryService(
+      SemanticRepository semantics,
+      SemanticCompiler compiler,
+      QueryExecutor executor,
+      ResultCache cache,
+      ResultStore store,
+      QueryLimits limits,
+      ObservationRegistry observations,
+      DataVersions versions,
+      FreshnessLookup freshness) {
+    this.versions = versions;
+    this.freshness = freshness;
+    this.semantics = semantics;
+    this.compiler = compiler;
+    this.executor = executor;
+    this.cache = cache;
+    this.store = store;
+    this.limits = limits;
+    this.observations = observations;
+  }
+
+  public QueryParser parser() {
+    return parser;
+  }
+
+  /** Compiles without executing; used for explain, replay verification and tests. */
+  public CompiledQuery compile(SemanticQuery query, Scope scope) {
+    return compile(query, semantics.current(), scope);
+  }
+
+  /** Compiles against a given model snapshot (for verifying a candidate change). */
+  public CompiledQuery compile(SemanticQuery query, SemanticModel model, Scope scope) {
+    return compiler.compile(
+        query, model, scope, new SemanticCompiler.Limits(limits.defaultLimit(), limits.maxLimit()));
+  }
+
+  /** Parses, compiles and runs a query for a user. */
+  public QueryResult execute(SemanticQuery query, Scope scope) {
+    CompiledQuery compiled = compile(query, scope);
+    String dataVersion = versions.version(compiled.dataSource());
+    String key =
+        Hashing.shortSha256(
+            compiled.fingerprint()
+                + "|"
+                + compiled.calibers()
+                + "|"
+                + compiled.aclFingerprint()
+                + "|"
+                + compiled.modelVersion()
+                + "|"
+                + dataVersion);
+    String cacheMode = query.effectiveOptions().cache();
+    if (!"bypass".equals(cacheMode)) {
+      Optional<QueryResult> hit = cache.get(key);
+      if (hit.isPresent()) {
+        return current(hit.get().asCached(), compiled, scope);
+      }
+      if ("only".equals(cacheMode)) {
+        throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
+      }
+    }
+    QueryResult result =
+        Observation.createNotStarted("bi.query", observations)
+            .lowCardinalityKeyValue("dataSource", compiled.dataSource())
+            .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
+            .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
+            .observe(() -> run(compiled, scope, dataVersion));
+    cache.put(key, java.util.Objects.requireNonNull(result));
+    return current(result, compiled, scope);
+  }
+
+  /** The result with the datasets' freshness as of now (cached results included). */
+  private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
+    return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
+  }
+
+  /**
+   * Runs a query against a given model snapshot, bypassing the cache. Used to replay verified
+   * queries under a candidate caliber before it is activated.
+   */
+  public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
+    CompiledQuery compiled = compile(query, model, scope);
+    return run(compiled, scope, versions.version(compiled.dataSource()));
+  }
+
+  private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {
+    Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
+    Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
+    if (timeout.compareTo(limits.maxTimeout()) > 0) {
+      timeout = limits.maxTimeout();
+    }
+    RowSet rs =
+        executor.execute(
+            compiled.dataSource(),
+            compiled.sql(),
+            compiled.params(),
+            timeout,
+            compiled.limit() + (compiled.hasTotalRow() ? 1 : 0));
+    List<Map<String, Object>> detail = new ArrayList<>();
+    Map<String, Object> total = null;
+    for (Map<String, Object> row : rs.rows()) {
+      Object flag = row.get("bi_is_total");
+      Map<String, Object> clean = new LinkedHashMap<>(row);
+      clean.remove("bi_is_total");
+      compiled.masks().forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
+      if (flag != null && ((Number) flag).intValue() == 1) {
+        total = clean;
+      } else {
+        detail.add(clean);
+      }
+    }
+    Lineage lineage =
+        new Lineage(
+            compiled.fingerprint(),
+            compiled.sqlHash(),
+            compiled.calibers(),
+            compiled.datasets(),
+            compiled.resolvedTime(),
+            dataVersion,
+            compiled.aclFingerprint(),
+            compiled.modelVersion(),
+            false,
+            compiled.metricTraces(),
+            compiled.fieldTraces(),
+            compiled.rowFilters(),
+            compiled.maskedFields(),
+            compiled.params().stream().map(String::valueOf).toList());
+    String resultId = Ids.newId("res");
+    store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+    List<Map<String, Object>> preview =
+        detail.subList(0, Math.min(limits.previewRows(), detail.size()));
+    return new QueryResult(
+        "ok",
+        compiled.columns(),
+        preview,
+        total,
+        detail.size(),
+        detail.size() >= compiled.limit(),
+        resultId,
+        lineage,
+        compiled.warnings(),
+        false,
+        compiled.sql(),
+        List.of());
+  }
+
+  /** Full rows of a stored result, checked against the caller. */
+  public ResultStore.Stored result(String resultId, Scope scope) {
+    return store.get(resultId, scope);
+  }
+}

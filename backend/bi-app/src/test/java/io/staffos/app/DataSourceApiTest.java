@@ -1,0 +1,150 @@
+package io.staffos.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class DataSourceApiTest extends ApiTestSupport {
+
+  private static String h2(String key, String database, String password) {
+    return q(
+        "{'key':'"
+            + key
+            + "','name':'演示库副本','description':'e2e','type':'H2',"
+            + "'settings':{'database':'"
+            + database
+            + "','username':'sa','maxPoolSize':2},'password':'"
+            + password
+            + "'}");
+  }
+
+  @Test
+  void builtInWarehouseIsListedSyncedAndProtected() throws Exception {
+    String sam = token("sam");
+    String list = body(as(get("/api/v1/datasources"), sam));
+    List<Map<String, Object>> sources = list(list, "$[?(@.key=='warehouse')]");
+    assertThat(sources).hasSize(1);
+    Map<String, Object> w = sources.get(0);
+    assertThat(w.get("builtIn")).isEqualTo(true);
+    assertThat(w.get("status")).isEqualTo("OK");
+    assertThat(w.get("hasPassword")).isEqualTo(false);
+    assertThat((Integer) w.get("usageCount")).isPositive();
+    assertThat(JsonPath.<Integer>read(w, "$.lastSync.tables")).isPositive();
+
+    mvc.perform(as(delete("/api/v1/datasources/warehouse"), sam))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CONFLICT"));
+    String preview =
+        body(as(get("/api/v1/datasources/warehouse/preview?schema=public&name=fct_trade_di"), sam));
+    assertThat(JsonPath.<List<String>>read(preview, "$.masked")).containsExactly("top_buyer_phone");
+    List<String> phones = JsonPath.read(preview, "$.rows[*][9]");
+    assertThat(phones).isNotEmpty().allMatch(v -> v == null || v.equals("******"));
+    String usage = body(as(get("/api/v1/datasources/warehouse/usage"), sam));
+    assertThat(list(usage, "$[*]")).isNotEmpty();
+  }
+
+  @Test
+  void stewardsCreateTestBrowseEditAndDeleteASource() throws Exception {
+    String sam = token("sam");
+    String types = body(as(get("/api/v1/datasources/types"), sam));
+    assertThat(list(types, "$[?(@.type=='MYSQL' && @.available==true)]")).hasSize(1);
+    assertThat(list(types, "$[?(@.type=='ORACLE' && @.available==false)]")).hasSize(1);
+
+    String failed = body(json(post("/api/v1/datasources/test"), sam, h2("copy", "nosuchdb", "")));
+    assertThat(JsonPath.<Boolean>read(failed, "$.ok")).isFalse();
+    assertThat(JsonPath.<String>read(failed, "$.kind")).isEqualTo("DATABASE_NOT_FOUND");
+
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("copy", "nosuchdb", "")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.kind").value("DATABASE_NOT_FOUND"));
+
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("copy", "warehouse", "")))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("OK"))
+        .andExpect(jsonPath("$.hasPassword").value(true))
+        .andExpect(jsonPath("$.settings.password").doesNotExist())
+        .andExpect(jsonPath("$.lastSync.tables").isNumber());
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("copy", "warehouse", "")))
+        .andExpect(status().isConflict());
+
+    String tables = body(as(get("/api/v1/datasources/copy/tables?q=trade"), sam));
+    List<Map<String, Object>> found = list(tables, "$[*]");
+    assertThat(found).isNotEmpty();
+    String schema = (String) found.get(0).get("schema");
+    String name = (String) found.get(0).get("name");
+    mvc.perform(as(get("/api/v1/datasources/copy/table?schema=" + schema + "&name=" + name), sam))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.columns").isArray());
+    mvc.perform(as(get("/api/v1/datasources/copy/preview?schema=" + schema + "&name=" + name), sam))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rows.length()").value(50));
+    mvc.perform(as(get("/api/v1/datasources/copy/preview?schema=" + schema + "&name=nope"), sam))
+        .andExpect(status().isNotFound());
+
+    String edit =
+        q(
+            "{'name':'副本（改名）','settings':{'database':'warehouse','username':'sa','maxPoolSize':2},'password':''}");
+    mvc.perform(json(put("/api/v1/datasources/copy?version=1"), sam, edit))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("副本（改名）"))
+        .andExpect(jsonPath("$.version").value(2));
+    mvc.perform(json(put("/api/v1/datasources/copy?version=1"), sam, edit))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.details.currentVersion").value(2));
+    String draftWithStoredPassword =
+        body(json(post("/api/v1/datasources/test?key=copy"), sam, h2("copy", "warehouse", "")));
+    assertThat(JsonPath.<Boolean>read(draftWithStoredPassword, "$.ok")).isTrue();
+    mvc.perform(as(post("/api/v1/datasources/copy/test"), sam))
+        .andExpect(jsonPath("$.ok").value(true));
+    mvc.perform(as(post("/api/v1/datasources/copy/sync"), sam))
+        .andExpect(jsonPath("$.added").value(0));
+
+    String activity = body(as(get("/api/v1/datasources/copy/activity"), sam));
+    List<String> actions = JsonPath.read(activity, "$[*].action");
+    assertThat(actions)
+        .contains(
+            "datasource.create",
+            "datasource.update",
+            "datasource.test",
+            "datasource.sync",
+            "datasource.preview");
+
+    mvc.perform(as(delete("/api/v1/datasources/copy"), sam)).andExpect(status().isNoContent());
+    mvc.perform(as(get("/api/v1/datasources/copy"), sam)).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void validationNamesTheField() throws Exception {
+    String sam = token("sam");
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("Bad Key", "warehouse", "")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.details.field").value("key"));
+    String mysqlInjection =
+        q(
+            "{'key':'mysql1','name':'m','type':'MYSQL','settings':{'host':'db.example.com',"
+                + "'database':'sales','username':'u','params':{'allowLoadLocalInfile':'true'}},'password':'p'}");
+    mvc.perform(json(post("/api/v1/datasources"), sam, mysqlInjection))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.details.field").value("params"));
+  }
+
+  @Test
+  void analystsAndViewersAreRefused() throws Exception {
+    for (String user : List.of("alice", "guest")) {
+      String t = token(user);
+      mvc.perform(as(get("/api/v1/datasources"), t)).andExpect(status().isForbidden());
+      mvc.perform(json(post("/api/v1/datasources/test"), t, h2("x", "warehouse", "")))
+          .andExpect(status().isForbidden());
+    }
+  }
+}

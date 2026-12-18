@@ -1,0 +1,92 @@
+package io.staffos.agent.plan;
+
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.common.Ids;
+import io.staffos.skill.PlanStep;
+import io.staffos.skill.Skill;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Expands a skill's plan template into a task graph. {@code ${var}} is filled from plan variables
+ * (the skill's defaults overridden by the question); a parameter that is exactly one placeholder
+ * keeps the variable's type. {@code forEach} creates one node per value, with ids {@code
+ * step:value}; a dependency on a step means all of its nodes.
+ */
+public final class Planner {
+  private static final Pattern VAR = Pattern.compile("\\$\\{([a-z_]+)}");
+
+  public TaskGraph plan(Skill skill, Map<String, Object> variables) {
+    Map<String, Object> vars = new LinkedHashMap<>(skill.variables());
+    vars.putAll(variables);
+    Map<String, List<String>> nodesOfStep = new LinkedHashMap<>();
+    List<TaskNode> nodes = new ArrayList<>();
+    for (PlanStep step : skill.plan()) {
+      List<String> deps = new ArrayList<>();
+      for (String d : step.dependsOn()) {
+        deps.addAll(nodesOfStep.getOrDefault(d, List.of()));
+      }
+      List<String> ids = new ArrayList<>();
+      if (step.forEach() == null) {
+        ids.add(step.id());
+        nodes.add(node(step, step.id(), deps, vars));
+      } else {
+        Object items = vars.get(step.forEach());
+        if (!(items instanceof List<?> list) || list.isEmpty()) {
+          throw new BiException(
+              ErrorCode.INVALID_QUERY,
+              "Plan variable " + step.forEach() + " must be a non-empty list");
+        }
+        for (Object item : list) {
+          Map<String, Object> local = new LinkedHashMap<>(vars);
+          local.put("item", item);
+          String id = step.id() + ":" + item;
+          ids.add(id);
+          nodes.add(node(step, id, deps, local));
+        }
+      }
+      nodesOfStep.put(step.id(), ids);
+    }
+    return new TaskGraph(Ids.newId("plan"), skill.name(), nodes);
+  }
+
+  private static TaskNode node(
+      PlanStep step, String id, List<String> deps, Map<String, Object> vars) {
+    Map<String, Object> params = new LinkedHashMap<>();
+    step.params().forEach((k, v) -> params.put(k, fill(v, vars)));
+    return new TaskNode(
+        id,
+        step.id(),
+        String.valueOf(fill(step.title(), vars)),
+        step.tool(),
+        params,
+        deps,
+        NodeStatus.TODO,
+        null,
+        null);
+  }
+
+  static Object fill(Object value, Map<String, Object> vars) {
+    if (!(value instanceof String s)) {
+      return value;
+    }
+    Matcher whole = VAR.matcher(s);
+    if (whole.matches()) {
+      Object v = vars.get(whole.group(1));
+      return v == null ? s : v;
+    }
+    Matcher m = VAR.matcher(s);
+    StringBuilder sb = new StringBuilder();
+    while (m.find()) {
+      Object v = vars.get(m.group(1));
+      m.appendReplacement(sb, Matcher.quoteReplacement(v == null ? m.group() : String.valueOf(v)));
+    }
+    m.appendTail(sb);
+    return sb.toString();
+  }
+}

@@ -1,0 +1,80 @@
+package io.staffos.dashboard;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.staffos.dashboard.DashboardSpec.DimensionFilter;
+import io.staffos.dashboard.DashboardSpec.Filters;
+import io.staffos.dashboard.DashboardSpec.TimeFilter;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class DashboardCodecTest {
+  final DashboardFixture fx = new DashboardFixture();
+  final DashboardCodec codec = new DashboardCodec(fx.queries.parser());
+
+  @Test
+  void roundTripsThroughTheQueryParser() {
+    DashboardSpec spec =
+        new DashboardSpec(
+            "经营周报",
+            "说明",
+            new Filters(
+                new TimeFilter(
+                    new TimeRange(
+                        null, null, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 7))),
+                List.of(new DimensionFilter("area", List.of("华东")))),
+            List.of(
+                fx.widget(
+                    "w1",
+                    "bar",
+                    "{'metrics':[{'metric':'gmv','alias':'g'}],'dimensions':['channel'],"
+                        + "'filters':{'and':[{'field':'area','op':'in','value':['华东','华南']},"
+                        + "{'field':'channel','op':'ne','value':'线下'}]},"
+                        + "'time':{'range':{'relative':'last_n_days','n':7},'compare':['wow']},"
+                        + "'order_by':[{'field':'g','desc':true}],'limit':10}"),
+                DashboardFixture.text("t1", "T+1")));
+    String json = codec.write(spec);
+    assertThat(json).doesNotContain("\"leaf\"").contains("\"order_by\"");
+    assertThat(codec.read(json)).isEqualTo(spec);
+  }
+
+  @Test
+  void rejectsUnknownKeysAndBadQueries() {
+    assertThatThrownBy(() -> codec.read("{\"title\":\"x\",\"owner\":\"me\"}"))
+        .hasMessageContaining("不支持字段 owner");
+    assertThatThrownBy(() ->
+            codec.read(
+                "{\"title\":\"x\",\"widgets\":[{\"id\":\"w\",\"kind\":\"kpi\",\"query\":{\"sql\":\"drop\"}}]}"))
+        .hasMessageContaining("组件查询不正确");
+    assertThatThrownBy(() -> codec.read("not json")).hasMessageContaining("JSON");
+    assertThatThrownBy(() -> codec.read("{\"title\":1}")).hasMessageContaining("必须是文本");
+    assertThatThrownBy(() ->
+            codec.read(
+                "{\"title\":\"x\",\"widgets\":[{\"id\":\"w\",\"kind\":\"text\",\"layout\":{\"w\":\"6\",\"h\":\"S\"}}]}"))
+        .hasMessageContaining("宽度");
+  }
+
+  @Test
+  void readsFilterState() {
+    FilterState s =
+        codec.state(
+            codec.tree(
+                "{\"time\":{\"relative\":\"last_n_days\",\"n\":7},\"dimensions\":{\"area\":[\"华东\"]},"
+                    + "\"linkage\":{\"channel\":[\"直播\"]},\"refresh\":true}"));
+    assertThat(s.time()).isEqualTo(new TimeRange("last_n_days", 7, null, null));
+    assertThat(s.dimensions()).containsEntry("area", List.of("华东"));
+    assertThat(s.linkage()).containsEntry("channel", List.of("直播"));
+    assertThat(s.refresh()).isTrue();
+    assertThat(s.draft()).isFalse();
+    assertThat(codec.state(null)).isEqualTo(FilterState.NONE);
+    assertThatThrownBy(() -> codec.state(codec.tree("{\"dimensions\":{\"area\":[1]}}")))
+        .hasMessageContaining("文本");
+    assertThatThrownBy(() -> codec.state(codec.tree("{\"time\":{\"start\":\"12/01\"}}")))
+        .hasMessageContaining("yyyy-MM-dd");
+    assertThatThrownBy(() -> codec.state(codec.tree("{\"refresh\":\"yes\"}")))
+        .hasMessageContaining("true 或 false");
+  }
+}

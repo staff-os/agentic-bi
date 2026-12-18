@@ -1,0 +1,33 @@
+package io.staffos.governance.web;
+
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/** Maps exceptions to {@link ApiError} bodies with the error code's HTTP status. */
+@RestControllerAdvice
+public class ApiExceptionHandler {
+  private static final Logger LOG = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+  @ExceptionHandler(BiException.class)
+  public ResponseEntity<ApiError> bi(BiException e) {
+    if (e.code() == ErrorCode.INTERNAL) {
+      LOG.error("Internal error", e);
+    }
+    return ResponseEntity.status(e.code().httpStatus())
+        .body(new ApiError(e.code().name(), String.valueOf(e.getMessage()), e.details()));
+  }
+
+  @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})
+  public ResponseEntity<ApiError> badRequest(Exception e) {
+    return ResponseEntity.badRequest()
+        .body(new ApiError(ErrorCode.INVALID_QUERY.name(), "请求格式不正确", Map.of()));
+  }
+}

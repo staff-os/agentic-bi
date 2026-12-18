@@ -15,7 +15,7 @@
   <Match>
     <Bug pattern="SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE"/>
     <Or>
-      <Class name="~io\.aibi\.query\.exec\..*"/>
+      <Class name="~io\.staffos\.query\.exec\..*"/>
     </Or>
   </Match>
   <!-- Data source probes and previews: table and column names come only from a metadata sync
@@ -23,8 +23,8 @@
   <Match>
     <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
     <Or>
-      <Class name="io.aibi.datasource.jdbc.TableProfiler"/>
-      <Class name="io.aibi.datasource.jdbc.PreviewReader"/>
+      <Class name="io.staffos.datasource.jdbc.TableProfiler"/>
+      <Class name="io.staffos.datasource.jdbc.PreviewReader"/>
     </Or>
   </Match>
   <Match>

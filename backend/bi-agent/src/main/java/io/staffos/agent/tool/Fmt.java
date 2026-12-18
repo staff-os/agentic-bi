@@ -1,0 +1,64 @@
+package io.staffos.agent.tool;
+
+import java.util.Locale;
+import java.util.Map;
+
+/** Number and label formatting for Chinese business text. */
+public final class Fmt {
+  private static final Map<String, String> RANGES =
+      Map.ofEntries(
+          Map.entry("today", "今天"),
+          Map.entry("yesterday", "昨天"),
+          Map.entry("this_week", "本周"),
+          Map.entry("last_week", "上周"),
+          Map.entry("this_month", "本月"),
+          Map.entry("last_month", "上月"),
+          Map.entry("this_quarter", "本季度"),
+          Map.entry("last_quarter", "上季度"),
+          Map.entry("this_year", "今年"),
+          Map.entry("ytd", "年初至今"),
+          Map.entry("last_year", "去年"),
+          Map.entry("last_n_days", "近 N 天"),
+          Map.entry("last_n_weeks", "近 N 周"),
+          Map.entry("last_n_months", "近 N 个月"));
+  private static final Map<String, String> COMPARES =
+      Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比");
+
+  private Fmt() {}
+
+  /** 9722078 → 972.21 万; 0.0739 with percent format → 7.39%. */
+  public static String number(double v, String format) {
+    if ("percent".equals(format)) {
+      return String.format(Locale.ROOT, "%.2f%%", v * 100);
+    }
+    double a = Math.abs(v);
+    if (a >= 1e8) {
+      return String.format(Locale.ROOT, "%.2f 亿", v / 1e8);
+    }
+    if (a >= 1e4) {
+      return String.format(Locale.ROOT, "%.2f 万", v / 1e4);
+    }
+    if (a == Math.rint(a)) {
+      return String.format(Locale.ROOT, "%.0f", v);
+    }
+    return String.format(Locale.ROOT, "%.2f", v);
+  }
+
+  /** Signed percentage: -0.046 → -4.60%. */
+  public static String change(double v) {
+    return String.format(Locale.ROOT, "%+.2f%%", v * 100);
+  }
+
+  /** Signed percentage points for ratio metrics: -0.0011 → -0.11 个百分点. */
+  public static String points(double v) {
+    return String.format(Locale.ROOT, "%+.2f 个百分点", v * 100);
+  }
+
+  public static String range(String relative) {
+    return RANGES.getOrDefault(relative, relative);
+  }
+
+  public static String compare(String compare) {
+    return COMPARES.getOrDefault(compare, compare);
+  }
+}

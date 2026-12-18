@@ -1,0 +1,255 @@
+package io.staffos.agent;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.staffos.agent.chart.ChartSpec;
+import io.staffos.agent.event.EventType;
+import io.staffos.agent.event.SessionEvent;
+import io.staffos.agent.plan.NodeStatus;
+import io.staffos.agent.plan.TaskNode;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
+import io.staffos.query.demo.DemoModel;
+import io.staffos.query.result.QueryResult;
+import io.staffos.review.AnalysisReport;
+import io.staffos.review.ReviewResult;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class AgentServiceTest {
+  private static final AgentFixture F = new AgentFixture();
+  private final Scope alice = DemoModel.steward("alice");
+
+  private List<SessionEvent> turn(String sessionId, String message, Scope scope) {
+    long before = F.events.after(sessionId, 0).size();
+    F.agent.ask(sessionId, message, scope);
+    return F.events.after(sessionId, before);
+  }
+
+  private static List<String> types(List<SessionEvent> events) {
+    return events.stream().map(SessionEvent::type).toList();
+  }
+
+  private static SessionEvent last(List<SessionEvent> events, String type) {
+    List<SessionEvent> matching = events.stream().filter(e -> e.type().equals(type)).toList();
+    assertThat(matching).as("events of type " + type).isNotEmpty();
+    return matching.get(matching.size() - 1);
+  }
+
+  @Test
+  void quickQuestionsTakeTheFastPath() {
+    String sid = F.agent.createSession(alice, "问数").id();
+    List<SessionEvent> events = turn(sid, "上周各大区GMV", alice);
+    assertThat(types(events))
+        .containsExactly(
+            EventType.USER_MESSAGE, EventType.INTENT, EventType.ANSWER, EventType.TURN_DONE);
+    Map<String, Object> answer = last(events, EventType.ANSWER).payload();
+    assertThat((String) answer.get("text")).contains("华东");
+    assertThat(((ChartSpec) answer.get("chart")).type()).isEqualTo("bar");
+    assertThat(((QueryResult) answer.get("result")).rows()).hasSize(3);
+  }
+
+  @Test
+  void rowPermissionsApplyToAnswers() {
+    Scope south = DemoModel.analyst("bob", "华南");
+    String sid = F.agent.createSession(south, "问数").id();
+    QueryResult r =
+        (QueryResult) last(turn(sid, "上周各大区GMV", south), EventType.ANSWER).payload().get("result");
+    assertThat(r.rows()).extracting(x -> x.get("area")).containsExactly("华南");
+  }
+
+  @Test
+  void unclearQuestionsGetAClarification() {
+    String sid = F.agent.createSession(alice, "问数").id();
+    List<SessionEvent> events = turn(sid, "上周卖得怎么样", alice);
+    assertThat(types(events)).contains(EventType.CLARIFICATION);
+    assertThat(last(events, EventType.TURN_DONE).payload())
+        .containsEntry("awaiting", "clarification");
+  }
+
+  @Test
+  void attributionProposesAPlanRunsItAndPassesReview() {
+    String sid = F.agent.createSession(alice, "归因").id();
+    List<SessionEvent> proposed = turn(sid, "为什么上周华东GMV下滑了", alice);
+    Map<String, Object> plan = last(proposed, EventType.PLAN_PROPOSED).payload();
+    assertThat(plan)
+        .containsEntry("skill", "anomaly-attribution")
+        .containsEntry("requiresConfirmation", true);
+    List<TaskNode> nodes = new java.util.ArrayList<>();
+    if (plan.get("nodes") instanceof List<?> raw) {
+      raw.forEach(n -> nodes.add((TaskNode) n));
+    }
+    // The question filters on 华东, so the area drill becomes a province drill.
+    assertThat(nodes)
+        .extracting(TaskNode::id)
+        .containsExactly("confirm", "drill:province", "drill:channel", "events", "report");
+    assertThat(last(proposed, EventType.TURN_DONE).payload()).containsEntry("awaiting", "plan");
+
+    String planId = (String) plan.get("planId");
+    long before = F.events.after(sid, 0).size();
+    F.agent.confirm(planId, PlanEdits.NONE, alice);
+    List<SessionEvent> run = F.events.after(sid, before);
+    assertThat(types(run))
+        .contains(
+            EventType.PLAN_CONFIRMED,
+            EventType.NODE_STARTED,
+            EventType.NODE_DONE,
+            EventType.REPORT,
+            EventType.REVIEW,
+            EventType.TURN_DONE);
+    Map<String, Object> reportPayload = last(run, EventType.REPORT).payload();
+    AnalysisReport report = (AnalysisReport) reportPayload.get("report");
+    assertThat(report.conclusion()).contains("主要原因").contains("直播推流平台故障");
+    assertThat(reportPayload.get("stepLineages"))
+        .isInstanceOfSatisfying(
+            List.class,
+            steps -> {
+              assertThat(steps).hasSizeGreaterThanOrEqualTo(3);
+              @SuppressWarnings("unchecked")
+              Map<String, Object> first = (Map<String, Object>) steps.get(0);
+              assertThat(first).containsKey("nodeId").containsKey("lineage");
+            });
+    ReviewResult review = (ReviewResult) last(run, EventType.REVIEW).payload().get("review");
+    assertThat(review.verdict()).isEqualTo(ReviewResult.Verdict.PASS);
+    assertThat(review.credibility()).isEqualTo(ReviewResult.Credibility.HIGH);
+    assertThat(review.checkedFigures()).isGreaterThanOrEqualTo(5);
+    assertThat(F.agent.plan(planId, alice).nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
+
+    // Editing a drill-down re-runs it and the report, nothing else.
+    before = F.events.after(sid, 0).size();
+    F.agent.edit(planId, "drill:channel", Map.of("dimension", "area"), alice);
+    List<String> rerun =
+        F.events.after(sid, before).stream()
+            .filter(e -> e.type().equals(EventType.NODE_STARTED))
+            .map(e -> (String) e.payload().get("node"))
+            .toList();
+    assertThat(rerun).containsExactly("drill:channel", "report");
+  }
+
+  @Test
+  void usersCanAddDimensionsBeforeConfirming() {
+    String sid = F.agent.createSession(alice, "归因").id();
+    String planId =
+        (String)
+            last(turn(sid, "上周GMV为什么下跌", alice), EventType.PLAN_PROPOSED).payload().get("planId");
+    F.agent.confirm(planId, new PlanEdits(List.of("province"), List.of("drill:area")), alice);
+    assertThat(F.agent.plan(planId, alice).nodes())
+        .extracting(TaskNode::id)
+        .containsExactly("confirm", "drill:channel", "events", "report", "drill:province");
+    assertThat(F.agent.plan(planId, alice).node("report").dependsOn()).contains("drill:province");
+  }
+
+  @Test
+  void flatChangesStopThePlanEarly() {
+    String sid = F.agent.createSession(alice, "归因").id();
+    String planId =
+        (String)
+            last(turn(sid, "为什么上周华南GMV下滑了", alice), EventType.PLAN_PROPOSED)
+                .payload()
+                .get("planId");
+    long before = F.events.after(sid, 0).size();
+    F.agent.confirm(planId, PlanEdits.NONE, alice);
+    List<SessionEvent> run = F.events.after(sid, before);
+    assertThat(types(run)).contains(EventType.NODE_ABANDONED).doesNotContain(EventType.REPORT);
+    assertThat((String) last(run, EventType.ANSWER).payload().get("text")).contains("变化不显著");
+  }
+
+  @Test
+  void scheduledReportsRunWithoutConfirmationAndAreReviewed() {
+    SkillRun run = F.agent.runSkill("weekly-business-report", Map.of(), alice);
+    assertThat(run.nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
+    assertThat(run.report()).isNotNull();
+    assertThat(run.report().claims()).hasSizeGreaterThanOrEqualTo(4);
+    assertThat(run.review().verdict()).isEqualTo(ReviewResult.Verdict.PASS);
+    assertThatThrownBy(() -> F.agent.runSkill("anomaly-attribution", Map.of(), alice))
+        .hasMessageContaining("confirm");
+  }
+
+  @Test
+  void eventsReplayFromAnySequenceNumber() {
+    String sid = F.agent.createSession(alice, "回放").id();
+    List<SessionEvent> live = new ArrayList<>();
+    try (AutoCloseable sub = F.events.subscribe(sid, live::add)) {
+      F.agent.ask(sid, "本月GMV", alice);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
+    List<SessionEvent> all = F.events.after(sid, 0);
+    assertThat(live).isEqualTo(all);
+    assertThat(all).extracting(SessionEvent::seq).containsExactly(1L, 2L, 3L, 4L);
+    assertThat(F.events.after(sid, 2)).extracting(SessionEvent::seq).containsExactly(3L, 4L);
+  }
+
+  @Test
+  void sessionsBelongToTheirOwner() {
+    String sid = F.agent.createSession(alice, "私有").id();
+    Scope bob = DemoModel.analyst("bob", "华东");
+    assertThatThrownBy(() -> F.agent.ask(sid, "上周GMV", bob))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    assertThat(F.agent.sessions(alice)).extracting(Session::id).contains(sid);
+    assertThat(F.agent.sessions(bob)).extracting(Session::id).doesNotContain(sid);
+  }
+
+  @Test
+  void engineErrorsBecomeErrorEvents() {
+    Scope guest = DemoModel.guest("g");
+    String sid = F.agent.createSession(guest, "无权限").id();
+    List<SessionEvent> events = turn(sid, "上周GMV", guest);
+    assertThat(last(events, EventType.ERROR).payload()).containsEntry("code", "PERMISSION_DENIED");
+  }
+
+  @Test
+  void questionsCanBeLimitedToChosenDatasets() {
+    String sid = F.agent.createSession(alice, "限定").id();
+    AgentService.Ask inventory = new AgentService.Ask(false, null, List.of("ds_inventory"));
+    long before = F.events.after(sid, 0).size();
+    F.agent.ask(sid, "上周各大区期末库存", alice, inventory);
+    List<SessionEvent> ok = F.events.after(sid, before);
+    assertThat(last(ok, EventType.USER_MESSAGE).payload().get("datasets"))
+        .isEqualTo(List.of(Map.of("key", "ds_inventory", "name", "库存日快照")));
+    assertThat(types(ok)).contains(EventType.ANSWER);
+
+    before = F.events.after(sid, 0).size();
+    F.agent.ask(sid, "上周GMV", alice, inventory);
+    List<SessionEvent> outside = F.events.after(sid, before);
+    Map<String, Object> p = last(outside, EventType.OUT_OF_SCOPE).payload();
+    assertThat((String) p.get("text")).contains("GMV");
+    assertThat(p).containsEntry("question", "上周GMV");
+    assertThat(types(outside)).doesNotContain(EventType.ANSWER);
+  }
+
+  @Test
+  void limitingToUnknownOrTooManyDatasetsIsRefused() {
+    assertThatThrownBy(() -> F.agent.limitedTo(List.of("ds_nope"), alice))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("ds_nope");
+    assertThatThrownBy(() -> F.agent.limitedTo(List.of("a", "b", "c", "d"), alice))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("最多");
+  }
+
+  @Test
+  void sessionsCanBePinnedRenamedAndDeleted() {
+    Scope carol = DemoModel.analyst("carol", "华东");
+    String first = F.agent.createSession(carol, "第一个").id();
+    String second = F.agent.createSession(carol, "第二个").id();
+    F.agent.ask(first, "上周GMV", carol);
+
+    Session pinned = F.agent.updateSession(first, carol, " 置顶的 ", true);
+    assertThat(pinned.title()).isEqualTo("置顶的");
+    assertThat(F.agent.sessions(carol)).extracting(Session::id).startsWith(first, second);
+    assertThat(F.agent.updateSession(first, carol, null, false).title()).isEqualTo("置顶的");
+    assertThatThrownBy(() -> F.agent.updateSession(first, carol, "  ", null))
+        .isInstanceOf(BiException.class);
+    assertThatThrownBy(() -> F.agent.deleteSession(first, alice)).isInstanceOf(BiException.class);
+
+    F.agent.deleteSession(first, carol);
+    assertThat(F.agent.sessions(carol)).extracting(Session::id).containsExactly(second);
+    assertThat(F.events.after(first, 0)).isEmpty();
+  }
+}

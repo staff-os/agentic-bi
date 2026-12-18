@@ -11,7 +11,7 @@
     <relativePath/>
   </parent>
 
-  <groupId>io.aibi</groupId>
+  <groupId>io.staffos</groupId>
   <artifactId>bi-platform</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
@@ -50,11 +50,11 @@
   <dependencyManagement>
     <dependencies>
       <!-- Own modules -->
-      <dependency><groupId>io.aibi</groupId><artifactId>bi-core</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.aibi</groupId><artifactId>bi-engine</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.aibi</groupId><artifactId>bi-review</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.aibi</groupId><artifactId>bi-agent</artifactId><version>${project.version}</version></dependency>
-      <dependency><groupId>io.aibi</groupId><artifactId>bi-domain</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.staffos</groupId><artifactId>bi-core</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.staffos</groupId><artifactId>bi-engine</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.staffos</groupId><artifactId>bi-review</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.staffos</groupId><artifactId>bi-agent</artifactId><version>${project.version}</version></dependency>
+      <dependency><groupId>io.staffos</groupId><artifactId>bi-domain</artifactId><version>${project.version}</version></dependency>
       <dependency>
         <groupId>org.springframework.ai</groupId>
         <artifactId>spring-ai-bom</artifactId>

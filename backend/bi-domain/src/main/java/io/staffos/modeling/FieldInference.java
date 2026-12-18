@@ -1,0 +1,341 @@
+package io.staffos.modeling;
+
+import io.staffos.datasource.DataSourceType;
+import io.staffos.datasource.TableMeta;
+import io.staffos.modeling.DatasetSpec.DimensionSpec;
+import io.staffos.modeling.DatasetSpec.FieldSpec;
+import io.staffos.modeling.DatasetSpec.KeyPair;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.DimensionType;
+import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.SemanticModel;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * First guesses for a table's fields: role, display name, sensitivity and the semantic dimension a
+ * field should bind to, plus join keys between two tables. Everything it suggests can be changed in
+ * the editor; it only saves typing and catches personal data early.
+ */
+public final class FieldInference {
+  /** Identifiers the compiler can use without quoting. */
+  static final Pattern SAFE_TABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+
+  static final Pattern SAFE_COLUMN = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
+  private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
+  private static final List<String> SECRET_HINTS =
+      List.of(
+          "phone",
+          "mobile",
+          "tel",
+          "email",
+          "id_card",
+          "idcard",
+          "identity",
+          "address",
+          "passport",
+          "bank",
+          "card_no",
+          "cardno");
+  private static final List<String> PERSONAL_HINTS = List.of("real_name", "user_name", "nickname");
+  private static final List<String> INTERNAL_HINTS =
+      List.of("amount", "price", "cost", "revenue", "gmv", "income", "profit");
+  private static final List<String> CODE_SUFFIXES = List.of("_id", "_code", "_key", "_no");
+  private static final List<String> CATEGORY_HINTS =
+      List.of("year", "month", "level", "status", "type");
+  private static final List<String> TIME_NAMES =
+      List.of("dt", "ds", "date", "stat_date", "biz_date");
+  private static final List<String> TABLE_PREFIXES =
+      List.of("dim", "dwd", "dws", "ads", "ods", "fct", "fact", "tbl", "t");
+
+  private FieldInference() {}
+
+  /**
+   * Fields and new dimensions for one table.
+   *
+   * @param table the synced table
+   * @param alias its alias in the dataset
+   * @param joinKeys lower-case columns of this table used as join keys (become hidden identifiers)
+   * @param taken field keys already used in the dataset
+   * @param model the current semantic layer, for reusing dimensions
+   * @param newDimensions dimensions the dataset already creates (keys must stay unique)
+   * @param datasetKey used to make dimension keys unique
+   */
+  public static Result infer(
+      TableMeta table,
+      DataSourceType type,
+      String alias,
+      Set<String> joinKeys,
+      Set<String> taken,
+      SemanticModel model,
+      List<DimensionSpec> newDimensions,
+      String datasetKey) {
+    List<FieldSpec> fields = new ArrayList<>();
+    List<DimensionSpec> dims = new ArrayList<>();
+    List<String> skipped = new ArrayList<>();
+    Set<String> keys = new HashSet<>(taken);
+    Set<String> dimKeys = new HashSet<>();
+    newDimensions.forEach(d -> dimKeys.add(d.key()));
+    for (TableMeta.Column c : table.columns()) {
+      Optional<String> column = usableColumn(c.name(), type);
+      if (column.isEmpty()) {
+        skipped.add(c.name());
+        continue;
+      }
+      String col = column.get();
+      String key = fieldKey(col, alias, keys);
+      keys.add(key);
+      String name = displayName(c.remarks(), col);
+      int sensitivity = sensitivity(col);
+      boolean suspected = sensitivity >= 2;
+      SemanticType role = role(c, col, joinKeys.contains(col));
+      if (suspected && role == SemanticType.DIMENSION) {
+        // Personal data is never something to group by.
+        role = SemanticType.IDENTIFIER;
+      }
+      String dimension = null;
+      if (role == SemanticType.DIMENSION) {
+        Optional<Dimension> shared = sharedDimension(model, key, name);
+        if (shared.isPresent()) {
+          dimension = shared.get().key();
+          String remarks = c.remarks();
+          if (remarks == null || remarks.isBlank()) {
+            // A bare column name says less than the shared dimension's business name.
+            name = shared.get().name();
+          }
+        } else {
+          String dimKey = uniqueDimensionKey(key, datasetKey, model, dimKeys);
+          dimKeys.add(dimKey);
+          dims.add(
+              new DimensionSpec(dimKey, name, List.of(), DimensionType.NORMAL, null, List.of()));
+          dimension = dimKey;
+        }
+      }
+      fields.add(
+          new FieldSpec(
+              key,
+              alias,
+              col,
+              c.dataType(),
+              role,
+              name,
+              "",
+              sensitivity,
+              role == SemanticType.IDENTIFIER && !suspected,
+              dimension,
+              suspected,
+              null));
+    }
+    return new Result(fields, dims, skipped);
+  }
+
+  /**
+   * Fields and dimensions inferred for a table.
+   *
+   * @param fields new fields
+   * @param dimensions new dimensions they bind to
+   * @param skipped columns whose names the compiler cannot use unquoted
+   */
+  public record Result(
+      List<FieldSpec> fields, List<DimensionSpec> dimensions, List<String> skipped) {
+    public Result {
+      fields = List.copyOf(fields);
+      dimensions = List.copyOf(dimensions);
+      skipped = List.copyOf(skipped);
+    }
+  }
+
+  /** The preferred main time field: a conventional name first, then the first time field. */
+  public static @Nullable String timeField(List<FieldSpec> fields) {
+    for (String n : TIME_NAMES) {
+      for (FieldSpec f : fields) {
+        if (f.role() == SemanticType.TIME && f.column().equals(n)) {
+          return f.key();
+        }
+      }
+    }
+    return fields.stream()
+        .filter(f -> f.role() == SemanticType.TIME)
+        .map(FieldSpec::key)
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Join keys between a base and a lookup table: the lookup table's primary key columns that the
+   * base table also has, else same-named code columns ({@code _id}, {@code _code}, ...).
+   */
+  public static List<KeyPair> suggestKeys(TableMeta base, TableMeta lookup) {
+    Set<String> baseCols = new HashSet<>();
+    base.columns().forEach(c -> baseCols.add(c.name().toLowerCase(Locale.ROOT)));
+    List<KeyPair> pk = new ArrayList<>();
+    boolean pkComplete = true;
+    for (TableMeta.Column c : lookup.columns()) {
+      if (!c.primaryKey()) {
+        continue;
+      }
+      String col = c.name().toLowerCase(Locale.ROOT);
+      if (baseCols.contains(col)) {
+        pk.add(new KeyPair(col, col));
+      } else {
+        pkComplete = false;
+      }
+    }
+    if (!pk.isEmpty() && pkComplete) {
+      return pk;
+    }
+    List<KeyPair> out = new ArrayList<>();
+    for (TableMeta.Column c : lookup.columns()) {
+      String col = c.name().toLowerCase(Locale.ROOT);
+      if (baseCols.contains(col) && CODE_SUFFIXES.stream().anyMatch(col::endsWith)) {
+        out.add(new KeyPair(col, col));
+      }
+    }
+    if (out.isEmpty()) {
+      // Last resort: the first text column both tables share (e.g. channel = channel). The join
+      // check runs right after, so a poor guess shows up before anything is published.
+      lookup.columns().stream()
+          .filter(c -> baseCols.contains(c.name().toLowerCase(Locale.ROOT)))
+          .filter(c -> isText(c.dataType()))
+          .findFirst()
+          .ifPresent(c -> {
+            String col = c.name().toLowerCase(Locale.ROOT);
+            out.add(new KeyPair(col, col));
+          });
+    }
+    return out;
+  }
+
+  private static boolean isText(String dataType) {
+    String t = dataType.toUpperCase(Locale.ROOT);
+    return t.contains("CHAR") || t.contains("TEXT") || t.contains("STRING");
+  }
+
+  /** A short alias for a lookup table that is not in {@code taken}: dim_region → r. */
+  public static String alias(String table, Set<String> taken) {
+    String[] parts = table.toLowerCase(Locale.ROOT).split("_");
+    String stem = "t";
+    for (int i = parts.length - 1; i >= 0; i--) {
+      if (!parts[i].isEmpty()
+          && Character.isLetter(parts[i].charAt(0))
+          && !TABLE_PREFIXES.contains(parts[i])
+          && !"di".equals(parts[i])
+          && !"df".equals(parts[i])) {
+        stem = parts[i].substring(0, 1);
+        break;
+      }
+    }
+    if ("f".equals(stem)) {
+      stem = "j";
+    }
+    String alias = stem;
+    for (int n = 2; taken.contains(alias); n++) {
+      alias = stem + n;
+    }
+    return alias;
+  }
+
+  /** The lower-case column name the compiler will use, if the column is usable. */
+  static Optional<String> usableColumn(String name, DataSourceType type) {
+    String lower = name.toLowerCase(Locale.ROOT);
+    if (!SAFE_COLUMN.matcher(lower).matches()) {
+      return Optional.empty();
+    }
+    boolean caseInsensitive = type.protocol() == DataSourceType.Protocol.MYSQL;
+    if (!caseInsensitive && !lower.equals(name) && type != DataSourceType.H2) {
+      return Optional.empty();
+    }
+    return Optional.of(lower);
+  }
+
+  static SemanticType role(TableMeta.Column c, String col, boolean joinKey) {
+    String t = c.dataType().toUpperCase(Locale.ROOT);
+    if (t.startsWith("DATE") || t.startsWith("TIMESTAMP")) {
+      return SemanticType.TIME;
+    }
+    if (joinKey || c.primaryKey() || CODE_SUFFIXES.stream().anyMatch(col::endsWith)) {
+      return SemanticType.IDENTIFIER;
+    }
+    if (col.startsWith("is_")
+        || col.startsWith("has_")
+        || t.startsWith("BOOL")
+        || "BIT".equals(t)) {
+      return SemanticType.DIMENSION;
+    }
+    if (numeric(t) && CATEGORY_HINTS.stream().noneMatch(col::contains)) {
+      return SemanticType.MEASURE;
+    }
+    return SemanticType.DIMENSION;
+  }
+
+  static int sensitivity(String col) {
+    if (SECRET_HINTS.stream().anyMatch(col::contains)) {
+      return 3;
+    }
+    if (PERSONAL_HINTS.stream().anyMatch(col::contains)) {
+      return 2;
+    }
+    if (INTERNAL_HINTS.stream().anyMatch(col::contains)) {
+      return 1;
+    }
+    return 0;
+  }
+
+  private static boolean numeric(String t) {
+    return t.contains("INT")
+        || t.startsWith("DECIMAL")
+        || t.startsWith("NUMERIC")
+        || t.startsWith("NUMBER")
+        || t.startsWith("DOUBLE")
+        || t.startsWith("FLOAT")
+        || t.startsWith("REAL");
+  }
+
+  private static String displayName(@Nullable String remarks, String col) {
+    if (remarks == null || remarks.isBlank()) {
+      return col;
+    }
+    String r = remarks.strip();
+    return r.length() > 32 ? r.substring(0, 32) : r;
+  }
+
+  private static String fieldKey(String col, String alias, Set<String> taken) {
+    String base = KEY.matcher(col).matches() ? col : "c" + col;
+    String key = base;
+    if (taken.contains(key)) {
+      key = alias + "_" + base;
+    }
+    for (int n = 2; taken.contains(key); n++) {
+      key = alias + "_" + base + n;
+    }
+    return key.length() > 63 ? key.substring(0, 63) : key;
+  }
+
+  private static Optional<Dimension> sharedDimension(SemanticModel model, String key, String name) {
+    Optional<Dimension> byKey = model.dimension(key);
+    if (byKey.isPresent()) {
+      return byKey;
+    }
+    return model.dimensions().stream()
+        .filter(d -> d.name().equals(name) || d.synonyms().contains(name))
+        .findFirst();
+  }
+
+  private static String uniqueDimensionKey(
+      String fieldKey, String datasetKey, SemanticModel model, Set<String> taken) {
+    String key = fieldKey;
+    if (model.dimension(key).isPresent() || taken.contains(key)) {
+      key = datasetKey + "_" + fieldKey;
+    }
+    for (int n = 2; model.dimension(key).isPresent() || taken.contains(key); n++) {
+      key = datasetKey + "_" + fieldKey + n;
+    }
+    return key.length() > 63 ? key.substring(0, 63) : key;
+  }
+}

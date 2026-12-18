@@ -1,6 +1,6 @@
 -- Data permissions. Groups and personal grants add attribute values and clearance to what a user's
 -- token carries; dataset policies hold row rules and masked columns (JSON in the format of
--- io.aibi.query.acl.DatasetPolicy). perm_revision grows with every change, so caches on every
+-- io.staffos.query.acl.DatasetPolicy). perm_revision grows with every change, so caches on every
 -- instance know when to reload.
 CREATE TABLE perm_group (
   tenant      VARCHAR(64)  NOT NULL,

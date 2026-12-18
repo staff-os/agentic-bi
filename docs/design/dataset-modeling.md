@@ -245,7 +245,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 
 ### 6.1 草稿结构（JSON，前后端共用）
 
-对应后端 `io.aibi.modeling.DatasetSpec` 与前端 `src/lib/dataset.ts`。表都在数据源的默认 schema 下，草稿里只记表名。
+对应后端 `io.staffos.modeling.DatasetSpec` 与前端 `src/lib/dataset.ts`。表都在数据源的默认 schema 下，草稿里只记表名。
 
 ```json
 {

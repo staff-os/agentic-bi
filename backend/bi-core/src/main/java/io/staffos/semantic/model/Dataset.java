@@ -1,0 +1,136 @@
+package io.staffos.semantic.model;
+
+import io.staffos.semantic.model.Enums.Cardinality;
+import io.staffos.semantic.model.Enums.DatasetType;
+import io.staffos.semantic.model.Enums.JoinType;
+import io.staffos.semantic.model.Enums.SemanticType;
+import java.util.List;
+import java.util.Optional;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A queryable logical dataset over physical tables.
+ *
+ * <p>The grain says what one row of the base table means. Joins must be many-to-one or one-to-one:
+ * a one-to-many relation would repeat base rows (fan-out), so it is modeled as a separate dataset
+ * and combined by drill-across in the compiler.
+ *
+ * @param key stable key
+ * @param name display name
+ * @param domain owning domain key
+ * @param type single table, star, wide or SQL view
+ * @param grain what one base row represents, e.g. "region x channel x day"
+ * @param dataSource data source key
+ * @param baseTable physical base table
+ * @param baseAlias alias of the base table in generated SQL
+ * @param joins joined lookup tables
+ * @param timeField key of the main time field
+ * @param freshnessSla how fresh the data is expected to be
+ * @param fields fields exposed by the dataset
+ */
+public record Dataset(
+    String key,
+    String name,
+    String domain,
+    DatasetType type,
+    String grain,
+    String dataSource,
+    String baseTable,
+    String baseAlias,
+    List<Join> joins,
+    String timeField,
+    String freshnessSla,
+    List<DatasetField> fields) {
+
+  public Dataset {
+    joins = io.staffos.common.Copies.list(joins);
+    fields = io.staffos.common.Copies.list(fields);
+  }
+
+  public Optional<DatasetField> field(String fieldKey) {
+    return fields.stream().filter(f -> f.key().equals(fieldKey)).findFirst();
+  }
+
+  /** The field bound to a dimension in this dataset. */
+  public Optional<DatasetField> fieldForDimension(String dimensionKey) {
+    return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
+  }
+
+  /**
+   * A join from the base table to a lookup table.
+   *
+   * @param table physical table
+   * @param alias alias used in field expressions
+   * @param on join condition between aliased columns, e.g. {@code f.region_code = r.region_code}
+   * @param cardinality cardinality from the base table's side
+   * @param type inner or left; missing means inner, the behaviour of models written before left
+   *     joins existed
+   */
+  public record Join(
+      String table, String alias, String on, Cardinality cardinality, JoinType type) {
+    public Join {
+      type = type == null ? JoinType.INNER : type;
+    }
+
+    /** An inner join. */
+    public Join(String table, String alias, String on, Cardinality cardinality) {
+      this(table, alias, on, cardinality, JoinType.INNER);
+    }
+  }
+
+  /**
+   * A dataset field.
+   *
+   * @param key stable key, unique in the dataset
+   * @param expr column reference {@code alias.column}
+   * @param dataType SQL type name
+   * @param semanticType measure, dimension, time or identifier
+   * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
+   * @param dimension bound dimension key
+   * @param description what the field means
+   * @param uses table aliases the expression reads; for a plain column, its own alias
+   */
+  public record DatasetField(
+      String key,
+      String expr,
+      String dataType,
+      SemanticType semanticType,
+      int sensitivity,
+      @Nullable String dimension,
+      String description,
+      List<String> uses) {
+
+    private static final java.util.regex.Pattern COLUMN =
+        java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*");
+
+    public DatasetField {
+      uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
+    }
+
+    public DatasetField(
+        String key,
+        String expr,
+        String dataType,
+        SemanticType semanticType,
+        int sensitivity,
+        @Nullable String dimension,
+        String description) {
+      this(key, expr, dataType, semanticType, sensitivity, dimension, description, List.of());
+    }
+
+    /** Whether the field is an expression over columns rather than one {@code alias.column}. */
+    public boolean calculated() {
+      return !COLUMN.matcher(expr).matches();
+    }
+
+    /** The first table alias the field reads ({@code ""} when none). */
+    public String alias() {
+      return uses.isEmpty() ? "" : uses.get(0);
+    }
+
+    private static List<String> prefix(String expr) {
+      int dot = expr.indexOf('.');
+      return dot < 0 ? List.of() : List.of(expr.substring(0, dot));
+    }
+  }
+}
