@@ -142,6 +142,7 @@ export function InboxView({
               >
                 <div className="message-head flex items-center gap-2.5">
                   <span
+                    role="img"
                     className={`dot inline-block h-2 w-2 shrink-0 rounded-full ${
                       m.readAt ? 'bg-border' : 'bg-accent'
                     }`}

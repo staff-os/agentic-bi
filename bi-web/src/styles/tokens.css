@@ -46,7 +46,7 @@
     --overlay: #ffffff;
     --overlay-foreground: #18181b;
     --foreground: #18181b;
-    --muted: #71717a;
+    --muted: #52525b;
     --border: rgba(24, 24, 27, 0.11);
     --separator: rgba(24, 24, 27, 0.08);
     --field-background: #ffffff;
@@ -71,7 +71,7 @@
     --danger: #be123c;
     --danger-foreground: #ffffff;
     --danger-soft: rgba(190, 18, 60, 0.08);
-    --danger-soft-foreground: #be123c;
+    --danger-soft-foreground: #9f1239;
     --warning: #b45309;
     --warning-foreground: #ffffff;
     --warning-soft: rgba(180, 83, 9, 0.09);

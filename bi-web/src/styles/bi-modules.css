@@ -143,7 +143,7 @@
     color: var(--warning-soft-foreground);
   }
 
-  .danger {
+  .danger:not([class*='button']) {
     color: var(--danger);
   }
 
@@ -483,7 +483,8 @@
     background: var(--surface);
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    overflow-x: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   .type-group h3 {

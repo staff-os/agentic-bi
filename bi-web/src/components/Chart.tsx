@@ -221,7 +221,7 @@ export function Chart({
                 key={v}
                 aria-pressed={active}
                 onClick={() => onPick(pickColumn, v)}
-                className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   active
                     ? 'border-accent bg-accent text-accent-foreground'
                     : 'border-border bg-surface-secondary/70 text-foreground hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'

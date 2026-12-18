@@ -118,8 +118,9 @@ async function assertLayoutInvariants(page: Page): Promise<void> {
           }))
           .filter((x) => x.rect.width > 0 && x.rect.height > 0)
         for (let i = 1; i < measured.length; i++) {
-          const prev = measured[i - 1]!
-          const cur = measured[i]!
+          const prev = measured[i - 1]
+          const cur = measured[i]
+          if (!prev || !cur) continue
           // Only compare fields placed side-by-side (not wrapped onto a new line).
           if (cur.rect.left > prev.rect.left + 20 && Math.abs(cur.rect.top - prev.rect.top) < 40) {
             if (Math.abs(cur.rect.top - prev.rect.top) > 4) {
@@ -156,13 +157,31 @@ async function assertLayoutInvariants(page: Page): Promise<void> {
   }
 }
 
+async function waitForSettledAnimations(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const running = document
+      .getAnimations()
+      .filter(
+        (a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity,
+      )
+    await Promise.all(running.map((a) => a.finished.catch(() => undefined)))
+  })
+}
+
 Then(
   'the page should have no {string} accessibility violations',
   async function (this: BiWorld, level: string) {
     const tags =
       level === 'AA' ? ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] : ['wcag2a', 'wcag21a']
+    await waitForSettledAnimations(this.page)
     const result = await new AxeBuilder({ page: this.page }).withTags(tags).analyze()
-    const found = result.violations.map((v) => `${v.id} (${v.nodes.length}): ${v.help}`)
+    const found = result.violations.map((v) => {
+      const targets = v.nodes
+        .slice(0, 3)
+        .map((n) => `${n.target.join(' ')} (${n.failureSummary?.replace(/\s+/g, ' ') ?? ''})`)
+        .join('; ')
+      return `${v.id} (${v.nodes.length}): ${v.help} -> ${targets}`
+    })
     if (found.length > 0) throw new Error(`Accessibility violations:\n${found.join('\n')}`)
     await assertLayoutInvariants(this.page)
   },
