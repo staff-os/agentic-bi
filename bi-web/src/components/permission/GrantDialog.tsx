@@ -62,15 +62,15 @@ export function GrantDialog({
       <h3>
         个人授权：{user.name}（{user.userId}）
       </h3>
-      <p className="muted small">
-        身份源：{attrsLabel(user.identityAttrs)} · 密级 {clearanceLabel(user.identityClearance)}
-      </p>
       <form
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
       >
+        <p className="muted small">
+          身份源：{attrsLabel(user.identityAttrs)} · 密级 {clearanceLabel(user.identityClearance)}
+        </p>
         <fieldset>
           <legend>额外授予的属性</legend>
           <AttrRowsEditor id="grant" rows={rows} attributes={attributes} onChange={setRows} />

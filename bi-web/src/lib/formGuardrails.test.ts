@@ -69,4 +69,62 @@ describe('form layout & CSS collision guardrails', () => {
     expect(grid3Rule).not.toBeNull()
     expect(grid3Rule?.[1]).toContain('align-items: start')
   })
+
+  it('wraps every native dialog body after <h3> in a padded container (form / .bi-dialog-body / .widget-dialog-layout)', () => {
+    const violations: string[] = []
+    for (const [file, content] of Object.entries(componentSources)) {
+      if (file.endsWith('/BiDialog.tsx')) continue
+      const dialogRe = /<dialog\b[^>]*>([\s\S]*?)<\/dialog>/g
+      let match: RegExpExecArray | null
+      while ((match = dialogRe.exec(content)) !== null) {
+        const inner = match[1] ?? ''
+        // After closing </h3>, the next tag inside <dialog> must be <form or <div className="bi-dialog-body" / "widget-dialog-layout"
+        const afterH3 = /<\/h3>\s*(<[a-zA-Z0-9]+[^>]*>)/.exec(inner)
+        if (!afterH3) continue
+        const nextTag = afterH3[1] ?? ''
+        const validWrapper =
+          /^<form\b/.test(nextTag) ||
+          /^<div\b[^>]*className=["'][^"']*(?:bi-dialog-body|widget-dialog-layout)/.test(nextTag)
+        if (!validWrapper) {
+          violations.push(`${file} places unpadded ${nextTag} directly inside <dialog>`)
+        }
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('wraps <dt>/<dd> pairs inside <dl className="props"> in <div> so grid columns stay paired', () => {
+    const violations: string[] = []
+    for (const [file, content] of Object.entries(componentSources)) {
+      const dlRe = /<dl\b[^>]*className=["'][^"']*\bprops\b[^"']*["'][^>]*>([\s\S]*?)<\/dl>/g
+      let match: RegExpExecArray | null
+      while ((match = dlRe.exec(content)) !== null) {
+        const body = match[1] ?? ''
+        if (/^\s*<dt\b/.test(body)) {
+          violations.push(`${file} has unwrapped <dt> directly inside <dl className="props">`)
+        }
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
+  it('retains unified typography, alert, and legacy sub-view form rules against Tailwind Preflight resets', async () => {
+    const componentsCss = await readText('../styles/bi-components.css')
+    const modulesCss = await readText('../styles/bi-modules.css')
+
+    // Alert error banners & inline form controls across tables and analysis workbench
+    expect(componentsCss).toContain('.notice.bad')
+    expect(componentsCss).toContain('.help-text')
+    expect(componentsCss).toContain('.fields-tab table.fields')
+    expect(componentsCss).toContain('.config-zones')
+    expect(componentsCss).toContain('.field-list')
+
+    // Legacy sub-view typography & spacing rules previously lost during Tailwind v4 migration
+    expect(modulesCss).toContain('.dm-preview')
+    expect(modulesCss).toContain('.freshness-tab h3:first-child')
+    expect(modulesCss).toContain('.rule-row label')
+    expect(modulesCss).toContain('.perm-block h4')
+    expect(modulesCss).toContain('dialog:not(.bi-dialog) fieldset')
+    expect(modulesCss).toContain("dialog:not(.bi-dialog) button:not([class*='button'])")
+  })
 })

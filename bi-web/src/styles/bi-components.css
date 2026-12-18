@@ -24,6 +24,8 @@
     max-height: min(86vh, calc(100vh - 3rem));
     background: var(--overlay);
     color: var(--overlay-foreground);
+    font-size: 0.875rem;
+    line-height: 1.55;
     box-shadow:
       0 24px 60px -12px rgba(15, 23, 42, 0.24),
       0 8px 20px -6px rgba(15, 23, 42, 0.1),
@@ -70,11 +72,37 @@
 
   dialog:not(.bi-dialog) > form,
   dialog:not(.bi-dialog) > .widget-dialog-layout,
+  dialog:not(.bi-dialog) > .bi-dialog-body,
   dialog:not(.bi-dialog) > div {
     padding: 1.25rem 1.5rem;
     overflow-y: auto;
     flex: 1;
     min-height: 0;
+  }
+
+  dialog:not(.bi-dialog) h4 {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--foreground);
+  }
+
+  dialog:not(.bi-dialog) > .bi-dialog-body > h4:first-child,
+  dialog:not(.bi-dialog) > form > h4:first-child {
+    margin-top: 0;
+  }
+
+  dialog:not(.bi-dialog) > form > p.muted,
+  dialog:not(.bi-dialog) > .bi-dialog-body > p.muted {
+    margin: 0 0 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+  }
+
+  dialog:not(.bi-dialog) > form > p.muted.small,
+  dialog:not(.bi-dialog) > .bi-dialog-body > p.muted.small {
+    font-size: 0.75rem;
   }
 
   dialog:not(.bi-dialog) .actions {
@@ -172,6 +200,16 @@
   .sync-schedule input:not([type='checkbox']):not([type='radio']),
   .freshness-tab input:not([type='checkbox']):not([type='radio']),
   .freshness-tab select:not(.bi-select),
+  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']),
+  .fields-tab table.fields select:not(.bi-select),
+  table.values input:not([type='checkbox']):not([type='radio']),
+  .field-list input:not([type='checkbox']):not([type='radio']),
+  .field-list select:not(.bi-select),
+  .config-zones input:not([type='checkbox']):not([type='radio']),
+  .config-zones select:not(.bi-select),
+  .recipients select:not(.bi-select),
+  .targets select:not(.bi-select),
+  .confirm input:not([type='checkbox']):not([type='radio']),
   .filter-row input:not([type='checkbox']):not([type='radio']),
   .filter-row select:not(.bi-select),
   .key-row input:not([type='checkbox']):not([type='radio']),
@@ -209,6 +247,11 @@
   .form-layout select:not(.bi-select):not([multiple]),
   .perm-block select:not(.bi-select):not([multiple]),
   .freshness-tab select:not(.bi-select):not([multiple]),
+  .fields-tab table.fields select:not(.bi-select):not([multiple]),
+  .field-list select:not(.bi-select):not([multiple]),
+  .config-zones select:not(.bi-select):not([multiple]),
+  .recipients select:not(.bi-select):not([multiple]),
+  .targets select:not(.bi-select):not([multiple]),
   .filter-row select:not(.bi-select):not([multiple]),
   .key-row select:not(.bi-select):not([multiple]),
   .target-row select:not(.bi-select):not([multiple]),
@@ -226,6 +269,25 @@
     background-size: 0.95rem 0.95rem;
   }
 
+  /* Compact density for inline table editors & workbench filter bars */
+  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']),
+  .fields-tab table.fields select:not(.bi-select),
+  table.values input:not([type='checkbox']):not([type='radio']),
+  .field-list input:not([type='checkbox']):not([type='radio']),
+  .field-list select:not(.bi-select),
+  .config-zones input:not([type='checkbox']):not([type='radio']),
+  .config-zones select:not(.bi-select) {
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    padding: 0.3125rem 0.625rem;
+  }
+
+  .fields-tab table.fields select:not(.bi-select):not([multiple]),
+  .field-list select:not(.bi-select):not([multiple]),
+  .config-zones select:not(.bi-select):not([multiple]) {
+    padding-right: 1.85rem;
+  }
+
   .bi-input:hover:not(:disabled),
   .field input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
   .field textarea:hover:not(:disabled),
@@ -239,6 +301,15 @@
   .metric-form select:hover:not(:disabled),
   .caliber-editor input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
   .caliber-editor select:hover:not(:disabled),
+  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  .fields-tab table.fields select:hover:not(:disabled),
+  .field-list input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  .field-list select:hover:not(:disabled),
+  .config-zones input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  .config-zones select:hover:not(:disabled),
+  .perm-block select:hover:not(:disabled),
+  .freshness-tab input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
+  .freshness-tab select:hover:not(:disabled),
   .filter-row input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
   .filter-row select:hover:not(:disabled),
   .bi-inline-row input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
@@ -259,6 +330,15 @@
   .metric-form select:focus-visible,
   .caliber-editor input:not([type='checkbox']):not([type='radio']):focus-visible,
   .caliber-editor select:focus-visible,
+  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']):focus-visible,
+  .fields-tab table.fields select:focus-visible,
+  .field-list input:not([type='checkbox']):not([type='radio']):focus-visible,
+  .field-list select:focus-visible,
+  .config-zones input:not([type='checkbox']):not([type='radio']):focus-visible,
+  .config-zones select:focus-visible,
+  .perm-block select:focus-visible,
+  .freshness-tab input:not([type='checkbox']):not([type='radio']):focus-visible,
+  .freshness-tab select:focus-visible,
   .filter-row input:not([type='checkbox']):not([type='radio']):focus-visible,
   .filter-row select:focus-visible,
   .bi-inline-row input:not([type='checkbox']):not([type='radio']):focus-visible,
@@ -442,11 +522,20 @@
   .bi-alert,
   .warning[role='note'],
   .notice[role='status'],
+  .notice[role='alert'],
+  .notice.ok,
+  .notice.bad,
   p.error[role='alert'] {
     border-radius: 0.625rem;
     padding: 0.625rem 0.875rem;
     font-size: 0.8125rem;
     line-height: 1.5;
+    margin: 0 0 0.875rem;
+  }
+
+  .notice strong + span {
+    margin-left: 0.5rem;
+    font-weight: 400;
   }
 
   .warning[role='note'] {
@@ -462,10 +551,28 @@
     border: 1px solid color-mix(in oklab, var(--success) 30%, transparent);
   }
 
+  .notice[role='alert'],
+  .notice.bad,
   p.error[role='alert'] {
     background: var(--danger-soft);
     color: var(--danger-soft-foreground);
     border: 1px solid color-mix(in oklab, var(--danger) 30%, transparent);
+  }
+
+  p.error:not([role='alert']),
+  div.error {
+    margin: 0.375rem 0 0;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--danger);
+  }
+
+  .help-text {
+    margin: 0.25rem 0 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--muted);
   }
 
   /* Unified badges & tags (preserving .badge and .tag E2E hooks without overriding HeroUI <Chip>) */

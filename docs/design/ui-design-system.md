@@ -49,9 +49,10 @@
    - **行内单选/复选**：使用 `.bi-choice-group` + `.bi-choice`，保证控件与文案同行水平居中对齐，图标不拉伸。
    - **分组边界与留白**：多区块表单通过 `<fieldset>` / `<legend>` 或圆角卡片分区，口径条件等嵌套列表使用独立子区块（`.metric-subblock` 或圆角卡片）与顶部操作行。
    - **单行控件条与操作行分离**：无标签筛选条件/关联键行使用 `.bi-inline-row`（`align-items: center`）；左侧带标签下拉 + 右侧按钮行使用 `.bi-field-action-row`（`align-items: flex-end`）。
-   - **控件全覆盖与防溢出**：所有表单容器内的 `<input>` / `<select>` / `<textarea>` 必须统一套用 `bi-components.css` 令牌样式并设置 `min-width: 0`。
+   - **控件全覆盖与防溢出**：所有表单容器、内联编辑表格（`table.fields` / `table.values`）及分析工作台（`.field-list` / `.config-zones`）内的 `<input>` / `<select>` / `<textarea>` 必须统一套用 `bi-components.css` 令牌样式并设置 `min-width: 0`。
+   - **原生弹窗正文包裹与字号层级收口**：非 `BiDialog` 的原生 `<dialog>` 在 `<h3>` 后必须以 `<form>` / `.bi-dialog-body` / `.widget-dialog-layout` 包裹正文；所有旧/混合治理详情子页统一以 `14px` 为正文基准（`h2` `20px`、`h3` `15px`、`h4` `13px`、辅助说明 `12px–13px`），错误提示统一复用 `.notice.bad` / `p.error[role='alert']`，`<dl className="props">` 必须用 `<div>` 成对包裹 `<dt>` 与 `<dd>`，防止 Tailwind v4 Preflight 清空边距后造成字号倒挂或元素粘连。
 4. **静态单测 + E2E 运行时双门禁**：
-   - 静态门禁：`bi-web/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名并校验核心表单 CSS 规则。
+   - 静态门禁：`bi-web/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名、原生 `<dialog>` 正文包裹、`<dl className="props">` 成对包裹，并校验核心表单与子页排版 CSS 规则。
    - 运行时门禁：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验 8 项几何不变量：
      - `.bi-page-shell` 宽度等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
      - 所有可见 `<table>` 保持 `display: table` 且 `thead` 宽度与表格一致；
