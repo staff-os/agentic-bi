@@ -22,7 +22,7 @@
 | `dark` | `.dark` | **深海曜石（Executive Midnight）**：Hue 222 深海蓝灰四级微层叠表面 + 柔和天际蓝主色（`#3B82F6`）与降饱和语义色 | `chartTokens('dark')` |
 | `blue-nssa` | `.light` | StaffOS NSSA 企业蓝主题（`#165dff` 品牌蓝 + 冷白淡蓝画布） | `chartTokens('blue-nssa')` |
 
-- 独立运行（非 iframe 嵌入）时，顶栏展示品牌标识、主导航、消息中心、用户信息、退出与三主题切换按钮；嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时自动隐藏重复的顶部外壳栏（产品标识、顶栏菜单、顶栏消息、用户信息），并将「我的 / 企业」空间切换与子模块导航收口至单一可折叠左侧工作栏，避免与门户顶栏叠床架屋。
+- 独立运行（非 iframe 嵌入）时，顶栏展示品牌标识、「我的 / 企业」空间切换、消息中心、用户信息、退出与三主题切换按钮；无论处于「我的」还是「企业」空间，主工作区均统一采用**左侧可折叠工作栏 + 右侧主区**的左右结构（左侧分别承载「我的导航 + 历史记录」或「企业导航」），避免顶栏叠加二级横向菜单的视觉压迫。嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时自动隐藏重复的顶部外壳栏（产品标识、顶栏菜单、顶栏消息、用户信息），将「我的 / 企业」空间切换与消息入口也收口至同一左侧工作栏，避免与门户顶栏叠床架屋。
 - `Chart.tsx` 通过 `MutationObserver` 监听 `html[data-theme]` 与 `class` 变化，实时切换图表调色板、坐标轴、虚线网格和悬浮 Tooltip 质感。
 
 ## 3. 公共 UI 原语（`src/components/ui/`）

@@ -11,12 +11,12 @@ const MINE: Record<string, string> = {
   我的数据: '我的数据',
 }
 
-/** The tab bar of the 企业 space. */
+/** The sidebar navigation of the 企业 space. */
 export const orgNav = (w: BiWorld): Locator => w.page.getByRole('navigation', { name: '企业导航' })
 
 /**
- * Opens a page: one of the personal space's side bar entries, or a tab of the 企业 space (switching
- * to it first).
+ * Opens a page: one of the personal space's side bar entries, or one of the 企业 space's side bar
+ * entries (switching to it first).
  */
 export async function openTab(w: BiWorld, tab: string): Promise<void> {
   const mine = MINE[tab]

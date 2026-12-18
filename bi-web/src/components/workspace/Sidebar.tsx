@@ -46,8 +46,8 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
 const RECENT_MESSAGES = 20
 
 /**
- * Workspace sidebar: compact, low-contrast rail with a single top row, personal/enterprise
- * navigation (when embedded in StaffOS without a redundant top header), and session history.
+ * Workspace sidebar: compact, low-contrast rail shared by both personal ("我的") and enterprise
+ * ("企业") spaces, with optional embedded space switcher (when inside StaffOS) and session history.
  */
 export function Sidebar({
   embedded = false,
@@ -101,7 +101,7 @@ export function Sidebar({
       className={`sidebar flex min-h-0 flex-col border-r border-separator bg-surface-secondary px-2.5 py-3 ${
         collapsed ? 'collapsed items-center' : ''
       }`}
-      aria-label="我的"
+      aria-label={space === 'org' ? '企业' : '我的'}
     >
       {/* Top rail controls: zero wasted empty row */}
       <div
@@ -139,7 +139,7 @@ export function Sidebar({
               企业
             </button>
           </nav>
-        ) : !collapsed ? (
+        ) : !collapsed && space === 'mine' ? (
           <button
             type="button"
             className={`new-task flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border px-3 py-2 text-[13px] font-medium transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
@@ -153,6 +153,10 @@ export function Sidebar({
             <SquarePen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <span className="label text-current">新建任务</span>
           </button>
+        ) : !collapsed ? (
+          <span className="px-2.5 text-[11px] font-semibold tracking-wider text-muted uppercase">
+            企业治理
+          </span>
         ) : null}
 
         <button
@@ -170,7 +174,7 @@ export function Sidebar({
         </button>
       </div>
 
-      {space === 'org' && embedded ? (
+      {space === 'org' ? (
         <nav aria-label="企业导航" className="flex w-full flex-col gap-0.5">
           {orgTabs.map(([key, label]) => {
             const Icon = ORG_ICONS[key]
@@ -180,18 +184,19 @@ export function Sidebar({
                 type="button"
                 key={key}
                 aria-current={active ? 'page' : undefined}
+                aria-label={collapsed ? label : undefined}
                 title={collapsed ? label : undefined}
                 onClick={() => onNavigate(key)}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   collapsed ? 'justify-center px-0' : ''
                 } ${
                   active
-                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
                     : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
                 }`}
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="label">{label}</span>}
+                {!collapsed && <span className="label text-current">{label}</span>}
               </button>
             )
           })}
@@ -225,6 +230,7 @@ export function Sidebar({
                   type="button"
                   key={key}
                   aria-current={active ? 'page' : undefined}
+                  aria-label={collapsed ? label : undefined}
                   title={collapsed ? label : undefined}
                   onClick={() => onNavigate(key)}
                   className={`flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
@@ -236,7 +242,7 @@ export function Sidebar({
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {!collapsed && <span className="label">{label}</span>}
+                  {!collapsed && <span className="label text-current">{label}</span>}
                 </button>
               )
             })}
@@ -248,18 +254,18 @@ export function Sidebar({
                 aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
                 title={collapsed ? '消息中心' : undefined}
                 onClick={() => onNavigate('inbox')}
-                className={`inbox-button flex cursor-pointer items-center gap-2.5 rounded-xl border-0 px-3 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`inbox-button flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
                   collapsed ? 'justify-center px-0' : ''
                 } ${
                   page === 'inbox'
-                    ? 'bg-surface font-semibold text-accent shadow-xs'
+                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
                     : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
                 }`}
               >
                 <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {!collapsed && (
                   <>
-                    <span className="label flex-1">消息中心</span>
+                    <span className="label text-current flex-1">消息中心</span>
                     {unread > 0 && (
                       <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] leading-none font-semibold text-danger-foreground">
                         {unread > 99 ? '99+' : unread}
