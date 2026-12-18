@@ -60,6 +60,10 @@ public final class SemanticQueryTool implements AnalysisTool {
             r.rows(),
             false,
             r.lineage().queryFingerprint());
-    return new ToolOutput("查询返回 " + r.rowCount() + " 行", evidence, Map.of("result", r), false);
+    return new ToolOutput(
+        "查询返回 " + r.rowCount() + " 行",
+        evidence,
+        Map.of("result", r, "lineage", r.lineage(), "sql", r.sql(), "freshness", r.freshness()),
+        false);
   }
 }

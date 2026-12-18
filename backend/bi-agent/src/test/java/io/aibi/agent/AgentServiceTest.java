@@ -101,8 +101,18 @@ class AgentServiceTest {
             EventType.REPORT,
             EventType.REVIEW,
             EventType.TURN_DONE);
-    AnalysisReport report = (AnalysisReport) last(run, EventType.REPORT).payload().get("report");
+    Map<String, Object> reportPayload = last(run, EventType.REPORT).payload();
+    AnalysisReport report = (AnalysisReport) reportPayload.get("report");
     assertThat(report.conclusion()).contains("主要原因").contains("直播推流平台故障");
+    assertThat(reportPayload.get("stepLineages"))
+        .isInstanceOfSatisfying(
+            List.class,
+            steps -> {
+              assertThat(steps).hasSizeGreaterThanOrEqualTo(3);
+              @SuppressWarnings("unchecked")
+              Map<String, Object> first = (Map<String, Object>) steps.get(0);
+              assertThat(first).containsKey("nodeId").containsKey("lineage");
+            });
     ReviewResult review = (ReviewResult) last(run, EventType.REVIEW).payload().get("review");
     assertThat(review.verdict()).isEqualTo(ReviewResult.Verdict.PASS);
     assertThat(review.credibility()).isEqualTo(ReviewResult.Credibility.HIGH);

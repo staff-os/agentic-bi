@@ -28,6 +28,7 @@ import io.aibi.common.Ids;
 import io.aibi.common.Scope;
 import io.aibi.query.QueryService;
 import io.aibi.query.protocol.FilterNode;
+import io.aibi.query.result.Lineage;
 import io.aibi.query.result.QueryResult;
 import io.aibi.review.AnalysisReport;
 import io.aibi.review.ReviewAgent;
@@ -301,7 +302,7 @@ public final class AgentService {
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
     payload.put("query", u.query());
-    payload.put("result", r);
+    payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r));
     QuestionFrame frame = u.frame();
     payload.put("frame", frame.toMap());
@@ -517,11 +518,18 @@ public final class AgentService {
   private void run(String planId) {
     PlanState st = plans.get(planId);
     String sid = st.sessionId();
-    executor.run(st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid));
+    executor.run(st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid, st.scope()));
     AnalysisReport report = report(st.outputs());
     if (report != null) {
       ReviewResult review = reviewer.review(report);
-      events.append(sid, EventType.REPORT, Map.of("planId", planId, "report", report));
+      Map<String, Object> reportPayload = new LinkedHashMap<>();
+      reportPayload.put("planId", planId);
+      reportPayload.put("report", report);
+      List<Map<String, Object>> steps = stepLineages(st.graph(), st.outputs(), st.scope());
+      if (!steps.isEmpty()) {
+        reportPayload.put("stepLineages", steps);
+      }
+      events.append(sid, EventType.REPORT, reportPayload);
       events.append(sid, EventType.REVIEW, Map.of("planId", planId, "review", review));
     } else {
       String why =
@@ -535,6 +543,50 @@ public final class AgentService {
     events.append(sid, EventType.TURN_DONE, Map.of("planId", planId));
   }
 
+  private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {
+    if (scope.hasRole("sql_explorer")) {
+      return r;
+    }
+    return new QueryResult(
+        r.status(),
+        r.columns(),
+        r.rows(),
+        r.total(),
+        r.rowCount(),
+        r.truncated(),
+        r.resultId(),
+        r.lineage().withoutSqlParams(),
+        r.warnings(),
+        r.cached(),
+        "",
+        r.freshness());
+  }
+
+  private static List<Map<String, Object>> stepLineages(
+      TaskGraph graph, Map<String, ToolOutput> outputs, Scope scope) {
+    boolean canSeeSql = scope.hasRole("sql_explorer");
+    List<Map<String, Object>> steps = new ArrayList<>();
+    for (TaskNode node : graph.nodes()) {
+      ToolOutput out = outputs.get(node.id());
+      if (out == null || !(out.data().get("lineage") instanceof Lineage lin)) {
+        continue;
+      }
+      Map<String, Object> entry = new LinkedHashMap<>();
+      entry.put("nodeId", node.id());
+      entry.put("title", node.title());
+      entry.put("tool", node.tool());
+      entry.put("lineage", canSeeSql ? lin : lin.withoutSqlParams());
+      if (canSeeSql && out.data().get("sql") instanceof String sql && !sql.isBlank()) {
+        entry.put("sql", sql);
+      }
+      if (out.data().get("freshness") instanceof List<?> fresh && !fresh.isEmpty()) {
+        entry.put("freshness", fresh);
+      }
+      steps.add(entry);
+    }
+    return steps;
+  }
+
   private static @Nullable AnalysisReport report(Map<String, ToolOutput> outputs) {
     for (ToolOutput o : outputs.values()) {
       if (o.data().get("report") instanceof AnalysisReport r) {
@@ -544,7 +596,8 @@ public final class AgentService {
     return null;
   }
 
-  private PlanListener listener(String sid) {
+  private PlanListener listener(String sid, Scope scope) {
+    boolean canSeeSql = scope.hasRole("sql_explorer");
     return new PlanListener() {
       @Override
       public void started(TaskNode node) {
@@ -556,9 +609,20 @@ public final class AgentService {
       public void done(TaskNode node, ToolOutput output) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("node", node.id());
+        payload.put("title", node.title());
+        payload.put("tool", node.tool());
         payload.put("summary", output.summary());
         if (output.evidence() != null) {
           payload.put("evidence", output.evidence());
+        }
+        if (output.data().get("lineage") instanceof Lineage lin) {
+          payload.put("lineage", canSeeSql ? lin : lin.withoutSqlParams());
+          if (canSeeSql && output.data().get("sql") instanceof String sql && !sql.isBlank()) {
+            payload.put("sql", sql);
+          }
+          if (output.data().get("freshness") instanceof List<?> fresh && !fresh.isEmpty()) {
+            payload.put("freshness", fresh);
+          }
         }
         events.append(sid, EventType.NODE_DONE, payload);
       }

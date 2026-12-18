@@ -59,6 +59,10 @@ public class QueryController {
     out.put("calibers", c.calibers());
     out.put("datasets", c.datasets());
     out.put("resolvedTime", c.resolvedTime());
+    out.put("metrics", c.metricTraces());
+    out.put("fields", c.fieldTraces());
+    out.put("rowFilters", c.rowFilters());
+    out.put("maskedFields", c.maskedFields());
     out.put("warnings", c.warnings());
     out.put("fingerprint", c.fingerprint());
     if (Access.canSeeSql(scope)) {
@@ -113,7 +117,7 @@ public class QueryController {
         r.rowCount(),
         r.truncated(),
         r.resultId(),
-        r.lineage(),
+        r.lineage().withoutSqlParams(),
         r.warnings(),
         r.cached(),
         "",
