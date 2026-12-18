@@ -645,8 +645,8 @@
     padding: 0.875rem 1.125rem;
   }
 
-  /* Prevent HeroUI's unprefixed .label { color: var(--foreground) } from hiding text on dark buttons */
-  .sidebar .new-task .label {
+  /* Prevent HeroUI's unprefixed .label { color: var(--foreground) } from overriding sidebar nav/button text colors */
+  .sidebar .label {
     color: inherit;
   }
 

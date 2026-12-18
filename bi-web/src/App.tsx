@@ -1,21 +1,5 @@
 import { Alert, Button, Card, Spinner } from '@heroui/react'
-import {
-  BarChart3,
-  Bell,
-  BookOpen,
-  Database,
-  Eye,
-  EyeOff,
-  Layers,
-  Lock,
-  LogOut,
-  Moon,
-  Palette,
-  ShieldCheck,
-  Sun,
-  User,
-  type LucideIcon,
-} from 'lucide-react'
+import { BarChart3, Bell, Eye, EyeOff, Lock, LogOut, Moon, Palette, Sun, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/chat/ChatView'
@@ -49,14 +33,6 @@ type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
 const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission']
-
-const ORG_TAB_ICONS: Record<OrgTab, LucideIcon> = {
-  catalog: BookOpen,
-  datasource: Database,
-  dataset: Layers,
-  steward: ShieldCheck,
-  permission: Lock,
-}
 
 const TAB_TITLES: Record<Tab, string> = {
   chat: '问数',
@@ -758,93 +734,35 @@ export function App() {
         </header>
       )}
 
-      {hideChrome ? (
-        <div
-          className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
-            collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[236px_1fr]'
-          }`}
-        >
-          <Sidebar
-            embedded
-            space={org ? 'org' : 'mine'}
-            onSpaceChange={(s) => go(s === 'org' ? 'catalog' : 'chat')}
-            page={tab}
-            orgTabs={orgTabs}
-            onNavigate={(p) => go(p)}
-            sessions={sessions}
-            current={tab === 'chat' ? current : null}
-            onNewTask={() => go('chat')}
-            onOpenSession={(id) => {
-              setTab('chat')
-              setCurrent(id)
-            }}
-            onSessionChanged={sessionChanged}
-            onSessionDeleted={sessionDeleted}
-            unread={unread}
-            collapsed={collapsed}
-            onToggle={() => setCollapsed((c) => !c)}
-          />
-          <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
-            {org ? orgContent : mineContent}
-          </div>
+      <div
+        className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
+          collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[240px_1fr]'
+        }`}
+      >
+        <Sidebar
+          embedded={hideChrome}
+          space={org ? 'org' : 'mine'}
+          onSpaceChange={hideChrome ? (s) => go(s === 'org' ? 'catalog' : 'chat') : undefined}
+          page={tab}
+          orgTabs={orgTabs}
+          onNavigate={(p) => go(p)}
+          sessions={sessions}
+          current={tab === 'chat' ? current : null}
+          onNewTask={() => go('chat')}
+          onOpenSession={(id) => {
+            setTab('chat')
+            setCurrent(id)
+          }}
+          onSessionChanged={sessionChanged}
+          onSessionDeleted={sessionDeleted}
+          unread={unread}
+          collapsed={collapsed}
+          onToggle={() => setCollapsed((c) => !c)}
+        />
+        <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
+          {org ? orgContent : mineContent}
         </div>
-      ) : org ? (
-        <div className="org flex min-h-0 flex-1 flex-col overflow-auto">
-          <nav
-            aria-label="企业导航"
-            className="org-tabs sticky top-0 z-10 flex shrink-0 items-center gap-1 border-b border-separator bg-surface px-5"
-          >
-            {orgTabs.map(([key, label]) => {
-              const Icon = ORG_TAB_ICONS[key]
-              const active = tab === key
-              return (
-                <button
-                  type="button"
-                  key={key}
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => go(key)}
-                  className={`relative inline-flex cursor-pointer items-center gap-2 border-0 border-b-2 bg-transparent px-3.5 py-3 text-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
-                    active
-                      ? 'border-accent font-semibold text-accent'
-                      : 'border-transparent font-medium text-muted hover:text-foreground'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span>{label}</span>
-                </button>
-              )
-            })}
-          </nav>
-
-          <div className="flex-1">{orgContent}</div>
-        </div>
-      ) : (
-        <div
-          className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
-            collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[240px_1fr]'
-          }`}
-        >
-          <Sidebar
-            page={tab as MinePage}
-            onNavigate={(p) => go(p)}
-            sessions={sessions}
-            current={tab === 'chat' ? current : null}
-            onNewTask={() => go('chat')}
-            onOpenSession={(id) => {
-              setTab('chat')
-              setCurrent(id)
-            }}
-            onSessionChanged={sessionChanged}
-            onSessionDeleted={sessionDeleted}
-            unread={unread}
-            collapsed={collapsed}
-            onToggle={() => setCollapsed((c) => !c)}
-          />
-          <div className="mine-main relative flex min-w-0 flex-col overflow-auto">
-            {mineContent}
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   )
 }
