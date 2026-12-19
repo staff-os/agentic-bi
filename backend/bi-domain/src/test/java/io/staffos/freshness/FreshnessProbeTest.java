@@ -69,6 +69,7 @@ class FreshnessProbeTest {
         ds.joins(),
         timeField,
         ds.freshnessSla(),
-        fields);
+        fields,
+        ds.baseSql());
   }
 }

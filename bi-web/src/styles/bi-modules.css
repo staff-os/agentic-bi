@@ -737,10 +737,21 @@
 
   .table-list input {
     width: 100%;
-    margin-bottom: 0.625rem;
+    margin-bottom: 0.5rem;
   }
 
-  .table-list ul {
+  .bi-ds-tree-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem;
+    flex-wrap: wrap;
+    padding: 0.25rem 0 0.5rem;
+    margin-bottom: 0.375rem;
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .table-list ul.bi-ds-tree {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -748,22 +759,144 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.125rem;
+    gap: 0.25rem;
   }
 
-  .table-list li button {
+  .table-list li.bi-ds-tree-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .table-list .bi-ds-tree .bi-tree-list {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .table-list li button.bi-ds-tree-item {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
     width: 100%;
     text-align: left;
-    border: none !important;
+    border: 1px solid transparent !important;
     background: transparent !important;
-    padding: 0.4375rem 0.625rem !important;
+    padding: 0.375rem 0.5rem !important;
     border-radius: 0.5rem !important;
   }
 
-  .table-list li button[aria-current='true'] {
+  .table-list li button.bi-ds-tree-item:hover {
+    background: var(--surface-secondary) !important;
+  }
+
+  .table-list li button.bi-ds-tree-item[aria-current='true'] {
     background: var(--accent-soft) !important;
+    border-color: var(--border) !important;
+    box-shadow: inset 3px 0 0 0 var(--accent);
     color: var(--accent-soft-foreground) !important;
+  }
+
+  .table-list li button.bi-ds-tree-item[aria-current='true'] .bi-tree-name {
     font-weight: 600;
+  }
+
+  .datasources .table-list button.bi-tree-seg-btn,
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-seg-btn {
+    padding: 0.125rem 0.4375rem;
+    border: none;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+  }
+
+  .datasources .table-list button.bi-tree-seg-btn.active,
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-seg-btn.active {
+    background: var(--surface);
+    color: var(--foreground);
+    font-weight: 600;
+    box-shadow: var(--surface-shadow);
+  }
+
+  .datasources .table-list button.bi-tree-text-btn,
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-text-btn {
+    padding: 0.125rem 0.375rem;
+    border: none;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+  }
+
+  .datasources .table-list button.bi-tree-text-btn:hover:not(:disabled),
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-text-btn:hover:not(:disabled) {
+    background: var(--surface-tertiary);
+    border-color: transparent;
+    color: var(--foreground);
+  }
+
+  .datasources .table-list button.bi-tree-group-btn,
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-group-btn {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    width: 100%;
+    padding: 0.3125rem 0.4375rem;
+    border: none;
+    border-radius: 0.4375rem;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: left;
+  }
+
+  .datasources .table-list button.bi-tree-group-btn:hover:not(:disabled),
+  dialog:not(.bi-dialog) .bi-join-tree-box button.bi-tree-group-btn:hover:not(:disabled) {
+    background: var(--surface-secondary);
+    border-color: transparent;
+  }
+
+  /* Compact tree picker inside JoinDialog */
+  .bi-join-tree-box {
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .bi-join-tree-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.375rem;
+    padding: 0.5rem 0.625rem;
+    background: var(--surface-secondary);
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .bi-join-tree-head input[type='search'] {
+    width: 100%;
+  }
+
+  .bi-join-tree-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+
+  .bi-join-tree-body {
+    max-height: 210px;
+    overflow-y: auto;
+    padding: 0.375rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
   }
 
   .table-detail {
@@ -819,6 +952,143 @@
     border-radius: 0.625rem;
     border: 1px solid var(--border);
     background: var(--surface);
+  }
+
+  /* Custom SQL dataset base source mode & SQL editor */
+  .bi-source-mode-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.625rem;
+    border: 1px solid var(--separator);
+    background: var(--surface-secondary);
+  }
+
+  .bi-source-mode-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .bi-sql-base-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    margin-top: 0.5rem;
+  }
+
+  .bi-sql-textarea {
+    width: 100%;
+    min-height: 7.5rem;
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    background: var(--field-background);
+    color: var(--field-foreground);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  .bi-sql-textarea:focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
+  }
+
+  .bi-sql-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    flex-wrap: wrap;
+  }
+
+  .datasources .bi-sql-actions button:not([class*='button']) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+
+  .bi-sql-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--bi-teal);
+  }
+
+  .bi-sql-result {
+    border: 1px solid var(--border);
+    border-radius: 0.625rem;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .bi-sql-cols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    padding: 0.625rem 0.75rem;
+    background: var(--surface-secondary);
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .bi-sql-col-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--separator);
+    background: var(--surface);
+    font-size: 0.75rem;
+  }
+
+  .bi-sql-preview-scroll {
+    max-height: 220px;
+    overflow: auto;
+  }
+
+  .bi-sql-model-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.875rem 1rem;
+    margin: 0.75rem 0 1rem;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border);
+    background: var(--surface);
+  }
+
+  .bi-sql-model-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--foreground);
+  }
+
+  .bi-sql-model-head h3 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .bi-sql-model-head .muted {
+    font-size: 0.75rem;
+  }
+
+  .bi-sql-readonly {
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    border-radius: 0.5rem;
+    background: var(--surface-secondary);
+    border: 1px solid var(--separator);
+    font-size: 0.8125rem;
+    overflow-x: auto;
+    white-space: pre-wrap;
   }
 
   /* Two-pane dataset base-table tree picker + column quick-preview */
@@ -2263,7 +2533,7 @@
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
   }
 
-  .table-list li button {
+  .table-list li button:not(.bi-tree-group-btn):not(.bi-ds-tree-item) {
     display: flex;
     flex-direction: column;
     align-items: flex-start;

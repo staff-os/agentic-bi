@@ -171,7 +171,7 @@ export function DatasetEditor({
           <p className="muted">
             <span className="mono">{draft.key}</span> · 数据源{' '}
             <span className="mono">{draft.dataSource}</span> · 主表{' '}
-            <span className="mono">{draft.base.table}</span>
+            <span className="mono">{draft.base.sql ? '自定义 SQL' : draft.base.table}</span>
             {view.publishedVersion > 0 &&
               ` · 已发布第 ${view.publishedVersion} 版（${formatTime(view.publishedAt)}，${view.publishedBy ?? ''}）`}
           </p>

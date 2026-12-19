@@ -23,6 +23,7 @@ import io.staffos.modeling.ModelingService.CreateRequest;
 import io.staffos.modeling.ModelingService.JoinSuggestion;
 import io.staffos.modeling.ModelingService.Summary;
 import io.staffos.modeling.ModelingService.View;
+import io.staffos.modeling.SqlDatasets.SqlCheckResult;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -190,6 +191,14 @@ public class DatasetController {
    */
   public record CalcRequest(DatasetSpec draft, FieldSpec field) {}
 
+  /**
+   * A custom SQL query to validate and sample against a data source.
+   *
+   * @param dataSource data source key
+   * @param sql read-only SELECT query
+   */
+  public record SqlCheckRequest(String dataSource, String sql) {}
+
   @GetMapping
   public List<Summary> listDatasets() {
     Scope scope = steward();
@@ -212,6 +221,13 @@ public class DatasetController {
             .map(d -> new DimensionOption(d.key(), d.name(), d.synonyms(), policies.get(d.key())))
             .toList(),
         m.metrics().stream().map(x -> x.key()).toList());
+  }
+
+  @PostMapping("/sql/check")
+  @Audited("dataset.check-sql")
+  public SqlCheckResult checkSql(@RequestBody SqlCheckRequest request) {
+    Scope scope = steward();
+    return service.checkSql(scope.tenant(), request.dataSource(), request.sql());
   }
 
   @PostMapping

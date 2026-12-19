@@ -133,7 +133,9 @@ public final class SyncService {
       byName.putIfAbsent(t.name().toLowerCase(Locale.ROOT), t);
     }
     Map<String, String> aliases = new LinkedHashMap<>();
-    aliases.put(ds.baseAlias(), ds.baseTable());
+    if (!ds.customSql()) {
+      aliases.put(ds.baseAlias(), ds.baseTable());
+    }
     for (Dataset.Join j : ds.joins()) {
       aliases.put(j.alias(), j.table());
     }

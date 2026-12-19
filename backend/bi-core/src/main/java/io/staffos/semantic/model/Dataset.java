@@ -21,12 +21,13 @@ import org.jspecify.annotations.Nullable;
  * @param type single table, star, wide or SQL view
  * @param grain what one base row represents, e.g. "region x channel x day"
  * @param dataSource data source key
- * @param baseTable physical base table
+ * @param baseTable physical base table (empty for SQL view datasets)
  * @param baseAlias alias of the base table in generated SQL
  * @param joins joined lookup tables
  * @param timeField key of the main time field
  * @param freshnessSla how fresh the data is expected to be
  * @param fields fields exposed by the dataset
+ * @param baseSql read-only SQL query when {@code type == SQL_VIEW}, otherwise null
  */
 public record Dataset(
     String key,
@@ -40,11 +41,28 @@ public record Dataset(
     List<Join> joins,
     String timeField,
     String freshnessSla,
-    List<DatasetField> fields) {
+    List<DatasetField> fields,
+    @Nullable String baseSql) {
 
   public Dataset {
+    baseTable = baseTable == null ? "" : baseTable;
     joins = io.staffos.common.Copies.list(joins);
     fields = io.staffos.common.Copies.list(fields);
+  }
+
+  /** Whether this dataset's base is a custom SQL subquery rather than a physical table. */
+  public boolean customSql() {
+    return baseSql != null && !baseSql.isBlank();
+  }
+
+  /** The SQL FROM target for the base relation: {@code (baseSql)} or {@code baseTable}. */
+  public String fromSource() {
+    return customSql() ? "(" + baseSql + ")" : baseTable;
+  }
+
+  /** Human-readable label for the base source in lineage and summaries. */
+  public String baseLabel() {
+    return customSql() ? "自定义 SQL" : baseTable;
   }
 
   public Optional<DatasetField> field(String fieldKey) {

@@ -103,11 +103,15 @@ public final class SpecCompiler {
         // Left out: SpecValidator blocks publishing with the reason.
       }
     }
+    DatasetType dsType =
+        spec.base().customSql()
+            ? DatasetType.SQL_VIEW
+            : spec.joins().isEmpty() ? DatasetType.SINGLE_TABLE : DatasetType.STAR;
     return new Dataset(
         spec.key(),
         spec.name(),
         spec.domain(),
-        spec.joins().isEmpty() ? DatasetType.SINGLE_TABLE : DatasetType.STAR,
+        dsType,
         spec.grain(),
         spec.dataSource(),
         spec.base().table(),
@@ -115,7 +119,8 @@ public final class SpecCompiler {
         joins,
         Objects.requireNonNullElse(spec.timeField(), ""),
         spec.freshnessSla(),
-        fields);
+        fields,
+        spec.base().sql());
   }
 
   /** The join condition, e.g. {@code f.region_code = r.region_code}. */
@@ -193,6 +198,9 @@ public final class SpecCompiler {
       }
     }
     for (String alias : previous.aliases()) {
+      if (alias.equals(previous.base().alias()) && previous.base().customSql()) {
+        continue;
+      }
       String table = previous.tableOf(alias).orElseThrow();
       current
           .table(previous.dataSource(), table)
@@ -260,6 +268,9 @@ public final class SpecCompiler {
   /** Registers column sensitivity for the tables used, unless the YAML model defines them. */
   private static void putTables(SemanticModel.Builder b, DatasetSpec spec, List<TableMeta> tables) {
     for (String alias : spec.aliases()) {
+      if (alias.equals(spec.base().alias()) && spec.base().customSql()) {
+        continue;
+      }
       String table = spec.tableOf(alias).orElseThrow();
       if (b.hasTable(spec.dataSource(), table)) {
         continue;

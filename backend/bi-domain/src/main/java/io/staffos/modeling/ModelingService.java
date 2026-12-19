@@ -16,7 +16,6 @@ import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.KeyPair;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
-import io.staffos.modeling.DatasetSpec.TableRef;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.protocol.SemanticQuery;
@@ -140,7 +139,7 @@ public final class ModelingService {
               d.name(),
               d.domain(),
               d.dataSource(),
-              d.base().table(),
+              d.base().customSql() ? "自定义 SQL" : d.base().table(),
               r.status().name(),
               (int) d.fields().stream().filter(f -> !f.hidden()).count(),
               d.metrics().size(),
@@ -158,7 +157,7 @@ public final class ModelingService {
               ds.name(),
               ds.domain(),
               ds.dataSource(),
-              ds.baseTable(),
+              ds.baseLabel(),
               "CODE",
               ds.fields().size(),
               d.metrics().size(),
@@ -247,14 +246,16 @@ public final class ModelingService {
   // ---------------------------------------------------------------- creating and saving
 
   /**
-   * What the create form asks for.
+   * What the create form asks for. Provide either {@code table} (physical table) or {@code sql}
+   * (read-only SELECT query).
    *
    * @param key dataset key
    * @param name display name
    * @param description description
    * @param domain domain key
    * @param dataSource data source key
-   * @param table base table name
+   * @param table base table name (when creating from a table)
+   * @param sql custom SELECT SQL (when creating from SQL)
    */
   public record CreateRequest(
       String key,
@@ -262,9 +263,30 @@ public final class ModelingService {
       @Nullable String description,
       String domain,
       String dataSource,
-      String table) {}
+      @Nullable String table,
+      @Nullable String sql) {
+    /** Creates a request backed by a physical table. */
+    public CreateRequest(
+        String key,
+        String name,
+        @Nullable String description,
+        String domain,
+        String dataSource,
+        String table) {
+      this(key, name, description, domain, dataSource, table, null);
+    }
+  }
 
-  /** Creates a draft over one table, with fields inferred from its columns. */
+  /** Checks a custom SQL query against {@code dataSource} and returns inferred columns and rows. */
+  public SqlDatasets.SqlCheckResult checkSql(String tenant, String dataSource, String sql) {
+    DataSourceRecord source = dataSources.get(tenant, dataSource);
+    return SqlDatasets.check(
+        dataSources, semantics.current(), tenant, source, modelable(source), sql);
+  }
+
+  /**
+   * Creates a draft over one table or a custom SQL query, with fields inferred from its columns.
+   */
   public synchronized DatasetRecord create(String tenant, String user, CreateRequest req) {
     if (req.key() == null || !KEY.matcher(req.key()).matches()) {
       throw invalid("key", "标识只能使用小写字母、数字和下划线，以字母开头，2–40 个字符");
@@ -281,13 +303,11 @@ public final class ModelingService {
     }
     DataSourceRecord source = dataSources.get(tenant, req.dataSource());
     DataSourceType type = modelable(source);
-    TableMeta table =
-        dataSources.table(tenant, source.key(), schemaOf(tenant, source, req.table()), req.table());
-    if (!SpecValidator.safeTable(table.name(), type)) {
-      throw invalid("table", "表名 " + table.name() + " 含有平台暂不支持的字符或大小写");
-    }
+    SqlDatasets.ResolvedBase resolved =
+        SqlDatasets.resolveCreateBase(dataSources, tenant, source, type, req);
     FieldInference.Result inferred =
-        FieldInference.infer(table, type, "f", Set.of(), Set.of(), model, List.of(), req.key());
+        FieldInference.infer(
+            resolved.meta(), type, "f", Set.of(), Set.of(), model, List.of(), req.key());
     String asked = req.description();
     String description = asked == null ? "" : asked.strip();
     DatasetSpec spec =
@@ -299,7 +319,7 @@ public final class ModelingService {
             source.key(),
             "",
             "",
-            new TableRef(table.name(), "f"),
+            resolved.ref(),
             List.of(),
             FieldInference.timeField(inferred.fields()),
             inferred.fields(),
@@ -326,16 +346,11 @@ public final class ModelingService {
     return r;
   }
 
-  /** Saves a draft. The key, data source and base table cannot change. */
+  /** Saves a draft; physical base tables are immutable, while SQL bases may evolve safely. */
   public synchronized DatasetRecord save(
       String tenant, String user, String key, DatasetSpec draft, long version) {
     DatasetRecord r = editable(tenant, key);
-    DatasetSpec cur = r.draft();
-    if (!draft.key().equals(key)
-        || !draft.dataSource().equals(cur.dataSource())
-        || !draft.base().equals(cur.base())) {
-      throw invalid("base", "数据集的标识、数据源和主表创建后不能修改；需要换主表请新建数据集");
-    }
+    SqlDatasets.checkBaseOnSave(dataSources, tenant, r, draft);
     if (r.version() != version) {
       throw conflict(r);
     }
@@ -366,8 +381,8 @@ public final class ModelingService {
   public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     DataSourceType type = modelable(source);
-    TableMeta base = synced(tenant, source, draft.base().table());
-    TableMeta lookup = synced(tenant, source, table);
+    TableMeta base = SqlDatasets.baseMeta(dataSources, tenant, source, draft);
+    TableMeta lookup = SqlDatasets.synced(dataSources, tenant, source, table);
     if (!SpecValidator.safeTable(lookup.name(), type)) {
       throw invalid("table", "表名 " + lookup.name() + " 含有平台暂不支持的字符或大小写");
     }
@@ -403,13 +418,7 @@ public final class ModelingService {
     if (join.keys().isEmpty()) {
       throw invalid("keys", "请至少设置一对关联键");
     }
-    return dataSources.checkJoin(
-        tenant,
-        source.key(),
-        draft.base().table(),
-        join.table(),
-        join.keys().stream().map(KeyPair::baseColumn).toList(),
-        join.keys().stream().map(KeyPair::lookupColumn).toList());
+    return SqlDatasets.checkJoin(dataSources, tenant, source, draft, join);
   }
 
   /**
@@ -434,9 +443,15 @@ public final class ModelingService {
   public TablePreview preview(String tenant, String key, DatasetSpec draft, Scope scope) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     DataSourceType type = modelable(source);
+    TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
     List<Issue> structural =
         SpecValidator.validate(
-                draft, null, semantics.current(), type, dataSources.tables(tenant, source.key()))
+                draft,
+                null,
+                semantics.current(),
+                type,
+                dataSources.tables(tenant, source.key()),
+                sqlBase)
             .stream()
             .filter(i ->
                 i.blocking() && (i.target().startsWith("join:") || i.target().startsWith("field:")))
@@ -502,8 +517,9 @@ public final class ModelingService {
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
     Optional<DatasetRecord> rec = find(tenant, key);
     DatasetSpec previous = rec.map(DatasetRecord::published).orElse(null);
+    TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
     List<Issue> blocking =
-        SpecValidator.validate(draft, previous, semantics.current(), type, tables).stream()
+        SpecValidator.validate(draft, previous, semantics.current(), type, tables, sqlBase).stream()
             .filter(Issue::blocking)
             .filter(i ->
                 i.target().equals("metric:" + m.key())
@@ -559,9 +575,11 @@ public final class ModelingService {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     DataSourceType type = modelable(source);
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
-    List<Issue> issues =
-        new ArrayList<>(
-            SpecValidator.validate(draft, r.published(), semantics.current(), type, tables));
+    List<Issue> issues = new ArrayList<>();
+    TableMeta sqlBase =
+        SqlDatasets.inspectForValidation(dataSources, tenant, source, draft, issues);
+    issues.addAll(
+        SpecValidator.validate(draft, r.published(), semantics.current(), type, tables, sqlBase));
     Map<String, JoinCheck> checks = new LinkedHashMap<>();
     boolean structural =
         issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));
@@ -707,7 +725,7 @@ public final class ModelingService {
   }
 
   static String from(Dataset ds) {
-    StringBuilder sb = new StringBuilder(ds.baseTable() + " " + ds.baseAlias());
+    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
           .append(j.table())
@@ -746,23 +764,8 @@ public final class ModelingService {
 
   DataSourceRecord sourceOf(String tenant, String key, DatasetSpec draft) {
     DatasetRecord r = editable(tenant, key);
-    if (!r.draft().dataSource().equals(draft.dataSource())
-        || !r.draft().base().equals(draft.base())) {
-      throw invalid("base", "数据集的数据源和主表不能修改");
-    }
+    SqlDatasets.checkSourceCompatible(r.draft(), draft);
     return dataSources.get(tenant, draft.dataSource());
-  }
-
-  private TableMeta synced(String tenant, DataSourceRecord source, String table) {
-    return dataSources.table(tenant, source.key(), schemaOf(tenant, source, table), table);
-  }
-
-  private String schemaOf(String tenant, DataSourceRecord source, String table) {
-    return dataSources.tables(tenant, source.key()).stream()
-        .filter(t -> t.name().equalsIgnoreCase(table))
-        .map(TableMeta::schema)
-        .findFirst()
-        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "表 " + table + " 不存在，请先同步元数据"));
   }
 
   static DataSourceType modelable(DataSourceRecord source) {

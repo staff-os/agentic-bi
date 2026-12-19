@@ -66,9 +66,29 @@ public final class SpecValidator {
       SemanticModel model,
       DataSourceType type,
       List<TableMeta> tables) {
+    return validate(spec, previous, model, type, tables, null);
+  }
+
+  /**
+   * Validates a draft, optionally supplying the inspected column metadata of a SQL base query.
+   *
+   * @param spec the draft
+   * @param previous what is published now, or null
+   * @param model the current semantic layer
+   * @param type the data source's type
+   * @param tables the data source's synced tables
+   * @param sqlBaseMeta inspected columns of {@code spec.base().sql()}, or null
+   */
+  public static List<Issue> validate(
+      DatasetSpec spec,
+      @Nullable DatasetSpec previous,
+      SemanticModel model,
+      DataSourceType type,
+      List<TableMeta> tables,
+      @Nullable TableMeta sqlBaseMeta) {
     List<Issue> out = new ArrayList<>();
     dataset(spec, model, out);
-    Map<String, TableMeta> byAlias = tablesByAlias(spec, type, tables, out);
+    Map<String, TableMeta> byAlias = tablesByAlias(spec, type, tables, sqlBaseMeta, out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
     CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
@@ -112,16 +132,27 @@ public final class SpecValidator {
   }
 
   private static Map<String, TableMeta> tablesByAlias(
-      DatasetSpec spec, DataSourceType type, List<TableMeta> tables, List<Issue> out) {
+      DatasetSpec spec,
+      DataSourceType type,
+      List<TableMeta> tables,
+      @Nullable TableMeta sqlBaseMeta,
+      List<Issue> out) {
     Map<String, TableMeta> byAlias = new java.util.LinkedHashMap<>();
     Set<String> aliases = new HashSet<>();
     for (String alias : spec.aliases()) {
-      String target = alias.equals(spec.base().alias()) ? "dataset" : "join:" + alias;
+      boolean isBase = alias.equals(spec.base().alias());
+      String target = isBase ? "dataset" : "join:" + alias;
       if (!ALIAS.matcher(alias).matches()) {
         out.add(Issue.error(target, "别名 " + alias + " 只能是小写字母开头的字母、数字、下划线"));
       }
       if (!aliases.add(alias)) {
         out.add(Issue.error(target, "别名 " + alias + " 重复"));
+        continue;
+      }
+      if (isBase && spec.base().customSql()) {
+        if (sqlBaseMeta != null) {
+          byAlias.put(alias, sqlBaseMeta);
+        }
         continue;
       }
       String table = spec.tableOf(alias).orElseThrow();

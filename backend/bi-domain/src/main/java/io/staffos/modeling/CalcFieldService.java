@@ -120,6 +120,9 @@ public final class CalcFieldService {
     if (field.calculated()) {
       return values(tenant, key, draft, field, limit);
     }
+    if (draft.base().customSql() && field.alias().equals(draft.base().alias())) {
+      return sqlBaseValues(tenant, key, draft, field, limit);
+    }
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String table =
         draft
@@ -128,6 +131,29 @@ public final class CalcFieldService {
                 new BiException(
                     ErrorCode.INVALID_REQUEST, "字段所在的表已不在数据集中", Map.of("field", "field")));
     return dataSources.distinctValues(tenant, source.key(), table, field.column(), limit);
+  }
+
+  private List<ValueCount> sqlBaseValues(
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+    DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
+    Dataset ds =
+        SpecCompiler.dataset(draft, SpecCompiler.dialect(ModelingService.modelable(source)));
+    String expr = field.alias() + "." + field.column();
+    String sql =
+        "SELECT "
+            + expr
+            + " AS v, COUNT(*) AS n FROM "
+            + ModelingService.from(ds)
+            + " WHERE "
+            + expr
+            + " IS NOT NULL GROUP BY "
+            + expr
+            + " ORDER BY n DESC LIMIT "
+            + limit;
+    TablePreview p = dataSources.select(tenant, source.key(), sql, List.of(), Map.of(), limit);
+    return p.rows().stream()
+        .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
+        .toList();
   }
 
   private List<ValueCount> values(

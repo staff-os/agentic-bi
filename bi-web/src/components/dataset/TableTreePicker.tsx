@@ -20,7 +20,7 @@ import {
   type TableTypeFilter,
 } from '../../lib/tableTree'
 
-function HighlightText({ text, query }: { text: string; query: string }) {
+export function HighlightText({ text, query }: { text: string; query: string }) {
   const segments = splitHighlight(text, query)
   if (segments.length === 1 && !segments[0]?.match) return <>{text}</>
   return (
@@ -406,6 +406,197 @@ export function TableTreePicker({
               )}
             </div>
           </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * Compact single-pane searchable tree selector (used inside JoinDialog for picking lookup tables).
+ */
+export function CompactTableTreePicker({
+  tables,
+  selectedTable,
+  onSelect,
+  ariaLabel = '维表',
+}: {
+  tables: TableSummary[]
+  selectedTable: string
+  onSelect: (tableName: string) => void
+  ariaLabel?: string
+}) {
+  const [query, setQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState<TableTypeFilter>('ALL')
+  const [groupMode, setGroupMode] = useState<TableGroupMode>('auto')
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
+
+  const tree = useMemo(
+    () => buildTableTree(tables, { query, typeFilter, groupMode, preferLayer: 'dim' }),
+    [tables, query, typeFilter, groupMode],
+  )
+  const defaultExpanded = useMemo(
+    () => initialExpandedGroups(tree.groups, selectedTable),
+    [tree.groups, selectedTable],
+  )
+  const searching = query.trim().length > 0
+  const isGroupOpen = (groupId: string) =>
+    searching ? true : (expandedOverrides[groupId] ?? defaultExpanded.has(groupId))
+  const showTypeFilter = tree.hasViews && tree.hasTables
+  const isFiltered = searching || typeFilter !== 'ALL'
+
+  return (
+    <div className="bi-join-tree-box">
+      <div className="bi-join-tree-head">
+        <input
+          type="search"
+          aria-label={`搜索${ariaLabel}`}
+          placeholder="搜索表名、Schema 或注释"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="bi-join-tree-meta">
+          <span className="bi-tree-count bi-num">
+            {isFiltered
+              ? `匹配 ${tree.matchedCount} / ${tree.totalCount} 张`
+              : `共 ${tree.totalCount} 张表`}
+          </span>
+          <div className="bi-tree-bar-controls">
+            {showTypeFilter && (
+              <div className="bi-tree-segmented" role="group" aria-label="按对象类型筛选">
+                {(
+                  [
+                    ['ALL', '全部'],
+                    ['TABLE', '表'],
+                    ['VIEW', '视图'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`bi-tree-seg-btn${typeFilter === value ? ' active' : ''}`}
+                    aria-pressed={typeFilter === value}
+                    onClick={() => setTypeFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {tree.canSwitchMode && (
+              <div className="bi-tree-segmented" role="group" aria-label="分组方式">
+                <button
+                  type="button"
+                  className={`bi-tree-seg-btn${tree.mode === 'schema' ? ' active' : ''}`}
+                  aria-pressed={tree.mode === 'schema'}
+                  onClick={() => {
+                    setGroupMode('schema')
+                    setExpandedOverrides({})
+                  }}
+                >
+                  Schema
+                </button>
+                <button
+                  type="button"
+                  className={`bi-tree-seg-btn${tree.mode === 'layer' ? ' active' : ''}`}
+                  aria-pressed={tree.mode === 'layer'}
+                  onClick={() => {
+                    setGroupMode('layer')
+                    setExpandedOverrides({})
+                  }}
+                >
+                  分层
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="bi-join-tree-body" role="radiogroup" aria-label={ariaLabel}>
+        {tree.groups.length === 0 ? (
+          <div className="bi-tree-empty">
+            <p className="muted">
+              {tables.length === 0 ? '没有可关联的其他表' : '未找到匹配的数据表'}
+            </p>
+            {isFiltered && (
+              <button
+                type="button"
+                className="bi-tree-text-btn"
+                onClick={() => {
+                  setQuery('')
+                  setTypeFilter('ALL')
+                }}
+              >
+                清除筛选
+              </button>
+            )}
+          </div>
+        ) : (
+          tree.groups.map((group) => {
+            const open = isGroupOpen(group.id)
+            return (
+              <div key={group.id} className="bi-tree-group">
+                <button
+                  type="button"
+                  className="bi-tree-group-btn"
+                  aria-expanded={open}
+                  onClick={() => setExpandedOverrides((prev) => ({ ...prev, [group.id]: !open }))}
+                >
+                  <span className="bi-tree-chevron" aria-hidden="true">
+                    {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </span>
+                  <span className="bi-tree-group-icon" aria-hidden="true">
+                    {group.kind === 'schema' ? <Database size={13} /> : <Layers size={13} />}
+                  </span>
+                  <span className={`bi-tree-group-label${group.kind === 'schema' ? ' mono' : ''}`}>
+                    {group.label}
+                  </span>
+                  {group.hint && <span className="bi-tree-group-hint">{group.hint}</span>}
+                  <span className="bi-tree-group-count bi-num">{group.tables.length}</span>
+                </button>
+                {open && (
+                  <ul className="bi-tree-list">
+                    {group.tables.map((t) => {
+                      const checked = selectedTable === t.name
+                      return (
+                        <li key={tableKey(t)}>
+                          <label className={`bi-tree-item${checked ? ' picked' : ''}`}>
+                            <input
+                              type="radio"
+                              name="join-table"
+                              value={t.name}
+                              checked={checked}
+                              onChange={() => onSelect(t.name)}
+                            />
+                            <span className="bi-tree-item-icon" aria-hidden="true">
+                              {t.type === 'VIEW' ? <Eye size={13} /> : <Table2 size={13} />}
+                            </span>
+                            <span className="bi-tree-item-main">
+                              <span className="bi-tree-item-top">
+                                <span className="bi-tree-name mono">
+                                  <HighlightText text={t.name} query={query} />
+                                </span>
+                                {t.type === 'VIEW' && <span className="bi-tree-badge">视图</span>}
+                              </span>
+                              <span className="bi-tree-remarks muted">
+                                {t.remarks ? (
+                                  <HighlightText text={t.remarks} query={query} />
+                                ) : (
+                                  '无注释'
+                                )}
+                              </span>
+                            </span>
+                            <span className="bi-tree-cols bi-num">{t.columnCount} 列</span>
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )
+          })
         )}
       </div>
     </div>

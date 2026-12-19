@@ -206,7 +206,7 @@ public final class MetricQueries {
               ds.domain(),
               domainName(m, ds.domain()),
               ds.dataSource(),
-              ds.baseTable(),
+              ds.baseLabel(),
               defaultTime,
               fields,
               dims));
@@ -367,7 +367,7 @@ public final class MetricQueries {
           .ifPresent(f -> fields.add(CaliberText.field(k, ds) + "（" + column(f.expr()) + "）"));
     }
     return new MetricLineage(
-        ds.key(), ds.name(), ds.dataSource(), ds.baseTable(), fields, List.of());
+        ds.key(), ds.name(), ds.dataSource(), ds.baseLabel(), fields, List.of());
   }
 
   private List<MetricUse> uses(SemanticModel m, String key, Scope scope) {

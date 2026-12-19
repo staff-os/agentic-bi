@@ -66,6 +66,7 @@ import type {
   JoinSuggestion,
   Options,
   PublishResult,
+  SqlCheckResult,
   Validation,
 } from './dataset'
 import type { CalcCheck, GroupCount } from './calc'
@@ -443,6 +444,8 @@ function datasetApi() {
   return {
     list: () => call<DatasetSummary[]>(base),
     options: () => call<Options>(`${base}/options`),
+    checkSql: (dataSource: string, sql: string) =>
+      post<SqlCheckResult>(`${base}/sql/check`, { dataSource, sql }),
     create: (request: CreateRequest) => post<DatasetView>(base, request),
     get: (key: string) => call<DatasetView>(one(key)),
     save: (key: string, version: number, draft: DatasetSpec) =>

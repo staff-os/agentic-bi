@@ -37,6 +37,40 @@ public final class TableProfiler {
       Duration timeout)
       throws SQLException {
     String q = quote(c);
+    return checkJoinFrom(
+        c, quoted(base, q), lookup, baseColumns, lookupColumns, sampleRows, timeout);
+  }
+
+  /**
+   * Checks a join from a validated read-only SQL base query to {@code lookup}.
+   *
+   * @param baseSql validated read-only SQL subquery (without surrounding parentheses)
+   * @param baseColumns base result columns, pairwise equal to {@code lookupColumns}
+   * @param sampleRows how many base rows to look at for the match rate
+   */
+  public static JoinCheck checkJoinSql(
+      Connection c,
+      String baseSql,
+      String lookup,
+      List<String> baseColumns,
+      List<String> lookupColumns,
+      int sampleRows,
+      Duration timeout)
+      throws SQLException {
+    return checkJoinFrom(
+        c, "(" + baseSql + ") bi_sq", lookup, baseColumns, lookupColumns, sampleRows, timeout);
+  }
+
+  private static JoinCheck checkJoinFrom(
+      Connection c,
+      String baseFrom,
+      String lookup,
+      List<String> baseColumns,
+      List<String> lookupColumns,
+      int sampleRows,
+      Duration timeout)
+      throws SQLException {
+    String q = quote(c);
     StringJoiner keys = new StringJoiner(", ");
     StringJoiner notNull = new StringJoiner(" AND ");
     for (String col : lookupColumns) {
@@ -80,7 +114,7 @@ public final class TableProfiler {
             + ") FROM (SELECT "
             + sampleCols
             + " FROM "
-            + quoted(base, q)
+            + baseFrom
             + " LIMIT "
             + sampleRows
             + ") b LEFT JOIN (SELECT DISTINCT "

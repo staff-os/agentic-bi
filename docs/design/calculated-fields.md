@@ -190,10 +190,14 @@ PUT  /api/v1/datasets/{key}/draft        可修改 base.sql（选表的主表仍
 - 多字段组合分组（用 `CASE WHEN` 计算字段）；分组字段的层级。
 - 计算字段作为时间字段或行权限字段。
 
-## 10. 实现说明（v1）
+## 10. 实现说明
 
-本次交付计算字段与分组字段；**SQL 数据集推迟到下一个功能**，上文 4.4、5.3 和接口中与 SQL 有关的部分届时实现。
+计算字段、分组字段与 **SQL 数据集**均已完成全链路交付：
 
+- **SQL 数据集**：
+  - `bi-engine` 新增 `SqlDatasetInspector`（基于 Apache Calcite `SqlParser` 校验单条只读 `SELECT` / `WITH` / 集合运算，拒绝分号、DML/DDL、`SELECT ... INTO`、`FOR UPDATE` 及未同步表/系统表；在只读连接上以 `SELECT * FROM (<sql>) bi_sql_q` 抽样最多 20 行，校验列数 ≤ 300、合法标识别名且无重复列）与 `TableProfiler.checkJoinSql`；`SemanticCompiler` / `FreshnessProbe` / `LineageBuilder` 通过 `Dataset.fromSource()` / `baseLabel()` 统一支持 `DatasetType.SQL_VIEW`。
+  - `bi-domain` 新增 `SqlDatasets`（SQL 检查推断角色与显示名、创建/更新 SQL 主表、修改 SQL 时阻止删除现有字段/关联键/已发布指标正在使用的列）并在 `CalcFieldService` 中支持 SQL 主表维度取值采集；`bi-app` 暴露 `POST /api/v1/datasets/sql/check`（带审计 `dataset.check-sql`）并扩展 `POST /api/v1/datasets` 与 `PUT /api/v1/datasets/{key}`。
+  - `bi-web` 在 `DatasetCreate` 提供「主表来源：选择表 / 写 SQL」与实时检查/20 行预览，在 `ModelTab` 提供「自定义 SQL 主表」编辑器及关联维表支持。
 - **表达式**：`CalcExpression` 手写词法与递归下降语法分析，报错带字符位置（「第 1 个字符：未知字段「访客」」）；`CalcSql` 按 h2 / postgres / mysql / starrocks 翻译，除法写成 `CAST(a AS DOUBLE PRECISION) / NULLIF(b, 0)`，布尔结果的维度翻译成「是 / 否」，引用其他计算字段时内联（最多 3 层，最多 20 个引用）。
 - **分组字段**：按取值翻译为 `CASE … IN (…)`，按区间翻译为 `CASE WHEN x < b1 …`；分档名默认「< 100」「100–500」「≥ 500」，可改名。
 - **语义层**：`DatasetField` 新增 `uses`（表达式用到的表别名），查询编译按它关联维表；语义模型校验要求计算字段的 `uses` 都属于本数据集、表达式不含 `;`、`--`、`/*`；计算字段不能作为行权限条件（`PermissionRules`）。

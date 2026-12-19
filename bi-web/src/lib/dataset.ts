@@ -11,6 +11,25 @@ export type DatasetStatus = 'DRAFT' | 'PUBLISHED' | 'CHANGED' | 'FAILED' | 'CODE
 export interface TableRef {
   table: string
   alias: string
+  sql?: string | null
+}
+
+/** Whether a dataset base is backed by custom SQL rather than a physical table. */
+export function isSqlBase(base: TableRef): boolean {
+  return Boolean(base.sql && base.sql.trim().length > 0)
+}
+
+export interface SqlCheckColumn {
+  name: string
+  dataType: string
+  role: Role | string
+  suggestedName: string
+}
+
+export interface SqlCheckResult {
+  columns: SqlCheckColumn[]
+  rows: unknown[][]
+  referencedTables: string[]
 }
 
 export interface KeyPair {
@@ -160,6 +179,7 @@ export interface CreateRequest {
   domain: string
   dataSource: string
   table: string
+  sql?: string | null
 }
 
 export interface JoinSuggestion {

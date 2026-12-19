@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, Database, Eye, Layers, Table2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   SSL_LABEL,
@@ -13,6 +14,14 @@ import {
   type TestResult,
   type Usage,
 } from '../../lib/datasource'
+import {
+  buildTableTree,
+  initialExpandedGroups,
+  tableKey,
+  type TableGroupMode,
+  type TableTypeFilter,
+} from '../../lib/tableTree'
+import { HighlightText } from '../dataset/TableTreePicker'
 import { StatusBadge } from './DataSourcesView'
 import { SyncSchedule } from './SyncSchedule'
 
@@ -224,6 +233,9 @@ function TablesTab({
 }) {
   const [tables, setTables] = useState<TableSummary[] | null>(null)
   const [q, setQ] = useState('')
+  const [typeFilter, setTypeFilter] = useState<TableTypeFilter>('ALL')
+  const [groupMode, setGroupMode] = useState<TableGroupMode>('auto')
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
   const [selected, setSelected] = useState<TableMeta | null>(null)
   const [preview, setPreview] = useState<TablePreview | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -252,13 +264,21 @@ function TablesTab({
     }
   }
 
-  const needle = q.trim().toLowerCase()
-  const shown = (tables ?? []).filter(
-    (t) =>
-      !needle ||
-      t.name.toLowerCase().includes(needle) ||
-      (t.remarks ?? '').toLowerCase().includes(needle),
+  const tree = useMemo(
+    () => buildTableTree(tables ?? [], { query: q, typeFilter, groupMode }),
+    [tables, q, typeFilter, groupMode],
   )
+  const defaultExpanded = useMemo(
+    () => initialExpandedGroups(tree.groups, selected?.name ?? ''),
+    [tree.groups, selected?.name],
+  )
+  const searching = q.trim().length > 0
+  const isGroupOpen = (groupId: string) =>
+    searching ? true : (expandedOverrides[groupId] ?? defaultExpanded.has(groupId))
+  const allExpanded = tree.groups.length > 0 && tree.groups.every((g) => isGroupOpen(g.id))
+  const showTypeFilter = tree.hasViews && tree.hasTables
+  const isFiltered = searching || typeFilter !== 'ALL'
+
   if (tables?.length === 0) {
     return (
       <p className="empty">
@@ -272,27 +292,142 @@ function TablesTab({
         <input
           type="search"
           aria-label="搜索表"
-          placeholder="表名或注释"
+          placeholder="表名、Schema 或注释"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        {tables && tables.length > 0 && (
+          <div className="bi-ds-tree-bar">
+            <span className="bi-tree-count bi-num">
+              {isFiltered
+                ? `匹配 ${tree.matchedCount} / ${tree.totalCount}`
+                : `共 ${tree.totalCount} 张`}
+            </span>
+            <div className="bi-tree-bar-controls">
+              {showTypeFilter && (
+                <div className="bi-tree-segmented" role="group" aria-label="按对象类型筛选">
+                  {(
+                    [
+                      ['ALL', '全部'],
+                      ['TABLE', '表'],
+                      ['VIEW', '视图'],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`bi-tree-seg-btn${typeFilter === value ? ' active' : ''}`}
+                      aria-pressed={typeFilter === value}
+                      onClick={() => setTypeFilter(value)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {tree.canSwitchMode && (
+                <div className="bi-tree-segmented" role="group" aria-label="分组方式">
+                  <button
+                    type="button"
+                    className={`bi-tree-seg-btn${tree.mode === 'schema' ? ' active' : ''}`}
+                    aria-pressed={tree.mode === 'schema'}
+                    onClick={() => {
+                      setGroupMode('schema')
+                      setExpandedOverrides({})
+                    }}
+                  >
+                    Schema
+                  </button>
+                  <button
+                    type="button"
+                    className={`bi-tree-seg-btn${tree.mode === 'layer' ? ' active' : ''}`}
+                    aria-pressed={tree.mode === 'layer'}
+                    onClick={() => {
+                      setGroupMode('layer')
+                      setExpandedOverrides({})
+                    }}
+                  >
+                    分层
+                  </button>
+                </div>
+              )}
+              {tree.groups.length > 1 && !searching && (
+                <button
+                  type="button"
+                  className="bi-tree-text-btn"
+                  onClick={() => {
+                    const target = !allExpanded
+                    const next: Record<string, boolean> = {}
+                    for (const g of tree.groups) next[g.id] = target
+                    setExpandedOverrides(next)
+                  }}
+                >
+                  {allExpanded ? '收起' : '展开'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         {tables === null && <p role="status">加载中…</p>}
-        <ul aria-label="表">
-          {shown.map((t) => (
-            <li key={`${t.schema}.${t.name}`}>
-              <button
-                type="button"
-                aria-current={selected?.name === t.name && selected.schema === t.schema}
-                onClick={() => open(t)}
-              >
-                <span className="mono">{t.name}</span>
-                {t.type === 'VIEW' && <span className="badge">视图</span>}
-                <span className="muted">
-                  {t.schema} · {t.columnCount} 列{t.remarks ? ` · ${t.remarks}` : ''}
-                </span>
-              </button>
-            </li>
-          ))}
+        <ul aria-label="表" className="bi-ds-tree">
+          {tree.groups.map((group) => {
+            const isOpen = isGroupOpen(group.id)
+            return (
+              <li key={group.id} className="bi-ds-tree-group">
+                <button
+                  type="button"
+                  className="bi-tree-group-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => setExpandedOverrides((prev) => ({ ...prev, [group.id]: !isOpen }))}
+                >
+                  <span className="bi-tree-chevron" aria-hidden="true">
+                    {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </span>
+                  <span className="bi-tree-group-icon" aria-hidden="true">
+                    {group.kind === 'schema' ? <Database size={13} /> : <Layers size={13} />}
+                  </span>
+                  <span className={`bi-tree-group-label${group.kind === 'schema' ? ' mono' : ''}`}>
+                    {group.label}
+                  </span>
+                  <span className="bi-tree-group-count bi-num">{group.tables.length}</span>
+                </button>
+                {isOpen && (
+                  <ul className="bi-tree-list">
+                    {group.tables.map((t) => (
+                      <li key={tableKey(t)}>
+                        <button
+                          type="button"
+                          className="bi-ds-tree-item"
+                          aria-current={selected?.name === t.name && selected.schema === t.schema}
+                          onClick={() => open(t)}
+                        >
+                          <span className="bi-tree-item-icon" aria-hidden="true">
+                            {t.type === 'VIEW' ? <Eye size={13} /> : <Table2 size={13} />}
+                          </span>
+                          <span className="bi-tree-item-main">
+                            <span className="bi-tree-item-top">
+                              <span className="bi-tree-name mono">
+                                <HighlightText text={t.name} query={q} />
+                              </span>
+                              {t.type === 'VIEW' && <span className="bi-tree-badge">视图</span>}
+                            </span>
+                            <span className="bi-tree-remarks muted">
+                              {t.remarks ? (
+                                <HighlightText text={t.remarks} query={q} />
+                              ) : (
+                                `${t.schema || 'default'} · ${t.columnCount} 列`
+                              )}
+                            </span>
+                          </span>
+                          <span className="bi-tree-cols bi-num">{t.columnCount}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            )
+          })}
         </ul>
       </div>
       <div className="table-detail">

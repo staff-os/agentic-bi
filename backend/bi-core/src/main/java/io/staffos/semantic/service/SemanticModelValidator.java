@@ -88,6 +88,7 @@ public final class SemanticModelValidator {
     if (model.dataSource(ds.dataSource()).isEmpty()) {
       problems.add(what + ": data source " + ds.dataSource() + " does not exist");
     }
+    checkBaseSql(ds, what, problems);
     Set<String> aliases = new HashSet<>();
     aliases.add(ds.baseAlias());
     for (var j : ds.joins()) {
@@ -126,6 +127,16 @@ public final class SemanticModelValidator {
     }
     if (ds.field(ds.timeField()).isEmpty()) {
       problems.add(what + ": time field " + ds.timeField() + " is not a field");
+    }
+  }
+
+  private static void checkBaseSql(Dataset ds, String what, List<String> problems) {
+    if (!ds.customSql()) {
+      return;
+    }
+    String sql = ds.baseSql();
+    if (sql != null && (sql.length() > 20_000 || sql.contains(";"))) {
+      problems.add(what + ": baseSql is invalid");
     }
   }
 

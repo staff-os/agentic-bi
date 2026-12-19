@@ -76,6 +76,17 @@ describe('tableTree helpers', () => {
       ['事实表', ['fct_inventory_di', 'fct_trade_di', 'fct_traffic_di']],
       ['维度表', ['dim_channel_group', 'dim_region']],
     ])
+
+    const dimFirst = buildTableTree(tables, {
+      query: '',
+      typeFilter: 'ALL',
+      groupMode: 'auto',
+      preferLayer: 'dim',
+    })
+    expect(dimFirst.groups.map((g) => [g.label, g.hint])).toEqual([
+      ['维度表', '推荐作为维表'],
+      ['事实表', '事实表'],
+    ])
   })
 
   it('auto-groups multi-schema tables by schema and allows switching to layer mode', () => {
