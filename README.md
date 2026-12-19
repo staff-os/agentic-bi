@@ -26,9 +26,9 @@
 - **零门槛本地开箱体验**：内置演示数仓与 5 个角色账号，**不配置任何大模型 API Key 也能完整体验**全部问数、归因、看板与治理闭环。
 
 <p align="center">
-  <img src="docs/assets/screenshot-attribution.png" alt="agentic-bi 深度异动归因报告与隔离审查" width="96%" />
+  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi 双栏问数与隔离审查、口径溯源" width="96%" />
   <br />
-  <em>深度异动归因报告：自动拆解省份与渠道贡献、关联运维事件单，并由架构强隔离的审查 Agent（<code>bi-review</code>）逐处核验数字</em>
+  <em>双栏研报与隔离审查、口径溯源：左侧呈现自然语言问数结论、趋势图表与推荐追问；右侧「口径溯源」三层递进展示已确权的指标口径定义（<code>gmv@v2</code>）、实际取数时间窗与新鲜度、字段级物理表列溯源矩阵，以及已注入行列级权限的可展开编译 SQL</em>
 </p>
 
 ---
