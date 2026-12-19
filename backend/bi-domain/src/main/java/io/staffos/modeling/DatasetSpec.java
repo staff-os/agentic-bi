@@ -168,12 +168,28 @@ public record DatasetSpec(
   }
 
   /**
-   * A table and the alias it has in generated SQL.
+   * A table (or custom SQL subquery) and the alias it has in generated SQL.
    *
-   * @param table table name as synced from the data source
+   * @param table table name as synced from the data source (empty for custom SQL datasets)
    * @param alias lower-case alias, unique in the dataset
+   * @param sql read-only SQL query when the base is custom SQL, otherwise null
    */
-  public record TableRef(String table, String alias) {}
+  public record TableRef(String table, String alias, @Nullable String sql) {
+    public TableRef {
+      table = table == null ? "" : table;
+      sql = sql == null || sql.isBlank() ? null : sql.strip();
+    }
+
+    /** Reference to a physical table (no custom SQL). */
+    public TableRef(String table, String alias) {
+      this(table, alias, null);
+    }
+
+    /** Whether this base is backed by a custom SQL query rather than a physical table. */
+    public boolean customSql() {
+      return sql != null && !sql.isBlank();
+    }
+  }
 
   /**
    * A lookup table joined to the base table.

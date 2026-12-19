@@ -1,0 +1,422 @@
+package io.staffos.datasource.jdbc;
+
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.datasource.SqlDatasetCheck;
+import io.staffos.datasource.TableMeta;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.apache.calcite.avatica.util.Casing;
+import org.apache.calcite.sql.SqlBasicCall;
+import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlIdentifier;
+import org.apache.calcite.sql.SqlJoin;
+import org.apache.calcite.sql.SqlKind;
+import org.apache.calcite.sql.SqlNode;
+import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlOrderBy;
+import org.apache.calcite.sql.SqlSelect;
+import org.apache.calcite.sql.SqlWith;
+import org.apache.calcite.sql.SqlWithItem;
+import org.apache.calcite.sql.parser.SqlParseException;
+import org.apache.calcite.sql.parser.SqlParser;
+import org.apache.calcite.sql.validate.SqlConformanceEnum;
+
+/**
+ * Validates and inspects a user-authored read-only SQL query for a custom SQL dataset.
+ *
+ * <p>Uses Apache Calcite's parser (never keyword matching) to enforce: a single read-only query
+ * ({@code SELECT} / {@code WITH} / set operations), no semicolons or DML/DDL, and every referenced
+ * physical table must exist in the data source's synced metadata. Then probes the query on a
+ * read-only connection as {@code SELECT * FROM (<sql>) bi_sql_q} to capture up to 20 sample rows
+ * and validate result column names.
+ */
+public final class SqlDatasetInspector {
+  /** Maximum character length of a dataset SQL query. */
+  public static final int MAX_SQL_LENGTH = 20_000;
+
+  /** Maximum result columns allowed on a SQL dataset. */
+  public static final int MAX_COLUMNS = 300;
+
+  /** Maximum sample rows returned by a check. */
+  public static final int SAMPLE_ROWS = 20;
+
+  /** Timeout for probing a SQL dataset query. */
+  public static final Duration CHECK_TIMEOUT = Duration.ofSeconds(30);
+
+  private static final Pattern SAFE_COLUMN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+  private static final Pattern FOR_UPDATE =
+      Pattern.compile("(?i)\\bFOR\\s+(UPDATE|SHARE|NO\\s+KEY\\s+UPDATE|KEY\\s+SHARE)\\b");
+  private static final Pattern SELECT_INTO =
+      Pattern.compile("(?i)\\bSELECT\\b[\\s\\S]*?\\bINTO\\b");
+
+  private static final SqlParser.Config PARSER =
+      SqlParser.config()
+          .withUnquotedCasing(Casing.UNCHANGED)
+          .withQuotedCasing(Casing.UNCHANGED)
+          .withCaseSensitive(false)
+          .withConformance(SqlConformanceEnum.LENIENT);
+
+  private SqlDatasetInspector() {}
+
+  /**
+   * Parses and validates {@code rawSql} against {@code syncedTables}, returning referenced physical
+   * table names. Throws {@link BiException} with {@code details.field = "sql"} on any violation.
+   */
+  public static List<String> validateSyntaxAndTables(String rawSql, List<TableMeta> syncedTables) {
+    if (rawSql == null || rawSql.isBlank()) {
+      throw sqlError("请填写 SQL 查询语句");
+    }
+    String sql = rawSql.strip();
+    if (sql.length() > MAX_SQL_LENGTH) {
+      throw sqlError("SQL 长度不能超过 " + MAX_SQL_LENGTH + " 个字符");
+    }
+    String strippedLiterals = stripStringLiteralsAndComments(sql);
+    if (strippedLiterals.contains(";")) {
+      throw sqlError("SQL 只能是一条 SELECT 语句，不能包含分号「;」");
+    }
+    if (FOR_UPDATE.matcher(strippedLiterals).find()) {
+      throw sqlError("SQL 不能包含 FOR UPDATE / FOR SHARE 锁语句");
+    }
+    if (SELECT_INTO.matcher(strippedLiterals).find()) {
+      throw sqlError("SQL 不能包含 SELECT ... INTO 写表语句");
+    }
+
+    SqlNode root = parseSingleQuery(sql);
+    checkTopSelectAliases(root);
+    Set<String> cteNames = new HashSet<>();
+    collectCteNames(root, cteNames);
+    Set<String> refs = new LinkedHashSet<>();
+    collectTables(root, cteNames, refs);
+    if (refs.isEmpty()) {
+      throw sqlError("SQL 至少需要引用一张已同步的数据表");
+    }
+
+    Set<String> allowedNames = new HashSet<>();
+    for (TableMeta t : syncedTables) {
+      allowedNames.add(t.name().toLowerCase(Locale.ROOT));
+      if (!t.schema().isEmpty()) {
+        allowedNames.add(t.qualifiedName().toLowerCase(Locale.ROOT));
+      }
+    }
+    List<String> matched = new ArrayList<>();
+    for (String ref : refs) {
+      String lower = ref.toLowerCase(Locale.ROOT);
+      if (!allowedNames.contains(lower)) {
+        throw sqlError("表「" + ref + "」不在该数据源已同步的元数据中，请先同步或检查表名");
+      }
+      matched.add(ref);
+    }
+    return matched;
+  }
+
+  /** Validates {@code rawSql} and runs a 20-row read-only probe over {@code connection}. */
+  public static SqlDatasetCheck inspect(
+      Connection connection, String rawSql, List<TableMeta> syncedTables) throws SQLException {
+    String sql = rawSql == null ? "" : rawSql.strip();
+    List<String> refs = validateSyntaxAndTables(sql, syncedTables);
+    String wrapped = "SELECT * FROM (" + sql + ") bi_sql_q";
+    try (PreparedStatement ps = connection.prepareStatement(wrapped)) {
+      ps.setMaxRows(SAMPLE_ROWS);
+      ps.setFetchSize(SAMPLE_ROWS);
+      ps.setQueryTimeout((int) Math.max(1, CHECK_TIMEOUT.toSeconds()));
+      try (ResultSet rs = ps.executeQuery()) {
+        ResultSetMetaData md = rs.getMetaData();
+        int count = md.getColumnCount();
+        if (count == 0) {
+          throw sqlError("SQL 查询未返回任何列");
+        }
+        if (count > MAX_COLUMNS) {
+          throw sqlError("SQL 结果最多支持 " + MAX_COLUMNS + " 列，当前返回 " + count + " 列");
+        }
+        List<TableMeta.Column> columns = new ArrayList<>(count);
+        Set<String> seen = new HashSet<>();
+        for (int i = 1; i <= count; i++) {
+          String label = md.getColumnLabel(i);
+          if (label == null || !SAFE_COLUMN.matcher(label).matches()) {
+            throw sqlError("第 " + i + " 列的列名「" + label + "」不合法；表达式列请使用 AS 指定英文/数字/下划线别名（以字母开头）");
+          }
+          String lower = label.toLowerCase(Locale.ROOT);
+          if (!seen.add(lower)) {
+            throw sqlError("结果中存在重复列名「" + label + "」，请使用 AS 指定唯一别名");
+          }
+          String typeName = md.getColumnTypeName(i);
+          boolean nullable = md.isNullable(i) != ResultSetMetaData.columnNoNulls;
+          columns.add(
+              new TableMeta.Column(
+                  lower,
+                  typeName == null || typeName.isBlank() ? "VARCHAR" : typeName,
+                  nullable,
+                  false,
+                  null));
+        }
+        List<List<Object>> rows = new ArrayList<>();
+        while (rs.next() && rows.size() < SAMPLE_ROWS) {
+          List<Object> row = new ArrayList<>(count);
+          for (int i = 1; i <= count; i++) {
+            row.add(PreviewReader.formatValue(rs.getObject(i)));
+          }
+          rows.add(row);
+        }
+        return new SqlDatasetCheck(sql, columns, rows, refs);
+      }
+    }
+  }
+
+  private static SqlNode parseSingleQuery(String sql) {
+    SqlNodeList list;
+    try {
+      list = SqlParser.create(sql, PARSER).parseStmtList();
+    } catch (SqlParseException e) {
+      throw sqlError("SQL 语法有误：" + firstLine(e.getMessage()));
+    }
+    if (list.size() != 1) {
+      throw sqlError("只能输入一条 SELECT 语句");
+    }
+    SqlNode root = list.get(0);
+    if (!isReadOnlyQuery(root)) {
+      throw sqlError("只允许只读 SELECT 查询（可使用 WITH / UNION），不支持写操作或 DDL");
+    }
+    return root;
+  }
+
+  private static boolean isReadOnlyQuery(SqlNode node) {
+    if (node == null) {
+      return false;
+    }
+    if (node instanceof SqlSelect) {
+      return true;
+    }
+    if (node instanceof SqlOrderBy orderBy) {
+      return isReadOnlyQuery(orderBy.query);
+    }
+    if (node instanceof SqlWith with) {
+      for (SqlNode item : with.withList) {
+        if (item instanceof SqlWithItem wi && !isReadOnlyQuery(wi.query)) {
+          return false;
+        }
+      }
+      return isReadOnlyQuery(with.body);
+    }
+    SqlKind kind = node.getKind();
+    if ((kind == SqlKind.UNION || kind == SqlKind.INTERSECT || kind == SqlKind.EXCEPT)
+        && node instanceof SqlCall call) {
+      for (SqlNode op : call.getOperandList()) {
+        if (!isReadOnlyQuery(op)) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  private static void checkTopSelectAliases(SqlNode node) {
+    SqlSelect select = topSelect(node);
+    if (select == null) {
+      return;
+    }
+    Set<String> seen = new HashSet<>();
+    for (SqlNode item : select.getSelectList()) {
+      String alias = explicitOrColumnAlias(item);
+      if (alias != null && !seen.add(alias.toLowerCase(Locale.ROOT))) {
+        throw sqlError("结果中存在重复列名「" + alias + "」，请使用 AS 指定唯一别名");
+      }
+    }
+  }
+
+  private static @org.jspecify.annotations.Nullable SqlSelect topSelect(SqlNode node) {
+    if (node instanceof SqlSelect s) {
+      return s;
+    }
+    if (node instanceof SqlOrderBy ob) {
+      return topSelect(ob.query);
+    }
+    if (node instanceof SqlWith w) {
+      return topSelect(w.body);
+    }
+    if (node instanceof SqlCall c
+        && (c.getKind() == SqlKind.UNION
+            || c.getKind() == SqlKind.INTERSECT
+            || c.getKind() == SqlKind.EXCEPT)
+        && !c.getOperandList().isEmpty()) {
+      return topSelect(c.operand(0));
+    }
+    return null;
+  }
+
+  private static @org.jspecify.annotations.Nullable String explicitOrColumnAlias(SqlNode item) {
+    if (item instanceof SqlBasicCall call
+        && call.getKind() == SqlKind.AS
+        && call.operandCount() >= 2
+        && call.operand(1) instanceof SqlIdentifier id) {
+      return id.getSimple();
+    }
+    if (item instanceof SqlIdentifier id && !id.isStar()) {
+      return id.names.get(id.names.size() - 1);
+    }
+    return null;
+  }
+
+  private static void collectCteNames(SqlNode node, Set<String> out) {
+    if (node instanceof SqlWith with) {
+      for (SqlNode item : with.withList) {
+        if (item instanceof SqlWithItem wi) {
+          out.add(wi.name.getSimple().toLowerCase(Locale.ROOT));
+          collectCteNames(wi.query, out);
+        }
+      }
+      collectCteNames(with.body, out);
+    } else if (node instanceof SqlOrderBy ob) {
+      collectCteNames(ob.query, out);
+    } else if (node instanceof SqlCall call) {
+      for (SqlNode op : call.getOperandList()) {
+        if (op != null) {
+          collectCteNames(op, out);
+        }
+      }
+    }
+  }
+
+  private static void collectTables(SqlNode node, Set<String> cteNames, Set<String> out) {
+    if (node == null) {
+      return;
+    }
+    if (node instanceof SqlSelect select) {
+      collectFrom(select.getFrom(), cteNames, out);
+      scanSubqueries(select.getSelectList(), cteNames, out);
+      scanSubqueries(select.getWhere(), cteNames, out);
+      scanSubqueries(select.getGroup(), cteNames, out);
+      scanSubqueries(select.getHaving(), cteNames, out);
+      return;
+    }
+    if (node instanceof SqlWith with) {
+      for (SqlNode item : with.withList) {
+        if (item instanceof SqlWithItem wi) {
+          collectTables(wi.query, cteNames, out);
+        }
+      }
+      collectTables(with.body, cteNames, out);
+      return;
+    }
+    if (node instanceof SqlOrderBy ob) {
+      collectTables(ob.query, cteNames, out);
+      return;
+    }
+    if (node instanceof SqlCall call) {
+      for (SqlNode op : call.getOperandList()) {
+        collectTables(op, cteNames, out);
+      }
+    }
+  }
+
+  private static void collectFrom(SqlNode from, Set<String> cteNames, Set<String> out) {
+    if (from == null) {
+      return;
+    }
+    if (from instanceof SqlIdentifier id) {
+      String full = String.join(".", id.names);
+      if (id.names.size() > 1 || !cteNames.contains(full.toLowerCase(Locale.ROOT))) {
+        out.add(full);
+      }
+      return;
+    }
+    if (from instanceof SqlJoin join) {
+      collectFrom(join.getLeft(), cteNames, out);
+      collectFrom(join.getRight(), cteNames, out);
+      scanSubqueries(join.getCondition(), cteNames, out);
+      return;
+    }
+    if (from instanceof SqlBasicCall call && call.getKind() == SqlKind.AS) {
+      collectFrom(call.operand(0), cteNames, out);
+      return;
+    }
+    collectTables(from, cteNames, out);
+  }
+
+  private static void scanSubqueries(SqlNode node, Set<String> cteNames, Set<String> out) {
+    if (node == null) {
+      return;
+    }
+    if (node instanceof SqlSelect || node instanceof SqlWith || node instanceof SqlOrderBy) {
+      collectTables(node, cteNames, out);
+      return;
+    }
+    if (node instanceof SqlNodeList list) {
+      for (SqlNode item : list) {
+        scanSubqueries(item, cteNames, out);
+      }
+      return;
+    }
+    if (node instanceof SqlCall call) {
+      for (SqlNode op : call.getOperandList()) {
+        scanSubqueries(op, cteNames, out);
+      }
+    }
+  }
+
+  /** Removes single-quoted string literals and SQL comments before lightweight lexical guards. */
+  static String stripStringLiteralsAndComments(String sql) {
+    StringBuilder out = new StringBuilder(sql.length());
+    int i = 0;
+    int n = sql.length();
+    while (i < n) {
+      char c = sql.charAt(i);
+      if (c == '\'') {
+        out.append(' ');
+        i++;
+        while (i < n) {
+          if (sql.charAt(i) == '\'') {
+            if (i + 1 < n && sql.charAt(i + 1) == '\'') {
+              i += 2;
+            } else {
+              i++;
+              break;
+            }
+          } else {
+            i++;
+          }
+        }
+      } else if (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-') {
+        i += 2;
+        while (i < n && sql.charAt(i) != '\n') {
+          i++;
+        }
+      } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+        i += 2;
+        while (i + 1 < n && !(sql.charAt(i) == '*' && sql.charAt(i + 1) == '/')) {
+          i++;
+        }
+        i = Math.min(n, i + 2);
+      } else {
+        out.append(c);
+        i++;
+      }
+    }
+    return out.toString();
+  }
+
+  private static String firstLine(String msg) {
+    if (msg == null || msg.isBlank()) {
+      return "无法解析该 SQL";
+    }
+    int nl = msg.indexOf('\n');
+    return nl < 0 ? msg : msg.substring(0, nl);
+  }
+
+  private static BiException sqlError(String message) {
+    return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", "sql"));
+  }
+}

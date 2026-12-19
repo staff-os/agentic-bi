@@ -84,7 +84,7 @@ final class CodeManaged {
         ds.dataSource(),
         ds.grain(),
         ds.freshnessSla(),
-        new TableRef(ds.baseTable(), ds.baseAlias()),
+        new TableRef(ds.baseTable(), ds.baseAlias(), ds.baseSql()),
         joins,
         ds.timeField(),
         fields,

@@ -4,6 +4,7 @@ export type TableLayer = 'fact' | 'ods' | 'other' | 'dim'
 export type TableTypeFilter = 'ALL' | 'TABLE' | 'VIEW'
 export type TableGroupMode = 'auto' | 'schema' | 'layer'
 export type ResolvedGroupMode = 'schema' | 'layer'
+export type TableLayerPreference = 'fact' | 'dim'
 
 export interface TableTreeGroup {
   id: string
@@ -32,13 +33,35 @@ const FACT_PREFIX = /^(fct|fact|dwd|dws|ads)_/i
 const DIM_PREFIX = /^(dim|dmt)_/i
 const ODS_PREFIX = /^(ods|stg|raw)_/i
 
-const LAYER_ORDER: TableLayer[] = ['fact', 'ods', 'other', 'dim']
+const FACT_FIRST_ORDER: TableLayer[] = ['fact', 'ods', 'other', 'dim']
+const DIM_FIRST_ORDER: TableLayer[] = ['dim', 'other', 'ods', 'fact']
 
-const LAYER_META: Record<TableLayer, { label: string; hint: string; rank: number }> = {
-  fact: { label: '事实表', hint: '推荐作为主表', rank: 0 },
-  ods: { label: '贴源表', hint: 'ODS / 原始明细', rank: 1 },
-  other: { label: '其他表', hint: '业务表 / 视图', rank: 2 },
-  dim: { label: '维度表', hint: '常用于后续关联', rank: 3 },
+const LAYER_LABELS: Record<TableLayer, string> = {
+  fact: '事实表',
+  ods: '贴源表',
+  other: '其他表',
+  dim: '维度表',
+}
+
+function layerHint(layer: TableLayer, prefer: TableLayerPreference): string {
+  if (prefer === 'dim') {
+    return {
+      dim: '推荐作为维表',
+      other: '业务表 / 视图',
+      ods: 'ODS / 原始明细',
+      fact: '事实表',
+    }[layer]
+  }
+  return {
+    fact: '推荐作为主表',
+    ods: 'ODS / 原始明细',
+    other: '业务表 / 视图',
+    dim: '常用于后续关联',
+  }[layer]
+}
+
+function layerOrder(prefer: TableLayerPreference): TableLayer[] {
+  return prefer === 'dim' ? DIM_FIRST_ORDER : FACT_FIRST_ORDER
 }
 
 /** Unique stable identifier for a table within a data source. */
@@ -54,10 +77,15 @@ export function classifyTableLayer(name: string): TableLayer {
   return 'other'
 }
 
-/** Sorts tables with likely fact tables first, then alphabetically by name and schema. */
-export function compareTablesForBase(a: TableSummary, b: TableSummary): number {
+/** Sorts tables with preferred layer first, then alphabetically by name and schema. */
+export function compareTablesForBase(
+  a: TableSummary,
+  b: TableSummary,
+  prefer: TableLayerPreference = 'fact',
+): number {
+  const order = layerOrder(prefer)
   const rankDiff =
-    LAYER_META[classifyTableLayer(a.name)].rank - LAYER_META[classifyTableLayer(b.name)].rank
+    order.indexOf(classifyTableLayer(a.name)) - order.indexOf(classifyTableLayer(b.name))
   if (rankDiff !== 0) return rankDiff
   const nameDiff = a.name.localeCompare(b.name)
   if (nameDiff !== 0) return nameDiff
@@ -89,8 +117,10 @@ export function buildTableTree(
     query: string
     typeFilter: TableTypeFilter
     groupMode: TableGroupMode
+    preferLayer?: TableLayerPreference
   },
 ): TableTreeResult {
+  const prefer = options.preferLayer ?? 'fact'
   const distinctSchemas = new Set(tables.map((t) => t.schema || 'default'))
   const distinctLayers = new Set(tables.map((t) => classifyTableLayer(t.name)))
   const hasViews = tables.some((t) => t.type === 'VIEW')
@@ -110,7 +140,7 @@ export function buildTableTree(
     .filter((t) => options.typeFilter === 'ALL' || t.type === options.typeFilter)
     .filter((t) => matchesTableQuery(t, options.query))
     .slice()
-    .sort(compareTablesForBase)
+    .sort((a, b) => compareTablesForBase(a, b, prefer))
 
   let groups: TableTreeGroup[]
   if (mode === 'schema') {
@@ -137,13 +167,15 @@ export function buildTableTree(
       if (list) list.push(t)
       else byLayer.set(layer, [t])
     }
-    groups = LAYER_ORDER.filter((layer) => byLayer.has(layer)).map((layer) => ({
-      id: `layer:${layer}`,
-      label: LAYER_META[layer].label,
-      hint: LAYER_META[layer].hint,
-      kind: 'layer' as const,
-      tables: byLayer.get(layer) ?? [],
-    }))
+    groups = layerOrder(prefer)
+      .filter((layer) => byLayer.has(layer))
+      .map((layer) => ({
+        id: `layer:${layer}`,
+        label: LAYER_LABELS[layer],
+        hint: layerHint(layer, prefer),
+        kind: 'layer' as const,
+        tables: byLayer.get(layer) ?? [],
+      }))
   }
 
   return {

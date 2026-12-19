@@ -44,7 +44,7 @@ When('I add the lookup table {string}', async function (this: BiWorld, table: st
   await this.page.getByRole('tab', { name: '表关系' }).click()
   await this.page.getByRole('button', { name: '添加关联表' }).click()
   const dialog = this.page.getByRole('dialog', { name: '添加关联表' })
-  await dialog.getByLabel('维表').selectOption(table)
+  await dialog.getByRole('radio', { name: new RegExp(`^${table}`) }).check()
   await expect(dialog.getByLabel('维表列 1')).not.toHaveValue('')
   await dialog.getByRole('button', { name: '确定并检查' }).click()
   await expect(dialog).toBeHidden()

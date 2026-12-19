@@ -377,6 +377,12 @@ describe('dataset api', () => {
       [() => api.datasets.list(), '/api/v1/datasets', 'GET', undefined],
       [() => api.datasets.options(), '/api/v1/datasets/options', 'GET', undefined],
       [
+        () => api.datasets.checkSql('w', 'SELECT 1 AS a'),
+        '/api/v1/datasets/sql/check',
+        'POST',
+        { dataSource: 'w', sql: 'SELECT 1 AS a' },
+      ],
+      [
         () =>
           api.datasets.create({
             key: 'traffic',

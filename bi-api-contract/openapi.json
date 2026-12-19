@@ -744,6 +744,9 @@
           "name" : {
             "type" : "string"
           },
+          "sql" : {
+            "type" : "string"
+          },
           "table" : {
             "type" : "string"
           }
@@ -3793,6 +3796,58 @@
         },
         "type" : "object"
       },
+      "SqlCheckRequest" : {
+        "properties" : {
+          "dataSource" : {
+            "type" : "string"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SqlCheckResult" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SqlColumn"
+            },
+            "type" : "array"
+          },
+          "referencedTables" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "items" : {
+              "items" : { },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "SqlColumn" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "suggestedName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SqlRequest" : {
         "properties" : {
           "dataSource" : {
@@ -4000,6 +4055,9 @@
       "TableRef" : {
         "properties" : {
           "alias" : {
+            "type" : "string"
+          },
+          "sql" : {
             "type" : "string"
           },
           "table" : {
@@ -5344,6 +5402,34 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/Options"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/sql/check" : {
+      "post" : {
+        "operationId" : "checkSql",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SqlCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SqlCheckResult"
                 }
               }
             },

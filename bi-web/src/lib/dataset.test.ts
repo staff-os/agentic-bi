@@ -8,6 +8,7 @@ import {
   formula,
   groupFields,
   inferAdditivity,
+  isSqlBase,
   issuesFor,
   matchRateText,
   parseList,
@@ -299,9 +300,12 @@ describe('metrics', () => {
     expect(filters([{ field: 'channel', op: 'is_null', values: [] }])).toBeUndefined()
   })
 
-  it('detects unsaved changes', () => {
+  it('detects unsaved changes and SQL base refs', () => {
     const s = spec()
     expect(changed(s, spec())).toBe(false)
     expect(changed(s, { ...s, name: 'x' })).toBe(true)
+    expect(isSqlBase({ table: 'fct_trade_di', alias: 'f' })).toBe(false)
+    expect(isSqlBase({ table: '', alias: 'f', sql: '   ' })).toBe(false)
+    expect(isSqlBase({ table: '', alias: 'f', sql: 'SELECT 1 AS a' })).toBe(true)
   })
 })

@@ -63,7 +63,8 @@ class SemanticModelTest {
                 d.joins(),
                 d.timeField(),
                 d.freshnessSla(),
-                fields))
+                fields,
+                d.baseSql()))
         .build();
   }
 
@@ -186,7 +187,8 @@ class SemanticModelTest {
                     "dim_region", "r", "f.region_code = r.region_code", Cardinality.ONE_TO_MANY)),
             "dt",
             ds.freshnessSla(),
-            ds.fields());
+            ds.fields(),
+            null);
     var repo = new InMemorySemanticRepository(model);
     assertThatThrownBy(() -> repo.update(b -> b.datasets(List.of(fanOut))))
         .isInstanceOf(SemanticModelException.class)

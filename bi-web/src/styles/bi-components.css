@@ -150,7 +150,15 @@
 
   .bi-select:hover:not(:disabled) {
     border-color: var(--field-border-hover);
-    background: var(--field-hover);
+    background-color: var(--field-hover);
+  }
+
+  .bi-select::-ms-expand {
+    display: none;
+  }
+
+  .bi-select::picker-icon {
+    display: none;
   }
 
   .bi-select:focus-visible {
@@ -267,6 +275,11 @@
     background-repeat: no-repeat;
     background-position: right 0.6rem center;
     background-size: 0.95rem 0.95rem;
+  }
+
+  select:not(.bi-select):not([multiple])::-ms-expand,
+  select:not(.bi-select):not([multiple])::picker-icon {
+    display: none;
   }
 
   /* Compact density for inline table editors & workbench filter bars */

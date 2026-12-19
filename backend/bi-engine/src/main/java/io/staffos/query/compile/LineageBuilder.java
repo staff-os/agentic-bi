@@ -150,7 +150,7 @@ final class LineageBuilder {
         role,
         ds.key(),
         ds.name(),
-        ds.baseTable(),
+        ds.baseLabel(),
         summary,
         formula(c, ds),
         fieldLabel(tfKey, ds, in.model()),
@@ -336,7 +336,7 @@ final class LineageBuilder {
 
   private static FieldTrace fieldTrace(
       String role, Dataset ds, DatasetField df, SemanticModel model, String rule, boolean masked) {
-    String table = ds.baseTable();
+    String table = ds.baseLabel();
     String joinInfo = null;
     String alias = df.alias();
     if (!alias.isEmpty() && !alias.equals(ds.baseAlias())) {

@@ -11,6 +11,7 @@ import io.staffos.datasource.jdbc.ErrorClassifier;
 import io.staffos.datasource.jdbc.JdbcUrls;
 import io.staffos.datasource.jdbc.MetadataReader;
 import io.staffos.datasource.jdbc.PreviewReader;
+import io.staffos.datasource.jdbc.SqlDatasetInspector;
 import io.staffos.datasource.jdbc.TableProfiler;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -357,6 +358,57 @@ public final class DataSourceService implements AutoCloseable {
           0,
           0,
           ErrorClassifier.classify(e).label() + "：" + Objects.toString(e.getMessage(), ""));
+    }
+  }
+
+  /** Checks a join from a validated SQL dataset base query to a synced lookup table. */
+  public JoinCheck checkJoinSql(
+      String tenant,
+      String key,
+      String baseSql,
+      String lookup,
+      List<String> baseColumns,
+      List<String> lookupColumns) {
+    if (baseColumns.isEmpty() || baseColumns.size() != lookupColumns.size()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "关联键需要成对给出");
+    }
+    DataSourceRecord source = get(tenant, key);
+    SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()));
+    requireColumns(tenant, key, lookup, lookupColumns);
+    try (Connection c = connection(source)) {
+      return TableProfiler.checkJoinSql(
+          c,
+          baseSql.strip(),
+          lookup,
+          baseColumns,
+          lookupColumns,
+          JOIN_SAMPLE_ROWS,
+          PROFILE_TIMEOUT);
+    } catch (SQLException e) {
+      return new JoinCheck(
+          false,
+          false,
+          List.of(),
+          0,
+          0,
+          ErrorClassifier.classify(e).label() + "：" + Objects.toString(e.getMessage(), ""));
+    }
+  }
+
+  /**
+   * Validates a custom SQL dataset query against the data source's synced tables and probes up to
+   * 20 rows on a read-only connection to inspect result columns and sample values.
+   */
+  public SqlDatasetCheck checkSql(String tenant, String key, String sql) {
+    DataSourceRecord source = get(tenant, key);
+    List<TableMeta> synced = store.tables(source.key());
+    try (Connection c = connection(source)) {
+      return SqlDatasetInspector.inspect(c, sql, synced);
+    } catch (SQLException e) {
+      throw new BiException(
+          ErrorCode.INVALID_REQUEST,
+          "SQL 执行检查失败：" + ErrorClassifier.classify(e).label() + "（" + e.getMessage() + "）",
+          Map.of("field", "sql"));
     }
   }
 

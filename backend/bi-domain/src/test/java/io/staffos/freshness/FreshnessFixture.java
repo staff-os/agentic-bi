@@ -142,7 +142,8 @@ final class FreshnessFixture implements AutoCloseable {
         List.of(
             new DatasetField("dt", "f.dt", "date", SemanticType.TIME, 0, null, "统计日期"),
             new DatasetField("area", "d.area", "varchar", SemanticType.DIMENSION, 0, null, "大区"),
-            new DatasetField("amount", "f.amount", "decimal", SemanticType.MEASURE, 0, null, "")));
+            new DatasetField("amount", "f.amount", "decimal", SemanticType.MEASURE, 0, null, "")),
+        null);
   }
 
   /** Publishes the sales dataset with the given update time, next to the demo datasets. */

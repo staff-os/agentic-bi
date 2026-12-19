@@ -49,7 +49,7 @@ final class FreshnessProbe {
       }
     }
     return Optional.of(
-        "SELECT MAX(" + expr + ") AS latest FROM " + ds.baseTable() + " " + ds.baseAlias());
+        "SELECT MAX(" + expr + ") AS latest FROM " + ds.fromSource() + " " + ds.baseAlias());
   }
 
   /** Runs the probe; null when the table is empty. */

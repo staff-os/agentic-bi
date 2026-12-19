@@ -507,7 +507,7 @@ public final class SemanticCompiler {
   }
 
   private static String from(Dataset ds, Set<String> aliases) {
-    StringBuilder sb = new StringBuilder(ds.baseTable() + " " + ds.baseAlias());
+    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       if (aliases.contains(j.alias())) {
         sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
@@ -536,7 +536,7 @@ public final class SemanticCompiler {
                     + " IN (SELECT MAX(x."
                     + col
                     + ") FROM "
-                    + ds.baseTable()
+                    + ds.fromSource()
                     + " x WHERE x."
                     + col
                     + " BETWEEN ")

@@ -330,4 +330,57 @@ class DatasetApiTest extends ApiTestSupport {
                 mapper.writeValueAsString(Map.of("draft", d, "field", engaged))))
         .andExpect(status().isForbidden());
   }
+
+  @Test
+  void sqlDatasetCanBeCheckedCreatedAndRejectedOnDml() throws Exception {
+    String sam = token("sam");
+    String sql =
+        "SELECT dt, region_code, channel, SUM(page_view) AS pv_sum "
+            + "FROM fct_traffic_di GROUP BY dt, region_code, channel";
+
+    String checked =
+        body(
+            json(
+                post("/api/v1/datasets/sql/check"),
+                sam,
+                mapper.writeValueAsString(Map.of("dataSource", "warehouse", "sql", sql))));
+    assertThat(JsonPath.<List<String>>read(checked, "$.columns[*].name"))
+        .containsExactly("dt", "region_code", "channel", "pv_sum");
+    assertThat(JsonPath.<List<Object>>read(checked, "$.rows")).isNotEmpty();
+
+    // Non-SELECT DML must be rejected with 400
+    mvc.perform(
+            json(
+                post("/api/v1/datasets/sql/check"),
+                sam,
+                mapper.writeValueAsString(
+                    Map.of("dataSource", "warehouse", "sql", "DELETE FROM fct_traffic_di"))))
+        .andExpect(status().isBadRequest());
+
+    // Create SQL dataset and verify round-trip
+    String created =
+        body(
+            json(
+                post("/api/v1/datasets"),
+                sam,
+                mapper.writeValueAsString(
+                    Map.of(
+                        "key",
+                        "sql_api_ds",
+                        "name",
+                        "SQL 流量汇总",
+                        "domain",
+                        "trade",
+                        "dataSource",
+                        "warehouse",
+                        "table",
+                        "",
+                        "sql",
+                        sql))));
+    assertThat(JsonPath.<String>read(created, "$.draft.base.sql")).isEqualTo(sql);
+    assertThat(JsonPath.<String>read(created, "$.draft.timeField")).isEqualTo("dt");
+
+    // Clean up
+    mvc.perform(as(delete("/api/v1/datasets/sql_api_ds"), sam)).andExpect(status().isNoContent());
+  }
 }

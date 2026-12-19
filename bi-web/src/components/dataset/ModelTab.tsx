@@ -1,9 +1,11 @@
+import { CheckCircle2, Code2, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import {
   CARDINALITY_LABEL,
   JOIN_TYPE_LABEL,
   addJoin,
+  isSqlBase,
   issuesFor,
   matchRateText,
   removeJoin,
@@ -13,13 +15,17 @@ import {
   type JoinSuggestion,
   type JoinType,
   type KeyPair,
+  type SqlCheckResult,
 } from '../../lib/dataset'
 import type { Column, TableSummary } from '../../lib/datasource'
+import { BiSelect } from '../ui'
 import type { EditorContext } from './DatasetEditor'
+import { CompactTableTreePicker } from './TableTreePicker'
 
-/** Star layout: the fact table on the left, lookups stacked on the right. */
+/** Star layout: the fact table (or custom SQL) on the left, lookups stacked on the right. */
 function StarDiagram({ ctx }: { ctx: EditorContext }) {
   const { draft } = ctx
+  const baseLabel = isSqlBase(draft.base) ? '自定义 SQL' : draft.base.table
   const rowH = 56
   const height = Math.max(1, draft.joins.length) * rowH + 16
   const mid = height / 2
@@ -28,11 +34,11 @@ function StarDiagram({ ctx }: { ctx: EditorContext }) {
       className="star"
       viewBox={`0 0 640 ${height}`}
       role="img"
-      aria-label={`主表 ${draft.base.table} 关联 ${draft.joins.length} 张维表`}
+      aria-label={`主表 ${baseLabel} 关联 ${draft.joins.length} 张维表`}
     >
       <rect x="8" y={mid - 22} width="190" height="44" rx="6" className="node base" />
       <text x="20" y={mid - 3} className="node-title">
-        {draft.base.table}
+        {baseLabel}
       </text>
       <text x="20" y={mid + 14} className="node-sub">
         主表 {draft.base.alias}
@@ -56,6 +62,119 @@ function StarDiagram({ ctx }: { ctx: EditorContext }) {
         )
       })}
     </svg>
+  )
+}
+
+function SqlBasePanel({ ctx }: { ctx: EditorContext }) {
+  const { draft, setDraft, readOnly } = ctx
+  const [sqlText, setSqlText] = useState(draft.base.sql ?? '')
+  const [checking, setChecking] = useState(false)
+  const [checked, setChecked] = useState<SqlCheckResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const dirty = sqlText.trim() !== (draft.base.sql ?? '').trim()
+
+  const runCheck = async () => {
+    const trimmed = sqlText.trim()
+    if (!trimmed) {
+      setError('请填写 SELECT SQL 查询')
+      return
+    }
+    setChecking(true)
+    setError(null)
+    try {
+      const res = await api.datasets.checkSql(draft.dataSource, trimmed)
+      setChecked(res)
+    } catch (e) {
+      setChecked(null)
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const missingCols = checked
+    ? draft.fields
+        .filter(
+          (f) =>
+            !f.calc &&
+            f.alias === draft.base.alias &&
+            !checked.columns.some((c) => c.name.toLowerCase() === f.column.toLowerCase()),
+        )
+        .map((f) => `${f.name}（${f.column}）`)
+    : []
+
+  const applySql = () => {
+    const trimmed = sqlText.trim()
+    if (!trimmed || missingCols.length > 0) return
+    setDraft({
+      ...draft,
+      base: { ...draft.base, sql: trimmed },
+    })
+  }
+
+  return (
+    <section className="bi-sql-model-card" aria-label="自定义 SQL 主表">
+      <div className="bi-sql-model-head">
+        <Code2 size={15} aria-hidden="true" />
+        <h3>自定义 SQL 主表</h3>
+        <span className="muted">别名 {draft.base.alias}</span>
+      </div>
+      {readOnly ? (
+        <pre className="bi-sql-readonly mono">{draft.base.sql}</pre>
+      ) : (
+        <>
+          <textarea
+            aria-label="自定义 SQL 主表"
+            className="mono bi-sql-textarea"
+            rows={5}
+            value={sqlText}
+            onChange={(e) => {
+              setSqlText(e.target.value)
+              setChecked(null)
+              setError(null)
+            }}
+          />
+          <div className="bi-sql-actions">
+            <button
+              type="button"
+              disabled={checking || !sqlText.trim()}
+              onClick={() => void runCheck()}
+            >
+              <Play size={13} aria-hidden="true" />
+              {checking ? '检查中…' : '检查 SQL'}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={!dirty || !checked || missingCols.length > 0}
+              onClick={applySql}
+            >
+              应用 SQL 到草稿
+            </button>
+            {checked && missingCols.length === 0 && (
+              <span className="bi-sql-ok" role="status">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <span>
+                  检查通过 · 共 <strong className="bi-num">{checked.columns.length}</strong> 列 ·
+                  示例 <strong className="bi-num">{checked.rows.length}</strong> 行
+                </span>
+              </span>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          {missingCols.length > 0 && (
+            <p role="alert" className="error">
+              新 SQL 缺少现有字段使用的列，无法应用：{missingCols.join('、')}
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 
@@ -87,6 +206,7 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
   return (
     <div className="model-tab">
       <StarDiagram ctx={ctx} />
+      {isSqlBase(draft.base) && <SqlBasePanel ctx={ctx} />}
       <h3>关联表</h3>
       <p className="muted">
         维表以多对一方式关联到主表，用来补充维度（如省份 →
@@ -224,6 +344,20 @@ function JoinDialog({
     api.dataSources.tables(draft.dataSource).then(
       (all) => {
         setTables(all)
+        if (isSqlBase(draft.base)) {
+          setBaseColumns(
+            draft.fields
+              .filter((f) => !f.calc && f.alias === draft.base.alias)
+              .map((f) => ({
+                name: f.column,
+                dataType: f.dataType,
+                nullable: true,
+                primaryKey: false,
+                remarks: f.name,
+              })),
+          )
+          return
+        }
         const base = all.find((t) => t.name === draft.base.table)
         if (base)
           api.dataSources.table(draft.dataSource, base.schema, base.name).then(
@@ -233,7 +367,7 @@ function JoinDialog({
       },
       (e: Error) => setError(e.message),
     )
-  }, [draft.dataSource, draft.base.table])
+  }, [draft.dataSource, draft.base, draft.fields])
 
   useEffect(() => {
     const t = tables.find((x) => x.name === table)
@@ -294,16 +428,13 @@ function JoinDialog({
       <div className="bi-dialog-body">
         {!editing && (
           <div className="field">
-            <label htmlFor="join-table">维表</label>
-            <select id="join-table" value={table} onChange={(e) => pick(e.target.value)}>
-              <option value="">选择一张表</option>
-              {choices.map((t) => (
-                <option key={`${t.schema}.${t.name}`} value={t.name}>
-                  {t.name}
-                  {t.remarks ? `（${t.remarks}）` : ''}
-                </option>
-              ))}
-            </select>
+            <span className="label">维表</span>
+            <CompactTableTreePicker
+              tables={choices}
+              selectedTable={table}
+              onSelect={pick}
+              ariaLabel="维表"
+            />
           </div>
         )}
         {(editing || suggestion) && (
@@ -315,8 +446,9 @@ function JoinDialog({
               )}
               {keys.map((k, i) => (
                 <div className="row key-row" key={i}>
-                  <select
+                  <BiSelect
                     aria-label={`主表列 ${i + 1}`}
+                    wrapperClassName="flex-1 min-w-0"
                     value={k.baseColumn}
                     onChange={(e) => setKey(i, { baseColumn: e.target.value })}
                   >
@@ -326,10 +458,11 @@ function JoinDialog({
                         {c.name}
                       </option>
                     ))}
-                  </select>
+                  </BiSelect>
                   <span>=</span>
-                  <select
+                  <BiSelect
                     aria-label={`维表列 ${i + 1}`}
+                    wrapperClassName="flex-1 min-w-0"
                     value={k.lookupColumn}
                     onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
                   >
@@ -340,7 +473,7 @@ function JoinDialog({
                         {c.primaryKey ? '（主键）' : ''}
                       </option>
                     ))}
-                  </select>
+                  </BiSelect>
                   <button
                     type="button"
                     className="link"

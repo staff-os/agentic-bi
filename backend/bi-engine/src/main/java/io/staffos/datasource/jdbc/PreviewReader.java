@@ -100,7 +100,13 @@ public final class PreviewReader {
     return quote + identifier.replace(quote, quote + quote) + quote;
   }
 
-  private static Object value(Object v) {
+  static @org.jspecify.annotations.Nullable Object formatValue(
+      @org.jspecify.annotations.Nullable Object v) {
+    return value(v);
+  }
+
+  private static @org.jspecify.annotations.Nullable Object value(
+      @org.jspecify.annotations.Nullable Object v) {
     if (v == null || v instanceof String || v instanceof Boolean) {
       return v;
     }
