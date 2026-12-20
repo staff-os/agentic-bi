@@ -53,6 +53,9 @@ public record DataSourceRecord(
 
   /** Where the source lives, for lists and detail pages. */
   public String address() {
+    if (type == DataSourceType.FILE) {
+      return "文件快照";
+    }
     return builtIn ? "部署配置 · " + key : settings.address(type);
   }
 

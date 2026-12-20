@@ -41,7 +41,11 @@ public class MonitorController {
   private final MonitorService service;
   private final MonitorCodec codec;
 
-  public MonitorController(MonitorService service, MonitorCodec codec) {
+  private final io.staffos.app.store.MailQueue mail;
+
+  public MonitorController(
+      MonitorService service, MonitorCodec codec, io.staffos.app.store.MailQueue mail) {
+    this.mail = mail;
     this.service = service;
     this.codec = codec;
   }
@@ -174,6 +178,20 @@ public class MonitorController {
   @Audited("monitor.run")
   public MonitorRun runMonitorItem(@PathVariable String id) {
     return service.runNow(CurrentScope.get(), id);
+  }
+
+  @GetMapping("/items/{id}/mail")
+  public List<io.staffos.app.store.MailQueue.Status> monitorMail(@PathVariable String id) {
+    service.get(CurrentScope.get(), id);
+    return mail.history(id);
+  }
+
+  @PostMapping("/items/{id}/mail/{messageId}/retry")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Audited("monitor.mail.retry")
+  public void retryMonitorMail(@PathVariable String id, @PathVariable long messageId) {
+    service.get(CurrentScope.get(), id);
+    mail.retry(id, messageId);
   }
 
   @GetMapping("/items/{id}/runs")

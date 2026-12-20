@@ -16,7 +16,7 @@ public enum DataSourceType {
   CLICKHOUSE("ClickHouse", TypeGroup.OLAP, 8123, Protocol.NONE, false, "22+"),
   HIVE("Hive", TypeGroup.BIG_DATA, 10000, Protocol.NONE, false, "2.x / 3.x"),
   MAXCOMPUTE("MaxCompute", TypeGroup.BIG_DATA, 0, Protocol.NONE, false, ""),
-  FILE("Excel / CSV 上传", TypeGroup.FILE_API, 0, Protocol.NONE, false, ""),
+  FILE("Excel / CSV 上传", TypeGroup.FILE_API, 0, Protocol.NONE, true, "XLSX / XLS / CSV"),
   API("REST API", TypeGroup.FILE_API, 0, Protocol.NONE, false, ""),
   H2("H2 内存库", TypeGroup.EMBEDDED, 0, Protocol.H2, true, "2.x");
 

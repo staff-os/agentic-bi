@@ -129,9 +129,11 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               </button>
               {!source.builtIn && (
                 <>
-                  <button type="button" disabled={busy !== null} onClick={() => onEdit(source)}>
-                    编辑
-                  </button>
+                  {source.type !== 'FILE' && (
+                    <button type="button" disabled={busy !== null} onClick={() => onEdit(source)}>
+                      编辑
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="danger"
@@ -180,7 +182,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             上次同步：{syncText(source.lastSync)}
             {source.lastTest && ` · 上次测试：${formatTime(source.lastTest.testedAt)}`}
           </p>
-          {!source.builtIn && <SyncSchedule sourceKey={sourceKey} />}
+          {!source.builtIn && source.type !== 'FILE' && <SyncSchedule sourceKey={sourceKey} />}
           <div role="tablist" aria-label="数据源详情" className="tabs">
             {TABS.map(([k, label]) => (
               <button
@@ -519,25 +521,28 @@ function TablesTab({
 
 function ConnectionTab({ source }: { source: DataSourceView }) {
   const s = source.settings
-  const rows: [string, string][] = source.builtIn
-    ? [['配置方式', '部署配置（application.yml）']]
-    : [
-        ['主机', s.host ?? '—'],
-        ['端口', s.port == null ? '—' : String(s.port)],
-        ['数据库', s.database ?? '—'],
-        ['Schema', s.schema ?? '—'],
-        ['用户名', s.username ?? '—'],
-        ['密码', source.hasPassword ? '已加密保存（不显示）' : '未设置'],
-        ['SSL 模式', s.sslMode ? SSL_LABEL[s.sslMode] : '—'],
-        ['连接超时', `${s.connectTimeoutSeconds ?? 10} 秒`],
-        ['连接池大小', String(s.maxPoolSize ?? 8)],
-        [
-          '连接参数',
-          Object.entries(s.params)
-            .map(([k, v]) => `${k}=${v}`)
-            .join('，') || '—',
-        ],
-      ]
+  const rows: [string, string][] =
+    source.type === 'FILE'
+      ? [['导入方式', '文件快照 · 首个工作表']]
+      : source.builtIn
+        ? [['配置方式', '部署配置（application.yml）']]
+        : [
+            ['主机', s.host ?? '—'],
+            ['端口', s.port == null ? '—' : String(s.port)],
+            ['数据库', s.database ?? '—'],
+            ['Schema', s.schema ?? '—'],
+            ['用户名', s.username ?? '—'],
+            ['密码', source.hasPassword ? '已加密保存（不显示）' : '未设置'],
+            ['SSL 模式', s.sslMode ? SSL_LABEL[s.sslMode] : '—'],
+            ['连接超时', `${s.connectTimeoutSeconds ?? 10} 秒`],
+            ['连接池大小', String(s.maxPoolSize ?? 8)],
+            [
+              '连接参数',
+              Object.entries(s.params)
+                .map(([k, v]) => `${k}=${v}`)
+                .join('，') || '—',
+            ],
+          ]
   rows.push(
     ['创建', `${source.createdBy} · ${formatTime(source.createdAt)}`],
     ['最近修改', `${source.updatedBy} · ${formatTime(source.updatedAt)}`],

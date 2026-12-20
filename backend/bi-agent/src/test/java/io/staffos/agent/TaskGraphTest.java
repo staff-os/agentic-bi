@@ -23,6 +23,8 @@ class TaskGraphTest {
         .plan(
             skills.skill("anomaly-attribution").orElseThrow(),
             Map.of(
+                "dimensions",
+                List.of("area", "channel"),
                 "metric",
                 "gmv",
                 "metric_name",

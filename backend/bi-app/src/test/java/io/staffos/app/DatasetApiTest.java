@@ -30,6 +30,120 @@ import tools.jackson.databind.json.JsonMapper;
 class DatasetApiTest extends ApiTestSupport {
   @Autowired JsonMapper mapper;
 
+  @Autowired io.staffos.app.store.FileSources files;
+  @Autowired io.staffos.agent.AgentService agent;
+  @Autowired io.staffos.app.store.SharedSemantics semantics;
+  @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
+
+  @Test
+  void uploadModelQueryAndShareSnapshot() throws Exception {
+    var token = token("sam");
+    var data =
+        new org.springframework.mock.web.MockMultipartFile(
+            "file",
+            "network.csv",
+            "text/csv",
+            "日期,设备,流量\n2026-12-02,路由器,20\n2026-12-09,路由器,35\n"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    var endpoint = "/api/v1/datasources/upload";
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(endpoint)
+                .file(data)
+                .param("key", "network_csv")
+                .param("name", "设备日志")
+                .header("Authorization", "Bearer " + token("alice")))
+        .andExpect(status().isForbidden());
+    var base = semantics.current();
+    var replica = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper);
+    replica.start();
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(endpoint)
+                .file(data)
+                .param("key", "network_csv")
+                .param("name", "设备日志")
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.lastSync.tables").value(1));
+    files.close();
+    String preview =
+        body(
+            as(
+                get("/api/v1/datasources/network_csv/preview?schema=public&name=uploaded_data"),
+                token));
+    assertThat(preview).contains("路由器");
+    String created =
+        body(
+            json(
+                post("/api/v1/datasets"),
+                token,
+                q(
+                    "{'key':'network_model','name':'设备流量','domain':'trade','dataSource':'network_csv','table':'uploaded_data'}")));
+    var draft = draft(created);
+    assertThat(draft.timeField()).isEqualTo("field_1");
+    assertThat(draft.fields().get(1).name()).isEqualTo("设备");
+    var spec =
+        new DatasetSpec(
+            draft.key(),
+            draft.name(),
+            draft.description(),
+            draft.domain(),
+            draft.dataSource(),
+            "日和设备",
+            "",
+            draft.base(),
+            draft.joins(),
+            draft.timeField(),
+            draft.fields(),
+            draft.dimensions(),
+            List.of(
+                new MetricSpec(
+                    "network_bytes",
+                    "设备总流量",
+                    List.of(),
+                    "",
+                    new AggSpec(AggFunction.SUM, "field_3"),
+                    null,
+                    null,
+                    List.of(),
+                    Additivity.ADDITIVE,
+                    "MB",
+                    "number",
+                    Polarity.HIGHER_BETTER)));
+    body(
+        json(
+            put("/api/v1/datasets/network_model?version=0"),
+            token,
+            mapper.writeValueAsString(spec)));
+    body(as(post("/api/v1/datasets/network_model/publish?version=1"), token));
+    replica.refresh();
+    assertThat(replica.current().metric("network_bytes")).isPresent();
+    assertThat(replica.current().version()).isEqualTo(semantics.current().version());
+    String answer =
+        body(
+            json(
+                post("/api/v1/query"),
+                token,
+                q(
+                    "{'version':'sq/1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
+    assertThat(JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue()).isEqualTo(35);
+    var scope =
+        new io.staffos.common.Scope(
+            "default", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
+    var run =
+        agent.runSkill(
+            "weekly-business-report",
+            Map.of("metrics", List.of("network_bytes"), "title", "设备周报"),
+            scope);
+    assertThat(run.nodes().toString()).contains("drill:").doesNotContain("drill:area", "gmv");
+    assertThat(run.review().passed()).isTrue();
+    assertThat(run.report().title()).isEqualTo("设备周报");
+    body(as(delete("/api/v1/datasets/network_model"), token));
+    replica.refresh();
+    assertThat(replica.current().metric("network_bytes")).isEmpty();
+    mvc.perform(as(delete("/api/v1/datasources/network_csv"), token))
+        .andExpect(status().isNoContent());
+  }
+
   private String create(String sam, String key) throws Exception {
     return body(
         json(

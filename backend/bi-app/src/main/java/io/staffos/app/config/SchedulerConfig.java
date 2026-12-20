@@ -24,7 +24,11 @@ public class SchedulerConfig {
 
   @Bean
   ReportScheduler reportScheduler(
-      Clock clock, AgentService agent, DeliveryChannel channel, ScopeResolver grants) {
+      Clock clock,
+      AgentService agent,
+      DeliveryChannel channel,
+      ScopeResolver grants,
+      ReportScheduler.Store store) {
     return new ReportScheduler(
         clock,
         schedule -> {
@@ -47,7 +51,8 @@ public class SchedulerConfig {
               review.credibility().name(),
               review.issues().stream().map(ReviewResult.Issue::problem).toList());
         },
-        channel);
+        channel,
+        store);
   }
 
   @Bean

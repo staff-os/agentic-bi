@@ -83,6 +83,41 @@ public final class DataSourceService implements AutoCloseable {
   private final UsageLookup usage;
   private final Options options;
   private final Clock clock;
+  private java.util.function.Function<String, DataSource> filePool;
+
+  public void filePool(java.util.function.Function<String, DataSource> loader) {
+    this.filePool = loader;
+  }
+
+  public void registerFile(
+      String tenant, String user, String key, String displayName, String token) {
+    if (!KEY.matcher(key).matches()) {
+      throw invalid("key", "请用小写字母开头，标识限 2–40 个小写字母、数字或下划线");
+    }
+    if (store.find(key).isPresent()) {
+      throw new BiException(ErrorCode.CONFLICT, "数据源标识已使用");
+    }
+    Instant now = clock.instant();
+    store.insert(
+        new DataSourceRecord(
+            key,
+            tenant,
+            name(displayName),
+            "上传文件快照",
+            DataSourceType.FILE,
+            new ConnectionSettings(null, null, token, null, null, null, null, null, Map.of()),
+            null,
+            false,
+            Status.OK,
+            null,
+            null,
+            user,
+            now,
+            user,
+            now,
+            1));
+  }
+
   private final Map<String, BuiltIn> builtIns = new HashMap<>();
 
   public DataSourceService(
@@ -214,6 +249,9 @@ public final class DataSourceService implements AutoCloseable {
       String tenant, String user, String key, DataSourceDraft d, long expectedVersion) {
     DataSourceRecord old = get(tenant, key);
     requireEditable(old);
+    if (old.type() == DataSourceType.FILE) {
+      throw invalid("type", "文件快照不可修改，请重新导入");
+    }
     if (d.type() != null && d.type() != old.type()) {
       throw invalid("type", "数据源类型创建后不能修改；请新建一个数据源");
     }
@@ -284,6 +322,8 @@ public final class DataSourceService implements AutoCloseable {
     TestResult result;
     if (r.builtIn()) {
       result = tester.test(builtIn(key).pool(), Duration.ofSeconds(15));
+    } else if (r.type() == DataSourceType.FILE) {
+      result = tester.test(pool(key).orElseThrow(), Duration.ofSeconds(15));
     } else {
       String password = secret(r);
       result = tester.test(r.type(), r.settings(), password);
@@ -483,6 +523,9 @@ public final class DataSourceService implements AutoCloseable {
       return Optional.empty();
     }
     DataSourceRecord rec = r.get();
+    if (rec.type() == DataSourceType.FILE) {
+      return Optional.of(filePool.apply(rec.settings().database()));
+    }
     pools.register(key, rec.type(), rec.settings(), secret(rec));
     return pools.get(key);
   }
@@ -570,6 +613,9 @@ public final class DataSourceService implements AutoCloseable {
   private DataSourceType requireType(DataSourceType type) {
     if (type == null) {
       throw invalid("type", "请选择数据源类型");
+    }
+    if (type == DataSourceType.FILE) {
+      throw invalid("type", "请上传文件");
     }
     if (!type.available() || (type == DataSourceType.H2 && !options.allowEmbedded())) {
       throw invalid("type", type.label() + " 暂不支持，敬请期待");

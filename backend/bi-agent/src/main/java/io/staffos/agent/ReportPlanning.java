@@ -1,0 +1,177 @@
+package io.staffos.agent;
+
+import io.staffos.agent.nlq.QuestionFrame;
+import io.staffos.agent.tool.Fmt;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
+import io.staffos.query.QueryService;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch;
+import io.staffos.skill.Skill;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/** 从当前可查询的业务模型生成指标和拆解参数，编译校验不执行取数。 */
+final class ReportPlanning {
+  private final QueryService queries;
+
+  ReportPlanning(QueryService queries) {
+    this.queries = queries;
+  }
+
+  Map<String, Object> variables(
+      Skill skill,
+      @Nullable QuestionFrame f,
+      SemanticModel model,
+      Scope scope,
+      Map<String, Object> options) {
+    Map<String, Object> vars = new LinkedHashMap<>();
+    String range = f == null || f.range() == null ? "last_week" : f.range();
+    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
+    vars.put("range", range);
+    vars.put("compare", compare);
+    vars.put("compare_label", Fmt.compare(compare));
+    boolean weekly = skill.name().equals("weekly-business-report");
+    List<String> metrics =
+        options.containsKey("metrics")
+            ? keys(options, "metrics", 10)
+            : f == null ? List.of() : f.metrics();
+    var filters = f == null ? Map.<String, List<String>>of() : f.filters();
+    if (weekly && metrics.isEmpty() && !options.containsKey("metrics")) {
+      metrics =
+          model.metrics().stream()
+              .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
+              .map(m -> m.key())
+              .filter(k -> canDrill(model, scope, k, List.of(), filters))
+              .limit(3)
+              .toList();
+    }
+    if (metrics.isEmpty()
+        || metrics.stream().anyMatch(k -> !canDrill(model, scope, k, List.of(), filters))) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "请选择当前有权查询且支持对比的指标");
+    }
+    String metric = metrics.getFirst();
+    vars.put("metrics", metrics);
+    vars.put("metric", metric);
+    vars.put("metric_name", model.metric(metric).orElseThrow().name());
+    String template = String.valueOf(options.getOrDefault("template", "detail"));
+    if (!List.of("detail", "summary").contains(template)) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "未知报告模板");
+    }
+    var dims = drillDimensions(f, model, scope, options, metric, filters);
+    vars.put("template", template);
+    vars.put("dimensions", template.equals("summary") ? List.of() : dims);
+    String title = String.valueOf(options.getOrDefault("title", "经营周报")).strip();
+    if (title.isEmpty() || title.length() > 100 || title.contains("\r") || title.contains("\n")) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "报告标题应为 1–100 个字符");
+    }
+    vars.put("title", title);
+    return vars;
+  }
+
+  private List<String> drillDimensions(
+      @Nullable QuestionFrame f,
+      SemanticModel model,
+      Scope scope,
+      Map<String, Object> options,
+      String metric,
+      Map<String, List<String>> filters) {
+    List<String> dims = new ArrayList<>();
+    if (options.containsKey("dimensions")) {
+      for (String key : keys(options, "dimensions", 5)) {
+        if (!canDrill(model, scope, metric, List.of(key), filters)) {
+          throw new BiException(ErrorCode.INVALID_QUERY, "所选维度不能拆解首个指标");
+        }
+        dims.add(key);
+      }
+    } else {
+      if (f != null) {
+        for (String key : f.dimensions()) {
+          if (!canDrill(model, scope, metric, List.of(key), filters)) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "所选维度不适用于该指标");
+          }
+          dims.add(key);
+        }
+      }
+      // 同一层级优先从根开始，已筛选的层级继续向下拆解。
+      for (Dimension dim : model.dimensions()) {
+        if (dims.size() >= 2) {
+          break;
+        }
+        String key = dim.key();
+        if (dim.parent() != null && !filters.containsKey(dim.parent())) {
+          continue;
+        }
+        if (filters.containsKey(key) || dims.contains(key)) {
+          continue;
+        }
+        if (canDrill(model, scope, metric, List.of(key), filters)) {
+          dims.add(key);
+        }
+      }
+    }
+    return dims;
+  }
+
+  private boolean canDrill(
+      SemanticModel model,
+      Scope scope,
+      String key,
+      List<String> dims,
+      Map<String, List<String>> filters) {
+    var sources = model.datasetsOf(key);
+    if (model.metric(key).isEmpty()
+        || sources.isEmpty()
+        || !SemanticSearch.visible(model, model.metric(key).orElseThrow().domain(), scope)) {
+      return false;
+    }
+    for (String dim : dims) {
+      if (sources.stream()
+          .anyMatch(ds ->
+              model.dataset(ds).flatMap(dataset -> dataset.fieldForDimension(dim)).isEmpty())) {
+        return false;
+      }
+    }
+    return answerable(
+        new QuestionFrame(
+            List.of(key), dims, filters, "last_week", null, null, "wow", null, false, List.of()),
+        model,
+        scope);
+  }
+
+  private static List<String> keys(Map<String, Object> options, String key, int max) {
+    if (!(options.get(key) instanceof List<?> values)
+        || values.size() > max
+        || values.stream().anyMatch(v -> !(v instanceof String))) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请检查指标和维度列表");
+    }
+    return values.stream().map(String::valueOf).distinct().toList();
+  }
+
+  private static String defaultCompare(String range) {
+    if (range.contains("month")) {
+      return "mom";
+    }
+    if (range.contains("year") || "ytd".equals(range) || range.contains("quarter")) {
+      return "yoy";
+    }
+    if ("yesterday".equals(range) || "today".equals(range)) {
+      return "dod";
+    }
+    return "wow";
+  }
+
+  boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
+    try {
+      queries.compile(f.toQuery(), model, scope);
+      return true;
+    } catch (BiException e) {
+      return false;
+    }
+  }
+}

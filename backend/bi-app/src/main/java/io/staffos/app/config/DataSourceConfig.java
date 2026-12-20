@@ -38,6 +38,7 @@ public class DataSourceConfig {
       DataSourceProperties props,
       SemanticRepository semantic,
       WarehousePools warehouses,
+      io.staffos.app.store.FileSources files,
       DatasetStore datasets,
       Clock clock) {
     var options =
@@ -61,6 +62,7 @@ public class DataSourceConfig {
             key -> usages(semantic.current(), datasets, key),
             options,
             clock);
+    service.filePool(files::pool);
     SemanticModel model = semantic.current();
     warehouses
         .pools()

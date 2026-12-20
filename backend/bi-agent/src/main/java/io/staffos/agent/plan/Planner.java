@@ -31,13 +31,19 @@ public final class Planner {
       for (String d : step.dependsOn()) {
         deps.addAll(nodesOfStep.getOrDefault(d, List.of()));
       }
+      // 摘要模板只比较指标，报告节点直接依赖指标节点。
+      if ("summary".equals(vars.get("template")) && step.id().equals("events")) {
+        nodesOfStep.put(step.id(), deps);
+        continue;
+      }
       List<String> ids = new ArrayList<>();
       if (step.forEach() == null) {
         ids.add(step.id());
         nodes.add(node(step, step.id(), deps, vars));
       } else {
         Object items = vars.get(step.forEach());
-        if (!(items instanceof List<?> list) || list.isEmpty()) {
+        if (!(items instanceof List<?> list)
+            || (list.isEmpty() && !"dimensions".equals(step.forEach()))) {
           throw new BiException(
               ErrorCode.INVALID_QUERY,
               "Plan variable " + step.forEach() + " must be a non-empty list");

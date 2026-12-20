@@ -30,3 +30,7 @@
   ```
 - **后端验证**（如改动 Java 代码）：在 `backend/` 执行 `mvn test` 或对应模块测试。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
+
+## 文件导入与经营周报
+
+涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。

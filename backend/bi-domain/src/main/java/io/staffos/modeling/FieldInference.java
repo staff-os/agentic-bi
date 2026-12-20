@@ -92,7 +92,7 @@ public final class FieldInference {
       String key = fieldKey(col, alias, keys);
       keys.add(key);
       String name = displayName(c.remarks(), col);
-      int sensitivity = sensitivity(col);
+      int sensitivity = type == DataSourceType.FILE ? fileSensitivity(name) : sensitivity(col);
       boolean suspected = sensitivity >= 2;
       SemanticType role = role(c, col, joinKeys.contains(col));
       if (suspected && role == SemanticType.DIMENSION) {
@@ -272,6 +272,15 @@ public final class FieldInference {
       return SemanticType.MEASURE;
     }
     return SemanticType.DIMENSION;
+  }
+
+  public static int fileSensitivity(String label) {
+    String name = label.toLowerCase(Locale.ROOT);
+    if (List.of("手机", "电话", "证件", "身份证", "住址", "邮箱", "银行卡", "密码").stream()
+        .anyMatch(name::contains)) {
+      return 3;
+    }
+    return sensitivity(name);
   }
 
   static int sensitivity(String col) {

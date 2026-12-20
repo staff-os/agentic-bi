@@ -20,7 +20,6 @@ import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
-import io.staffos.agent.tool.Fmt;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -57,6 +56,7 @@ import org.jspecify.annotations.Nullable;
 public final class AgentService {
   private final SemanticRepository semantics;
   private final QueryService queries;
+  private final ReportPlanning planning;
   private final QuestionParser parser;
   private final IntentRouter router;
   private final SkillRegistry skills;
@@ -99,7 +99,8 @@ public final class AgentService {
       Scope scope,
       TaskGraph graph,
       Map<String, ToolOutput> outputs,
-      @Nullable FilterNode filters) {}
+      @Nullable FilterNode filters,
+      List<String> datasets) {}
 
   /** The intent router is built from the skill registry's meta skill. */
   public AgentService(
@@ -114,6 +115,7 @@ public final class AgentService {
       Clock clock) {
     this.semantics = semantics;
     this.queries = queries;
+    this.planning = new ReportPlanning(queries);
     this.parser = parser;
     this.router = new IntentRouter(skills);
     this.skills = skills;
@@ -213,7 +215,7 @@ public final class AgentService {
         QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
         answer(sessionId, text, scope, new Turn(previous, choice), how.datasets());
       } else {
-        propose(sessionId, text, intent, scope);
+        propose(sessionId, text, intent, scope, how.datasets());
       }
     } catch (BiException e) {
       error(sessionId, e);
@@ -259,7 +261,7 @@ public final class AgentService {
     }
     SemanticModel.Builder b = model.toBuilder();
     for (var m : model.metrics()) {
-      if (model.datasetsOf(m.key()).stream().noneMatch(datasets::contains)) {
+      if (!datasets.containsAll(model.datasetsOf(m.key()))) {
         b.removeMetric(m.key());
       }
     }
@@ -314,7 +316,7 @@ public final class AgentService {
     }
     payload.put(
         "suggestions",
-        suggestions.forAnswer(frame, model, scope, f -> answerable(f, model, scope)));
+        suggestions.forAnswer(frame, model, scope, f -> planning.answerable(f, model, scope)));
     events.append(sessionId, EventType.ANSWER, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
@@ -328,20 +330,11 @@ public final class AgentService {
     if (parser.parse(message, model, scope, turn) instanceof ParseOutcome.Understood u) {
       return u.query().metrics().stream()
           .map(m -> m.metric())
-          .filter(k -> model.datasetsOf(k).stream().noneMatch(datasets::contains))
+          .filter(k -> !datasets.containsAll(model.datasetsOf(k)))
           .map(k -> model.metric(k).map(x -> x.name()).orElse(k))
           .toList();
     }
     return List.of();
-  }
-
-  private boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
-    try {
-      queries.compile(f.toQuery(), model, scope);
-      return true;
-    } catch (BiException e) {
-      return false;
-    }
   }
 
   private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
@@ -370,8 +363,27 @@ public final class AgentService {
     return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
   }
 
-  private void propose(String sessionId, String message, Intent intent, Scope scope) {
-    SemanticModel model = semantics.current();
+  private void propose(
+      String sessionId, String message, Intent intent, Scope scope, List<String> datasets) {
+    SemanticModel full = semantics.current();
+    if (!datasets.isEmpty()) {
+      var outside = outsideMetrics(message, full, scope, Turn.NEW, datasets);
+      if (!outside.isEmpty()) {
+        events.append(
+            sessionId,
+            EventType.OUT_OF_SCOPE,
+            Map.of(
+                "text",
+                "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。",
+                "question",
+                message,
+                "metrics",
+                outside));
+        events.append(sessionId, EventType.TURN_DONE, Map.of());
+        return;
+      }
+    }
+    SemanticModel model = limitTo(full, datasets);
     List<Skill> matched = skills.match(message, SkillTier.SCENARIO);
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
     Skill skill = matched.isEmpty() ? skills.skill(fallback).orElseThrow() : matched.get(0);
@@ -383,11 +395,12 @@ public final class AgentService {
       clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
       return;
     }
-    Map<String, Object> vars = variables(skill, frame, model);
+    Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
     FilterNode filters = frame == null ? null : frame.filterNode();
     TaskGraph graph = planner.plan(skill, vars);
     plans.put(
-        graph.id(), new PlanState(sessionId, scope, graph, new ConcurrentHashMap<>(), filters));
+        graph.id(),
+        new PlanState(sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets));
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("planId", graph.id());
     payload.put("skill", skill.name());
@@ -404,51 +417,13 @@ public final class AgentService {
     }
   }
 
-  /** Plan variables from the question; drills skip dimensions the question already filters. */
-  private static Map<String, Object> variables(
-      Skill skill, @Nullable QuestionFrame f, SemanticModel model) {
-    Map<String, Object> vars = new LinkedHashMap<>();
-    String range = f == null || f.range() == null ? "last_week" : f.range();
-    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
-    vars.put("range", range);
-    vars.put("compare", compare);
-    vars.put("compare_label", Fmt.compare(compare));
-    if (f != null && !f.metrics().isEmpty()) {
-      String metric = f.metrics().get(0);
-      vars.put("metric", metric);
-      vars.put("metric_name", model.metric(metric).map(m -> m.name()).orElse(metric));
-    }
-    if (f != null && skill.variables().get("dimensions") instanceof List<?> defaults) {
-      List<String> dims = new ArrayList<>();
-      for (Object d : defaults) {
-        String key = String.valueOf(d);
-        if (f.filters().containsKey(key)) {
-          model.dimensions().stream()
-              .filter(x -> key.equals(x.parent()))
-              .map(Dimension::key)
-              .findFirst()
-              .ifPresent(dims::add);
-        } else {
-          dims.add(key);
-        }
-      }
-      f.dimensions().stream().filter(d -> !dims.contains(d)).forEach(dims::add);
-      vars.put("dimensions", dims);
-    }
-    return vars;
-  }
-
-  private static String defaultCompare(String range) {
-    if (range.contains("month")) {
-      return "mom";
-    }
-    if (range.contains("year") || "ytd".equals(range) || range.contains("quarter")) {
-      return "yoy";
-    }
-    if ("yesterday".equals(range) || "today".equals(range)) {
-      return "dod";
-    }
-    return "wow";
+  public Map<String, Object> reportVariables(Map<String, Object> options, Scope scope) {
+    return planning.variables(
+        skills.skill("weekly-business-report").orElseThrow(),
+        null,
+        semantics.current(),
+        scope,
+        options);
   }
 
   // ------------------------------------------------------------------ plans
@@ -496,6 +471,10 @@ public final class AgentService {
   /** Changes a node's parameters and re-runs it and everything downstream. */
   public void edit(String planId, String nodeId, Map<String, Object> params, Scope scope) {
     PlanState st = state(planId, scope);
+    if (params.containsKey("metric")
+        && !params.get("metric").equals(st.graph().node(nodeId).params().get("metric"))) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "切换指标请重新生成分析计划");
+    }
     List<String> reset = st.graph().edit(nodeId, params);
     reset.forEach(st.outputs()::remove);
     st.outputs().remove(nodeId);
@@ -518,6 +497,16 @@ public final class AgentService {
   private void run(String planId) {
     PlanState st = plans.get(planId);
     String sid = st.sessionId();
+    if (!st.datasets().isEmpty()) {
+      var model = semantics.current();
+      for (var node : st.graph().nodes()) {
+        if (node.params().get("metric") instanceof String metric
+            && (model.metric(metric).isEmpty()
+                || !st.datasets().containsAll(model.datasetsOf(metric)))) {
+          throw new BiException(ErrorCode.INVALID_QUERY, "指标已不属于限定数据，请重新提问");
+        }
+      }
+    }
     executor.run(st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid, st.scope()));
     AnalysisReport report = report(st.outputs());
     if (report != null) {
@@ -652,7 +641,12 @@ public final class AgentService {
       throw new BiException(
           ErrorCode.INVALID_QUERY, skillName + " needs a person to confirm its plan");
     }
-    TaskGraph graph = planner.plan(skill, variables);
+    TaskGraph graph =
+        planner.plan(
+            skill,
+            skillName.equals("weekly-business-report")
+                ? reportVariables(variables, scope)
+                : variables);
     Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
     executor.run(graph, outputs, scope, null, NO_OP);
     AnalysisReport report = report(outputs);

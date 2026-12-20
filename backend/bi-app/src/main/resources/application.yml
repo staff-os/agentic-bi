@@ -10,6 +10,10 @@ spring:
     password: ${BI_DB_PASSWORD:}
   flyway:
     locations: classpath:db/migration
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
   mvc:
     async:
       request-timeout: 15m

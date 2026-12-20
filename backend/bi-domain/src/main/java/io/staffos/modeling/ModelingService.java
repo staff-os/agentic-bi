@@ -677,9 +677,9 @@ public final class ModelingService {
       }
       String error = null;
       try {
-        DataSourceRecord source = dataSources.get(DataSourceRecord.ALL_TENANTS, spec.dataSource());
+        DataSourceRecord source = dataSources.get(r.tenant(), spec.dataSource());
         DataSourceType type = modelable(source);
-        List<TableMeta> tables = dataSources.tables(DataSourceRecord.ALL_TENANTS, source.key());
+        List<TableMeta> tables = dataSources.tables(r.tenant(), source.key());
         LocalDate day =
             r.publishedAt() == null
                 ? LocalDate.now(clock)

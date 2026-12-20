@@ -7,7 +7,7 @@ triggers: [为什么, 原因, 归因, 怎么回事, 下滑, 下跌, 暴跌, 异�
 tools: [metric_change, dimension_drilldown, event_recall, write_report]
 requiresConfirmation: true
 variables:
-  dimensions: [area, channel]
+  dimensions: []
 plan:
   - id: confirm
     title: 确认 ${metric_name} 的${compare_label}变化

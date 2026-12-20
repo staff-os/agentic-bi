@@ -1,5 +1,7 @@
 package io.staffos.app.web;
 
+import io.staffos.agent.AgentService;
+import io.staffos.app.store.MailQueue;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Ids;
@@ -29,7 +31,13 @@ public class ScheduleController {
   private final ReportScheduler scheduler;
   private final Clock clock;
 
-  public ScheduleController(ReportScheduler scheduler, Clock clock) {
+  private final AgentService agent;
+  private final MailQueue mail;
+
+  public ScheduleController(
+      ReportScheduler scheduler, Clock clock, AgentService agent, MailQueue mail) {
+    this.mail = mail;
+    this.agent = agent;
     this.scheduler = scheduler;
     this.clock = clock;
   }
@@ -63,7 +71,15 @@ public class ScheduleController {
    * @param owner owner user id
    */
   public record ScheduleView(
-      String id, String name, String skill, String cron, String next, String owner) {}
+      String id,
+      String name,
+      String skill,
+      String cron,
+      String next,
+      String owner,
+      boolean enabled,
+      Map<String, Object> variables,
+      List<String> recipients) {}
 
   @GetMapping
   public List<ScheduleView> list() {
@@ -77,8 +93,11 @@ public class ScheduleController {
                 s.name(),
                 s.skill(),
                 s.cron(),
-                scheduler.next(s).toString(),
-                s.owner().userId()))
+                scheduler.next(s).toInstant().toString(),
+                s.owner().userId(),
+                s.enabled(),
+                s.variables(),
+                s.recipients()))
         .toList();
   }
 
@@ -87,6 +106,27 @@ public class ScheduleController {
   public ScheduleView create(@RequestBody @Valid NewSchedule req) {
     // the identity, not the effective scope: grants are added again at every run
     Scope scope = CurrentScope.identity();
+    if (!io.staffos.monitor.MonitorService.canCreate(CurrentScope.get())) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "查看者不能新建周报");
+    }
+    if (!"weekly-business-report".equals(req.skill()) || req.name().length() > 100) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请检查周报名称或类型");
+    }
+    MailQueue.validate(req.recipients());
+    var options = req.variables() == null ? Map.<String, Object>of() : req.variables();
+    var requestOptions = new java.util.LinkedHashMap<>(options);
+    requestOptions.putIfAbsent("title", req.name());
+    var validated = agent.reportVariables(requestOptions, CurrentScope.get());
+    Map<String, Object> vars =
+        Map.of(
+            "metrics",
+            validated.get("metrics"),
+            "dimensions",
+            validated.get("dimensions"),
+            "template",
+            options.getOrDefault("template", "detail"),
+            "title",
+            validated.get("title"));
     ReportSchedule s =
         scheduler.register(
             new ReportSchedule(
@@ -96,12 +136,20 @@ public class ScheduleController {
                 req.skill(),
                 req.cron(),
                 req.zone() == null ? clock.getZone().getId() : req.zone(),
-                req.variables(),
+                vars,
                 req.recipients(),
                 true,
                 clock.instant()));
     return new ScheduleView(
-        s.id(), s.name(), s.skill(), s.cron(), scheduler.next(s).toString(), scope.userId());
+        s.id(),
+        s.name(),
+        s.skill(),
+        s.cron(),
+        scheduler.next(s).toInstant().toString(),
+        scope.userId(),
+        s.enabled(),
+        s.variables(),
+        s.recipients());
   }
 
   @Audited("schedule.run")
@@ -115,6 +163,32 @@ public class ScheduleController {
   public List<Delivery> deliveries(@PathVariable String id) {
     own(id);
     return scheduler.deliveries(id);
+  }
+
+  @Audited("schedule.enable")
+  @PostMapping("/{id}/enabled")
+  @org.springframework.web.bind.annotation.ResponseStatus(
+      org.springframework.http.HttpStatus.NO_CONTENT)
+  public void enable(
+      @PathVariable String id,
+      @org.springframework.web.bind.annotation.RequestParam boolean enabled) {
+    own(id);
+    scheduler.enable(id, enabled);
+  }
+
+  @GetMapping("/{id}/mail")
+  public List<MailQueue.Status> messages(@PathVariable String id) {
+    own(id);
+    return mail.history(id);
+  }
+
+  @PostMapping("/{id}/mail/{mailId}/retry")
+  @Audited("schedule.mail.retry")
+  @org.springframework.web.bind.annotation.ResponseStatus(
+      org.springframework.http.HttpStatus.NO_CONTENT)
+  public void retry(@PathVariable String id, @PathVariable long mailId) {
+    own(id);
+    mail.retry(id, mailId);
   }
 
   @Audited("schedule.delete")

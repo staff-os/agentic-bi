@@ -146,7 +146,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   const token = auth.token()
   if (token) headers.set('Authorization', `Bearer ${token}`)
-  if (init.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type'))
+    headers.set('Content-Type', 'application/json')
   const res = await fetch(apiUrl(path), { ...init, headers })
   if (!res.ok) {
     if (res.status === 401 && !token && isPortalContext() && path !== '/api/v1/auth/me') {
@@ -236,6 +237,7 @@ export const api = {
   cardAction: (id: string, action: 'confirm' | 'activate' | 'reject' | 'rollback') =>
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
   dataSources: dataSourceApi(),
+  schedules: scheduleApi(),
   datasets: datasetApi(),
   freshness: freshnessApi(),
   metrics: metricApi(),
@@ -262,6 +264,52 @@ function query(params: Record<string, string | undefined>): string {
   for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
   const s = q.toString()
   return s ? `?${s}` : ''
+}
+
+export interface Schedule {
+  id: string
+  name: string
+  cron: string
+  next: string
+  enabled: boolean
+  owner: string
+  recipients: string[]
+  variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
+}
+export interface ReportRun {
+  firedAt: string
+  status: string
+  detail: string
+}
+export interface MailStatus {
+  id: number
+  state: string
+  attempts: number
+  createdAt: string
+  sentAt?: string
+  nextAt?: string
+  error?: string
+}
+
+function scheduleApi() {
+  const base = '/api/v1/schedules'
+  const one = (id: string) => base + '/' + encodeURIComponent(id)
+  return {
+    list: () => call<Schedule[]>(base),
+    create: (s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients'>) =>
+      call<Schedule>(base, {
+        method: 'POST',
+        body: JSON.stringify({ ...s, zone: 'Asia/Shanghai', skill: 'weekly-business-report' }),
+      }),
+    run: (id: string) => call<ReportRun>(one(id) + '/run', { method: 'POST' }),
+    enable: (id: string, enabled: boolean) =>
+      call<undefined>(one(id) + '/enabled?enabled=' + String(enabled), { method: 'POST' }),
+    remove: (id: string) => call<{ deleted: string }>(one(id), { method: 'DELETE' }),
+    runs: (id: string) => call<ReportRun[]>(one(id) + '/deliveries'),
+    mail: (id: string) => call<MailStatus[]>(one(id) + '/mail'),
+    retry: (id: string, mailId: number) =>
+      call<undefined>(one(id) + '/mail/' + String(mailId) + '/retry', { method: 'POST' }),
+  }
 }
 
 function monitorApi() {
@@ -291,6 +339,9 @@ function monitorApi() {
         body: JSON.stringify({ enabled }),
       }),
     run: (id: string) => post<MonitorRun>(`${item(id)}/run`),
+    mail: (id: string) => call<MailStatus[]>(item(id) + '/mail'),
+    retry: (id: string, mailId: number) =>
+      post<undefined>(item(id) + '/mail/' + String(mailId) + '/retry'),
     runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
     tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
   }
@@ -356,6 +407,7 @@ function dataSourceApi() {
         method: 'POST',
         body: JSON.stringify(draft),
       }),
+    upload: (body: FormData) => call<DataSourceView>(`${base}/upload`, { method: 'POST', body }),
     create: (draft: DataSourceDraft) =>
       call<DataSourceView>(base, { method: 'POST', body: JSON.stringify(draft) }),
     update: (key: string, version: number, draft: DataSourceDraft) =>

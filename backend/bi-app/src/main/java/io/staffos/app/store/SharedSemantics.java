@@ -1,0 +1,140 @@
+package io.staffos.app.store;
+
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.semantic.model.BusinessEvent;
+import io.staffos.semantic.model.DataSource;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Domain;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricCaliber;
+import io.staffos.semantic.model.PhysicalTable;
+import io.staffos.semantic.model.RowPolicy;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.UserMemory;
+import io.staffos.semantic.model.VerifiedQuery;
+import io.staffos.semantic.service.InMemorySemanticRepository;
+import io.staffos.semantic.service.SemanticRepository;
+import java.util.Collection;
+import java.util.function.UnaryOperator;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.Scheduled;
+import tools.jackson.databind.json.JsonMapper;
+
+/** 使用元数据库发布完整快照。每个实例独立检查版本，避免只刷新抢到锁的节点。 */
+public class SharedSemantics implements SemanticRepository {
+  private record Snapshot(
+      long version,
+      Collection<Domain> domains,
+      Collection<DataSource> dataSources,
+      Collection<PhysicalTable> tables,
+      Collection<Metric> metrics,
+      Collection<MetricCaliber> calibers,
+      Collection<Dimension> dimensions,
+      Collection<Dataset> datasets,
+      Collection<VerifiedQuery> verifiedQueries,
+      Collection<BusinessEvent> events,
+      Collection<UserMemory> userMemories,
+      Collection<RowPolicy> rowPolicies) {
+    static Snapshot of(SemanticModel model) {
+      return new Snapshot(
+          model.version(),
+          model.domains(),
+          model.dataSources(),
+          model.tables(),
+          model.metrics(),
+          model.calibers(),
+          model.dimensions(),
+          model.datasets(),
+          model.verifiedQueries(),
+          model.events(),
+          model.userMemories(),
+          model.rowPolicies());
+    }
+
+    SemanticModel model() {
+      return SemanticModel.builder()
+          .version(version)
+          .domains(domains)
+          .dataSources(dataSources)
+          .tables(tables)
+          .metrics(metrics)
+          .calibers(calibers)
+          .dimensions(dimensions)
+          .datasets(datasets)
+          .verifiedQueries(verifiedQueries)
+          .events(events)
+          .userMemories(userMemories)
+          .rowPolicies(rowPolicies)
+          .build();
+    }
+  }
+
+  private final JdbcClient jdbc;
+  private final JsonMapper json;
+  private volatile SemanticModel current;
+  private long revision;
+  private boolean ready;
+
+  public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json) {
+    this.current = new InMemorySemanticRepository(base).current();
+    this.jdbc = jdbc;
+    this.json = json;
+  }
+
+  @Override
+  public SemanticModel current() {
+    return current;
+  }
+
+  @EventListener(ApplicationReadyEvent.class)
+  @Order(30)
+  public synchronized void start() {
+    ready = true;
+    refresh();
+  }
+
+  @Scheduled(fixedDelayString = "${bi.semantic.poll:PT2S}")
+  public synchronized void refresh() {
+    if (!ready) {
+      return;
+    }
+    var changed =
+        jdbc.sql("SELECT revision,payload FROM semantic_snapshot WHERE id=1 AND revision>?")
+            .param(revision)
+            .query((r, i) ->
+                new Versioned(r.getLong(1), json.readValue(r.getString(2), Snapshot.class)))
+            .optional();
+    if (changed.isPresent()) {
+      Versioned row = changed.get();
+      current = new InMemorySemanticRepository(row.snapshot().model()).current();
+      revision = row.revision();
+    }
+  }
+
+  private record Versioned(long revision, Snapshot snapshot) {}
+
+  @Override
+  public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
+    // 启动时先回放本地配置、数据集和口径，完成前不广播中间模型。
+    var next = new InMemorySemanticRepository(current).update(change);
+    if (ready) {
+      int n =
+          jdbc.sql(
+                  "UPDATE semantic_snapshot SET revision=revision+1,payload=? WHERE id=1 AND revision=?")
+              .params(json.writeValueAsString(Snapshot.of(next)), revision)
+              .update();
+      if (n != 1) {
+        refresh();
+        throw new BiException(ErrorCode.CONFLICT, "其他实例已发布新版本，请刷新后重试");
+      }
+      revision++;
+    }
+    current = next;
+    return next;
+  }
+}

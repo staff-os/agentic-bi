@@ -99,3 +99,7 @@
 设计演进与配色方案对比原型保存在 [`docs/prototypes/`](./docs/prototypes/)：
 - 石墨极简定稿原型：[`docs/prototypes/v1-enterprise-graphite.html`](./docs/prototypes/v1-enterprise-graphite.html)
 - 3 套企业配色对比器：[`docs/prototypes/v1-enterprise-themes.html`](./docs/prototypes/v1-enterprise-themes.html)
+
+## 文件导入与经营周报
+
+文件导入复用数据源表单与表树。经营周报位于「我的订阅」第三个页签，按报告内容和发送安排分组，分开展示运行历史与邮件投递状态。时间和尝试次数使用等宽数字。

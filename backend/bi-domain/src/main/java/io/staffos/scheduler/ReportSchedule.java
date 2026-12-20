@@ -31,6 +31,11 @@ public record ReportSchedule(
     List<String> recipients,
     boolean enabled,
     Instant createdAt) {
+  public ReportSchedule withEnabled(boolean value) {
+    return new ReportSchedule(
+        id, name, owner, skill, cron, zone, variables, recipients, value, createdAt);
+  }
+
   public ReportSchedule {
     variables = io.staffos.common.Copies.map(variables);
     recipients = io.staffos.common.Copies.list(recipients);

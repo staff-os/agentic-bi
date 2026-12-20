@@ -44,9 +44,15 @@ public class DataSourceController {
   private final SemanticRepository semantics;
   private final JdbcAuditSink audit;
   private final Clock clock;
+  private final io.staffos.app.store.FileSources files;
 
   public DataSourceController(
-      DataSourceService service, SemanticRepository semantics, JdbcAuditSink audit, Clock clock) {
+      DataSourceService service,
+      SemanticRepository semantics,
+      JdbcAuditSink audit,
+      Clock clock,
+      io.staffos.app.store.FileSources files) {
+    this.files = files;
     this.service = service;
     this.semantics = semantics;
     this.audit = audit;
@@ -176,6 +182,18 @@ public class DataSourceController {
   }
 
   /** Tests settings from the create or edit form; {@code key} names the source being edited. */
+  @PostMapping(value = "/upload", consumes = "multipart/form-data")
+  @Audited("datasource.upload")
+  @ResponseStatus(HttpStatus.CREATED)
+  public DataSourceView upload(
+      @RequestParam String key,
+      @RequestParam String name,
+      @RequestParam org.springframework.web.multipart.MultipartFile file) {
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return view(scope, files.upload(service, scope, key.strip(), name, file));
+  }
+
   @PostMapping("/test")
   @Audited("datasource.test-draft")
   public TestResult testConnection(
@@ -285,6 +303,15 @@ public class DataSourceController {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
     Set<String> masked = new HashSet<>();
+    if (service.get(scope.tenant(), key).type() == DataSourceType.FILE) {
+      for (var column : service.table(scope.tenant(), key, schema, name).columns()) {
+        if (column.remarks() != null
+            && io.staffos.modeling.FieldInference.fileSensitivity(column.remarks())
+                > scope.clearance()) {
+          masked.add(column.name());
+        }
+      }
+    }
     semantics
         .current()
         .table(key, name)

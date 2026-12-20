@@ -62,7 +62,7 @@ public final class WriteReportTool implements AnalysisTool {
     } else if (!drillTops.isEmpty()) {
       conclusion += "变化集中在「" + String.join("」「", drillTops) + "」。";
     }
-    String title = "weekly".equals(kind) ? "经营周报" : "异动归因报告";
+    String title = "weekly".equals(kind) ? call.param("title", "经营周报") : "异动归因报告";
     AnalysisReport report = new AnalysisReport(title, conclusion, claims, evidence);
     return new ToolOutput(conclusion, null, Map.of("report", report), false);
   }
@@ -146,6 +146,9 @@ public final class WriteReportTool implements AnalysisTool {
           Claim.Kind.INFERENCE,
           List.of(),
           cites);
+    }
+    if (tops.isEmpty()) {
+      return new Claim("未召回到同期业务事件，暂无足够证据判断原因。", Claim.Kind.INFERENCE, List.of(), cites);
     }
     return new Claim(
         "未召回到同期业务事件，建议结合「" + String.join("」「", tops) + "」的业务情况进一步排查。",

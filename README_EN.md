@@ -154,7 +154,8 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 - [ ] **MCP Server**: Expose semantic queries, metric catalog, and verified attribution as standard MCP tools for external agents.
 - [ ] **Vector & Graph Semantic Retrieval**: Integrate `pgvector` / Neo4j for large-scale metric and business term recall.
 - [ ] **Isolated Python Analytics Sandbox**: Statistical anomaly detection, forecasting, and advanced diagnostics.
-- [ ] **Expanded Connectors & Channels**: ClickHouse, Hive, MaxCompute, CSV/file upload, and Slack / DingTalk / Feishu / Webhook alert delivery.
+- [x] **File imports and reports**. Import UTF-8 CSV, XLSX or XLS, model the first worksheet, and schedule weekly summaries or breakdowns. Reports use the owner's access scope. Use persistent metadata storage for restart recovery. Configure SMTP to enable delivery. See [operations](docs/design/report-operations.md).
+- [ ] **Expanded Connectors & Channels**: ClickHouse, Hive, MaxCompute, and Slack / DingTalk / Feishu / Webhook alert delivery.
 
 ---
 

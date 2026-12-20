@@ -148,6 +148,10 @@ public final class SemanticModel {
     return events.values();
   }
 
+  public Collection<UserMemory> userMemories() {
+    return userMemories.values();
+  }
+
   public UserMemory userMemory(String userId) {
     return userMemories.getOrDefault(userId, UserMemory.empty(userId));
   }

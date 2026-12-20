@@ -20,6 +20,25 @@ import org.springframework.scheduling.support.CronExpression;
  * collapse into one run. A report that fails review is withheld, never delivered.
  */
 public final class ReportScheduler {
+  public interface Store {
+    void create(ReportSchedule s);
+
+    void remove(String id);
+
+    void enable(String id, boolean enabled, Instant now);
+
+    List<ReportSchedule> list();
+
+    Instant cursor(ReportSchedule s);
+
+    boolean claim(String id, Instant expected, Instant now);
+
+    void log(Delivery delivery);
+
+    List<Delivery> history(String id);
+  }
+
+  private final Store store;
   private final Clock clock;
   private final ReportRunner runner;
   private final DeliveryChannel channel;
@@ -28,6 +47,11 @@ public final class ReportScheduler {
   private final List<Delivery> log = new CopyOnWriteArrayList<>();
 
   public ReportScheduler(Clock clock, ReportRunner runner, DeliveryChannel channel) {
+    this(clock, runner, channel, null);
+  }
+
+  public ReportScheduler(Clock clock, ReportRunner runner, DeliveryChannel channel, Store store) {
+    this.store = store;
     this.clock = clock;
     this.runner = runner;
     this.channel = channel;
@@ -37,29 +61,59 @@ public final class ReportScheduler {
     if (!CronExpression.isValidExpression(s.cron())) {
       throw new BiException(ErrorCode.INVALID_QUERY, "Invalid cron expression " + s.cron());
     }
-    ZoneId.of(s.zone());
-    schedules.put(s.id(), s);
+    try {
+      nextFrom(s, s.createdAt());
+    } catch (java.time.DateTimeException ex) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请检查时区");
+    }
+    if (store != null) {
+      store.create(s);
+    } else {
+      schedules.put(s.id(), s);
+    }
     return s;
   }
 
+  public void enable(String id, boolean enabled) {
+    if (store != null) {
+      store.enable(id, enabled, clock.instant());
+    } else {
+      schedules.computeIfPresent(id, (k, s) -> s.withEnabled(enabled));
+      lastFired.put(id, clock.instant());
+    }
+  }
+
   public void remove(String id) {
+    if (store != null) {
+      store.remove(id);
+      return;
+    }
     schedules.remove(id);
     lastFired.remove(id);
   }
 
   public List<ReportSchedule> schedules() {
-    return schedules.values().stream()
-        .sorted(Comparator.comparing(ReportSchedule::createdAt))
-        .toList();
+    return (store == null ? schedules.values() : store.list())
+        .stream().sorted(Comparator.comparing(ReportSchedule::createdAt)).toList();
   }
 
   public List<Delivery> deliveries(String scheduleId) {
+    if (store != null) {
+      return store.history(scheduleId);
+    }
     return log.stream().filter(d -> d.scheduleId().equals(scheduleId)).toList();
   }
 
   /** The next fire time after the last run (or registration). */
   public ZonedDateTime next(ReportSchedule s) {
-    Instant from = lastFired.getOrDefault(s.id(), s.createdAt());
+    return nextFrom(s, cursor(s));
+  }
+
+  private Instant cursor(ReportSchedule s) {
+    return store == null ? lastFired.getOrDefault(s.id(), s.createdAt()) : store.cursor(s);
+  }
+
+  private static ZonedDateTime nextFrom(ReportSchedule s, Instant from) {
     ZonedDateTime next = CronExpression.parse(s.cron()).next(from.atZone(ZoneId.of(s.zone())));
     if (next == null) {
       throw new BiException(ErrorCode.INVALID_QUERY, "Cron " + s.cron() + " never fires");
@@ -75,7 +129,8 @@ public final class ReportScheduler {
       if (!s.enabled()) {
         continue;
       }
-      ZonedDateTime due = next(s);
+      Instant previous = cursor(s);
+      ZonedDateTime due = nextFrom(s, previous);
       if (due.toInstant().isAfter(now)) {
         continue;
       }
@@ -87,7 +142,13 @@ public final class ReportScheduler {
         latest = n;
         n = cron.next(latest);
       }
-      lastFired.put(s.id(), latest.toInstant());
+      if (store != null) {
+        if (!store.claim(s.id(), previous, latest.toInstant())) {
+          continue;
+        }
+      } else {
+        lastFired.put(s.id(), latest.toInstant());
+      }
       ran.add(run(s, latest.toInstant()));
     }
     return ran;
@@ -95,7 +156,7 @@ public final class ReportScheduler {
 
   /** Runs a schedule now, outside its cron. */
   public Delivery runNow(String id) {
-    ReportSchedule s = schedules.get(id);
+    ReportSchedule s = schedules().stream().filter(x -> x.id().equals(id)).findFirst().orElse(null);
     if (s == null) {
       throw new BiException(ErrorCode.NOT_FOUND, "No schedule " + id);
     }
@@ -120,12 +181,16 @@ public final class ReportScheduler {
                 s.id(),
                 firedAt,
                 Delivery.Status.DELIVERED,
-                "已发送给 " + s.recipients().size() + " 位收件人（可信度 " + outcome.credibility() + "）");
+                "已提交发件箱，收件人数  " + s.recipients().size() + "（可信度 " + outcome.credibility() + "）");
       }
     } catch (RuntimeException e) {
       d = new Delivery(s.id(), firedAt, Delivery.Status.FAILED, String.valueOf(e.getMessage()));
     }
-    log.add(d);
+    if (store != null) {
+      store.log(d);
+    } else {
+      log.add(d);
+    }
     return d;
   }
 }

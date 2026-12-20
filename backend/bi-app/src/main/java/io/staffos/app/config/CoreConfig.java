@@ -3,6 +3,7 @@ package io.staffos.app.config;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.observation.ObservationRegistry;
+import io.staffos.app.store.SharedSemantics;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.freshness.FreshnessService;
 import io.staffos.governance.limits.ResourceLimits;
@@ -20,7 +21,6 @@ import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.semantic.model.SemanticModel;
-import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticModelLoader;
 import io.staffos.semantic.service.SemanticRepository;
 import java.io.IOException;
@@ -38,6 +38,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Semantic layer and query engine. Warehouse pools are deliberately not {@code DataSource} beans:
@@ -94,9 +95,14 @@ public class CoreConfig {
   }
 
   @Bean
-  SemanticRepository semanticRepository(PlatformProperties props, Clock clock) throws IOException {
+  SharedSemantics semanticRepository(
+      PlatformProperties props,
+      Clock clock,
+      JdbcClient jdbc,
+      tools.jackson.databind.json.JsonMapper json)
+      throws IOException {
     if (props.demo() != null && props.demo().enabled()) {
-      return new InMemorySemanticRepository(DemoModel.load(LocalDate.now(clock)));
+      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json);
     }
     List<InputStream> docs = new ArrayList<>();
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
@@ -107,7 +113,7 @@ public class CoreConfig {
     }
     try {
       SemanticModel model = new SemanticModelLoader().load(docs);
-      return new InMemorySemanticRepository(model);
+      return new SharedSemantics(model, jdbc, json);
     } finally {
       for (InputStream in : docs) {
         in.close();

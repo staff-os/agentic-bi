@@ -204,6 +204,34 @@ class AgentServiceTest {
   }
 
   @Test
+  void analysisAndReportsRespectSelectedData() {
+    String sid = F.agent.createSession(alice, "限定归因").id();
+    var ask = new AgentService.Ask(false, null, List.of("ds_inventory"));
+    F.agent.ask(sid, "为什么上周GMV下降了", alice, ask);
+    assertThat(types(F.events.after(sid, 0)))
+        .contains(EventType.OUT_OF_SCOPE)
+        .doesNotContain(EventType.PLAN_PROPOSED);
+    F.agent.ask(sid, "为什么上周期末库存下降了", alice, ask);
+    var plan = last(F.events.after(sid, 0), EventType.PLAN_PROPOSED);
+    assertThat(plan.payload().get("nodes").toString())
+        .contains("drill:category")
+        .doesNotContain("drill:channel");
+    var report =
+        F.agent.runSkill(
+            "weekly-business-report",
+            Map.of("template", "summary", "metrics", List.of("order_cnt"), "title", "订单简报"),
+            alice);
+    assertThat(report.report().title()).isEqualTo("订单简报");
+    assertThat(report.nodes()).extracting(n -> n.id()).containsExactly("kpi:order_cnt", "report");
+    assertThatThrownBy(() ->
+            F.agent.runSkill(
+                "weekly-business-report",
+                Map.of("metrics", List.of("gmv"), "dimensions", List.of("category")),
+                alice))
+        .hasMessageContaining("维度");
+  }
+
+  @Test
   void questionsCanBeLimitedToChosenDatasets() {
     String sid = F.agent.createSession(alice, "限定").id();
     AgentService.Ask inventory = new AgentService.Ask(false, null, List.of("ds_inventory"));
