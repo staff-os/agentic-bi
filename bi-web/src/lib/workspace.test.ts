@@ -16,6 +16,7 @@ import {
   planNodes,
   sourceNames,
   visibleReplies,
+  unavailablePinned,
   MAX_PINNED,
   SHORTCUTS,
   TURN_STATUS,
@@ -119,7 +120,7 @@ describe('turns', () => {
     ]
     const turn = nth(groupTurns(events), 0)
     expect(turn.status).toBe('running')
-    expect(turn.steps.map((s) => s.state)).toEqual(['done', 'done', 'running', 'running'])
+    expect(turn.steps.map((s) => s.state)).toEqual(['done', 'done', 'running', 'todo'])
     expect(nth(turn.steps, 1).summary).toBe('华东 -12%')
     expect(nth(Object.values(planNodes(events)), 0).map((x) => x.status)).toEqual([
       'DONE',
@@ -136,6 +137,73 @@ describe('turns', () => {
       ev('turn_done'),
     ])
     expect(nth(done, 0).steps.every((s) => s.state === 'done')).toBe(true)
+  })
+
+  it('同名节点不跨计划，提前终止不会保留上次结论', () => {
+    const first = [
+      ev('user_message'),
+      ev('intent'),
+      ev('plan_proposed', { planId: 'trade', nodes }),
+      ev('plan_confirmed', { planId: 'trade', nodes }),
+      ev('node_done', { node: 'a', summary: 'GMV -9.64%' }),
+      ev('node_done', { node: 'b', summary: '直播故障' }),
+      ev('turn_done', { planId: 'trade' }),
+    ]
+    const pending = [
+      ...first,
+      ev('user_message'),
+      ev('intent'),
+      ev('plan_proposed', { planId: 'stock', nodes }),
+      ev('turn_done', { planId: 'stock', awaiting: 'plan' }),
+    ]
+    expect(planNodes(pending).stock).toEqual(nodes)
+    const replay = [
+      ...pending,
+      ev('plan_confirmed', { planId: 'stock', nodes }),
+      ev('node_done', { node: 'a', summary: '库存 -1.55%' }),
+      ev('node_abandoned', { nodes: ['b'], why: '变化不显著' }),
+      ev('turn_done', { planId: 'stock' }),
+    ]
+    const plans = planNodes(replay)
+    expect(plans.trade?.map((n) => n.summary)).toEqual(['GMV -9.64%', '直播故障'])
+    expect(plans.stock?.map((n) => n.status)).toEqual(['DONE', 'ABANDONED'])
+    expect(plans.stock?.map((n) => n.summary)).toEqual(['库存 -1.55%', null])
+    expect(groupTurns(replay)[1]?.steps[2]).toMatchObject({ state: 'skipped', summary: '已跳过' })
+    expect(nodes[0]?.status).toBe('TODO')
+  })
+
+  it('晚到的执行事件回到原计划，重跑时清空旧结果', () => {
+    const log = [
+      ev('user_message'),
+      ev('plan_proposed', { planId: 'p1', nodes }),
+      ev('turn_done', { planId: 'p1', awaiting: 'plan' }),
+      ev('user_message'),
+      ev('plan_proposed', { planId: 'p2', nodes }),
+      ev('turn_done', { planId: 'p2', awaiting: 'plan' }),
+      ev('plan_confirmed', { planId: 'p1', nodes }),
+      ev('node_done', { planId: 'p1', node: 'a', summary: '旧值' }),
+      ev('plan_confirmed', { planId: 'p1', nodes }),
+      ev('node_failed', { planId: 'p1', node: 'a', error: '超时' }),
+      ev('node_abandoned', { planId: 'p1', nodes: ['b'], why: '上游失败' }),
+      ev('answer', { planId: 'p1', text: '计划未完成' }),
+      ev('turn_done', { planId: 'p1' }),
+    ]
+    expect(planNodes(log).p2).toEqual(nodes)
+    expect(planNodes(log).p1?.[0]).toMatchObject({ status: 'FAILED', error: '超时', summary: null })
+    const turns = groupTurns(log)
+    expect(turns.map((t) => t.status)).toEqual(['done', 'confirm'])
+    expect(turns[1]?.replies.map((e) => e.type)).toEqual(['plan_proposed', 'turn_done'])
+    expect(turns[0]?.steps[1]?.summary).not.toBe('旧值')
+  })
+
+  it('忽略无法定位的旧事件及未知计划', () => {
+    const log = [
+      ev('plan_proposed', { planId: 'old', nodes }),
+      ev('user_message'),
+      ev('node_done', { node: 'a', summary: '无主' }),
+      ev('node_failed', { planId: 'missing', node: 'b' }),
+    ]
+    expect(planNodes(log).old).toEqual(nodes)
   })
 
   it('handles an empty log and a turn with no replies yet', () => {
@@ -183,6 +251,17 @@ describe('mentions', () => {
 
   it('removes the mention text', () => {
     expect(dropMention('看 @库 GMV', 4, 2)).toEqual({ text: '看  GMV', caret: 2 })
+  })
+
+  it('零指标数据不进入可选列表，历史限定也能识别失效项', () => {
+    const empty = { key: 'empty', name: '流量', domain: 'trade', metrics: [] }
+    const available = { key: 'ok', name: '交易', domain: 'trade', metrics: ['GMV'] }
+    expect(filterChoices([empty, available], '')).toEqual([available])
+    expect(filterChoices([empty, available], '流量')).toEqual([])
+    expect(unavailablePinned([empty], [available, empty])).toEqual(empty)
+    expect(unavailablePinned([empty], [available])).toEqual(empty)
+    expect(unavailablePinned([available], [available, empty])).toBeUndefined()
+    expect(unavailablePinned([available], null)).toBeUndefined()
   })
 
   it('lists and filters datasets by name, key or metric', () => {

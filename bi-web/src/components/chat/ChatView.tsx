@@ -11,6 +11,7 @@ import {
   greeting,
   groupTurns,
   lastPinned,
+  unavailablePinned,
   planNodes,
   SHORTCUTS,
   type DataChoice,
@@ -73,7 +74,7 @@ export function ChatView({
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedQuestion[]>([])
   const [managing, setManaging] = useState(false)
-  const [choices, setChoices] = useState<DataChoice[]>([])
+  const [choices, setChoices] = useState<DataChoice[] | null>(null)
   // Data the user picked in this view; otherwise the session's latest message decides.
   const [picked, setPicked] = useState<{ sid: string | null; list: PinnedDataset[] } | null>(
     initialPinned.length > 0 ? { sid: null, list: initialPinned } : null,
@@ -95,7 +96,7 @@ export function ChatView({
   useEffect(() => {
     api.analysis.fields().then(
       (f) => setChoices(dataChoices(f.datasets, f.metrics)),
-      () => setChoices([]),
+      () => setChoices(null),
     )
   }, [])
 
@@ -126,7 +127,11 @@ export function ChatView({
   const allPlanNodes = useMemo(() => planNodes(events), [events])
   const allConfirmedPlans = useMemo(() => confirmedPlans(events), [events])
   const busy = turns.at(-1)?.status === 'running'
-  const datasetNames = useMemo(() => new Map(choices.map((c) => [c.key, c.name])), [choices])
+  const unavailable = unavailablePinned(pinned, choices)
+  const datasetNames = useMemo(
+    () => new Map((choices ?? []).map((c) => [c.key, c.name])),
+    [choices],
+  )
   const savedSet = useMemo(() => new Set(saved.map((q) => q.question)), [saved])
 
   const artifactsByTurn = useMemo(() => {
@@ -163,6 +168,10 @@ export function ChatView({
       setError(null)
       // An explicit empty list (取消限定后重问) clears the limit.
       const limit = opts.datasets ?? pinned.map((d) => d.key)
+      if (unavailable && limit.includes(unavailable.key)) {
+        setError('请先移除没有可用指标的限定数据，再选择其他数据集')
+        return
+      }
       try {
         let sid = current
         if (!sid) {
@@ -180,7 +189,7 @@ export function ChatView({
         setError((e as Error).message)
       }
     },
-    [current, onCreated, picked, pinned],
+    [current, onCreated, picked, pinned, unavailable],
   )
 
   // Ask once, even when effects run twice in development.
@@ -221,7 +230,8 @@ export function ChatView({
       busy={busy}
       pinned={pinned}
       onPinnedChange={(list) => setPicked({ sid: current, list })}
-      choices={choices}
+      choices={choices ?? []}
+      unavailable={unavailable}
       placeholder={large ? '给智析助手一个分析任务，输入 @ 选择数据' : '继续追问，输入 @ 选择数据'}
       inputRef={box}
     />

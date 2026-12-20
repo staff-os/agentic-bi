@@ -358,6 +358,10 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             .limit(4)
             .map(m -> new ParseOutcome.Clarify.Option(m.name(), m.name()))
             .toList();
+    if (options.isEmpty()) {
+      throw new io.staffos.common.BiException(
+          io.staffos.common.ErrorCode.INVALID_QUERY, "当前范围暂无可用指标，请切换数据集，或联系数据管理员配置指标");
+    }
     return new ParseOutcome.Clarify("没有识别到要看的指标，你想看哪个指标？", "append", question.strip(), options);
   }
 }

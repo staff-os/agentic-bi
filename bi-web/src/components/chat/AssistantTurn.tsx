@@ -7,6 +7,7 @@ import {
   Database,
   FileText,
   Loader2,
+  CircleMinus,
   Sparkles,
   XCircle,
 } from 'lucide-react'
@@ -37,6 +38,8 @@ function StepIcon({ state }: { state: TurnStep['state'] }) {
       return (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-foreground" aria-hidden="true" />
       )
+    case 'skipped':
+      return <CircleMinus className="h-3.5 w-3.5 shrink-0 text-muted" aria-hidden="true" />
     case 'failed':
       return <XCircle className="h-3.5 w-3.5 shrink-0 text-danger" aria-hidden="true" />
     default:

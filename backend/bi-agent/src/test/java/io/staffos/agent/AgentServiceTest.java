@@ -101,6 +101,10 @@ class AgentServiceTest {
             EventType.REPORT,
             EventType.REVIEW,
             EventType.TURN_DONE);
+    assertThat(run)
+        .filteredOn(e -> e.type().startsWith("node_"))
+        .isNotEmpty()
+        .allSatisfy(e -> assertThat(e.payload()).containsEntry("planId", planId));
     Map<String, Object> reportPayload = last(run, EventType.REPORT).payload();
     AnalysisReport report = (AnalysisReport) reportPayload.get("report");
     assertThat(report.conclusion()).contains("主要原因").contains("直播推流平台故障");
@@ -154,6 +158,9 @@ class AgentServiceTest {
     long before = F.events.after(sid, 0).size();
     F.agent.confirm(planId, PlanEdits.NONE, alice);
     List<SessionEvent> run = F.events.after(sid, before);
+    assertThat(last(run, EventType.NODE_ABANDONED).payload())
+        .containsEntry("planId", planId)
+        .containsKey("nodes");
     assertThat(types(run)).contains(EventType.NODE_ABANDONED).doesNotContain(EventType.REPORT);
     assertThat((String) last(run, EventType.ANSWER).payload().get("text")).contains("变化不显著");
   }
@@ -229,6 +236,21 @@ class AgentServiceTest {
                 Map.of("metrics", List.of("gmv"), "dimensions", List.of("category")),
                 alice))
         .hasMessageContaining("维度");
+  }
+
+  @Test
+  void emptyDatasetIsRejectedBeforeCreatingATurn() {
+    AgentFixture f = new AgentFixture();
+    f.semantics.update(b -> b.removeMetric("stock_qty"));
+    String sid = f.agent.createSession(alice, "空数据集").id();
+    for (var keys : List.of(List.of("ds_inventory"), List.of("ds_trade", "ds_inventory"))) {
+      assertThatThrownBy(() ->
+              f.agent.ask(sid, "为什么上周期末库存下降了", alice, new AgentService.Ask(false, null, keys)))
+          .isInstanceOf(BiException.class)
+          .hasMessageContaining("暂无可用指标")
+          .hasMessageContaining("切换数据集");
+    }
+    assertThat(f.events.after(sid, 0)).isEmpty();
   }
 
   @Test

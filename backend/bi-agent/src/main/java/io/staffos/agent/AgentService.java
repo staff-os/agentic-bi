@@ -243,11 +243,31 @@ public final class AgentService {
       throw new BiException(ErrorCode.INVALID_QUERY, "最多限定 " + Ask.MAX_DATASETS + " 个数据集");
     }
     SemanticModel model = semantics.current();
+    if (keys.isEmpty()) {
+      return List.of();
+    }
+    // 与分析字段面板一致，只计算当前身份可见且存在默认口径的指标。
+    var available = new java.util.HashSet<String>();
+    for (var metric : model.metrics()) {
+      String caliber = metric.defaultCaliber();
+      if (caliber != null
+          && model.caliber(caliber).isPresent()
+          && SemanticSearch.visible(model, metric.domain(), scope)) {
+        List<String> dependencies = model.datasetsOf(metric.key());
+        if (keys.containsAll(dependencies)) {
+          available.addAll(dependencies);
+        }
+      }
+    }
     List<Map<String, String>> out = new ArrayList<>();
     for (String key : keys) {
       var ds = model.dataset(key).orElse(null);
       if (ds == null || !SemanticSearch.visible(model, ds.domain(), scope)) {
         throw new BiException(ErrorCode.INVALID_QUERY, "数据集 " + key + " 不存在或你无权访问");
+      }
+      if (!available.contains(key)) {
+        throw new BiException(
+            ErrorCode.INVALID_QUERY, "「" + ds.name() + "」在当前范围内暂无可用指标，请切换数据集，或联系数据管理员检查指标配置和权限");
       }
       out.add(Map.of("key", ds.key(), "name", ds.name()));
     }
@@ -507,7 +527,8 @@ public final class AgentService {
         }
       }
     }
-    executor.run(st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid, st.scope()));
+    executor.run(
+        st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid, planId, st.scope()));
     AnalysisReport report = report(st.outputs());
     if (report != null) {
       ReviewResult review = reviewer.review(report);
@@ -585,18 +606,21 @@ public final class AgentService {
     return null;
   }
 
-  private PlanListener listener(String sid, Scope scope) {
+  private PlanListener listener(String sid, String planId, Scope scope) {
     boolean canSeeSql = scope.hasRole("sql_explorer");
     return new PlanListener() {
       @Override
       public void started(TaskNode node) {
         events.append(
-            sid, EventType.NODE_STARTED, Map.of("node", node.id(), "title", node.title()));
+            sid,
+            EventType.NODE_STARTED,
+            Map.of("planId", planId, "node", node.id(), "title", node.title()));
       }
 
       @Override
       public void done(TaskNode node, ToolOutput output) {
         Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("planId", planId);
         payload.put("node", node.id());
         payload.put("title", node.title());
         payload.put("tool", node.tool());
@@ -618,12 +642,16 @@ public final class AgentService {
 
       @Override
       public void failed(TaskNode node, String error) {
-        events.append(sid, EventType.NODE_FAILED, Map.of("node", node.id(), "error", error));
+        events.append(
+            sid,
+            EventType.NODE_FAILED,
+            Map.of("planId", planId, "node", node.id(), "error", error));
       }
 
       @Override
       public void abandoned(List<String> nodeIds, String why) {
-        events.append(sid, EventType.NODE_ABANDONED, Map.of("nodes", nodeIds, "why", why));
+        events.append(
+            sid, EventType.NODE_ABANDONED, Map.of("planId", planId, "nodes", nodeIds, "why", why));
       }
     };
   }

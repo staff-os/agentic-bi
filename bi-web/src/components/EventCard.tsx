@@ -697,6 +697,16 @@ export function EventCard({
         </section>
       )
     case 'clarification':
+      if (!clarifyOptions(p).length) {
+        return (
+          <section className="card clarify text-sm" aria-label="需要澄清">
+            <p>
+              没有可供选择的选项。请重新描述问题，或用「@
+              选择数据」切换数据集。若没有可用指标，请联系数据管理员。
+            </p>
+          </section>
+        )
+      }
       return (
         <section
           className="card clarify flex flex-col gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/40 p-4 text-sm"

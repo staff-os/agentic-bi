@@ -22,7 +22,7 @@ export function MyData({ onAsk }: { onAsk: (d: PinnedDataset) => void }) {
     <PageShell className="my-data">
       <PageHeader
         title="我的数据"
-        subtitle="这些是你有权限提问的数据。选一份去提问，问题只在这份数据里找指标。"
+        subtitle="选择有可用指标的数据集去提问，问题只在所选数据里找指标。"
       />
 
       {error && (
@@ -89,13 +89,21 @@ export function MyData({ onAsk }: { onAsk: (d: PinnedDataset) => void }) {
                     </div>
                   </div>
 
-                  <div className="flex justify-end pt-1">
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {metrics.length === 0 && (
+                      <p className="m-0 flex-1 text-xs leading-relaxed text-muted">
+                        暂无可用指标。请选择其他数据集，或联系数据管理员配置指标和权限。
+                      </p>
+                    )}
                     <Button
                       type="button"
                       variant="secondary"
                       size="sm"
                       className="gap-1.5"
-                      onPress={() => onAsk({ key: d.key, name: d.name })}
+                      isDisabled={metrics.length === 0}
+                      onPress={() => {
+                        if (metrics.length > 0) onAsk({ key: d.key, name: d.name })
+                      }}
                     >
                       <span>去提问</span>
                       <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

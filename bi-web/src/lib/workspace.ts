@@ -23,7 +23,7 @@ export const TURN_STATUS: Record<TurnStatus, string> = {
 
 export interface TurnStep {
   label: string
-  state: 'todo' | 'running' | 'done' | 'failed'
+  state: 'todo' | 'running' | 'done' | 'failed' | 'skipped'
   summary?: string
 }
 
@@ -50,39 +50,48 @@ const SILENT = new Set([
   'node_abandoned',
 ])
 
-const NODE_STATE: Record<string, TurnStep['state']> = {
-  node_started: 'running',
-  node_done: 'done',
-  node_failed: 'failed',
-  node_abandoned: 'failed',
-}
+const NODE_STATUS = new Map([
+  ['node_started', 'RUNNING'],
+  ['node_done', 'DONE'],
+  ['node_failed', 'FAILED'],
+  ['node_abandoned', 'ABANDONED'],
+])
 
-/** Plan nodes with their latest state, by plan id. */
+// 按事件顺序重放，确认或编辑计划时用新快照覆盖旧结果。
+// 旧版本的节点事件没有计划编号，只能归到本轮最近的计划，不能跨提问回填。
 export function planNodes(events: SessionEvent[]): Record<string, TaskNode[]> {
-  const nodes: Record<string, TaskNode[]> = {}
-  for (const e of events) {
-    const id = e.payload.planId
-    if (typeof id === 'string' && Array.isArray(e.payload.nodes)) {
-      nodes[id] = (e.payload.nodes as TaskNode[]).map((n) => ({ ...n }))
+  const plans = new Map<string, TaskNode[]>()
+  let legacyPlan: string | undefined
+  for (const { type, payload } of events) {
+    if (type === 'user_message' || type === 'turn_done') legacyPlan = undefined
+    const id = typeof payload.planId === 'string' ? payload.planId : undefined
+    if (type === 'plan_proposed' || type === 'plan_confirmed') {
+      legacyPlan = id
+      if (id && Array.isArray(payload.nodes)) {
+        plans.set(
+          id,
+          (payload.nodes as TaskNode[]).map((n) => ({ ...n })),
+        )
+      }
+      continue
+    }
+    const status = NODE_STATUS.get(type)
+    if (!status) continue
+    const owner = payload.planId === undefined ? legacyPlan : id
+    const nodes = owner ? plans.get(owner) : undefined
+    if (!nodes) continue
+    const affected =
+      type === 'node_abandoned' && Array.isArray(payload.nodes) ? payload.nodes : [payload.node]
+    for (const node of nodes) {
+      if (!affected.includes(node.id)) continue
+      node.status = status
+      node.summary =
+        type === 'node_done' && typeof payload.summary === 'string' ? payload.summary : null
+      const error = type === 'node_abandoned' ? payload.why : payload.error
+      node.error = typeof error === 'string' ? error : null
     }
   }
-  const status: Record<string, string> = {
-    node_started: 'RUNNING',
-    node_done: 'DONE',
-    node_failed: 'FAILED',
-    node_abandoned: 'ABANDONED',
-  }
-  for (const e of events) {
-    const next = status[e.type]
-    if (!next) continue
-    for (const list of Object.values(nodes)) {
-      const node = list.find((n) => n.id === e.payload.node)
-      if (!node) continue
-      node.status = next
-      if (typeof e.payload.summary === 'string') node.summary = e.payload.summary
-    }
-  }
-  return nodes
+  return Object.fromEntries(plans)
 }
 
 /** Plans the user has confirmed. */
@@ -110,20 +119,31 @@ function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
   const has = (type: string) => replies.some((e) => e.type === type)
   const out: TurnStep[] = [{ label: '理解问题', state: has('intent') ? 'done' : 'todo' }]
   const plan = replies.find((e) => e.type === 'plan_proposed')
-  if (plan && Array.isArray(plan.payload.nodes)) {
-    const state: Record<string, TurnStep['state']> = {}
-    const summary: Record<string, string> = {}
-    for (const e of replies) {
-      const s = NODE_STATE[e.type]
-      if (s && typeof e.payload.node === 'string') {
-        state[e.payload.node] = s
-        if (typeof e.payload.summary === 'string') summary[e.payload.node] = e.payload.summary
-      }
+  if (plan && typeof plan.payload.planId === 'string') {
+    const nodes = planNodes(replies)[plan.payload.planId] ?? []
+    const states: Record<string, TurnStep['state']> = {
+      DONE: 'done',
+      RUNNING: 'running',
+      FAILED: 'failed',
+      ABANDONED: 'skipped',
     }
-    for (const n of plan.payload.nodes as TaskNode[]) {
-      out.push({ label: n.title, state: state[n.id] ?? 'todo', summary: summary[n.id] })
+    for (const node of nodes) {
+      const state = states[node.status] ?? 'todo'
+      out.push({
+        label: node.title,
+        state,
+        summary: state === 'skipped' ? '已跳过' : (node.summary ?? node.error ?? undefined),
+      })
     }
-    out.push({ label: '审查结论', state: has('review') ? 'done' : 'todo' })
+    const skipped =
+      !has('review') &&
+      !running &&
+      nodes.some((n) => n.status === 'ABANDONED' || n.status === 'FAILED')
+    out.push({
+      label: '审查结论',
+      state: has('review') ? 'done' : skipped ? 'skipped' : 'todo',
+      summary: skipped ? '未生成报告' : undefined,
+    })
   } else {
     const answered = has('answer') || has('clarification') || has('out_of_scope')
     out.push({ label: '查询数据', state: answered ? 'done' : 'todo' })
@@ -132,25 +152,42 @@ function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
   if (has('error')) {
     const first = out.find((s) => s.state !== 'done')
     if (first) first.state = 'failed'
-  } else if (running) {
+  } else if (running && !out.some((s) => s.state === 'running')) {
     const first = out.find((s) => s.state === 'todo')
     if (first) first.state = 'running'
   }
   return out
 }
 
-/** Splits a session's events into turns: each user message with the assistant's events after it. */
+/** 按提问归集会话事件。计划有编号时，延迟到达的事件归入原计划所在轮次。 */
 export function groupTurns(events: SessionEvent[]): Turn[] {
-  const turns: { user: SessionEvent | null; replies: SessionEvent[] }[] = []
+  type PendingTurn = { user: SessionEvent | null; replies: SessionEvent[] }
+  const turns: PendingTurn[] = []
+  const owners = new Map<string, PendingTurn>()
+  let legacyOwner: PendingTurn | undefined
+  let current: PendingTurn | undefined
   for (const e of events) {
-    const last = turns.at(-1)
     if (e.type === 'user_message') {
-      turns.push({ user: e, replies: [] })
-    } else if (last) {
-      last.replies.push(e)
-    } else {
-      turns.push({ user: null, replies: [e] })
+      current = { user: e, replies: [] }
+      turns.push(current)
+      legacyOwner = undefined
+      continue
     }
+    if (!current) {
+      current = { user: null, replies: [] }
+      turns.push(current)
+    }
+    const id = typeof e.payload.planId === 'string' ? e.payload.planId : undefined
+    if (e.type === 'plan_proposed' && id) owners.set(id, current)
+    // 可在后续提问之后再确认之前的计划，报告和审查也应回到原提问。
+    const target: PendingTurn = id
+      ? (owners.get(id) ?? current)
+      : NODE_STATUS.has(e.type)
+        ? (legacyOwner ?? current)
+        : current
+    if (e.type === 'plan_confirmed' || e.type === 'plan_proposed') legacyOwner = target
+    if (e.type === 'turn_done' && target === legacyOwner) legacyOwner = undefined
+    target.replies.push(e)
   }
   return turns.map(({ user, replies }) => {
     const s = status(replies)
@@ -237,11 +274,21 @@ export function dataChoices(datasets: PanelDataset[], metrics: PanelMetric[]): D
   }))
 }
 
-/** Datasets whose name, key or one of whose metrics contains the query. */
+// 保留旧会话的范围，避免数据集失效后悄悄扩大提问范围。
+export function unavailablePinned(
+  pinned: PinnedDataset[],
+  choices: DataChoice[] | null,
+): PinnedDataset | undefined {
+  if (!choices) return undefined
+  return pinned.find((d) => !choices.some((c) => c.key === d.key && c.metrics.length > 0))
+}
+
+/** 只允许选择存在可用指标的数据集。 */
 export function filterChoices(choices: DataChoice[], query: string): DataChoice[] {
   const q = query.trim().toLowerCase()
-  if (!q) return choices
-  return choices.filter(
+  const available = choices.filter((c) => c.metrics.length > 0)
+  if (!q) return available
+  return available.filter(
     (c) =>
       c.name.toLowerCase().includes(q) ||
       c.key.toLowerCase().includes(q) ||

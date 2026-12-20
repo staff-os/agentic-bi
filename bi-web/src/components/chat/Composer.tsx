@@ -26,6 +26,7 @@ export function Composer({
   pinned,
   onPinnedChange,
   choices,
+  unavailable,
   placeholder,
   large = false,
   inputRef,
@@ -38,6 +39,7 @@ export function Composer({
   pinned: PinnedDataset[]
   onPinnedChange: (list: PinnedDataset[]) => void
   choices: DataChoice[]
+  unavailable?: PinnedDataset | undefined
   placeholder: string
   /** The big box of a new task. */
   large?: boolean
@@ -61,7 +63,11 @@ export function Composer({
   }
 
   const choose = (c: DataChoice) => {
-    const r = pin(pinned, { key: c.key, name: c.name })
+    if (!c.metrics.length) return
+    const r = pin(
+      pinned.filter((d) => d.key !== unavailable?.key),
+      { key: c.key, name: c.name },
+    )
     setNotice(r.refused)
     onPinnedChange(r.list)
     const el = box.current
@@ -91,15 +97,15 @@ export function Composer({
         setPicker(null)
         return
       }
-      if (e.key === 'Enter' && !e.nativeEvent.isComposing && listed[active]) {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
         e.preventDefault()
-        choose(listed[active])
+        if (listed[active]) choose(listed[active])
         return
       }
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      if (!busy && value.trim()) onSend()
+      if (!busy && !unavailable && value.trim()) onSend()
     }
   }
 
@@ -111,7 +117,7 @@ export function Composer({
       }`}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!busy && value.trim()) onSend()
+        if (!busy && !unavailable && value.trim()) onSend()
       }}
     >
       {pinned.length > 0 && (
@@ -136,6 +142,12 @@ export function Composer({
         </ul>
       )}
 
+      {unavailable && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          「{unavailable.name}」暂无可用指标。请用「@
+          选择数据」切换数据集，或联系数据管理员配置指标和权限。
+        </p>
+      )}
       <label htmlFor={`${id}-q`} className="visually-hidden">
         问题
       </label>
@@ -186,9 +198,9 @@ export function Composer({
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setPicker(null)
-                  if (e.key === 'Enter' && listed[active]) {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
                     e.preventDefault()
-                    choose(listed[active])
+                    if (listed[active]) choose(listed[active])
                   }
                   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                     e.preventDefault()
@@ -208,7 +220,16 @@ export function Composer({
             className="m-0 flex max-h-60 list-none flex-col gap-0.5 overflow-y-auto p-0"
           >
             {listed.length === 0 && (
-              <li className="empty px-3 py-4 text-center text-xs text-muted">没有匹配的数据</li>
+              <li
+                role="option"
+                aria-disabled="true"
+                aria-selected="false"
+                className="empty px-3 py-4 text-center text-xs text-muted"
+              >
+                {choices.some((c) => !c.metrics.length)
+                  ? '没有匹配的可用数据集。暂无可用指标的数据集无法选择，请联系数据管理员配置指标和权限。'
+                  : '没有匹配的数据'}
+              </li>
             )}
             {listed.map((c, i) => (
               <li
@@ -229,7 +250,7 @@ export function Composer({
               >
                 <strong className="font-semibold">{c.name}</strong>
                 <span className="muted truncate text-[11px] text-muted">
-                  {c.metrics.slice(0, 4).join('、') || '暂无指标'}
+                  {c.metrics.slice(0, 4).join('、')}
                 </span>
               </li>
             ))}
@@ -269,7 +290,7 @@ export function Composer({
             variant="primary"
             size="sm"
             className="send gap-1.5 rounded-lg px-3.5"
-            isDisabled={busy || !value.trim()}
+            isDisabled={busy || !!unavailable || !value.trim()}
           >
             <span>发送</span>
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
