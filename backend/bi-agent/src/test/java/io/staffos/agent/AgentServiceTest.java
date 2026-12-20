@@ -217,6 +217,78 @@ class AgentServiceTest {
   }
 
   @Test
+  void automaticReportsCannotBeConfirmedAgain() {
+    String sid = F.agent.createSession(alice, "自动周报").id();
+    var events = turn(sid, "上周GMV按渠道生成经营周报", alice);
+    var plan = last(events, EventType.PLAN_PROPOSED).payload();
+    assertThat(plan).containsEntry("requiresConfirmation", false);
+    String id = (String) plan.get("planId");
+    assertThatThrownBy(() -> F.agent.confirm(id, PlanEdits.NONE, alice))
+        .isInstanceOf(BiException.class);
+    assertThat(F.events.after(sid, 0)).hasSize(events.size());
+  }
+
+  @Test
+  void concurrentConfirmationWritesOneReportAndOneReview() throws Exception {
+    String sid = F.agent.createSession(alice, "并发确认").id();
+    String id =
+        (String)
+            last(turn(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
+                .payload()
+                .get("planId");
+    try (var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var gate = new java.util.concurrent.CountDownLatch(1);
+      var jobs =
+          java.util.stream.IntStream.range(0, 6)
+              .mapToObj(i ->
+                  workers.submit(() -> {
+                    gate.await();
+                    try {
+                      F.agent.confirm(id, PlanEdits.NONE, alice);
+                      return true;
+                    } catch (BiException ex) {
+                      assertThat(ex.code()).isEqualTo(ErrorCode.CONFLICT);
+                      return false;
+                    }
+                  }))
+              .toList();
+      gate.countDown();
+      int accepted = 0;
+      for (var job : jobs) {
+        if (job.get()) {
+          accepted++;
+        }
+      }
+      assertThat(accepted).isEqualTo(1);
+    }
+    for (String type : List.of(EventType.PLAN_CONFIRMED, EventType.REPORT, EventType.REVIEW)) {
+      assertThat(types(F.events.after(sid, 0))).filteredOn(type::equals).hasSize(1);
+    }
+  }
+
+  @Test
+  void aRejectedSubmissionCanBeRetriedWithoutChangingThePlan() {
+    String sid = F.agent.createSession(alice, "重试确认").id();
+    String id =
+        (String)
+            last(turn(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
+                .payload()
+                .get("planId");
+    assertThatThrownBy(() ->
+            F.agent.confirm(
+                id,
+                PlanEdits.NONE,
+                alice,
+                r -> {
+                  throw new java.util.concurrent.RejectedExecutionException();
+                }))
+        .isInstanceOf(java.util.concurrent.RejectedExecutionException.class);
+    F.agent.confirm(id, PlanEdits.NONE, alice);
+    assertThat(types(F.events.after(sid, 0)))
+        .containsOnlyOnce(EventType.PLAN_CONFIRMED, EventType.REPORT, EventType.REVIEW);
+  }
+
+  @Test
   void scheduledReportsRunWithoutConfirmationAndAreReviewed() {
     SkillRun run = F.agent.runSkill("weekly-business-report", Map.of(), alice);
     assertThat(run.nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
@@ -305,6 +377,15 @@ class AgentServiceTest {
           .hasMessageContaining("切换数据集");
     }
     assertThat(f.events.after(sid, 0)).isEmpty();
+  }
+
+  @Test
+  void unavailableGroupingDoesNotBecomeAnUnfilteredTotal() {
+    String sid = F.agent.createSession(alice, "不兼容维度").id();
+    F.agent.ask(sid, "上周GMV，按品类拆开", alice, new AgentService.Ask(false, null, List.of("ds_trade")));
+    var history = F.events.after(sid, 0);
+    assertThat(types(history)).contains(EventType.ERROR).doesNotContain(EventType.ANSWER);
+    assertThat(last(history, EventType.ERROR).payload().toString()).contains("品类");
   }
 
   @Test

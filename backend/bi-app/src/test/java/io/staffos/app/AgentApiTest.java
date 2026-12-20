@@ -63,6 +63,26 @@ class AgentApiTest extends ApiTestSupport {
   }
 
   @Test
+  void automaticWeeklyReportRejectsConfirmationWithoutDuplicateEvents() throws Exception {
+    String bob = token("bob");
+    String sid = newSession(bob);
+    say(sid, bob, "上周GMV按渠道生成经营周报");
+    var history = waitTurns(sid, bob, 1);
+    var proposal =
+        history.stream()
+            .filter(e -> "plan_proposed".equals(e.get("type")))
+            .findFirst()
+            .orElseThrow();
+    var payload = (Map<?, ?>) proposal.get("payload");
+    assertThat(payload.get("requiresConfirmation")).isEqualTo(false);
+    assertThat(types(history)).containsOnlyOnce("report", "review", "turn_done");
+    String url = "/api/v1/plans/" + payload.get("planId") + "/confirm";
+    mvc.perform(json(post(url), bob, "{}")).andExpect(status().isConflict());
+    mvc.perform(json(post(url), bob, "{}")).andExpect(status().isConflict());
+    assertThat(waitTurns(sid, bob, 1)).hasSize(history.size());
+  }
+
+  @Test
   void anAttributionQuestionWaitsForConfirmationThenReportsAndReviews() throws Exception {
     String alice = token("alice");
     String sid = newSession(alice);
@@ -80,6 +100,8 @@ class AgentApiTest extends ApiTestSupport {
     mvc.perform(as(get("/api/v1/plans/" + planId), token("bob"))).andExpect(status().isForbidden());
     mvc.perform(json(post("/api/v1/plans/" + planId + "/confirm"), alice, "{}"))
         .andExpect(status().isAccepted());
+    mvc.perform(json(post("/api/v1/plans/" + planId + "/confirm"), alice, "{}"))
+        .andExpect(status().isConflict());
     List<Map<String, Object>> after = waitTurns(sid, alice, 2);
     assertThat(types(after)).contains("plan_confirmed", "node_done", "report", "review");
   }

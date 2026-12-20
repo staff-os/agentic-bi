@@ -191,7 +191,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
             planNodes={ctx.planNodes}
             planConfirmed={ctx.planConfirmed}
             datasetNames={ctx.datasetNames}
-            turn={{ asked, fresh }}
+            turn={{ asked, fresh, status: turn.status }}
             onAsk={ctx.onAsk}
             onSaved={ctx.onSaved}
             savedQuestions={ctx.savedQuestions}

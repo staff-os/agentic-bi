@@ -81,7 +81,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope, Turn turn) {
-    Object recognized = recognize(question, model, scope, turn.choice());
+    Object recognized = recognize(question, model, scope, turn);
     if (recognized instanceof ParseOutcome.Clarify c) {
       return c;
     }
@@ -101,7 +101,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   /** Recognizes the parts of a question without the verified-query shortcut or any context. */
   public ParseOutcome frame(String question, SemanticModel model, Scope scope) {
-    Object recognized = recognize(question, model, scope, null);
+    Object recognized = recognize(question, model, scope, Turn.NEW);
     if (recognized instanceof ParseOutcome.Clarify c) {
       return c;
     }
@@ -136,16 +136,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   // ------------------------------------------------------------------ recognition
 
   /** The mentions of a message, or a clarification when a word means several things. */
-  private Object recognize(
-      String question, SemanticModel model, Scope scope, Turn.@Nullable Choice choice) {
+  private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
     List<Hit> hits = search.mentions(model, question, scope);
     Map<String, Set<String>> metricsByText = new LinkedHashMap<>();
-    Map<String, Set<String>> valueDimsByText = new LinkedHashMap<>();
     for (Hit h : hits) {
       if (h.kind() == SemanticSearch.Kind.METRIC) {
         metricsByText.computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>()).add(h.key());
-      } else if (h.kind() == SemanticSearch.Kind.DIMENSION_VALUE) {
-        valueDimsByText.computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>()).add(h.key());
       }
     }
     for (Map.Entry<String, Set<String>> e : metricsByText.entrySet()) {
@@ -153,20 +149,11 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         return clarifyMetric(e.getKey(), e.getValue(), model);
       }
     }
-    Map<String, String> chosenDim = new LinkedHashMap<>();
-    for (Map.Entry<String, Set<String>> e : valueDimsByText.entrySet()) {
-      if (e.getValue().size() <= 1) {
-        continue;
-      }
-      if (choice != null
-          && "value".equals(choice.kind())
-          && choice.text().equals(e.getKey())
-          && e.getValue().contains(choice.value())) {
-        chosenDim.put(e.getKey(), choice.value());
-      } else {
-        return clarifyValue(e.getKey(), e.getValue(), model);
-      }
+    var resolved = DimensionResolver.resolve(hits, model, scope, turn);
+    if (resolved.clarification() != null) {
+      return resolved.clarification();
     }
+    hits = resolved.hits();
     Set<String> metrics = new LinkedHashSet<>();
     Map<String, List<String>> filters = new LinkedHashMap<>();
     Set<String> dims = new LinkedHashSet<>();
@@ -177,10 +164,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       switch (h.kind()) {
         case METRIC -> metrics.add(h.key());
         case DIMENSION_VALUE -> {
-          String only = chosenDim.get(h.matchedText());
-          if (only != null && !only.equals(h.key())) {
-            continue;
-          }
           if (Pattern.compile("(去掉|去除)" + quoted).matcher(question).find()) {
             dropFilters.add(h.key());
             continue;
@@ -339,15 +322,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       options.add(new ParseOutcome.Clarify.Option(name, name));
     }
     return new ParseOutcome.Clarify("「" + text + "」可能指多个指标，你想看哪一个？", "replace", text, options);
-  }
-
-  private static ParseOutcome.Clarify clarifyValue(
-      String text, Set<String> dims, SemanticModel model) {
-    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
-    for (String d : dims) {
-      options.add(new ParseOutcome.Clarify.Option(FrameText.dimName(model, d), d));
-    }
-    return new ParseOutcome.Clarify("「" + text + "」指的是哪个维度？", "value", text, options);
   }
 
   private static ParseOutcome.Clarify clarifyNoMetric(

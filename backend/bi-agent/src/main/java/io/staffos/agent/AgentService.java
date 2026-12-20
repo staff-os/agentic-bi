@@ -100,7 +100,8 @@ public final class AgentService {
       TaskGraph graph,
       Map<String, ToolOutput> outputs,
       @Nullable FilterNode filters,
-      List<String> datasets) {}
+      List<String> datasets,
+      boolean awaitingConfirmation) {}
 
   /** The intent router is built from the skill registry's meta skill. */
   public AgentService(
@@ -215,7 +216,7 @@ public final class AgentService {
         QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
         answer(sessionId, text, scope, new Turn(previous, choice), how.datasets());
       } else {
-        propose(sessionId, text, intent, scope, how.datasets());
+        propose(sessionId, text, intent, scope, how.datasets(), choice);
       }
     } catch (BiException e) {
       error(sessionId, e);
@@ -285,6 +286,24 @@ public final class AgentService {
         b.removeMetric(m.key());
       }
     }
+    // 限定数据的维度目录也只包含这些数据集实际绑定的字段，避免模型看到其他文件的同名列。
+    var allowed = new java.util.HashSet<String>();
+    for (String key : datasets) {
+      model
+          .dataset(key)
+          .ifPresent(ds ->
+              ds.fields()
+                  .forEach(f -> {
+                    if (f.dimension() != null) {
+                      allowed.add(f.dimension());
+                    }
+                  }));
+    }
+    for (var dim : model.dimensions()) {
+      if (!allowed.contains(dim.key())) {
+        b.removeDimension(dim.key());
+      }
+    }
     return b.build();
   }
 
@@ -348,11 +367,28 @@ public final class AgentService {
   private List<String> outsideMetrics(
       String message, SemanticModel model, Scope scope, Turn turn, List<String> datasets) {
     if (parser.parse(message, model, scope, turn) instanceof ParseOutcome.Understood u) {
-      return u.query().metrics().stream()
-          .map(m -> m.metric())
-          .filter(k -> !datasets.containsAll(model.datasetsOf(k)))
-          .map(k -> model.metric(k).map(x -> x.name()).orElse(k))
-          .toList();
+      List<String> outside =
+          u.query().metrics().stream()
+              .map(m -> m.metric())
+              .filter(k -> !datasets.containsAll(model.datasetsOf(k)))
+              .map(k -> model.metric(k).map(x -> x.name()).orElse(k))
+              .toList();
+      if (outside.isEmpty()) {
+        var dimensions = new java.util.HashSet<>(u.frame().dimensions());
+        dimensions.addAll(u.frame().filters().keySet());
+        for (String dim : dimensions) {
+          if (datasets.stream()
+              .noneMatch(
+                  k -> model.dataset(k).flatMap(ds -> ds.fieldForDimension(dim)).isPresent())) {
+            throw new BiException(
+                ErrorCode.INVALID_QUERY,
+                "所选数据集没有「"
+                    + model.dimension(dim).map(Dimension::name).orElse("请求的分组")
+                    + "」维度，请切换数据集或调整条件");
+          }
+        }
+      }
+      return outside;
     }
     return List.of();
   }
@@ -384,7 +420,12 @@ public final class AgentService {
   }
 
   private void propose(
-      String sessionId, String message, Intent intent, Scope scope, List<String> datasets) {
+      String sessionId,
+      String message,
+      Intent intent,
+      Scope scope,
+      List<String> datasets,
+      Turn.@Nullable Choice choice) {
     SemanticModel full = semantics.current();
     if (!datasets.isEmpty()) {
       var outside = outsideMetrics(message, full, scope, Turn.NEW, datasets);
@@ -408,10 +449,11 @@ public final class AgentService {
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
     Skill skill = matched.isEmpty() ? skills.skill(fallback).orElseThrow() : matched.get(0);
     QuestionFrame frame = null;
-    ParseOutcome outcome = parser.parse(message, model, scope);
+    ParseOutcome outcome = parser.parse(message, model, scope, new Turn(null, choice));
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
-    } else if (intent == Intent.ANALYSIS) {
+    } else if (intent == Intent.ANALYSIS
+        || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
       clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
       return;
     }
@@ -420,7 +462,14 @@ public final class AgentService {
     TaskGraph graph = planner.plan(skill, vars);
     plans.put(
         graph.id(),
-        new PlanState(sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets));
+        new PlanState(
+            sessionId,
+            scope,
+            graph,
+            new ConcurrentHashMap<>(),
+            filters,
+            datasets,
+            skill.requiresConfirmation()));
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("planId", graph.id());
     payload.put("skill", skill.name());
@@ -455,8 +504,18 @@ public final class AgentService {
 
   /** Applies the user's edits and runs the plan. */
   public void confirm(String planId, PlanEdits edits, Scope scope) {
+    confirm(planId, edits, scope, Runnable::run);
+  }
+
+  /** 在请求线程校验并原子领取计划，只有首次合法确认可以入队。 */
+  public void confirm(
+      String planId, PlanEdits edits, Scope scope, java.util.concurrent.Executor worker) {
     PlanState st = state(planId, scope);
-    TaskGraph g = st.graph();
+    if (!st.awaitingConfirmation()) {
+      throw notPending();
+    }
+    // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
+    TaskGraph g = new TaskGraph(planId, st.graph().skill(), st.graph().nodes());
     for (String nodeId : edits.removeNodes()) {
       g.remove(nodeId);
     }
@@ -483,14 +542,34 @@ public final class AgentService {
               null);
       g.add(node, template.id());
     }
-    events.append(
-        st.sessionId(), EventType.PLAN_CONFIRMED, Map.of("planId", planId, "nodes", g.nodes()));
-    run(planId);
+    PlanState accepted =
+        new PlanState(
+            st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);
+    if (!plans.replace(planId, st, accepted)) {
+      throw notPending();
+    }
+    try {
+      worker.execute(() -> {
+        events.append(
+            st.sessionId(), EventType.PLAN_CONFIRMED, Map.of("planId", planId, "nodes", g.nodes()));
+        run(planId);
+      });
+    } catch (java.util.concurrent.RejectedExecutionException ex) {
+      plans.replace(planId, accepted, st);
+      throw ex;
+    }
+  }
+
+  private static BiException notPending() {
+    return new BiException(ErrorCode.CONFLICT, "该计划无需确认或已提交，请勿重复执行");
   }
 
   /** Changes a node's parameters and re-runs it and everything downstream. */
   public void edit(String planId, String nodeId, Map<String, Object> params, Scope scope) {
     PlanState st = state(planId, scope);
+    if (st.awaitingConfirmation() || !st.graph().finished()) {
+      throw new BiException(ErrorCode.CONFLICT, "请先等待计划执行结束再编辑");
+    }
     if (params.containsKey("metric")
         && !params.get("metric").equals(st.graph().node(nodeId).params().get("metric"))) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "切换指标请重新生成分析计划");

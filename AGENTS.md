@@ -38,3 +38,5 @@
 修改归因事件或问数数据集选择逻辑时，使用 `@plan-isolation` 场景核对多轮归因回放、提前终止和无指标数据集的行为。
 
 调整行列权限、指标可见性和文件建模时，核查 `DatasetPolicyTest`、`AgentServiceTest`、`DatasetApiTest`、`MetricApiTest` 及浏览器场景 `@metric-access`。
+
+问数分组、同名维度或计划确认相关改动可使用 `@file-breakdown` 和 `@weekly-confirm` 回归。测试包含两种文件格式、同名维度追问、自动周报与历史回放。

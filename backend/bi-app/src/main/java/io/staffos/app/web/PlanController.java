@@ -50,9 +50,7 @@ public class PlanController {
   public ResponseEntity<Map<String, Object>> confirm(
       @PathVariable String id, @RequestBody(required = false) PlanEdits edits) {
     Scope scope = CurrentScope.get();
-    agent.plan(id, scope);
-    PlanEdits e = edits == null ? PlanEdits.NONE : edits;
-    executor.submit(() -> agent.confirm(id, e, scope));
+    agent.confirm(id, edits == null ? PlanEdits.NONE : edits, scope, executor);
     return ResponseEntity.accepted().body(Map.of("accepted", true));
   }
 

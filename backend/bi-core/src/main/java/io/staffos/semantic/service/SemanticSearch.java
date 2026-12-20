@@ -115,23 +115,32 @@ public final class SemanticSearch {
         }
       }
     }
-    List<Hit> ranked = dedupe(hits);
-    // Drop hits whose text is inside a longer hit's text ("转化率" inside "支付转化率").
-    List<Hit> kept = new ArrayList<>();
-    for (Hit h : ranked) {
-      boolean shadowed =
-          ranked.stream()
-              .anyMatch(o ->
-                  o != h
-                      && o.matchedText().length() > h.matchedText().length()
-                      && o.matchedText()
-                          .toLowerCase(Locale.ROOT)
-                          .contains(h.matchedText().toLowerCase(Locale.ROOT)));
-      if (!shadowed) {
-        kept.add(h);
+    // 按出现位置判断覆盖关系。同一句里，指标内的「城市」被覆盖，独立的「按城市」仍参与分组。
+    int[] longestEnd = new int[s.length()];
+    for (Hit hit : hits) {
+      String word = hit.matchedText().toLowerCase(Locale.ROOT);
+      for (int pos = s.indexOf(word); pos >= 0; pos = s.indexOf(word, pos + 1)) {
+        longestEnd[pos] = Math.max(longestEnd[pos], pos + word.length());
       }
     }
-    return kept;
+    int previousEnd = 0;
+    boolean[] keep = new boolean[s.length()];
+    for (int pos = 0; pos < longestEnd.length; pos++) {
+      keep[pos] = longestEnd[pos] > previousEnd;
+      previousEnd = Math.max(previousEnd, longestEnd[pos]);
+    }
+    return dedupe(
+        hits.stream()
+            .filter(hit -> {
+              String word = hit.matchedText().toLowerCase(Locale.ROOT);
+              for (int pos = s.indexOf(word); pos >= 0; pos = s.indexOf(word, pos + 1)) {
+                if (keep[pos] && longestEnd[pos] == pos + word.length()) {
+                  return true;
+                }
+              }
+              return false;
+            })
+            .toList());
   }
 
   /** 指标列表只展示能够计算的默认口径，复合指标的每个依赖也必须可用。 */

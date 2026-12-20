@@ -4,6 +4,7 @@ import {
   answerText,
   defaultView,
   confirmedPlans,
+  canConfirmPlan,
   dataChoices,
   dropMention,
   filterChoices,
@@ -104,6 +105,25 @@ describe('turns', () => {
     expect(nth(turns, 5).at).toBe(nth(turns, 5).user?.at)
     expect(visibleReplies(nth(turns, 1)).map((e) => e.type)).toEqual(['answer'])
     expect(TURN_STATUS[nth(turns, 3).status]).toBe('等你确认')
+  })
+
+  it('仅待确认的手动计划显示确认按钮，自动周报及历史记录不重复执行', () => {
+    expect(canConfirmPlan(true, 'confirm', false, nodes)).toBe(true)
+    expect(canConfirmPlan(undefined, 'confirm', false, nodes)).toBe(true)
+    expect(canConfirmPlan(false, 'confirm', false, nodes)).toBe(false)
+    expect(canConfirmPlan(true, 'confirm', true, nodes)).toBe(false)
+    expect(canConfirmPlan(true, 'running', false, nodes)).toBe(false)
+    expect(canConfirmPlan(undefined, 'done', false, nodes)).toBe(false)
+    expect(
+      canConfirmPlan(
+        true,
+        'confirm',
+        false,
+        nodes.map((n) => ({ ...n, status: 'DONE' })),
+      ),
+    ).toBe(false)
+    expect(canConfirmPlan(false, 'done', false, nodes)).toBe(false)
+    expect(canConfirmPlan(true, 'confirm', false, [])).toBe(false)
   })
 
   it('follows plan nodes as they run', () => {

@@ -94,6 +94,22 @@ export function planNodes(events: SessionEvent[]): Record<string, TaskNode[]> {
   return Object.fromEntries(plans)
 }
 
+/** 只有明确等待人工确认、尚未执行的计划可以提交。旧事件缺少标志时以等待状态为准。 */
+export function canConfirmPlan(
+  requiresConfirmation: unknown,
+  status: TurnStatus | undefined,
+  confirmed: boolean,
+  nodes: TaskNode[],
+): boolean {
+  return (
+    status === 'confirm' &&
+    (requiresConfirmation === true || requiresConfirmation === undefined) &&
+    !confirmed &&
+    nodes.length > 0 &&
+    nodes.every((n) => n.status === 'TODO')
+  )
+}
+
 /** Plans the user has confirmed. */
 export function confirmedPlans(events: SessionEvent[]): Set<string> {
   const out = new Set<string>()

@@ -34,6 +34,9 @@ public final class LlmQuestionParser implements QuestionParser {
     if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
       return ruled;
     }
+    if (ruled instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
+      return ruled;
+    }
     String system = system(model, scope);
     String answer = llm.complete(system, question);
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -41,6 +44,11 @@ public final class LlmQuestionParser implements QuestionParser {
         SemanticQuery q = queries.parser().parse(extractJson(answer));
         queries.compile(q, model, scope);
         QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
+        // 模型不得把已解析的显式拆分静默降级成合计。
+        if (ruled instanceof ParseOutcome.Understood expected
+            && !frame.dimensions().containsAll(expected.frame().dimensions())) {
+          return ruled;
+        }
         List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
         understood.add(0, "由模型解析为语义查询");
         frame = frame.withUnderstood(understood);

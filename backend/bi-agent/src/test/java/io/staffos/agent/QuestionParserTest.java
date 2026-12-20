@@ -6,10 +6,13 @@ import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.SemanticModel;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,6 +40,91 @@ class QuestionParserTest {
   })
   void routesByIntent(String message, Intent intent) {
     assertThat(new IntentRouter(F.skills).route(message)).isEqualTo(intent);
+  }
+
+  @Test
+  void repeatedGroupingWordsOutsideMetricNamesAreKept() {
+    var model = F.semantics.current();
+    var city = rename(model, "province", "城市");
+    var changed =
+        model.toBuilder()
+            .putDimension(city)
+            .putMetric(model.metric("gmv").orElseThrow().withSynonym("城市客流量"))
+            .build();
+    for (String text : List.of("上周城市客流量，按城市拆开", "上周各城市的城市客流量", "按城市看上周城市客流量")) {
+      var answer = (ParseOutcome.Understood) parser.parse(text, changed, alice);
+      assertThat(answer.frame().dimensions()).as(text).containsExactly("province");
+    }
+    assertThat(
+            ((ParseOutcome.Understood) parser.parse("上周城市客流量", changed, alice))
+                .frame()
+                .dimensions())
+        .isEmpty();
+  }
+
+  private static Dimension rename(SemanticModel model, String key, String name) {
+    var dim = model.dimension(key).orElseThrow();
+    return new Dimension(
+        key, name, List.of(), dim.domain(), dim.type(), dim.parent(), dim.values());
+  }
+
+  @Test
+  void sameNamedDimensionsUseTheCurrentOrInheritedMetric() {
+    var base = F.semantics.current();
+    var model =
+        base.toBuilder()
+            .putDimension(rename(base, "channel", "设备"))
+            .putDimension(rename(base, "category", "设备"))
+            .build();
+    var scope = DemoModel.steward("sam");
+    for (var item : Map.of("GMV", "channel", "期末库存", "category").entrySet()) {
+      var question = "上周" + item.getKey();
+      var previous = ((ParseOutcome.Understood) parser.parse(question, model, scope)).frame();
+      var next =
+          (ParseOutcome.Understood) parser.parse("按设备拆开", model, scope, new Turn(previous, null));
+      assertThat(next.frame().dimensions()).containsExactly(item.getValue());
+      var direct = (ParseOutcome.Understood) parser.parse(question + "，按设备拆开", model, scope);
+      assertThat(direct.frame().dimensions()).containsExactly(item.getValue());
+      var limited = AgentService.limitTo(model, model.datasetsOf(previous.metrics().getFirst()));
+      assertThat(
+              ((ParseOutcome.Understood)
+                      parser.parse("按设备拆开", limited, scope, new Turn(previous, null)))
+                  .frame()
+                  .dimensions())
+          .containsExactly(item.getValue());
+    }
+  }
+
+  @Test
+  void ambiguousDimensionsOnOneSourceRequireAnExplicitChoice() {
+    var base = F.semantics.current();
+    var model =
+        base.toBuilder()
+            .putDimension(rename(base, "channel", "归属"))
+            .putDimension(rename(base, "province", "归属"))
+            .build();
+    String q = "按归属拆开上周GMV";
+    var clarification = (ParseOutcome.Clarify) parser.parse(q, model, alice);
+    assertThat(clarification.options()).hasSize(2);
+    var choice = new Turn.Choice("value", "归属", "province", "省份");
+    var chosen = (ParseOutcome.Understood) parser.parse(q, model, alice, new Turn(null, choice));
+    assertThat(chosen.frame().dimensions()).containsExactly("province");
+  }
+
+  @Test
+  void modelCannotDropAnExplicitGroupingOrSeeOutOfScopeDimensions() {
+    var model = AgentService.limitTo(F.semantics.current(), List.of("ds_trade"));
+    assertThat(model.dimension("category")).isEmpty();
+    var llm =
+        new LlmQuestionParser(
+            (s, u) -> {
+              assertThat(s).doesNotContain("category");
+              return "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"}}";
+            },
+            F.queries,
+            parser);
+    var parsed = (ParseOutcome.Understood) llm.parse("上周GMV，按渠道拆开", model, alice);
+    assertThat(parsed.frame().dimensions()).containsExactly("channel");
   }
 
   @Test

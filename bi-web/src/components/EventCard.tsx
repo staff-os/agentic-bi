@@ -33,7 +33,13 @@ import {
 import type { SemanticQuery } from '../lib/dashboard'
 import { credibilityLabel } from '../lib/format'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
-import { answerText, defaultView, sourceNames } from '../lib/workspace'
+import {
+  answerText,
+  canConfirmPlan,
+  defaultView,
+  sourceNames,
+  type TurnStatus,
+} from '../lib/workspace'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
 import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
@@ -50,11 +56,11 @@ const STATUS: Record<string, string> = {
 function PlanCard({
   payload,
   nodes,
-  confirmed,
+  canConfirm,
 }: {
   payload: Record<string, unknown>
   nodes: TaskNode[]
-  confirmed: boolean
+  canConfirm: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -145,7 +151,7 @@ function PlanCard({
         })}
       </ol>
 
-      {!confirmed && (
+      {canConfirm && (
         <div className="flex justify-start pl-3">
           <Button type="button" variant="primary" size="sm" isDisabled={busy} onPress={confirm}>
             确认并执行
@@ -649,7 +655,7 @@ export function EventCard({
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
   /** The message this answer or clarification answers. */
-  turn?: { asked: string; fresh: boolean }
+  turn?: { asked: string; fresh: boolean; status: TurnStatus }
   onAsk: (text: string, opts?: AskOptions) => void
   onSaved?: () => void
   savedQuestions?: ReadonlySet<string>
@@ -733,11 +739,17 @@ export function EventCard({
       )
     case 'plan_proposed': {
       const id = p.planId as string
+      const nodes = planNodes[id] ?? (p.nodes as TaskNode[])
       return (
         <PlanCard
           payload={p}
-          nodes={planNodes[id] ?? (p.nodes as TaskNode[])}
-          confirmed={planConfirmed.has(id)}
+          nodes={nodes}
+          canConfirm={canConfirmPlan(
+            p.requiresConfirmation,
+            turn?.status,
+            planConfirmed.has(id),
+            nodes,
+          )}
         />
       )
     }
