@@ -137,11 +137,55 @@ class DatasetApiTest extends ApiTestSupport {
     assertThat(run.nodes().toString()).contains("drill:").doesNotContain("drill:area", "gmv");
     assertThat(run.review().passed()).isTrue();
     assertThat(run.report().title()).isEqualTo("设备周报");
+    var cities =
+        new org.springframework.mock.web.MockMultipartFile(
+            "file",
+            "cities.csv",
+            "text/csv",
+            "日期,城市,客流\n2026-12-09,杭州,37\n2026-12-10,上海,51\n"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    mvc.perform(
+            org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(endpoint)
+                .file(cities)
+                .param("key", "qa_city")
+                .param("name", "城市记录")
+                .header("Authorization", "Bearer " + token))
+        .andExpect(status().isCreated());
+    var area =
+        draft(
+            body(
+                json(
+                    post("/api/v1/datasets"),
+                    token,
+                    q(
+                        "{'key':'qa_city_model','name':'城市数据','domain':'trade','dataSource':'qa_city','table':'uploaded_data'}"))));
+    String cityDim = area.fields().get(1).dimension();
+    assertThat(cityDim).isNotEqualTo(draft.fields().get(1).dimension());
+    mvc.perform(as(post("/api/v1/datasets/qa_city_model/publish?version=0"), token))
+        .andExpect(status().isOk());
+    assertThat(semantics.current().dimension(cityDim).orElseThrow().name()).isEqualTo("城市");
+    assertThat(
+            semantics.current().dimension(draft.fields().get(1).dimension()).orElseThrow().name())
+        .isEqualTo("设备");
+    mvc.perform(as(delete("/api/v1/datasources/qa_city"), token)).andExpect(status().isConflict());
+    assertThat(semantics.current().dataSource("qa_city")).isPresent();
+    mvc.perform(as(delete("/api/v1/datasets/qa_city_model"), token))
+        .andExpect(status().isNoContent());
+    mvc.perform(as(delete("/api/v1/datasources/qa_city"), token)).andExpect(status().isNoContent());
+    replica.refresh();
+    assertThat(replica.current().dataSource("qa_city")).isEmpty();
+    assertThat(replica.current().dataSource("network_csv")).isPresent();
     body(as(delete("/api/v1/datasets/network_model"), token));
     replica.refresh();
     assertThat(replica.current().metric("network_bytes")).isEmpty();
     mvc.perform(as(delete("/api/v1/datasources/network_csv"), token))
         .andExpect(status().isNoContent());
+    replica.refresh();
+    assertThat(replica.current().dataSource("network_csv")).isEmpty();
+    assertThat(replica.current().dataSource("warehouse")).isPresent();
+    var cold = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper);
+    cold.start();
+    assertThat(cold.current().dataSource("network_csv")).isEmpty();
   }
 
   private String create(String sam, String key) throws Exception {

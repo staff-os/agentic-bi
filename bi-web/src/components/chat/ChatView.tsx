@@ -13,7 +13,7 @@ import {
   lastPinned,
   unavailablePinned,
   planNodes,
-  SHORTCUTS,
+  questionShortcuts,
   type DataChoice,
   type PinnedDataset,
 } from '../../lib/workspace'
@@ -261,7 +261,7 @@ export function ChatView({
             role="group"
             aria-label="快捷入口"
           >
-            {SHORTCUTS.map((s) => (
+            {questionShortcuts(choices, pinned).map((s) => (
               <button
                 type="button"
                 key={s.label}

@@ -60,6 +60,7 @@ public class AgentConfig {
       SqlGateway gateway,
       SemanticRepository semantics,
       TimeResolver time,
+      io.staffos.query.acl.PermissionEngine permissions,
       PlatformProperties props) {
     PlatformProperties.Analysis a =
         props.analysis() == null ? new PlatformProperties.Analysis(0.03, 0.002) : props.analysis();
@@ -69,7 +70,7 @@ public class AgentConfig {
             new SemanticQueryTool(queries),
             new MetricChangeTool(queries, a.ratioThreshold(), a.pointThreshold()),
             new DrilldownTool(queries),
-            new EventRecallTool(semantics, time),
+            new EventRecallTool(semantics, time, permissions),
             new WriteReportTool(),
             new SqlExploreTool(gateway)));
   }

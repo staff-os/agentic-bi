@@ -265,6 +265,13 @@ public class FileSources {
     return pool;
   }
 
+  synchronized void evict(String token) {
+    var pool = cache.remove(token);
+    if (pool != null) {
+      pool.close();
+    }
+  }
+
   @PreDestroy
   public synchronized void close() {
     cache.values().forEach(HikariDataSource::close);

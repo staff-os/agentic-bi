@@ -101,7 +101,9 @@ public final class FieldInference {
       }
       String dimension = null;
       if (role == SemanticType.DIMENSION) {
-        Optional<Dimension> shared = sharedDimension(model, key, name);
+        // 文件列名按位置生成，不能把不同文件同一列号视为同一个业务维度。
+        boolean file = type == DataSourceType.FILE;
+        Optional<Dimension> shared = file ? Optional.empty() : sharedDimension(model, key, name);
         if (shared.isPresent()) {
           dimension = shared.get().key();
           String remarks = c.remarks();
@@ -110,7 +112,8 @@ public final class FieldInference {
             name = shared.get().name();
           }
         } else {
-          String dimKey = uniqueDimensionKey(key, datasetKey, model, dimKeys);
+          String dimKey =
+              uniqueDimensionKey(file ? datasetKey + "_" + key : key, datasetKey, model, dimKeys);
           dimKeys.add(dimKey);
           dims.add(
               new DimensionSpec(dimKey, name, List.of(), DimensionType.NORMAL, null, List.of()));

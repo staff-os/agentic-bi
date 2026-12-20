@@ -96,7 +96,7 @@ public final class AnalysisFields {
     List<PanelMetric> metrics = new ArrayList<>();
     for (Metric x : m.metrics()) {
       Optional<MetricCaliber> c = live(m, x);
-      if (c.isEmpty() || !SemanticSearch.visible(m, x.domain(), scope)) {
+      if (c.isEmpty() || !SemanticSearch.queryable(m, x, scope)) {
         continue;
       }
       boolean composite = x.type() == MetricType.COMPOSITE || c.get().isComposite();

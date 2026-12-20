@@ -36,3 +36,5 @@
 涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。
 
 修改归因事件或问数数据集选择逻辑时，使用 `@plan-isolation` 场景核对多轮归因回放、提前终止和无指标数据集的行为。
+
+调整行列权限、指标可见性和文件建模时，核查 `DatasetPolicyTest`、`AgentServiceTest`、`DatasetApiTest`、`MetricApiTest` 及浏览器场景 `@metric-access`。

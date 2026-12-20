@@ -92,7 +92,7 @@ public class SemanticController {
     SemanticModel m = semantics.current();
     List<MetricInfo> metrics =
         m.metrics().stream()
-            .filter(x -> SemanticSearch.visible(m, x.domain(), scope))
+            .filter(x -> SemanticSearch.queryable(m, x, scope))
             .map(x ->
                 new MetricInfo(
                     x.key(),
@@ -120,9 +120,7 @@ public class SemanticController {
             .filter(q ->
                 q.metrics().stream()
                     .allMatch(k ->
-                        m.metric(k)
-                            .map(x -> SemanticSearch.visible(m, x.domain(), scope))
-                            .orElse(false)))
+                        m.metric(k).map(x -> SemanticSearch.queryable(m, x, scope)).orElse(false)))
             .map(q -> q.question())
             .toList();
     return new Catalog(m.version(), metrics, dims, questions);
@@ -139,7 +137,7 @@ public class SemanticController {
     SemanticModel m = semantics.current();
     Metric metric =
         m.metric(key)
-            .filter(x -> SemanticSearch.visible(m, x.domain(), scope))
+            .filter(x -> SemanticSearch.queryable(m, x, scope))
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No metric " + key));
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("metric", metric);

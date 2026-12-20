@@ -31,7 +31,17 @@ public class JdbcDataSourceStore implements DataSourceStore {
   private final JsonMapper json;
   private final TransactionTemplate tx;
 
-  public JdbcDataSourceStore(JdbcClient jdbc, JsonMapper json, TransactionTemplate tx) {
+  private final SharedSemantics semantics;
+  private final FileSources files;
+
+  public JdbcDataSourceStore(
+      JdbcClient jdbc,
+      JsonMapper json,
+      TransactionTemplate tx,
+      SharedSemantics semantics,
+      FileSources files) {
+    this.semantics = semantics;
+    this.files = files;
     this.jdbc = jdbc;
     this.json = json;
     this.tx = tx;
@@ -106,10 +116,22 @@ public class JdbcDataSourceStore implements DataSourceStore {
 
   @Override
   public void delete(String key) {
-    tx.executeWithoutResult(s -> {
-      jdbc.sql("DELETE FROM data_source_table WHERE ds_key = ?").param(key).update();
-      jdbc.sql("DELETE FROM data_source WHERE ds_key = ?").param(key).update();
-    });
+    var token =
+        jdbc.sql("SELECT token FROM file_source WHERE ds_key=?")
+            .param(key)
+            .query(String.class)
+            .optional();
+    Runnable remove =
+        () -> {
+          jdbc.sql("DELETE FROM data_source_table WHERE ds_key = ?").param(key).update();
+          jdbc.sql("DELETE FROM data_source WHERE ds_key = ?").param(key).update();
+        };
+    if (token.isPresent()) {
+      semantics.deleteFile(key, tx, remove);
+      files.evict(token.get());
+    } else {
+      tx.executeWithoutResult(s -> remove.run());
+    }
   }
 
   @Override

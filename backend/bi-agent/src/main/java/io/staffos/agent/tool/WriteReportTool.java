@@ -30,6 +30,10 @@ public final class WriteReportTool implements AnalysisTool {
     Map<String, String> topByDimension = new java.util.LinkedHashMap<>();
     List<String> drillIds = new ArrayList<>();
     String headline = null;
+    String primary = call.required("metric");
+    boolean significant = false;
+    double change = 0;
+    boolean aligned = true;
     Map<String, Object> eventsData = null;
     String eventsId = null;
     for (Map.Entry<String, ToolOutput> e : call.upstream().entrySet()) {
@@ -40,11 +44,16 @@ public final class WriteReportTool implements AnalysisTool {
       Map<String, Object> d = out.data();
       if (d.containsKey("significant")) {
         claims.add(changeClaim(e.getKey(), out));
-        if (headline == null) {
+        if (primary.equals(d.get("metric"))) {
+          significant = Boolean.TRUE.equals(d.get("significant"));
+          change = ((Number) d.get("change")).doubleValue();
           headline = out.summary();
         }
       } else if (d.containsKey("dimension") && d.get("top") != null) {
         claims.add(drillClaim(e.getKey(), out));
+        if (d.get("topContribution") instanceof Number share && share.doubleValue() <= 0) {
+          aligned = false;
+        }
         drillTops.add(String.valueOf(d.get("top")));
         topByDimension.putIfAbsent(
             String.valueOf(d.get("dimension")), String.valueOf(d.get("top")));
@@ -55,11 +64,12 @@ public final class WriteReportTool implements AnalysisTool {
       }
     }
     String conclusion = headline == null ? "" : headline + "。";
-    if (eventsId != null) {
-      Claim cause = causeClaim(eventsId, eventsData, topByDimension, drillTops, drillIds);
+    if (eventsId != null && significant) {
+      Claim cause =
+          causeClaim(eventsId, eventsData, topByDimension, drillTops, drillIds, change, aligned);
       claims.add(cause);
       conclusion += cause.text();
-    } else if (!drillTops.isEmpty()) {
+    } else if (significant && !drillTops.isEmpty()) {
       conclusion += "变化集中在「" + String.join("」「", drillTops) + "」。";
     }
     String title = "weekly".equals(kind) ? call.param("title", "经营周报") : "异动归因报告";
@@ -100,7 +110,9 @@ public final class WriteReportTool implements AnalysisTool {
       Map<String, Object> eventsData,
       Map<String, String> topByDimension,
       List<String> tops,
-      List<String> drillIds) {
+      List<String> drillIds,
+      double change,
+      boolean aligned) {
     List<Map<?, ?>> events = new ArrayList<>();
     if (eventsData.get("events") instanceof List<?> raw) {
       for (Object o : raw) {
@@ -125,7 +137,9 @@ public final class WriteReportTool implements AnalysisTool {
           conflict = true;
         }
       }
-      if (!matched.isEmpty() && !conflict) {
+      // 故障仅能解释下降。相反方向的变化不因渠道相同就判为主因。
+      boolean directionMatches = "incident".equals(ev.get("type")) && change < 0;
+      if (!matched.isEmpty() && !conflict && aligned && directionMatches) {
         return new Claim(
             String.format(
                 "主要原因：%s（%s ~ %s，来源：%s），与下钻定位的「%s」吻合。",
@@ -139,6 +153,7 @@ public final class WriteReportTool implements AnalysisTool {
             cites);
       }
     }
+    events.removeIf(ev -> "incident".equals(ev.get("type")) && change >= 0);
     if (!events.isEmpty()) {
       Map<?, ?> ev = events.get(0);
       return new Claim(

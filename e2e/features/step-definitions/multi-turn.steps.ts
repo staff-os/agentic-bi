@@ -4,7 +4,9 @@ import type { BiWorld } from '../support/world.ts'
 
 const ANSWER_TIMEOUT = 30_000
 
-const lastAnswer = (w: BiWorld) => w.page.getByRole('region', { name: '回答' }).last()
+// 追问气泡先于回答出现，限定最新一轮可避免误操作上一轮的反馈按钮。
+const lastAnswer = (w: BiWorld) =>
+  w.page.locator('.turn').last().getByRole('region', { name: '回答' }).last()
 
 async function waitForAnswer(w: BiWorld, bubbles: number) {
   await expect(w.page.locator('.bubble.user')).toHaveCount(bubbles)

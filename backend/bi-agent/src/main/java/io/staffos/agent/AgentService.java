@@ -252,7 +252,7 @@ public final class AgentService {
       String caliber = metric.defaultCaliber();
       if (caliber != null
           && model.caliber(caliber).isPresent()
-          && SemanticSearch.visible(model, metric.domain(), scope)) {
+          && SemanticSearch.queryable(model, metric, scope)) {
         List<String> dependencies = model.datasetsOf(metric.key());
         if (keys.containsAll(dependencies)) {
           available.addAll(dependencies);

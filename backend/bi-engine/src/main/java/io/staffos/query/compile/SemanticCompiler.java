@@ -755,9 +755,7 @@ public final class SemanticCompiler {
       }
       if (ctx.masked().contains(col)) {
         throw new BiException(
-            ErrorCode.PERMISSION_DENIED,
-            "Column " + col + " is masked for you and cannot be sorted on",
-            Map.of("field", o.field(), "masked", true));
+            ErrorCode.PERMISSION_DENIED, "该字段已脱敏，不能用于排序。", Map.of("masked", true));
       }
       parts.add(col + (o.desc() ? " DESC" : " ASC"));
     }

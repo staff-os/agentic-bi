@@ -325,9 +325,17 @@ export function greeting(name: string): string {
   return name ? `你好，${name}` : '你好'
 }
 
-/** Shortcuts under the empty composer: a label and the question it puts in the box. */
-export const SHORTCUTS: { label: string; text: string }[] = [
-  { label: '异常诊断', text: '为什么上周华东GMV下滑了' },
-  { label: '趋势分析', text: '近8周GMV趋势' },
-  { label: '对比分析', text: '上周各大区GMV环比' },
-]
+// 快捷问题只使用当前用户可查询且处于限定范围内的指标。
+export function questionShortcuts(choices: DataChoice[] | null, pinned: PinnedDataset[]) {
+  const available =
+    choices
+      ?.filter((c) => !pinned.length || pinned.some((d) => d.key === c.key))
+      .flatMap((c) => c.metrics) ?? []
+  const name = available.includes('GMV') ? 'GMV' : available[0]
+  if (!name) return []
+  return [
+    { label: '异常诊断', text: `为什么上周${name}变化了` },
+    { label: '趋势分析', text: `近8周${name}趋势` },
+    { label: '对比分析', text: `上周${name}环比` },
+  ]
+}

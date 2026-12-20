@@ -84,7 +84,7 @@ final class AgentFixture {
                 new SemanticQueryTool(queries),
                 new MetricChangeTool(queries, 0.03, 0.002),
                 new DrilldownTool(queries),
-                new EventRecallTool(semantics, time),
+                new EventRecallTool(semantics, time, permissions),
                 new WriteReportTool(),
                 new SqlExploreTool(gateway)));
     agent =

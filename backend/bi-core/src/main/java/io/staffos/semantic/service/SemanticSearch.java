@@ -56,7 +56,7 @@ public final class SemanticSearch {
     }
     List<Hit> hits = new ArrayList<>();
     for (Metric m : model.metrics()) {
-      if (!visible(model, m.domain(), scope)) {
+      if (!queryable(model, m, scope)) {
         continue;
       }
       match(hits, Kind.METRIC, m.key(), m.name(), "", "key", m.key(), q);
@@ -132,6 +132,51 @@ public final class SemanticSearch {
       }
     }
     return kept;
+  }
+
+  /** 指标列表只展示能够计算的默认口径，复合指标的每个依赖也必须可用。 */
+  public static boolean queryable(SemanticModel model, Metric metric, Scope scope) {
+    return queryable(model, metric, scope, new java.util.HashSet<>());
+  }
+
+  private static boolean queryable(
+      SemanticModel model, Metric metric, Scope scope, Set<String> path) {
+    String id = metric.defaultCaliber();
+    if (id == null || !visible(model, metric.domain(), scope) || !path.add(metric.key())) {
+      return false;
+    }
+    try {
+      var caliber = model.caliber(id).orElse(null);
+      if (caliber == null) {
+        return false;
+      }
+      if (caliber.isComposite()) {
+        return !metric.dependsOn().isEmpty()
+            && metric.dependsOn().stream()
+                .allMatch(key ->
+                    model
+                        .metric(key)
+                        .filter(child -> queryable(model, child, scope, path))
+                        .isPresent());
+      }
+      var ds = model.dataset(caliber.dataset()).orElse(null);
+      if (ds == null || !visible(model, ds.domain(), scope)) {
+        return false;
+      }
+      for (var agg :
+          java.util.Arrays.asList(
+              caliber.aggregation(), caliber.numerator(), caliber.denominator())) {
+        if (agg != null
+            && ds.field(agg.field())
+                .filter(field -> field.sensitivity() <= scope.clearance())
+                .isEmpty()) {
+          return false;
+        }
+      }
+      return true;
+    } finally {
+      path.remove(metric.key());
+    }
   }
 
   /** Domains visible to the scope: no role list means everyone; admins see all. */

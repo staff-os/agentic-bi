@@ -126,6 +126,39 @@ class DatasetPolicyTest {
   }
 
   @Test
+  void evidenceRequiresFullScopeCoverageAndOneCompleteRuleBranch() {
+    var m = f.semantics.current();
+    var east = member("u", Set.of("team"), Map.of());
+    var event = Map.of("area", List.of("华东"), "channel", List.of("直播"));
+    assertThat(f.permissions.allowsEvent(m, "gmv", east, event)).isTrue();
+    assertThat(f.permissions.allowsEvent(m, "gmv", east, Map.of("area", List.of("华东", "华南"))))
+        .isFalse();
+    assertThat(f.permissions.allowsEvent(m, "gmv", east, Map.of("channel", List.of("直播"))))
+        .isFalse();
+    policies.put(
+        "ds_trade",
+        rows(
+            Unmatched.NONE,
+            Targets.NOBODY,
+            rule("a", groups("team"), new RowCondition("channel", List.of("搜索"), null)),
+            rule(
+                "b",
+                groups("team"),
+                new RowCondition("channel", List.of("直播"), null),
+                new RowCondition("area", List.of("华南"), null))));
+    assertThat(f.permissions.allowsEvent(m, "gmv", east, event)).isFalse();
+    policies.put(
+        "ds_trade",
+        rows(
+            Unmatched.NONE,
+            Targets.NOBODY,
+            rule("a", groups("team"), new RowCondition("channel", List.of("直播"), null))));
+    assertThat(f.permissions.allowsEvent(m, "gmv", east, event)).isTrue();
+    assertThat(f.permissions.allowsEvent(m, "gmv", member("other", Set.of(), Map.of()), event))
+        .isFalse();
+  }
+
+  @Test
   void withoutRulesEveryChannelIsVisible() {
     assertThat(channels(member("u", Set.of(), Map.of()))).hasSize(4);
   }
@@ -263,12 +296,12 @@ class DatasetPolicyTest {
         "{'metrics':['order_cnt'],'filters':{'field':'channel','op':'eq','value':'直播'},'time':{'range':{'relative':'last_week'}}}";
     assertThatThrownBy(() -> f.service.execute(Q.of(filtered), low))
         .isInstanceOf(BiException.class)
-        .hasMessageContaining("masked");
+        .hasMessageContaining("已脱敏");
     String sorted =
         "{'metrics':['order_cnt'],'dimensions':['channel'],'order_by':[{'field':'channel'}],'time':{'range':{'relative':'last_week'}}}";
     assertThatThrownBy(() -> f.service.execute(Q.of(sorted), low))
         .isInstanceOf(BiException.class)
-        .hasMessageContaining("masked");
+        .hasMessageContaining("已脱敏");
   }
 
   @Test

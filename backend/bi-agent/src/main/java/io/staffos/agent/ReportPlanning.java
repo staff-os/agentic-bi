@@ -45,7 +45,7 @@ final class ReportPlanning {
     if (weekly && metrics.isEmpty() && !options.containsKey("metrics")) {
       metrics =
           model.metrics().stream()
-              .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
+              .filter(m -> SemanticSearch.queryable(model, m, scope))
               .map(m -> m.key())
               .filter(k -> canDrill(model, scope, k, List.of(), filters))
               .limit(3)

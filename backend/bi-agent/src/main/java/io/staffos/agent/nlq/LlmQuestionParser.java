@@ -83,7 +83,7 @@ public final class LlmQuestionParser implements QuestionParser {
   private static String system(SemanticModel model, Scope scope) {
     String metrics =
         model.metrics().stream()
-            .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
+            .filter(m -> SemanticSearch.queryable(model, m, scope))
             .map(LlmQuestionParser::describe)
             .collect(Collectors.joining("\n"));
     String dims =

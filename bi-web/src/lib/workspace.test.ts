@@ -18,7 +18,7 @@ import {
   visibleReplies,
   unavailablePinned,
   MAX_PINNED,
-  SHORTCUTS,
+  questionShortcuts,
   TURN_STATUS,
 } from './workspace'
 
@@ -320,6 +320,17 @@ describe('text', () => {
     )
     expect(greeting('alice')).toBe('你好，alice')
     expect(greeting('')).toBe('你好')
-    expect(SHORTCUTS.length).toBeGreaterThan(0)
+    const trade = { key: 'trade', name: '交易', metrics: ['订单数'], domain: 'trade' }
+    const stock = { key: 'stock', name: '库存', metrics: ['期末库存'], domain: 'supply' }
+    expect(questionShortcuts(null, [])).toEqual([])
+    expect(questionShortcuts([trade], []).map((s) => s.text)).toEqual([
+      '为什么上周订单数变化了',
+      '近8周订单数趋势',
+      '上周订单数环比',
+    ])
+    expect(
+      questionShortcuts([trade, stock], [stock]).every((s) => s.text.includes('期末库存')),
+    ).toBe(true)
+    expect(questionShortcuts([{ ...trade, metrics: ['GMV'] }], [])[0]?.text).toContain('GMV')
   })
 })

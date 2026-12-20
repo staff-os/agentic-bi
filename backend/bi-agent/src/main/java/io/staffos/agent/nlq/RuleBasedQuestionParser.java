@@ -354,7 +354,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       String question, SemanticModel model, Scope scope) {
     List<ParseOutcome.Clarify.Option> options =
         model.metrics().stream()
-            .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
+            .filter(m -> SemanticSearch.queryable(model, m, scope))
             .limit(4)
             .map(m -> new ParseOutcome.Clarify.Option(m.name(), m.name()))
             .toList();

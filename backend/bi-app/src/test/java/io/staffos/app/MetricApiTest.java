@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -27,6 +28,30 @@ class MetricApiTest extends ApiTestSupport {
           + "'filters':[{'field':'is_test_account','op':'eq','values':[0]},"
           + "{'field':'channel','op':'ne','values':['直播']}],"
           + "'timeField':'dt','additivity':'ADDITIVE'},'reason':'直播退款另行核算'}";
+
+  @Test
+  void viewerOnlySeesMetricsTheyCanCompute() throws Exception {
+    var guest = token("guest");
+    for (String path :
+        List.of("/api/v1/semantic/catalog", "/api/v1/analysis/fields", "/api/v1/metrics")) {
+      String response = body(as(get(path), guest));
+      var keys =
+          JsonPath.<List<String>>read(
+              response, path.endsWith("/metrics") ? "$[*].key" : "$.metrics[*].key");
+      assertThat(keys).as(path).contains("order_cnt").doesNotContain("gmv", "refund_amount");
+    }
+    mvc.perform(as(get("/api/v1/metrics/gmv"), guest)).andExpect(status().isNotFound());
+    assertThat(body(as(get("/api/v1/semantic/search?q=GMV"), guest))).doesNotContain("gmv");
+    mvc.perform(
+            json(
+                post("/api/v1/query"),
+                guest,
+                q(
+                    "{'version':'sq/1','metrics':[{'metric':'gmv'}],'time':{'range':{'relative':'last_week'}}}")))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"))
+        .andExpect(jsonPath("$.details.field").doesNotExist());
+  }
 
   @Test
   void everyoneReadsTheCatalogAndDetail() throws Exception {

@@ -292,6 +292,15 @@ public final class SemanticModel {
       return this;
     }
 
+    /** 文件删除时只清理不再被语义表或数据集引用的来源。 */
+    public Builder removeUnusedDataSource(String key) {
+      if (datasets.values().stream().noneMatch(ds -> ds.dataSource().equals(key))
+          && tables.values().stream().noneMatch(t -> t.dataSource().equals(key))) {
+        dataSources.remove(key);
+      }
+      return this;
+    }
+
     public boolean hasDataSource(String key) {
       return dataSources.containsKey(key);
     }

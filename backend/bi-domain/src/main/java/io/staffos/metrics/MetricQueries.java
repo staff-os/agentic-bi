@@ -68,7 +68,7 @@ public final class MetricQueries {
     store.changes().stream().filter(CaliberChange::open).forEach(c -> open.put(c.metric(), c));
     List<MetricEntry> out = new ArrayList<>();
     for (Metric x : m.metrics()) {
-      if (!SemanticSearch.visible(m, x.domain(), scope)) {
+      if (!SemanticSearch.queryable(m, x, scope)) {
         continue;
       }
       MetricCaliber c = current(m, x);
@@ -161,7 +161,7 @@ public final class MetricQueries {
         uses(m, key, scope),
         m.metrics().stream()
             .filter(x -> x.dependsOn().contains(key))
-            .filter(x -> SemanticSearch.visible(m, x.domain(), scope))
+            .filter(x -> SemanticSearch.queryable(m, x, scope))
             .map(x -> new KeyName(x.key(), x.name()))
             .toList(),
         m.verifiedQueries().stream()
@@ -254,8 +254,7 @@ public final class MetricQueries {
 
   /** A visible metric, or for a data steward a new composite metric under review. */
   Metric metric(SemanticModel m, String key, Scope scope) {
-    Optional<Metric> found =
-        m.metric(key).filter(x -> SemanticSearch.visible(m, x.domain(), scope));
+    Optional<Metric> found = m.metric(key).filter(x -> SemanticSearch.queryable(m, x, scope));
     if (found.isPresent()) {
       return found.get();
     }
@@ -450,7 +449,7 @@ public final class MetricQueries {
   static List<KeyName> atomicMetrics(SemanticModel m, Scope scope) {
     return m.metrics().stream()
         .filter(x -> x.type() == MetricType.ATOMIC)
-        .filter(x -> SemanticSearch.visible(m, x.domain(), scope))
+        .filter(x -> SemanticSearch.queryable(m, x, scope))
         .map(x -> new KeyName(x.key(), x.name()))
         .toList();
   }

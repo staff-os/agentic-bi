@@ -118,23 +118,43 @@ public class SharedSemantics implements SemanticRepository {
 
   private record Versioned(long revision, Snapshot snapshot) {}
 
+  /** 元数据与快照同时提交，版本冲突时回滚删除，提交后才切换本机快照。 */
+  synchronized void deleteFile(
+      String key, org.springframework.transaction.support.TransactionTemplate tx, Runnable remove) {
+    refresh();
+    var next = new InMemorySemanticRepository(current).update(b -> b.removeUnusedDataSource(key));
+    if (next.dataSource(key).isPresent()) {
+      throw new BiException(ErrorCode.CONFLICT, "文件数据源仍被语义模型引用");
+    }
+    tx.executeWithoutResult(status -> {
+      remove.run();
+      publish(next);
+    });
+    revision++;
+    current = next;
+  }
+
   @Override
   public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
     // 启动时先回放本地配置、数据集和口径，完成前不广播中间模型。
     var next = new InMemorySemanticRepository(current).update(change);
     if (ready) {
-      int n =
-          jdbc.sql(
-                  "UPDATE semantic_snapshot SET revision=revision+1,payload=? WHERE id=1 AND revision=?")
-              .params(json.writeValueAsString(Snapshot.of(next)), revision)
-              .update();
-      if (n != 1) {
-        refresh();
-        throw new BiException(ErrorCode.CONFLICT, "其他实例已发布新版本，请刷新后重试");
-      }
+      publish(next);
       revision++;
     }
     current = next;
     return next;
+  }
+
+  private void publish(SemanticModel next) {
+    int n =
+        jdbc.sql(
+                "UPDATE semantic_snapshot SET revision=revision+1,payload=? WHERE id=1 AND revision=?")
+            .params(json.writeValueAsString(Snapshot.of(next)), revision)
+            .update();
+    if (n != 1) {
+      refresh();
+      throw new BiException(ErrorCode.CONFLICT, "其他实例已发布新版本，请刷新后重试");
+    }
   }
 }

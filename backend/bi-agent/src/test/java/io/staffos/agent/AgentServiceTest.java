@@ -166,6 +166,57 @@ class AgentServiceTest {
   }
 
   @Test
+  void weeklyReportsKeepRegionalEvidenceWithinTheReadersScope() {
+    for (String dim : List.of("area", "channel")) {
+      var options = Map.<String, Object>of("metrics", List.of("gmv"), "dimensions", List.of(dim));
+      var south =
+          F.agent.runSkill("weekly-business-report", options, DemoModel.analyst("bob", "华南"));
+      assertThat(south.report().conclusion()).contains("变化不显著").doesNotContain("主要原因", "可能原因");
+      assertThat(south.report().toString() + south.nodes())
+          .doesNotContain("华东", "INC-2041", "直播推流平台故障");
+      assertThat(south.review().passed()).isTrue();
+      var east =
+          F.agent.runSkill("weekly-business-report", options, DemoModel.analyst("alice", "华东"));
+      assertThat(east.report().conclusion()).contains("INC-2041", "主要原因");
+    }
+  }
+
+  @Test
+  void eventRecallEnforcesRowAccessEvenWithoutQuestionFilters() {
+    var recall =
+        new io.staffos.agent.tool.EventRecallTool(
+            F.semantics, F.time, new io.staffos.query.acl.PermissionEngine());
+    for (var who : List.of(DemoModel.analyst("bob", "华南"), DemoModel.analyst("empty"))) {
+      var result =
+          recall.run(
+              new io.staffos.agent.tool.ToolCall(
+                  "events", Map.of("metric", "gmv", "range", "last_week"), who, null, Map.of()));
+      assertThat(result.evidence().rows()).isEmpty();
+      assertThat(result.summary()).doesNotContain("华东", "直播推流平台故障");
+    }
+  }
+
+  @Test
+  void anIncidentCannotExplainGrowthOrAnInsignificantChange() {
+    var recall =
+        new io.staffos.agent.tool.EventRecallTool(
+            F.semantics, F.time, new io.staffos.query.acl.PermissionEngine());
+    for (double change : List.of(0.18, -0.001)) {
+      var upstream =
+          new io.staffos.agent.tool.ToolOutput(
+              "对比",
+              null,
+              Map.of("metric", "gmv", "change", change, "significant", change > 0),
+              false);
+      var result =
+          recall.run(
+              new io.staffos.agent.tool.ToolCall(
+                  "events", Map.of("metric", "gmv"), alice, null, Map.of("kpi:gmv", upstream)));
+      assertThat(result.evidence().rows()).isEmpty();
+    }
+  }
+
+  @Test
   void scheduledReportsRunWithoutConfirmationAndAreReviewed() {
     SkillRun run = F.agent.runSkill("weekly-business-report", Map.of(), alice);
     assertThat(run.nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
@@ -208,6 +259,9 @@ class AgentServiceTest {
     String sid = F.agent.createSession(guest, "无权限").id();
     List<SessionEvent> events = turn(sid, "上周GMV", guest);
     assertThat(last(events, EventType.ERROR).payload()).containsEntry("code", "PERMISSION_DENIED");
+    assertThat(last(events, EventType.ERROR).payload().toString())
+        .contains("权限")
+        .doesNotContain("pay_amount", "ds_trade");
   }
 
   @Test

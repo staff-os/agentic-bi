@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.time.ResolvedTime;
@@ -21,7 +22,11 @@ public final class EventRecallTool implements AnalysisTool {
   private final SemanticRepository semantics;
   private final TimeResolver time;
 
-  public EventRecallTool(SemanticRepository semantics, TimeResolver time) {
+  private final PermissionEngine permissions;
+
+  public EventRecallTool(
+      SemanticRepository semantics, TimeResolver time, PermissionEngine permissions) {
+    this.permissions = permissions;
     this.semantics = semantics;
     this.time = time;
   }
@@ -54,7 +59,24 @@ public final class EventRecallTool implements AnalysisTool {
       }
     }
     List<Map<String, Object>> rows = new ArrayList<>();
-    for (BusinessEvent e : semantics.current().events()) {
+    var model = semantics.current();
+    // 只看主指标的显著性，避免周报里其他指标的变化触发错误归因。
+    var primary =
+        call.upstream().values().stream()
+            .map(ToolOutput::data)
+            .filter(data -> metric.equals(data.get("metric")) && data.containsKey("significant"))
+            .findFirst();
+    boolean flat = primary.map(data -> Boolean.FALSE.equals(data.get("significant"))).orElse(false);
+    boolean increasing =
+        primary
+            .map(data -> data.get("change") instanceof Number v && v.doubleValue() >= 0)
+            .orElse(false);
+    for (BusinessEvent e : model.events()) {
+      if (flat
+          || (increasing && "incident".equals(e.type()))
+          || !permissions.allowsEvent(model, metric, call.scope(), e.scope())) {
+        continue;
+      }
       if (!e.overlaps(t.start(), t.end())) {
         continue;
       }
@@ -65,7 +87,7 @@ public final class EventRecallTool implements AnalysisTool {
           filters.entrySet().stream()
               .allMatch(fe -> {
                 List<String> scoped = e.scope().get(fe.getKey());
-                return scoped == null || scoped.stream().anyMatch(fe.getValue()::contains);
+                return scoped == null || fe.getValue().containsAll(scoped);
               });
       if (!compatible) {
         continue;

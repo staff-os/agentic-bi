@@ -65,24 +65,9 @@ public final class PermissionEngine {
     }
     if (maskFor(ds, f, scope) != null) {
       throw new BiException(
-          ErrorCode.PERMISSION_DENIED,
-          "Field "
-              + f.key()
-              + " of "
-              + ds.key()
-              + " is masked for you: it can be shown, but not"
-              + " used to filter, sort or compute",
-          Map.of(
-              "field",
-              f.key(),
-              "dataset",
-              ds.key(),
-              "sensitivity",
-              f.sensitivity(),
-              "masked",
-              true));
+          ErrorCode.PERMISSION_DENIED, "该字段已脱敏，仅可展示，不能用于筛选、排序或计算。", Map.of("masked", true));
     }
-    throw denied(ds, f);
+    throw denied();
   }
 
   /**
@@ -97,7 +82,7 @@ public final class PermissionEngine {
     }
     MaskPattern mask = maskFor(ds, f, scope);
     if (mask == null) {
-      throw denied(ds, f);
+      throw denied();
     }
     return mask;
   }
@@ -135,11 +120,8 @@ public final class PermissionEngine {
     return policies.find(scope.tenant(), ds.key()).flatMap(p -> p.mask(f.key())).orElse(null);
   }
 
-  private static BiException denied(Dataset ds, DatasetField f) {
-    return new BiException(
-        ErrorCode.PERMISSION_DENIED,
-        "No access to field " + f.key() + " of " + ds.key(),
-        Map.of("field", f.key(), "dataset", ds.key(), "sensitivity", f.sensitivity()));
+  private static BiException denied() {
+    return new BiException(ErrorCode.PERMISSION_DENIED, "当前账号没有查看该指标或字段的权限，请选择其他指标或联系数据管理员。");
   }
 
   /** Row filters that apply to a dataset for this user, all of which must hold. */
@@ -154,6 +136,50 @@ public final class PermissionEngine {
     }
     out.addAll(datasetFilters(ds, scope));
     return out;
+  }
+
+  /** 业务事件是不可拆分的文本证据。事件范围必须完整落在调用者可见范围内。 */
+  public boolean allowsEvent(
+      SemanticModel model, String metric, Scope scope, Map<String, List<String>> eventScope) {
+    var sources = model.datasetsOf(metric);
+    if (sources.isEmpty()
+        || model.metric(metric).filter(m -> SemanticSearch.queryable(model, m, scope)).isEmpty()) {
+      return false;
+    }
+    for (String key : sources) {
+      var ds = model.dataset(key).orElseThrow();
+      for (String dim : eventScope.keySet()) {
+        var field = ds.fieldForDimension(dim);
+        if (field.isEmpty()
+            || field.get().sensitivity() > scope.clearance()
+            || model
+                .dimension(dim)
+                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .isEmpty()) {
+          return false;
+        }
+      }
+      for (RowFilter filter : rowFilters(model, ds, scope)) {
+        if (filter instanceof RowFilter.In in && !covers(in, eventScope)) {
+          return false;
+        }
+        if (filter instanceof RowFilter.AnyOf any
+            && any.branches().stream()
+                .noneMatch(branch -> branch.stream().allMatch(in -> covers(in, eventScope)))) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean covers(RowFilter.In rule, Map<String, List<String>> eventScope) {
+    String dim = rule.field().dimension();
+    if (dim == null) {
+      return false;
+    }
+    var values = eventScope.get(dim);
+    return values != null && !values.isEmpty() && rule.values().containsAll(values);
   }
 
   /** The filters of the dataset's own row rules for this user (without the global policies). */
