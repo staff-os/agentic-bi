@@ -243,7 +243,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
 
 - [deploy/docker-compose.yml](deploy/docker-compose.yml)：独立元数据库（PostgreSQL 16）、后端 `bi-api` 与前端 `bi-web`（Nginx），加入外部网络 `platform_net`，对外统一经 StaffOS `platform-gateway` 暴露。
-- [deploy/.env.example](deploy/.env.example) 为新部署指定公开镜像 `pgvector/pgvector:1.0.0-pg16`，可通过 `BI_META_IMAGE` 覆盖。部署前替换所有密钥占位符。启用向量索引或迁移旧库前请阅读[数据库初始化与升级](docs/design/intelligence.md#pgvector-和-neo4j)。
+- [deploy/docker-compose.yml](deploy/docker-compose.yml) 直接使用公开镜像 `pgvector/pgvector:1.0.0-pg16`。部署前请复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env` 并替换所有密钥占位符。启用向量索引前请阅读[数据库初始化与升级](docs/design/intelligence.md#pgvector-和-neo4j)。
 - [deploy/staffos/product-manifest.yaml](deploy/staffos/product-manifest.yaml)（同步由后端 `GET /.well-known/staffos-manifest.yaml` 提供）：声明产品标识 `bi`（智析 BI）、前端路由 `/apps/bi`、后端路由 `/api/bi`（`stripPrefix: 2`）、入口权限 `bi:entry` 与 4 套角色模板（`bi:viewer`、`bi:analyst`、`bi:steward`、`bi:admin`）。
 
 | StaffOS 集成配置 | 说明 |

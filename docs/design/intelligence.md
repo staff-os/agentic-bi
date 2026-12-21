@@ -30,9 +30,7 @@
 
 ### pgvector 和 Neo4j
 
-新环境复制 `deploy/.env.example` 后，`BI_META_IMAGE` 指向 [pgvector 项目发布的公开镜像](https://github.com/pgvector/pgvector#docker) `pgvector/pgvector:1.0.0-pg16`。该标签指定 pgvector 1.0.0 和 PostgreSQL 主版本 16。需要完全复现时可在镜像名后追加经过验证的 `@sha256:…` 摘要。离线环境可提前拉取并同步到内部仓库，用同一变量指定镜像地址。
-
-**已有环境先确认实际镜像。** 在部署目录使用 `docker compose config --images` 检查合并后的配置。旧版 .env 未设置 BI_META_IMAGE 时仍使用 postgres:16-alpine。若 docker-compose.override.yml 中显式指定了 bi-meta.image，覆盖文件优先。迁移完成后取消该覆盖或改为引用同一变量。
+`deploy/docker-compose.yml` 中的 `bi-meta` 直接使用 [pgvector 项目发布的公开镜像](https://github.com/pgvector/pgvector#docker) `pgvector/pgvector:1.0.0-pg16`，对应 pgvector 1.0.0 和 PostgreSQL 16。升级时直接修改该服务的 `image` 标签，在部署目录运行 `docker compose config --images` 确认实际镜像。
 
 **新库初始化**。镜像包含扩展文件，数据库仍需启用扩展。先按原流程启动 BI 并等待 Flyway 完成，再在 deploy 目录对元库运行以下命令。不要提前在空库中创建索引表，否则会影响首次迁移。
 

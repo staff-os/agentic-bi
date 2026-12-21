@@ -155,7 +155,7 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 
 ## PostgreSQL image
 
-New StaffOS deployments using `deploy/.env.example` select `pgvector/pgvector:1.0.0-pg16`. Override `BI_META_IMAGE` to pin a digest or use a mirror. Existing environments without that variable retain the Alpine fallback. See the [database migration notes](docs/design/intelligence.md#pgvector-和-neo4j) before changing an existing installation.
+[`deploy/docker-compose.yml`](deploy/docker-compose.yml) pins the database image to `pgvector/pgvector:1.0.0-pg16`. Copy `deploy/.env.example` to `deploy/.env` and replace all secret placeholders before deployment. See the [database setup and upgrade notes](docs/design/intelligence.md#pgvector-和-neo4j) before enabling vector search.
 
 ## Embedding settings
 

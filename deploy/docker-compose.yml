@@ -2,8 +2,7 @@ name: staffos-bi
 
 services:
   bi-meta:
-    # 新部署通过 .env.example 选用 pgvector/pgvector，旧 .env 不自动切换数据库发行版。
-    image: ${BI_META_IMAGE:-postgres:16-alpine}
+    image: pgvector/pgvector:1.0.0-pg16
     container_name: staffos-bi-meta
     restart: unless-stopped
     environment:
