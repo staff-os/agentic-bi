@@ -1,4 +1,12 @@
-import type { ModelOptions, ModelDraft, ModelOverview, Routing } from './models'
+import type {
+  EmbeddingView,
+  EmbeddingDraft,
+  EmbeddingProbe,
+  ModelOptions,
+  ModelDraft,
+  ModelOverview,
+  Routing,
+} from './models'
 import {
   messageBody,
   type AnswerFeedback,
@@ -172,6 +180,37 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const modelPath = '/api/v1/models'
 export const api = {
+  intelligence: {
+    discover: (q: string) =>
+      call<import('./intelligence').Matches>(
+        '/api/v1/semantic/discover?q=' + encodeURIComponent(q),
+      ),
+    graph: (key: string, depth: number) =>
+      call<import('./intelligence').Neighborhood>(
+        '/api/v1/semantic/metrics/' + encodeURIComponent(key) + '/graph?depth=' + depth,
+      ),
+    enabled: () => call<{ enabled: boolean }>('/api/v1/analysis/series'),
+    series: (data: import('./intelligence').SeriesRequest) =>
+      call<import('./intelligence').SeriesResult>('/api/v1/analysis/series', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
+  embedding: {
+    get: () => call<EmbeddingView>(modelPath + '/embedding'),
+    test: (revision: number, draft: EmbeddingDraft) =>
+      call<EmbeddingProbe>(modelPath + '/embedding/test?revision=' + revision, {
+        method: 'POST',
+        body: JSON.stringify(draft),
+      }),
+    save: (revision: number, draft: EmbeddingDraft) =>
+      call<EmbeddingView>(modelPath + '/embedding?revision=' + revision, {
+        method: 'PUT',
+        body: JSON.stringify(draft),
+      }),
+    reset: (revision: number) =>
+      call<EmbeddingView>(modelPath + '/embedding?revision=' + revision, { method: 'DELETE' }),
+  },
   models: {
     list: () => call<ModelOverview>(modelPath),
     options: () => call<ModelOptions>(modelPath + '/options'),

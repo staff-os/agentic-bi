@@ -16,7 +16,14 @@ final class RoutedParser implements QuestionParser {
   private final QuestionParser deployment;
   private final RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
 
-  RoutedParser(ModelCatalog catalog, QueryService queries, QuestionParser deployment) {
+  private final io.staffos.app.intelligence.Discovery discovery;
+
+  RoutedParser(
+      ModelCatalog catalog,
+      QueryService queries,
+      QuestionParser deployment,
+      io.staffos.app.intelligence.Discovery discovery) {
+    this.discovery = discovery;
     this.catalog = catalog;
     this.queries = queries;
     this.deployment = deployment;
@@ -41,7 +48,8 @@ final class RoutedParser implements QuestionParser {
         modelId.isEmpty() ? (analysis ? routing.analysis() : routing.query()) : modelId;
     catalog.requireActive(settings, primary);
     if (primary.equals(ModelCatalog.RULES) || turn.choice() != null) {
-      return label(rules.parse(q, model, scope, turn), "规则引擎");
+      var parsed = label(rules.parse(q, model, scope, turn), "规则引擎");
+      return turn.choice() != null ? parsed : discovery.suggest(parsed, q, model, scope, false);
     }
     var outcome = parser(settings, primary, scope).parse(q, model, scope, turn);
     if (accepted(outcome)) {
@@ -57,7 +65,7 @@ final class RoutedParser implements QuestionParser {
         return label(outcome, name(settings, backup) + "（备用）");
       }
     }
-    return label(outcome, "规则引擎");
+    return discovery.suggest(label(outcome, "规则引擎"), q, model, scope, true);
   }
 
   private static boolean accepted(ParseOutcome result) {

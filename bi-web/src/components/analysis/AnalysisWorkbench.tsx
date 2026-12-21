@@ -26,6 +26,7 @@ import { saveFile } from '../dashboard/viewerHooks'
 import { EmptyState, StatusChip } from '../ui'
 import { ConfigZones, FieldList } from './AnalysisConfig'
 import { Calculations } from './Calculations'
+import { SeriesPanel } from './SeriesPanel'
 import { AnalysisResult } from './AnalysisResult'
 import { SaveAnalysisDialog } from './SaveAnalysisDialog'
 
@@ -319,6 +320,13 @@ export function AnalysisWorkbench({
             </div>
           </form>
 
+          {layout.metrics.length > 0 && (
+            <SeriesPanel
+              key={JSON.stringify([layout.metrics, layout.filters])}
+              layout={layout}
+              fields={fields}
+            />
+          )}
           {error && (
             <p className="error m-0" role="alert">
               {error}

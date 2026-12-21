@@ -86,8 +86,9 @@ public class AgentConfig {
       PlatformProperties props,
       ObjectProvider<ChatClient.Builder> chat,
       QueryService queries,
-      ModelCatalog models) {
-    return new RoutedParser(models, queries, deploymentParser(props, chat, queries));
+      ModelCatalog models,
+      io.staffos.app.intelligence.Discovery discovery) {
+    return new RoutedParser(models, queries, deploymentParser(props, chat, queries), discovery);
   }
 
   private static QuestionParser deploymentParser(

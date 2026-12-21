@@ -12,3 +12,13 @@ Feature: Model management and selection
       | theme |
       | light |
       | dark  |
+
+  @embedding
+  Scenario Outline: Test, activate and clear the embedding connection in <theme>
+    Given I am signed in as "ada"
+    When I manage an isolated embedding service in "<theme>"
+
+    Examples:
+      | theme |
+      | light |
+      | dark  |

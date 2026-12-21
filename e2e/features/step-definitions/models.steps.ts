@@ -122,3 +122,88 @@ When(
     }
   },
 )
+
+When(
+  'I manage an isolated embedding service in {string}',
+  { timeout: 60000 },
+  async function (this: BiWorld, theme: string) {
+    const page = this.page
+    const errors: string[] = []
+    const requests: number[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    const service = createServer((req, res) => {
+      let body = ''
+      req.setEncoding('utf8')
+      req.on('data', (chunk: string) => {
+        body += chunk
+      })
+      req.on('end', () => {
+        const data = JSON.parse(body) as { model: string; input: string[] }
+        if (
+          req.url !== '/v1/embeddings' ||
+          data.model !== 'embedding-test' ||
+          req.headers.authorization !== 'Bearer fixture-only'
+        ) {
+          res.writeHead(400).end()
+          return
+        }
+        requests.push(data.input.length)
+        res.setHeader('Content-Type', 'application/json')
+        res.end(
+          JSON.stringify({
+            data: data.input.map((text, index) => ({
+              index,
+              embedding: text.includes('gmv') || text === '验收销售' ? [1, 0, 0] : [0, 0, 1],
+            })),
+          }),
+        )
+      })
+    })
+    await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = service.address()
+      if (!address || typeof address === 'string') throw new Error('测试服务启动失败')
+      if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      await openTab(this, '大模型管理')
+      await button('向量模型（Embedding）').click()
+      const panel = page.getByRole('region', { name: '向量模型配置' })
+      const url = 'http://127.0.0.1:' + address.port
+      await panel.getByLabel('API 地址').fill(url + '/v1/')
+      await panel.getByLabel('模型名称').fill('embedding-test')
+      await panel.getByLabel('API Key').fill('fixture-only')
+      await button('测试连接').click()
+      await expect(panel).toContainText('连接成功 · 3 维')
+      await expect(panel.locator('strong')).toHaveText('本地文本向量')
+      await button('保存配置').click()
+      await expect(panel).toContainText('已启用 embedding-test')
+      await expect(panel.getByLabel('API Key')).toHaveValue('')
+      await expect(panel.getByLabel('API 地址')).toHaveValue(url + '/v1/embeddings')
+      await button('测试连接').click()
+      await expect(panel).toContainText('连接成功 · 3 维')
+      await openTab(this, '指标目录')
+      await button('语义检索').click()
+      await page.getByLabel('搜索指标').fill('验收销售')
+      await expect(page.getByText(/按相关度显示/)).toContainText('embedding-test')
+      await expect(
+        page.getByRole('table', { name: '指标', exact: true }).locator('tbody tr').first(),
+      ).toContainText('GMV')
+      expect(requests).toContain(1)
+      expect(requests.some((n) => n > 2)).toBe(true)
+      await openTab(this, '大模型管理')
+      await button('向量模型（Embedding）').click()
+      await button('停用向量模型').click()
+      await expect(panel).toContainText('已停用外部向量模型')
+      await button('清除配置').click()
+      await button('确认清除').click()
+      await expect(panel).toContainText('已清除本租户的向量模型配置')
+      expect(errors).toEqual([])
+    } finally {
+      service.closeAllConnections()
+      service.close()
+    }
+  },
+)

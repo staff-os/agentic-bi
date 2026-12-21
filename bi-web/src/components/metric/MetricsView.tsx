@@ -14,6 +14,8 @@ import type { Catalog } from '../../lib/types'
 import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { AtomicDialog } from './AtomicDialog'
 import { CompositeDialog } from './CompositeDialog'
+import { McpAccess } from './McpAccess'
+import type { Matches } from '../../lib/intelligence'
 import { MetricDetailPage } from './MetricDetailPage'
 
 /** 指标目录: the catalog of metrics and dimensions, each metric's page, and new composites. */
@@ -35,11 +37,35 @@ export function MetricsView({
   const [steward, setSteward] = useState(false)
   const [reviews, setReviews] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
   const [q, setQ] = useState('')
+  const [semantic, setSemantic] = useState(false)
+  const [retrieved, setRetrieved] = useState<{
+    q: string
+    result?: Matches
+    error?: string
+  } | null>(null)
+  useEffect(() => {
+    if (!semantic || !q.trim()) return
+    let live = true
+    const timer = window.setTimeout(() => {
+      api.intelligence.discover(q.trim()).then(
+        (result) => {
+          if (live) setRetrieved({ q, result })
+        },
+        (e: Error) => {
+          if (live) setRetrieved({ q, error: e.message })
+        },
+      )
+    }, 250)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [semantic, q, revision])
   const [domain, setDomain] = useState('')
   const [type, setType] = useState('')
   const [creating, setCreating] = useState<'atomic' | 'composite' | null>(null)
-  const [revision, setRevision] = useState(0)
 
   useEffect(() => {
     api.metrics.list().then(setRows, (e: Error) => setError(e.message))
@@ -72,7 +98,15 @@ export function MetricsView({
     )
   }
 
-  const shown = filterCatalog(rows ?? [], q, domain, type)
+  const ranked = semantic && !!q.trim()
+  const match = ranked && retrieved?.q === q ? retrieved : null
+  const byKey = new Map(filterCatalog(rows ?? [], '', domain, type).map((row) => [row.key, row]))
+  const shown = ranked
+    ? (match?.result?.items ?? []).flatMap((x) => {
+        const entry = byKey.get(x.key)
+        return entry ? [entry] : []
+      })
+    : filterCatalog(rows ?? [], q, domain, type)
   return (
     <PageShell className="datasources catalog">
       <PageHeader
@@ -130,6 +164,14 @@ export function MetricsView({
             className="bi-input w-full py-1.5 pr-3 pl-9"
           />
         </div>
+        <Button
+          size="sm"
+          aria-pressed={semantic}
+          variant={semantic ? 'primary' : 'secondary'}
+          onPress={() => setSemantic(!semantic)}
+        >
+          语义检索
+        </Button>
         <BiSelect aria-label="域" value={domain} onChange={(e) => setDomain(e.target.value)}>
           <option value="">全部域</option>
           {domainsOf(rows ?? []).map((d) => (
@@ -145,6 +187,18 @@ export function MetricsView({
         </BiSelect>
       </div>
 
+      {semantic && (
+        <p role="status" className="mb-4 text-xs text-muted">
+          {!ranked
+            ? '输入业务词，例如销售收入、下单笔数。'
+            : (match?.error ??
+              (match?.result
+                ? '按相关度显示 · ' +
+                  match.result.engine +
+                  (match.result.degraded ? ' · 外部服务不可用，已使用本地检索' : '')
+                : '正在检索…'))}
+        </p>
+      )}
       {error && (
         <Alert status="danger" className="mb-4" role="alert">
           <Alert.Content>
@@ -190,6 +244,11 @@ export function MetricsView({
                       {m.name}
                     </button>
                     <div className="muted mono mt-0.5 text-xs text-muted">{m.key}</div>
+                    {ranked && (
+                      <span className="text-xs text-[var(--bi-teal)]">
+                        {match?.result?.items.find((x) => x.key === m.key)?.reason}
+                      </span>
+                    )}
                   </td>
                   <td className="definition-cell max-w-md text-xs leading-relaxed text-foreground">
                     {m.definition || m.description}
@@ -267,6 +326,7 @@ export function MetricsView({
           onClose={() => setCreating(null)}
         />
       )}
+      <McpAccess />
     </PageShell>
   )
 }

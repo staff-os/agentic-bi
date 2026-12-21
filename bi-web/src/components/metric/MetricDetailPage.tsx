@@ -20,7 +20,9 @@ import { CaliberEditorPanel } from './CaliberEditorPanel'
 import { Lifecycle, VersionComparison, Progress } from './Governance'
 import { ReviewPanel } from './ReviewPanel'
 
-type Tab = 'definition' | 'versions' | 'uses' | 'trend'
+import { MetricGraph } from './MetricGraph'
+
+type Tab = 'graph' | 'definition' | 'versions' | 'uses' | 'trend'
 
 /** A metric's page: its definition, versions, who uses it and its trend; changes for stewards. */
 export function MetricDetailPage({
@@ -78,6 +80,7 @@ export function MetricDetailPage({
       `被引用 ${detail.uses.length + detail.composites.length + detail.verifiedQuestions.length}`,
     ],
     ['trend', '走势'],
+    ...(!detail.offline && detail.current ? [['graph', '关系图谱'] as [Tab, string]] : []),
   ]
 
   return (
@@ -188,6 +191,7 @@ export function MetricDetailPage({
             onAsk={onAsk}
           />
         )}
+        {tab === 'graph' && <MetricGraph metric={detail.key} open={onOpenMetric} />}
         {tab === 'trend' && <TrendTab detail={detail} />}
       </section>
     </>

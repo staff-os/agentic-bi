@@ -40,3 +40,30 @@ export function connection(m: ManagedModel): Connection {
   const { name, provider, url, model, timeout, enabled } = m
   return { name, provider, url, model, timeout, enabled }
 }
+
+export interface EmbeddingView {
+  revision: number
+  source: 'deployment' | 'local' | 'custom'
+  url: string
+  model: string
+  timeout: number
+  enabled: boolean
+  hasKey: boolean
+  dimensions: number
+  deploymentAvailable: boolean
+}
+export type EmbeddingDraft = Pick<EmbeddingView, 'url' | 'model' | 'timeout' | 'enabled'> & {
+  apiKey: string
+  clearKey: boolean
+}
+export type EmbeddingProbe = { dimensions: number; elapsedMs: number }
+export function embeddingDraft(view: EmbeddingView): EmbeddingDraft {
+  return {
+    url: view.url,
+    model: view.model,
+    timeout: view.timeout,
+    enabled: view.source === 'custom' ? view.enabled : true,
+    apiKey: '',
+    clearKey: false,
+  }
+}

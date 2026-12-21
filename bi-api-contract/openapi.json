@@ -138,6 +138,65 @@
         },
         "type" : "object"
       },
+      "Analytics" : {
+        "properties" : {
+          "anomalies" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Anomaly"
+            },
+            "type" : "array"
+          },
+          "candidates" : {
+            "additionalProperties" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "object"
+          },
+          "forecast" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Estimate"
+            },
+            "type" : "array"
+          },
+          "holdout" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "mae" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "method" : {
+            "type" : "string"
+          },
+          "test" : {
+            "$ref" : "#/components/schemas/MeanTest"
+          }
+        },
+        "type" : "object"
+      },
+      "Anomaly" : {
+        "properties" : {
+          "actual" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "baseline" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "index" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "score" : {
+            "format" : "double",
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
       "AnswerFeedback" : {
         "properties" : {
           "comment" : {
@@ -1450,6 +1509,20 @@
         },
         "type" : "object"
       },
+      "Edge" : {
+        "properties" : {
+          "relation" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "EditorField" : {
         "properties" : {
           "dataType" : {
@@ -1473,10 +1546,99 @@
         },
         "type" : "object"
       },
+      "EmbeddingDraft" : {
+        "properties" : {
+          "apiKey" : {
+            "type" : "string"
+          },
+          "clearKey" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "timeout" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "EmbeddingProbe" : {
+        "properties" : {
+          "dimensions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "EmbeddingView" : {
+        "properties" : {
+          "deploymentAvailable" : {
+            "type" : "boolean"
+          },
+          "dimensions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hasKey" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "timeout" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "EnabledRequest" : {
         "properties" : {
           "enabled" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Estimate" : {
+        "properties" : {
+          "high" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "low" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "value" : {
+            "format" : "double",
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -2272,6 +2434,23 @@
         },
         "type" : "object"
       },
+      "Matches" : {
+        "properties" : {
+          "degraded" : {
+            "type" : "boolean"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricMatch"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Me" : {
         "properties" : {
           "authMode" : {
@@ -2299,6 +2478,38 @@
           },
           "userId" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MeanTest" : {
+        "properties" : {
+          "after" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "before" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "difference" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "exact" : {
+            "type" : "boolean"
+          },
+          "pValue" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "split" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "trials" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2660,6 +2871,27 @@
           },
           "table" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricMatch" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "score" : {
+            "format" : "double",
+            "type" : "number"
           }
         },
         "type" : "object"
@@ -3076,6 +3308,32 @@
         },
         "type" : "object"
       },
+      "Neighborhood" : {
+        "properties" : {
+          "degraded" : {
+            "type" : "boolean"
+          },
+          "edges" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Edge"
+            },
+            "type" : "array"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "nodes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Node"
+            },
+            "type" : "array"
+          },
+          "root" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "NewAtomic" : {
         "properties" : {
           "dataset" : {
@@ -3187,6 +3445,23 @@
           "title" : {
             "maxLength" : 200,
             "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Node" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "type" : {
             "type" : "string"
           }
         },
@@ -4054,6 +4329,66 @@
           "variables" : {
             "additionalProperties" : { },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "SeriesRequest" : {
+        "properties" : {
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LayoutFilter"
+            },
+            "type" : "array"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "history" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "horizon" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "metric" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SeriesResult" : {
+        "properties" : {
+          "analysis" : {
+            "$ref" : "#/components/schemas/Analytics"
+          },
+          "dates" : {
+            "items" : {
+              "format" : "date",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "future" : {
+            "items" : {
+              "format" : "date",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "format" : "double",
+              "type" : "number"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -5254,6 +5589,53 @@
           }
         },
         "tags" : [ "analysis-controller" ]
+      }
+    },
+    "/api/v1/analysis/series" : {
+      "get" : {
+        "operationId" : "availability",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "type" : "boolean"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "series-controller" ]
+      },
+      "post" : {
+        "operationId" : "analyze",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SeriesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SeriesResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "series-controller" ]
       }
     },
     "/api/v1/audit" : {
@@ -7319,6 +7701,66 @@
         "tags" : [ "inbox-controller" ]
       }
     },
+    "/api/v1/mcp" : {
+      "get" : {
+        "operationId" : "mcpStream",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Origin",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "mcp-controller" ]
+      },
+      "post" : {
+        "operationId" : "mcpRpc",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Origin",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "header",
+          "name" : "MCP-Protocol-Version",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "string"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "mcp-controller" ]
+      }
+    },
     "/api/v1/metrics" : {
       "get" : {
         "operationId" : "listMetrics",
@@ -8081,6 +8523,121 @@
           }
         },
         "tags" : [ "model-controller" ]
+      }
+    },
+    "/api/v1/models/embedding" : {
+      "delete" : {
+        "operationId" : "resetEmbedding",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmbeddingView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "embedding-controller" ]
+      },
+      "get" : {
+        "operationId" : "embeddingSettings",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmbeddingView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "embedding-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveEmbedding",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmbeddingDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmbeddingView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "embedding-controller" ]
+      }
+    },
+    "/api/v1/models/embedding/test" : {
+      "post" : {
+        "operationId" : "testEmbedding",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EmbeddingDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EmbeddingProbe"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "embedding-controller" ]
       }
     },
     "/api/v1/models/options" : {
@@ -9617,6 +10174,32 @@
         "tags" : [ "semantic-controller" ]
       }
     },
+    "/api/v1/semantic/discover" : {
+      "get" : {
+        "operationId" : "discover",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Matches"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "discovery-controller" ]
+      }
+    },
     "/api/v1/semantic/metrics/{key}" : {
       "get" : {
         "operationId" : "metric",
@@ -9642,6 +10225,41 @@
           }
         },
         "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/metrics/{key}/graph" : {
+      "get" : {
+        "operationId" : "graph",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "depth",
+          "required" : false,
+          "schema" : {
+            "default" : 1,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Neighborhood"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "discovery-controller" ]
       }
     },
     "/api/v1/semantic/metrics/{key}/impact" : {

@@ -7,7 +7,6 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.datasource.crypto.SecretCipher;
 import io.staffos.datasource.jdbc.HostPolicy;
-import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
@@ -278,9 +277,9 @@ public class ModelCatalog {
   }
 
   private Entry prepare(Settings settings, String id, ModelDraft d) {
-    String name = required(d.name(), 60);
-    String model = required(d.model(), 150);
-    String url = required(d.url(), 500).replaceAll("/+$", "");
+    String name = ModelEndpoint.required(d.name(), 60);
+    String model = ModelEndpoint.required(d.model(), 150);
+    String url = ModelEndpoint.required(d.url(), 500).replaceAll("/+$", "");
     if (d.provider() == null
         || !PROVIDERS.contains(d.provider())
         || d.timeout() < 1
@@ -290,7 +289,7 @@ public class ModelCatalog {
         || name.equals("系统默认")) {
       throw invalid("请检查供应商、显示名称和超时时间");
     }
-    endpoint(url);
+    ModelEndpoint.endpoint(url);
     String key = d.apiKey();
     String secret = "";
     if (!id.isEmpty()) {
@@ -306,7 +305,7 @@ public class ModelCatalog {
     if (d.clearKey()) {
       secret = "";
     } else if (key != null && !key.isBlank()) {
-      secret = cipher.encrypt(required(key, 4096));
+      secret = cipher.encrypt(ModelEndpoint.required(key, 4096));
     }
     return new Entry(
         id.isEmpty() ? Ids.newId("llm") : id,
@@ -319,37 +318,9 @@ public class ModelCatalog {
         secret);
   }
 
-  private static String required(String value, int max) {
-    if (value == null
-        || value.isBlank()
-        || value.length() > max
-        || value.chars().anyMatch(Character::isISOControl)) {
-      throw invalid("请检查必填字段、长度及特殊字符");
-    }
-    return value.strip();
-  }
-
-  private static URI endpoint(String url) {
-    try {
-      URI uri = URI.create(url);
-      if (uri.getHost() != null
-          && Set.of("http", "https").contains(uri.getScheme())
-          && uri.getRawUserInfo() == null
-          && uri.getQuery() == null
-          && uri.getFragment() == null
-          && uri.getPort() != 0
-          && uri.getPort() <= 65535) {
-        return uri;
-      }
-    } catch (IllegalArgumentException ex) {
-      throw invalid("模型地址格式有误");
-    }
-    throw invalid("请输入 HTTP 或 HTTPS 地址，不能包含账号、参数或片段");
-  }
-
   private CompatibleLlmClient client(Entry model) {
     try {
-      if (!hosts.allows(endpoint(model.url()).getHost())) {
+      if (!hosts.allows(ModelEndpoint.endpoint(model.url()).getHost())) {
         throw invalid("部署策略禁止连接此地址");
       }
     } catch (UnknownHostException ex) {

@@ -153,14 +153,15 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 
 ---
 
+## Embedding settings
+
+Administrators can test and activate a tenant-specific embedding endpoint under Enterprise → System management → Model management → Embedding. The server detects the vector size and stores the API key encrypted. Disabling the override uses local text vectors. Clearing it restores the deployment default. See the [model guide](docs/design/model-management.md).
+
 ## Roadmap
 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
 - [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
-- [ ] **MCP Server**: Expose semantic queries, metric catalog, and verified attribution as standard MCP tools for external agents.
-- [ ] **Vector & Graph Semantic Retrieval**: Integrate `pgvector` / Neo4j for large-scale metric and business term recall.
-- [ ] **Isolated Python Analytics Sandbox**: Statistical anomaly detection, forecasting, and advanced diagnostics.
-- [x] **File imports and reports**. Import UTF-8 CSV, XLSX or XLS, model the first worksheet, and schedule weekly summaries or breakdowns. Reports use the owner's access scope. Use persistent metadata storage for restart recovery. Configure SMTP to enable delivery. See [operations](docs/design/report-operations.md).
+- [x] **Phase three** adds local and pgvector retrieval, Neo4j metric relationships, an offline Python worker for forecasts, anomalies and permutation tests, and authenticated MCP tools. See the [setup guide](docs/design/intelligence.md). Docker quickstart includes the worker. Java-only startup requires a separate worker for forecasting.
 - [ ] **Expanded Connectors & Channels**: ClickHouse, Hive, MaxCompute, and Slack / DingTalk / Feishu / Webhook alert delivery.
 
 ---

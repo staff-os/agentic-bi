@@ -126,7 +126,9 @@ public final class AgentService {
     this.clock = clock;
   }
 
-  // ------------------------------------------------------------------ sessions
+  public boolean isAttribution(String text) {
+    return router.route(text) == Intent.ANALYSIS;
+  }
 
   public Session createSession(Scope scope, String title) {
     Session s =
@@ -177,8 +179,6 @@ public final class AgentService {
     plans.values().removeIf(p -> p.sessionId().equals(id));
     events.deleteSession(id);
   }
-
-  // ------------------------------------------------------------------ turns
 
   /** Handles one user message; progress goes to the session's event log. */
   public void ask(String sessionId, String message, Scope scope) {
@@ -458,7 +458,11 @@ public final class AgentService {
     SemanticModel model = limitTo(full, datasets);
     List<Skill> matched = skills.match(message, SkillTier.SCENARIO);
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
-    Skill skill = matched.isEmpty() ? skills.skill(fallback).orElseThrow() : matched.get(0);
+    Skill skill =
+        matched.stream()
+            .filter(s -> intent != Intent.ANALYSIS || s.requiresConfirmation())
+            .findFirst()
+            .orElseGet(() -> skills.skill(fallback).orElseThrow());
     QuestionFrame frame = null;
     ParseOutcome outcome =
         parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
@@ -509,8 +513,6 @@ public final class AgentService {
         scope,
         options);
   }
-
-  // ------------------------------------------------------------------ plans
 
   /** The current state of a plan. */
   public TaskGraph plan(String planId, Scope scope) {
@@ -618,6 +620,8 @@ public final class AgentService {
       Map<String, Object> reportPayload = new LinkedHashMap<>();
       reportPayload.put("planId", planId);
       reportPayload.put("report", report);
+      reportPayload.put("accessVersion", st.scope().permissionFingerprint());
+      reportPayload.put("modelVersion", semantics.current().version());
       List<Map<String, Object>> steps = stepLineages(st.graph(), st.outputs(), st.scope());
       if (!steps.isEmpty()) {
         reportPayload.put("stepLineages", steps);
