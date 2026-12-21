@@ -292,7 +292,7 @@ export function App() {
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
-  const [unreadTick, setUnreadTick] = useState(0)
+  const [inboxRevision, setInboxRevision] = useState(0)
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   // The open conversation in 问数; null is a new task.
   const [current, setCurrent] = useState<string | null>(null)
@@ -368,15 +368,24 @@ export function App() {
 
   useEffect(() => {
     if (!user) return
+    let active = true
     const refresh = () =>
       api.inbox.unread().then(
-        (u) => setUnread(u.count),
+        (u) => {
+          if (active) setUnread(u.count)
+        },
         () => undefined,
       )
     void refresh()
     const timer = window.setInterval(() => void refresh(), UNREAD_EVERY_MS)
-    return () => window.clearInterval(timer)
-  }, [user, tab, unreadTick])
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [user, tab, inboxRevision])
+
+  // 手动检查可能在离开告警页后才完成，列表与未读数要一起刷新。
+  const refreshInbox = () => setInboxRevision((revision) => revision + 1)
 
   const cycleTheme = () => {
     const next = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ?? 'light'
@@ -621,7 +630,7 @@ export function App() {
             key={visit}
             me={user}
             focus={item}
-            onRan={() => setUnreadTick((t) => t + 1)}
+            onRan={refreshInbox}
             onOpenDashboard={openBoard}
           />
         </main>
@@ -630,7 +639,8 @@ export function App() {
         <main className="datasources bi-page-shell mx-auto w-full max-w-[1360px] min-w-0 px-6 py-6">
           <InboxView
             key={visit}
-            onRead={() => setUnreadTick((t) => t + 1)}
+            revision={inboxRevision}
+            onRead={refreshInbox}
             onAsk={(q) => ask(q, true)}
             onOpenDashboard={openBoard}
             onOpenItem={(id) => {

@@ -61,14 +61,82 @@ When('I open the list {string}', async function (this: BiWorld, list: string) {
   await this.page.getByRole('tab', { name: new RegExp(`^${list}`) }).click()
 })
 
-When('I run {string} now', async function (this: BiWorld, name: string) {
+async function runNow(this: BiWorld, name: string) {
   const table = this.page.getByRole('table', { name: /^(订阅|告警)$/ })
   const row = table.getByRole('row').filter({ hasText: name })
   await expect(row).toHaveCount(1)
   // The actions sit on the row right after the item's own row.
   const actions = row.locator('xpath=following-sibling::tr[1]')
   await actions.getByRole('button', { name: /^立即(检查|发送)$/ }).click()
-})
+}
+
+When('I run {string} now', runNow)
+
+function gate() {
+  let release: () => void = () => undefined
+  const promise = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { promise, release }
+}
+
+When(
+  'I open messages during {string} with the old list arriving {string}',
+  async function (this: BiWorld, name: string, order: string) {
+    const { page } = this
+    const run = gate()
+    const oldList = gate()
+    const captured = gate()
+    let pendingList: Promise<void> | undefined
+    // 暂缓真实请求，确保首次读取消息时告警尚未执行。两种顺序均不伪造接口数据。
+    await page.route(
+      '**/api/v1/monitor/items/*/run',
+      async (route) => {
+        await run.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    try {
+      await runNow.call(this, name)
+      const initial = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/api/v1/inbox'),
+      )
+      await inboxButton(this).click()
+      expect(await (await initial).text()).not.toContain(name)
+      const filter = page.getByLabel('消息类型')
+      if (order === 'last') {
+        // 保持拦截器有效，避免运行请求结束时浏览器自动放行尚未返回的旧列表。
+        await page.route('**/api/v1/inbox?kind=ALERT', async (route) => {
+          if (pendingList) return route.continue()
+          const response = await route.fetch()
+          pendingList = oldList.promise.then(() => route.fulfill({ response }))
+          captured.release()
+          await pendingList
+        })
+        await filter.selectOption('ALERT')
+        await captured.promise
+      }
+      const finished = page.waitForResponse('**/api/v1/monitor/items/*/run')
+      run.release()
+      expect((await finished).ok()).toBe(true)
+      const notice = page.getByRole('article', { name: new RegExp('^【告警】' + name) })
+      await expect(notice).toHaveCount(1)
+      await expect(inboxButton(this)).toHaveAccessibleName(/条未读/)
+      if (order === 'last') {
+        const delayed = page.waitForResponse('**/api/v1/inbox?kind=ALERT')
+        oldList.release()
+        await (await delayed).finished()
+        await expect(filter).toHaveValue('ALERT')
+        await expect(notice).toHaveCount(1)
+      }
+    } finally {
+      run.release()
+      oldList.release()
+      await pendingList
+    }
+  },
+)
 
 Then('I should be told {string}', async function (this: BiWorld, text: string) {
   await expect(this.page.getByRole('status').filter({ hasText: text })).toBeVisible({

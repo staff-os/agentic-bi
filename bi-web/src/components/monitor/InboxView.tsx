@@ -15,6 +15,7 @@ import { BiSelect, EmptyState, PageHeader } from '../ui'
 
 /** The caller's messages from subscriptions, alerts and the platform. */
 export function InboxView({
+  revision,
   onAsk,
   onOpenDashboard,
   onOpenItem,
@@ -22,6 +23,7 @@ export function InboxView({
   onOpenMetric,
   onRead,
 }: {
+  revision: number
   onAsk: (question: string) => void
   onOpenDashboard: (id: string) => void
   onOpenDataset: (key: string) => void
@@ -35,8 +37,22 @@ export function InboxView({
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    api.inbox.list(kind || undefined).then(setMessages, (e: Error) => setError(e.message))
-  }, [kind])
+    // 切换筛选或收到新的刷新通知后，旧请求即使晚返回也不能覆盖当前列表。
+    let active = true
+    api.inbox.list(kind || undefined).then(
+      (items) => {
+        if (!active) return
+        setMessages(items)
+        setError(null)
+      },
+      (e: Error) => {
+        if (active) setError(e.message)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [kind, revision])
 
   const markRead = async (m: InboxMessage) => {
     if (m.readAt) return

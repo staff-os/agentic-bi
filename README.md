@@ -200,6 +200,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 <summary><strong>6. 订阅告警、数据权限与数据新鲜度</strong>（设计见 <a href="docs/design/subscriptions-alerts.md">subscriptions-alerts.md</a>、<a href="docs/design/data-permissions.md">data-permissions.md</a>、<a href="docs/design/data-freshness.md">data-freshness.md</a>）</summary>
 
 - **按人算权订阅与告警**：同一份看板订阅或指标告警，按每位收件人自己的行权限与密级分别计算；告警消息自带「分析原因」直达归因工作台；支持数据未就绪时自动等待（1/2/4/8 小时）。
+- 手动检查告警或发送订阅后可直接进入消息中心。运行完成时列表会自动刷新，保留已选的消息类型。
 - **行列级权限与脱敏**：用户组与个人授权、行级规则（OR/AND/白名单）、列级脱敏与密级拦截，平台管理员可通过「权限预览」以任意用户身份真实查数并记入审计。
 - **数据新鲜度**：支持 `T+N HH:MM` 时效声明与每 10 分钟探测（延迟时每分钟），支持 ETL 回调 `POST /api/v1/freshness/datasets/{key}/updated` 触发缓存失效与待发订阅放行，数据源定时同步自动检查表结构变更影响。
 

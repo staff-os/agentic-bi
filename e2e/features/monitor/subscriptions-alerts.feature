@@ -38,6 +38,22 @@ Feature: Subscriptions, alerts and messages
     And I follow "分析原因" in the message "【告警】E2E GMV 周环比 · 华东"
     Then I should see an analysis plan waiting for confirmation
 
+  @inbox-race
+  Scenario Outline: Opening messages before an alert finishes keeps the latest inbox
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new alert "<name>" on "GMV" split by "大区" when it drops more than "5" percent
+    And I save the alert
+    And I open messages during "<name>" with the old list arriving "<order>"
+    Then I should see the message "【告警】<name>"
+    When I mark the message "【告警】<name>" as read
+    Then the message "【告警】<name>" should be read
+
+    Examples:
+      | name          | order  |
+      | 快速切页告警  | first  |
+      | 筛选乱序告警  | last   |
+
   Scenario: A KPI widget's menu starts an alert on its metric
     Given "sam" has shared a dashboard "E2E 指标卡告警" filtered by "channel" with the widgets:
       | title  | question |
