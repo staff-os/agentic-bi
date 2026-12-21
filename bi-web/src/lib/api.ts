@@ -189,7 +189,6 @@ export const api = {
       call<import('./intelligence').Neighborhood>(
         '/api/v1/semantic/metrics/' + encodeURIComponent(key) + '/graph?depth=' + depth,
       ),
-    enabled: () => call<{ enabled: boolean }>('/api/v1/analysis/series'),
     series: (data: import('./intelligence').SeriesRequest) =>
       call<import('./intelligence').SeriesResult>('/api/v1/analysis/series', {
         method: 'POST',

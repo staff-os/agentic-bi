@@ -26,27 +26,33 @@
 | BI_EMBEDDING_MODEL、BI_EMBEDDING_KEY | 嵌入模型名及服务端密钥，独立于聊天模型 |
 | BI_NEO4J_URL | 可选，填完整的 Query API v2 地址，例如 http://neo4j:7474/db/neo4j/query/v2 |
 | BI_NEO4J_USER、BI_NEO4J_PASSWORD | 专用账号，需允许读取、合并 BiTerm 节点与 BI_LINK 关系 |
-| BI_ANALYSIS_SOCKET | Linux 上的计算套接字，默认空。Compose 沙箱使用 /ipc/analysis.sock |
 | BI_MCP_ORIGINS | 接受携带 Origin 的客户端时填写精确来源，逗号分隔。默认仅允许不发送 Origin 的非浏览器客户端 |
 
 ### pgvector 和 Neo4j
 
-元数据库需预装 pgvector。新库先按原流程启动 BI，等 Flyway 初始化完成，再用有权限的数据库账号执行 `psql -v ON_ERROR_STOP=1 -f deploy/pgvector-init.sql`。先建业务表会干扰空库的 Flyway 初始化。确认应用账号可读写 bi_metric_vectors，再启用 BI_PGVECTOR_ENABLED 并重启后端。向量表使用命名空间过滤后进行精确余弦检索，支持不同维度的嵌入模型。不要直接把现有数据库卷切换到不同版本的 PostgreSQL 镜像。
+新环境复制 `deploy/.env.example` 后，`BI_META_IMAGE` 指向 [pgvector 项目发布的公开镜像](https://github.com/pgvector/pgvector#docker) `pgvector/pgvector:1.0.0-pg16`。该标签指定 pgvector 1.0.0 和 PostgreSQL 主版本 16。需要完全复现时可在镜像名后追加经过验证的 `@sha256:…` 摘要。离线环境可提前拉取并同步到内部仓库，用同一变量指定镜像地址。
+
+**已有环境先确认实际镜像。** 在部署目录使用 `docker compose config --images` 检查合并后的配置。旧版 .env 未设置 BI_META_IMAGE 时仍使用 postgres:16-alpine。若 docker-compose.override.yml 中显式指定了 bi-meta.image，覆盖文件优先。迁移完成后取消该覆盖或改为引用同一变量。
+
+**新库初始化**。镜像包含扩展文件，数据库仍需启用扩展。先按原流程启动 BI 并等待 Flyway 完成，再在 deploy 目录对元库运行以下命令。不要提前在空库中创建索引表，否则会影响首次迁移。
+
+~~~bash
+docker compose exec -T bi-meta sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' < pgvector-init.sql
+~~~
+
+确认应用账号可读写 bi_metric_vectors，再将 BI_PGVECTOR_ENABLED 设为 true 并执行 `docker compose up -d --no-deps bi-api`。向量表按命名空间过滤后执行精确余弦检索。
+
+**已有库升级**。先保存部署配置和逻辑备份，验证备份可恢复。从 Alpine 或自编译镜像切换到公开的 Debian 镜像时，用独立的新数据卷启动目标库，在空库恢复备份，核对扩展、迁移记录、业务数据和检索结果。切换前停止写入并同步最后的变动，保留旧卷和旧镜像以便回退。不要让两套数据库进程同时使用同一数据目录。
+
+更换镜像不会自动升级已有库中安装的扩展。核对 `SELECT extversion FROM pg_extension WHERE extname='vector';`，确认支持升级路径后按需执行 `ALTER EXTENSION vector UPDATE;`，并复查向量维度和相似度。跨 PostgreSQL 主版本升级需另按 [PostgreSQL 升级说明](https://www.postgresql.org/docs/16/upgrading.html) 迁移。
 
 Neo4j 使用参数化 Cypher 按需同步和查询两层关系。应用端只接受部署配置的服务地址，建议使用专用库和受保护的内部网络。已用 PostgreSQL 16 加 pgvector、Neo4j 5.26 Community 做隔离联调。接口参考 [pgvector](https://github.com/pgvector/pgvector) 和 [Neo4j Query API](https://neo4j.com/docs/query-api/current/query/)。
 
-## 计算隔离与统计口径
+## Java 计算与统计口径
 
-普通后端不执行 Python 代码。容器以 UID 65534 运行，使用只读根文件系统、空网络、无 Linux 能力、128 MiB 内存、半核 CPU 和 12 个进程上限。每次请求限时，输入是数值列表、预测长度、季节周期三个字段。没有执行任意脚本的入口。后端只读挂载套接字卷。不要挂载 Docker 控制套接字、宿主目录或数据库密钥。
+时序分析由 bi-domain 的 SeriesAnalytics 和 PermutationTest 在现有 BI 后端内完成。接口只接受固定的指标、过滤条件和周期参数。REST 和 MCP 使用同一条受权查询路径。单个后端进程最多允许 4 个并发时序请求，超出时返回 429。计算在 JVM 内共享 CPU 和内存，数据长度、回测窗口与抽样次数均有上限。没有任意脚本入口。
 
-独立 Java 启动默认不启用计算容器。StaffOS 部署需从包含 analysis-worker 的完整仓库构建，保留原有覆盖配置，并附加 deploy/docker-compose.intelligence.yml。首次启用时检查共用卷权限以及后端对计算容器的依赖。
-
-~~~bash
-cd deploy
-docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-compose.intelligence.yml up -d --build bi-compute bi-api
-~~~
-
-如没有 docker-compose.override.yml，省略对应参数。检索服务在 deploy/.env 配置，计算容器不接收这些变量。
+旧环境升级时，从 Compose 覆盖文件中移除 bi-compute 服务、对应依赖、BI_ANALYSIS_SOCKET 和 analysis_ipc 挂载，不再加载旧的 docker-compose.intelligence.yml。原有对话模型、向量模型、Neo4j 和认证设置继续保留。新版后端和 MCP 均通过验收后再停用旧计算容器。
 
 - 输入只允许单个可查询指标。沿用分析的维度筛选，按所选最近 8 至 180 个完整日、周、月独立查询，忽略行列、排行和指标值条件。序列缺期、空值或数据不足会提示调整，不自动补零。
 - 每次预测 1 至 12 期。在末值、线性趋势和季节重复之间用滚动单步回测选择平均绝对误差最低的方法。季节周期依次为 7 日、52 周、12 月，训练段不足两个完整周期时不参与季节模型选择。误差参考带来自回测绝对误差第 90 百分位，按预测期数的平方根放大，不能解释为校准过的概率区间。
@@ -62,7 +68,7 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-co
 | metric_catalog | 可选 q，返回可查询指标或检索结果 |
 | metric_graph | metric，返回最多两层关系 |
 | semantic_query | query 为 sq/1 对象，metrics 使用 1 至 10 个目录标识，返回授权预览、列和行数 |
-| series_insights | metric、grain、history、horizon，仅在配置计算套接字时提供 |
+| series_insights | metric、grain、history、horizon，由内置 Java 引擎执行 |
 | plan_attribution | question 为明确的异动归因问题，返回会话和待确认计划标识 |
 | attribution_result | sessionId、planId。用户在原工作台确认后，可读取本人审查通过的结论。权限或语义版本变化需重新分析 |
 
@@ -72,4 +78,4 @@ docker compose -f docker-compose.yml -f docker-compose.override.yml -f docker-co
 
 ## 回归
 
-在 backend 执行 Maven verify，在 bi-web 执行 npm run check 和 npm run build。在仓库根目录执行 `python -B -m unittest discover -s analysis-worker`。e2e 默认套件验证无沙箱时的提示。验证真实服务时使用专用隔离环境，开启演示数据，设置 E2E_REUSE_SERVER=1、E2E_BASE_URL、E2E_BI_SANDBOX=1、E2E_BI_GRAPH=1 和 E2E_CUCUMBER_TAGS=@phase-three，执行 npm run e2e。该场景同时核对浅色和深色页面、pgvector、Neo4j、预测明细及键盘时间轴。
+在 backend 执行 Maven verify，在 bi-web 执行 npm run check 和 npm run build。SeriesAnalyticsTest 覆盖趋势、季节性、极值、置换与边界，PhaseThreeApiTest 验证接口和授权。e2e 默认套件覆盖预测明细和键盘时间轴。验证真实检索服务时使用专用隔离环境，开启演示数据，设置 E2E_REUSE_SERVER=1、E2E_BASE_URL、E2E_BI_GRAPH=1 和 E2E_CUCUMBER_TAGS=@phase-three，执行 npm run e2e。

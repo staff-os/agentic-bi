@@ -6,26 +6,7 @@
 name: agentic-bi-quickstart
 
 services:
-  bi-compute:
-    build: ./analysis-worker
-    restart: unless-stopped
-    network_mode: none
-    read_only: true
-    user: "65534:65534"
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 12
-    mem_limit: 128m
-    cpus: 0.5
-    volumes:
-      - analysis_ipc:/ipc
-
   bi-api:
-    depends_on:
-      bi-compute:
-        condition: service_healthy
-    volumes:
-      - analysis_ipc:/ipc:ro
     build:
       context: .
       dockerfile: Dockerfile
@@ -33,7 +14,6 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: dev
       SERVER_PORT: 8080
-      BI_ANALYSIS_SOCKET: /ipc/analysis.sock
       BI_MCP_ORIGINS: ${BI_MCP_ORIGINS:-}
       BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
       BI_LLM_BASE_URL: ${BI_LLM_BASE_URL:-}
@@ -66,6 +46,3 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-
-volumes:
-  analysis_ipc:

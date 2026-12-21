@@ -40,28 +40,24 @@ When(
     await btn('+ 新建分析').click()
     await btn('添加指标 GMV').click()
     await page.getByText('时序预测与异常检测', { exact: true }).click()
-    if (process.env.E2E_BI_SANDBOX === '1') {
-      await page.getByLabel('预测粒度').selectOption('day')
-      await page.getByLabel('历史期数').fill('56')
-      await page.getByLabel('预测期数').fill('5')
-      await btn('开始预测').click()
-      const panel = page.getByRole('region', { name: '预测结果' })
-      await expect(panel.getByRole('table', { name: '预测明细' }).locator('tbody tr')).toHaveCount(
-        5,
-        { timeout: 25000 },
-      )
-      await expect(panel).toContainText('前后两段均值检验')
-      const slider = page.getByRole('slider', { name: '查看预测时间点' })
-      await slider.press('Home')
-      await expect(slider).toHaveValue('0')
-      await slider.press('End')
-      await expect(slider).toHaveValue('60')
-      await page.setViewportSize({ width: 1480, height: 1590 })
-      await panel.scrollIntoViewIfNeeded()
-      await panel.screenshot({ path: 'cucumber-report/' + theme + '-prediction.png' })
-    } else {
-      await expect(page.getByText(/Python 分析沙箱尚未启用/)).toBeVisible()
-    }
+    await page.getByLabel('预测粒度').selectOption('day')
+    await page.getByLabel('历史期数').fill('56')
+    await page.getByLabel('预测期数').fill('5')
+    await btn('开始预测').click()
+    const panel = page.getByRole('region', { name: '预测结果' })
+    await expect(panel.getByRole('table', { name: '预测明细' }).locator('tbody tr')).toHaveCount(
+      5,
+      { timeout: 25000 },
+    )
+    await expect(panel).toContainText('前后两段均值检验')
+    const slider = page.getByRole('slider', { name: '查看预测时间点' })
+    await slider.press('Home')
+    await expect(slider).toHaveValue('0')
+    await slider.press('End')
+    await expect(slider).toHaveValue('60')
+    await page.setViewportSize({ width: 1480, height: 1590 })
+    await panel.scrollIntoViewIfNeeded()
+    await panel.screenshot({ path: 'cucumber-report/' + theme + '-prediction.png' })
     expect(errors).toEqual([])
   },
 )

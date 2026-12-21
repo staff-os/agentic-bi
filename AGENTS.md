@@ -47,6 +47,6 @@
 
 第二阶段回归包括 DashboardCodecTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。验证交叉表比率小计时按原口径重算，定时发布使用隔离元数据库和测试时钟。
 
-第三阶段回归 PhaseThreeApiTest、intelligence.test.ts、Python 单元测试和 @phase-three。默认浏览器套件验证未配置沙箱的提示。使用已启用沙箱、pgvector 和 Neo4j 的隔离环境时，按 docs/design/intelligence.md 设置相应 E2E 开关。不要把真实密钥、索引数据或容器卷加入仓库。
+第三阶段回归 PhaseThreeApiTest、SeriesAnalyticsTest、intelligence.test.ts 和 @phase-three。默认浏览器套件直接验证 Java 预测、异常检测和置换检验。使用已启用 pgvector 和 Neo4j 的隔离环境时，按 docs/design/intelligence.md 设置 E2E_BI_GRAPH。不要把真实密钥、索引数据或容器卷加入仓库。
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。

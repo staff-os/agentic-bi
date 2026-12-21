@@ -153,6 +153,10 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 
 ---
 
+## PostgreSQL image
+
+New StaffOS deployments using `deploy/.env.example` select `pgvector/pgvector:1.0.0-pg16`. Override `BI_META_IMAGE` to pin a digest or use a mirror. Existing environments without that variable retain the Alpine fallback. See the [database migration notes](docs/design/intelligence.md#pgvector-和-neo4j) before changing an existing installation.
+
 ## Embedding settings
 
 Administrators can test and activate a tenant-specific embedding endpoint under Enterprise → System management → Model management → Embedding. The server detects the vector size and stores the API key encrypted. Disabling the override uses local text vectors. Clearing it restores the deployment default. See the [model guide](docs/design/model-management.md).
@@ -161,7 +165,7 @@ Administrators can test and activate a tenant-specific embedding endpoint under 
 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
 - [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
-- [x] **Phase three** adds local and pgvector retrieval, Neo4j metric relationships, an offline Python worker for forecasts, anomalies and permutation tests, and authenticated MCP tools. See the [setup guide](docs/design/intelligence.md). Docker quickstart includes the worker. Java-only startup requires a separate worker for forecasting.
+- [x] **Phase three** adds local and pgvector retrieval, Neo4j metric relationships, an embedded Java engine for forecasts, anomalies and permutation tests, and authenticated MCP tools. See the [setup guide](docs/design/intelligence.md). Both Java and Docker deployments provide forecasting without a separate worker.
 - [ ] **Expanded Connectors & Channels**: ClickHouse, Hive, MaxCompute, and Slack / DingTalk / Feishu / Webhook alert delivery.
 
 ---

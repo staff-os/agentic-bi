@@ -21,7 +21,7 @@ public class SeriesController {
 
   @GetMapping
   public Map<String, Boolean> availability() {
-    return Map.of("enabled", service.enabled());
+    return Map.of("enabled", true);
   }
 
   @Audited("analysis.series")

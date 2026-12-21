@@ -212,9 +212,9 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 - 在「企业 → 系统管理 → 大模型管理 → 向量模型（Embedding）」填写 API 地址、模型名和可选密钥，测试通过后保存启用。服务自动识别向量维度，按租户生效，不影响问数或归因模型。见[向量模型配置](docs/design/model-management.md)。
 
 - 在「企业 → 指标目录」开启「语义检索」，尝试输入“下单笔数”。点开指标的「关系图谱」可沿数据集、维度和依赖找到相关指标。
-- 在「我的分析」选择指标，展开「时序预测与异常检测」。Docker 快速启动包含无网络 Python 容器，单独使用本地 Java 启动脚本时需要另行提供计算服务。
+- 在「我的分析」选择指标，展开「时序预测与异常检测」。Java 后端内置计算引擎，本地启动和 Docker 部署均无需独立计算服务。
 - 指标目录底部提供 MCP 连接地址。外部助手可查指标、执行语义查询和发起需要人工确认的归因计划。
-- [第三阶段配置与使用](docs/design/intelligence.md)包含 pgvector、Neo4j、嵌入服务、计算沙箱和 MCP 接入说明。
+- [第三阶段配置与使用](docs/design/intelligence.md)包含 pgvector、Neo4j、嵌入服务、Java 时序分析和 MCP 接入说明。
 
 ## 使用第二阶段功能
 
@@ -243,7 +243,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
 
 - [deploy/docker-compose.yml](deploy/docker-compose.yml)：独立元数据库（PostgreSQL 16）、后端 `bi-api` 与前端 `bi-web`（Nginx），加入外部网络 `platform_net`，对外统一经 StaffOS `platform-gateway` 暴露。
-- [deploy/.env.example](deploy/.env.example)：部署环境变量模板（所有密钥占位符部署时需替换为随机值）。
+- [deploy/.env.example](deploy/.env.example) 为新部署指定公开镜像 `pgvector/pgvector:1.0.0-pg16`，可通过 `BI_META_IMAGE` 覆盖。部署前替换所有密钥占位符。启用向量索引或迁移旧库前请阅读[数据库初始化与升级](docs/design/intelligence.md#pgvector-和-neo4j)。
 - [deploy/staffos/product-manifest.yaml](deploy/staffos/product-manifest.yaml)（同步由后端 `GET /.well-known/staffos-manifest.yaml` 提供）：声明产品标识 `bi`（智析 BI）、前端路由 `/apps/bi`、后端路由 `/api/bi`（`stripPrefix: 2`）、入口权限 `bi:entry` 与 4 套角色模板（`bi:viewer`、`bi:analyst`、`bi:steward`、`bi:admin`）。
 
 | StaffOS 集成配置 | 说明 |
@@ -292,7 +292,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 ## Roadmap（路线图）
 
 - [x] **v1 核心闭环**：统一语义层与 `sq/1` 编译器（H2 / PostgreSQL / StarRocks / Doris）、多轮问数与歧义澄清、归因计划 + DAG + 隔离审查 Agent、自助分析台、交互看板（下钻/联动/导出）、指标双人评审与试算对比、行列权限与脱敏预览、数据新鲜度与按人算权订阅告警、一键本地与 Docker 快速体验
-- [x] **第三阶段** 支持向量检索、两层指标关系图谱、隔离 Python 预测、异常检测、置换检验和 MCP 工具。详见[配置与使用](docs/design/intelligence.md)。
+- [x] **第三阶段** 支持向量检索、两层指标关系图谱、Java 时序预测、异常检测、置换检验和 MCP 工具。详见[配置与使用](docs/design/intelligence.md)。
 - [ ] **更多数据源与推送渠道**：扩展 ClickHouse、Hive、MaxCompute，以及企微 / 钉钉 / 飞书 / Webhook 告警投递
 - [x] **第二阶段** 已支持自由看板、页签、大屏轮播、分析级聚合及窗口计算、固定粒度计算、交叉表小计及转置、指标分级会签和定时生效。见[操作说明](docs/design/phase-two.md)。
 - [ ] **移动端专项适配** 继续完善移动端编辑和触控交互。

@@ -8,7 +8,6 @@ import { Field } from '../Field'
 import { BiSelect } from '../ui'
 
 export function SeriesPanel({ layout, fields }: { layout: AnalysisLayout; fields: FieldPanel }) {
-  const [available, setAvailable] = useState<boolean | null>(null)
   const [metric, setMetric] = useState(layout.metrics[0] ?? '')
   const [grain, setGrain] = useState('week')
   const [history, setHistory] = useState(8)
@@ -32,105 +31,89 @@ export function SeriesPanel({ layout, fields }: { layout: AnalysisLayout; fields
     }
   }
   return (
-    <details
-      className="min-w-0 rounded-xl border border-border bg-surface p-4 text-sm"
-      onToggle={(e) => {
-        if (e.currentTarget.open)
-          api.intelligence.enabled().then(
-            (x) => setAvailable(x.enabled),
-            () => setAvailable(false),
-          )
-      }}
-    >
+    <details className="min-w-0 rounded-xl border border-border bg-surface p-4 text-sm">
       <summary className="cursor-pointer font-semibold">时序预测与异常检测</summary>
       <p className="my-3 text-xs leading-relaxed text-muted">
         按下方周期独立取数，沿用当前维度筛选和数据权限。每期汇总为一个值，忽略行列拆分、指标值条件和排行。
       </p>
-      {available === false && (
-        <p role="status" className="rounded-lg bg-surface-secondary p-3">
-          Python 分析沙箱尚未启用，请联系管理员配置计算容器。
-        </p>
-      )}
-      {available && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void run()
-          }}
-          onChange={() => {
-            setData(null)
-            setError('')
-          }}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void run()
+        }}
+        onChange={() => {
+          setData(null)
+          setError('')
+        }}
+      >
+        <fieldset
+          disabled={busy}
+          className="grid min-w-0 grid-cols-2 items-start gap-3 xl:grid-cols-4"
         >
-          <fieldset
-            disabled={busy}
-            className="grid min-w-0 grid-cols-2 items-start gap-3 xl:grid-cols-4"
-          >
-            <legend className="sr-only">预测设置</legend>
-            <Field label="预测指标">
-              {(id) => (
-                <BiSelect id={id} value={metric} onChange={(e) => setMetric(e.target.value)}>
-                  {layout.metrics.map((k) => (
-                    <option key={k} value={k}>
-                      {fields.metrics.find((m) => m.key === k)?.name ?? k}
-                    </option>
-                  ))}
-                </BiSelect>
-              )}
-            </Field>
-            <Field label="预测粒度">
-              {(id) => (
-                <BiSelect
-                  id={id}
-                  value={grain}
-                  onChange={(e) => {
-                    setGrain(e.target.value)
-                    setHistory(e.target.value === 'day' ? 28 : 8)
-                  }}
-                >
-                  <option value="day">按日</option>
-                  <option value="week">按周</option>
-                  <option value="month">按月</option>
-                </BiSelect>
-              )}
-            </Field>
-            <Field label="历史期数">
-              {(id) => (
-                <input
-                  className="bi-input"
-                  id={id}
-                  required
-                  type="number"
-                  min={8}
-                  max={180}
-                  value={history || ''}
-                  onChange={(e) => setHistory(Number(e.target.value))}
-                />
-              )}
-            </Field>
-            <Field label="预测期数">
-              {(id) => (
-                <input
-                  className="bi-input"
-                  id={id}
-                  required
-                  type="number"
-                  min={1}
-                  max={12}
-                  value={horizon || ''}
-                  onChange={(e) => setHorizon(Number(e.target.value))}
-                />
-              )}
-            </Field>
-          </fieldset>
-          <div className="bi-inline-row mt-3 flex-wrap">
-            <Button type="submit" size="sm" isDisabled={busy || !info}>
-              {busy ? '计算中…' : '开始预测'}
-            </Button>
-            <span className="text-xs text-muted">需要连续 8–180 期，最多预测 12 期。</span>
-          </div>
-        </form>
-      )}
+          <legend className="sr-only">预测设置</legend>
+          <Field label="预测指标">
+            {(id) => (
+              <BiSelect id={id} value={metric} onChange={(e) => setMetric(e.target.value)}>
+                {layout.metrics.map((k) => (
+                  <option key={k} value={k}>
+                    {fields.metrics.find((m) => m.key === k)?.name ?? k}
+                  </option>
+                ))}
+              </BiSelect>
+            )}
+          </Field>
+          <Field label="预测粒度">
+            {(id) => (
+              <BiSelect
+                id={id}
+                value={grain}
+                onChange={(e) => {
+                  setGrain(e.target.value)
+                  setHistory(e.target.value === 'day' ? 28 : 8)
+                }}
+              >
+                <option value="day">按日</option>
+                <option value="week">按周</option>
+                <option value="month">按月</option>
+              </BiSelect>
+            )}
+          </Field>
+          <Field label="历史期数">
+            {(id) => (
+              <input
+                className="bi-input"
+                id={id}
+                required
+                type="number"
+                min={8}
+                max={180}
+                value={history || ''}
+                onChange={(e) => setHistory(Number(e.target.value))}
+              />
+            )}
+          </Field>
+          <Field label="预测期数">
+            {(id) => (
+              <input
+                className="bi-input"
+                id={id}
+                required
+                type="number"
+                min={1}
+                max={12}
+                value={horizon || ''}
+                onChange={(e) => setHorizon(Number(e.target.value))}
+              />
+            )}
+          </Field>
+        </fieldset>
+        <div className="bi-inline-row mt-3 flex-wrap">
+          <Button type="submit" size="sm" isDisabled={busy || !info}>
+            {busy ? '计算中…' : '开始预测'}
+          </Button>
+          <span className="text-xs text-muted">需要连续 8–180 期，最多预测 12 期。</span>
+        </div>
+      </form>
       {error && (
         <p role="alert" className="mt-3 text-danger">
           {error}

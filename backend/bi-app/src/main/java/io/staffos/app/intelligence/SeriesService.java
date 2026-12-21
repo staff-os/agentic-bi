@@ -3,6 +3,8 @@ package io.staffos.app.intelligence;
 import io.staffos.analysis.AnalysisLayout;
 import io.staffos.analysis.LayoutCheck;
 import io.staffos.analysis.LayoutQueries;
+import io.staffos.analysis.SeriesAnalytics;
+import io.staffos.analysis.SeriesAnalytics.Analytics;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -13,19 +15,18 @@ import io.staffos.semantic.service.SemanticSearch;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.Semaphore;
 import org.springframework.stereotype.Service;
 
 @Service
 public class SeriesService {
   private final SemanticRepository semantics;
   private final QueryService queries;
-  private final Sandbox sandbox;
+  private final Semaphore permits = new Semaphore(4);
 
-  public SeriesService(SemanticRepository semantics, QueryService queries, Sandbox sandbox) {
+  public SeriesService(SemanticRepository semantics, QueryService queries) {
     this.semantics = semantics;
     this.queries = queries;
-    this.sandbox = sandbox;
   }
 
   public record SeriesRequest(
@@ -35,28 +36,6 @@ public class SeriesService {
       int horizon,
       List<AnalysisLayout.LayoutFilter> filters) {}
 
-  public record Estimate(double value, double low, double high) {}
-
-  public record Anomaly(int index, double actual, double baseline, double score) {}
-
-  public record MeanTest(
-      double before,
-      double after,
-      double difference,
-      double pValue,
-      boolean exact,
-      int trials,
-      int split) {}
-
-  public record Analytics(
-      String method,
-      double mae,
-      Map<String, Double> candidates,
-      int holdout,
-      List<Estimate> forecast,
-      List<Anomaly> anomalies,
-      MeanTest test) {}
-
   public record SeriesResult(
       String metric,
       String grain,
@@ -64,10 +43,6 @@ public class SeriesService {
       List<Double> values,
       List<LocalDate> future,
       Analytics analysis) {}
-
-  public boolean enabled() {
-    return sandbox.enabled();
-  }
 
   public SeriesResult run(SeriesRequest req, Scope scope) {
     String grain = req.grain();
@@ -88,6 +63,18 @@ public class SeriesService {
         .isEmpty()) {
       throw new BiException(ErrorCode.NOT_FOUND, "指标不存在或不可用");
     }
+    if (!permits.tryAcquire()) {
+      throw new BiException(ErrorCode.RATE_LIMITED, "时序分析繁忙，请稍后重试");
+    }
+    try {
+      return compute(req, scope, grain, model);
+    } finally {
+      permits.release();
+    }
+  }
+
+  private SeriesResult compute(
+      SeriesRequest req, Scope scope, String grain, io.staffos.semantic.model.SemanticModel model) {
     var time =
         new AnalysisLayout.LayoutTime(
             grain, TimeRange.relative("last_n_" + grain + "s", req.history()), null);
@@ -106,9 +93,6 @@ public class SeriesService {
             "line",
             List.of());
     LayoutCheck.validate(layout, model, scope);
-    if (!enabled()) {
-      throw invalid("未启用 Python 分析沙箱，请联系管理员");
-    }
     var result = queries.analysisPage(LayoutQueries.toQuery(layout), scope);
     List<LocalDate> dates = new ArrayList<>();
     List<Double> values = new ArrayList<>();
@@ -139,7 +123,12 @@ public class SeriesService {
           default -> 12;
         };
     return new SeriesResult(
-        req.metric(), grain, dates, values, future, sandbox.run(values, req.horizon(), season));
+        req.metric(),
+        grain,
+        dates,
+        values,
+        future,
+        SeriesAnalytics.analyze(values, req.horizon(), season));
   }
 
   private static LocalDate next(LocalDate start, String grain, int count) {

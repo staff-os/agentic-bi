@@ -114,9 +114,7 @@ public class McpTools {
   }
 
   public List<Map<String, Object>> list() {
-    return TOOLS.stream()
-        .filter(t -> series.enabled() || !"series_insights".equals(t.get("name")))
-        .toList();
+    return TOOLS;
   }
 
   public Object call(String name, JsonNode args, Scope scope) {

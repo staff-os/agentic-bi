@@ -112,15 +112,17 @@ class PhaseThreeApiTest extends ApiTestSupport {
   }
 
   @Test
-  void seriesRequiresAConfiguredSandboxAndVisibleMetric() throws Exception {
+  void seriesUsesJavaAndRequiresVisibleMetric() throws Exception {
     String url = "/api/v1/analysis/series";
     String request = q("{'metric':'gmv','grain':'day','history':28,'horizon':4,'filters':[]}");
     mvc.perform(json(post(url), token("guest"), request)).andExpect(status().isNotFound());
     mvc.perform(json(post(url), token("sam"), request.replace("28", "2")))
         .andExpect(status().isBadRequest());
     mvc.perform(json(post(url), token("sam"), request))
-        .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message").value("未启用 Python 分析沙箱，请联系管理员"));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.analysis.forecast.length()").value(4))
+        .andExpect(jsonPath("$.analysis.test.trials").value(4096));
+    mvc.perform(as(get(url), token("sam"))).andExpect(jsonPath("$.enabled").value(true));
   }
 
   private JsonNode rpc(String token, String method, Map<String, Object> params) throws Exception {
@@ -153,8 +155,15 @@ class PhaseThreeApiTest extends ApiTestSupport {
     assertThat(rpc(sam, "initialize", Map.of()).at("/result/protocolVersion").asString())
         .isEqualTo("2025-06-18");
     assertThat(rpc(sam, "tools/list", Map.of()).toString())
-        .contains("semantic_query", "metric_catalog", "plan_attribution")
-        .doesNotContain("series_insights");
+        .contains("semantic_query", "metric_catalog", "plan_attribution", "series_insights");
+    var insights =
+        tool(
+                sam,
+                "series_insights",
+                Map.of("metric", "gmv", "grain", "week", "history", 8, "horizon", 3))
+            .at("/result/structuredContent");
+    assertThat(insights.path("future").size()).isEqualTo(3);
+    assertThat(insights.at("/analysis/test/trials").asInt()).isEqualTo(70);
     assertThat(rpc(sam, "other", Map.of()).at("/error/code").asInt()).isEqualTo(-32601);
     assertThat(tool(sam, "raw_sql", Map.of()).at("/error/code").asInt()).isEqualTo(-32602);
     assertThat(tool(sam, "metric_catalog", Map.of("tenant", "other")).at("/error/code").asInt())
