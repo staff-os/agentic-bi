@@ -552,6 +552,22 @@ public final class MetricService {
 
   // ---------------------------------------------------------------- parts
 
+  /** 在指定快照上模拟默认口径切换，不写回版本或通知。 */
+  public SemanticModel impactCandidate(Scope scope, SemanticModel model, String key, int version) {
+    Access.requireSteward(scope);
+    CaliberChange change = change(key, version);
+    if (!change.open()) {
+      throw new BiException(ErrorCode.CONFLICT, "请刷新口径版本");
+    }
+    Metric metric = candidateMetric(model, change);
+    if (!SemanticSearch.visible(model, metric.domain(), scope)) {
+      throw new BiException(ErrorCode.NOT_FOUND, "指标不可见");
+    }
+    MetricCaliber active = change.activeFor(scope.userId());
+    return candidate(
+        model, b -> b.putCaliber(active).putMetric(metric.withDefaultCaliber(active.id())));
+  }
+
   private Replay run(Scope scope, CaliberChange c, @Nullable String dimension) {
     SemanticModel m = semantics.current();
     Metric metric = candidateMetric(m, c);
@@ -593,10 +609,7 @@ public final class MetricService {
 
   /** Applies an approved version to the semantic layer; returns the metric's name. */
   private String apply(CaliberChange c, String approver) {
-    MetricCaliber active =
-        c.definition()
-            .toCaliber(
-                c.metric(), c.version(), c.dataset(), c.reason(), CaliberStatus.ACTIVE, approver);
+    MetricCaliber active = c.activeFor(approver);
     CompositeDefinition fresh = store.composite(c.metric()).filter(d -> !d.active()).orElse(null);
     try {
       SemanticModel next =

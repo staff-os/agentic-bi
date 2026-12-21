@@ -14,12 +14,14 @@ import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.DatasetType;
+import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.PhysicalTable;
 import io.staffos.semantic.model.SemanticModel;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -42,6 +44,33 @@ import org.jspecify.annotations.Nullable;
 public final class SpecCompiler {
 
   private SpecCompiler() {}
+
+  /** 试算、发布检查和影响分析共用相同的候选快照。 */
+  static SemanticModel candidate(
+      SemanticModel current,
+      DatasetSpec draft,
+      @Nullable DatasetSpec previous,
+      DataSourceType type,
+      List<TableMeta> tables,
+      String user,
+      Clock clock) {
+    return apply(
+            current.toBuilder(), current, draft, previous, type, tables, user, LocalDate.now(clock))
+        .build();
+  }
+
+  static String from(Dataset ds) {
+    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
+    for (Dataset.Join j : ds.joins()) {
+      sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+          .append(j.table())
+          .append(' ')
+          .append(j.alias())
+          .append(" ON ")
+          .append(j.on());
+    }
+    return sb.toString();
+  }
 
   /** The semantic dialect for a data source type. */
   public static String dialect(DataSourceType type) {

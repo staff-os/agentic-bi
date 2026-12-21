@@ -87,7 +87,16 @@ public class GraphIndex {
   }
 
   private JsonNode query(String statement, Map<String, Object> parameters) {
-    var result = JsonPost.send(url, auth, Map.of("statement", statement, "parameters", parameters));
+    return query(statement, parameters, 10);
+  }
+
+  boolean configured() {
+    return !url.isBlank();
+  }
+
+  JsonNode query(String statement, Map<String, Object> parameters, int timeout) {
+    var result =
+        JsonPost.send(url, auth, Map.of("statement", statement, "parameters", parameters), timeout);
     if (!result.path("errors").isEmpty() || !result.at("/data/values").isArray()) {
       throw new IllegalStateException("图查询失败");
     }

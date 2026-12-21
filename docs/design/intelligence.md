@@ -30,6 +30,8 @@
 
 ### pgvector 和 Neo4j
 
+指标目录的两层关系图与[发布前影响分析](impact.md)共用 Neo4j 连接配置。影响分析有独立的后台批次和租户开关。原有目录图对外契约保持兼容。
+
 `deploy/docker-compose.yml` 中的 `bi-meta` 直接使用 [pgvector 项目发布的公开镜像](https://github.com/pgvector/pgvector#docker) `pgvector/pgvector:1.0.0-pg16`，对应 pgvector 1.0.0 和 PostgreSQL 16。升级时直接修改该服务的 `image` 标签，在部署目录运行 `docker compose config --images` 确认实际镜像。
 
 **新库初始化**。镜像包含扩展文件，数据库仍需启用扩展。先按原流程启动 BI 并等待 Flyway 完成，再在 deploy 目录对元库运行以下命令。不要提前在空库中创建索引表，否则会影响首次迁移。

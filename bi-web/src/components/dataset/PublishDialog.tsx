@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react'
+import { ImpactPanel } from '../ImpactPanel'
 import { matchRateText, type Issue, type Validation } from '../../lib/dataset'
 
 /** Pre-publish checks, the change list and, once published, questions to try. */
 export function PublishDialog({
+  datasetKey,
+  version,
   validation,
   published,
   busy,
@@ -11,6 +14,8 @@ export function PublishDialog({
   onGoto,
   onAsk,
 }: {
+  datasetKey: string
+  version: number
   validation: Validation
   published: boolean
   busy: boolean
@@ -79,6 +84,9 @@ export function PublishDialog({
               ))}
             </ul>
           </>
+        )}
+        {!published && (
+          <ImpactPanel key={version} target={{ type: 'dataset', key: datasetKey, version }} />
         )}
         {!published && validation.questions.length > 0 && (
           <p className="muted">

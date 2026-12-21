@@ -2008,6 +2008,152 @@
         },
         "type" : "object"
       },
+      "ImpactItem" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "paths" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ImpactPreview" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "complete" : {
+            "type" : "boolean"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ImpactItem"
+            },
+            "type" : "array"
+          },
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "previewId" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ImpactResult" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ImpactStatus" : {
+        "properties" : {
+          "active" : {
+            "type" : "boolean"
+          },
+          "checkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "configured" : {
+            "type" : "boolean"
+          },
+          "edges" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unresolved" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ImpactTarget" : {
+        "properties" : {
+          "key" : {
+            "maxLength" : 160,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "type" : {
+            "minLength" : 1,
+            "pattern" : "field|dataset|metric",
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "maximum" : 2147483647,
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "key", "type" ],
+        "type" : "object"
+      },
+      "ImpactValidation" : {
+        "properties" : {
+          "ids" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "previewId" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "target" : {
+            "$ref" : "#/components/schemas/ImpactTarget"
+          }
+        },
+        "required" : [ "ids", "previewId", "target" ],
+        "type" : "object"
+      },
       "InboxMessage" : {
         "properties" : {
           "body" : {
@@ -5366,6 +5512,24 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/admin/graph/status" : {
+      "get" : {
+        "operationId" : "graphStatus",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImpactStatus"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "impact-controller" ]
+      }
+    },
     "/api/v1/analyses" : {
       "get" : {
         "operationId" : "listAnalyses",
@@ -10421,6 +10585,65 @@
           }
         },
         "tags" : [ "discovery-controller" ]
+      }
+    },
+    "/api/v1/semantic/impact/preview" : {
+      "post" : {
+        "operationId" : "previewImpact",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ImpactTarget"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ImpactPreview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "impact-controller" ]
+      }
+    },
+    "/api/v1/semantic/impact/validate" : {
+      "post" : {
+        "operationId" : "validateImpact",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ImpactValidation"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ImpactResult"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "impact-controller" ]
       }
     },
     "/api/v1/semantic/metrics/{key}" : {

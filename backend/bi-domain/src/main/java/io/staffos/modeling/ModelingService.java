@@ -496,7 +496,7 @@ public final class ModelingService {
       }
     }
     StringBuilder sql =
-        new StringBuilder("SELECT ").append(select).append(" FROM ").append(from(ds));
+        new StringBuilder("SELECT ").append(select).append(" FROM ").append(SpecCompiler.from(ds));
     List<Object> params = new ArrayList<>();
     String where = rowFilter(ds, scope, params);
     if (!where.isEmpty()) {
@@ -530,7 +530,9 @@ public final class ModelingService {
     if (!blocking.isEmpty()) {
       throw issues("草稿中有错误，修正后才能试算", blocking);
     }
-    SemanticModel candidate = candidate(draft, previous, type, tables, scope.userId());
+    SemanticModel candidate =
+        SpecCompiler.candidate(
+            semantics.current(), draft, previous, type, tables, scope.userId(), clock);
     SemanticQuery q =
         new SemanticQuery(
             SemanticQuery.VERSION,
@@ -593,7 +595,9 @@ public final class ModelingService {
     if (issues.stream().noneMatch(Issue::blocking)) {
       try {
         new SemanticModelValidator()
-            .validate(candidate(draft, r.published(), type, tables, "validator"));
+            .validate(
+                SpecCompiler.candidate(
+                    semantics.current(), draft, r.published(), type, tables, "validator", clock));
       } catch (SemanticModelException e) {
         e.problems().forEach(p -> issues.add(Issue.error("dataset", "语义层校验：" + p)));
       }
@@ -712,29 +716,17 @@ public final class ModelingService {
 
   // ---------------------------------------------------------------- internals
 
-  private SemanticModel candidate(
-      DatasetSpec draft,
-      @Nullable DatasetSpec previous,
-      DataSourceType type,
-      List<TableMeta> tables,
-      String user) {
-    SemanticModel current = semantics.current();
-    return SpecCompiler.apply(
-            current.toBuilder(), current, draft, previous, type, tables, user, LocalDate.now(clock))
-        .build();
-  }
-
-  static String from(Dataset ds) {
-    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
-    for (Dataset.Join j : ds.joins()) {
-      sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-          .append(j.table())
-          .append(' ')
-          .append(j.alias())
-          .append(" ON ")
-          .append(j.on());
+  /** 仅使用已保存草稿和已同步表结构构造待评审快照，不执行查询或发布。 */
+  public SemanticModel impactCandidate(
+      Scope scope, SemanticModel current, String key, long version) {
+    DatasetRecord r = editable(scope.tenant(), key);
+    if (version != r.version()) {
+      throw conflict(r);
     }
-    return sb.toString();
+    var type = modelable(sourceOf(scope.tenant(), key, r.draft()));
+    var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
+    return SpecCompiler.candidate(
+        current, r.draft(), r.published(), type, tables, scope.userId(), clock);
   }
 
   String rowFilter(Dataset ds, Scope scope, List<Object> params) {

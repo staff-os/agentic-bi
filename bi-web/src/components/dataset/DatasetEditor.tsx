@@ -273,6 +273,8 @@ export function DatasetEditor({
       </section>
       {publishing && (
         <PublishDialog
+          datasetKey={datasetKey}
+          version={view.version}
           validation={publishing.validation}
           published={publishing.done}
           busy={busy === 'publish'}

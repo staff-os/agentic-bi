@@ -1,0 +1,36 @@
+.bi-impact {
+  margin-block: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.bi-impact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.bi-impact details {
+  padding-block: 0.5rem;
+  border-top: 1px solid var(--separator);
+}
+.bi-impact summary {
+  cursor: pointer;
+}
+.bi-impact details p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  margin-block: 0.5rem;
+}
+.bi-impact [data-result='REGRESSION'],
+.bi-impact [role='alert'] {
+  color: var(--danger);
+}
+.bi-impact a {
+  color: var(--bi-teal);
+  text-decoration: underline;
+}

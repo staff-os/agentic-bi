@@ -254,6 +254,64 @@ class DatasetApiTest extends ApiTestSupport {
   }
 
   @Test
+  void impactReportsBrokenWidgetBeforeMetricRemovalWithoutPublishing() throws Exception {
+    String sam = token("sam");
+    String ds = "impact_remove";
+    String path = "/api/v1/datasets/" + ds;
+    String board = null;
+    try {
+      var draft = modeled(sam, ds, "impact_total");
+      body(json(put(path + "?version=0"), sam, mapper.writeValueAsString(draft)));
+      mvc.perform(as(post(path + "/publish?version=1"), sam)).andExpect(status().isOk());
+      board =
+          JsonPath.read(
+              body(json(post("/api/v1/dashboards"), sam, q("{'title':'移除指标前核验'}"))), "$.id");
+      mvc.perform(
+              json(
+                  post("/api/v1/dashboards/" + board + "/widgets"),
+                  sam,
+                  q(
+                      "{'kind':'kpi','query':{'version':'sq/1','metrics':['impact_total'],'time':{'range':{'relative':'last_week'}}}}")))
+          .andExpect(status().is2xxSuccessful());
+      var candidate = mapper.valueToTree(draft).deepCopy();
+      ((tools.jackson.databind.node.ObjectNode) candidate).putArray("metrics");
+      var current = mapper.readTree(body(as(get(path), sam))).get("version").asLong();
+      var saved =
+          body(json(put(path + "?version=" + current), sam, mapper.writeValueAsString(candidate)));
+      var target =
+          Map.of(
+              "type",
+              "dataset",
+              "key",
+              ds,
+              "version",
+              mapper.readTree(saved).get("version").asLong());
+      var preview =
+          body(
+              json(
+                  post("/api/v1/semantic/impact/preview"), sam, mapper.writeValueAsString(target)));
+      assertThat(preview).contains("移除指标前核验", "impact_total");
+      var request =
+          mapper.writeValueAsString(
+              Map.of(
+                  "target",
+                  target,
+                  "previewId",
+                  JsonPath.<String>read(preview, "$.previewId"),
+                  "ids",
+                  JsonPath.<List<String>>read(preview, "$.items[?(@.kind == 'draft')].id")));
+      assertThat(body(json(post("/api/v1/semantic/impact/validate"), sam, request)))
+          .contains("REGRESSION");
+      assertThat(semantics.current().metric("impact_total")).isPresent();
+    } finally {
+      if (board != null) {
+        body(as(delete("/api/v1/dashboards/" + board), sam));
+      }
+      body(as(delete(path), sam));
+    }
+  }
+
+  @Test
   void stewardsModelPublishAskAndDeleteADataset() throws Exception {
     String sam = token("sam");
     String options = body(as(get("/api/v1/datasets/options"), sam));

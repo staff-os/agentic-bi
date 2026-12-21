@@ -180,6 +180,18 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const modelPath = '/api/v1/models'
 export const api = {
+  impact: {
+    preview: (target: import('./impact').ImpactTarget) =>
+      call<import('./impact').ImpactPreview>('/api/v1/semantic/impact/preview', {
+        method: 'POST',
+        body: JSON.stringify(target),
+      }),
+    validate: (target: import('./impact').ImpactTarget, previewId: string, ids: string[]) =>
+      call<import('./impact').ImpactResult[]>('/api/v1/semantic/impact/validate', {
+        method: 'POST',
+        body: JSON.stringify({ target, previewId, ids }),
+      }),
+  },
   intelligence: {
     discover: (q: string) =>
       call<import('./intelligence').Matches>(

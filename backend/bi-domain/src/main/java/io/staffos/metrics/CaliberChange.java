@@ -1,5 +1,7 @@
 package io.staffos.metrics;
 
+import io.staffos.semantic.model.Enums.CaliberStatus;
+import io.staffos.semantic.model.MetricCaliber;
 import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
@@ -49,6 +51,11 @@ public record CaliberChange(
   }
 
   /** True while it can still change: a draft or a version under review. */
+  /** 评审试编译和批准发布共用同一份口径定义。 */
+  MetricCaliber activeFor(String approver) {
+    return definition.toCaliber(metric, version, dataset, reason, CaliberStatus.ACTIVE, approver);
+  }
+
   public boolean open() {
     return status == Status.DRAFT || status == Status.REVIEW;
   }

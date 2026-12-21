@@ -77,11 +77,13 @@ public class SharedSemantics implements SemanticRepository {
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private volatile SemanticModel current;
+  private final SemanticModel base;
   private long revision;
   private boolean ready;
 
   public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json) {
     this.current = new InMemorySemanticRepository(base).current();
+    this.base = base;
     this.jdbc = jdbc;
     this.json = json;
   }
@@ -90,6 +92,13 @@ public class SharedSemantics implements SemanticRepository {
   public SemanticModel current() {
     return current;
   }
+
+  /** 同时读取广播版本和对应模型，保留明确由部署配置共享的基础目录。 */
+  public synchronized View view() {
+    return new View(revision, current, base);
+  }
+
+  public record View(long revision, SemanticModel model, SemanticModel base) {}
 
   @EventListener(ApplicationReadyEvent.class)
   @Order(30)

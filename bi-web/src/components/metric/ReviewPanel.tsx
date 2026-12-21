@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ImpactPanel } from '../ImpactPanel'
 import { api } from '../../lib/api'
 import { formatTime } from '../../lib/datasource'
 import { USE_LABEL, versionOf, type CaliberVersion, type MetricDetail } from '../../lib/metrics'
@@ -86,6 +87,10 @@ export function ReviewPanel({
           </>
         )}
       </dl>
+      <ImpactPanel
+        key={version.caliberId}
+        target={{ type: 'metric', key: detail.key, version: version.version }}
+      />
       {version.replay && (
         <>
           <h4>试算（提交时）</h4>

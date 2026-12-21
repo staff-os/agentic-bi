@@ -76,7 +76,7 @@ public final class CalcFieldService {
         "SELECT DISTINCT "
             + r.sql()
             + " AS v FROM "
-            + ModelingService.from(c.dataset())
+            + SpecCompiler.from(c.dataset())
             + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
             + " LIMIT "
             + SAMPLES;
@@ -99,7 +99,7 @@ public final class CalcFieldService {
         "SELECT "
             + r.sql()
             + " AS g, COUNT(*) AS n FROM "
-            + ModelingService.from(c.dataset())
+            + SpecCompiler.from(c.dataset())
             + where(c.dataset(), "", scope, params)
             + " GROUP BY "
             + r.sql()
@@ -143,7 +143,7 @@ public final class CalcFieldService {
         "SELECT "
             + expr
             + " AS v, COUNT(*) AS n FROM "
-            + ModelingService.from(ds)
+            + SpecCompiler.from(ds)
             + " WHERE "
             + expr
             + " IS NOT NULL GROUP BY "
@@ -164,7 +164,7 @@ public final class CalcFieldService {
         "SELECT "
             + r.sql()
             + " AS v, COUNT(*) AS n FROM "
-            + ModelingService.from(c.dataset())
+            + SpecCompiler.from(c.dataset())
             + " WHERE ("
             + r.sql()
             + ") IS NOT NULL GROUP BY "
