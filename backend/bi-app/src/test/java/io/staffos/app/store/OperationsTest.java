@@ -37,7 +37,7 @@ class OperationsTest {
   private final Clock clock = Clock.fixed(Instant.parse("2026-12-14T10:00:00Z"), ZoneOffset.UTC);
   private final JdbcClient jdbc = database();
 
-  private static JdbcClient database() {
+  static JdbcClient database() {
     var db =
         new DriverManagerDataSource(
             "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
@@ -46,7 +46,9 @@ class OperationsTest {
             new ClassPathResource("db/migration/V2__datasource.sql"),
             new ClassPathResource("db/migration/V11__session_pin.sql"),
             new ClassPathResource("db/migration/V14__operations.sql"),
-            new ClassPathResource("db/migration/V15__workflows.sql"))
+            new ClassPathResource("db/migration/V15__workflows.sql"),
+            new ClassPathResource("db/migration/V6__permissions.sql"),
+            new ClassPathResource("db/migration/V19__enterprise.sql"))
         .execute(db);
     return JdbcClient.create(db);
   }
@@ -93,12 +95,24 @@ class OperationsTest {
 
   @Test
   void smtpRetriesAndSendsOnlyOnce() throws Exception {
-    new OutboxMail(jdbc, clock).send("p", "流量周报", "设备数据", List.of("test@example.org"));
+    var push =
+        new EnterprisePush(
+            new io.staffos.app.config.EnterpriseProperties(List.of(), List.of()),
+            tools.jackson.databind.json.JsonMapper.builder().build());
+    new OutboxMail(jdbc, clock, push).send("p", "流量周报", "设备数据", List.of("test@example.org"));
     try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       server.setSoTimeout(10000);
       var queue =
           new MailQueue(
-              jdbc, clock, "127.0.0.1", server.getLocalPort(), "bi@example.org", "", "", false);
+              push,
+              jdbc,
+              clock,
+              "127.0.0.1",
+              server.getLocalPort(),
+              "bi@example.org",
+              "",
+              "",
+              false);
       try (var thread = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
         var reply =
             thread.submit(() -> {

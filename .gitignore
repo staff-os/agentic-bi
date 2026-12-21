@@ -8,3 +8,4 @@ cucumber-report/
 .idea/
 *.iml
 *.tsbuildinfo
+/deploy/integrations/

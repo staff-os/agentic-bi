@@ -48,6 +48,55 @@ class PermissionApiTest extends ApiTestSupport {
   }
 
   @Test
+  void departmentApprovalAndInheritance() throws Exception {
+    String root = "/api/v1/permissions/";
+    String groups = root + "groups";
+    String requests = root + "requests";
+    String ada = token("ada");
+    String alice = token("alice");
+    String parent =
+        JsonPath.read(
+            body(json(post(groups), ada, q("{'name':'南区总部','attrs':{'area':['华南']}}"))), "$.id");
+    String child =
+        JsonPath.read(
+            body(json(post(groups), ada, q("{'name':'运营部','parentId':'" + parent + "'}"))), "$.id");
+    try {
+      mvc.perform(
+              json(
+                  put(groups + "/" + parent + "?version=1"),
+                  ada,
+                  q("{'name':'南区总部','parentId':'" + child + "'}")))
+          .andExpect(status().isBadRequest());
+      mvc.perform(as(delete(groups + "/" + parent), ada)).andExpect(status().isBadRequest());
+      mvc.perform(as(get(requests + "?review=true"), alice)).andExpect(status().isForbidden());
+      String apply = q("{'groupId':'" + child + "','reason':'查看华南订单'}");
+      mvc.perform(json(post(requests), alice, apply)).andExpect(status().isNoContent());
+      mvc.perform(json(post(requests), alice, apply)).andExpect(status().isConflict());
+      assertThat(values("alice", "area")).containsExactly("华东");
+      String id = JsonPath.read(body(as(get(requests), alice)), "$[0].id");
+      String approve = requests + "/" + id + "?approve=true";
+      mvc.perform(json(post(approve), alice, "{}")).andExpect(status().isForbidden());
+      mvc.perform(json(post(approve), ada, "{}")).andExpect(status().isNoContent());
+      mvc.perform(json(post(approve), ada, "{}")).andExpect(status().isConflict());
+      assertThat(values("alice", "area")).containsExactlyInAnyOrder("华东", "华南");
+      String bob = token("bob");
+      mvc.perform(json(post(requests), bob, apply)).andExpect(status().isNoContent());
+      String rejected = JsonPath.read(body(as(get(requests), bob)), "$[0].id");
+      mvc.perform(json(post(requests + "/" + rejected + "?approve=false"), ada, "{}"))
+          .andExpect(status().isNoContent());
+      assertThat(body(as(get(requests), bob))).contains("REJECTED").doesNotContain("alice");
+      mvc.perform(json(post(requests), ada, apply)).andExpect(status().isNoContent());
+      String own = JsonPath.read(body(as(get(requests), ada)), "$[0].id");
+      mvc.perform(json(post(requests + "/" + own + "?approve=true"), ada, "{}"))
+          .andExpect(status().isForbidden());
+    } finally {
+      mvc.perform(as(delete(groups + "/" + child), ada)).andExpect(status().isOk());
+      mvc.perform(as(delete(groups + "/" + parent), ada)).andExpect(status().isOk());
+    }
+    assertThat(values("alice", "area")).containsExactly("华东");
+  }
+
+  @Test
   void aGroupWidensWhatItsMembersSee() throws Exception {
     String ada = token("ada");
     assertThat(values("alice", "area")).containsExactly("华东");

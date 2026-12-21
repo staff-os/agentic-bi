@@ -30,7 +30,8 @@ public record UserGroup(
     @Nullable Integer clearance,
     long version,
     String updatedBy,
-    Instant updatedAt) {
+    Instant updatedAt,
+    @Nullable String parentId) {
 
   public UserGroup {
     members = Copies.list(members);

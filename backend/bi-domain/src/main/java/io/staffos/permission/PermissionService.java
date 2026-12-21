@@ -259,7 +259,17 @@ public final class PermissionService {
       @Nullable String description,
       @Nullable List<String> members,
       @Nullable Map<String, List<String>> attrs,
-      @Nullable Integer clearance) {}
+      @Nullable Integer clearance,
+      @Nullable String parentId) {
+    public GroupInput(
+        String name,
+        String description,
+        List<String> members,
+        Map<String, List<String>> attrs,
+        Integer clearance) {
+      this(name, description, members, attrs, clearance, null);
+    }
+  }
 
   public List<UserGroup> groups(Scope s) {
     requireAdmin(s);
@@ -293,6 +303,9 @@ public final class PermissionService {
   public UserGroup deleteGroup(Scope s, String id) {
     requireAdmin(s);
     UserGroup g = findGroup(s.tenant(), id);
+    if (store.groups(s.tenant()).stream().anyMatch(x -> id.equals(x.parentId()))) {
+      throw PermissionRules.invalid("parentId", "请先移走下级部门");
+    }
     List<String> uses = new ArrayList<>();
     SemanticModel m = semantics.current();
     for (PolicyRecord p : store.policies(s.tenant())) {
@@ -326,6 +339,7 @@ public final class PermissionService {
       throw PermissionRules.invalid(
           "description", "说明不能超过 " + PermissionRules.MAX_DESCRIPTION + " 个字符");
     }
+    checkParent(all, id, in.parentId());
     return new UserGroup(
         s.tenant(),
         id,
@@ -337,7 +351,26 @@ public final class PermissionService {
         PermissionRules.clearance(in.clearance(), "clearance"),
         version,
         s.userId(),
-        clock.instant());
+        clock.instant(),
+        in.parentId());
+  }
+
+  private static void checkParent(List<UserGroup> groups, String id, String parent) {
+    var seen = new java.util.HashSet<String>();
+    seen.add(id);
+    String next = parent;
+    while (next != null) {
+      if (!seen.add(next)) {
+        throw PermissionRules.invalid("parentId", "部门层级不能形成循环");
+      }
+      String key = next;
+      next =
+          groups.stream()
+              .filter(g -> g.id().equals(key))
+              .findFirst()
+              .orElseThrow(() -> PermissionRules.invalid("parentId", "上级部门不存在"))
+              .parentId();
+    }
   }
 
   private UserGroup findGroup(String tenant, String id) {
@@ -420,8 +453,7 @@ public final class PermissionService {
 
   static PermissionUser user(UserProfile p, PermissionDirectory.Snapshot snap) {
     Scope id = p.scope();
-    List<UserGroup> groups =
-        snap.groups().stream().filter(g -> g.members().contains(id.userId())).toList();
+    List<UserGroup> groups = PermissionDirectory.memberships(snap.groups(), id.userId());
     UserGrant grant = snap.grants().get(id.userId());
     Scope eff = PermissionDirectory.effective(id, groups, grant);
     return new PermissionUser(

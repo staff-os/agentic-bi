@@ -10,6 +10,7 @@ import {
   type MessageBlock,
   type MessageKind,
 } from '../../lib/monitor'
+import { AccessPanel } from '../permission/AccessPanel'
 import { BiSelect, EmptyState, PageHeader } from '../ui'
 
 /** The caller's messages from subscriptions, alerts and the platform. */
@@ -105,6 +106,7 @@ export function InboxView({
         }
       />
 
+      <AccessPanel />
       {error && (
         <Alert status="danger" role="alert">
           <Alert.Content>

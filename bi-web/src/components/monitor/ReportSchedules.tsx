@@ -394,7 +394,14 @@ export function MonitorMail({ id }: { id: string }) {
       {err && <p role="alert">{err}</p>}
       {messages.map((m) => (
         <p className="bi-num text-xs" key={m.id}>
-          邮件 · {shortTime(m.createdAt)} · {states[m.state]} · 尝试 {m.attempts} 次 {m.error}{' '}
+          {{
+            EMAIL: '邮件',
+            WECOM: '企业微信',
+            DINGTALK: '钉钉',
+            FEISHU: '飞书',
+            WEBHOOK: 'Webhook',
+          }[m.channel] ?? m.channel}{' '}
+          · {shortTime(m.createdAt)} · {states[m.state]} · 尝试 {m.attempts} 次 {m.error}{' '}
           {m.state === 'FAILED' && (
             <Button
               size="sm"

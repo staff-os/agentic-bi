@@ -2,6 +2,7 @@ package io.staffos.app.store;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.monitor.Channel;
 import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.Transport;
@@ -27,10 +28,19 @@ public class MailQueue {
       Instant createdAt,
       Instant sentAt,
       Instant nextAt,
-      String error) {}
+      String error,
+      Channel channel) {}
 
-  private record Mail(long id, String title, String body, String recipients, int attempts) {}
+  private record Mail(
+      long id,
+      String title,
+      String body,
+      String recipients,
+      int attempts,
+      Channel channel,
+      String tenant) {}
 
+  private final EnterprisePush push;
   private final JdbcClient jdbc;
   private final Clock clock;
   private final String host;
@@ -41,6 +51,7 @@ public class MailQueue {
   private final boolean tls;
 
   public MailQueue(
+      EnterprisePush push,
       JdbcClient jdbc,
       Clock clock,
       @Value("${bi.smtp.host:}") String host,
@@ -49,6 +60,7 @@ public class MailQueue {
       @Value("${bi.smtp.username:}") String user,
       @Value("${bi.smtp.password:}") String password,
       @Value("${bi.smtp.starttls:true}") boolean tls) {
+    this.push = push;
     this.jdbc = jdbc;
     this.clock = clock;
     this.host = host;
@@ -82,7 +94,7 @@ public class MailQueue {
 
   public List<Status> history(String plan) {
     return jdbc.sql(
-            "SELECT id,state,attempts,created_at,sent_at,next_at,last_error FROM report_outbox WHERE schedule_id=? ORDER BY id DESC LIMIT 50")
+            "SELECT id,state,attempts,created_at,sent_at,next_at,last_error,channel FROM report_outbox WHERE schedule_id=? ORDER BY id DESC LIMIT 50")
         .param(plan)
         .query((r, i) ->
             new Status(
@@ -92,7 +104,8 @@ public class MailQueue {
                 r.getTimestamp(4).toInstant(),
                 instant(r.getTimestamp(5)),
                 instant(r.getTimestamp(6)),
-                r.getString(7)))
+                r.getString(7),
+                Channel.valueOf(r.getString(8))))
         .list();
   }
 
@@ -106,22 +119,26 @@ public class MailQueue {
             .params(id, plan)
             .update()
         != 1) {
-      throw new BiException(ErrorCode.CONFLICT, "邮件不存在或已重试");
+      throw new BiException(ErrorCode.CONFLICT, "投递记录不存在或已重试");
     }
   }
 
   @Scheduled(fixedDelayString = "${bi.smtp.interval:PT30S}")
   @SchedulerLock(name = "smtp-outbox", lockAtMostFor = "PT10M")
   public void dispatch() {
-    if (host.isBlank() || from.isBlank()) {
-      return;
-    }
     var batch =
         jdbc.sql(
-                "SELECT id,title,body,recipients,attempts FROM report_outbox WHERE sent_at IS NULL AND state IN ('PENDING','RETRY','SENDING') AND (next_at IS NULL OR next_at<=?) ORDER BY id LIMIT 20")
-            .param(Timestamp.from(clock.instant()))
+                "SELECT id,title,body,recipients,attempts,channel,route_tenant FROM report_outbox WHERE (channel<>'EMAIL' OR ?=1) AND sent_at IS NULL AND state IN ('PENDING','RETRY','SENDING') AND (next_at IS NULL OR next_at<=?) ORDER BY id LIMIT 20")
+            .params(host.isBlank() || from.isBlank() ? 0 : 1, Timestamp.from(clock.instant()))
             .query((r, i) ->
-                new Mail(r.getLong(1), r.getString(2), r.getString(3), r.getString(4), r.getInt(5)))
+                new Mail(
+                    r.getLong(1),
+                    r.getString(2),
+                    r.getString(3),
+                    r.getString(4),
+                    r.getInt(5),
+                    Channel.valueOf(r.getString(6)),
+                    r.getString(7)))
             .list();
     for (Mail mail : batch) {
       Instant now = clock.instant();
@@ -137,8 +154,18 @@ public class MailQueue {
         continue;
       }
       try {
-        send(mail);
-      } catch (MessagingException | RuntimeException ex) {
+        if (mail.channel() == Channel.EMAIL) {
+          send(mail);
+        } else {
+          push.send(
+              mail.tenant(),
+              mail.recipients(),
+              mail.channel(),
+              mail.title(),
+              mail.body(),
+              mail.id());
+        }
+      } catch (MessagingException | RuntimeException | java.io.IOException ex) {
         boolean terminal = mail.attempts() >= 3;
         jdbc.sql(
                 "UPDATE report_outbox SET state=?,next_at=?,last_error=? WHERE id=? AND attempts=?")

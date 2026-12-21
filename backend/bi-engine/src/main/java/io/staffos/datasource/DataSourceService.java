@@ -91,6 +91,16 @@ public final class DataSourceService implements AutoCloseable {
 
   public void registerFile(
       String tenant, String user, String key, String displayName, String token) {
+    registerFile(tenant, user, key, displayName, token, "上传文件快照");
+  }
+
+  public void registerFile(
+      String tenant,
+      String user,
+      String key,
+      String displayName,
+      String token,
+      String description) {
     if (!KEY.matcher(key).matches()) {
       throw invalid("key", "请用小写字母开头，标识限 2–40 个小写字母、数字或下划线");
     }
@@ -103,7 +113,7 @@ public final class DataSourceService implements AutoCloseable {
             key,
             tenant,
             name(displayName),
-            "上传文件快照",
+            description,
             DataSourceType.FILE,
             new ConnectionSettings(null, null, token, null, null, null, null, null, Map.of()),
             null,

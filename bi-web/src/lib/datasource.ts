@@ -28,6 +28,7 @@ export interface TypeView {
   needsHost: boolean
   supportsSchema: boolean
   params: string[]
+  snapshots?: { key: string; name: string }[]
   grantExample: string
 }
 
@@ -71,6 +72,7 @@ export interface DataSourceView {
   name: string
   description?: string | null
   type: SourceType
+  connector?: SourceType | null
   typeLabel: string
   builtIn: boolean
   address: string

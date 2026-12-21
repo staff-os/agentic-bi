@@ -23,7 +23,7 @@ public class JdbcPermissionStore implements PermissionStore {
   private static final TypeReference<List<String>> LIST = new TypeReference<>() {};
   private static final TypeReference<Map<String, List<String>>> ATTRS = new TypeReference<>() {};
   private static final String GROUP_COLUMNS =
-      "tenant, id, name, description, members, attrs, clearance, version, updated_by, updated_at";
+      "tenant, id, name, description, members, attrs, clearance, version, updated_by, updated_at,parent_id";
 
   private final JdbcClient jdbc;
   private final JsonMapper json = JsonMapper.builder().build();
@@ -50,7 +50,10 @@ public class JdbcPermissionStore implements PermissionStore {
 
   @Override
   public void insertGroup(UserGroup g) {
-    jdbc.sql("INSERT INTO perm_group (" + GROUP_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    jdbc.sql(
+            "INSERT INTO perm_group ("
+                + GROUP_COLUMNS
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .params(
             g.tenant(),
             g.id(),
@@ -61,7 +64,8 @@ public class JdbcPermissionStore implements PermissionStore {
             g.clearance(),
             g.version(),
             g.updatedBy(),
-            Timestamp.from(g.updatedAt()))
+            Timestamp.from(g.updatedAt()),
+            g.parentId())
         .update();
   }
 
@@ -69,7 +73,7 @@ public class JdbcPermissionStore implements PermissionStore {
   public boolean updateGroup(UserGroup g, long expected) {
     return jdbc.sql(
                 "UPDATE perm_group SET name = ?, description = ?, members = ?, attrs = ?,"
-                    + " clearance = ?, version = ?, updated_by = ?, updated_at = ?"
+                    + " clearance = ?, version = ?, updated_by = ?, updated_at = ?,parent_id=?"
                     + " WHERE tenant = ? AND id = ? AND version = ?")
             .params(
                 g.name(),
@@ -80,6 +84,7 @@ public class JdbcPermissionStore implements PermissionStore {
                 g.version(),
                 g.updatedBy(),
                 Timestamp.from(g.updatedAt()),
+                g.parentId(),
                 g.tenant(),
                 g.id(),
                 expected)
@@ -227,7 +232,8 @@ public class JdbcPermissionStore implements PermissionStore {
         clearance(rs),
         rs.getLong("version"),
         rs.getString("updated_by"),
-        rs.getTimestamp("updated_at").toInstant());
+        rs.getTimestamp("updated_at").toInstant(),
+        rs.getString("parent_id"));
   }
 
   private static Integer clearance(ResultSet rs) throws SQLException {

@@ -42,6 +42,7 @@ export function AlertDialog({
   onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [people, setPeople] = useState<import('../../lib/monitor').Recipient[]>([])
   const [form, setForm] = useState<AlertForm>(initial)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -333,6 +334,7 @@ export function AlertDialog({
         <fieldset>
           <legend>收件人</legend>
           <RecipientPicker
+            onRoutes={setPeople}
             me={me}
             value={form.recipients}
             channels={form.channels}
@@ -342,7 +344,12 @@ export function AlertDialog({
         <fieldset>
           <legend>渠道</legend>
           <div className="target-row">
-            <ChannelChoice value={form.channels} onChange={(channels) => set({ channels })} />
+            <ChannelChoice
+              people={people}
+              recipients={form.recipients}
+              value={form.channels}
+              onChange={(channels) => set({ channels })}
+            />
           </div>
         </fieldset>
         <ReadinessFields value={form.readiness} onChange={(readiness) => set({ readiness })} />

@@ -367,7 +367,8 @@ class PermissionServiceTest {
             null,
             1,
             "root",
-            fx.clock.instant()));
+            fx.clock.instant(),
+            null));
     fx.store.bump(PermissionFixture.TENANT);
     assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
     int reads = fx.store.revisionReads;

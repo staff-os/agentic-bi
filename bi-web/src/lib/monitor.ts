@@ -5,7 +5,20 @@ import { DEFAULT_READINESS, type Readiness } from './freshness'
 
 export type Every = 'day' | 'week' | 'month'
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun'
-export type ChannelKey = 'inbox' | 'email'
+export const enterpriseChannels = {
+  wecom: '企业微信',
+  dingtalk: '钉钉',
+  feishu: '飞书',
+  webhook: 'Webhook',
+} as const
+export type ChannelKey = 'inbox' | 'email' | keyof typeof enterpriseChannels
+export function commonRoutes(users: string[], people: Recipient[]) {
+  return (Object.keys(enterpriseChannels) as (keyof typeof enterpriseChannels)[]).filter(
+    (k) =>
+      users.length > 0 &&
+      users.every((id) => people.find((p) => p.user === id)?.routes?.includes(k)),
+  )
+}
 export type Grain = 'day' | 'week' | 'month'
 export type Compare = 'dod' | 'wow' | 'mom' | 'yoy'
 export type Direction = 'down' | 'up' | 'either'
@@ -92,6 +105,7 @@ export interface MonitorItemView {
 export interface Recipient {
   user: string
   name: string
+  routes?: string[]
   email: boolean
 }
 

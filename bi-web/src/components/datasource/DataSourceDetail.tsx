@@ -61,11 +61,14 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
   }, [sourceKey])
   useEffect(load, [load, revision])
 
-  const run = async (kind: 'test' | 'sync') => {
+  const run = async (kind: 'test' | 'sync' | 'file') => {
     setBusy(kind)
     setNotice(null)
     try {
-      if (kind === 'test') {
+      if (kind === 'file' && source) {
+        await api.dataSources.pull(sourceKey, source.version)
+        setNotice({ ok: true, text: '已刷新外部快照' })
+      } else if (kind === 'test') {
         const r: TestResult = await api.dataSources.test(sourceKey)
         setNotice(
           r.ok
@@ -132,18 +135,24 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               </button>
               {!source.builtIn && (
                 <>
-                  {source.type === 'FILE' && (
-                    <button
-                      type="button"
-                      disabled={busy !== null}
-                      aria-expanded={updateOpen}
-                      onClick={() => {
-                        setUpdateOpen(!updateOpen)
-                        setNotice(null)
-                      }}
-                    >
-                      {updateOpen ? '取消更新' : '更新文件'}
+                  {source.connector ? (
+                    <button type="button" disabled={!!busy} onClick={() => void run('file')}>
+                      {busy === 'file' ? '刷新中…' : '刷新外部快照'}
                     </button>
+                  ) : (
+                    source.type === 'FILE' && (
+                      <button
+                        type="button"
+                        disabled={busy !== null}
+                        aria-expanded={updateOpen}
+                        onClick={() => {
+                          setUpdateOpen(!updateOpen)
+                          setNotice(null)
+                        }}
+                      >
+                        {updateOpen ? '取消更新' : '更新文件'}
+                      </button>
+                    )
                   )}
                   {source.type !== 'FILE' && (
                     <button type="button" disabled={busy !== null} onClick={() => onEdit(source)}>

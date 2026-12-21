@@ -1,6 +1,7 @@
 import { Alert, Button } from '@heroui/react'
 import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNarrow } from '../../lib/useNarrow'
 import { api, followSession } from '../../lib/api'
 import type { AskOptions, SavedQuestion } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
@@ -98,6 +99,7 @@ export function ChatView({
   const scroller = useRef<HTMLDivElement | null>(null)
   const [atBottom, setAtBottom] = useState(true)
   // Research artifact panel toggle & selected turn index (resets cleanly per session).
+  const compact = useNarrow(1120)
   const [artifactPref, setArtifactPref] = useState<{ sid: string | null; open: boolean }>({
     sid: null,
     open: true,
@@ -173,7 +175,7 @@ export function ChatView({
   const activeArtifact =
     selectedArtifactIndex !== null ? (artifactsByTurn.get(selectedArtifactIndex) ?? null) : null
   const artifactVisible =
-    activeArtifact !== null && (artifactPref.sid === current ? artifactPref.open : true)
+    activeArtifact !== null && (artifactPref.sid === current ? artifactPref.open : !compact)
 
   const send = useCallback(
     async (message: string, opts: AskOptions = {}) => {
@@ -378,14 +380,14 @@ export function ChatView({
               type="button"
               aria-pressed={artifactVisible}
               onClick={() => setArtifactPref({ sid: current, open: !artifactVisible })}
-              className={`hidden cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors xl:inline-flex ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
                 artifactVisible
                   ? 'border-accent bg-accent text-accent-foreground'
                   : 'border-border bg-surface text-muted hover:text-foreground'
               }`}
             >
               <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>研报视图</span>
+              <span>{compact && artifactVisible ? '返回对话' : '研报视图'}</span>
             </button>
           )}
           <SessionMenu session={session} onChanged={onChanged} onDeleted={onDeleted} />

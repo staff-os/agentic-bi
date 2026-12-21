@@ -913,6 +913,29 @@ export function DashboardPage({
         />
       )}
 
+      {!editing && widgets.length > 1 && (
+        <nav aria-label="看板组件导航" className="bi-widget-nav">
+          {widgets.map((w, index) => (
+            <button
+              type="button"
+              key={w.id}
+              onClick={(e) => {
+                const card =
+                  e.currentTarget.parentElement?.nextElementSibling?.querySelectorAll<HTMLElement>(
+                    '.widget',
+                  )[index]
+                if (card) {
+                  card.tabIndex = -1
+                  card.focus({ preventScroll: true })
+                  card.scrollIntoView({ block: 'start' })
+                }
+              }}
+            >
+              {w.title || '组件 ' + String(index + 1)}
+            </button>
+          ))}
+        </nav>
+      )}
       <div className={`dashboard-grid grid grid-cols-12 gap-4 ${free ? 'bi-free-grid' : ''}`}>
         {widgets.map((w, i) => (
           <WidgetCard

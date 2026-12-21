@@ -1,0 +1,103 @@
+import { When, Then } from '@cucumber/cucumber'
+import { expect, type Page } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+
+const failures = new WeakMap<Page, string[]>()
+async function checkPhone(page: Page, name: string) {
+  await page.evaluate(async () => {
+    const charts = Array.from(document.querySelectorAll('.chart svg'))
+    if (!charts.length) return
+    await new Promise<void>((resolve) => {
+      let prev = '',
+        stable = 0,
+        frames = 0
+      const tick = () => {
+        const value = charts.map((e) => e.innerHTML).join('')
+        stable = value === prev ? stable + 1 : 0
+        prev = value
+        if (stable > 10 || ++frames > 125) resolve()
+        else requestAnimationFrame(tick)
+      }
+      tick()
+    })
+  })
+  await page.screenshot({ path: 'cucumber-report/' + name + '.png' })
+  const overflow = await page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll(
+        'body,.mine-main,.conversation,.turns,.dashboard-page,.bi-artifact-pane',
+      ),
+    )
+      .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 2)
+      .map((el) => [el.classList[0], el.scrollWidth, el.clientWidth]),
+  )
+  expect(overflow).toEqual([])
+  expect(failures.get(page)).toEqual([])
+}
+
+When('I use the phone layout in {string}', async function (this: BiWorld, theme: string) {
+  const page = this.page
+  const errors: string[] = []
+  failures.set(page, errors)
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  await page.setViewportSize({ width: theme === 'dark' ? 360 : 390, height: 800 })
+  if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+  await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible()
+})
+Then(
+  'I can switch between the mobile report and the conversation in {string}',
+  async function (this: BiWorld, theme: string) {
+    const page = this.page
+    const report = page.getByRole('complementary', { name: '研报预览' })
+    await expect(page.getByRole('button', { name: '研报视图', exact: true })).toBeVisible({
+      timeout: 20000,
+    })
+    await expect(report).toBeHidden()
+    await checkPhone(page, theme + '-chat')
+    await page.getByRole('button', { name: '研报视图', exact: true }).click()
+    await expect(report).toContainText('GMV')
+    await expect(page.getByRole('textbox', { name: '问题', exact: true })).toBeHidden()
+    await checkPhone(page, theme + '-report')
+    await page.getByRole('button', { name: '返回对话' }).click()
+    await expect(page.getByRole('textbox', { name: '问题', exact: true })).toBeInViewport()
+    const turns = await page.locator('.turns').boundingBox()
+    const form = await page.locator('main.conversation form').last().boundingBox()
+    expect(turns && form && turns.y + turns.height <= form.y + 1).toBe(true)
+  },
+)
+When('I use the phone navigation to view dashboards', async function (this: BiWorld) {
+  const page = this.page
+  await page.getByRole('button', { name: '打开导航' }).click()
+  const drawer = page.getByRole('dialog', { name: '工作区导航' })
+  await drawer.getByRole('button', { name: '我的看板' }).click()
+  await expect(drawer).toBeHidden()
+})
+Then('I can jump to a dashboard widget in {string}', async function (this: BiWorld, theme: string) {
+  const page = this.page
+  const nav = page.getByRole('navigation', { name: '看板组件导航' })
+  await nav.getByRole('button', { name: '上周GMV' }).click()
+  const card = page.getByRole('region', { name: '上周GMV', exact: true })
+  await expect(card).toBeFocused()
+  await expect(card.locator('.kpi-value')).toBeInViewport()
+  await checkPhone(page, theme + '-board')
+})
+When('I request membership of {string}', async function (this: BiWorld, name: string) {
+  const page = this.page
+  await page.locator('.inbox-button').click()
+  await page.getByText('申请部门权限', { exact: true }).click()
+  await page.getByLabel('申请加入').selectOption({ label: name })
+  await page.getByLabel('申请理由').fill('需要了解南区销售情况')
+  await page.getByRole('button', { name: '提交申请' }).click()
+  await expect(page.locator('.bi-access-panel')).toContainText('待审批')
+})
+When('I approve the application for {string}', async function (this: BiWorld, name: string) {
+  const page = this.page
+  await page.getByText('部门权限审批', { exact: true }).click()
+  const row = page.locator('.bi-access-panel article').filter({ hasText: name })
+  await expect(row).toContainText('alice')
+  await row.getByRole('button', { name: '通过' }).click()
+  await expect(row).toContainText('已通过')
+})

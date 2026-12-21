@@ -31,6 +31,8 @@ export function DataSourceForm({ types, editing, onCancel, onSaved }: Props) {
   if (!type) {
     return <TypePicker types={types} onPick={setType} onCancel={onCancel} />
   }
+  if (type.snapshots?.length)
+    return <SnapshotForm type={type} onCancel={() => setType(null)} onSaved={onSaved} />
   if (type.type === 'FILE') return <FileForm onCancel={() => setType(null)} onSaved={onSaved} />
   return (
     <ConnectionForm
@@ -40,6 +42,60 @@ export function DataSourceForm({ types, editing, onCancel, onSaved }: Props) {
       onBack={editing ? onCancel : () => setType(null)}
       onSaved={onSaved}
     />
+  )
+}
+
+function SnapshotForm({
+  type,
+  onCancel,
+  onSaved,
+}: Pick<Props, 'onCancel' | 'onSaved'> & { type: TypeView }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function pull(key: string) {
+    setBusy(true)
+    try {
+      onSaved(await api.dataSources.pull(key, 0))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <section className="type-group">
+      <div className="bi-inline-row">
+        <h2>导入 {type.label} 快照</h2>
+        <button type="button" disabled={busy} onClick={onCancel}>
+          返回类型选择
+        </button>
+      </div>
+      <p className="muted">
+        选择管理员配置的数据，最多导入 1
+        万行。建模和问数使用最近一次成功同步的快照，可从详情页刷新。
+      </p>
+      <div className="type-cards">
+        {type.snapshots?.map((s) => (
+          <button
+            type="button"
+            className="type-card"
+            key={s.key}
+            disabled={busy}
+            onClick={() => void pull(s.key)}
+          >
+            <strong>{s.name}</strong>
+            <span className="muted">
+              {s.key} · {busy ? '正在导入…' : '导入快照'}
+            </span>
+          </button>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -171,7 +227,13 @@ function TypePicker({
                 onClick={() => onPick(t)}
               >
                 <strong>{t.label}</strong>
-                <span className="muted">{t.available ? t.versions || '可用' : '即将支持'}</span>
+                <span className="muted">
+                  {t.snapshots?.length
+                    ? '导入快照'
+                    : t.available
+                      ? t.versions || '可用'
+                      : '待管理员配置快照'}
+                </span>
               </button>
             ))}
           </div>

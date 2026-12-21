@@ -42,7 +42,7 @@ export function DatasetPermissionPage({
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState<{ index: number | null } | null>(null)
+  const [editing, setEditing] = useState<{ index: number | null; copy?: RowRule } | null>(null)
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -238,6 +238,14 @@ export function DatasetPermissionPage({
                         </button>{' '}
                         <button
                           type="button"
+                          className="link"
+                          aria-label={`复用规则 ${r.name}`}
+                          onClick={() => setEditing({ index: null, copy: r })}
+                        >
+                          复用
+                        </button>{' '}
+                        <button
+                          type="button"
                           className="link danger"
                           aria-label={`删除规则 ${r.name}`}
                           onClick={() => edit(withoutRule(policy, i))}
@@ -326,7 +334,13 @@ export function DatasetPermissionPage({
 
       {editing && (
         <RuleDialog
-          initial={editingRule ? ruleForm(editingRule) : newRule(firstFilterable)}
+          initial={
+            editingRule
+              ? ruleForm(editingRule)
+              : editing.copy
+                ? { ...newRule(firstFilterable), conditions: ruleForm(editing.copy).conditions }
+                : newRule(firstFilterable)
+          }
           editing={editingRule !== undefined}
           fields={data.fields}
           attributes={data.attributes}

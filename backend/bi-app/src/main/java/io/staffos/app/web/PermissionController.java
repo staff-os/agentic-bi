@@ -36,10 +36,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/permissions")
 public class PermissionController {
+  private final io.staffos.app.store.AccessRequests requests;
   private final PermissionService service;
   private final PermissionPreview preview;
 
-  public PermissionController(PermissionService service, PermissionPreview preview) {
+  public PermissionController(
+      PermissionService service,
+      PermissionPreview preview,
+      io.staffos.app.store.AccessRequests requests) {
+    this.requests = requests;
     this.service = service;
     this.preview = preview;
   }
@@ -78,23 +83,29 @@ public class PermissionController {
     return service.groups(CurrentScope.get());
   }
 
+  @org.springframework.transaction.annotation.Transactional
   @PostMapping("/groups")
   @ResponseStatus(HttpStatus.CREATED)
   @Audited("permission.group.create")
   public UserGroup createUserGroup(@RequestBody GroupInput group) {
+    requests.lockGroups(CurrentScope.get());
     return service.createGroup(CurrentScope.get(), group);
   }
 
+  @org.springframework.transaction.annotation.Transactional
   @PutMapping("/groups/{id}")
   @Audited("permission.group.update")
   public UserGroup updateUserGroup(
       @PathVariable String id, @RequestParam long version, @RequestBody GroupInput group) {
+    requests.lockGroups(CurrentScope.get());
     return service.updateGroup(CurrentScope.get(), id, version, group);
   }
 
+  @org.springframework.transaction.annotation.Transactional
   @DeleteMapping("/groups/{id}")
   @Audited("permission.group.delete")
   public UserGroup deleteUserGroup(@PathVariable String id) {
+    requests.lockGroups(CurrentScope.get());
     return service.deleteGroup(CurrentScope.get(), id);
   }
 

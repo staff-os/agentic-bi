@@ -52,6 +52,7 @@ public final class MonitorService implements DependentAssetProvider {
 
   private static final Duration INBOX_KEEP = Duration.ofDays(90);
 
+  private final MailOutbox outbox;
   private final MonitorStore store;
   private final InboxStore inbox;
   private final UserDirectory directory;
@@ -86,6 +87,7 @@ public final class MonitorService implements DependentAssetProvider {
     this.semantics = semantics;
     this.clock = clock;
     this.zone = zone;
+    this.outbox = mail;
     this.deliverer = new Deliverer(inbox, mail, clock);
     this.evaluator = new AlertEvaluator(queries);
     this.subscriptions = new SubscriptionRunner(dashboards, deliverer, zone);
@@ -128,7 +130,7 @@ public final class MonitorService implements DependentAssetProvider {
    * @param name display name
    * @param email whether e-mail can reach them
    */
-  public record Recipient(String user, String name, boolean email) {}
+  public record Recipient(String user, String name, boolean email, List<String> routes) {}
 
   /**
    * A trial of an alert rule: what it would find now, for the caller.
@@ -207,7 +209,16 @@ public final class MonitorService implements DependentAssetProvider {
     Instant now = clock.instant();
     return directory.list(s.tenant()).stream()
         .filter(p -> !p.stale(now))
-        .map(p -> new Recipient(p.userId(), p.name(), hasEmail(p)))
+        .map(p ->
+            new Recipient(
+                p.userId(),
+                p.name(),
+                hasEmail(p),
+                java.util.Arrays.stream(Channel.values())
+                    .filter(Channel::external)
+                    .filter(c -> outbox.configured(s.tenant(), p.userId(), c))
+                    .map(c -> c.name().toLowerCase(java.util.Locale.ROOT))
+                    .toList()))
         .toList();
   }
 
@@ -390,6 +401,11 @@ public final class MonitorService implements DependentAssetProvider {
     List<UserProfile> people = new ArrayList<>();
     List<String> unknown = new ArrayList<>();
     for (String u : spec.recipients()) {
+      for (Channel channel : spec.channels()) {
+        if (channel.external() && !outbox.configured(owner.tenant(), u, channel)) {
+          throw MonitorRules.invalid("channels", "收件人未配置所选企业推送渠道");
+        }
+      }
       Optional<UserProfile> p = directory.find(owner.tenant(), u);
       if (p.isEmpty() || p.get().stale(clock.instant())) {
         unknown.add(u);

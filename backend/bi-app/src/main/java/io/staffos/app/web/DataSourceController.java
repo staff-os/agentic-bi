@@ -41,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/datasources")
 public class DataSourceController {
+  private final io.staffos.app.store.ExternalSnapshots snapshots;
   private final DataSourceService service;
   private final SemanticRepository semantics;
   private final JdbcAuditSink audit;
@@ -48,11 +49,13 @@ public class DataSourceController {
   private final io.staffos.app.store.FileSources files;
 
   public DataSourceController(
+      io.staffos.app.store.ExternalSnapshots snapshots,
       DataSourceService service,
       SemanticRepository semantics,
       JdbcAuditSink audit,
       Clock clock,
       io.staffos.app.store.FileSources files) {
+    this.snapshots = snapshots;
     this.files = files;
     this.service = service;
     this.semantics = semantics;
@@ -86,7 +89,8 @@ public class DataSourceController {
       boolean needsHost,
       boolean supportsSchema,
       List<String> params,
-      String grantExample) {}
+      String grantExample,
+      List<io.staffos.app.store.ExternalSnapshots.SnapshotOption> snapshots) {}
 
   /**
    * A data source as the UI sees it.
@@ -116,6 +120,7 @@ public class DataSourceController {
       @Nullable String description,
       DataSourceType type,
       String typeLabel,
+      @Nullable DataSourceType connector,
       boolean builtIn,
       String address,
       ConnectionSettings settings,
@@ -142,6 +147,14 @@ public class DataSourceController {
   public record TableSummary(
       String schema, String name, String type, @Nullable String remarks, int columnCount) {}
 
+  @PostMapping("/{key}/snapshot")
+  @Audited("datasource.snapshot")
+  public DataSourceView pullSnapshot(@PathVariable String key, @RequestParam long version) {
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return view(scope, snapshots.pull(service, scope, key, version));
+  }
+
   @GetMapping("/types")
   public List<TypeView> dataSourceTypes() {
     Access.requireSteward(CurrentScope.get());
@@ -153,12 +166,13 @@ public class DataSourceController {
                 t.group().name(),
                 t.group().label(),
                 t.defaultPort(),
-                t.available(),
+                t.available() || !snapshots.options(CurrentScope.get(), t).isEmpty(),
                 t.versions(),
                 t.needsHost(),
                 t.supportsSchema(),
                 t.allowedParams().stream().sorted().toList(),
-                t.grantExample()))
+                t.grantExample(),
+                snapshots.options(CurrentScope.get(), t)))
         .toList();
   }
 
@@ -170,15 +184,16 @@ public class DataSourceController {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
     String needle = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+    var connectors = files.connectors(scope.tenant());
     return service.list(scope.tenant()).stream()
-        .filter(r -> type == null || r.type() == type)
+        .filter(r -> type == null || connectors.getOrDefault(r.key(), r.type()) == type)
         .filter(r -> status == null || r.status() == status)
         .filter(r ->
             needle.isEmpty()
                 || r.key().contains(needle)
                 || r.name().toLowerCase(Locale.ROOT).contains(needle)
                 || r.address().toLowerCase(Locale.ROOT).contains(needle))
-        .map(r -> view(scope, r))
+        .map(r -> view(scope, r, connectors.get(r.key())))
         .toList();
   }
 
@@ -353,12 +368,20 @@ public class DataSourceController {
   }
 
   private DataSourceView view(Scope scope, DataSourceRecord r) {
+    return view(
+        scope,
+        r,
+        r.type() == DataSourceType.FILE ? files.connectors(scope.tenant()).get(r.key()) : null);
+  }
+
+  private DataSourceView view(Scope scope, DataSourceRecord r, @Nullable DataSourceType connector) {
     return new DataSourceView(
         r.key(),
         r.name(),
         r.description(),
         r.type(),
-        r.type().label(),
+        connector != null ? connector.label() + " 外部快照" : r.type().label(),
+        connector,
         r.builtIn(),
         r.address(),
         r.settings(),

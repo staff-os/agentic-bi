@@ -81,11 +81,27 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
     return fresh;
   }
 
+  /** 祖先节点也参与规则匹配，多个路径命中同一组时只合并一次。 */
+  static List<UserGroup> memberships(List<UserGroup> groups, String user) {
+    var byId = new LinkedHashMap<String, UserGroup>();
+    groups.forEach(g -> byId.put(g.id(), g));
+    var included = new LinkedHashSet<String>();
+    for (var group : groups) {
+      if (!group.members().contains(user)) {
+        continue;
+      }
+      UserGroup current = group;
+      while (current != null && included.add(current.id())) {
+        current = byId.get(current.parentId());
+      }
+    }
+    return groups.stream().filter(g -> included.contains(g.id())).toList();
+  }
+
   @Override
   public Scope resolve(Scope identity) {
     Snapshot s = snapshot(identity.tenant());
-    List<UserGroup> groups =
-        s.groups().stream().filter(g -> g.members().contains(identity.userId())).toList();
+    List<UserGroup> groups = memberships(s.groups(), identity.userId());
     return effective(identity, groups, s.grants().get(identity.userId()));
   }
 

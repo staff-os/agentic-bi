@@ -359,6 +359,7 @@ export interface ReportRun {
   detail: string
 }
 export interface MailStatus {
+  channel: string
   id: number
   state: string
   attempts: number
@@ -443,6 +444,16 @@ function permissionApi() {
       call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),
     saveDataset: (key: string, version: number, policy: DatasetPolicy) =>
       put<PolicyRecord>(`${base}/datasets/${encodeURIComponent(key)}?version=${version}`, policy),
+    groupOptions: () => call<{ id: string; name: string }[]>(base + '/requests/options'),
+    requests: (review: boolean) =>
+      call<import('./permissions').AccessRequest[]>(base + '/requests?review=' + String(review)),
+    apply: (groupId: string, reason: string) =>
+      post<undefined>(base + '/requests', { groupId, reason }),
+    decide: (id: string, approve: boolean) =>
+      post<undefined>(
+        base + '/requests/' + encodeURIComponent(id) + '?approve=' + String(approve),
+        {},
+      ),
     groups: () => call<UserGroup[]>(`${base}/groups`),
     createGroup: (g: GroupInput) => post<UserGroup>(`${base}/groups`, g),
     updateGroup: (id: string, version: number, g: GroupInput) =>
@@ -474,6 +485,8 @@ function dataSourceApi() {
   const base = '/api/v1/datasources'
   const one = (key: string) => `${base}/${encodeURIComponent(key)}`
   return {
+    pull: (key: string, version: number) =>
+      call<DataSourceView>(one(key) + '/snapshot?version=' + version, { method: 'POST' }),
     types: () => call<TypeView[]>(`${base}/types`),
     list: (filter: { q?: string; type?: SourceType | ''; status?: SourceStatus | '' } = {}) =>
       call<DataSourceView[]>(

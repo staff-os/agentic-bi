@@ -50,15 +50,71 @@ public class FileSources {
   @Transactional
   public DataSourceRecord upload(
       DataSourceService sources, Scope scope, String key, String name, MultipartFile file) {
-    var sheet = parse(file);
+    return create(sources, scope, key, name, parse(file), null);
+  }
+
+  @Transactional
+  public DataSourceRecord snapshot(
+      DataSourceService sources,
+      Scope scope,
+      String key,
+      String name,
+      String connector,
+      Sheet sheet,
+      long version) {
+    if (version == 0) {
+      return create(sources, scope, key, name, sheet, connector);
+    }
+    var source = sources.get(scope.tenant(), key);
+    if (source.version() != version
+        || !jdbc.sql("SELECT connector FROM file_source WHERE ds_key=? AND token=?")
+            .params(key, source.settings().database())
+            .query(String.class)
+            .optional()
+            .filter(connector::equals)
+            .isPresent()) {
+      throw new BiException(ErrorCode.CONFLICT, "快照来源或版本不一致，请刷新后重试");
+    }
+    replace(key, source.settings().database(), scope.userId(), version, Mode.REPLACE, sheet);
+    return sources.get(scope.tenant(), key);
+  }
+
+  private DataSourceRecord create(
+      DataSourceService sources,
+      Scope scope,
+      String key,
+      String name,
+      Sheet sheet,
+      String connector) {
+
     String token = UUID.randomUUID().toString();
-    sources.registerFile(scope.tenant(), scope.userId(), key, name, token);
-    jdbc.sql("INSERT INTO file_source(ds_key,token,payload) VALUES(?,?,?)")
-        .params(key, token, json.writeValueAsString(sheet))
+    sources.registerFile(
+        scope.tenant(),
+        scope.userId(),
+        key,
+        name,
+        token,
+        connector == null
+            ? "上传文件快照"
+            : io.staffos.datasource.DataSourceType.valueOf(connector).label() + " 外部快照");
+    jdbc.sql("INSERT INTO file_source(ds_key,token,payload,connector) VALUES(?,?,?,?)")
+        .params(key, token, json.writeValueAsString(sheet), connector)
         .update();
     freshness.bump(key);
     sources.sync(scope.tenant(), key);
     return sources.get(scope.tenant(), key);
+  }
+
+  public java.util.Map<String, io.staffos.datasource.DataSourceType> connectors(String tenant) {
+    var result = new java.util.HashMap<String, io.staffos.datasource.DataSourceType>();
+    jdbc.sql(
+            "SELECT f.ds_key,f.connector FROM file_source f JOIN data_source d ON f.ds_key=d.ds_key WHERE d.tenant=? AND f.connector IS NOT NULL")
+        .param(tenant)
+        .query(rs -> {
+          result.put(
+              rs.getString(1), io.staffos.datasource.DataSourceType.valueOf(rs.getString(2)));
+        });
+    return result;
   }
 
   public enum Mode {
@@ -69,7 +125,13 @@ public class FileSources {
   @Transactional
   public int update(
       DataSourceRecord source, String user, long version, Mode mode, MultipartFile file) {
-    if (source.type() != io.staffos.datasource.DataSourceType.FILE || source.builtIn()) {
+    if (source.type() != io.staffos.datasource.DataSourceType.FILE
+        || source.builtIn()
+        || jdbc.sql("SELECT COUNT(*) FROM file_source WHERE ds_key=? AND connector IS NOT NULL")
+                .param(source.key())
+                .query(Integer.class)
+                .single()
+            > 0) {
       throw invalid("仅可更新上传的文件源");
     }
     return replace(source.key(), source.settings().database(), user, version, mode, parse(file));
@@ -79,7 +141,7 @@ public class FileSources {
 
   public List<Target> targets() {
     return jdbc.sql(
-            "SELECT f.ds_key,f.token,d.version FROM file_source f JOIN data_source d ON f.ds_key=d.ds_key")
+            "SELECT f.ds_key,f.token,d.version FROM file_source f JOIN data_source d ON f.ds_key=d.ds_key WHERE f.connector IS NULL")
         .query((rs, i) -> new Target(rs.getString(1), rs.getString(2), rs.getLong(3)))
         .list();
   }
@@ -143,7 +205,7 @@ public class FileSources {
     return new BiException(ErrorCode.INVALID_REQUEST, text);
   }
 
-  private static void append(List<List<String>> rows, List<String> row) {
+  static void append(List<List<String>> rows, List<String> row) {
     if (row.stream().allMatch(String::isBlank)) {
       return;
     }
@@ -188,7 +250,11 @@ public class FileSources {
     } catch (IOException | RuntimeException ex) {
       throw invalid("文件读取失败，请检查文件格式、编码和密码保护");
     }
-    if (rows.size() < 2) {
+    return validated(rows);
+  }
+
+  static Sheet validated(List<List<String>> rows) {
+    if (rows.size() < 2 || rows.getFirst().isEmpty()) {
       throw invalid("请提供表头和至少一行数据");
     }
     var labels = rows.removeFirst().stream().map(s -> s.replace("\uFEFF", "").strip()).toList();

@@ -45,6 +45,7 @@ export function SubscribeDialog({
   onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const [people, setPeople] = useState<import('../../lib/monitor').Recipient[]>([])
   const [form, setForm] = useState<SubscriptionForm>(initial)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -235,6 +236,7 @@ export function SubscribeDialog({
         <fieldset>
           <legend>收件人</legend>
           <RecipientPicker
+            onRoutes={setPeople}
             me={me}
             value={form.recipients}
             channels={form.channels}
@@ -244,7 +246,12 @@ export function SubscribeDialog({
         <fieldset>
           <legend>渠道</legend>
           <div className="target-row">
-            <ChannelChoice value={form.channels} onChange={(channels) => set({ channels })} />
+            <ChannelChoice
+              people={people}
+              recipients={form.recipients}
+              value={form.channels}
+              onChange={(channels) => set({ channels })}
+            />
           </div>
           <label className="check">
             <input

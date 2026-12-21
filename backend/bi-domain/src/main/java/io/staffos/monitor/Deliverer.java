@@ -65,6 +65,20 @@ final class Deliverer {
         any = true;
       }
     }
+    if (!duplicate) {
+      for (Channel c : channels) {
+        if (!c.external()) {
+          continue;
+        }
+        if (mail.configured(to.tenant(), to.userId(), c)) {
+          mail.push(
+              itemId == null ? "system" : itemId, to.tenant(), to.userId(), c, title, body.plain());
+          any = true;
+        } else {
+          note = "收件人的企业推送渠道未配置";
+        }
+      }
+    }
     return new Result(any, duplicate, note);
   }
 }

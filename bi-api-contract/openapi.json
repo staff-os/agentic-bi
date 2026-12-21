@@ -1026,6 +1026,10 @@
           "builtIn" : {
             "type" : "boolean"
           },
+          "connector" : {
+            "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
+            "type" : "string"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -1939,6 +1943,9 @@
             "type" : "array"
           },
           "name" : {
+            "type" : "string"
+          },
+          "parentId" : {
             "type" : "string"
           }
         },
@@ -3503,6 +3510,17 @@
         },
         "type" : "object"
       },
+      "Option" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Options" : {
         "properties" : {
           "dataSources" : {
@@ -4044,6 +4062,12 @@
           "name" : {
             "type" : "string"
           },
+          "routes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "user" : {
             "type" : "string"
           }
@@ -4117,6 +4141,40 @@
           },
           "policy" : {
             "$ref" : "#/components/schemas/MetricPolicy"
+          }
+        },
+        "type" : "object"
+      },
+      "Request" : {
+        "properties" : {
+          "applicant" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "groupName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4492,6 +4550,17 @@
         },
         "type" : "object"
       },
+      "SnapshotOption" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SourceOption" : {
         "properties" : {
           "builtIn" : {
@@ -4587,6 +4656,10 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "channel" : {
+            "enum" : [ "INBOX", "EMAIL", "WECOM", "DINGTALK", "FEISHU", "WEBHOOK" ],
+            "type" : "string"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -4639,6 +4712,17 @@
             "type" : "array"
           },
           "tenant" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Submission" : {
+        "properties" : {
+          "groupId" : {
+            "type" : "string"
+          },
+          "reason" : {
             "type" : "string"
           }
         },
@@ -5026,6 +5110,12 @@
             },
             "type" : "array"
           },
+          "snapshots" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SnapshotOption"
+            },
+            "type" : "array"
+          },
           "supportsSchema" : {
             "type" : "boolean"
           },
@@ -5090,6 +5180,9 @@
             "type" : "array"
           },
           "name" : {
+            "type" : "string"
+          },
+          "parentId" : {
             "type" : "string"
           },
           "tenant" : {
@@ -7117,6 +7210,40 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TablePreview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/snapshot" : {
+      "post" : {
+        "operationId" : "pullSnapshot",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataSourceView"
                 }
               }
             },
@@ -9506,6 +9633,102 @@
           }
         },
         "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/requests" : {
+      "get" : {
+        "operationId" : "accessRequests",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "review",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Request"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "access-request-controller" ]
+      },
+      "post" : {
+        "operationId" : "submitAccessRequest",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Submission"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "access-request-controller" ]
+      }
+    },
+    "/api/v1/permissions/requests/options" : {
+      "get" : {
+        "operationId" : "groupOptions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Option"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "access-request-controller" ]
+      }
+    },
+    "/api/v1/permissions/requests/{id}" : {
+      "post" : {
+        "operationId" : "decideAccessRequest",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "approve",
+          "required" : true,
+          "schema" : {
+            "type" : "boolean"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "access-request-controller" ]
       }
     },
     "/api/v1/permissions/users" : {

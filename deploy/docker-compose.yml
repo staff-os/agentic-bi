@@ -28,6 +28,7 @@ services:
         condition: service_healthy
     volumes:
       - ./bi-app.jar:/app/bi-app.jar:ro
+      - ./integrations:/app/integrations:ro
     entrypoint:
       - java
       - -Xms256m
@@ -36,6 +37,8 @@ services:
       - -jar
       - /app/bi-app.jar
     environment:
+      BI_ENTERPRISE_DRIVERS: /app/integrations/drivers
+      SPRING_CONFIG_IMPORT: optional:file:/app/integrations/enterprise.yml
       SERVER_PORT: 8080
       BI_SMTP_HOST: ${BI_SMTP_HOST:-}
       BI_SMTP_PORT: ${BI_SMTP_PORT:-587}

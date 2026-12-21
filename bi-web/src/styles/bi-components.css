@@ -689,7 +689,7 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
-    .bi-artifact-pane {
+    .bi-split-workspace:not(.bi-split-single) .bi-dialogue-pane {
       display: none;
     }
   }

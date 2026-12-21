@@ -1,3 +1,5 @@
+import { AccessPanel } from './AccessPanel'
+import { departmentTree } from '../../lib/permissions'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -56,6 +58,7 @@ export function PeopleTab({
           {notice.text}
         </p>
       )}
+      <AccessPanel groups={groups} onChanged={onChanged} />
       <section aria-labelledby="perm-groups">
         <div className="perm-subhead">
           <h3 id="perm-groups">用户组</h3>
@@ -83,10 +86,13 @@ export function PeopleTab({
               </tr>
             </thead>
             <tbody>
-              {groups.map((g) => (
+              {departmentTree(groups).map(({ group: g, path, depth }) => (
                 <tr key={g.id}>
                   <td>
-                    {g.name}
+                    <span title={path} style={{ paddingInlineStart: Math.min(depth, 6) * 12 }}>
+                      {depth > 0 ? '↳ ' : ''}
+                      {g.name}
+                    </span>
                     {g.description && <div className="muted small">{g.description}</div>}
                   </td>
                   <td>{g.members.length ? g.members.map(userName).join('、') : '—'}</td>
@@ -205,6 +211,7 @@ export function PeopleTab({
 
       {dialog?.kind === 'group' && (
         <GroupDialog
+          groups={groups}
           editing={dialog.group}
           users={users}
           attributes={attributes}

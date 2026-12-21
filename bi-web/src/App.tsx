@@ -1,5 +1,18 @@
 import { Alert, Button, Card, Spinner } from '@heroui/react'
-import { BarChart3, Bell, Eye, EyeOff, Lock, LogOut, Moon, Palette, Sun, User } from 'lucide-react'
+import { useNarrow } from './lib/useNarrow'
+import {
+  Menu,
+  BarChart3,
+  Bell,
+  Eye,
+  EyeOff,
+  Lock,
+  LogOut,
+  Moon,
+  Palette,
+  Sun,
+  User,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/chat/ChatView'
@@ -285,6 +298,8 @@ export function App() {
   const [current, setCurrent] = useState<string | null>(null)
   // Data a new task starts limited to.
   const [pinned, setPinned] = useState<PinnedDataset[]>([])
+  const mobile = useNarrow(760)
+  const drawer = useRef<HTMLDialogElement>(null)
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < NARROW)
   const org = (ORG_TABS as string[]).includes(tab)
 
@@ -636,11 +651,53 @@ export function App() {
     </>
   )
 
+  const sidebar = (
+    <Sidebar
+      embedded={hideChrome}
+      space={org ? 'org' : 'mine'}
+      onSpaceChange={hideChrome ? (s) => go(s === 'org' ? 'catalog' : 'chat') : undefined}
+      page={tab}
+      orgTabs={orgTabs}
+      onNavigate={(p) => {
+        drawer.current?.close()
+        go(p)
+      }}
+      sessions={sessions}
+      current={tab === 'chat' ? current : null}
+      onNewTask={() => {
+        drawer.current?.close()
+        go('chat')
+      }}
+      onOpenSession={(id) => {
+        drawer.current?.close()
+        setTab('chat')
+        setCurrent(id)
+      }}
+      onSessionChanged={sessionChanged}
+      onSessionDeleted={sessionDeleted}
+      unread={unread}
+      collapsed={!mobile && collapsed}
+      onToggle={() => (mobile ? drawer.current?.close() : setCollapsed((c) => !c))}
+    />
+  )
+  const openNav = (
+    <button
+      type="button"
+      aria-label="打开导航"
+      aria-haspopup="dialog"
+      className="bi-nav-open"
+      onClick={() => drawer.current?.showModal()}
+    >
+      <Menu size={19} aria-hidden="true" />
+      {hideChrome && <span>{TAB_TITLES[tab]}</span>}
+    </button>
+  )
   return (
     <div className="app flex h-screen flex-col bg-background text-foreground">
       {!hideChrome && (
         <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-separator bg-surface px-4 sm:px-5">
-          <div className="flex items-center gap-2.5">
+          {mobile && openNav}
+          <div className="bi-brand flex items-center gap-2.5">
             <BrandMark />
             <h1 className="m-0 text-[15px] font-bold tracking-tight text-foreground">智析 BI</h1>
           </div>
@@ -742,31 +799,19 @@ export function App() {
         </header>
       )}
 
+      {mobile && hideChrome && openNav}
       <div
         className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
           collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[240px_1fr]'
         }`}
       >
-        <Sidebar
-          embedded={hideChrome}
-          space={org ? 'org' : 'mine'}
-          onSpaceChange={hideChrome ? (s) => go(s === 'org' ? 'catalog' : 'chat') : undefined}
-          page={tab}
-          orgTabs={orgTabs}
-          onNavigate={(p) => go(p)}
-          sessions={sessions}
-          current={tab === 'chat' ? current : null}
-          onNewTask={() => go('chat')}
-          onOpenSession={(id) => {
-            setTab('chat')
-            setCurrent(id)
-          }}
-          onSessionChanged={sessionChanged}
-          onSessionDeleted={sessionDeleted}
-          unread={unread}
-          collapsed={collapsed}
-          onToggle={() => setCollapsed((c) => !c)}
-        />
+        {mobile ? (
+          <dialog className="bi-nav-sheet" ref={drawer} aria-label="工作区导航" closedby="any">
+            {sidebar}
+          </dialog>
+        ) : (
+          sidebar
+        )}
         <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
           {org ? orgContent : mineContent}
         </div>

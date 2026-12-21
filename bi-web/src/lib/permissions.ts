@@ -93,6 +93,7 @@ export interface PolicyRecord {
 export type Attrs = Record<string, string[]>
 
 export interface UserGroup {
+  parentId?: string | null
   id: string
   name: string
   description: string
@@ -105,6 +106,7 @@ export interface UserGroup {
 }
 
 export interface GroupInput {
+  parentId?: string | null
   name: string
   description: string
   members: string[]
@@ -363,6 +365,7 @@ export function attrsProblem(rows: AttrRow[]): string | null {
 }
 
 export interface GroupForm {
+  parentId?: string | null
   name: string
   description: string
   members: string[]
@@ -383,6 +386,7 @@ export function newGroup(): GroupForm {
 export function groupForm(g: UserGroup): GroupForm {
   const rows = attrRows(g.attrs)
   return {
+    parentId: g.parentId,
     name: g.name,
     description: g.description,
     members: [...g.members],
@@ -399,6 +403,7 @@ export function groupProblem(f: GroupForm): string | null {
 
 export function groupInput(f: GroupForm): GroupInput {
   return {
+    parentId: f.parentId,
     name: f.name.trim(),
     description: f.description.trim(),
     members: f.members,
@@ -421,4 +426,34 @@ export function attrSources(u: PermissionUser): { name: string; value: string; f
     }
   }
   return out
+}
+
+export type AccessRequest = {
+  id: string
+  groupId: string
+  groupName: string
+  version: number
+  applicant: string
+  reason: string
+  state: 'PENDING' | 'APPROVED' | 'REJECTED'
+  reviewer: string | null
+  createdAt: string
+}
+export function departmentTree(groups: UserGroup[]) {
+  const result: { group: UserGroup; path: string; depth: number }[] = []
+  function visit(parent: string | null, path: string[]) {
+    for (const group of groups.filter((g) => (g.parentId ?? null) === parent)) {
+      const names = [...path, group.name]
+      result.push({ group, path: names.join(' / '), depth: path.length })
+      visit(group.id, names)
+    }
+  }
+  visit(null, [])
+  return result
+}
+export function addMembers(existing: string[], raw: string, known: string[]) {
+  const ids = raw.split(/[\s,，、;；]+/).filter(Boolean)
+  const invalid = ids.filter((id) => !known.includes(id))
+  if (invalid.length) throw new Error('用户不存在：' + invalid.join('、'))
+  return [...new Set([...existing, ...ids])]
 }
