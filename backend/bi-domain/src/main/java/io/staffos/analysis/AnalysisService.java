@@ -58,7 +58,8 @@ public final class AnalysisService implements DependentAssetProvider {
    * @param query semantic query, for adding to a dashboard
    * @param result rows under the viewer's permissions
    */
-  public record AnalysisRun(SemanticQuery query, QueryResult result) {}
+  public record AnalysisRun(
+      SemanticQuery query, QueryResult result, List<AnalysisCalculations.PivotSummary> summaries) {}
 
   /**
    * A saved analysis in a list.
@@ -143,7 +144,10 @@ public final class AnalysisService implements DependentAssetProvider {
     SemanticModel model = semantics.current();
     LayoutCheck.validate(layout, model, scope);
     SemanticQuery q = LayoutQueries.toQuery(layout);
-    return new AnalysisRun(q, queries.execute(q, scope));
+    if (layout.column() == null && layout.calculations().isEmpty()) {
+      return new AnalysisRun(q, queries.execute(q, scope), List.of());
+    }
+    return new AnalysisCalculations(queries, scope, layout).run(q);
   }
 
   /** The layout for a query, such as an answer's, trimmed to what the viewer can use. */

@@ -66,6 +66,7 @@ export interface CaliberChange {
 }
 
 export interface MetricEntry {
+  offline?: boolean
   key: string
   name: string
   synonyms: string[]
@@ -144,6 +145,7 @@ export interface CaliberEditor {
 }
 
 export interface MetricDetail {
+  offline?: boolean
   key: string
   name: string
   synonyms: string[]
@@ -613,3 +615,13 @@ export function compositeProblem(c: NewComposite, submitting: boolean): string |
   if (submitting && !c.reason.trim()) return '请填写新建原因'
   return null
 }
+
+export type MetricPolicy = { stages: string[][]; effectiveAt?: string }
+export type ReviewProgress = {
+  policy: MetricPolicy
+  votes: { reviewer: string; at: string; comment?: string }[]
+  waiting: string[]
+  ready: boolean
+  canVote: boolean
+}
+export type Steward = { id: string; name: string }

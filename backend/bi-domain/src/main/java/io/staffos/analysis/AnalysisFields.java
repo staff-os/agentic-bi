@@ -131,7 +131,7 @@ public final class AnalysisFields {
   /** The metric's default caliber, when it has one. */
   static Optional<MetricCaliber> live(SemanticModel m, Metric x) {
     String def = x.defaultCaliber();
-    return def == null ? Optional.empty() : m.caliber(def);
+    return def == null || Boolean.TRUE.equals(x.offline()) ? Optional.empty() : m.caliber(def);
   }
 
   /**

@@ -143,7 +143,16 @@ public record DashboardSpec(
    * @param w columns out of 12: 3, 4, 6, 8 or 12
    * @param h height: S, M or L
    */
-  public record Layout(int w, String h) {
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Layout(int w, String h, @Nullable Position box, @Nullable String page) {
+    public Layout(int w, String h) {
+      this(w, h, null, null);
+    }
+
+    public Layout {
+      page = page == null || page.isBlank() || page.strip().equals("首页") ? null : page.strip();
+    }
+
     static Layout defaultFor(@Nullable String kind) {
       if (KPI.equals(kind)) {
         return new Layout(3, "S");
@@ -154,6 +163,9 @@ public record DashboardSpec(
       return new Layout(12, TEXT.equals(kind) ? "S" : "M");
     }
   }
+
+  /** 自由布局使用零起点的列、行和占用行数。 */
+  public record Position(int x, int y, int rows) {}
 
   public static final String KPI = "kpi";
   public static final String LINE = "line";

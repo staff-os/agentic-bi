@@ -133,7 +133,8 @@ class AnalysisServiceTest {
             null,
             100,
             true,
-            "table");
+            "table",
+            java.util.List.of());
     assertThat(service.run(total, SAM).result().total()).isNotNull();
 
     AnalysisLayout weekly =
@@ -148,7 +149,8 @@ class AnalysisServiceTest {
             null,
             100,
             false,
-            "line");
+            "line",
+            java.util.List.of());
     AnalysisRun weeks = service.run(weekly, SAM);
     assertThat(weeks.result().rows()).hasSize(8);
     assertThat(weeks.result().rows().get(0).get("period").toString())
@@ -166,7 +168,8 @@ class AnalysisServiceTest {
             null,
             100,
             false,
-            "table");
+            "table",
+            java.util.List.of());
     assertThat(service.run(yoy, SAM).result().rows().get(0)).containsKey("gmv_wow");
 
     AnalysisLayout pivot =
@@ -181,7 +184,8 @@ class AnalysisServiceTest {
             null,
             100,
             false,
-            "pivot");
+            "pivot",
+            java.util.List.of());
     assertThat(service.run(pivot, SAM).result().rows()).hasSize(3 * 4);
   }
 
@@ -332,7 +336,8 @@ class AnalysisServiceTest {
             null,
             100,
             false,
-            "auto");
+            "auto",
+            java.util.List.of());
     f.store.insert(
         new AnalysisRecord("an-x", "default", "ada", "库存与GMV", "", withStock, true, at, at));
     OpenedAnalysis forAlice = service.open("an-x", ALICE);

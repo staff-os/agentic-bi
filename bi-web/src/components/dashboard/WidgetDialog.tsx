@@ -399,7 +399,10 @@ export function WidgetDialog({
                 value={form.layout.w}
                 onChange={(e) => set({ layout: { ...form.layout, w: Number(e.target.value) } })}
               >
-                {WIDTHS.map((w) => (
+                {(form.layout.box
+                  ? Array.from({ length: 10 }, (_, k) => ({ w: k + 3, label: k + 3 + ' 列' }))
+                  : WIDTHS
+                ).map((w) => (
                   <option key={w.w} value={w.w}>
                     {w.label}
                   </option>
@@ -420,6 +423,16 @@ export function WidgetDialog({
                 ))}
               </select>
             </div>
+          </div>
+          <div className="field">
+            <label htmlFor="wd-page">所在页签</label>
+            <input
+              id="wd-page"
+              maxLength={32}
+              value={form.layout.page ?? ''}
+              placeholder="默认首页，输入新名称可新建页签"
+              onChange={(e) => set({ layout: { ...form.layout, page: e.target.value } })}
+            />
           </div>
           {problem && (submitted || form.metrics.length > 0 || !isData) && (
             <p className="error" role="alert">

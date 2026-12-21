@@ -149,7 +149,19 @@ public final class QueryService {
     return run(compiled, scope, versions.version(compiled.dataSource()));
   }
 
+  /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
+  public QueryResult analysisPage(SemanticQuery query, Scope scope) {
+    var compiled = compile(query, scope);
+    return current(
+        run(compiled, scope, versions.version(compiled.dataSource()), 1000), compiled, scope);
+  }
+
   private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {
+    return run(compiled, scope, dataVersion, limits.previewRows());
+  }
+
+  private QueryResult run(
+      CompiledQuery compiled, Scope scope, String dataVersion, int previewRows) {
     Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
     Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
     if (timeout.compareTo(limits.maxTimeout()) > 0) {
@@ -193,8 +205,7 @@ public final class QueryService {
             compiled.params().stream().map(String::valueOf).toList());
     String resultId = Ids.newId("res");
     store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
-    List<Map<String, Object>> preview =
-        detail.subList(0, Math.min(limits.previewRows(), detail.size()));
+    List<Map<String, Object>> preview = detail.subList(0, Math.min(previewRows, detail.size()));
     return new QueryResult(
         "ok",
         compiled.columns(),

@@ -258,7 +258,8 @@ public final class SpecCompiler {
             m.polarity(),
             caliberId,
             existing.map(Metric::owner).orElse(owner),
-            List.of()));
+            List.of(),
+            existing.map(Metric::offline).orElse(null)));
   }
 
   private static @Nullable Aggregation agg(@Nullable AggSpec a) {

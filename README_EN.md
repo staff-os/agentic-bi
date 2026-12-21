@@ -156,6 +156,7 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 ## Roadmap
 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
+- [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
 - [ ] **MCP Server**: Expose semantic queries, metric catalog, and verified attribution as standard MCP tools for external agents.
 - [ ] **Vector & Graph Semantic Retrieval**: Integrate `pgvector` / Neo4j for large-scale metric and business term recall.
 - [ ] **Isolated Python Analytics Sandbox**: Statistical anomaly detection, forecasting, and advanced diagnostics.

@@ -45,7 +45,7 @@ export interface Widget {
   title: string
   query?: SemanticQuery
   text?: string
-  layout: { w: number; h: Height }
+  layout: { w: number; h: Height; page?: string; box?: { x: number; y: number; rows: number } }
   followTime: boolean
   linkage: boolean
 }

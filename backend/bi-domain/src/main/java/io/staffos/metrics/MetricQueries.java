@@ -68,7 +68,7 @@ public final class MetricQueries {
     store.changes().stream().filter(CaliberChange::open).forEach(c -> open.put(c.metric(), c));
     List<MetricEntry> out = new ArrayList<>();
     for (Metric x : m.metrics()) {
-      if (!SemanticSearch.queryable(m, x, scope)) {
+      if (!inspectable(m, x, scope)) {
         continue;
       }
       MetricCaliber c = current(m, x);
@@ -87,7 +87,8 @@ public final class MetricQueries {
               c == null ? null : c.id(),
               c == null ? "" : CaliberText.describe(c, m),
               change == null ? null : status(change.status()),
-              false));
+              false,
+              Boolean.TRUE.equals(x.offline())));
     }
     if (Access.steward(scope)) {
       for (CompositeDefinition d : store.composites()) {
@@ -109,7 +110,8 @@ public final class MetricQueries {
                 null,
                 first == null ? "" : candidateText(m, d, first),
                 first == null ? null : status(first.status()),
-                true));
+                true,
+                false));
       }
     }
     return out;
@@ -155,6 +157,7 @@ public final class MetricQueries {
         metric.unit(),
         metric.format(),
         metric.owner(),
+        Boolean.TRUE.equals(metric.offline()),
         currentView,
         lineage(m, metric, current, open),
         versions,
@@ -176,7 +179,7 @@ public final class MetricQueries {
   public List<Replay.Compared> trend(Scope scope, String key) {
     SemanticModel m = semantics.current();
     Metric metric = metric(m, key, scope);
-    if (current(m, metric) == null) {
+    if (Boolean.TRUE.equals(metric.offline()) || current(m, metric) == null) {
       return List.of();
     }
     return replayer.trend(m, key, scope);
@@ -254,7 +257,7 @@ public final class MetricQueries {
 
   /** A visible metric, or for a data steward a new composite metric under review. */
   Metric metric(SemanticModel m, String key, Scope scope) {
-    Optional<Metric> found = m.metric(key).filter(x -> SemanticSearch.queryable(m, x, scope));
+    Optional<Metric> found = m.metric(key).filter(x -> inspectable(m, x, scope));
     if (found.isPresent()) {
       return found.get();
     }
@@ -266,6 +269,45 @@ public final class MetricQueries {
       }
     }
     throw new BiException(ErrorCode.NOT_FOUND, "指标 " + key + " 不存在或你没有权限查看");
+  }
+
+  private static boolean inspectable(SemanticModel m, Metric x, Scope scope) {
+    return SemanticSearch.queryable(m, x, scope)
+        || (Access.steward(scope)
+            && Boolean.TRUE.equals(x.offline())
+            && SemanticSearch.queryable(m, x.governed(x.owner(), false), scope));
+  }
+
+  public Replay compare(Scope scope, String key, int left, int right) {
+    var model = semantics.current();
+    metric(model, key, scope);
+    if (left == right) {
+      throw DefinitionCheck.invalid("请选择两个不同版本");
+    }
+    // 仅在本次试算的内存副本中装入历史口径，绝不改变线上默认版本。
+    var trial = model.toBuilder();
+    for (int version : List.of(left, right)) {
+      String id = key + "@v" + version;
+      MetricCaliber caliber = model.caliber(id).orElse(null);
+      if (caliber == null) {
+        Access.requireSteward(scope);
+        var pending =
+            store
+                .change(id)
+                .filter(CaliberChange::open)
+                .orElseThrow(() -> DefinitionCheck.invalid("口径版本不存在"));
+        caliber =
+            pending
+                .definition()
+                .toCaliber(
+                    key, version, pending.dataset(), pending.reason(), CaliberStatus.DRAFT, null);
+      }
+      if (caliber.status() != CaliberStatus.ACTIVE) {
+        Access.requireSteward(scope);
+        trial.putCaliber(caliber.withStatus(CaliberStatus.ACTIVE, null));
+      }
+    }
+    return replayer.compare(trial.build(), key, key + "@v" + left, key + "@v" + right, null, scope);
   }
 
   static @Nullable MetricCaliber current(SemanticModel m, Metric metric) {

@@ -1,3 +1,5 @@
+import { PolicyEditor } from './Governance'
+import type { MetricPolicy } from '../../lib/metrics'
 import { Button } from '@heroui/react'
 import { Play, Sparkles } from 'lucide-react'
 import { useState } from 'react'
@@ -30,6 +32,7 @@ export function CompositeDialog({
 }) {
   const [form, setForm] = useState<NewComposite>(blankComposite)
   const [synonyms, setSynonyms] = useState('')
+  const [policy, setPolicy] = useState<MetricPolicy>()
   const [dimension, setDimension] = useState(dimensions[0]?.key ?? '')
   const [preview, setPreview] = useState<Replay | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -55,7 +58,7 @@ export function CompositeDialog({
     setError(null)
     try {
       if (submitting) {
-        await api.metrics.createComposite(request(), dimension)
+        await api.metrics.createComposite(request(), dimension, policy)
         onCreated(form.key.trim())
         onClose()
       } else {
@@ -290,6 +293,7 @@ export function CompositeDialog({
           />
         )}
 
+        <PolicyEditor value={policy} change={setPolicy} />
         {error && (
           <p className="error m-0" role="alert">
             {error}

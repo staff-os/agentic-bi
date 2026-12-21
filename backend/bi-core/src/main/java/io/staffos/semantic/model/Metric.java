@@ -33,7 +33,10 @@ public record Metric(
     Polarity polarity,
     @Nullable String defaultCaliber,
     String owner,
-    List<String> dependsOn) {
+    List<String> dependsOn,
+    @com.fasterxml.jackson.annotation.JsonInclude(
+            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        @Nullable Boolean offline) {
   public Metric {
     synonyms = io.staffos.common.Copies.list(synonyms);
     dependsOn = io.staffos.common.Copies.list(dependsOn);
@@ -53,7 +56,8 @@ public record Metric(
         polarity,
         caliberId,
         owner,
-        dependsOn);
+        dependsOn,
+        offline);
   }
 
   /** The same metric with one more synonym. */
@@ -74,6 +78,24 @@ public record Metric(
         polarity,
         defaultCaliber,
         owner,
-        dependsOn);
+        dependsOn,
+        offline);
+  }
+
+  public Metric governed(String nextOwner, boolean disabled) {
+    return new Metric(
+        key,
+        name,
+        synonyms,
+        description,
+        domain,
+        type,
+        unit,
+        format,
+        polarity,
+        defaultCaliber,
+        nextOwner,
+        dependsOn,
+        disabled ? Boolean.TRUE : null);
   }
 }

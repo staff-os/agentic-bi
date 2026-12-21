@@ -44,3 +44,5 @@
 修改模型接入、计划恢复、周报复核和文件更新时，回归 CompatibleLlmClientTest、QuestionParserTest、FollowUpTest、AgentServiceTest、OperationsTest、GovernanceApiTest、DatasetApiTest 和 @operations。模型与邮件使用本地替身，定时刷新使用测试临时目录。
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
+
+第二阶段回归包括 DashboardCodecTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。验证交叉表比率小计时按原口径重算，定时发布使用隔离元数据库和测试时钟。

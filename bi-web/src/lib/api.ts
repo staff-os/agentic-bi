@@ -488,6 +488,21 @@ function metricApi() {
   const post = <T>(path: string, body?: unknown) =>
     call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
   return {
+    reviewers: () => call<import('./metrics').Steward[]>(base + '/reviewers'),
+    manage: (
+      key: string,
+      body: {
+        owner: string
+        offline: boolean
+        expectedOwner: string
+        expectedOffline: boolean
+        reason: string
+      },
+    ) => post<MetricDetail>(one(key) + '/manage', body),
+    progress: (key: string, v: number) =>
+      call<import('./metrics').ReviewProgress | undefined>(change(key, v) + '/progress'),
+    compare: (key: string, left: number, right: number) =>
+      call<Replay>(one(key) + '/compare?left=' + left + '&right=' + right),
     list: () => call<MetricEntry[]>(base),
     reviews: () => call<CaliberReview[]>(`${base}/reviews`),
     get: (key: string) => call<MetricDetail>(one(key)),
@@ -503,8 +518,16 @@ function metricApi() {
       call<undefined>(change(key, version), { method: 'DELETE' }),
     replay: (key: string, version: number, dimension?: string) =>
       post<Replay>(`${change(key, version)}/replay`, { dimension: dimension || null }),
-    submit: (key: string, version: number, dimension?: string) =>
-      post<CaliberChange>(`${change(key, version)}/submit`, { dimension: dimension || null }),
+    submit: (
+      key: string,
+      version: number,
+      dimension?: string,
+      policy?: import('./metrics').MetricPolicy,
+    ) =>
+      post<CaliberChange>(`${change(key, version)}/submit`, {
+        ...(policy ? { policy } : {}),
+        dimension: dimension || null,
+      }),
     withdraw: (key: string, version: number) =>
       post<CaliberChange>(`${change(key, version)}/withdraw`),
     approve: (key: string, version: number, comment?: string) =>
@@ -512,13 +535,29 @@ function metricApi() {
     reject: (key: string, version: number, comment: string) =>
       post<CaliberChange>(`${change(key, version)}/reject`, { comment }),
     rollback: (key: string, reason: string) => post<unknown>(`${one(key)}/rollback`, { reason }),
-    createComposite: (metric: NewComposite, dimension?: string) =>
-      post<CaliberChange>(`${base}/composites`, { metric, dimension: dimension || null }),
+    createComposite: (
+      metric: NewComposite,
+      dimension?: string,
+      policy?: import('./metrics').MetricPolicy,
+    ) =>
+      post<CaliberChange>(`${base}/composites`, {
+        metric,
+        ...(policy ? { policy } : {}),
+        dimension: dimension || null,
+      }),
     previewComposite: (metric: NewComposite, dimension?: string) =>
       post<Replay>(`${base}/composites/preview`, { metric, dimension: dimension || null }),
     atomicOptions: () => call<AtomicDatasetOption[]>(`${base}/atomics/options`),
-    createAtomic: (metric: NewAtomic, dimension?: string) =>
-      post<CaliberChange>(`${base}/atomics`, { metric, dimension: dimension || null }),
+    createAtomic: (
+      metric: NewAtomic,
+      dimension?: string,
+      policy?: import('./metrics').MetricPolicy,
+    ) =>
+      post<CaliberChange>(`${base}/atomics`, {
+        metric,
+        ...(policy ? { policy } : {}),
+        dimension: dimension || null,
+      }),
     previewAtomic: (metric: NewAtomic, dimension?: string) =>
       post<Replay>(`${base}/atomics/preview`, { metric, dimension: dimension || null }),
   }

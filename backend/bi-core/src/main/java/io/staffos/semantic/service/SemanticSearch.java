@@ -92,7 +92,7 @@ public final class SemanticSearch {
     String s = sentence.toLowerCase(Locale.ROOT);
     List<Hit> hits = new ArrayList<>();
     for (Metric m : model.metrics()) {
-      if (!visible(model, m.domain(), scope)) {
+      if (Boolean.TRUE.equals(m.offline()) || !visible(model, m.domain(), scope)) {
         continue;
       }
       contains(hits, Kind.METRIC, m.key(), m.name(), "", "name", m.name(), s);
@@ -151,7 +151,10 @@ public final class SemanticSearch {
   private static boolean queryable(
       SemanticModel model, Metric metric, Scope scope, Set<String> path) {
     String id = metric.defaultCaliber();
-    if (id == null || !visible(model, metric.domain(), scope) || !path.add(metric.key())) {
+    if (Boolean.TRUE.equals(metric.offline())
+        || id == null
+        || !visible(model, metric.domain(), scope)
+        || !path.add(metric.key())) {
       return false;
     }
     try {

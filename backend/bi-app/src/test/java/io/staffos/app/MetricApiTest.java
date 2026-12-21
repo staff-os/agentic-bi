@@ -107,6 +107,12 @@ class MetricApiTest extends ApiTestSupport {
                 ada,
                 q("{'comment':'同意'}")));
     assertThat((String) JsonPath.read(approved, "$.status")).isEqualTo("ACTIVE");
+    mvc.perform(as(get("/api/v1/metrics/refund_amount/compare?left=1&right=2"), sam))
+        .andExpect(status().isOk())
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath(
+                    "$.weeks.length()")
+                .value(8));
     String detail = body(as(get("/api/v1/metrics/refund_amount"), sam));
     assertThat((String) JsonPath.read(detail, "$.current.caliberId")).isEqualTo("refund_amount@v2");
     assertThat((Boolean) JsonPath.read(detail, "$.actions.rollback")).isTrue();

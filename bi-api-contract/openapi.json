@@ -27,6 +27,12 @@
       },
       "AnalysisLayout" : {
         "properties" : {
+          "calculations" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Calculation"
+            },
+            "type" : "array"
+          },
           "chart" : {
             "type" : "string"
           },
@@ -84,6 +90,12 @@
           },
           "result" : {
             "$ref" : "#/components/schemas/QueryResult"
+          },
+          "summaries" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PivotSummary"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -215,6 +227,9 @@
           },
           "metric" : {
             "$ref" : "#/components/schemas/NewAtomic"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/MetricPolicy"
           }
         },
         "type" : "object"
@@ -314,6 +329,30 @@
           },
           "field" : {
             "$ref" : "#/components/schemas/FieldSpec"
+          }
+        },
+        "type" : "object"
+      },
+      "Calculation" : {
+        "properties" : {
+          "by" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "op" : {
+            "type" : "string"
+          },
+          "window" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -673,6 +712,9 @@
           },
           "metric" : {
             "$ref" : "#/components/schemas/NewComposite"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/MetricPolicy"
           }
         },
         "type" : "object"
@@ -2014,7 +2056,13 @@
       },
       "Layout" : {
         "properties" : {
+          "box" : {
+            "$ref" : "#/components/schemas/Position"
+          },
           "h" : {
+            "type" : "string"
+          },
+          "page" : {
             "type" : "string"
           },
           "w" : {
@@ -2190,6 +2238,26 @@
             "type" : "string"
           },
           "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Management" : {
+        "properties" : {
+          "expectedOffline" : {
+            "type" : "boolean"
+          },
+          "expectedOwner" : {
+            "type" : "string"
+          },
+          "offline" : {
+            "type" : "boolean"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "reason" : {
             "type" : "string"
           }
         },
@@ -2446,6 +2514,9 @@
           "name" : {
             "type" : "string"
           },
+          "offline" : {
+            "type" : "boolean"
+          },
           "owner" : {
             "type" : "string"
           },
@@ -2507,6 +2578,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "offline" : {
+            "type" : "boolean"
           },
           "pending" : {
             "type" : "string"
@@ -2597,6 +2671,24 @@
           },
           "name" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricPolicy" : {
+        "properties" : {
+          "effectiveAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "stages" : {
+            "items" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3418,6 +3510,24 @@
         },
         "type" : "object"
       },
+      "PivotSummary" : {
+        "properties" : {
+          "keys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "PlanEdits" : {
         "properties" : {
           "addDimensions" : {
@@ -3477,6 +3587,23 @@
         },
         "type" : "object"
       },
+      "Position" : {
+        "properties" : {
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "x" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "y" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "PreviewRequest" : {
         "properties" : {
           "dataset" : {
@@ -3490,6 +3617,32 @@
           },
           "user" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Progress" : {
+        "properties" : {
+          "canVote" : {
+            "type" : "boolean"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/MetricPolicy"
+          },
+          "ready" : {
+            "type" : "boolean"
+          },
+          "votes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Vote"
+            },
+            "type" : "array"
+          },
+          "waiting" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -3686,6 +3839,9 @@
         "properties" : {
           "dimension" : {
             "type" : "string"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/MetricPolicy"
           }
         },
         "type" : "object"
@@ -4116,6 +4272,17 @@
             "type" : "string"
           },
           "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Steward" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -4713,6 +4880,21 @@
         "properties" : {
           "visibility" : {
             "enum" : [ "PRIVATE", "TENANT" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Vote" : {
+        "properties" : {
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "reviewer" : {
             "type" : "string"
           }
         },
@@ -7291,6 +7473,27 @@
         "tags" : [ "metric-controller" ]
       }
     },
+    "/api/v1/metrics/reviewers" : {
+      "get" : {
+        "operationId" : "reviewers",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Steward"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
     "/api/v1/metrics/reviews" : {
       "get" : {
         "operationId" : "listMetricReviews",
@@ -7486,6 +7689,40 @@
         "tags" : [ "metric-controller" ]
       }
     },
+    "/api/v1/metrics/{key}/changes/{version}/progress" : {
+      "get" : {
+        "operationId" : "progress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Progress"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
     "/api/v1/metrics/{key}/changes/{version}/reject" : {
       "post" : {
         "operationId" : "rejectMetricChange",
@@ -7641,6 +7878,84 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/CaliberChange"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/compare" : {
+      "get" : {
+        "operationId" : "compare",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "left",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "right",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "metric-controller" ]
+      }
+    },
+    "/api/v1/metrics/{key}/manage" : {
+      "post" : {
+        "operationId" : "manage",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Management"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MetricDetail"
                 }
               }
             },

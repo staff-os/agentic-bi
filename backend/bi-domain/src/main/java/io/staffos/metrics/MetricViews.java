@@ -38,7 +38,8 @@ public final class MetricViews {
       @Nullable String currentCaliber,
       String definition,
       @Nullable String pending,
-      boolean pendingNew) {}
+      boolean pendingNew,
+      boolean offline) {}
 
   /**
    * A metric's detail page.
@@ -71,6 +72,7 @@ public final class MetricViews {
       String unit,
       String format,
       String owner,
+      boolean offline,
       @Nullable CaliberVersion current,
       MetricLineage lineage,
       List<CaliberVersion> versions,

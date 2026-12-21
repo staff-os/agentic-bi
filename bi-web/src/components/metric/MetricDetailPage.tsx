@@ -17,6 +17,7 @@ import {
 } from '../../lib/metrics'
 import { Chart } from '../Chart'
 import { CaliberEditorPanel } from './CaliberEditorPanel'
+import { Lifecycle, VersionComparison, Progress } from './Governance'
 import { ReviewPanel } from './ReviewPanel'
 
 type Tab = 'definition' | 'versions' | 'uses' | 'trend'
@@ -104,7 +105,11 @@ export function MetricDetailPage({
           )}
         </div>
         <div className="actions">
-          {detail.actions.edit && !editing && (
+          {detail.offline && <span>已下线</span>}
+          {detail.editor && detail.current && !open && !editing && (
+            <Lifecycle detail={detail} changed={changed} />
+          )}
+          {detail.actions.edit && !editing && !detail.offline && (
             <button type="button" className="primary" onClick={() => setEditing(true)}>
               {mineOpen
                 ? open.status === 'review'
@@ -113,7 +118,7 @@ export function MetricDetailPage({
                 : '修改口径'}
             </button>
           )}
-          {detail.actions.rollback && target && (
+          {!detail.offline && detail.actions.rollback && target && (
             <button type="button" onClick={() => setRollingBack(true)}>
               回滚到 v{target.version}
             </button>
@@ -144,8 +149,12 @@ export function MetricDetailPage({
           onClose={() => setEditing(false)}
         />
       )}
-      {open?.status === 'review' && detail.actions.review && (
-        <ReviewPanel detail={detail} version={open} onDecided={changed} />
+      {open?.status === 'review' && detail.editor && (
+        <Progress key={revision} metric={detail.key} version={open.version}>
+          {detail.actions.review && (
+            <ReviewPanel detail={detail} version={open} onDecided={changed} />
+          )}
+        </Progress>
       )}
       <div role="tablist" aria-label="指标详情" className="tabs">
         {tabs.map(([k, label]) => (
@@ -164,7 +173,12 @@ export function MetricDetailPage({
       </div>
       <section role="tabpanel" id={`md-panel-${tab}`} aria-labelledby={`md-tab-${tab}`}>
         {tab === 'definition' && <DefinitionTab detail={detail} onOpenMetric={onOpenMetric} />}
-        {tab === 'versions' && <VersionsTab detail={detail} />}
+        {tab === 'versions' && (
+          <>
+            <VersionComparison detail={detail} />
+            <VersionsTab detail={detail} />
+          </>
+        )}
         {tab === 'uses' && (
           <UsesTab
             detail={detail}

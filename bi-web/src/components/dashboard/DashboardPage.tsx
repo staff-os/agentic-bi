@@ -61,6 +61,8 @@ import { SubscribeDialog } from '../monitor/SubscribeDialog'
 import { BiSelect, EmptyState, StatusChip } from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
+import { CanvasHandle } from './CanvasHandle'
+import { arrange, autoLayout, pageOf, sizeRows } from '../../lib/canvas'
 import { WidgetCard } from './WidgetCard'
 import { WidgetDialog } from './WidgetDialog'
 import { saveFile, useAutoReload, usePresentation } from './viewerHooks'
@@ -90,6 +92,8 @@ export function DashboardPage({
   const [view, setView] = useState<DashboardView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const [page, setPage] = useState('首页')
+  const [preview, setPreview] = useState<Widget[] | null>(null)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<DashboardSpec | null>(null)
   const [visibility, setVisibility] = useState<Visibility>('PRIVATE')
@@ -111,6 +115,17 @@ export function DashboardPage({
   const viewed = view && !editing ? visibleSpec(view) : null
   const auto = useAutoReload(viewed?.autoRefresh ?? 0)
   const presentation = usePresentation(pageRef)
+  const [rotation, setRotation] = useState(0)
+  useEffect(() => {
+    if (!presentation.presenting || !rotation || !view?.published) return
+    const names = [...new Set(view.published.widgets.map(pageOf))]
+    if (names.length < 2) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden)
+        setPage((p) => names[(Math.max(0, names.indexOf(p)) + 1) % names.length] ?? '首页')
+    }, rotation * 1000)
+    return () => window.clearInterval(timer)
+  }, [presentation.presenting, rotation, view])
   const onFreshness = useCallback(
     (widget: string, list: DataFreshness[]) => setFreshness((f) => ({ ...f, [widget]: list })),
     [],
@@ -212,7 +227,11 @@ export function DashboardPage({
 
   const shown = editing ? draft : visibleSpec(view)
   const edit = (next: DashboardSpec) => {
-    setDraft(next)
+    setPreview(null)
+    let widgets = next.widgets
+    for (const name of new Set(widgets.filter((w) => w.layout.box).map(pageOf)))
+      widgets = arrange(widgets, name)
+    setDraft({ ...next, widgets })
     setDirty(true)
   }
 
@@ -319,7 +338,11 @@ export function DashboardPage({
     }
   }
 
-  const widgets = shown?.widgets ?? []
+  const all = shown?.widgets ?? []
+  const pages = [...new Set(all.map(pageOf))]
+  const active = pages.includes(page) ? page : (pages[0] ?? '首页')
+  const widgets = (editing && preview ? preview : all).filter((w) => pageOf(w) === active)
+  const free = widgets.some((w) => w.layout.box)
   const dataWidgets = widgets.filter((w) => w.kind !== 'text')
   const summary =
     !editing && dataWidgets.length > 0 && dataWidgets.every((w) => freshness[w.id])
@@ -332,11 +355,31 @@ export function DashboardPage({
 
   const toolbar = (w: Widget, i: number) => {
     if (!editing || !draft) return undefined
+    const idx = draft.widgets.findIndex((x) => x.id === w.id)
+    const place = (box: import('../../lib/canvas').Rect, commit: boolean) => {
+      const next = arrange(draft.widgets, active, w.id, box)
+      if (commit) edit({ ...draft, widgets: next })
+      else setPreview(next)
+    }
     const setLayout = (patch: Partial<Widget['layout']>) =>
       edit({
         ...draft,
-        widgets: replaceWidget(draft.widgets, { ...w, layout: { ...w.layout, ...patch } }),
+        widgets: replaceWidget(draft.widgets, {
+          ...w,
+          layout: {
+            ...w.layout,
+            ...patch,
+            ...(w.layout.box && patch.h
+              ? { box: { ...w.layout.box, rows: sizeRows[patch.h] } }
+              : {}),
+          },
+        }),
       })
+    const reorder = (step: number) => {
+      const moved = moveWidget(widgets, i, step)
+      let cursor = 0
+      return draft.widgets.map((x) => (pageOf(x) === active ? (moved[cursor++] ?? x) : x))
+    }
     const name = w.title || '组件'
     return (
       <div
@@ -350,7 +393,10 @@ export function DashboardPage({
           value={w.layout.w}
           onChange={(e) => setLayout({ w: Number(e.target.value) })}
         >
-          {WIDTHS.map((x) => (
+          {(free
+            ? Array.from({ length: 10 }, (_, k) => ({ w: k + 3, label: k + 3 + ' 列' }))
+            : WIDTHS
+          ).map((x) => (
             <option key={x.w} value={x.w}>
               宽 {x.label}
             </option>
@@ -368,20 +414,27 @@ export function DashboardPage({
             </option>
           ))}
         </BiSelect>
+        {free && (
+          <>
+            <CanvasHandle widget={w} place={place} />
+            <CanvasHandle widget={w} resize place={place} />
+            <span className="bi-num text-muted">{w.layout.box?.rows} 行</span>
+          </>
+        )}
         <button
           type="button"
-          disabled={i === 0}
+          disabled={free || i === 0}
           aria-label={`前移${name}`}
-          onClick={() => edit({ ...draft, widgets: moveWidget(draft.widgets, i, -1) })}
+          onClick={() => edit({ ...draft, widgets: reorder(-1) })}
           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-surface-tertiary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
-          disabled={i === widgets.length - 1}
+          disabled={free || i === widgets.length - 1}
           aria-label={`后移${name}`}
-          onClick={() => edit({ ...draft, widgets: moveWidget(draft.widgets, i, 1) })}
+          onClick={() => edit({ ...draft, widgets: reorder(1) })}
           className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-surface text-muted hover:bg-surface-tertiary hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -397,7 +450,7 @@ export function DashboardPage({
         <button
           type="button"
           disabled={draft.widgets.length >= 30}
-          onClick={() => edit({ ...draft, widgets: copyWidget(draft.widgets, i) })}
+          onClick={() => edit({ ...draft, widgets: copyWidget(draft.widgets, idx) })}
           className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2 text-xs font-medium text-foreground hover:bg-surface-tertiary disabled:cursor-not-allowed disabled:opacity-40"
         >
           <Copy className="h-3 w-3 text-muted" aria-hidden="true" />
@@ -795,6 +848,61 @@ export function DashboardPage({
         />
       )}
 
+      {(pages.length > 1 || editing) && (
+        <div className="my-3 flex flex-wrap items-center gap-2">
+          {pages.map((p) => (
+            <Button
+              key={p}
+              size="sm"
+              aria-pressed={p === active}
+              variant={p === active ? 'primary' : 'ghost'}
+              onPress={() => setPage(p)}
+            >
+              {p}
+            </Button>
+          ))}
+          {presenting && pages.length > 1 && (
+            <BiSelect
+              aria-label="大屏轮播"
+              size="sm"
+              value={rotation}
+              onChange={(e) => setRotation(Number(e.target.value))}
+              wrapperClassName="ml-auto"
+            >
+              <option value={0}>暂停轮播</option>
+              {[10, 30, 60].map((n) => (
+                <option key={n} value={n}>
+                  每 {n} 秒切换页签
+                </option>
+              ))}
+            </BiSelect>
+          )}
+          {editing && draft && widgets.length > 0 && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-auto"
+              onPress={() =>
+                edit({
+                  ...draft,
+                  widgets: free
+                    ? all.map((x) => (pageOf(x) === active ? autoLayout(x) : x))
+                    : arrange(all, active),
+                })
+              }
+            >
+              {free ? '恢复自动布局' : '自由布局'}
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && draft && (
+        <p className="mb-3 text-xs text-muted">
+          {free
+            ? '拖动十字移动组件，拖动斜箭头调节尺寸。选中手柄后也可以使用方向键。'
+            : '在组件编辑器填写页签名称即可新建页签或移动组件。'}
+        </p>
+      )}
       {widgets.length === 0 && (
         <EmptyState
           title={
@@ -805,7 +913,7 @@ export function DashboardPage({
         />
       )}
 
-      <div className="dashboard-grid grid grid-cols-12 gap-4">
+      <div className={`dashboard-grid grid grid-cols-12 gap-4 ${free ? 'bi-free-grid' : ''}`}>
         {widgets.map((w, i) => (
           <WidgetCard
             key={`${w.id}-${editing ? 'd' : 'p'}`}
@@ -913,7 +1021,12 @@ export function DashboardPage({
           initial={dialog.kind === 'edit' ? dialog.widget : null}
           id={dialog.kind === 'edit' ? dialog.widget.id : newWidgetId(draft.widgets)}
           onSave={(w) => {
-            edit({ ...draft, widgets: replaceWidget(draft.widgets, w) })
+            const next =
+              dialog.kind === 'new' && !w.layout.page && active !== '首页'
+                ? { ...w, layout: { ...w.layout, page: active } }
+                : w
+            setPage(pageOf(next))
+            edit({ ...draft, widgets: replaceWidget(draft.widgets, next) })
             setDialog(null)
           }}
           onClose={() => setDialog(null)}

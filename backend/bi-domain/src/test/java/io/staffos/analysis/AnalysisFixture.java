@@ -112,6 +112,7 @@ final class AnalysisFixture {
         null,
         100,
         false,
-        "auto");
+        "auto",
+        java.util.List.of());
   }
 }

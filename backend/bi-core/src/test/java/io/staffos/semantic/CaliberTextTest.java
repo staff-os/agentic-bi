@@ -142,7 +142,8 @@ class CaliberTextTest {
                 Polarity.HIGHER_BETTER,
                 key + "@v1",
                 "sam",
-                deps))
+                deps,
+                null))
         .putCaliber(composite(expr))
         .build();
   }

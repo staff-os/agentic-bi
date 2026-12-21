@@ -1,3 +1,5 @@
+import { PolicyEditor } from './Governance'
+import type { MetricPolicy } from '../../lib/metrics'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import {
@@ -41,6 +43,7 @@ export function CaliberEditorPanel({
   const [form, setForm] = useState<CaliberForm>(() =>
     toForm(base ?? { filters: [], timeField: '', additivity: 'ADDITIVE' }, draft?.reason ?? ''),
   )
+  const [policy, setPolicy] = useState<MetricPolicy>()
   const [dimension, setDimension] = useState(editor?.dimensions[0]?.key ?? '')
   const [replay, setReplay] = useState<Replay | null>(draft?.replay ?? null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -272,6 +275,7 @@ export function CaliberEditorPanel({
           dimensionName={dimensionName}
         />
       )}
+      {!reviewing && <PolicyEditor value={policy} change={setPolicy} />}
       <div className="actions">
         {!reviewing && (
           <>
@@ -296,7 +300,7 @@ export function CaliberEditorPanel({
                 void run('submit', async () => {
                   if (needForm()) return
                   const v = dirty || version === null ? await save() : version
-                  const r = await api.metrics.submit(detail.key, v, dimension)
+                  const r = await api.metrics.submit(detail.key, v, dimension, policy)
                   setReplay(r.replay)
                   onChanged(`已提交 v${v} 评审，等待其他数据管理员或平台管理员批准`)
                 })

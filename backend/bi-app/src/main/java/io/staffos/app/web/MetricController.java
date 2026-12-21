@@ -1,5 +1,7 @@
 package io.staffos.app.web;
 
+import io.staffos.app.store.MetricGovernance;
+import io.staffos.app.store.MetricGovernance.MetricPolicy;
 import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
@@ -18,6 +20,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -36,7 +40,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class MetricController {
   private final MetricService metrics;
 
-  public MetricController(MetricService metrics) {
+  private final MetricGovernance governance;
+
+  public MetricController(MetricService metrics, MetricGovernance governance) {
+    this.governance = governance;
     this.metrics = metrics;
   }
 
@@ -53,7 +60,7 @@ public class MetricController {
    *
    * @param dimension split last week by this dimension
    */
-  public record ReplayRequest(@Nullable String dimension) {}
+  public record ReplayRequest(@Nullable String dimension, @Nullable MetricPolicy policy) {}
 
   /**
    * A reviewer's decision.
@@ -75,7 +82,8 @@ public class MetricController {
    * @param metric the metric
    * @param dimension split last week by this dimension
    */
-  public record CompositeRequest(NewComposite metric, @Nullable String dimension) {}
+  public record CompositeRequest(
+      NewComposite metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
 
   /**
    * A new atomic metric and the dimension to split its test run by.
@@ -83,11 +91,39 @@ public class MetricController {
    * @param metric the metric
    * @param dimension split last week by this dimension
    */
-  public record AtomicRequest(NewAtomic metric, @Nullable String dimension) {}
+  public record AtomicRequest(
+      NewAtomic metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
 
   @GetMapping
   public List<MetricEntry> listMetrics() {
     return metrics.read().catalog(CurrentScope.get());
+  }
+
+  @GetMapping("/reviewers")
+  public List<MetricGovernance.Steward> reviewers() {
+    return governance.candidates(CurrentScope.get());
+  }
+
+  @PostMapping("/{key}/manage")
+  @Audited("metric.lifecycle")
+  public MetricDetail manage(
+      @PathVariable String key, @RequestBody MetricGovernance.Management op) {
+    governance.manage(CurrentScope.get(), key, op);
+    return metrics.read().detail(CurrentScope.get(), key);
+  }
+
+  @GetMapping("/{key}/compare")
+  public Replay compare(@PathVariable String key, @RequestParam int left, @RequestParam int right) {
+    return metrics.read().compare(CurrentScope.get(), key, left, right);
+  }
+
+  @GetMapping("/{key}/changes/{version}/progress")
+  public ResponseEntity<MetricGovernance.Progress> progress(
+      @PathVariable String key, @PathVariable int version) {
+    return governance
+        .progress(CurrentScope.get(), key, version)
+        .map(ResponseEntity::ok)
+        .orElseGet(() -> ResponseEntity.noContent().build());
   }
 
   @GetMapping("/reviews")
@@ -138,18 +174,21 @@ public class MetricController {
   }
 
   @PostMapping("/{key}/changes/{version}/submit")
+  @Transactional
   @Audited("metric.caliber.submit")
   public CaliberChange submitMetricChange(
       @PathVariable String key,
       @PathVariable int version,
       @RequestBody(required = false) @Nullable ReplayRequest request) {
-    return metrics.submit(CurrentScope.get(), key, version, dimension(request));
+    var c = metrics.submit(CurrentScope.get(), key, version, dimension(request));
+    governance.register(CurrentScope.get(), c, request == null ? null : request.policy());
+    return c;
   }
 
   @PostMapping("/{key}/changes/{version}/withdraw")
   @Audited("metric.caliber.withdraw")
   public CaliberChange withdrawMetricChange(@PathVariable String key, @PathVariable int version) {
-    return metrics.withdraw(CurrentScope.get(), key, version);
+    return governance.withdraw(CurrentScope.get(), key, version);
   }
 
   @PostMapping("/{key}/changes/{version}/approve")
@@ -158,16 +197,15 @@ public class MetricController {
       @PathVariable String key,
       @PathVariable int version,
       @RequestBody(required = false) @Nullable ReviewRequest request) {
-    return metrics.approve(
-        CurrentScope.get(), key, version, request == null ? null : request.comment());
+    return governance.decide(
+        CurrentScope.get(), key, version, true, request == null ? null : request.comment());
   }
 
   @PostMapping("/{key}/changes/{version}/reject")
   @Audited("metric.caliber.reject")
   public CaliberChange rejectMetricChange(
       @PathVariable String key, @PathVariable int version, @RequestBody ReviewRequest request) {
-    return metrics.reject(
-        CurrentScope.get(), key, version, String.valueOf(request.comment()).strip());
+    return governance.decide(CurrentScope.get(), key, version, false, request.comment());
   }
 
   @PostMapping("/{key}/rollback")
@@ -178,11 +216,13 @@ public class MetricController {
   }
 
   @PostMapping("/composites")
+  @Transactional
   @Audited("metric.composite.create")
   public ResponseEntity<CaliberChange> createCompositeMetric(
       @RequestBody CompositeRequest request) {
     Scope scope = CurrentScope.get();
     CaliberChange c = metrics.createComposite(scope, request.metric(), request.dimension());
+    governance.register(scope, c, request.policy());
     return ResponseEntity.status(HttpStatus.CREATED).body(c);
   }
 
@@ -197,10 +237,12 @@ public class MetricController {
   }
 
   @PostMapping("/atomics")
+  @Transactional
   @Audited("metric.atomic.create")
   public ResponseEntity<CaliberChange> createAtomicMetric(@RequestBody AtomicRequest request) {
     Scope scope = CurrentScope.get();
     CaliberChange c = metrics.createAtomic(scope, request.metric(), request.dimension());
+    governance.register(scope, c, request.policy());
     return ResponseEntity.status(HttpStatus.CREATED).body(c);
   }
 

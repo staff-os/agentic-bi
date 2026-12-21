@@ -74,7 +74,7 @@ public class AnalysisController {
     AnalysisRun run = analyses.run(layout, scope);
     return Access.canSeeSql(scope)
         ? run
-        : new AnalysisRun(run.query(), QueryController.masked(run.result()));
+        : new AnalysisRun(run.query(), QueryController.masked(run.result()), run.summaries());
   }
 
   @PostMapping(path = "/analysis/from-query", consumes = MediaType.APPLICATION_JSON_VALUE)

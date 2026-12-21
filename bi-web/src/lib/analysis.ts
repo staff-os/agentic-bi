@@ -61,7 +61,19 @@ export interface LayoutTime {
   compare?: string | null
 }
 
+export interface Calculation {
+  label: string
+  metric: string
+  op: string
+  by: string[]
+  window?: number
+}
+export interface Summary {
+  keys: string[]
+  rows: Record<string, unknown>[]
+}
 export interface AnalysisLayout {
+  calculations?: Calculation[]
   dataset?: string | null
   metrics: string[]
   rows: string[]
@@ -76,6 +88,7 @@ export interface AnalysisLayout {
 }
 
 export interface AnalysisRun {
+  summaries?: Summary[]
   query: SemanticQuery
   result: QueryResult
 }
@@ -546,6 +559,7 @@ export interface Pivot {
   keys: Column[]
   /** Values of the column dimension, in first-seen order, at most {@link MAX_PIVOT_COLUMNS}. */
   values: string[]
+  rawValues?: unknown[]
   /** Metric columns repeated under each value. */
   metrics: Column[]
   lines: { key: unknown[]; cells: unknown[][] }[]
@@ -561,19 +575,27 @@ export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
   const keys = keyNames
     .map((k) => result.columns.find((c) => c.name === k))
     .filter((c): c is Column => !!c)
-  const metrics = result.columns.filter((c) => c.role === 'metric')
-  const all = [...new Set(result.rows.map((r) => String(r[column])))]
-  const values = all.slice(0, MAX_PIVOT_COLUMNS)
+  const metrics = result.columns.filter((c) => c.role === 'metric' || c.role === 'derived')
+  const all = [...new Set(result.rows.map((r) => r[column]))]
+  const rawValues = all.slice(0, MAX_PIVOT_COLUMNS)
+  const values = rawValues.map((x) => String(x ?? '（空）'))
   const lines = new Map<string, { key: unknown[]; cells: unknown[][] }>()
   for (const r of result.rows) {
     const key = keys.map((k) => r[k.name])
     const id = JSON.stringify(key)
     const line = lines.get(id) ?? { key, cells: values.map(() => metrics.map(() => null)) }
-    const at = values.indexOf(String(r[column]))
+    const at = rawValues.indexOf(r[column])
     if (at >= 0) line.cells[at] = metrics.map((m) => r[m.name] ?? null)
     lines.set(id, line)
   }
-  return { keys, values, metrics, lines: [...lines.values()], cut: all.length > values.length }
+  return {
+    keys,
+    values,
+    rawValues,
+    metrics,
+    lines: [...lines.values()],
+    cut: all.length > values.length,
+  }
 }
 
 // ------------------------------------------------------------------ clicking a value
@@ -599,4 +621,74 @@ export function pickActions(f: FieldPanel, dimension: string, value: string): Pi
     })
   }
   return out
+}
+
+export type MatrixRow = { label: string; total: boolean; values: unknown[] }
+export function pivotMatrix(p: Pivot, column: string, summaries: Summary[], flipped: boolean) {
+  const lookup = new Map(
+    summaries.map((group) => [
+      JSON.stringify(group.keys),
+      new Map(group.rows.map((r) => [JSON.stringify(group.keys.map((k) => r[k])), r])),
+    ]),
+  )
+  const names = p.keys.map((k) => k.name)
+  const columns = [...p.values, ...(summaries.length ? ['合计'] : [])]
+  const lines: MatrixRow[] = []
+  const cells = (key: unknown[], depth: number) => {
+    const group = names.slice(0, depth)
+    const get = (by: string[], values: unknown[]) => {
+      const row = lookup.get(JSON.stringify(by))?.get(JSON.stringify(values))
+      return p.metrics.map((m) => row?.[m.name] ?? null)
+    }
+    return [
+      ...(p.rawValues ?? p.values).map((v) => get([...group, column], [...key, v])),
+      get(group, key),
+    ]
+  }
+  function visit(items: Pivot['lines'], level: number) {
+    if (level === names.length || !summaries.length) {
+      for (const item of items) {
+        lines.push({
+          label: item.key.map((v) => String(v ?? '—')).join(' / ') || '全部',
+          total: false,
+          values: [
+            ...item.cells,
+            ...(summaries.length ? [cells(item.key, names.length).at(-1) ?? []] : []),
+          ].flat(),
+        })
+      }
+      return
+    }
+    const groups = new Map<unknown, Pivot['lines']>()
+    for (const item of items) {
+      const v = item.key[level]
+      const list = groups.get(v) ?? []
+      list.push(item)
+      groups.set(v, list)
+    }
+    for (const list of groups.values()) {
+      visit(list, level + 1)
+      if (level + 1 < names.length) {
+        const key = list[0]?.key.slice(0, level + 1) ?? []
+        lines.push({
+          label: key.join(' / ') + ' 小计',
+          total: true,
+          values: cells(key, key.length).flat(),
+        })
+      }
+    }
+  }
+  visit(p.lines, 0)
+  if (summaries.length && names.length)
+    lines.push({ label: '合计', total: true, values: cells([], 0).flat() })
+  if (!flipped) return { headers: columns, lines }
+  const width = p.metrics.length
+  return {
+    headers: lines.map((row) => row.label),
+    lines: columns.map((label, i) => ({
+      label,
+      total: i === columns.length - 1 && summaries.length > 0,
+      values: lines.flatMap((row) => row.values.slice(i * width, (i + 1) * width)),
+    })),
+  }
 }

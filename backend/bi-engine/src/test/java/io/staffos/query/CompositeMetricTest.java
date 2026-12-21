@@ -40,7 +40,8 @@ class CompositeMetricTest {
                 Polarity.HIGHER_BETTER,
                 "aov@v1",
                 "sam",
-                List.of("gmv", "order_cnt")))
+                List.of("gmv", "order_cnt"),
+                null))
         .putCaliber(
             new MetricCaliber(
                 "aov@v1",

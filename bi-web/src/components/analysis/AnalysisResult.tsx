@@ -9,6 +9,8 @@ import {
   effectiveChart,
   pickActions,
   pivot,
+  pivotMatrix,
+  type Summary,
   recommend,
   withShares,
   type AnalysisLayout,
@@ -30,6 +32,7 @@ export function AnalysisResult({
   fields,
   layout,
   result,
+  summaries = [],
   onChart,
   onPick,
 }: {
@@ -37,6 +40,7 @@ export function AnalysisResult({
   /** The layout the result was computed for, with the chart currently chosen. */
   layout: AnalysisLayout
   result: QueryResult
+  summaries?: Summary[]
   onChart: (kind: ChartKind) => void
   onPick: (action: PickAction) => void
 }) {
@@ -184,7 +188,7 @@ export function AnalysisResult({
       )}
 
       {table === 'pivot' ? (
-        <PivotTable result={result} layout={layout} />
+        <PivotTable result={result} layout={layout} summaries={summaries} />
       ) : (
         <DetailTable result={withShares(result, layout, fields)} />
       )}
@@ -308,68 +312,71 @@ function DetailTable({ result }: { result: QueryResult }) {
   )
 }
 
-function PivotTable({ result, layout }: { result: QueryResult; layout: AnalysisLayout }) {
+function PivotTable({
+  result,
+  layout,
+  summaries,
+}: {
+  result: QueryResult
+  layout: AnalysisLayout
+  summaries: Summary[]
+}) {
+  const [flipped, setFlipped] = useState(false)
   const p = pivot(result, layout)
-  if (!p) return null
-  const many = p.metrics.length > 1
+  if (!p || !layout.column) return null
+  const matrix = pivotMatrix(p, layout.column, summaries, flipped)
+  const label = flipped
+    ? result.columns.find((c) => c.name === layout.column)?.label
+    : p.keys.map((k) => k.label).join(' / ')
   return (
     <div className="result flex flex-col gap-2">
+      <div className="bi-inline-row flex-wrap">
+        <button
+          type="button"
+          className="bi-link-btn"
+          aria-pressed={flipped}
+          onClick={() => setFlipped(!flipped)}
+        >
+          行列转置
+        </button>
+        {summaries.length > 0 && (
+          <span className="text-xs text-muted">
+            小计与合计按筛选后的完整指标口径重新计算，窗口与分析计算列不重复汇总。
+          </span>
+        )}
+      </div>
       <div className="bi-table-wrap">
         <table aria-label="交叉表" className="pivot bi-table">
           <thead>
             <tr>
-              {p.keys.map((k) => (
-                <th key={k.name} scope="col" rowSpan={many ? 2 : 1}>
-                  {k.label}
-                </th>
-              ))}
-              {p.values.map((v) => (
-                <th key={v} scope="colgroup" colSpan={p.metrics.length}>
-                  {v}
-                  {!many && p.metrics[0] ? ` · ${p.metrics[0].label}` : ''}
-                </th>
-              ))}
+              <th scope="col">{label || '指标'}</th>
+              {matrix.headers.flatMap((v, i) =>
+                p.metrics.map((m) => (
+                  <th key={i + '-' + m.name} scope="col">
+                    {v} · {m.label}
+                  </th>
+                )),
+              )}
             </tr>
-            {many && (
-              <tr>
-                {p.values.map((v) =>
-                  p.metrics.map((m) => (
-                    <th key={`${v}-${m.name}`} scope="col">
-                      {m.label}
-                    </th>
-                  )),
-                )}
-              </tr>
-            )}
           </thead>
           <tbody>
-            {p.lines.map((line) => (
-              <tr key={JSON.stringify(line.key)}>
-                {line.key.map((v, i) => (
-                  <td key={i} className="font-medium">
-                    {String(v ?? '—')}
-                  </td>
-                ))}
-                {line.cells.map((cell, vi) =>
-                  cell.map((value, mi) => {
-                    const m = p.metrics[mi]
-                    return (
-                      <td key={`${vi}-${mi}`} className="bi-num">
-                        {m ? formatCell(value, m) : '—'}
-                      </td>
-                    )
-                  }),
-                )}
+            {matrix.lines.map((line, i) => (
+              <tr key={i} className={line.total ? 'bg-surface-secondary font-semibold' : ''}>
+                <th scope="row">{line.label}</th>
+                {line.values.map((v, j) => {
+                  const m = p.metrics[j % p.metrics.length]
+                  return (
+                    <td className="bi-num" key={j}>
+                      {m ? formatCell(v, m) : '—'}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {p.cut && (
-        <p className="warning m-0" role="note">
-          列维度的取值超过 50 个，只显示前 50 列。
-        </p>
-      )}
+      {p.cut && <p role="note">列维度只显示前 50 列。</p>}
     </div>
   )
 }

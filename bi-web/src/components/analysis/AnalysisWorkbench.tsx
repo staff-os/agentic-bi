@@ -25,6 +25,7 @@ import { AddToDashboardDialog } from '../dashboard/AddToDashboardDialog'
 import { saveFile } from '../dashboard/viewerHooks'
 import { EmptyState, StatusChip } from '../ui'
 import { ConfigZones, FieldList } from './AnalysisConfig'
+import { Calculations } from './Calculations'
 import { AnalysisResult } from './AnalysisResult'
 import { SaveAnalysisDialog } from './SaveAnalysisDialog'
 
@@ -112,14 +113,19 @@ export function AnalysisWorkbench({
   }, [initial, fields])
 
   const change = (next: AnalysisLayout) => {
-    if (next === layout) return
+    if (next === layout) return next
     setHistory((h) => remember(h, layout))
-    setLayout(next)
+    const allowed = [...next.rows, next.column, next.time.grain ? 'period' : null]
+    const calculations = next.calculations?.filter(
+      (c) => next.metrics.includes(c.metric) && c.by.every((k) => allowed.includes(k)),
+    )
+    const cleaned = calculations ? { ...next, calculations } : next
+    setLayout(cleaned)
+    return cleaned
   }
   /** Applies a change and runs it at once (clicked values, undo). */
   const changeAndRun = (next: AnalysisLayout) => {
-    change(next)
-    void execute(next)
+    void execute(change(next))
   }
   const undo = () => {
     const prev = history[history.length - 1]
@@ -218,7 +224,7 @@ export function AnalysisWorkbench({
               <span>另存为</span>
             </Button>
           )}
-          {canSave && run && (
+          {canSave && run && !ran?.calculations?.length && (
             <Button
               type="button"
               variant="secondary"
@@ -290,6 +296,7 @@ export function AnalysisWorkbench({
             }}
           >
             <ConfigZones fields={fields} layout={layout} onChange={change} />
+            <Calculations layout={layout} fields={fields} change={change} />
             <div className="config-actions flex flex-wrap items-center gap-3 border-t border-separator/70 pt-3">
               <Button
                 type="submit"
@@ -323,6 +330,7 @@ export function AnalysisWorkbench({
               fields={fields}
               layout={shownLayout}
               result={run.result}
+              summaries={run.summaries}
               onChart={(chart) => change({ ...layout, chart })}
               onPick={(a) => changeAndRun(a.apply(shownLayout))}
             />

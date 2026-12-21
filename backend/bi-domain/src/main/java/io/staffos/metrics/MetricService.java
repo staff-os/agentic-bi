@@ -78,6 +78,9 @@ public final class MetricService {
     Access.requireSteward(scope);
     SemanticModel m = semantics.current();
     Metric metric = visibleMetric(m, key, scope);
+    if (Boolean.TRUE.equals(metric.offline())) {
+      throw DefinitionCheck.invalid("指标已下线，请先恢复");
+    }
     if (openChange(key) != null) {
       throw new BiException(ErrorCode.CONFLICT, "这个指标已有未完成的口径修改，请先处理它");
     }
@@ -229,6 +232,9 @@ public final class MetricService {
     String why = DefinitionCheck.reason(reason);
     SemanticModel m = semantics.current();
     Metric metric = visibleMetric(m, key, scope);
+    if (Boolean.TRUE.equals(metric.offline())) {
+      throw DefinitionCheck.invalid("指标已下线，请先恢复");
+    }
     if (openChange(key) != null) {
       throw new BiException(ErrorCode.CONFLICT, "这个指标有未完成的口径修改，请先处理它再回滚");
     }
@@ -684,7 +690,8 @@ public final class MetricService {
             existing.polarity(),
             existing.defaultCaliber(),
             existing.owner(),
-            MetricExpression.metrics(expression));
+            MetricExpression.metrics(expression),
+            existing.offline());
       }
       return existing;
     }

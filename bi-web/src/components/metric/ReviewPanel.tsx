@@ -43,7 +43,11 @@ export function ReviewPanel({
     setError(null)
     try {
       if (what === 'approve') {
-        await api.metrics.approve(detail.key, version.version, comment.trim())
+        const result = await api.metrics.approve(detail.key, version.version, comment.trim())
+        if (result.status === 'REVIEW') {
+          onDecided('已记录批准意见，请查看审批进度和生效时间')
+          return
+        }
         onDecided(`已批准 ${version.caliberId}，现在是「${detail.name}」的当前口径`)
       } else {
         await api.metrics.reject(detail.key, version.version, comment.trim())

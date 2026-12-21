@@ -47,7 +47,11 @@ final class Binder {
           "dimension");
 
   Metric metric(SemanticModel model, String name, Scope scope) {
-    return bind(model, name, scope, model.metrics(), METRIC);
+    Metric metric = bind(model, name, scope, model.metrics(), METRIC);
+    if (Boolean.TRUE.equals(metric.offline())) {
+      throw new BiException(ErrorCode.UNKNOWN_FIELD, "指标已下线，请选择其他指标");
+    }
+    return metric;
   }
 
   Dimension dimension(SemanticModel model, String name, Scope scope) {

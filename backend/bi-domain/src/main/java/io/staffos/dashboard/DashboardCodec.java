@@ -146,12 +146,24 @@ public final class DashboardCodec {
     JsonNode l = n.get("layout");
     if (l != null && !l.isNull()) {
       object(l, "widget.layout");
-      keys(l, Set.of("w", "h"), "widget.layout");
+      keys(l, Set.of("w", "h", "box", "page"), "widget.layout");
       JsonNode w = l.get("w");
       if (w == null || !w.isInt()) {
         throw invalid("widget.layout", "组件宽度必须是整数");
       }
-      layout = new Layout(w.intValue(), text(l, "h", ""));
+      var box = l.get("box");
+      DashboardSpec.Position pos = null;
+      if (box != null && !box.isNull()) {
+        object(box, "widget.layout.box");
+        keys(box, Set.of("x", "y", "rows"), "widget.layout.box");
+        if (!box.path("x").isInt() || !box.path("y").isInt() || !box.path("rows").isInt()) {
+          throw invalid("widget.layout.box", "位置和高度必须是整数");
+        }
+        pos =
+            new DashboardSpec.Position(
+                box.get("x").asInt(), box.get("y").asInt(), box.get("rows").asInt());
+      }
+      layout = new Layout(w.intValue(), text(l, "h", ""), pos, text(l, "page", ""));
     }
     JsonNode text = n.get("text");
     return new Widget(

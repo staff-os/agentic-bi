@@ -151,7 +151,8 @@ public final class LayoutQueries {
             sort,
             limitFor(q.limit()),
             total,
-            "auto");
+            "auto",
+            java.util.List.of());
     return new FromQuery(layout, dropped);
   }
 

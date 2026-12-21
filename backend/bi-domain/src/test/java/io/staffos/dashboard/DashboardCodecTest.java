@@ -77,4 +77,27 @@ class DashboardCodecTest {
     assertThatThrownBy(() -> codec.state(codec.tree("{\"refresh\":\"yes\"}")))
         .hasMessageContaining("true 或 false");
   }
+
+  @Test
+  void gridCoordinatesSurviveAndCollisionsStayOnOneTab() {
+    String widget =
+        "{'id':'k','kind':'text','text':'交易','layout':{'w':5,'h':'M','box':{'x':2,'y':1,'rows':6},'page':'概览'}}";
+    String raw =
+        ("{'title':'月报','widgets':["
+                + widget
+                + ","
+                + widget.replace("'k'", "'z'").replace("概览", "明细")
+                + "]}")
+            .replace('\'', '"');
+    var spec = codec.read(raw);
+    DashboardRules.validate(spec, fx.semantics.current());
+    assertThat(codec.read(codec.write(spec))).isEqualTo(spec);
+    assertThatThrownBy(() ->
+            DashboardRules.validate(codec.read(raw.replace("明细", "概览")), fx.semantics.current()))
+        .hasMessageContaining("重叠");
+    assertThatThrownBy(() ->
+            DashboardRules.validate(
+                codec.read(raw.replace("\"x\":2", "\"x\":8")), fx.semantics.current()))
+        .hasMessageContaining("画布");
+  }
 }

@@ -2204,6 +2204,28 @@
   }
 
   /* Dashboard widget heights, dialog layout & presentation/print modes */
+  .bi-free-grid {
+    grid-auto-rows: 48px;
+  }
+
+  .dashboard-grid.bi-free-grid .widget {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .dashboard-grid.bi-free-grid .widget .widget-body .chart {
+    height: 100%;
+    min-height: 180px;
+  }
+
+  .bi-free-grid .widget-tools {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background-color: var(--surface-secondary);
+  }
+
   .widget.h-S {
     min-height: 150px;
   }
@@ -2829,7 +2851,12 @@
       grid-template-columns: minmax(0, 1fr);
     }
 
+    .bi-free-grid {
+      grid-auto-rows: auto;
+    }
+
     .dashboard-grid .widget {
+      grid-row: auto !important;
       grid-column: auto !important;
     }
 

@@ -38,7 +38,18 @@ class LayoutCheckTest {
       int limit,
       String chart) {
     return new AnalysisLayout(
-        null, metrics, rows, column, time, filters, conditions, sort, limit, false, chart);
+        null,
+        metrics,
+        rows,
+        column,
+        time,
+        filters,
+        conditions,
+        sort,
+        limit,
+        false,
+        chart,
+        java.util.List.of());
   }
 
   private void rejects(AnalysisLayout l, Scope s, String message) {
@@ -102,7 +113,8 @@ class LayoutCheckTest {
             null,
             10,
             false,
-            "auto"),
+            "auto",
+            java.util.List.of()),
         ALICE,
         "数据集「ds_inventory」不存在");
   }
@@ -243,7 +255,8 @@ class LayoutCheckTest {
             new LayoutSort("stock_qty", true),
             100,
             false,
-            "auto");
+            "auto",
+            java.util.List.of());
 
     LayoutQueries.FromQuery forAlice = LayoutCheck.prune(saved, model, ALICE);
 

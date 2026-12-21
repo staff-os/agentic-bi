@@ -207,6 +207,7 @@ export function MetricsView({
                   <td className="text-xs text-muted">{m.unit || '—'}</td>
                   <td className="mono text-xs text-muted">{versionOf(m.currentCaliber)}</td>
                   <td>
+                    {m.offline && <StatusChip>已下线</StatusChip>}
                     {catalogStatus(m) && (
                       <StatusChip
                         color={m.pending === 'review' ? 'warning' : 'default'}
@@ -256,7 +257,7 @@ export function MetricsView({
       {creating === 'composite' && (
         <CompositeDialog
           metrics={(rows ?? [])
-            .filter((m) => m.type === 'atomic' && m.currentCaliber)
+            .filter((m) => m.type === 'atomic' && !m.offline && m.currentCaliber)
             .map((m) => ({ key: m.key, name: m.name }))}
           dimensions={(catalog?.dimensions ?? []).map((d) => ({ key: d.key, name: d.name }))}
           onCreated={(key) => {

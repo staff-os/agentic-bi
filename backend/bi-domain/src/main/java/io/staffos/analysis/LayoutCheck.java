@@ -30,6 +30,7 @@ public final class LayoutCheck {
   /** Throws a plain-language error for the first problem in the layout. */
   public static void validate(AnalysisLayout l, SemanticModel m, Scope scope) {
     fields(l, m, scope);
+    AnalysisCalculations.validate(l);
     time(l.time());
     filters(l, m);
     conditions(l);

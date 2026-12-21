@@ -80,6 +80,26 @@ public final class DashboardRules {
       }
       validateWidget(w);
     }
+    validatePositions(spec.widgets());
+  }
+
+  private static void validatePositions(List<Widget> widgets) {
+    var occupied = new java.util.HashMap<String, Set<Integer>>();
+    for (Widget w : widgets) {
+      var l = w.layout();
+      var box = l.box();
+      if (box == null) {
+        continue;
+      }
+      var cells = occupied.computeIfAbsent(l.page(), ignored -> new HashSet<>());
+      for (int y = box.y(); y < box.y() + box.rows(); y++) {
+        for (int x = box.x(); x < box.x() + l.w(); x++) {
+          if (!cells.add(y * 12 + x)) {
+            throw invalid("widgets", "同一页签中的组件不能重叠");
+          }
+        }
+      }
+    }
   }
 
   private static void validateFilters(DashboardSpec spec, SemanticModel model) {
@@ -110,10 +130,7 @@ public final class DashboardRules {
     if (w.title().length() > MAX_TITLE) {
       throw invalid(field, "组件标题最多 " + MAX_TITLE + " 个字");
     }
-    Layout l = w.layout();
-    if (!WIDTHS.contains(l.w()) || !HEIGHTS.contains(l.h())) {
-      throw invalid(field, "组件尺寸不正确");
-    }
+    validateLayout(w.layout(), field);
     if (w.textual()) {
       String text = w.text();
       if (text == null || text.isBlank() || text.length() > MAX_TEXT) {
@@ -282,5 +299,28 @@ public final class DashboardRules {
 
   static BiException invalid(String field, String message) {
     return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", field));
+  }
+
+  private static void validateLayout(Layout l, String field) {
+
+    var box = l.box();
+    String page = l.page();
+    if (page != null && (page.length() > 32 || page.chars().anyMatch(Character::isISOControl))) {
+      throw invalid(field, "页签名称最多 32 字");
+    }
+    if (box != null
+        && (l.w() < 3
+            || l.w() > 12
+            || box.x() < 0
+            || box.x() > 12 - l.w()
+            || box.y() < 0
+            || box.y() > 999
+            || box.rows() < 4
+            || box.rows() > 24)) {
+      throw invalid(field, "组件位置或尺寸超出画布");
+    }
+    if ((box == null && !WIDTHS.contains(l.w())) || !HEIGHTS.contains(l.h())) {
+      throw invalid(field, "组件尺寸不正确");
+    }
   }
 }

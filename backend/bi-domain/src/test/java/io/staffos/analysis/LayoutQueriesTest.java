@@ -38,7 +38,8 @@ class LayoutQueriesTest {
             new LayoutSort("gmv", true),
             50,
             true,
-            "pivot");
+            "pivot",
+            java.util.List.of());
 
     SemanticQuery q = LayoutQueries.toQuery(l);
 
@@ -82,7 +83,8 @@ class LayoutQueriesTest {
             null,
             0,
             false,
-            null);
+            null,
+            java.util.List.of());
     assertThat(LayoutQueries.toQuery(byWeek).orderBy())
         .containsExactly(new OrderBy(AnalysisLayout.PERIOD, false));
     assertThat(byWeek.limit()).isEqualTo(AnalysisLayout.DEFAULT_LIMIT);
@@ -168,7 +170,8 @@ class LayoutQueriesTest {
             new LayoutSort("area", false),
             500,
             false,
-            "auto");
+            "auto",
+            java.util.List.of());
     assertThat(LayoutQueries.fromQuery(LayoutQueries.toQuery(l)).layout()).isEqualTo(l);
   }
 
@@ -196,7 +199,8 @@ class LayoutQueriesTest {
             null,
             10,
             false,
-            "auto");
+            "auto",
+            java.util.List.of());
     assertThat(withColumn.dimensions()).containsExactly("area", "channel");
   }
 }

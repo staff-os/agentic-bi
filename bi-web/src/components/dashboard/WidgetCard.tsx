@@ -196,7 +196,14 @@ export function WidgetCard({
   return (
     <section
       className={`widget kind-${widget.kind} h-${widget.layout.h} flex flex-col rounded-2xl border border-border bg-surface p-4 shadow-xs transition-shadow duration-150 hover:shadow-md`}
-      style={{ gridColumn: `span ${widget.layout.w}` }}
+      style={
+        widget.layout.box
+          ? {
+              gridColumn: `${widget.layout.box.x + 1} / span ${widget.layout.w}`,
+              gridRow: `${widget.layout.box.y + 1} / span ${widget.layout.box.rows}`,
+            }
+          : { gridColumn: `span ${widget.layout.w}` }
+      }
       aria-label={widget.title || '组件'}
     >
       <div className="widget-head mb-2 flex items-center justify-between gap-2">

@@ -35,7 +35,14 @@ public record AnalysisLayout(
     @Nullable LayoutSort sort,
     int limit,
     boolean total,
-    String chart) {
+    String chart,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations) {
+  public record Calculation(
+      String label, String metric, String op, List<String> by, @Nullable Integer window) {
+    public Calculation {
+      by = Copies.list(by);
+    }
+  }
 
   public static final int MAX_METRICS = 10;
   public static final int MAX_ROWS = 3;
@@ -55,6 +62,7 @@ public record AnalysisLayout(
   public static final String PERIOD = "period";
 
   public AnalysisLayout {
+    calculations = Copies.list(calculations);
     metrics = Copies.list(metrics);
     rows = Copies.list(rows);
     time = time == null ? LayoutTime.NONE : time;
@@ -83,7 +91,26 @@ public record AnalysisLayout(
       List<LayoutCondition> conditions,
       @Nullable LayoutSort sort) {
     return new AnalysisLayout(
-        dataset, metrics, rows, column, time, filters, conditions, sort, limit, total, chart);
+        dataset,
+        metrics,
+        rows,
+        column,
+        time,
+        filters,
+        conditions,
+        sort,
+        limit,
+        total,
+        chart,
+        calculations.stream()
+            .filter(c ->
+                metrics.contains(c.metric())
+                    && c.by().stream()
+                        .allMatch(k ->
+                            rows.contains(k)
+                                || k.equals(column)
+                                || PERIOD.equals(k) && time.grain() != null))
+            .toList());
   }
 
   /**

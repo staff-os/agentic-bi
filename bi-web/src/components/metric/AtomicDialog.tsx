@@ -1,3 +1,5 @@
+import { PolicyEditor } from './Governance'
+import type { MetricPolicy } from '../../lib/metrics'
 import { Button, Spinner } from '@heroui/react'
 import { Play, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -35,6 +37,7 @@ export function AtomicDialog({
   const [datasets, setDatasets] = useState<AtomicDatasetOption[] | null>(null)
   const [form, setForm] = useState<AtomicForm>(() => blankAtomic())
   const [additivityTouched, setAdditivityTouched] = useState(false)
+  const [policy, setPolicy] = useState<MetricPolicy>()
   const [dimension, setDimension] = useState('')
   const [preview, setPreview] = useState<Replay | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -107,7 +110,7 @@ export function AtomicDialog({
     try {
       const payload = toNewAtomic(form, fields)
       if (submitting) {
-        await api.metrics.createAtomic(payload, dimension)
+        await api.metrics.createAtomic(payload, dimension, policy)
         onCreated(payload.key)
         onClose()
       } else {
@@ -537,6 +540,7 @@ export function AtomicDialog({
             />
           )}
 
+          <PolicyEditor value={policy} change={setPolicy} />
           {error && (
             <p className="error m-0" role="alert">
               {error}

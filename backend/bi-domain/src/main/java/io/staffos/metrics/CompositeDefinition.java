@@ -64,7 +64,8 @@ public record CompositeDefinition(
         polarity,
         caliberId,
         owner,
-        dependsOn);
+        dependsOn,
+        null);
   }
 
   /** A copy marked active. */
