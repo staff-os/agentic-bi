@@ -44,7 +44,9 @@ class OperationsTest {
     new ResourceDatabasePopulator(
             new ClassPathResource("db/migration/V1__platform.sql"),
             new ClassPathResource("db/migration/V2__datasource.sql"),
-            new ClassPathResource("db/migration/V14__operations.sql"))
+            new ClassPathResource("db/migration/V11__session_pin.sql"),
+            new ClassPathResource("db/migration/V14__operations.sql"),
+            new ClassPathResource("db/migration/V15__workflows.sql"))
         .execute(db);
     return JdbcClient.create(db);
   }
@@ -180,5 +182,106 @@ class OperationsTest {
                       "file", "bad.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8))))
           .isInstanceOf(BiException.class);
     }
+  }
+
+  @Test
+  void anotherNodeCanRestoreAndOnlyOneCanClaim() throws Exception {
+    var first = new JdbcSessionStore(jdbc);
+    var second = new JdbcSessionStore(jdbc);
+    first.save(new io.staffos.agent.Session("s", "t", "alice", "任务", clock.instant()));
+    var step =
+        new io.staffos.agent.plan.TaskNode(
+            "trend",
+            "trend",
+            "趋势",
+            "query",
+            Map.of("metric", "gmv"),
+            List.of(),
+            io.staffos.agent.plan.NodeStatus.TODO,
+            null,
+            null);
+    var p =
+        new io.staffos.agent.SessionStore.Proposal(
+            "s",
+            "analysis",
+            List.of(step),
+            io.staffos.query.protocol.FilterNode.leaf("area", "eq", "华东"),
+            List.of("ds_trade"));
+    first.propose("p", p);
+    assertThat(second.proposal("p")).contains(p);
+    try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var a = pool.submit(() -> first.claim("p"));
+      var b = pool.submit(() -> second.claim("p"));
+      assertThat(a.get()).isNotEqualTo(b.get());
+    }
+    first.release("p");
+    assertThat(second.claim("p")).isTrue();
+    first.delete("s");
+    assertThat(second.proposal("p")).isEmpty();
+  }
+
+  @Test
+  void withheldReportCanBeReviewedOnceAndRechecked() {
+    var json = JsonMapper.builder().build();
+    var store = new JdbcReportStore(jdbc, json);
+    var owner = new Scope("t", "w", "owner", Set.of("analyst"), Map.of(), 1);
+    var admin = new Scope("t", "w", "admin", Set.of("admin"), Map.of(), 3);
+    var outbox = new OutboxDeliveryChannel(jdbc, clock);
+    var failed =
+        new ReportScheduler(
+            clock,
+            s -> new ReportOutcome(false, "周报", "待校验正文", "LOW", List.of("数字不一致")),
+            outbox,
+            store);
+    failed.register(
+        new ReportSchedule(
+            "p",
+            "周报",
+            owner,
+            "weekly-business-report",
+            "0 0 9 * * MON",
+            "UTC",
+            Map.of(),
+            List.of("test@example.org"),
+            true,
+            clock.instant()));
+    failed.runNow("p");
+    var reviews = new ReportReviews(jdbc, json, scheduler(), clock);
+    var row = reviews.list(admin).getFirst();
+    assertThat(row.body()).isEqualTo("待校验正文");
+    assertThat(reviews.list(owner).getFirst().body()).isEmpty();
+    assertThat(reviews.list(new Scope("other", "w", "admin", Set.of("admin"), Map.of(), 3)))
+        .isEmpty();
+    assertThatThrownBy(() -> reviews.decide(owner, row.id(), true, "申请"))
+        .isInstanceOf(BiException.class);
+    assertThat(outbox.queued("p")).isZero();
+    assertThat(reviews.decide(admin, row.id(), true, "已修正")).containsEntry("state", "DELIVERED");
+    assertThatThrownBy(() -> reviews.decide(admin, row.id(), true, "重复"))
+        .isInstanceOf(BiException.class);
+    failed.runNow("p");
+    var again = new ReportReviews(jdbc, json, failed, clock);
+    assertThat(again.decide(admin, reviews.list(admin).getFirst().id(), true, "重新计算"))
+        .containsEntry("state", "WITHHELD");
+    reviews.decide(admin, reviews.list(admin).getFirst().id(), false, "驳回");
+    assertThat(outbox.queued("p")).isEqualTo(1);
+    assertThat(reviews.list(admin)).noneMatch(x -> x.state().equals("PENDING"));
+  }
+
+  @Test
+  void liveProgressFollowsTheWorkerAcrossNodes() throws Exception {
+    var json = JsonMapper.builder().build();
+    var connected = new JdbcSessionEventStore(jdbc, json, clock);
+    var worker = new JdbcSessionEventStore(jdbc, json, clock);
+    var received = new java.util.ArrayList<String>();
+    try (var sub = connected.subscribe("sid", e -> received.add(e.type()))) {
+      worker.append("sid", "plan_confirmed", Map.of());
+      connected.append("sid", "node_started", Map.of());
+      worker.append("sid", "node_done", Map.of());
+      connected.poll();
+      connected.poll();
+    }
+    worker.append("sid", "turn_done", Map.of());
+    connected.poll();
+    assertThat(received).containsExactly("plan_confirmed", "node_started", "node_done");
   }
 }

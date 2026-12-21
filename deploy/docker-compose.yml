@@ -57,6 +57,13 @@ services:
       BI_SECURITY_STAFFOS_CACHE_TTL: ${BI_SECURITY_STAFFOS_CACHE_TTL:-15s}
       BI_PLATFORM_DEMO_ENABLED: ${BI_PLATFORM_DEMO_ENABLED:-true}
       BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
+      BI_LLM_BASE_URL: ${BI_LLM_BASE_URL:-}
+      BI_LLM_MODEL: ${BI_LLM_MODEL:-}
+      BI_LLM_API_KEY: ${BI_LLM_API_KEY:-}
+      BI_LLM_TIMEOUT_SECONDS: ${BI_LLM_TIMEOUT_SECONDS:-25}
+      BI_LLM_QWEN3_FAST: ${BI_LLM_QWEN3_FAST:-false}
+      BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
+      BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || curl -fsS http://127.0.0.1:8080/actuator/health"]
       start_period: 30s

@@ -1228,6 +1228,19 @@
         },
         "type" : "object"
       },
+      "Decision" : {
+        "properties" : {
+          "approve" : {
+            "type" : "boolean"
+          },
+          "note" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "approve", "note" ],
+        "type" : "object"
+      },
       "Definition" : {
         "properties" : {
           "additivity" : {
@@ -1836,6 +1849,52 @@
         },
         "type" : "object"
       },
+      "Item" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "canReview" : {
+            "type" : "boolean"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "decisionAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "issues" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "scheduleId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "JoinCheckRequest" : {
         "properties" : {
           "draft" : {
@@ -2193,6 +2252,11 @@
           },
           "fresh" : {
             "type" : "boolean"
+          },
+          "modelId" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
           },
           "text" : {
             "maxLength" : 2000,
@@ -2656,6 +2720,151 @@
           },
           "via" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelChoice" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelDraft" : {
+        "properties" : {
+          "apiKey" : {
+            "type" : "string"
+          },
+          "clearKey" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "timeout" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "url" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelOptions" : {
+        "properties" : {
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ModelChoice"
+            },
+            "type" : "array"
+          },
+          "routing" : {
+            "$ref" : "#/components/schemas/ModelRouting"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelOverview" : {
+        "properties" : {
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ModelView"
+            },
+            "type" : "array"
+          },
+          "options" : {
+            "$ref" : "#/components/schemas/ModelOptions"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelRouting" : {
+        "properties" : {
+          "analysis" : {
+            "type" : "string"
+          },
+          "fallback" : {
+            "type" : "string"
+          },
+          "query" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelUsage" : {
+        "properties" : {
+          "calls" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reported" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelView" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "hasKey" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "timeout" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "url" : {
+            "type" : "string"
+          },
+          "usage" : {
+            "$ref" : "#/components/schemas/ModelUsage"
           }
         },
         "type" : "object"
@@ -6251,6 +6460,68 @@
         "tags" : [ "data-source-controller" ]
       }
     },
+    "/api/v1/datasources/{key}/file" : {
+      "post" : {
+        "operationId" : "updateFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "mode",
+          "required" : true,
+          "schema" : {
+            "enum" : [ "APPEND", "REPLACE" ],
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "format" : "int32",
+                    "type" : "integer"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
     "/api/v1/datasources/{key}/preview" : {
       "get" : {
         "operationId" : "previewTable",
@@ -7444,6 +7715,231 @@
         "tags" : [ "metric-controller" ]
       }
     },
+    "/api/v1/models" : {
+      "get" : {
+        "operationId" : "list_2",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      },
+      "post" : {
+        "operationId" : "create_2",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModelDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      }
+    },
+    "/api/v1/models/options" : {
+      "get" : {
+        "operationId" : "options",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOptions"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      }
+    },
+    "/api/v1/models/routing" : {
+      "put" : {
+        "operationId" : "route",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModelRouting"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      }
+    },
+    "/api/v1/models/test" : {
+      "post" : {
+        "operationId" : "test",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "id",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModelDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "format" : "int64",
+                    "type" : "integer"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      }
+    },
+    "/api/v1/models/{id}" : {
+      "delete" : {
+        "operationId" : "remove",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      },
+      "put" : {
+        "operationId" : "update",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModelDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-controller" ]
+      }
+    },
     "/api/v1/monitor/alerts" : {
       "post" : {
         "operationId" : "createAlert",
@@ -8555,6 +9051,66 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/schedules/reviews" : {
+      "get" : {
+        "operationId" : "reviews",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Item"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/schedules/reviews/{id}" : {
+      "post" : {
+        "operationId" : "review",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Decision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "type" : "string"
+                  },
+                  "type" : "object"
                 }
               }
             },

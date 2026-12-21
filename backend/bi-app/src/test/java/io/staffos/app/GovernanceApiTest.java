@@ -65,4 +65,39 @@ class GovernanceApiTest extends ApiTestSupport {
                 q("{'name':'x','skill':'weekly-business-report','cron':'nope'}")))
         .andExpect(status().isBadRequest());
   }
+
+  @Autowired io.staffos.app.store.JdbcReportStore reports;
+
+  @Test
+  void adminApprovesRecalculationAndDecisionIsFinal() throws Exception {
+    String path = "/api/v1/schedules";
+    String owner = token("sam");
+    String admin = token("ada");
+    String plan =
+        JsonPath.read(
+            body(
+                json(
+                    post(path),
+                    owner,
+                    q(
+                        "{'name':'需要复核','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['test@example.org']}"))),
+            "$.id");
+    reports.withhold(
+        plan,
+        java.time.Instant.now(),
+        new io.staffos.scheduler.ReportOutcome(false, "周报", "原始待审数据", "LOW", List.of("缺少依据")));
+    String queue = path + "/reviews";
+    assertThat(body(as(get(queue), owner))).doesNotContain("原始待审数据");
+    String pending = body(as(get(queue), admin));
+    assertThat(pending).contains("原始待审数据");
+    String id = JsonPath.read(pending, "$[0].id");
+    String decision = q("{'approve':true,'note':'重新计算'}");
+    mvc.perform(json(post(queue + "/" + id), owner, decision)).andExpect(status().isForbidden());
+    mvc.perform(json(post(queue + "/" + id), admin, decision))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("DELIVERED"));
+    mvc.perform(json(post(queue + "/" + id), admin, decision)).andExpect(status().isConflict());
+    assertThat(outbox.queued(plan)).isEqualTo(1);
+    mvc.perform(as(delete(path + "/" + plan), owner)).andExpect(status().isOk());
+  }
 }

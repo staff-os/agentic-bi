@@ -33,6 +33,22 @@ afterEach(() => {
 })
 
 describe('api', () => {
+  it('启停和连接测试显式保留已加密的密钥', async () => {
+    const draft = {
+      name: '本地模型',
+      url: 'https://example.com/v1',
+      provider: 'Custom' as const,
+      model: 'model',
+      timeout: 25,
+      enabled: false,
+    }
+    fetchMock.mockResolvedValueOnce(json({})).mockResolvedValueOnce(json({}))
+    await api.models.save(3, 'm', draft)
+    await api.models.test('m', draft)
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(JSON.parse(String(init?.body))).toEqual({ ...draft, clearKey: false })
+    }
+  })
   it('signs in and sends the token on later calls', async () => {
     fetchMock.mockResolvedValueOnce(json({ token: 'tok' }))
     await api.signIn('alice')

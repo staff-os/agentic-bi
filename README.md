@@ -96,15 +96,20 @@ docker compose -f docker-compose.quickstart.yml up --build
 
 ### 接入自己的大模型（可选）
 
-- **默认零配置运行**：`BI_PLATFORM_LLM_ENABLED=false` 时自动使用内置规则解析器，无需任何 API Key 即可跑通上述全部功能。
-- **启用 LLM 解析**：系统通过 Spring AI `ChatClient`（见 [AgentConfig.java](backend/bi-app/src/main/java/io/staffos/app/config/AgentConfig.java)）对接任意模型提供方（OpenAI / DeepSeek / 通义千问 / Ollama 等）。在 `backend/bi-app/pom.xml` 引入对应 Spring AI starter（如 `spring-ai-starter-model-openai` 或 `spring-ai-starter-model-ollama`）后，配置环境变量即可启用；模型调用异常时会自动回退到规则解析器，不中断业务：
+管理员在「企业 → 系统管理 → 大模型管理」新增模型，选择供应商，填写显示名称、模型 ID、API 地址和密钥。点击「测试连接」，保存后再指定问数默认模型、归因默认模型和失败时使用的备用模型。页面配置按租户保存，不需要设置 BI_PLATFORM_LLM_ENABLED 或重启服务。未配置时使用本地规则引擎。
 
-```bash
+在问数输入框底部可切换模型。默认按问题类型选择，也可以指定当前会话的模型或仅使用规则引擎。实际解析方式显示在回答上方。详见[模型管理和切换](docs/design/model-management.md)。
+**可选的部署级模型**。默认构建内置兼容 Chat Completions 的客户端，无需修改 Maven 依赖。服务端启动前设置以下环境变量。地址可填写服务根地址、以 /v1 结尾的地址或完整的 /chat/completions 接口。密钥通过服务端环境注入，内网免鉴权服务可留空。
+
+~~~bash
 export BI_PLATFORM_LLM_ENABLED=true
-export SPRING_AI_OPENAI_BASE_URL=https://api.deepseek.com
-export SPRING_AI_OPENAI_API_KEY=your-api-key
-export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
-```
+export BI_LLM_BASE_URL=http://127.0.0.1:8000/v1
+export BI_LLM_MODEL=your-model
+export BI_LLM_API_KEY=your-api-key
+export BI_LLM_TIMEOUT_SECONDS=25
+~~~
+
+启用前确认模型服务允许接收问题、授权的语义目录和追问所需的上轮条件。模型调用失败或输出校验不通过时使用规则解析。已有 Spring AI 集成可以保留自定义 ChatClient.Builder。详见[多轮问数](docs/design/multi-turn-qa.md)。
 
 ---
 
@@ -209,6 +214,8 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 3. 在「我的 → 我的订阅 → 经营周报」选择摘要或维度拆解，设置指标、时间和收件人。可立即运行、暂停、恢复、删除，并查看运行及邮件投递记录。**周报以创建者权限生成一份报告，收件人会看到相同内容。** 看板订阅和指标告警仍按收件人分别计算。
 4. 需要实际发信时配置 `BI_SMTP_HOST`、`BI_SMTP_FROM` 等变量。未配置时邮件留在发件箱。启用前请检查历史待发记录并停用同一发件箱的外部中继。
 
+已有文件可以在数据源详情中追加或覆盖，也可以从管理员指定的目录定期刷新。经营周报未通过审查时，管理员可在「我的订阅 → 经营周报 → 人工复核」查看原因、驳回或批准重新生成。待确认的归因计划支持跨实例领取和重启后继续确认。
+
 详见[文件建模、周报和多实例运行说明](docs/design/report-operations.md)。跨重启保留数据需要持久化元数据库，默认开发环境使用内存库。
 
 指标目录、问数快捷入口和分析字段按当前用户的指标权限展示。周报在召回事件前检查有效权限，避免跨区域引用事故。文件源新建数据集时按数据集隔离自动推断的维度。详见[运行说明](docs/design/report-operations.md)。
@@ -279,7 +286,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 <summary>查看 v1 已知能力边界与设计文档差异详情</summary>
 
 - 框架升级为 Spring Boot **4.2**（Jackson 3 `tools.jackson.*`、Spring Security 7、Spring AI 2.1）；流式接口采用 Spring MVC `SseEmitter` + 虚拟线程并支持按 `Last-Event-ID` 重放。
-- 语义模型当前从 YAML 与元数据库加载，检索为同义词与字面匹配；多轮问数的追问合并与澄清当前基于规则引擎（不跨对话）。
+- 语义模型当前从 YAML 与元数据库加载，检索为同义词与字面匹配；多轮问数支持可选模型消解指代，合并与澄清由规则引擎校验（不跨对话）。
 - 数据源已支持 MySQL、PostgreSQL、StarRocks、Doris（MySQL 协议）及 Excel / CSV 文件快照，其余类型在列表中标注为“即将支持”；数据集建模支持物理表与自定义只读 SQL 主表、星型关联（主表 + 多对一 / 一对一维表），计算字段仅支持行级计算（最多 3 层引用、每数据集最多 50 个）。
 - 看板单板最多 30 个组件、固定比例栅格宽度与 3 档高度、自动刷新最短 5 分钟、下钻沿语义层维度层级且限 3 层、分享为站内鉴权链接。
 - 邮件写入 `report_outbox`，可启用内置 SMTP 投递或保留外部中继；告警支持单条件（阈值或同环比）与单维度拆分；数据权限规则间固定为 OR、条件内为 AND，支持多节点 5 秒内同步。

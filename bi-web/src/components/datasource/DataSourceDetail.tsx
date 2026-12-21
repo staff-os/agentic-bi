@@ -23,6 +23,8 @@ import {
 } from '../../lib/tableTree'
 import { HighlightText } from '../dataset/TableTreePicker'
 import { StatusBadge } from './DataSourcesView'
+import { Field } from '../Field'
+import { BiSelect } from '../ui'
 import { SyncSchedule } from './SyncSchedule'
 
 type Tab = 'tables' | 'connection' | 'usage' | 'activity'
@@ -46,8 +48,9 @@ interface Props {
 export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel }: Props) {
   const [source, setSource] = useState<DataSourceView | null>(null)
   const [tab, setTab] = useState<Tab>('tables')
-  const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | null>(null)
+  const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | 'file' | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string; hint?: string } | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [revision, setRevision] = useState(0)
 
@@ -129,6 +132,19 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               </button>
               {!source.builtIn && (
                 <>
+                  {source.type === 'FILE' && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      aria-expanded={updateOpen}
+                      onClick={() => {
+                        setUpdateOpen(!updateOpen)
+                        setNotice(null)
+                      }}
+                    >
+                      {updateOpen ? '取消更新' : '更新文件'}
+                    </button>
+                  )}
                   {source.type !== 'FILE' && (
                     <button type="button" disabled={busy !== null} onClick={() => onEdit(source)}>
                       编辑
@@ -182,6 +198,26 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             上次同步：{syncText(source.lastSync)}
             {source.lastTest && ` · 上次测试：${formatTime(source.lastTest.testedAt)}`}
           </p>
+          {source.type === 'FILE' && updateOpen && (
+            <FileUpdate
+              busy={busy !== null}
+              save={async (data) => {
+                setBusy('file')
+                setNotice(null)
+                data.set('version', String(source.version))
+                try {
+                  const result = await api.dataSources.updateFile(source.key, data)
+                  setNotice({ ok: true, text: '文件已更新，共 ' + result.rows + ' 行数据' })
+                  setUpdateOpen(false)
+                  setRevision((n) => n + 1)
+                } catch (e) {
+                  setNotice({ ok: false, text: (e as Error).message })
+                } finally {
+                  setBusy(null)
+                }
+              }}
+            />
+          )}
           {!source.builtIn && source.type !== 'FILE' && <SyncSchedule sourceKey={sourceKey} />}
           <div role="tablist" aria-label="数据源详情" className="tabs">
             {TABS.map(([k, label]) => (
@@ -202,6 +238,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
           <section role="tabpanel" id={`ds-panel-${tab}`} aria-labelledby={`ds-tab-${tab}`}>
             {tab === 'tables' && (
               <TablesTab
+                key={revision}
                 sourceKey={sourceKey}
                 revision={revision}
                 onModel={
@@ -523,7 +560,10 @@ function ConnectionTab({ source }: { source: DataSourceView }) {
   const s = source.settings
   const rows: [string, string][] =
     source.type === 'FILE'
-      ? [['导入方式', '文件快照 · 首个工作表']]
+      ? [
+          ['导入方式', '文件快照 · 首个工作表'],
+          ['定时刷新文件名', (s.database ?? '—') + '.csv / .xlsx / .xls'],
+        ]
       : source.builtIn
         ? [['配置方式', '部署配置（application.yml）']]
         : [
@@ -609,5 +649,71 @@ function ActivityTab({ sourceKey, revision }: { sourceKey: string; revision: num
         ))}
       </tbody>
     </table>
+  )
+}
+
+function FileUpdate({ busy, save }: { busy: boolean; save: (data: FormData) => Promise<void> }) {
+  const [replace, setReplace] = useState(false)
+  return (
+    <div className="form-layout">
+      <form
+        aria-label="更新文件"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save(new FormData(e.currentTarget))
+        }}
+      >
+        <fieldset disabled={busy}>
+          <legend>更新文件数据</legend>
+          <p className="mb-3 text-xs text-muted">
+            保留已有模型、指标和看板。表头、列顺序和数据类型须与原文件一致。
+          </p>
+          <div className="bi-form-grid-2">
+            <Field
+              label="更新方式"
+              hint={
+                replace ? '原数据将被替换，请事先保留备份。' : '将所有新行加到末尾，不自动去重。'
+              }
+            >
+              {(id, h) => (
+                <BiSelect
+                  id={id}
+                  aria-describedby={h}
+                  name="mode"
+                  value={replace ? 'REPLACE' : 'APPEND'}
+                  onChange={(e) => setReplace(e.target.value === 'REPLACE')}
+                >
+                  <option value="APPEND">追加数据</option>
+                  <option value="REPLACE">覆盖全部数据</option>
+                </BiSelect>
+              )}
+            </Field>
+            <Field label="选择更新文件" hint="支持 CSV、XLSX、XLS，最大 5 MB。">
+              {(id, h) => (
+                <input
+                  id={id}
+                  aria-describedby={h}
+                  required
+                  type="file"
+                  name="file"
+                  accept=".csv,.xlsx,.xls"
+                />
+              )}
+            </Field>
+          </div>
+          {replace && (
+            <div className="bi-choice-group">
+              <label className="bi-choice">
+                <input type="checkbox" required />
+                我确认替换全部原数据
+              </label>
+            </div>
+          )}
+          <button type="submit" className="primary mt-3" disabled={busy}>
+            {busy ? '正在更新…' : replace ? '确认覆盖' : '确认追加'}
+          </button>
+        </fieldset>
+      </form>
+    </div>
   )
 }

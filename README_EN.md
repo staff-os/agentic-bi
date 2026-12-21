@@ -94,14 +94,19 @@ Standalone deployments sign in with username and password (`POST /api/v1/auth/lo
 
 ### Connecting Your Own LLM (Optional)
 
-By default, `BI_PLATFORM_LLM_ENABLED=false` runs on the built-in deterministic rule parser so every demo works out of the box without API keys. To plug in OpenAI, DeepSeek, Qwen, Ollama, or any Spring AI provider, add the corresponding Spring AI starter to `backend/bi-app/pom.xml` (for example `spring-ai-starter-model-openai`) and enable LLM mode (automatically falls back to the rule parser on errors):
+Administrators can configure tenant models under Enterprise → System management → Model management, test the connection, and select defaults for queries and attribution with an optional backup. The chat selector overrides those defaults for the current session. No restart or environment flag is needed for UI-managed models. The local rule engine works without API keys.
 
-```bash
+The following configuration is optional and sets up a deployment-wide model. For a Chat Completions compatible endpoint, set the following server variables before startup. The bundled client sends questions, the authorized catalog and relevant previous conditions to the configured service. Invalid output or a failed call falls back to rules.
+
+~~~bash
 export BI_PLATFORM_LLM_ENABLED=true
-export SPRING_AI_OPENAI_BASE_URL=https://api.deepseek.com
-export SPRING_AI_OPENAI_API_KEY=your-api-key
-export SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL=deepseek-chat
-```
+export BI_LLM_BASE_URL=http://127.0.0.1:8000/v1
+export BI_LLM_MODEL=your-model
+export BI_LLM_API_KEY=your-api-key
+export BI_LLM_TIMEOUT_SECONDS=25
+~~~
+
+File sources support append, replacement and optional directory refresh. A persistent metadata database lets users confirm pending analysis plans after a restart. Administrators can reject withheld weekly reports or request regeneration with another automated check. See the [operations guide](docs/design/report-operations.md).
 
 ---
 

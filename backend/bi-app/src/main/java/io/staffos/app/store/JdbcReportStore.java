@@ -66,6 +66,17 @@ public class JdbcReportStore implements ReportScheduler.Store {
   }
 
   @Override
+  public void withhold(String plan, Instant at, io.staffos.scheduler.ReportOutcome outcome) {
+    jdbc.sql("INSERT INTO report_review(id,plan_id,created_at,payload) VALUES(?,?,?,?)")
+        .params(
+            io.staffos.common.Ids.newId("review"),
+            plan,
+            Timestamp.from(at),
+            json.writeValueAsString(outcome))
+        .update();
+  }
+
+  @Override
   public void log(Delivery delivery) {
     jdbc.sql("INSERT INTO report_run(plan_id,payload) VALUES(?,?)")
         .params(delivery.scheduleId(), json.writeValueAsString(delivery))

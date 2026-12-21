@@ -83,11 +83,29 @@ public class AgentConfig {
 
   @Bean
   QuestionParser questionParser(
+      PlatformProperties props,
+      ObjectProvider<ChatClient.Builder> chat,
+      QueryService queries,
+      ModelCatalog models) {
+    return new RoutedParser(models, queries, deploymentParser(props, chat, queries));
+  }
+
+  private static QuestionParser deploymentParser(
       PlatformProperties props, ObjectProvider<ChatClient.Builder> chat, QueryService queries) {
     RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
+    var llm = props.llm();
+    if (llm != null && llm.enabled() && !llm.baseUrl().isBlank()) {
+      return new LlmQuestionParser(
+          new CompatibleLlmClient(llm.baseUrl(), llm.model(), llm.apiKey(), llm.timeoutSeconds()),
+          queries,
+          rules);
+    }
     ChatClient.Builder builder = chat.getIfAvailable();
     if (props.llm() != null && props.llm().enabled() && builder != null) {
       return new LlmQuestionParser(new SpringAiLlmClient(builder.build()), queries, rules);
+    }
+    if (llm != null && llm.enabled()) {
+      throw new IllegalArgumentException("启用模型需要配置 BI_LLM_BASE_URL 和 BI_LLM_MODEL 或提供 ChatClient");
     }
     return rules;
   }

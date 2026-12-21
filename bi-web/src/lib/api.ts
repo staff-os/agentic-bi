@@ -1,3 +1,4 @@
+import type { ModelOptions, ModelDraft, ModelOverview, Routing } from './models'
 import {
   messageBody,
   type AnswerFeedback,
@@ -169,7 +170,31 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T
 }
 
+const modelPath = '/api/v1/models'
 export const api = {
+  models: {
+    list: () => call<ModelOverview>(modelPath),
+    options: () => call<ModelOptions>(modelPath + '/options'),
+    save: (revision: number, id: string, draft: ModelDraft) =>
+      call<ModelOverview>(
+        modelPath + (id ? '/' + encodeURIComponent(id) : '') + '?revision=' + revision,
+        { method: id ? 'PUT' : 'POST', body: JSON.stringify({ clearKey: false, ...draft }) },
+      ),
+    test: (id: string, draft: ModelDraft) =>
+      call<{ elapsedMs: number }>(modelPath + '/test?id=' + encodeURIComponent(id), {
+        method: 'POST',
+        body: JSON.stringify({ clearKey: false, ...draft }),
+      }),
+    remove: (revision: number, id: string) =>
+      call<ModelOverview>(modelPath + '/' + encodeURIComponent(id) + '?revision=' + revision, {
+        method: 'DELETE',
+      }),
+    route: (revision: number, route: Routing) =>
+      call<ModelOverview>(modelPath + '/routing?revision=' + revision, {
+        method: 'PUT',
+        body: JSON.stringify(route),
+      }),
+  },
   me: () => call<AuthMe>('/api/v1/auth/me'),
   login: async (username: string, password: string): Promise<LoginResult> => {
     const r = await call<LoginResult>('/api/v1/auth/login', {
@@ -276,6 +301,20 @@ export interface Schedule {
   recipients: string[]
   variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
 }
+export interface ReviewItem {
+  id: string
+  scheduleId: string
+  title: string
+  owner: string
+  createdAt: string
+  state: 'PENDING' | 'APPROVED' | 'REJECTED'
+  issues: string[]
+  body: string
+  reviewer?: string
+  note?: string
+  decisionAt?: string
+  canReview: boolean
+}
 export interface ReportRun {
   firedAt: string
   status: string
@@ -296,6 +335,12 @@ function scheduleApi() {
   const one = (id: string) => base + '/' + encodeURIComponent(id)
   return {
     list: () => call<Schedule[]>(base),
+    reviews: () => call<ReviewItem[]>(base + '/reviews'),
+    decide: (id: string, approve: boolean, note: string) =>
+      call<{ state: string }>(base + '/reviews/' + encodeURIComponent(id), {
+        method: 'POST',
+        body: JSON.stringify({ approve, note }),
+      }),
     create: (s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients'>) =>
       call<Schedule>(base, {
         method: 'POST',
@@ -407,6 +452,8 @@ function dataSourceApi() {
         method: 'POST',
         body: JSON.stringify(draft),
       }),
+    updateFile: (key: string, body: FormData) =>
+      call<{ rows: number }>(one(key) + '/file', { method: 'POST', body }),
     upload: (body: FormData) => call<DataSourceView>(`${base}/upload`, { method: 'POST', body }),
     create: (draft: DataSourceDraft) =>
       call<DataSourceView>(base, { method: 'POST', body: JSON.stringify(draft) }),

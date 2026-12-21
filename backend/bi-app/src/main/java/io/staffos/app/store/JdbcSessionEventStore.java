@@ -15,18 +15,14 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-/**
- * Event log in the session_event table. Sequence numbers come from the table, so a client that
- * reconnects to any instance replays from its last event id. Live subscriptions are local to the
- * instance; a reconnect to another instance catches up from the table.
- */
+/** 在本机立即推送会话事件，轮询其他实例提交的增量。 */
 @Component
 public class JdbcSessionEventStore implements SessionEventStore {
   private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private final Clock clock;
-  private final Map<String, List<Consumer<SessionEvent>>> listeners = new ConcurrentHashMap<>();
+  private final Map<String, Feed> listeners = new ConcurrentHashMap<>();
   private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
   public JdbcSessionEventStore(JdbcClient jdbc, JsonMapper json, Clock clock) {
@@ -42,8 +38,9 @@ public class JdbcSessionEventStore implements SessionEventStore {
     synchronized (locks.computeIfAbsent(sessionId, k -> new Object())) {
       event = insert(sessionId, type, payload, body, 0);
     }
-    for (Consumer<SessionEvent> l : listeners.getOrDefault(sessionId, List.of())) {
-      l.accept(event);
+    Feed feed = listeners.get(sessionId);
+    if (feed != null) {
+      feed.notifyLocal(event);
     }
     return event;
   }
@@ -88,15 +85,67 @@ public class JdbcSessionEventStore implements SessionEventStore {
 
   @Override
   public AutoCloseable subscribe(String sessionId, Consumer<SessionEvent> listener) {
-    List<Consumer<SessionEvent>> l =
-        listeners.computeIfAbsent(sessionId, k -> new CopyOnWriteArrayList<>());
-    l.add(listener);
-    return () -> l.remove(listener);
+    listeners.compute(
+        sessionId,
+        (id, existing) -> {
+          var feed = existing == null ? new Feed(id) : existing;
+          feed.clients.add(listener);
+          return feed;
+        });
+    return () ->
+        listeners.computeIfPresent(
+            sessionId,
+            (id, feed) -> {
+              feed.clients.remove(listener);
+              return feed.clients.isEmpty() ? null : feed;
+            });
+  }
+
+  @org.springframework.scheduling.annotation.Scheduled(fixedDelayString = "${BI_SESSION_POLL:PT2S}")
+  public void poll() {
+    listeners.values().forEach(Feed::catchUp);
+  }
+
+  private final class Feed {
+    private final String sessionId;
+    private final List<Consumer<SessionEvent>> clients = new CopyOnWriteArrayList<>();
+    private long cursor;
+
+    private Feed(String sessionId) {
+      this.sessionId = sessionId;
+      cursor =
+          jdbc.sql("SELECT COALESCE(MAX(seq),0) FROM session_event WHERE session_id=?")
+              .param(sessionId)
+              .query(Long.class)
+              .single();
+    }
+
+    private synchronized void notifyLocal(SessionEvent e) {
+      if (e.seq() == cursor + 1) {
+        publish(e);
+      } else if (e.seq() > cursor) {
+        catchUp();
+      }
+    }
+
+    private synchronized void catchUp() {
+      for (var e : after(sessionId, cursor)) {
+        publish(e);
+      }
+    }
+
+    private void publish(SessionEvent event) {
+      cursor = event.seq();
+      for (var client : clients) {
+        client.accept(event);
+      }
+    }
   }
 
   @Override
   public void deleteSession(String sessionId) {
     jdbc.sql("DELETE FROM session_event WHERE session_id = ?").param(sessionId).update();
+    listeners.remove(sessionId);
     locks.remove(sessionId);
   }
 }

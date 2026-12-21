@@ -10,6 +10,7 @@ import { DatasetsView } from './components/dataset/DatasetsView'
 import { InboxView } from './components/monitor/InboxView'
 import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
+import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
@@ -32,7 +33,7 @@ import type { PinnedDataset } from './lib/workspace'
 type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
-const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission']
+const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission', 'models']
 
 const TAB_TITLES: Record<Tab, string> = {
   chat: '问数',
@@ -46,6 +47,7 @@ const TAB_TITLES: Record<Tab, string> = {
   dataset: '数据集',
   steward: '口径治理',
   permission: '数据权限',
+  models: '大模型管理',
 }
 
 const THEME_CYCLE: PortalTheme[] = ['light', 'dark', 'blue-nssa']
@@ -491,7 +493,12 @@ export function App() {
     ['datasource', '数据源'],
     ['dataset', '数据集'],
     ['steward', '口径治理'],
-    ...(canManage ? ([['permission', '数据权限']] as [OrgTab, string][]) : []),
+    ...(canManage
+      ? ([
+          ['permission', '数据权限'],
+          ['models', '大模型管理'],
+        ] as [OrgTab, string][])
+      : []),
   ]
   const session = sessions.find((x) => x.id === current) ?? null
   const userLabel = displayName ?? user
@@ -539,6 +546,7 @@ export function App() {
           onAsk={(q) => ask(q, true)}
         />
       )}
+      {tab === 'models' && canManage && <ModelsView key={visit} />}
       {tab === 'permission' && canManage && <PermissionsView key={visit} />}
     </>
   )

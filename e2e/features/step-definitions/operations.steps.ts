@@ -83,8 +83,84 @@ Then('I can preview an uploaded CSV in {string}', async function (this: BiWorld,
   await page.getByRole('button', { name: /uploaded_data/ }).click()
   await page.getByRole('button', { name: '预览数据' }).click()
   await expect(page.getByRole('table', { name: '数据预览' })).toContainText('路由器')
+  for (const replace of [false, true]) {
+    await page.getByRole('button', { name: '更新文件' }).click()
+    const update = page.getByRole('form', { name: '更新文件' })
+    if (replace) {
+      await update.getByLabel('更新方式').selectOption('REPLACE')
+      await update.getByRole('checkbox', { name: '我确认替换全部原数据' }).check()
+    }
+    await update.getByLabel('选择更新文件').setInputFiles({
+      name: 'new.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('日期,设备,流量\n2026-12-11,交换机,' + (replace ? '72' : '15')),
+    })
+    await verifyForm(page, theme, '更新文件')
+    await update.getByRole('button', { name: replace ? '确认覆盖' : '确认追加' }).click()
+    await expect(page.getByText('文件已更新，共 ' + (replace ? 1 : 2) + ' 行数据')).toBeVisible()
+    await page.getByRole('button', { name: /uploaded_data/ }).click()
+    await page.getByRole('button', { name: '预览数据' }).click()
+    const result = page.getByRole('table', { name: '数据预览' })
+    await expect(result).toContainText('交换机')
+    if (replace) {
+      await expect(result).not.toContainText('路由器')
+    } else {
+      await expect(result).toContainText('路由器')
+    }
+  }
   await page.getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByRole('button', { name: '新建数据源' })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+When(
+  'I review a sample withheld report in {string}',
+  async function (this: BiWorld, theme: string) {
+    const page = this.page
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    // 浏览器使用固定的待审记录。真实权限、复核事务和发件箱由后端集成测试验证。
+    let decision: { approve: boolean; note: string } | undefined
+    await page.route('**/api/v1/schedules/reviews', (route) =>
+      route.fulfill({
+        json: [
+          {
+            id: 'sample',
+            scheduleId: 'sample-plan',
+            title: '设备运行周报',
+            owner: 'sam',
+            state: decision ? 'REJECTED' : 'PENDING',
+            createdAt: '2026-12-11T08:00:00Z',
+            canReview: true,
+            body: '流量尚待确认',
+            issues: ['缺少依据'],
+            note: decision?.note,
+          },
+        ],
+      }),
+    )
+    await page.route('**/api/v1/schedules/reviews/sample', (route) => {
+      decision = route.request().postDataJSON() as { approve: boolean; note: string }
+      return route.fulfill({ json: { state: 'REJECTED' } })
+    })
+    await page.route('**/api/v1/schedules/sample-plan/*', (route) => route.fulfill({ json: [] }))
+    await openTab(this, '订阅与告警')
+    await page.getByRole('tab', { name: '经营周报' }).click()
+    await page.getByText(/人工复核 · 待处理/).click()
+    await page.getByText('查看未通过的原文').click()
+    await expect(page.getByText('流量尚待确认')).toBeVisible()
+    const reject = page.getByRole('button', { name: '驳回', exact: true })
+    await expect(reject).toBeDisabled()
+    await page.getByLabel('复核意见').fill('请核实来源')
+    await verifyForm(page, theme, '复核设备运行周报')
+    await reject.click()
+    await expect(page.getByText('已驳回，未发送邮件')).toBeVisible()
+    expect(decision).toEqual({ approve: false, note: '请核实来源' })
+    expect(errors).toEqual([])
+  },
+)

@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
@@ -192,6 +193,19 @@ public class DataSourceController {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
     return view(scope, files.upload(service, scope, key.strip(), name, file));
+  }
+
+  @PostMapping(value = "/{key}/file", consumes = "multipart/form-data")
+  @Audited("datasource.file-update")
+  public Map<String, Integer> updateFile(
+      @PathVariable String key,
+      @RequestParam long version,
+      @RequestParam io.staffos.app.store.FileSources.Mode mode,
+      @RequestParam org.springframework.web.multipart.MultipartFile file) {
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    var source = service.get(scope.tenant(), key);
+    return Map.of("rows", files.update(source, scope.userId(), version, mode, file));
   }
 
   @PostMapping("/test")

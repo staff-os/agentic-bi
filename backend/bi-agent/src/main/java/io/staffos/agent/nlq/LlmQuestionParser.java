@@ -34,9 +34,18 @@ public final class LlmQuestionParser implements QuestionParser {
     if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
       return ruled;
     }
-    if (ruled instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
+    if (ruled instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
       return ruled;
     }
+    try {
+      return translate(question, model, scope, ruled);
+    } catch (RuntimeException ex) {
+      return ruled;
+    }
+  }
+
+  private ParseOutcome translate(
+      String question, SemanticModel model, Scope scope, ParseOutcome ruled) {
     String system = system(model, scope);
     String answer = llm.complete(system, question);
     for (int attempt = 0; attempt < 2; attempt++) {
@@ -46,7 +55,7 @@ public final class LlmQuestionParser implements QuestionParser {
         QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
         // 模型不得把已解析的显式拆分静默降级成合计。
         if (ruled instanceof ParseOutcome.Understood expected
-            && !frame.dimensions().containsAll(expected.frame().dimensions())) {
+            && !preserves(expected.frame(), frame)) {
           return ruled;
         }
         List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
@@ -64,22 +73,115 @@ public final class LlmQuestionParser implements QuestionParser {
     return ruled;
   }
 
-  /**
-   * Follow-ups and clarification choices are settled by the rules, so the model never changes
-   * conditions the user did not mention; new questions go to the model as before.
-   */
+  private static boolean preserves(QuestionFrame expected, QuestionFrame actual) {
+    return actual.metrics().containsAll(expected.metrics())
+        && actual.dimensions().equals(expected.dimensions())
+        && actual.filters().entrySet().containsAll(expected.filters().entrySet())
+        && (expected.range() == null
+            || java.util.Objects.equals(expected.range(), actual.range())
+                && java.util.Objects.equals(expected.n(), actual.n()))
+        && java.util.Objects.equals(expected.grain(), actual.grain())
+        && (expected.compare() == null
+            || java.util.Objects.equals(expected.compare(), actual.compare()))
+        && (expected.top() == null
+            || java.util.Objects.equals(expected.top(), actual.top())
+                && expected.ascending() == actual.ascending());
+  }
+
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope, Turn turn) {
-    if (turn.previous() == null && turn.choice() == null) {
+    if (turn.choice() != null) {
+      return rules.parse(question, model, scope, turn);
+    }
+    QuestionFrame prev = turn.previous();
+    if (prev == null) {
       return parse(question, model, scope);
     }
     ParseOutcome ruled = rules.parse(question, model, scope, turn);
-    if (turn.choice() != null
-        || ruled instanceof ParseOutcome.Clarify
-        || ruled instanceof ParseOutcome.Understood u && u.followUp() != null) {
+    if (ruled instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
       return ruled;
     }
-    return parse(question, model, scope);
+    if (ruled instanceof ParseOutcome.Understood u && u.followUp() == null) {
+      return parse(question, model, scope);
+    }
+    // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
+    try {
+      queries.compile(prev.toQuery(), model, scope);
+      String prompt = system(model, scope);
+      String change =
+          llm.complete(
+              """
+              你只负责解析追问。只返回 {"change":"本轮新增或修改的条件"}，不要复述未修改的条件。
+              将指代消解成具体指标名，例如“后一个”对应上一轮最后一个指标，写成“换成订单数”。
+              可用“按渠道拆开”“换成上月”“前五名”“同比”等。无关问题或不确定返回 {}。
+              """
+                  + prompt.substring(prompt.indexOf("指标：")),
+              JSON.writeValueAsString(
+                  java.util.Map.of("previous", prev.toMap(), "question", question)));
+      String delta = JSON.readTree(extractJson(change)).path("change").asString("").strip();
+      if (delta.isEmpty() || delta.length() > 300) {
+        return ruled;
+      }
+      // 只让模型补充结构化条件。继承、删除、消歧和最终编译由本地引擎负责。
+      QuestionFrame base = ruled instanceof ParseOutcome.Understood known ? known.frame() : prev;
+      ParseOutcome parsed = rules.parse("那" + delta, model, scope, new Turn(base, null));
+      if (!(parsed instanceof ParseOutcome.Understood merged)) {
+        return ruled;
+      }
+      QuestionFrame next = merged.frame();
+      if (next.toMap().equals(base.toMap()) || !safeChange(question, prev, base, next)) {
+        return ruled;
+      }
+      queries.compile(next.toQuery(), model, scope);
+      var labels = new java.util.ArrayList<>(next.understood());
+      labels.add(0, "由模型解析追问");
+      return new ParseOutcome.Understood(
+          next.toQuery(),
+          next.withUnderstood(labels),
+          "model",
+          RuleBasedQuestionParser.difference(prev, next, model));
+    } catch (RuntimeException ex) {
+      return ruled;
+    }
+  }
+
+  private static final tools.jackson.databind.json.JsonMapper JSON =
+      tools.jackson.databind.json.JsonMapper.builder().build();
+
+  private static boolean safeChange(
+      String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
+    // 未显式提及的筛选条件不可通过改写删除或替换。
+    if (!next.filters().equals(base.filters())) {
+      return false;
+    }
+    if (!next.metrics().equals(base.metrics())
+        && (!base.metrics().equals(prev.metrics())
+            || !prev.metrics().containsAll(next.metrics())
+            || !question.matches(".*(前者|后者|第.+个|前一个|后一个|最后|首个).*"))) {
+      return false;
+    }
+    if (!base.dimensions().equals(next.dimensions()) && !base.dimensions().isEmpty()) {
+      return false;
+    }
+    return safeTimeAndRank(question, prev, base, next);
+  }
+
+  private static boolean safeTimeAndRank(
+      String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
+    if (!java.util.Objects.equals(base.range(), next.range())
+        || !java.util.Objects.equals(base.n(), next.n())) {
+      if (!java.util.Objects.equals(base.range(), prev.range())
+          || !java.util.Objects.equals(base.n(), prev.n())
+          || !question.matches(".*(天|日|周|月|季|年|期).*")) {
+        return false;
+      }
+    }
+    return (java.util.Objects.equals(base.compare(), next.compare())
+            || base.compare() == null && question.matches(".*(比|同期|增长|变化).*"))
+        && (java.util.Objects.equals(base.grain(), next.grain())
+            || base.grain() == null && question.matches(".*(趋势|走势|天|日|周|月|年).*"))
+        && (java.util.Objects.equals(base.top(), next.top()) && base.ascending() == next.ascending()
+            || base.top() == null && question.matches(".*(高|低|多|少|排|名|前|后|最大|最小).*"));
   }
 
   static String extractJson(String text) {
@@ -100,11 +202,14 @@ public final class LlmQuestionParser implements QuestionParser {
             .map(LlmQuestionParser::describe)
             .collect(Collectors.joining("\n"));
     return """
-    你把业务问题翻译成 sq/1 语义查询 JSON。只输出 JSON，不要解释，不要写 SQL。
-    结构：{"version":"sq/1","metrics":[...],"dimensions":[...],"filters":{"field":..,"op":..,"value":..},
-    "time":{"grain":"day|week|month","range":{"relative":"last_week|this_month|last_n_days|...","n":7},
-    "compare":"wow|mom|yoy|dod"},"order_by":[{"field":..,"desc":true}],"limit":10}
-    只能使用下列指标与维度的 key。
+    你只负责把业务问题翻译成 sq/1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
+    必填 version 固定为 "sq/1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
+    只填问题要求的字段，禁止填充示例以外的默认值，不要用 null、空对象或空字符串占位。
+    - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
+    - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
+    - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。
+    - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。只有排名才输出 order_by 和 limit。
+    结构示例（用实际目录替换 key）：{"version":"sq/1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
 
     指标：
     {{metrics}}

@@ -28,6 +28,7 @@ export interface Choice {
 }
 
 export interface AskOptions {
+  modelId?: string
   /** Ask without the previous answer as context. */
   fresh?: boolean
   choice?: Choice
@@ -159,12 +160,10 @@ export function turnContext(
 }
 
 /** The body of a message request. */
-export function messageBody(
-  text: string,
-  opts: AskOptions = {},
-): { text: string; fresh?: boolean; choice?: Choice; datasets?: string[] } {
+export function messageBody(text: string, opts: AskOptions = {}): AskOptions & { text: string } {
   return {
     text,
+    ...(opts.modelId ? { modelId: opts.modelId } : {}),
     ...(opts.fresh ? { fresh: true } : {}),
     ...(opts.choice ? { choice: opts.choice } : {}),
     ...(opts.datasets && opts.datasets.length > 0 ? { datasets: opts.datasets } : {}),

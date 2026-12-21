@@ -1,4 +1,6 @@
 import { Button } from '@heroui/react'
+import { BiSelect } from '../ui'
+import { defaultLabel, type ModelOptions } from '../../lib/models'
 import { AtSign, Database, Search, SendHorizontal, X } from 'lucide-react'
 import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import {
@@ -19,6 +21,10 @@ const MAX_ROWS = 8
  * limited to.
  */
 export function Composer({
+  models,
+  modelId,
+  onModelChange,
+  onRefreshModels,
   value,
   onChange,
   onSend,
@@ -31,6 +37,10 @@ export function Composer({
   large = false,
   inputRef,
 }: {
+  models: ModelOptions | null
+  modelId: string
+  onModelChange: (id: string) => void
+  onRefreshModels: () => void
   value: string
   onChange: (text: string) => void
   onSend: () => void
@@ -46,6 +56,7 @@ export function Composer({
   inputRef?: RefObject<HTMLTextAreaElement | null>
 }) {
   const id = useId()
+  const missing = !!modelId && models !== null && !models.models.some((m) => m.id === modelId)
   const own = useRef<HTMLTextAreaElement | null>(null)
   const box = inputRef ?? own
   // The picker: opened by typing @ (start = where the @ is) or by the button (start = null).
@@ -105,7 +116,7 @@ export function Composer({
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      if (!busy && !unavailable && value.trim()) onSend()
+      if (!busy && !missing && !unavailable && value.trim()) onSend()
     }
   }
 
@@ -117,7 +128,7 @@ export function Composer({
       }`}
       onSubmit={(e) => {
         e.preventDefault()
-        if (!busy && !unavailable && value.trim()) onSend()
+        if (!busy && !missing && !unavailable && value.trim()) onSend()
       }}
     >
       {pinned.length > 0 && (
@@ -142,6 +153,11 @@ export function Composer({
         </ul>
       )}
 
+      {missing && (
+        <p role="status" className="mb-2 text-xs text-muted">
+          之前选择的模型已不可用，请切换模型后发送。
+        </p>
+      )}
       {unavailable && (
         <p role="status" className="mb-2 text-xs text-muted">
           「{unavailable.name}」暂无可用指标。请用「@
@@ -258,8 +274,8 @@ export function Composer({
         </div>
       )}
 
-      <div className="composer-bar mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2">
-        <div className="flex items-center gap-2">
+      <div className="composer-bar @container mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-separator pt-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
             type="button"
             aria-label="@ 选择数据"
@@ -274,6 +290,31 @@ export function Composer({
             <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
             <span>选择数据</span>
           </button>
+          <BiSelect
+            size="sm"
+            aria-label="问数模型"
+            title={
+              modelId ? models?.models.find((m) => m.id === modelId)?.name : defaultLabel(models)
+            }
+            wrapperClassName="min-w-0 max-w-[min(46vw,220px)]"
+            className="truncate text-xs"
+            value={modelId}
+            onFocus={onRefreshModels}
+            onChange={(e) => onModelChange(e.target.value)}
+            disabled={busy}
+          >
+            <option value="">{defaultLabel(models)}</option>
+            {modelId && (!models || missing) && (
+              <option value={modelId} disabled>
+                {missing ? '原模型已停用' : '加载中…'}
+              </option>
+            )}
+            {models?.models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </BiSelect>
           {notice && (
             <span className="notice text-xs text-warning-soft-foreground" role="status">
               {notice}
@@ -281,8 +322,8 @@ export function Composer({
           )}
         </div>
 
-        <div className="flex items-center gap-3">
-          <span className="hint hidden text-[11px] text-muted sm:inline">
+        <div className="ml-auto flex items-center gap-3">
+          <span className="hint hidden text-[11px] text-muted @min-[570px]:inline">
             Enter 发送，Shift+Enter 换行
           </span>
           <Button
@@ -290,7 +331,7 @@ export function Composer({
             variant="primary"
             size="sm"
             className="send gap-1.5 rounded-lg px-3.5"
-            isDisabled={busy || !!unavailable || !value.trim()}
+            isDisabled={busy || missing || !!unavailable || !value.trim()}
           >
             <span>发送</span>
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />

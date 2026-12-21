@@ -71,13 +71,12 @@ public final class AgentService {
   private final Suggestions suggestions = new Suggestions(new RuleBasedQuestionParser());
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
-  /**
-   * How a message is asked.
-   *
-   * @param fresh ask it as a new question, without the previous answer as context
-   * @param choice the option picked on a clarification, if the message answers one
-   */
-  public record Ask(boolean fresh, Turn.@Nullable Choice choice, List<String> datasets) {
+  public record Ask(
+      boolean fresh, Turn.@Nullable Choice choice, List<String> datasets, String modelId) {
+    public Ask(boolean fresh, Turn.@Nullable Choice choice, List<String> datasets) {
+      this(fresh, choice, datasets, "");
+    }
+
     /** A plain message. */
     public static final Ask PLAIN = new Ask(false, null);
 
@@ -175,6 +174,7 @@ public final class AgentService {
   public void deleteSession(String id, Scope scope) {
     session(id, scope);
     sessions.delete(id);
+    plans.values().removeIf(p -> p.sessionId().equals(id));
     events.deleteSession(id);
   }
 
@@ -194,6 +194,9 @@ public final class AgentService {
     Turn.Choice choice = how.choice();
     Map<String, Object> said = new LinkedHashMap<>();
     said.put("text", message);
+    if (!how.modelId().isBlank()) {
+      said.put("modelId", how.modelId());
+    }
     if (how.fresh()) {
       said.put("fresh", true);
     }
@@ -214,9 +217,9 @@ public final class AgentService {
       events.append(sessionId, EventType.INTENT, Map.of("intent", intent.name()));
       if (intent == Intent.QUERY) {
         QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
-        answer(sessionId, text, scope, new Turn(previous, choice), how.datasets());
+        answer(sessionId, text, scope, new Turn(previous, choice), how.datasets(), how.modelId());
       } else {
-        propose(sessionId, text, intent, scope, how.datasets(), choice);
+        propose(sessionId, text, intent, scope, how.datasets(), choice, how.modelId());
       }
     } catch (BiException e) {
       error(sessionId, e);
@@ -308,7 +311,12 @@ public final class AgentService {
   }
 
   private void answer(
-      String sessionId, String message, Scope scope, Turn turn, List<String> datasets) {
+      String sessionId,
+      String message,
+      Scope scope,
+      Turn turn,
+      List<String> datasets,
+      String modelId) {
     SemanticModel model = semantics.current();
     if (!datasets.isEmpty()) {
       List<String> outside = outsideMetrics(message, model, scope, turn, datasets);
@@ -322,7 +330,8 @@ public final class AgentService {
         return;
       }
     }
-    ParseOutcome outcome = parser.parse(message, limitTo(model, datasets), scope, turn);
+    ParseOutcome outcome =
+        parser.parse(message, limitTo(model, datasets), scope, turn, modelId, false);
     if (outcome instanceof ParseOutcome.Clarify c) {
       clarify(sessionId, message, c);
       return;
@@ -339,9 +348,12 @@ public final class AgentService {
       throw e;
     }
     Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("text", answers.write(r));
+    payload.put("text", answers.write(r, queries, scope));
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
+    if (u.engine() != null) {
+      payload.put("engine", u.engine());
+    }
     payload.put("query", u.query());
     payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r));
@@ -360,13 +372,11 @@ public final class AgentService {
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
 
-  /**
-   * Names of the metrics the question asks for, read against all data, that are not computed on any
-   * of the chosen datasets.
-   */
+  // 全目录仅用于本地范围检查，避免把限定外的元数据发送给模型。
   private List<String> outsideMetrics(
       String message, SemanticModel model, Scope scope, Turn turn, List<String> datasets) {
-    if (parser.parse(message, model, scope, turn) instanceof ParseOutcome.Understood u) {
+    if (new RuleBasedQuestionParser().parse(message, model, scope, turn)
+        instanceof ParseOutcome.Understood u) {
       List<String> outside =
           u.query().metrics().stream()
               .map(m -> m.metric())
@@ -425,7 +435,8 @@ public final class AgentService {
       Intent intent,
       Scope scope,
       List<String> datasets,
-      Turn.@Nullable Choice choice) {
+      Turn.@Nullable Choice choice,
+      String modelId) {
     SemanticModel full = semantics.current();
     if (!datasets.isEmpty()) {
       var outside = outsideMetrics(message, full, scope, Turn.NEW, datasets);
@@ -449,7 +460,8 @@ public final class AgentService {
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
     Skill skill = matched.isEmpty() ? skills.skill(fallback).orElseThrow() : matched.get(0);
     QuestionFrame frame = null;
-    ParseOutcome outcome = parser.parse(message, model, scope, new Turn(null, choice));
+    ParseOutcome outcome =
+        parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
     } else if (intent == Intent.ANALYSIS
@@ -460,18 +472,21 @@ public final class AgentService {
     Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
     FilterNode filters = frame == null ? null : frame.filterNode();
     TaskGraph graph = planner.plan(skill, vars);
-    plans.put(
-        graph.id(),
-        new PlanState(
-            sessionId,
-            scope,
-            graph,
-            new ConcurrentHashMap<>(),
-            filters,
-            datasets,
-            skill.requiresConfirmation()));
+    if (skill.requiresConfirmation()) {
+      sessions.propose(
+          graph.id(),
+          new SessionStore.Proposal(sessionId, graph.skill(), graph.nodes(), filters, datasets));
+    } else {
+      plans.put(
+          graph.id(),
+          new PlanState(
+              sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, false));
+    }
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("planId", graph.id());
+    if (outcome instanceof ParseOutcome.Understood u && u.engine() != null) {
+      payload.put("engine", u.engine());
+    }
     payload.put("skill", skill.name());
     payload.put("description", skill.description());
     payload.put("nodes", graph.nodes());
@@ -515,39 +530,15 @@ public final class AgentService {
       throw notPending();
     }
     // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
-    TaskGraph g = new TaskGraph(planId, st.graph().skill(), st.graph().nodes());
-    for (String nodeId : edits.removeNodes()) {
-      g.remove(nodeId);
-    }
-    for (String dim : edits.addDimensions()) {
-      TaskNode template =
-          g.nodes().stream()
-              .filter(n -> "dimension_drilldown".equals(n.tool()))
-              .findFirst()
-              .orElseThrow(() ->
-                  new BiException(ErrorCode.INVALID_QUERY, "This plan has no drill-down step"));
-      String label = semantics.current().dimension(dim).map(Dimension::name).orElse(dim);
-      Map<String, Object> params = new LinkedHashMap<>(template.params());
-      params.put("dimension", dim);
-      TaskNode node =
-          new TaskNode(
-              template.step() + ":" + dim,
-              template.step(),
-              "按 " + label + " 拆解变化",
-              template.tool(),
-              params,
-              template.dependsOn(),
-              NodeStatus.TODO,
-              null,
-              null);
-      g.add(node, template.id());
-    }
+    limitedTo(st.datasets(), scope);
+    TaskGraph g = edits.apply(planId, st.graph(), limitTo(semantics.current(), st.datasets()));
     PlanState accepted =
         new PlanState(
             st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);
-    if (!plans.replace(planId, st, accepted)) {
+    if (!sessions.claim(planId)) {
       throw notPending();
     }
+    plans.put(planId, accepted);
     try {
       worker.execute(() -> {
         events.append(
@@ -555,7 +546,8 @@ public final class AgentService {
         run(planId);
       });
     } catch (java.util.concurrent.RejectedExecutionException ex) {
-      plans.replace(planId, accepted, st);
+      plans.remove(planId, accepted);
+      sessions.release(planId);
       throw ex;
     }
   }
@@ -587,7 +579,19 @@ public final class AgentService {
   private PlanState state(String planId, Scope scope) {
     PlanState st = plans.get(planId);
     if (st == null) {
-      throw new BiException(ErrorCode.NOT_FOUND, "No plan " + planId);
+      var p =
+          sessions
+              .proposal(planId)
+              .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No plan " + planId));
+      st =
+          new PlanState(
+              p.sessionId(),
+              scope,
+              new TaskGraph(planId, p.skill(), p.nodes()),
+              new ConcurrentHashMap<>(),
+              p.filters(),
+              p.datasets(),
+              true);
     }
     session(st.sessionId(), scope);
     return st;

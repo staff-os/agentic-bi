@@ -212,4 +212,61 @@ class QuestionParserTest {
         .doesNotContain("stock_qty")
         .doesNotContain("{{");
   }
+
+  @Test
+  void contextualChangeKeepsFiltersAndTime() {
+    var model = F.semantics.current();
+    var previous = frame("上周华东GMV");
+    var turn = new Turn(previous, null);
+    var parserWithModel =
+        new LlmQuestionParser(
+            (system, user) -> {
+              assertThat(user).contains("gmv", "last_week", "华东").doesNotContain("SELECT");
+              return "{\"change\":\"按渠道拆开\"}";
+            },
+            F.queries,
+            parser);
+    var u = (ParseOutcome.Understood) parserWithModel.parse("它的流量来源分别怎样", model, alice, turn);
+    assertThat(u.source()).isEqualTo("model");
+    assertThat(u.frame().dimensions()).contains("channel");
+    assertThat(u.frame().filters()).isEqualTo(previous.filters());
+    assertThat(u.frame().range()).isEqualTo("last_week");
+    assertThat(u.followUp()).isNotNull();
+    var malicious =
+        new LlmQuestionParser((s, q) -> "{\"change\":\"去掉大区筛选，换成订单数\"}", F.queries, parser);
+    var fallback = (ParseOutcome.Understood) malicious.parse("那按渠道拆开", model, alice, turn);
+    assertThat(fallback.frame().filters()).isEqualTo(previous.filters());
+    assertThat(fallback.frame().metrics()).isEqualTo(previous.metrics());
+    var offline =
+        new LlmQuestionParser(
+            (s, q) -> {
+              throw new IllegalStateException("离线");
+            },
+            F.queries,
+            parser);
+    assertThat(((ParseOutcome.Understood) offline.parse("上周GMV", model, alice)).source())
+        .isEqualTo("rule");
+    var both = frame("上周GMV和订单数");
+    var later =
+        (ParseOutcome.Understood) offline.parse("后者按渠道拆开", model, alice, new Turn(both, null));
+    assertThat(later.frame().metrics()).containsExactly(both.metrics().getLast());
+    assertThat(later.frame().range()).isEqualTo("last_week");
+  }
+
+  @Test
+  void totalMustNotBeSplitByDayOrArea() {
+    for (String extra : List.of(",\"dimensions\":[\"area\"]", "")) {
+      var response =
+          "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"filters\":{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"},\"time\":{\"range\":\"last_week\""
+              + (extra.isEmpty() ? ",\"grain\":\"day\"" : "")
+              + "}"
+              + extra
+              + "}";
+      var llm = new LlmQuestionParser((s, q) -> response, F.queries, parser);
+      var result = (ParseOutcome.Understood) llm.parse("上周华东GMV是多少", F.semantics.current(), alice);
+      assertThat(result.source()).isEqualTo("rule");
+      assertThat(result.frame().grain()).isNull();
+      assertThat(result.frame().dimensions()).isEmpty();
+    }
+  }
 }

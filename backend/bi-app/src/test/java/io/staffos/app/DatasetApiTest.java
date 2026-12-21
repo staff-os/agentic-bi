@@ -36,7 +36,8 @@ class DatasetApiTest extends ApiTestSupport {
   @Autowired org.springframework.jdbc.core.simple.JdbcClient jdbc;
 
   @Test
-  void uploadModelQueryAndShareSnapshot() throws Exception {
+  void uploadModelQueryAndShareSnapshot(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+      throws Exception {
     var token = token("sam");
     var data =
         new org.springframework.mock.web.MockMultipartFile(
@@ -137,6 +138,7 @@ class DatasetApiTest extends ApiTestSupport {
     assertThat(run.nodes().toString()).contains("drill:").doesNotContain("drill:area", "gmv");
     assertThat(run.review().passed()).isTrue();
     assertThat(run.report().title()).isEqualTo("设备周报");
+    checkUpdates(token, dir);
     var cities =
         new org.springframework.mock.web.MockMultipartFile(
             "file",
@@ -540,5 +542,73 @@ class DatasetApiTest extends ApiTestSupport {
 
     // Clean up
     mvc.perform(as(delete("/api/v1/datasets/sql_api_ds"), sam)).andExpect(status().isNoContent());
+  }
+
+  private void checkUpdates(String token, java.nio.file.Path dir) throws Exception {
+    var target =
+        files.targets().stream()
+            .filter(x -> x.key().equals("network_csv"))
+            .findFirst()
+            .orElseThrow();
+    long v = target.version();
+    var other =
+        new io.staffos.app.store.FileSources(
+            jdbc, mapper, new io.staffos.app.store.JdbcFreshnessStore(jdbc));
+    var pool = other.pool(target.token());
+    try {
+      mvc.perform(uploadChange(token("alice"), v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))
+          .andExpect(status().isForbidden());
+      mvc.perform(uploadChange(token, v, "REPLACE", "设备,日期,流量\n路由器,2026-12-09,10"))
+          .andExpect(status().isBadRequest());
+      mvc.perform(uploadChange(token, v, "REPLACE", "日期,设备,流量\n2026-12-09,路由器,无效"))
+          .andExpect(status().isBadRequest());
+      mvc.perform(uploadChange(token, v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.rows").value(3));
+      assertThat(total(token)).isEqualTo(40);
+      assertThat(other.pool(target.token())).isNotSameAs(pool);
+      mvc.perform(uploadChange(token, v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))
+          .andExpect(status().isConflict());
+      mvc.perform(uploadChange(token, v + 1, "REPLACE", "日期,设备,流量\n2026-12-09,路由器,16"))
+          .andExpect(status().isOk());
+      assertThat(total(token)).isEqualTo(16);
+      var path = dir.resolve(target.token() + ".csv");
+      var job = new io.staffos.app.jobs.FileRefreshJob(files, dir.toString());
+      java.nio.file.Files.writeString(path, "日期,设备,流量\n2026-12-09,路由器,72");
+      job.tick();
+      job.tick();
+      assertThat(total(token)).isEqualTo(72);
+      java.nio.file.Files.writeString(path, "错误表头\n123");
+      job.tick();
+      assertThat(total(token)).isEqualTo(72);
+    } finally {
+      other.close();
+    }
+  }
+
+  private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder
+      uploadChange(String token, long v, String mode, String rows) {
+    return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(
+            "/api/v1/datasources/network_csv/file")
+        .file(
+            new org.springframework.mock.web.MockMultipartFile(
+                "file",
+                "new.csv",
+                "text/csv",
+                rows.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+        .param("mode", mode)
+        .param("version", String.valueOf(v))
+        .header("Authorization", "Bearer " + token);
+  }
+
+  private int total(String token) throws Exception {
+    String answer =
+        body(
+            json(
+                post("/api/v1/query"),
+                token,
+                q(
+                    "{'version':'sq/1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
+    return JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue();
   }
 }

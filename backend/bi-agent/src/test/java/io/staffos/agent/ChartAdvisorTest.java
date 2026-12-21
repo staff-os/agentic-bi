@@ -37,4 +37,18 @@ class ChartAdvisorTest {
         run("{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"area\",\"channel\"]}");
     assertThat(advisor.advise(table).type()).isEqualTo("table");
   }
+
+  @Test
+  void weeklyChannelsAreCountedIndependently() {
+    var result =
+        run(
+            "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"channel\"],"
+                + "\"time\":{\"grain\":\"week\",\"range\":{\"relative\":\"last_n_weeks\",\"n\":8}}}");
+    var answer = new AnswerWriter().write(result, F.queries, alice);
+    assertThat(new AnswerWriter().write(result)).contains("当前展示", "4 个渠道", "20 条记录");
+    assertThat(answer).contains("预览前 20 条");
+    assertThat(answer)
+        .contains("8 周", "4 个渠道", "32 条记录", "周 2026-", "渠道 ")
+        .doesNotContain("32 个渠道");
+  }
 }

@@ -35,11 +35,14 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class FileSources {
   private final JdbcClient jdbc;
+  private final io.staffos.freshness.FreshnessStore freshness;
   private final JsonMapper json;
   private final LinkedHashMap<String, HikariDataSource> cache =
       new LinkedHashMap<>(16, 0.75f, true);
 
-  public FileSources(JdbcClient jdbc, JsonMapper json) {
+  public FileSources(
+      JdbcClient jdbc, JsonMapper json, io.staffos.freshness.FreshnessStore freshness) {
+    this.freshness = freshness;
     this.jdbc = jdbc;
     this.json = json;
   }
@@ -53,8 +56,85 @@ public class FileSources {
     jdbc.sql("INSERT INTO file_source(ds_key,token,payload) VALUES(?,?,?)")
         .params(key, token, json.writeValueAsString(sheet))
         .update();
+    freshness.bump(key);
     sources.sync(scope.tenant(), key);
     return sources.get(scope.tenant(), key);
+  }
+
+  public enum Mode {
+    APPEND,
+    REPLACE
+  }
+
+  @Transactional
+  public int update(
+      DataSourceRecord source, String user, long version, Mode mode, MultipartFile file) {
+    if (source.type() != io.staffos.datasource.DataSourceType.FILE || source.builtIn()) {
+      throw invalid("仅可更新上传的文件源");
+    }
+    return replace(source.key(), source.settings().database(), user, version, mode, parse(file));
+  }
+
+  public record Target(String key, String token, long version) {}
+
+  public List<Target> targets() {
+    return jdbc.sql(
+            "SELECT f.ds_key,f.token,d.version FROM file_source f JOIN data_source d ON f.ds_key=d.ds_key")
+        .query((rs, i) -> new Target(rs.getString(1), rs.getString(2), rs.getLong(3)))
+        .list();
+  }
+
+  @Transactional
+  public void refresh(Target target, String filename, byte[] data) {
+    if (data.length == 0 || data.length > 5242880) {
+      throw invalid("请选择不超过 5 MB 的文件");
+    }
+    var next = parse(new org.springframework.core.io.ByteArrayResource(data), filename);
+    replace(target.key(), target.token(), "file-refresh", target.version(), Mode.REPLACE, next);
+  }
+
+  private int replace(String key, String token, String user, long version, Mode mode, Sheet next) {
+    String payload =
+        jdbc.sql("SELECT payload FROM file_source WHERE ds_key=? AND token=?")
+            .params(key, token)
+            .query(String.class)
+            .optional()
+            .orElseThrow(() -> invalid("文件源已不存在"));
+    Sheet old = json.readValue(payload, Sheet.class);
+    if (!old.labels().equals(next.labels())) {
+      throw invalid("请保持原表头名称、列数与顺序");
+    }
+    if (mode == Mode.APPEND) {
+      var rows = new ArrayList<>(old.rows());
+      rows.addAll(next.rows());
+      if (rows.size() > 10000 || (rows.size() + 1) * old.labels().size() > 250000) {
+        throw invalid("追加后超过 1 万行或 25 万个单元格");
+      }
+      next = new Sheet(old.labels(), rows);
+    }
+    if (old.equals(next)) {
+      return old.rows().size();
+    }
+    for (int i = 0; i < old.labels().size(); i++) {
+      if (!type(old, i).equals(type(next, i))) {
+        throw invalid("字段「" + old.labels().get(i) + "」的数据类型发生变化，请检查后重新上传");
+      }
+    }
+    int n =
+        jdbc.sql(
+                "UPDATE data_source SET version=version+1,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE ds_key=? AND version=?")
+            .params(user, key, version)
+            .update();
+    if (n != 1
+        || jdbc.sql(
+                    "UPDATE file_source SET payload=?,revision=revision+1 WHERE ds_key=? AND token=?")
+                .params(json.writeValueAsString(next), key, token)
+                .update()
+            != 1) {
+      throw new BiException(ErrorCode.CONFLICT, "文件已被其他人更新，请刷新后重试");
+    }
+    freshness.bump(key);
+    return next.rows().size();
   }
 
   record Sheet(List<String> labels, List<List<String>> rows) {}
@@ -83,7 +163,11 @@ public class FileSources {
     if (file.isEmpty() || file.getSize() > 5242880) {
       throw invalid("请选择不超过 5 MB 的文件");
     }
-    String name = String.valueOf(file.getOriginalFilename()).toLowerCase(Locale.ROOT);
+    return parse(file, String.valueOf(file.getOriginalFilename()));
+  }
+
+  private static Sheet parse(org.springframework.core.io.InputStreamSource file, String filename) {
+    String name = filename.toLowerCase(Locale.ROOT);
     var rows = new ArrayList<List<String>>();
     try (var in = file.getInputStream()) {
       if (name.endsWith(".csv")) {
@@ -116,7 +200,10 @@ public class FileSources {
     return new Sheet(labels, rows);
   }
 
-  private static void readExcel(MultipartFile file, java.io.InputStream in, List<List<String>> rows)
+  private static void readExcel(
+      org.springframework.core.io.InputStreamSource file,
+      java.io.InputStream in,
+      List<List<String>> rows)
       throws IOException {
     try (var signature = file.getInputStream()) {
       if (signature.read() == 'P') {
@@ -155,7 +242,8 @@ public class FileSources {
     }
   }
 
-  private static void checkSize(MultipartFile file) throws IOException {
+  private static void checkSize(org.springframework.core.io.InputStreamSource file)
+      throws IOException {
     try (var zip = new ZipInputStream(file.getInputStream())) {
       int count = 0;
       long bytes = 0;
@@ -238,8 +326,14 @@ public class FileSources {
   }
 
   public synchronized DataSource pool(String token) {
-    if (cache.containsKey(token)) {
-      return cache.get(token);
+    long revision =
+        jdbc.sql("SELECT revision FROM file_source WHERE token=?")
+            .param(token)
+            .query(Long.class)
+            .single();
+    String cacheKey = token + ":" + revision;
+    if (cache.containsKey(cacheKey)) {
+      return cache.get(cacheKey);
     }
     String payload =
         jdbc.sql("SELECT payload FROM file_source WHERE token=?")
@@ -258,7 +352,7 @@ public class FileSources {
       pool.close();
       throw new BiException(ErrorCode.INVALID_REQUEST, "文件建表失败，请检查数据类型", ex);
     }
-    cache.put(token, pool);
+    cache.put(cacheKey, pool);
     if (cache.size() > 8) {
       cache.pollFirstEntry().getValue().close();
     }
@@ -266,10 +360,15 @@ public class FileSources {
   }
 
   synchronized void evict(String token) {
-    var pool = cache.remove(token);
-    if (pool != null) {
-      pool.close();
-    }
+    cache
+        .entrySet()
+        .removeIf(entry -> {
+          if (!entry.getKey().startsWith(token + ":")) {
+            return false;
+          }
+          entry.getValue().close();
+          return true;
+        });
   }
 
   @PreDestroy

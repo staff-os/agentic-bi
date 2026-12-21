@@ -17,8 +17,17 @@ public sealed interface ParseOutcome {
    *     new question
    */
   record Understood(
-      SemanticQuery query, QuestionFrame frame, String source, @Nullable FollowUp followUp)
+      SemanticQuery query,
+      QuestionFrame frame,
+      String source,
+      @Nullable FollowUp followUp,
+      @Nullable String engine)
       implements ParseOutcome {
+    public Understood(
+        SemanticQuery query, QuestionFrame frame, String source, @Nullable FollowUp followUp) {
+      this(query, frame, source, followUp, null);
+    }
+
     public Understood(SemanticQuery query, QuestionFrame frame, String source) {
       this(query, frame, source, null);
     }

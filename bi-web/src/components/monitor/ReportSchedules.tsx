@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@heroui/react'
-import { api, type Schedule, type MailStatus, type ReportRun } from '../../lib/api'
+import { api, type ReviewItem, type Schedule, type MailStatus, type ReportRun } from '../../lib/api'
 import { shortTime } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { Field } from '../Field'
@@ -20,6 +20,8 @@ const codes = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 type History = { id: string; runs: ReportRun[]; mail: MailStatus[] }
 
 export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
+  const [reviews, setReviews] = useState<ReviewItem[]>([])
+  const [decision, setDecision] = useState('')
   const [list, setList] = useState<Schedule[]>([])
   const [create, setCreate] = useState(false)
   const [history, setHistory] = useState<History | null>(null)
@@ -30,6 +32,7 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
   const [metrics, setMetrics] = useState<string[]>([])
   const [dims, setDims] = useState<string[]>([])
   useEffect(() => {
+    api.schedules.reviews().then(setReviews, (e: Error) => setError(e.message))
     api.schedules.list().then(setList, (e: Error) => setError(e.message))
   }, [])
   const act = async (work: () => Promise<unknown>, id?: string) => {
@@ -38,6 +41,7 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
     try {
       await work()
       setList(await api.schedules.list())
+      setReviews(await api.schedules.reviews())
       setConfirm('')
       if (id) {
         const [runs, mail] = await Promise.all([api.schedules.runs(id), api.schedules.mail(id)])
@@ -71,6 +75,49 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
           {create ? '取消新建' : '新建周报'}
         </Button>
       </div>
+      <details className="rounded-xl border border-separator bg-surface p-4">
+        <summary className="cursor-pointer font-medium">
+          人工复核 · 待处理{' '}
+          <span className="bi-num">{reviews.filter((x) => x.state === 'PENDING').length}</span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              管理员批准后按创建者当前权限重新生成，校验通过才会发送。
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={busy}
+              onPress={() => void act(async () => setDecision(''))}
+            >
+              刷新复核列表
+            </Button>
+          </div>
+          {decision && <p role="status">{decision}</p>}
+          {!reviews.length && <p className="text-muted">暂无复核记录</p>}
+          {reviews.map((item) => (
+            <ReviewRow
+              key={item.id}
+              item={item}
+              busy={busy}
+              decide={(approve, note) =>
+                void act(async () => {
+                  setDecision('')
+                  const result = await api.schedules.decide(item.id, approve, note)
+                  setDecision(
+                    result.state === 'DELIVERED'
+                      ? '已通过校验，邮件已入队'
+                      : result.state === 'WITHHELD'
+                        ? '再次校验未通过，已生成新的复核记录'
+                        : '已驳回，未发送邮件',
+                  )
+                }, item.scheduleId)
+              }
+            />
+          ))}
+        </div>
+      </details>
       {create && catalog && (
         <div className="form-layout">
           <form
@@ -365,5 +412,79 @@ export function MonitorMail({ id }: { id: string }) {
         </p>
       ))}
     </>
+  )
+}
+
+function ReviewRow({
+  item,
+  busy,
+  decide,
+}: {
+  item: ReviewItem
+  busy: boolean
+  decide: (approve: boolean, note: string) => void
+}) {
+  const [note, setNote] = useState('')
+  return (
+    <section className="flex min-w-0 flex-col gap-2 border-t border-separator pt-3">
+      <h4 className="font-medium">
+        {item.title} ·{' '}
+        {item.state === 'PENDING'
+          ? '待复核'
+          : item.state === 'REJECTED'
+            ? '已驳回'
+            : '已批准重新生成'}
+      </h4>
+      <p className="bi-num text-xs text-muted">
+        {item.owner} · {shortTime(item.createdAt)}
+      </p>
+      {item.issues.length > 0 && <p>{item.issues.join('；')}</p>}
+      {item.body && (
+        <details>
+          <summary className="cursor-pointer">查看未通过的原文</summary>
+          <p className="whitespace-pre-wrap break-words">{item.body}</p>
+        </details>
+      )}
+      {item.state === 'PENDING' && item.canReview && (
+        <div className="form-layout">
+          <form aria-label={'复核' + item.title} onSubmit={(e) => e.preventDefault()}>
+            <Field label="复核意见">
+              {(id) => (
+                <textarea
+                  id={id}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={500}
+                  required
+                  rows={2}
+                />
+              )}
+            </Field>
+            <div className="bi-inline-row">
+              <Button
+                size="sm"
+                isDisabled={busy || !note.trim()}
+                onPress={() => decide(true, note)}
+              >
+                批准并重新校验
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={busy || !note.trim()}
+                onPress={() => decide(false, note)}
+              >
+                驳回
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+      {item.note && (
+        <p className="text-xs text-muted">
+          {item.reviewer} · {item.decisionAt && shortTime(item.decisionAt)} · {item.note}
+        </p>
+      )}
+    </section>
   )
 }

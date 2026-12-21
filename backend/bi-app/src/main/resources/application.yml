@@ -81,6 +81,10 @@ bi:
       enabled: ${BI_PLATFORM_DEMO_ENABLED:false}
     llm:
       enabled: ${BI_PLATFORM_LLM_ENABLED:false}
+      base-url: ${BI_LLM_BASE_URL:${SPRING_AI_OPENAI_BASE_URL:}}
+      model: ${BI_LLM_MODEL:${SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL:}}
+      api-key: ${BI_LLM_API_KEY:${SPRING_AI_OPENAI_API_KEY:}}
+      timeout-seconds: ${BI_LLM_TIMEOUT_SECONDS:25}
     analysis:
       ratio-threshold: 0.03
       point-threshold: 0.002

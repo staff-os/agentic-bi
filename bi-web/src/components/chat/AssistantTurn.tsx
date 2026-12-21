@@ -90,6 +90,7 @@ export function UserMessage({ turn }: { turn: Turn }) {
 
 /** The assistant's reply to one message: who, when, how far it got, and what it found. */
 export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
+  const engine = turn.replies.find((e) => typeof e.payload.engine === 'string')?.payload.engine
   const running = turn.status === 'running'
   // Steps start open while the assistant works; the user's own toggle wins after that.
   const [toggled, setToggled] = useState<boolean | null>(null)
@@ -127,6 +128,11 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
           <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} aria-hidden="true" />
           <span>{TURN_STATUS[turn.status]}</span>
         </span>
+        {typeof engine === 'string' && (
+          <span className="max-w-44 truncate text-xs text-muted" title={engine}>
+            解析 · {engine}
+          </span>
+        )}
         {turn.at && (
           <time dateTime={turn.at} className="bi-num text-xs text-muted">
             {shortTime(turn.at)}

@@ -10,6 +10,28 @@ import java.util.Map;
 public final class AnswerWriter {
 
   public String write(QueryResult r) {
+    return write(r, r.rows());
+  }
+
+  /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
+  public String write(
+      QueryResult r, io.staffos.query.QueryService queries, io.staffos.common.Scope scope) {
+    if (r.rowCount() > r.rows().size()
+        && r.columns().stream()
+                .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
+                .count()
+            > 1) {
+      try {
+        return write(r, queries.result(r.resultId(), scope).rows());
+      } catch (io.staffos.common.BiException ex) {
+        // 缓存中的结果可能已被淘汰，只描述当前预览。
+        return write(r);
+      }
+    }
+    return write(r);
+  }
+
+  private String write(QueryResult r, List<Map<String, Object>> details) {
     if (r.rows().isEmpty()) {
       return "没有查到数据（可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。";
     }
@@ -46,6 +68,9 @@ public final class AnswerWriter {
           });
       return sb.append("。").toString();
     }
+    if (dims.size() > 1) {
+      return grouped(r, dims, m, details);
+    }
     OutputColumn d = dims.get(0);
     if ("time".equals(d.role())) {
       Map<String, Object> last = r.rows().get(r.rows().size() - 1);
@@ -66,6 +91,46 @@ public final class AnswerWriter {
         m.label(),
         best.get(d.name()),
         Fmt.number(num(best.get(m.name())), format));
+  }
+
+  /** 多维结果的行数是组合数，各维度分别去重，峰值保留整组坐标。 */
+  private static String grouped(
+      QueryResult result,
+      List<OutputColumn> dimensions,
+      OutputColumn metric,
+      List<Map<String, Object>> rows) {
+    var counts = new java.util.StringJoiner("、");
+    for (var dim : dimensions) {
+      long count = rows.stream().map(row -> row.get(dim.name())).distinct().count();
+      counts.add(count + ("time".equals(dim.role()) ? " " : " 个") + dim.label());
+    }
+    String summary =
+        (result.truncated() || result.rowCount() > rows.size() ? "当前展示" : "共")
+            + counts
+            + "，"
+            + rows.size()
+            + " 条记录"
+            + (rows.size() > result.rows().size() ? "（预览前 " + result.rows().size() + " 条）" : "");
+    var peak =
+        rows.stream()
+            .filter(row -> row.get(metric.name()) instanceof Number)
+            .max(java.util.Comparator.comparingDouble(row -> num(row.get(metric.name()))));
+    if (peak.isEmpty()) {
+      return summary + "。";
+    }
+    var best = peak.get();
+    var location = new java.util.StringJoiner("、");
+    for (var dim : dimensions) {
+      location.add(dim.label() + " " + java.util.Objects.toString(best.get(dim.name()), "未分类"));
+    }
+    return summary
+        + "。"
+        + metric.label()
+        + "最高的是「"
+        + location
+        + "」（"
+        + value(best.get(metric.name()), metric)
+        + "）。";
   }
 
   private static String value(Object v, OutputColumn c) {

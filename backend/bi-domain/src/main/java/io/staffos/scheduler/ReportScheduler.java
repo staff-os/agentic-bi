@@ -35,6 +35,8 @@ public final class ReportScheduler {
 
     void log(Delivery delivery);
 
+    void withhold(String plan, Instant at, ReportOutcome outcome);
+
     List<Delivery> history(String id);
   }
 
@@ -168,6 +170,9 @@ public final class ReportScheduler {
     try {
       ReportOutcome outcome = runner.run(s);
       if (!outcome.passed()) {
+        if (store != null) {
+          store.withhold(s.id(), firedAt, outcome);
+        }
         d =
             new Delivery(
                 s.id(),

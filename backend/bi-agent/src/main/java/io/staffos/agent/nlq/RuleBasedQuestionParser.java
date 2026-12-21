@@ -81,6 +81,20 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope, Turn turn) {
+    var context = turn.previous();
+    if (context != null && turn.choice() == null && context.metrics().size() == 2) {
+      var previous = context.metrics();
+      for (String ref : List.of("前者", "后者", "前一个指标", "后一个指标")) {
+        if (question.contains(ref)) {
+          String key = ref.startsWith("前") ? previous.getFirst() : previous.getLast();
+          var metric = model.metric(key).filter(m -> SemanticSearch.queryable(model, m, scope));
+          if (metric.isPresent()) {
+            question = "那" + question.replace(ref, metric.get().name());
+          }
+          break;
+        }
+      }
+    }
     Object recognized = recognize(question, model, scope, turn);
     if (recognized instanceof ParseOutcome.Clarify c) {
       return c;

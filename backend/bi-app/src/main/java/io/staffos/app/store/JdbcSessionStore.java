@@ -12,6 +12,36 @@ import org.springframework.stereotype.Component;
 @Component
 public class JdbcSessionStore implements SessionStore {
   private final JdbcClient jdbc;
+  private final tools.jackson.databind.json.JsonMapper json =
+      tools.jackson.databind.json.JsonMapper.builder().build();
+
+  @Override
+  public void propose(String id, Proposal p) {
+    jdbc.sql("INSERT INTO pending_analysis(id,session_id,payload) VALUES(?,?,?)")
+        .params(id, p.sessionId(), json.writeValueAsString(p))
+        .update();
+  }
+
+  @Override
+  public Optional<Proposal> proposal(String id) {
+    return jdbc.sql("SELECT payload FROM pending_analysis WHERE id=?")
+        .param(id)
+        .query((rs, i) -> json.readValue(rs.getString(1), Proposal.class))
+        .optional();
+  }
+
+  @Override
+  public boolean claim(String id) {
+    return jdbc.sql("UPDATE pending_analysis SET claimed=TRUE WHERE id=? AND claimed=FALSE")
+            .param(id)
+            .update()
+        == 1;
+  }
+
+  @Override
+  public void release(String id) {
+    jdbc.sql("UPDATE pending_analysis SET claimed=FALSE WHERE id=?").param(id).update();
+  }
 
   public JdbcSessionStore(JdbcClient jdbc) {
     this.jdbc = jdbc;

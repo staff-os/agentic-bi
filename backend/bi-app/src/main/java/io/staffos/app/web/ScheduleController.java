@@ -33,9 +33,15 @@ public class ScheduleController {
 
   private final AgentService agent;
   private final MailQueue mail;
+  private final io.staffos.app.store.ReportReviews reviews;
 
   public ScheduleController(
-      ReportScheduler scheduler, Clock clock, AgentService agent, MailQueue mail) {
+      ReportScheduler scheduler,
+      Clock clock,
+      AgentService agent,
+      MailQueue mail,
+      io.staffos.app.store.ReportReviews reviews) {
+    this.reviews = reviews;
     this.mail = mail;
     this.agent = agent;
     this.scheduler = scheduler;
@@ -150,6 +156,20 @@ public class ScheduleController {
         s.enabled(),
         s.variables(),
         s.recipients());
+  }
+
+  public record Decision(
+      @jakarta.validation.constraints.NotNull Boolean approve, @NotBlank String note) {}
+
+  @GetMapping("/reviews")
+  public List<io.staffos.app.store.ReportReviews.Item> reviews() {
+    return reviews.list(CurrentScope.get());
+  }
+
+  @PostMapping("/reviews/{id}")
+  @Audited("schedule.review")
+  public Map<String, String> review(@PathVariable String id, @RequestBody @Valid Decision request) {
+    return reviews.decide(CurrentScope.get(), id, request.approve(), request.note());
   }
 
   @Audited("schedule.run")

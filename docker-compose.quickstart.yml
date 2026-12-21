@@ -15,6 +15,13 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       SERVER_PORT: 8080
       BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
+      BI_LLM_BASE_URL: ${BI_LLM_BASE_URL:-}
+      BI_LLM_MODEL: ${BI_LLM_MODEL:-}
+      BI_LLM_API_KEY: ${BI_LLM_API_KEY:-}
+      BI_LLM_TIMEOUT_SECONDS: ${BI_LLM_TIMEOUT_SECONDS:-25}
+      BI_LLM_QWEN3_FAST: ${BI_LLM_QWEN3_FAST:-false}
+      BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
+      BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 5s

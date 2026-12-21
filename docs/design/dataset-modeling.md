@@ -341,4 +341,4 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 
 ## 文件与多实例
 
-支持导入 Excel 和 CSV 快照。多个节点通过元数据库的版本化语义快照同步发布与删除，详见[运行说明](report-operations.md)。
+支持导入、追加和覆盖 Excel 和 CSV 快照。定时刷新从管理员指定的目录读取，更新保持表头顺序和字段类型不变。多个节点通过元数据库的版本化语义快照同步发布与删除，详见[运行说明](report-operations.md)。

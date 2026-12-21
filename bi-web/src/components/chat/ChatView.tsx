@@ -19,6 +19,7 @@ import {
 } from '../../lib/workspace'
 import { SessionMenu } from '../workspace/SessionMenu'
 import { AssistantTurn, UserMessage, type TurnContext } from './AssistantTurn'
+import type { ModelOptions } from '../../lib/models'
 import { Composer } from './Composer'
 import {
   extractArtifact,
@@ -70,6 +71,19 @@ export function ChatView({
     events: [],
   })
   const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
+  const [models, setModels] = useState<ModelOptions | null>(null)
+  const [selection, setSelection] = useState<{ sid: string | null; id: string } | null>(null)
+  const lastModel = events.findLast((e) => e.type === 'user_message')?.payload.modelId
+  const modelId =
+    selection?.sid === current ? selection.id : typeof lastModel === 'string' ? lastModel : ''
+  const loadModels = useCallback(() => {
+    api.models.options().then(setModels, () => setModels(null))
+  }, [])
+  useEffect(() => {
+    loadModels()
+    window.addEventListener('focus', loadModels)
+    return () => window.removeEventListener('focus', loadModels)
+  }, [loadModels])
   const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<SavedQuestion[]>([])
@@ -181,15 +195,17 @@ export function ChatView({
         }
         if (opts.datasets) setPicked({ sid, list: [] })
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
-        await api.send(sid, value, { ...opts, datasets: limit })
+        setSelection({ sid, id: modelId })
+        await api.send(sid, value, { ...opts, datasets: limit, modelId })
         setText('')
         setAtBottom(true)
         setFocusedTurnPref({ sid, index: null })
       } catch (e) {
+        loadModels()
         setError((e as Error).message)
       }
     },
-    [current, onCreated, picked, pinned, unavailable],
+    [current, onCreated, picked, pinned, unavailable, modelId, loadModels],
   )
 
   // Ask once, even when effects run twice in development.
@@ -223,6 +239,13 @@ export function ChatView({
 
   const composer = (large: boolean) => (
     <Composer
+      models={models}
+      modelId={modelId}
+      onModelChange={(id) => {
+        setSelection({ sid: current, id })
+        setError(null)
+      }}
+      onRefreshModels={loadModels}
       large={large}
       value={text}
       onChange={setText}

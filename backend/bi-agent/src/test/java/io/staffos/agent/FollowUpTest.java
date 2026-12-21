@@ -267,10 +267,11 @@ class FollowUpTest {
   }
 
   @Test
-  void theModelParserLeavesFollowUpsToTheRules() {
+  void modelCannotReplaceThePreviousMetricOrDropExplicitTime() {
     LlmQuestionParser llm =
         new LlmQuestionParser(
-            (system, user) -> "{\"version\":\"sq/1\",\"metrics\":[{\"metric\":\"order_cnt\"}]}",
+            (system, user) ->
+                "{\"version\":\"sq/1\",\"metrics\":[{\"metric\":\"order_cnt\"}],\"time\":{\"range\":\"this_month\"}}",
             F.queries,
             parser);
     QuestionFrame byArea = ask("上周各大区GMV");
@@ -281,6 +282,13 @@ class FollowUpTest {
     ParseOutcome.Understood fresh =
         understood(llm.parse("本月订单数", model, sam, new Turn(byArea, null)));
     assertThat(fresh.source()).isEqualTo("model");
+    assertThat(fresh.frame().range()).isEqualTo("this_month");
+    var missingTime =
+        new LlmQuestionParser(
+            (sys, q) -> "{\"version\":\"sq/1\",\"metrics\":[\"order_cnt\"]}", F.queries, parser);
+    var safe = understood(missingTime.parse("本月订单数", model, sam, Turn.NEW));
+    assertThat(safe.source()).isEqualTo("rule");
+    assertThat(safe.frame().range()).isEqualTo("this_month");
     assertThat(fresh.frame().understood()).first().isEqualTo("由模型解析为语义查询");
     assertThat(understood(llm.parse("本月订单数", model, sam, Turn.NEW)).source()).isEqualTo("model");
     assertThat(

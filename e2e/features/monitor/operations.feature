@@ -9,3 +9,12 @@ Feature: File sources and weekly reports
       | theme |
       | light |
       | dark  |
+
+  Scenario Outline: Inspect a sample review in <theme>
+    Given I am signed in as "ada"
+    When I review a sample withheld report in "<theme>"
+
+    Examples:
+      | theme |
+      | light |
+      | dark  |

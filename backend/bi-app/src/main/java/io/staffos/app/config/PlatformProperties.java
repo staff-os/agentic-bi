@@ -51,12 +51,14 @@ public record PlatformProperties(
    */
   public record Warehouse(String url, String username, String password, int maxPoolSize) {}
 
-  /**
-   * Model-based parsing; needs a Spring AI model starter on the classpath.
-   *
-   * @param enabled use the model when a ChatClient is available
-   */
-  public record Llm(boolean enabled) {}
+  /** 可选模型解析配置，避免将密钥写入日志。 */
+  public record Llm(
+      boolean enabled, String baseUrl, String model, String apiKey, int timeoutSeconds) {
+    @Override
+    public String toString() {
+      return "Llm[enabled=" + enabled + "]";
+    }
+  }
 
   /**
    * Thresholds for "significant change".

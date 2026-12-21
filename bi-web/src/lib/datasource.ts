@@ -178,6 +178,8 @@ export const SSL_LABEL: Record<SslMode, string> = {
 const ACTION_LABEL: Record<string, string> = {
   'datasource.create': '新建',
   'datasource.update': '修改',
+  'datasource.file-update': '更新文件',
+  'datasource.upload': '导入文件',
   'datasource.delete': '删除',
   'datasource.test': '测试连接',
   'datasource.test-draft': '测试连接（表单）',

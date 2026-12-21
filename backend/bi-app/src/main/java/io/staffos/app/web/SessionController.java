@@ -46,12 +46,15 @@ public class SessionController {
   private final SessionEventStore events;
   private final EvolutionService evolution;
   private final ExecutorService executor;
+  private final io.staffos.app.config.ModelCatalog models;
 
   public SessionController(
       AgentService agent,
       SessionEventStore events,
       EvolutionService evolution,
-      ExecutorService agentExecutor) {
+      ExecutorService agentExecutor,
+      io.staffos.app.config.ModelCatalog models) {
+    this.models = models;
     this.agent = agent;
     this.events = events;
     this.evolution = evolution;
@@ -77,7 +80,8 @@ public class SessionController {
       @NotBlank @Size(max = 2000) String text,
       @Nullable Boolean fresh,
       @Valid @Nullable Choice choice,
-      @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets) {}
+      @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets,
+      @Nullable @Size(max = 64) String modelId) {}
 
   /**
    * Changes to a session.
@@ -132,6 +136,8 @@ public class SessionController {
       @PathVariable String id, @RequestBody @Valid Message msg) {
     Scope scope = CurrentScope.get();
     agent.session(id, scope);
+    String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
+    models.validateSelection(scope, modelId);
     List<SettlementCard> cards = evolution.observe(msg.text(), scope);
     for (SettlementCard c : cards) {
       events.append(id, "settlement_proposed", Map.of("card", c));
@@ -141,7 +147,8 @@ public class SessionController {
         new AgentService.Ask(
             Boolean.TRUE.equals(msg.fresh()),
             c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
-            msg.datasets() == null ? List.of() : msg.datasets());
+            msg.datasets() == null ? List.of() : msg.datasets(),
+            modelId);
     agent.limitedTo(how.datasets(), scope);
     executor.submit(() -> agent.ask(id, msg.text(), scope, how));
     return ResponseEntity.accepted()

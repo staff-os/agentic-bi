@@ -1,0 +1,16 @@
+CREATE TABLE llm_catalog (
+ tenant VARCHAR(64) PRIMARY KEY,
+ revision BIGINT NOT NULL,
+ payload TEXT NOT NULL
+);
+
+CREATE TABLE llm_usage (
+ tenant VARCHAR(64) NOT NULL,
+ model_id VARCHAR(64) NOT NULL,
+ calls BIGINT NOT NULL DEFAULT 0,
+ failures BIGINT NOT NULL DEFAULT 0,
+ elapsed_ms BIGINT NOT NULL DEFAULT 0,
+ tokens BIGINT NOT NULL DEFAULT 0,
+ reported BIGINT NOT NULL DEFAULT 0,
+ PRIMARY KEY(tenant,model_id)
+);

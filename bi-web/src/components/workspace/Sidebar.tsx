@@ -2,6 +2,7 @@ import {
   Bell,
   BellRing,
   BookOpen,
+  Cpu,
   Database,
   Layers,
   LayoutDashboard,
@@ -25,7 +26,7 @@ import { SessionMenu } from './SessionMenu'
 /** Pages of the personal space. */
 export type MinePage = 'chat' | 'analysis' | 'dashboard' | 'monitor' | 'data' | 'inbox'
 /** Pages of the organization governance space. */
-export type OrgPage = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission'
+export type OrgPage = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission' | 'models'
 
 const ENTRIES: [MinePage, string, LucideIcon][] = [
   ['analysis', '我的分析', LineChart],
@@ -40,6 +41,7 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
   dataset: Layers,
   steward: ShieldCheck,
   permission: Lock,
+  models: Cpu,
 }
 
 /** Recent pushes listed under 历史记录. */
@@ -180,24 +182,30 @@ export function Sidebar({
             const Icon = ORG_ICONS[key]
             const active = page === key
             return (
-              <button
-                type="button"
-                key={key}
-                aria-current={active ? 'page' : undefined}
-                aria-label={collapsed ? label : undefined}
-                title={collapsed ? label : undefined}
-                onClick={() => onNavigate(key)}
-                className={`flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  collapsed ? 'justify-center px-0' : ''
-                } ${
-                  active
-                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
-                    : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {!collapsed && <span className="label text-current">{label}</span>}
-              </button>
+              <div key={key} className="flex flex-col">
+                {key === 'models' && !collapsed && (
+                  <span className="mt-3 mb-1 border-t border-separator px-2.5 pt-3 text-[11px] font-semibold tracking-wider text-muted">
+                    系统管理
+                  </span>
+                )}
+                <button
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  aria-label={collapsed ? label : undefined}
+                  title={collapsed ? label : undefined}
+                  onClick={() => onNavigate(key)}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                    collapsed ? 'justify-center px-0' : ''
+                  } ${
+                    active
+                      ? 'bg-surface font-semibold text-foreground shadow-2xs'
+                      : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {!collapsed && <span className="label text-current">{label}</span>}
+                </button>
+              </div>
             )
           })}
         </nav>
