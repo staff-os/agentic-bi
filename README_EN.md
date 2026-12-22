@@ -157,6 +157,8 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules:
 
 [`deploy/docker-compose.yml`](deploy/docker-compose.yml) pins the database image to `pgvector/pgvector:1.0.0-pg16`. Copy `deploy/.env.example` to `deploy/.env` and replace all secret placeholders before deployment. See the [database setup and upgrade notes](docs/design/intelligence.md#pgvector-和-neo4j) before enabling vector search.
 
+[GitHub Actions](.github/workflows/publish-images.yml) publishes Linux amd64 images to `ghcr.io/staff-os/agentic-bi-api` and `ghcr.io/staff-os/agentic-bi-web` on pushes to `main`, `v*` tags, or manual runs on those references. Set `BI_IMAGE_TAG` in `deploy/.env` to the same published version for both services, then run `docker compose --env-file deploy/.env -f deploy/docker-compose.yml pull bi-api bi-web` followed by `docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d`. Confirm that CI and both image jobs succeeded before deployment. Application files are included in the images; only the optional integrations directory remains mounted. See [container publishing and deployment](docs/design/container-publishing.md) for permissions, migration, and rollback details.
+
 ## Embedding settings
 
 Administrators can test and activate a tenant-specific embedding endpoint under Enterprise → System management → Model management → Embedding. The server detects the vector size and stores the API key encrypted. Disabling the override uses local text vectors. Clearing it restores the deployment default. See the [model guide](docs/design/model-management.md).

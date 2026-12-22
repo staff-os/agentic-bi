@@ -252,6 +252,15 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
 
+前后端由 [GitHub Actions](.github/workflows/publish-images.yml) 自动构建并推送至 `ghcr.io/staff-os/agentic-bi-api` 和 `ghcr.io/staff-os/agentic-bi-web`（Linux amd64）。推送 `main` 更新 `main` 镜像，推送 `v*` 标签发布同名版本；也支持手动运行。部署在 `deploy/.env` 中设置统一的 `BI_IMAGE_TAG`，生产建议固定已发布版本或 `sha-完整提交号`。具体权限配置、拉取升级和回退步骤见 [GHCR 镜像发布与部署](docs/design/container-publishing.md)。
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml pull bi-api bi-web
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+```
+
+部署前确认同一提交的 CI 与两个镜像发布任务均成功，并已填写 `deploy/.env`、启动 StaffOS 平台网络。应用文件由镜像提供，不再依赖服务器上的 JAR 或 `dist` 目录；`deploy/integrations` 只读挂载继续保留。
+
 - [deploy/docker-compose.yml](deploy/docker-compose.yml)：独立元数据库（PostgreSQL 16）、后端 `bi-api` 与前端 `bi-web`（Nginx），加入外部网络 `platform_net`，对外统一经 StaffOS `platform-gateway` 暴露。
 - [deploy/docker-compose.yml](deploy/docker-compose.yml) 直接使用公开镜像 `pgvector/pgvector:1.0.0-pg16`。部署前请复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env` 并替换所有密钥占位符。启用向量索引前请阅读[数据库初始化与升级](docs/design/intelligence.md#pgvector-和-neo4j)。
 - [deploy/staffos/product-manifest.yaml](deploy/staffos/product-manifest.yaml)（同步由后端 `GET /.well-known/staffos-manifest.yaml` 提供）：声明产品标识 `bi`（智析 BI）、前端路由 `/apps/bi`、后端路由 `/api/bi`（`stripPrefix: 2`）、入口权限 `bi:entry` 与 4 套角色模板（`bi:viewer`、`bi:analyst`、`bi:steward`、`bi:admin`）。
