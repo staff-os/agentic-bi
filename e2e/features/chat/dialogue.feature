@@ -51,6 +51,7 @@ Feature: Discover data and understand a metric in the same conversation
     When I ask "我想了解公司的销售情况，有什么数据可以看"
     Then the assistant should reply without querying "建议先了解"
     And the assistant should reply without querying "GMV"
+    And the latest dialogue should not mention "期末库存"
     When I ask "和GMV相关的指标有哪些"
     Then the assistant should reply without querying "订单数"
 

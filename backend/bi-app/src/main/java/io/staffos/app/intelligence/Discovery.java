@@ -6,6 +6,7 @@ import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
+import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -51,7 +52,19 @@ public class Discovery {
     var graph = new CatalogGraph(model, scope);
     var matches = rank(graph, text, remote, scope.tenant());
     var keys = new java.util.LinkedHashSet<String>();
-    matches.items().forEach(item -> keys.add(item.key()));
+    // 稠密向量可能对整个小目录都有正相似度。明确点名时先保留命中项，再沿同源和依赖边扩展。
+    var named =
+        new SemanticSearch()
+            .mentions(model, text, scope).stream()
+                .filter(hit -> hit.kind() == SemanticSearch.Kind.METRIC)
+                .map(SemanticSearch.Hit::key)
+                .filter(key -> graph.nodes().containsKey("metric:" + key))
+                .collect(java.util.stream.Collectors.toSet());
+    matches.items().stream()
+        .map(MetricMatch::key)
+        .filter(key -> named.isEmpty() || named.contains(key))
+        .limit(named.isEmpty() ? 3 : 6)
+        .forEach(keys::add);
     if (!keys.isEmpty()) {
       String root = "metric:" + keys.iterator().next();
       for (var edge : graphIndex.links(graph, root, 2).edges()) {
