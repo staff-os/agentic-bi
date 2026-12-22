@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.app.store.DashboardVersionMigrationTest;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,5 +50,13 @@ class PostgresIntegrationTest {
     assertThat(seqs).hasSize(40);
     assertThat(seqs.get(0)).isEqualTo(1L);
     assertThat(seqs.get(39)).isEqualTo(40L);
+  }
+
+  @Test
+  void upgradeBackfillsDashboardVersions() {
+    DashboardVersionMigrationTest.verify(
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()),
+        "upgrade_check");
   }
 }

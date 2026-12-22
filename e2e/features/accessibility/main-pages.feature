@@ -97,7 +97,12 @@ Feature: Automated WCAG AA scan of the main pages
     When I present the dashboard full screen
     Then the page should have no "AA" accessibility violations
     When I press "Escape"
-    When I start editing the dashboard
+    And I open the version history
+    And I preview version 1
+    Then the widget "上周GMV" should show a figure
+    And the page should have no "AA" accessibility violations
+    When I choose "← 返回看板"
+    And I start editing the dashboard
     Then the page should have no "AA" accessibility violations
     When I open the widget dialog
     Then the page should have no "AA" accessibility violations

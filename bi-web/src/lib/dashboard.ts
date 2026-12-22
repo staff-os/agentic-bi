@@ -97,6 +97,28 @@ export interface DashboardView {
   rowFiltered: Record<string, string[]>
 }
 
+/** One publish in a dashboard's history. */
+export interface VersionSummary {
+  number: number
+  title: string
+  widgets: number
+  publishedBy: string
+  publishedAt: string
+  /** What viewers see now. */
+  current: boolean
+}
+
+export interface VersionView {
+  number: number
+  content: DashboardSpec
+  publishedBy: string
+  publishedAt: string
+  current: boolean
+  /** Widgets and filters that no longer work, and why. */
+  problems: string[]
+  rowFiltered: Record<string, string[]>
+}
+
 /** One drill-down step: the value clicked and, once resolved, the finer dimension shown next. */
 export interface DrillStep {
   dimension: string
@@ -215,6 +237,19 @@ export function rangeLabel(range: TimeRange | undefined): string {
 /** The version shown when viewing: published, or the draft of a never-published dashboard. */
 export function visibleSpec(v: DashboardView): DashboardSpec | null {
   return v.published ?? v.draft ?? null
+}
+
+/** The version the history opens with: the one before the current, which is what people go back to. */
+export function firstToPreview(versions: VersionSummary[]): number | null {
+  return (versions.find((v) => !v.current) ?? versions.at(0))?.number ?? null
+}
+
+/** What to tell the editor after a version was copied into the draft. */
+export function restoredNotice(from: VersionView): { ok: boolean; text: string } {
+  const done = `已把第 ${from.number} 版写入草稿，其他人看到的内容没有变化。`
+  return from.problems.length === 0
+    ? { ok: true, text: `${done}核对后点击「发布」生效。` }
+    : { ok: false, text: `${done}请先处理以下内容再发布：${from.problems.join('；')}` }
 }
 
 /** Starting filter values: the dashboard's defaults. */

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { Given, Then, When } from '@cucumber/cucumber'
+import { After, Given, Then, When } from '@cucumber/cucumber'
 import type { DataTable } from '@cucumber/cucumber'
 import { expect, request, type APIRequestContext, type Locator } from '@playwright/test'
 import { baseURL } from '../../test-env.ts'
@@ -377,4 +377,192 @@ Then('the dashboard should be linked by {string}', async function (this: BiWorld
 When('I remove the linkage by {string}', async function (this: BiWorld, dimension: string) {
   await this.page.getByRole('button', { name: `取消联动${dimension}` }).click()
   await expect(this.page.getByText(/^联动：/)).toHaveCount(0)
+})
+
+// ------------------------------------------------------------------ version history
+
+const dashboardNamed = async (
+  api: APIRequestContext,
+  token: string,
+  title: string,
+): Promise<View> => {
+  const all = await send<{ id: string; title: string }[]>(api, token, 'get', '/api/v1/dashboards')
+  const found = all.find((d) => d.title === title)
+  if (!found) throw new Error(`No dashboard ${title}`)
+  return send<View>(api, token, 'get', `/api/v1/dashboards/${found.id}`)
+}
+
+const rewrite = (view: View, title: string, only?: string) => ({
+  ...view.draft,
+  title,
+  widgets: view.draft.widgets.filter(
+    (x) => only === undefined || (x as { title: string }).title === only,
+  ),
+})
+
+Given(
+  '{string} has republished the dashboard {string} as {string} with only the widget {string}',
+  async function (this: BiWorld, user: string, title: string, next: string, only: string) {
+    const { api, token } = await signedIn(user)
+    try {
+      const view = await dashboardNamed(api, token, title)
+      const path = `/api/v1/dashboards/${view.id}`
+      const saved = await send<View>(
+        api,
+        token,
+        'put',
+        `${path}?version=${view.version}`,
+        rewrite(view, next, only),
+      )
+      await send(api, token, 'post', `${path}/publish?version=${saved.version}`)
+    } finally {
+      await api.dispose()
+    }
+  },
+)
+
+When(
+  '{string} saves the draft of the dashboard {string} as {string}',
+  async function (this: BiWorld, user: string, title: string, next: string) {
+    const { api, token } = await signedIn(user)
+    try {
+      const view = await dashboardNamed(api, token, title)
+      await send(
+        api,
+        token,
+        'put',
+        `/api/v1/dashboards/${view.id}?version=${view.version}`,
+        rewrite(view, next),
+      )
+    } finally {
+      await api.dispose()
+    }
+  },
+)
+
+Then(
+  '{string} should find the dashboard {string} but not {string}',
+  async function (this: BiWorld, user: string, shown: string, hidden: string) {
+    const { api, token } = await signedIn(user)
+    try {
+      const all = await send<{ title: string }[]>(api, token, 'get', '/api/v1/dashboards')
+      const titles = all.map((d) => d.title)
+      expect(titles).toContain(shown)
+      expect(titles).not.toContain(hidden)
+    } finally {
+      await api.dispose()
+    }
+  },
+)
+
+const setOffline = async (w: BiWorld, key: string, offline: boolean): Promise<void> => {
+  const { api, token } = await signedIn('sam')
+  try {
+    const path = `/api/v1/metrics/${key}`
+    const { owner } = await send<{ owner: string }>(api, token, 'get', path)
+    await send(api, token, 'post', `${path}/manage`, {
+      owner,
+      expectedOwner: owner,
+      offline,
+      expectedOffline: !offline,
+      reason: '看板版本历史回归',
+    })
+    if (offline) w.notes.set('offlineMetric', key)
+    else w.notes.delete('offlineMetric')
+  } finally {
+    await api.dispose()
+  }
+}
+
+Given('the metric {string} has gone offline', async function (this: BiWorld, key: string) {
+  await setOffline(this, key, true)
+})
+
+// The other scenarios share this server and need the metric back, also when this one failed.
+After(async function (this: BiWorld) {
+  const key = this.notes.get('offlineMetric')
+  if (key) await setOffline(this, key, false)
+})
+
+const versionPreview = (w: BiWorld, number: number): Locator =>
+  w.page.getByRole('region', { name: `第 ${number} 版预览` })
+
+When('I open the version history', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '版本历史' }).click()
+  await expect(this.page.getByRole('heading', { level: 2, name: '版本历史' })).toBeVisible()
+})
+
+Then('the version history should list:', async function (this: BiWorld, table: DataTable) {
+  const items = this.page.getByRole('list', { name: '发布版本' }).getByRole('button')
+  await expect(items).toHaveText(
+    table
+      .hashes()
+      .map((row) => new RegExp(`^${row.version}${row.current ?? ''}${row.title}${row.by} · `)),
+  )
+})
+
+When('I preview version {int}', async function (this: BiWorld, number: number) {
+  await this.page
+    .getByRole('list', { name: '发布版本' })
+    .getByRole('button', { name: `第 ${number} 版` })
+    .click()
+  await expect(versionPreview(this, number).getByRole('heading', { level: 3 }).first()).toBeVisible(
+    { timeout: DATA_TIMEOUT },
+  )
+})
+
+Then('the preview of version {int} should fit a phone screen', async function (this: BiWorld, n) {
+  const before = this.page.viewportSize()
+  await this.page.setViewportSize({ width: 390, height: 800 })
+  const preview = versionPreview(this, n as number)
+  await expect(preview.locator('.kpi-value')).toBeVisible()
+  // One widget per row: none may be squeezed into a twelfth of the screen.
+  const [area, widgets] = await Promise.all([
+    preview.evaluate((e) => e.clientWidth),
+    preview.locator('.widget').evaluateAll((all) => all.map((e) => e.clientWidth)),
+  ])
+  for (const width of widgets) expect(width).toBeGreaterThan(area * 0.9)
+  const page = this.page.locator('.dashboard-page')
+  expect(await page.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+  if (before) await this.page.setViewportSize(before)
+})
+
+When('I restore version {int}', async function (this: BiWorld, number: number) {
+  await versionPreview(this, number).getByRole('button', { name: '恢复到此版本' }).click()
+  const confirm = this.page.getByRole('alertdialog', { name: '确认恢复版本' })
+  await expect(confirm).toContainText('其他人看到的内容不变，发布后才会生效')
+  await confirm.getByRole('button', { name: '写入草稿' }).click()
+})
+
+Then('the draft should hold version {int}', async function (this: BiWorld, number: number) {
+  await expect(this.page.getByRole('button', { name: '退出编辑' })).toBeVisible()
+  await expect(this.page.getByText(`已把第 ${number} 版写入草稿`)).toBeVisible()
+  await expect(this.page.locator('.page-head')).toContainText('有未发布修改')
+})
+
+Then(
+  'version {int} should warn {string}',
+  async function (this: BiWorld, number: number, text: string) {
+    await expect(
+      versionPreview(this, number).getByRole('note', { name: '不能直接发布的内容' }),
+    ).toContainText(text)
+  },
+)
+
+Then('the dashboard should refuse with {string}', async function (this: BiWorld, text: string) {
+  await expect(this.page.locator('.notice[role="alert"]')).toContainText(text)
+})
+
+When('I publish the dashboard', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '发布', exact: true }).click()
+})
+
+When('I remove the widget {string}', async function (this: BiWorld, title: string) {
+  await this.page.getByRole('button', { name: `删除${title}`, exact: true }).click()
+  await expect(widget(this, title)).toHaveCount(0)
+})
+
+Then('I should not be offered the version history', async function (this: BiWorld) {
+  await expect(this.page.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '版本历史' })).toHaveCount(0)
 })
