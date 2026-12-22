@@ -6,7 +6,9 @@ import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation
 import { formatTime } from '../lib/datasource'
 import { percent, type CaliberReview } from '../lib/metrics'
 import type { SettlementCard } from '../lib/types'
+import type { VerifiedQuestion } from '../lib/verified'
 import { EmptyState, PageHeader, PageShell, StatusChip } from './ui'
+import { CorrectionDialog, VerifiedQuestionList } from './VerifiedQuestions'
 
 const STATUS: Record<string, string> = {
   PENDING: '待确认',
@@ -16,8 +18,16 @@ const STATUS: Record<string, string> = {
   ROLLED_BACK: '已回滚',
 }
 
-/** Recent down-rated answers, to see what the question answering gets wrong. */
-function FeedbackList({ onAsk }: { onAsk?: (question: string) => void }) {
+/** Recent down-rated answers, to see what the question answering gets wrong and correct it. */
+function FeedbackList({
+  onAsk,
+  onPublished,
+}: {
+  onAsk?: (question: string) => void
+  onPublished: () => void
+}) {
+  const [correcting, setCorrecting] = useState<AnswerFeedback | null>(null)
+  const [published, setPublished] = useState<VerifiedQuestion[]>([])
   const [rows, setRows] = useState<AnswerFeedback[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -38,6 +48,11 @@ function FeedbackList({ onAsk }: { onAsk?: (question: string) => void }) {
             <Alert.Description>{error}</Alert.Description>
           </Alert.Content>
         </Alert>
+      )}
+      {published.length > 0 && (
+        <p role="status" className="m-0 text-xs font-medium text-success-soft-foreground">
+          已发布：{published.map((v) => `「${v.question}」`).join('、')}
+        </p>
       )}
       {rows && rows.length === 0 && (
         <p className="m-0 rounded-xl border border-separator bg-surface px-4 py-3 text-xs text-muted">
@@ -75,22 +90,44 @@ function FeedbackList({ onAsk }: { onAsk?: (question: string) => void }) {
                   </td>
                   <td className="text-xs text-muted">{f.comment ?? '—'}</td>
                   <td>
-                    {onAsk && (
+                    <span className="flex gap-3 whitespace-nowrap">
+                      {onAsk && (
+                        <button
+                          type="button"
+                          className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
+                          aria-label={`复现「${f.standalone}」`}
+                          onClick={() => onAsk(f.standalone)}
+                        >
+                          复现
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
-                        aria-label={`复现「${f.standalone}」`}
-                        onClick={() => onAsk(f.standalone)}
+                        aria-label={`修正「${f.question}」`}
+                        onClick={() => setCorrecting(f)}
                       >
-                        复现
+                        修正
                       </button>
-                    )}
+                    </span>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {correcting && (
+        <CorrectionDialog
+          key={`${correcting.sessionId}-${correcting.seq}`}
+          feedback={correcting}
+          onClose={() => setCorrecting(null)}
+          onPublished={(added) => {
+            setCorrecting(null)
+            setPublished(added)
+            onPublished()
+          }}
+        />
       )}
     </section>
   )
@@ -179,13 +216,14 @@ function MetricReviews({ onOpenMetric }: { onOpenMetric?: (key: string) => void 
 
 /**
  * The data steward's queue: metric caliber changes to review, caliber and alias proposals from
- * conversations, and the answers users rated down.
+ * conversations, the answers users rated down and the verified questions made from them.
  */
 export function StewardView({
   onAsk,
   onOpenMetric,
 }: { onAsk?: (question: string) => void; onOpenMetric?: (key: string) => void } = {}) {
   const [cards, setCards] = useState<SettlementCard[]>([])
+  const [publishes, setPublishes] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const load = useCallback(() => {
     api.cards().then(setCards, (e: Error) => setError(e.message))
@@ -308,7 +346,12 @@ export function StewardView({
         </ul>
       </section>
 
-      {!error && <FeedbackList onAsk={onAsk} />}
+      {!error && (
+        <>
+          <FeedbackList onAsk={onAsk} onPublished={() => setPublishes((n) => n + 1)} />
+          <VerifiedQuestionList key={publishes} />
+        </>
+      )}
     </PageShell>
   )
 }

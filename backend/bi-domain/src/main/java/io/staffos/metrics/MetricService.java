@@ -11,7 +11,6 @@ import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Enums.Polarity;
-import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.MetricExpression;
@@ -622,7 +621,7 @@ public final class MetricService {
             b.putCaliber(active).putMetric(metric);
             for (VerifiedQuery q : cur.verifiedQueries()) {
               if (q.metrics().contains(c.metric())) {
-                b.putVerifiedQuery(q.withStatus(VerifiedQueryStatus.NEEDS_REVIEW));
+                b.putVerifiedQuery(q.flagged());
               }
             }
             return b;

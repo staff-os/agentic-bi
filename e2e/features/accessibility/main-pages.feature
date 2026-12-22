@@ -153,6 +153,9 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "口径治理" tab
     Then I should see feedback from "bob" on "上周华东的GMV" because "数字不对"
     And the page should have no "AA" accessibility violations
+    When I correct the question "上周华东GMV" to "上周华东各省份的GMV"
+    Then the trial should have 3 rows and be understood as "按省份拆分"
+    And the page should have no "AA" accessibility violations
 
   Scenario: Metric detail, the caliber editor, the review panel and the composite dialog
     Given I am signed in as "sam"

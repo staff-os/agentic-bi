@@ -24,7 +24,7 @@ public class EvolutionController {
   @GetMapping
   public List<SettlementCard> cards() {
     Access.requireSteward(CurrentScope.get());
-    return evolution.cards();
+    return evolution.cards(CurrentScope.get());
   }
 
   @Audited("evolution.confirm")

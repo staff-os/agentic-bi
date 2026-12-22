@@ -105,7 +105,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       return followUp(question, m, previous, model);
     }
     if (turn.choice() == null) {
-      ParseOutcome verified = verified(question, model);
+      ParseOutcome verified = verified(question, model, scope);
       if (verified != null) {
         return verified;
       }
@@ -122,9 +122,14 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return newQuestion(question, (Mentions) recognized, model, scope);
   }
 
+  /** Whether the words alone mark a follow-up; such a message never reaches a verified query. */
+  public static boolean wordedAsFollowUp(String question) {
+    return FOLLOW_UP.matcher(question).find();
+  }
+
   /** A follow-up starts or ends like one, or names conditions but no metric. */
   static boolean isFollowUp(String question, boolean namesMetric, boolean saysAnything) {
-    if (FOLLOW_UP.matcher(question).find()) {
+    if (wordedAsFollowUp(question)) {
       return true;
     }
     return !namesMetric && saysAnything;
@@ -134,9 +139,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return isFollowUp(question, !m.metrics().isEmpty(), m.saysAnything());
   }
 
-  private @Nullable ParseOutcome verified(String question, SemanticModel model) {
+  private @Nullable ParseOutcome verified(String question, SemanticModel model, Scope scope) {
     String hash = SemanticModelLoader.questionHash(question);
-    for (VerifiedQuery vq : model.verifiedQueries()) {
+    for (VerifiedQuery vq : model.verifiedQueries(scope.tenant())) {
       if (vq.status() == VerifiedQueryStatus.ACTIVE && vq.questionHash().equals(hash)) {
         var query = queryParser.parse(vq.query());
         QuestionFrame frame =
