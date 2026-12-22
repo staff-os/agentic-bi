@@ -281,7 +281,8 @@ final class ModelConcepts {
       return Optional.empty();
     }
     if (d.metrics().stream()
-        .anyMatch(m -> m.aggregation() != null && m.aggregation().field().equals(f.key()))) {
+        .map(m -> m.aggregation())
+        .anyMatch(m -> m != null && f.key().equals(m.field()))) {
       return Optional.empty();
     }
     return buildMetric(d, concept, model, stock, amount, f, column);

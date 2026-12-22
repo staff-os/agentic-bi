@@ -153,7 +153,8 @@ public final class AutoModeler {
     } else {
       relations = finder().find(warnings);
     }
-    if (source.lastSync() != null && source.lastSync().truncated()) {
+    var lastSync = source.lastSync();
+    if (lastSync != null && lastSync.truncated()) {
       warnings.add("元数据同步已截断，只分析已同步的表。");
     }
     if (!draft.grain().isBlank()) {
@@ -180,7 +181,7 @@ public final class AutoModeler {
                     draft,
                     model.version(),
                     source.version(),
-                    Objects.toString(source.lastSync(), ""),
+                    Objects.toString(lastSync, ""),
                     base,
                     keys,
                     metrics,
@@ -192,7 +193,7 @@ public final class AutoModeler {
         grain,
         basis,
         time,
-        source.lastSync() == null ? null : source.lastSync().at(),
+        lastSync == null ? null : lastSync.at(),
         fields,
         metrics,
         relations,
@@ -278,16 +279,17 @@ public final class AutoModeler {
     List<FieldSpec> nextFields = new ArrayList<>(spec.fields());
     Set<String> used = new HashSet<>();
     for (var f : fields.fields()) {
-      if (f.role() != SemanticType.DIMENSION || f.hidden() || f.dimension() == null) {
+      var dimension = f.dimension();
+      if (f.role() != SemanticType.DIMENSION || f.hidden() || dimension == null) {
         continue;
       }
-      var dim = model.dimension(f.dimension());
+      var dim = model.dimension(dimension);
       if (dim.isPresent() && !SemanticSearch.visible(model, dim.get().domain(), scope)) {
         continue;
       }
-      if (nextFields.stream().noneMatch(x -> f.dimension().equals(x.dimension()))) {
+      if (nextFields.stream().noneMatch(x -> dimension.equals(x.dimension()))) {
         nextFields.add(f);
-        used.add(f.dimension());
+        used.add(dimension);
       }
     }
     List<DimensionSpec> dims = new ArrayList<>(spec.dimensions());
