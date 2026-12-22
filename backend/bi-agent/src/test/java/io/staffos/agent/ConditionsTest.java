@@ -291,6 +291,18 @@ class ConditionsTest {
         .contains("归因分析还不能按指标大小筛选");
   }
 
+  /** The questions an alert message offers under 分析原因, see {@code AlertRunner.question}. */
+  @ParameterizedTest
+  @CsvSource({
+    "昨天, 下滑了", "昨天, 偏低", "上周, 上涨了", "上周, 偏低", "上周, 偏高", "上月, 下滑了", "上月, 偏高",
+  })
+  void alertQuestionsStartAnAnalysis(String period, String way) {
+    for (String who : List.of("华东", "")) {
+      Map<String, Object> plan = last("为什么" + period + who + "GMV" + way, EventType.PLAN_PROPOSED);
+      assertThat(plan.get("understood")).asString().contains("GMV", who);
+    }
+  }
+
   private Map<String, Object> last(String question, String type) {
     String session = F.agent.createSession(sam, "条件").id();
     F.agent.ask(session, question, sam);

@@ -305,7 +305,8 @@ Then(
     await page.screenshot({ path: `cucumber-report/${theme}-report-full.png` })
     await report.getByRole('button', { name: '关闭弹窗' }).click()
     await expect(report).toHaveCount(0)
-    expect(new URL(page.url()).search).toBe('')
+    // The dialog's close event, which clears the address, fires just after it is hidden.
+    await expect.poll(() => new URL(page.url()).search).toBe('')
   },
 )
 
