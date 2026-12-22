@@ -148,14 +148,7 @@ public final class LlmQuestionParser implements QuestionParser {
     if (ruled instanceof ParseOutcome.Understood u && u.followUp() == null) {
       return parse(question, model, scope);
     }
-    // 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。
-    if (needsMeasure(question, ruled)
-        || ruled instanceof ParseOutcome.Understood known
-            && known.followUp() != null
-            && (!known.followUp().removed().isEmpty()
-                || !prev.excluded().equals(known.frame().excluded())
-                || !known.frame().dimensions().containsAll(prev.dimensions())
-                || prev.compare() != null && known.frame().compare() == null)) {
+    if (needsMeasure(question, ruled) || explicitRemoval(ruled, prev)) {
       return ruled;
     }
     // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
@@ -201,6 +194,18 @@ public final class LlmQuestionParser implements QuestionParser {
 
   private static final tools.jackson.databind.json.JsonMapper JSON =
       tools.jackson.databind.json.JsonMapper.builder().build();
+
+  /** 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。 */
+  private static boolean explicitRemoval(ParseOutcome ruled, QuestionFrame previous) {
+    if (!(ruled instanceof ParseOutcome.Understood known) || known.followUp() == null) {
+      return false;
+    }
+    var next = known.frame();
+    return !known.followUp().removed().isEmpty()
+        || !previous.excluded().equals(next.excluded())
+        || !next.dimensions().containsAll(previous.dimensions())
+        || previous.compare() != null && next.compare() == null;
+  }
 
   private static boolean safeChange(
       String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
