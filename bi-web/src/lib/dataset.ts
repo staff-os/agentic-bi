@@ -285,6 +285,10 @@ const ACTION_LABEL: Record<string, string> = {
   'dataset.delete': '删除',
   'dataset.check-join': '关联检查',
   'dataset.collect-values': '采集取值',
+  'dataset.recommend-joins': '按取值查找关联',
+  'dataset.review': '检查数据变化',
+  'dataset.review-ignore': '忽略数据变化',
+  'dataset.draft-descriptions': '生成说明和同义词',
   'dataset.preview': '预览数据',
   'dataset.trial': '试算指标',
 }

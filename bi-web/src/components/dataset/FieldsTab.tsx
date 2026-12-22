@@ -17,6 +17,7 @@ import {
 import { MAX_CALC_FIELDS, calcSummary, isCalc, removeCalcField, usersOf } from '../../lib/calc'
 import { CalcFieldDialog } from './CalcFieldDialog'
 import type { EditorContext } from './DatasetEditor'
+import { DescriptionDialog } from './DescriptionDialog'
 import { GroupFieldDialog } from './GroupFieldDialog'
 
 type CalcDialog = { kind: 'expression' | 'group'; field: FieldSpec | null }
@@ -26,6 +27,7 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
   const [open, setOpen] = useState<string | null>(null)
   const [dialog, setDialog] = useState<CalcDialog | null>(null)
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [describing, setDescribing] = useState(false)
   const calcCount = draft.fields.filter(isCalc).length
   const existing = ctx.options.dimensions.map((d) => d.key)
   const field = draft.fields.find((f) => f.key === open) ?? null
@@ -50,6 +52,9 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
             onClick={() => setDialog({ kind: 'group', field: null })}
           >
             + 分组字段
+          </button>
+          <button type="button" onClick={() => setDescribing(true)}>
+            生成说明和同义词
           </button>
           <span className="muted">
             用表达式或分组生成数仓里没有的字段，最多 {MAX_CALC_FIELDS} 个（已有 {calcCount} 个）。
@@ -123,6 +128,14 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
           <DimensionPanel ctx={ctx} field={field} onClose={() => setOpen(null)} />
         )}
       </div>
+      {describing && (
+        <DescriptionDialog
+          datasetKey={ctx.datasetKey}
+          draft={draft}
+          onApply={setDraft}
+          onClose={() => setDescribing(false)}
+        />
+      )}
       {dialog?.kind === 'expression' && (
         <CalcFieldDialog ctx={ctx} field={dialog.field} onClose={() => setDialog(null)} />
       )}
@@ -244,6 +257,16 @@ function FieldRow({
         />
       </td>
       <td>
+        {(!disabled || f.description) && (
+          <input
+            aria-label={`${label} 字段说明`}
+            placeholder="字段说明，可选"
+            maxLength={200}
+            value={f.description}
+            disabled={disabled}
+            onChange={(e) => onChange({ description: e.target.value })}
+          />
+        )}
         {calc && (
           <div className="calc-summary">
             <span className="mono">{calcSummary(f, draft.fields)}</span>

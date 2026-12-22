@@ -5,6 +5,7 @@ import { uniqueKey, type CreateRequest, type Options, type SqlCheckResult } from
 import type { TableSummary } from '../../lib/datasource'
 import { Field } from '../Field'
 import { BiSelect } from '../ui'
+import { SimilarTablesHint } from './SimilarTablesHint'
 import { TableTreePicker } from './TableTreePicker'
 
 type Errors = Partial<Record<keyof CreateRequest, string>>
@@ -73,6 +74,10 @@ export function DatasetCreate({
 
   const set = <K extends keyof CreateRequest>(k: K, v: CreateRequest[K]) =>
     setForm((f) => ({ ...f, [k]: v }))
+
+  const picked = tables?.find(
+    (t) => t.name === form.table && (selectedSchema === null || t.schema === selectedSchema),
+  )
 
   const pickTable = (table: TableSummary) => {
     setSelectedSchema(table.schema)
@@ -263,6 +268,13 @@ export function DatasetCreate({
                     selectedTable={form.table}
                     selectedSchema={selectedSchema}
                     onSelect={pickTable}
+                  />
+                )}
+                {picked && (
+                  <SimilarTablesHint
+                    dataSource={form.dataSource}
+                    schema={picked.schema}
+                    table={picked.name}
                   />
                 )}
                 {errors.table && <p className="error">{errors.table}</p>}

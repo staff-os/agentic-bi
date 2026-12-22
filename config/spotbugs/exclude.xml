@@ -19,12 +19,15 @@
     </Or>
   </Match>
   <!-- Data source probes and previews: table and column names come only from a metadata sync
-       and are quoted with the driver's identifier quote; values are bound parameters. -->
+       and are quoted with the driver's identifier quote; values are bound parameters.
+       JoinProbe also samples a dataset's custom SQL, which DataSourceService checks first to be
+       one read-only query over synced tables. -->
   <Match>
     <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
     <Or>
       <Class name="io.staffos.datasource.jdbc.TableProfiler"/>
       <Class name="io.staffos.datasource.jdbc.PreviewReader"/>
+      <Class name="io.staffos.datasource.jdbc.JoinProbe"/>
     </Or>
   </Match>
   <Match>

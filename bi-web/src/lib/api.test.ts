@@ -449,6 +449,28 @@ describe('dataset api', () => {
         'POST',
         d,
       ],
+      [() => api.datasets.recommendJoins('t', d), '/api/v1/datasets/t/joins/recommend', 'POST', d],
+      [
+        () => api.datasets.similarTables('w', 'public', 'fct'),
+        '/api/v1/datasets/similar-tables?dataSource=w&schema=public&table=fct',
+        'GET',
+        undefined,
+      ],
+      [() => api.datasets.pendingReviews(), '/api/v1/datasets/pending-reviews', 'GET', undefined],
+      [() => api.datasets.review('t'), '/api/v1/datasets/t/review', 'GET', undefined],
+      [() => api.datasets.checkReview('t'), '/api/v1/datasets/t/review/check', 'POST', undefined],
+      [
+        () => api.datasets.ignoreFindings('t', ['VALUE|channel|x']),
+        '/api/v1/datasets/t/review/ignore',
+        'POST',
+        { findings: ['VALUE|channel|x'] },
+      ],
+      [
+        () => api.datasets.draftDescriptions('t', d),
+        '/api/v1/datasets/t/descriptions/draft',
+        'POST',
+        d,
+      ],
       [
         () => api.datasets.checkJoin('t', d, join),
         '/api/v1/datasets/t/joins/check',

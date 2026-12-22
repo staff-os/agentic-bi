@@ -77,3 +77,5 @@
 修改业务用词、使用说明或自动建议时，回归 UsageRulesTest、ProposalMinerTest、EvolutionServiceTest、SemanticModelTest、BusinessWordsApiTest、usage.test.ts、@semantic-words 和 @usage-rules。按租户读取用词须经 `SemanticRepository.current(tenant)` 或 `SemanticModel.forTenant(tenant)`，合并后的模型不得用于发布。使用说明不得改变数字，问答、看板、导出和周报必须一致。自动建议只能生成卡片，不得直接生效，卡片中不得出现用户的原问题。
 
 修改业务词解析或空结果说明时，回归 SemanticResolverTest、EmptyAnswersTest、PhaseThreeApiTest、conversation.test.ts 和 @empty-answer。试查必须使用当前用户的权限，每个回答最多 4 次、共 2 秒，不得提示有数据被权限隐藏。含义不唯一的业务词不得按已确定返回。
+
+修改关联推荐、相似表、数据变化检查或说明草稿时，回归 ModelingAssistTest、ColumnKindTest、DatasetAssistApiTest、DatasetApiTest、FieldInferenceTest、datasetAssist.test.ts 和 @modeling-assist。所有建议只能由建模人员确认后写入草稿，不得直接改变已发布内容。生成说明时只能发送表名、字段名和注释，不得发送取值、隐藏字段和疑似个人信息的字段。变化通知不得包含具体取值。

@@ -9,6 +9,7 @@ import io.staffos.datasource.jdbc.ConnectionPools;
 import io.staffos.datasource.jdbc.ConnectionTester;
 import io.staffos.datasource.jdbc.ErrorClassifier;
 import io.staffos.datasource.jdbc.JdbcUrls;
+import io.staffos.datasource.jdbc.JoinProbe;
 import io.staffos.datasource.jdbc.MetadataReader;
 import io.staffos.datasource.jdbc.PreviewReader;
 import io.staffos.datasource.jdbc.SqlDatasetInspector;
@@ -29,6 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Creates, changes, tests and removes data sources, keeps their connection pools in step, and syncs
@@ -38,6 +40,8 @@ import javax.sql.DataSource;
 public final class DataSourceService implements AutoCloseable {
   private static final int JOIN_SAMPLE_ROWS = 100_000;
   private static final Duration PROFILE_TIMEOUT = Duration.ofSeconds(30);
+  private static final Duration JOIN_SEARCH_BUDGET = Duration.ofSeconds(15);
+  private static final Duration SIZE_TIMEOUT = Duration.ofSeconds(3);
   private static final Pattern KEY = Pattern.compile("^[a-z][a-z0-9_]{1,39}$");
   private static final int MAX_NAME = 64;
   private static final int MAX_DESCRIPTION = 500;
@@ -442,6 +446,41 @@ public final class DataSourceService implements AutoCloseable {
           0,
           0,
           ErrorClassifier.classify(e).label() + "：" + Objects.toString(e.getMessage(), ""));
+    }
+  }
+
+  /**
+   * Compares the values of column pairs to find possible join keys.
+   *
+   * @param base synced base table, or a read-only query over synced tables when {@code sql}
+   */
+  public JoinSearch findJoins(
+      String tenant, String key, String base, boolean sql, List<JoinPair> pairs) {
+    DataSourceRecord source = get(tenant, key);
+    if (sql) {
+      SqlDatasetInspector.validateSyntaxAndTables(base, store.tables(source.key()));
+    }
+    for (JoinPair p : pairs) {
+      requireColumns(tenant, key, p.lookup(), List.of(p.lookupColumn()));
+      if (!sql) {
+        requireColumns(tenant, key, base, List.of(p.baseColumn()));
+      }
+    }
+    try (Connection c = connection(source)) {
+      return JoinProbe.find(c, base.strip(), sql, pairs, JOIN_SEARCH_BUDGET);
+    } catch (SQLException e) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY, "比对取值失败：" + ErrorClassifier.classify(e).label(), e);
+    }
+  }
+
+  /** Rows and last date of a synced table; unknown when they cannot be read within seconds. */
+  public TableSize size(String tenant, String key, TableMeta table, @Nullable String timeColumn) {
+    TableMeta t = table(tenant, key, table.schema(), table.name());
+    try (Connection c = connection(get(tenant, key))) {
+      return JoinProbe.size(c, t, timeColumn, SIZE_TIMEOUT);
+    } catch (SQLException e) {
+      return TableSize.UNKNOWN;
     }
   }
 

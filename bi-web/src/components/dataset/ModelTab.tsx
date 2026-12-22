@@ -17,9 +17,12 @@ import {
   type KeyPair,
   type SqlCheckResult,
 } from '../../lib/dataset'
+import type { JoinOption } from '../../lib/datasetAssist'
 import type { Column, TableSummary } from '../../lib/datasource'
 import { BiSelect } from '../ui'
 import type { EditorContext } from './DatasetEditor'
+import { JoinRecommendations } from './JoinRecommendations'
+import { SimilarTablesHint } from './SimilarTablesHint'
 import { CompactTableTreePicker } from './TableTreePicker'
 
 /** Star layout: the fact table (or custom SQL) on the left, lookups stacked on the right. */
@@ -181,7 +184,10 @@ function SqlBasePanel({ ctx }: { ctx: EditorContext }) {
 export function ModelTab({ ctx }: { ctx: EditorContext }) {
   const { draft, setDraft, readOnly, datasetKey } = ctx
   const [checks, setChecks] = useState<Record<string, JoinCheck | 'running'>>({})
-  const [dialog, setDialog] = useState<{ editing: JoinSpec | null } | null>(null)
+  const [dialog, setDialog] = useState<{
+    editing: JoinSpec | null
+    option?: JoinOption
+  } | null>(null)
 
   const check = (join: JoinSpec, d = draft) => {
     setChecks((c) => ({ ...c, [join.alias]: 'running' }))
@@ -296,10 +302,18 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
           添加关联表
         </button>
       )}
+      {!readOnly && (
+        <JoinRecommendations
+          datasetKey={datasetKey}
+          draft={draft}
+          onUse={(option) => setDialog({ editing: null, option })}
+        />
+      )}
       {dialog && (
         <JoinDialog
           ctx={ctx}
           editing={dialog.editing}
+          option={dialog.option}
           onClose={() => setDialog(null)}
           onDone={(next, join) => {
             setDraft(next)
@@ -315,11 +329,14 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
 function JoinDialog({
   ctx,
   editing,
+  option,
   onClose,
   onDone,
 }: {
   ctx: EditorContext
   editing: JoinSpec | null
+  /** Starts from a recommended join. */
+  option?: JoinOption
   onClose: () => void
   onDone: (next: ReturnType<typeof addJoin>, join: JoinSpec) => void
 }) {
@@ -378,7 +395,7 @@ function JoinDialog({
     )
   }, [tables, table, draft.dataSource])
 
-  const pick = (name: string) => {
+  const pick = (name: string, recommended?: KeyPair[]) => {
     setTable(name)
     setSuggestion(null)
     setError(null)
@@ -386,12 +403,23 @@ function JoinDialog({
     api.datasets.suggestJoin(datasetKey, draft, name).then(
       (s) => {
         setSuggestion(s)
-        setKeys(s.join.keys)
+        setKeys(recommended ?? s.join.keys)
         setInclude(new Set(s.fields.filter((f) => !f.hidden).map((f) => f.key)))
       },
       (e: Error) => setError(e.message),
     )
   }
+
+  const pairOf = (o: JoinOption): KeyPair[] => [
+    { baseColumn: o.baseColumn, lookupColumn: o.lookupColumn },
+  ]
+  const started = useRef(false)
+  useEffect(() => {
+    if (!option || started.current) return
+    started.current = true
+    pick(option.table, pairOf(option))
+  })
+  const picked = tables.find((t) => t.name === table)
 
   const joined = new Set([draft.base.table, ...draft.joins.map((j) => j.table)])
   const choices = tables.filter((t) => !joined.has(t.name) || t.name === editing?.table)
@@ -432,17 +460,33 @@ function JoinDialog({
             <CompactTableTreePicker
               tables={choices}
               selectedTable={table}
-              onSelect={pick}
+              onSelect={(name) => pick(name)}
               ariaLabel="维表"
             />
           </div>
+        )}
+        {!editing && picked && (
+          <SimilarTablesHint
+            dataSource={draft.dataSource}
+            schema={picked.schema}
+            table={picked.name}
+          />
         )}
         {(editing || suggestion) && (
           <>
             <fieldset>
               <legend>关联键</legend>
               {keys.length === 0 && (
-                <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>
+                <>
+                  <p className="warn">没有找到同名或主键列，可以按取值查找，或手动指定关联键。</p>
+                  <JoinRecommendations
+                    key={table}
+                    datasetKey={datasetKey}
+                    draft={draft}
+                    table={table}
+                    onUse={(o) => setKeys(pairOf(o))}
+                  />
+                </>
               )}
               {keys.map((k, i) => (
                 <div className="row key-row" key={i}>

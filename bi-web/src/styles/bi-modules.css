@@ -2643,6 +2643,43 @@
     margin: 0.5rem 0 0.875rem;
   }
 
+  /* Modeling hints: joins by value, look-alike tables, changed data */
+  .bi-join-hints,
+  .bi-similar {
+    margin: 0.75rem 0;
+  }
+
+  .bi-review {
+    margin: 0.5rem 0 1rem;
+    padding: 0.625rem 0.875rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    font-size: 0.8125rem;
+  }
+
+  .bi-review ul.plain {
+    margin: 0.5rem 0;
+  }
+
+  dialog.bi-describe-dialog {
+    width: min(860px, 92vw);
+  }
+
+  dialog.bi-describe-dialog td .bi-inline-row {
+    flex-wrap: nowrap;
+  }
+
+  dialog.bi-describe-dialog td .bi-inline-row input:not([type='checkbox']) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .bi-join-hints .bi-table-wrap,
+  dialog.bi-describe-dialog table.grid {
+    margin-top: 0.625rem;
+  }
+
   /* Dataset PublishDialog issues & diff lists */
   ul.issues,
   ul.changes {

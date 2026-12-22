@@ -28,6 +28,10 @@ public final class FieldInference {
   static final Pattern SAFE_TABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
 
   static final Pattern SAFE_COLUMN = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
+
+  /** From this sensitivity on a column holds personal data. */
+  static final int PERSONAL = 2;
+
   private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
   private static final List<String> SECRET_HINTS =
       List.of(
@@ -49,8 +53,7 @@ public final class FieldInference {
   private static final List<String> CODE_SUFFIXES = List.of("_id", "_code", "_key", "_no");
   private static final List<String> CATEGORY_HINTS =
       List.of("year", "month", "level", "status", "type");
-  private static final List<String> TIME_NAMES =
-      List.of("dt", "ds", "date", "stat_date", "biz_date");
+  static final List<String> TIME_NAMES = List.of("dt", "ds", "date", "stat_date", "biz_date");
   private static final List<String> TABLE_PREFIXES =
       List.of("dim", "dwd", "dws", "ads", "ods", "fct", "fact", "tbl", "t");
 
@@ -284,6 +287,12 @@ public final class FieldInference {
       return 3;
     }
     return sensitivity(name);
+  }
+
+  /** The sensitivity a column's name and comment suggest, whichever is higher. */
+  static int privacy(String column, @Nullable String label) {
+    int byName = fileSensitivity(column);
+    return label == null ? byName : Math.max(byName, fileSensitivity(label));
   }
 
   static int sensitivity(String col) {

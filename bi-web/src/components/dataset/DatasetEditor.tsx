@@ -17,6 +17,7 @@ import { FreshnessTab } from './FreshnessTab'
 import { MetricsTab } from './MetricsTab'
 import { ModelTab } from './ModelTab'
 import { PublishDialog } from './PublishDialog'
+import { ReviewPanel } from './ReviewPanel'
 
 type Tab = 'model' | 'fields' | 'metrics' | 'freshness' | 'preview' | 'activity'
 
@@ -241,6 +242,7 @@ export function DatasetEditor({
           <strong>{notice.text}</strong>
         </div>
       )}
+      {!view.readOnly && view.publishedVersion > 0 && <ReviewPanel ctx={ctx} />}
       <div role="tablist" aria-label="数据集编辑" className="tabs">
         {TABS.map(([k, label]) => (
           <button

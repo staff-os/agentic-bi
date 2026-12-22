@@ -213,6 +213,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 - 关联方式：左关联（默认）或内关联。关联基数：多对一或一对一。一对多会放大主表，不允许；需要时建成单独的数据集，查询时由编译器跨数据集合并。
 - 关联键为一对或多对列，`主表别名.列 = 维表别名.列`。
 - 关联键建议：维表主键都能在主表找到同名列时用主键；否则用名称以 `_id` `_code` `_key` `_no` 结尾的同名列；都没有时用第一个同名文本列（如 `channel = channel`）。建议之后立刻做关联检查，错误的猜测会在发布前暴露。
+- 列名不同时，可以按取值查找关联：抽样比对两边的取值，列出匹配率和示例，选用后才写入草稿。规则见[语义层持续改进 6.4](ontology-evolution.md)。
 - 关联检查：
   - 键唯一性：`SELECT 键, COUNT(*) FROM 维表 GROUP BY 键 HAVING COUNT(*) > 1`，取前 5 个重复值。重复则为错误。
   - 匹配率：对主表前 10 万行左关联维表，统计找到维表行的比例。低于 95% 为警告。
@@ -223,6 +224,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 - 维度是全局对象。新建的维度归这个数据集所有；复用的维度不归它管。
 - 采集取值：`SELECT 列, COUNT(*) … GROUP BY 列 ORDER BY 2 DESC`，最多 200 个；超过 200 个视为开放维度，只保留前 200 个作为提示。
 - 上级维度构成层级（省份 → 大区），用于下钻。
+- 发布后每天检查字段类型和维度取值。有变化时，列表显示“待复核”，编辑器列出每一项，可以更新类型、加入取值或忽略。
 
 ### 5.5 指标
 
@@ -253,7 +255,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 ### 5.8 权限与审计
 
 - 所有建模接口要求数据管理员或平台管理员。
-- 审计动作：`dataset.create`、`dataset.save`、`dataset.publish`、`dataset.delete`、`dataset.check-join`、`dataset.collect-values`、`dataset.preview`、`dataset.trial`。
+- 审计动作：`dataset.create`、`dataset.save`、`dataset.publish`、`dataset.delete`、`dataset.check-join`、`dataset.collect-values`、`dataset.preview`、`dataset.trial`、`dataset.recommend-joins`、`dataset.review`、`dataset.review-ignore`、`dataset.draft-descriptions`。
 
 ## 6. 数据模型
 
@@ -313,6 +315,13 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | DELETE | `/datasets/{key}` | 删除 |
 | POST | `/datasets/{key}/joins/suggest` | 给定维表，建议关联键和新字段 |
 | POST | `/datasets/{key}/joins/check` | 关联检查 |
+| POST | `/datasets/{key}/joins/recommend` | 按取值推荐关联，`table` 参数可限定一张维表 |
+| GET | `/datasets/similar-tables` | 与所选表相似的表 |
+| GET | `/datasets/pending-reviews` | 各数据集待复核的变化数量 |
+| GET | `/datasets/{key}/review` | 待复核的变化和上次检查时间 |
+| POST | `/datasets/{key}/review/check` | 立即检查变化 |
+| POST | `/datasets/{key}/review/ignore` | 忽略指定的变化 |
+| POST | `/datasets/{key}/descriptions/draft` | 用分析模型生成字段说明和同义词草稿 |
 | POST | `/datasets/{key}/fields/{field}/values` | 采集维度取值 |
 | POST | `/datasets/{key}/preview` | 按草稿预览数据 |
 | POST | `/datasets/{key}/metrics/trial` | 试算一个指标最近 7 天 |
@@ -337,7 +346,6 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 - 聚合型/窗口/LOD 计算字段（当前支持行级计算字段、分组字段与自定义 SQL 数据集）。
 - 字符串日期字段、财年以外的自定义日历。
 - 跨数据源关联（需要抽取）。
-- 大模型生成字段描述与同义词（接口已预留在推断步骤）。
 
 ## 文件与多实例
 

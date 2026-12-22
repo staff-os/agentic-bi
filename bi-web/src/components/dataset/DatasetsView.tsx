@@ -117,6 +117,7 @@ function DatasetList({
   const [status, setStatus] = useState<DatasetStatus | ''>('')
   const [error, setError] = useState<string | null>(null)
   const [freshness, setFreshness] = useState<Map<string, DatasetFreshness>>(new Map())
+  const [reviews, setReviews] = useState<Record<string, number>>({})
 
   useEffect(() => {
     api.datasets.list().then(setDatasets, (e: Error) => setError(e.message))
@@ -124,6 +125,7 @@ function DatasetList({
       (list) => setFreshness(new Map(list.map((f) => [f.dataset, f]))),
       () => setFreshness(new Map()),
     )
+    api.datasets.pendingReviews().then(setReviews, () => setReviews({}))
   }, [])
 
   const needle = q.trim().toLowerCase()
@@ -238,6 +240,11 @@ function DatasetList({
                   </td>
                   <td>
                     <DatasetStatusBadge status={d.status} />
+                    {(reviews[d.key] ?? 0) > 0 && (
+                      <StatusChip color="warning" className="ds-review ml-1.5">
+                        {reviews[d.key]} 处待复核
+                      </StatusChip>
+                    )}
                   </td>
                   <td>
                     <FreshnessCell f={freshness.get(d.key)} />

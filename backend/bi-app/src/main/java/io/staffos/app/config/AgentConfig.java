@@ -7,10 +7,10 @@ import io.staffos.agent.VerifiedQuestionService;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.memory.AnswerFeedbackStore;
 import io.staffos.agent.memory.SavedQuestionStore;
+import io.staffos.agent.nlq.LlmClient;
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
-import io.staffos.agent.nlq.SpringAiLlmClient;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.DrilldownTool;
@@ -105,17 +105,11 @@ public class AgentConfig {
   private static QuestionParser deploymentParser(
       PlatformProperties props, ObjectProvider<ChatClient.Builder> chat, QueryService queries) {
     RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries::today);
+    LlmClient client = AnalysisModel.deployed(props, chat);
+    if (client != null) {
+      return new LlmQuestionParser(client, queries, rules);
+    }
     var llm = props.llm();
-    if (llm != null && llm.enabled() && !llm.baseUrl().isBlank()) {
-      return new LlmQuestionParser(
-          new CompatibleLlmClient(llm.baseUrl(), llm.model(), llm.apiKey(), llm.timeoutSeconds()),
-          queries,
-          rules);
-    }
-    ChatClient.Builder builder = chat.getIfAvailable();
-    if (props.llm() != null && props.llm().enabled() && builder != null) {
-      return new LlmQuestionParser(new SpringAiLlmClient(builder.build()), queries, rules);
-    }
     if (llm != null && llm.enabled()) {
       throw new IllegalArgumentException("启用模型需要配置 BI_LLM_BASE_URL 和 BI_LLM_MODEL 或提供 ChatClient");
     }

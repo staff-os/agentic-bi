@@ -81,6 +81,7 @@ import type {
   SqlCheckResult,
   Validation,
 } from './dataset'
+import type { DatasetReview, DescriptionDrafts, JoinOptions, SimilarTables } from './datasetAssist'
 import type { CalcCheck, GroupCount } from './calc'
 import type {
   DashboardSpec,
@@ -747,6 +748,17 @@ function datasetApi() {
     remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
     suggestJoin: (key: string, draft: DatasetSpec, table: string) =>
       post<JoinSuggestion>(`${one(key)}/joins/suggest${query({ table })}`, draft),
+    recommendJoins: (key: string, draft: DatasetSpec, table?: string) =>
+      post<JoinOptions>(`${one(key)}/joins/recommend${query({ table })}`, draft),
+    similarTables: (dataSource: string, schema: string, table: string) =>
+      call<SimilarTables>(`${base}/similar-tables${query({ dataSource, schema, table })}`),
+    pendingReviews: () => call<Record<string, number>>(`${base}/pending-reviews`),
+    review: (key: string) => call<DatasetReview>(`${one(key)}/review`),
+    checkReview: (key: string) => post<DatasetReview>(`${one(key)}/review/check`),
+    ignoreFindings: (key: string, findings: string[]) =>
+      post<DatasetReview>(`${one(key)}/review/ignore`, { findings }),
+    draftDescriptions: (key: string, draft: DatasetSpec) =>
+      post<DescriptionDrafts>(`${one(key)}/descriptions/draft`, draft),
     checkJoin: (key: string, draft: DatasetSpec, join: JoinSpec) =>
       post<JoinCheck>(`${one(key)}/joins/check`, { draft, join }),
     collectValues: (key: string, draft: DatasetSpec, field: string) =>
