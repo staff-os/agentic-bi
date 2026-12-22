@@ -7,9 +7,13 @@ import io.staffos.agent.plan.TaskNode;
 import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +47,28 @@ public class PlanController {
   public PlanView plan(@PathVariable String id) {
     TaskGraph g = agent.plan(id, CurrentScope.get());
     return new PlanView(g.id(), g.skill(), g.nodes());
+  }
+
+  @Audited("plan.stop")
+  @PostMapping("/{id}/stop")
+  public ResponseEntity<Void> stop(@PathVariable String id) {
+    agent.stop(id, CurrentScope.get());
+    return ResponseEntity.noContent().build();
+  }
+
+  @GetMapping("/{id}/options")
+  public AgentService.PlanOptions planOptions(@PathVariable String id) {
+    return agent.planOptions(id, CurrentScope.get());
+  }
+
+  public record Reanalysis(@Nullable @Size(max = 5) List<@NotBlank String> dimensions) {}
+
+  @Audited("plan.reanalyze")
+  @PostMapping("/{id}/reanalyze")
+  public ResponseEntity<Map<String, String>> reanalyze(
+      @PathVariable String id, @Valid @RequestBody Reanalysis request) {
+    String next = agent.reanalyze(id, request.dimensions(), CurrentScope.get(), executor);
+    return ResponseEntity.accepted().body(Map.of("planId", next));
   }
 
   @Audited("plan.confirm")

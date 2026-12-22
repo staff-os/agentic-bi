@@ -118,6 +118,23 @@ describe('api', () => {
     ])
   })
 
+  it('停止、读取可选维度、按原方案或调整后的维度重新分析', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    fetchMock.mockImplementation(async () => json({}))
+    await api.stopPlan('p1')
+    await api.planOptions('p1')
+    await api.reanalyze('p1')
+    await api.reanalyze('p1', ['channel'])
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/v1/plans/p1/stop',
+      '/api/v1/plans/p1/options',
+      '/api/v1/plans/p1/reanalyze',
+      '/api/v1/plans/p1/reanalyze',
+    ])
+    expect(fetchMock.mock.calls[2]?.[1]?.body).toBe('{}')
+    expect(fetchMock.mock.calls[3]?.[1]?.body).toBe(JSON.stringify({ dimensions: ['channel'] }))
+  })
+
   it('reaches the saved question and feedback endpoints', async () => {
     fetchMock.mockImplementation(async () => json({}))
     const choice = { kind: 'append', text: '那华南呢', value: '订单数', label: '订单数' }

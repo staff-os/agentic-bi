@@ -83,7 +83,7 @@ class AgentApiTest extends ApiTestSupport {
   }
 
   @Test
-  void anAttributionQuestionWaitsForConfirmationThenReportsAndReviews() throws Exception {
+  void attributionRunsAutomaticallyAndCanBeAdjustedByOwner() throws Exception {
     String alice = token("alice");
     String sid = newSession(alice);
     say(sid, alice, "为什么上周华东GMV下滑了");
@@ -95,15 +95,80 @@ class AgentApiTest extends ApiTestSupport {
             .orElseThrow();
     String planId =
         proposed.get("payload") instanceof Map<?, ?> p ? String.valueOf(p.get("planId")) : "";
-    assertThat(types(events)).doesNotContain("report");
-
-    mvc.perform(as(get("/api/v1/plans/" + planId), token("bob"))).andExpect(status().isForbidden());
-    mvc.perform(json(post("/api/v1/plans/" + planId + "/confirm"), alice, "{}"))
+    assertThat(types(events))
+        .containsOnlyOnce("report", "review", "turn_done")
+        .doesNotContain("plan_confirmed");
+    String base = "/api/v1/plans/" + planId;
+    String bob = token("bob");
+    mvc.perform(as(get(base), bob)).andExpect(status().isForbidden());
+    mvc.perform(as(get(base + "/options"), bob)).andExpect(status().isForbidden());
+    mvc.perform(as(post(base + "/stop"), bob)).andExpect(status().isForbidden());
+    mvc.perform(json(post(base + "/reanalyze"), bob, "{}")).andExpect(status().isForbidden());
+    mvc.perform(as(post(base + "/stop"), alice)).andExpect(status().isConflict());
+    mvc.perform(json(post(base + "/confirm"), alice, "{}")).andExpect(status().isConflict());
+    assertThat(body(as(get(base + "/options"), alice))).contains("province", "channel", "渠道");
+    mvc.perform(json(post(base + "/reanalyze"), alice, q("{'dimensions':['unknown']}")))
+        .andExpect(status().is4xxClientError());
+    String response =
+        mvc.perform(json(post(base + "/reanalyze"), alice, q("{'dimensions':['channel']}")))
+            .andExpect(status().isAccepted())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String next = JsonPath.read(response, "$.planId");
+    assertThat(next).isNotEqualTo(planId);
+    var after = waitTurns(sid, alice, 2);
+    assertThat(types(after)).filteredOn("report"::equals).hasSize(2);
+    assertThat(body(as(get("/api/v1/plans/" + next), alice)))
+        .contains("drill:channel")
+        .doesNotContain("drill:province");
+    mvc.perform(json(post("/api/v1/plans/" + next + "/reanalyze"), alice, "{}"))
         .andExpect(status().isAccepted());
-    mvc.perform(json(post("/api/v1/plans/" + planId + "/confirm"), alice, "{}"))
-        .andExpect(status().isConflict());
-    List<Map<String, Object>> after = waitTurns(sid, alice, 2);
-    assertThat(types(after)).contains("plan_confirmed", "node_done", "report", "review");
+    assertThat(types(waitTurns(sid, alice, 3))).filteredOn("review"::equals).hasSize(3);
+  }
+
+  @Test
+  void stopDuringExecutionPersistsProgressAndAllowsRestart(
+      @org.springframework.beans.factory.annotation.Autowired
+          io.staffos.agent.event.SessionEventStore stream)
+      throws Exception {
+    String alice = token("alice");
+    String sid = newSession(alice);
+    var started = new java.util.concurrent.CompletableFuture<String>();
+    var release = new java.util.concurrent.CountDownLatch(1);
+    // 卡在第一个拆解步骤，避免快速演示数据先执行完毕。
+    try (var sub =
+        stream.subscribe(
+            sid,
+            event -> {
+              if ("node_started".equals(event.type())
+                  && "drill:province".equals(event.payload().get("node"))) {
+                started.complete((String) event.payload().get("planId"));
+                try {
+                  release.await(15, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (InterruptedException ex) {
+                  Thread.currentThread().interrupt();
+                }
+              }
+            })) {
+      say(sid, alice, "为什么上周华东GMV下滑了");
+      String id = started.get(15, java.util.concurrent.TimeUnit.SECONDS);
+      String base = "/api/v1/plans/" + id;
+      try {
+        mvc.perform(as(post(base + "/stop"), token("bob"))).andExpect(status().isForbidden());
+        mvc.perform(as(post(base + "/stop"), alice)).andExpect(status().isNoContent());
+        mvc.perform(json(post(base + "/reanalyze"), alice, "{}")).andExpect(status().isConflict());
+      } finally {
+        release.countDown();
+      }
+      var stopped = waitTurns(sid, alice, 1);
+      assertThat(types(stopped))
+          .containsOnlyOnce("node_done", "node_abandoned", "turn_done")
+          .doesNotContain("report", "review", "answer");
+      assertThat(((Map<?, ?>) stopped.getLast().get("payload")).get("stopped")).isEqualTo(true);
+      mvc.perform(json(post(base + "/reanalyze"), alice, "{}")).andExpect(status().isAccepted());
+      assertThat(types(waitTurns(sid, alice, 2))).containsOnlyOnce("report", "review");
+    }
   }
 
   @Test

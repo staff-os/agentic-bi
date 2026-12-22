@@ -85,6 +85,19 @@ public final class TaskGraph {
     return abandoned;
   }
 
+  /** 仅在调度线程停止接收结果后调用，保留先前已完成的节点。 */
+  public synchronized List<String> stop(String why) {
+    List<String> stopped = new ArrayList<>();
+    nodes.replaceAll((id, n) -> {
+      if (n.status() != NodeStatus.TODO && n.status() != NodeStatus.IN_PROGRESS) {
+        return n;
+      }
+      stopped.add(id);
+      return n.with(NodeStatus.ABANDONED, null, why);
+    });
+    return stopped;
+  }
+
   /** Abandons every TODO node (e.g. when the first step finds nothing to explain). */
   synchronized List<String> abandonPending(String why) {
     List<String> abandoned = new ArrayList<>();

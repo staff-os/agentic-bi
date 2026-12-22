@@ -16,6 +16,39 @@ public class JdbcSessionStore implements SessionStore {
       tools.jackson.databind.json.JsonMapper.builder().build();
 
   @Override
+  public void startAnalysis(String id, Analysis analysis) {
+    jdbc.sql("INSERT INTO analysis_run(id,session_id,payload,state) VALUES(?,?,?,?)")
+        .params(
+            id, analysis.sessionId(), json.writeValueAsString(analysis), RunState.RUNNING.name())
+        .update();
+  }
+
+  @Override
+  public Optional<Analysis> analysis(String id) {
+    return jdbc.sql("SELECT payload FROM analysis_run WHERE id=?")
+        .param(id)
+        .query((rs, i) -> json.readValue(rs.getString(1), Analysis.class))
+        .optional();
+  }
+
+  @Override
+  public RunState runState(String id) {
+    return jdbc.sql("SELECT state FROM analysis_run WHERE id=?")
+        .param(id)
+        .query((rs, i) -> RunState.valueOf(rs.getString(1)))
+        .optional()
+        .orElse(RunState.STOPPED);
+  }
+
+  @Override
+  public boolean transition(String id, RunState from, RunState to) {
+    return jdbc.sql("UPDATE analysis_run SET state=? WHERE id=? AND state=?")
+            .params(to.name(), id, from.name())
+            .update()
+        == 1;
+  }
+
+  @Override
   public void propose(String id, Proposal p) {
     jdbc.sql("INSERT INTO pending_analysis(id,session_id,payload) VALUES(?,?,?)")
         .params(id, p.sessionId(), json.writeValueAsString(p))

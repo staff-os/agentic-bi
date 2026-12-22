@@ -16,18 +16,14 @@ import org.junit.jupiter.api.Test;
 
 /** Attribution reports as Markdown files, for exactly those allowed to read them. */
 class ReportDownloadApiTest extends ApiTestSupport {
-  /** Asks, confirms the plan and waits for the reviewed report; returns the report's address. */
+  /** 等待自动归因完成，返回已审查报告的下载地址。 */
   private String report(String token) throws Exception {
     String sid =
         JsonPath.read(body(json(post("/api/v1/sessions"), token, q("{'title':'归因'}"))), "$.id");
     String base = "/api/v1/sessions/" + sid;
     mvc.perform(json(post(base + "/messages"), token, q("{'text':'为什么上周华东GMV下滑了'}")))
         .andExpect(status().isAccepted());
-    Map<String, Object> plan = waitFor(base, token, "plan_proposed", 1);
-    Object id = ((Map<?, ?>) plan.get("payload")).get("planId");
-    mvc.perform(json(post("/api/v1/plans/" + id + "/confirm"), token, "{}"))
-        .andExpect(status().isAccepted());
-    return base + "/reports/" + waitFor(base, token, "report", 2).get("seq") + "/markdown";
+    return base + "/reports/" + waitFor(base, token, "report", 1).get("seq") + "/markdown";
   }
 
   private Map<String, Object> waitFor(String base, String token, String type, int turns)

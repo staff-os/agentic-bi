@@ -254,6 +254,13 @@ export function ChatView({
       }
     },
     planNodes: allPlanNodes,
+    planActions: {
+      busy,
+      onRestart: () => {
+        setAtBottom(true)
+        setFocusedTurnPref({ sid: current, index: null })
+      },
+    },
     planConfirmed: allConfirmedPlans,
     datasetNames,
     onAsk: (t, opts) => void send(t, opts),

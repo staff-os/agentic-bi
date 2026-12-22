@@ -43,8 +43,7 @@ Feature: What to do with an answer
   Scenario Outline: Save an attribution report as a file
     Given I am signed in as "<user>"
     When I ask "为什么上周华东GMV下滑了"
-    Then I should see an analysis plan waiting for confirmation
-    When I confirm the plan
+    Then I should see an analysis plan running automatically
     Then I should see a report whose conclusion mentions "直播推流平台故障"
     And the report should be reviewed with credibility shown
     When I download the report

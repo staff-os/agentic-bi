@@ -36,6 +36,7 @@ export interface ArtifactSnapshot {
   report: Report | null
   reportEvent: SessionEvent | null
   review: Review | null
+  stopped: boolean
   planSkill: string | null
   planDescription: string | null
   nodes: TaskNode[]
@@ -114,6 +115,7 @@ export function extractArtifact(
     report,
     reportEvent: reportEv ?? null,
     review,
+    stopped: turn.status === 'stopped',
     planSkill: typeof planEv?.payload.skill === 'string' ? planEv.payload.skill : null,
     planDescription:
       typeof planEv?.payload.description === 'string' ? planEv.payload.description : null,
@@ -462,7 +464,9 @@ export function ResearchArtifactPane({
             {!snapshot.report && snapshot.nodes.length > 0 && (
               <div className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">DAG 拆解进度</span>
+                  <span className="text-xs font-semibold text-foreground">
+                    {snapshot.stopped ? '分析已停止' : '分析进度'}
+                  </span>
                   <span className="bi-num text-[11px] text-muted">
                     {snapshot.nodes.filter((n) => n.status === 'DONE').length}/
                     {snapshot.nodes.length} 完成
@@ -480,7 +484,9 @@ export function ResearchArtifactPane({
                           {n.title}
                         </span>
                         <span className="mono text-[11px] text-muted">
-                          {NODE_STATUS_LABEL[n.status] ?? n.status}
+                          {snapshot.stopped && n.status === 'ABANDONED'
+                            ? '已停止'
+                            : (NODE_STATUS_LABEL[n.status] ?? n.status)}
                         </span>
                       </div>
                       {n.summary && (
@@ -520,7 +526,9 @@ export function ResearchArtifactPane({
                       <td className="py-2.5 pr-3 font-medium text-foreground">{n.title}</td>
                       <td className="py-2.5 pr-3 leading-relaxed text-muted">{n.summary || '—'}</td>
                       <td className="mono py-2.5 text-right text-muted">
-                        {NODE_STATUS_LABEL[n.status] ?? n.status}
+                        {snapshot.stopped && n.status === 'ABANDONED'
+                          ? '已停止'
+                          : (NODE_STATUS_LABEL[n.status] ?? n.status)}
                       </td>
                     </tr>
                   ))}
