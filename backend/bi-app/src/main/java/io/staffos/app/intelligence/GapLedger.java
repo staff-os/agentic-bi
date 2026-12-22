@@ -8,6 +8,7 @@ import io.staffos.app.intelligence.HintStore.Proposal;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Hint;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -107,7 +108,7 @@ public class GapLedger {
             phrase,
             metric,
             caliber,
-            clock.instant())
+            Timestamp.from(clock.instant()))
         .update();
   }
 
@@ -189,8 +190,8 @@ public class GapLedger {
         .list();
   }
 
-  private static Instant since(Instant at) {
-    return at.truncatedTo(ChronoUnit.DAYS).minus(90, ChronoUnit.DAYS);
+  private static Timestamp since(Instant at) {
+    return Timestamp.from(at.truncatedTo(ChronoUnit.DAYS).minus(90, ChronoUnit.DAYS));
   }
 
   /** 回放批次只保留摘要。过期的短语与会话引用按天清理，已发布内容由版本治理独立保存。 */

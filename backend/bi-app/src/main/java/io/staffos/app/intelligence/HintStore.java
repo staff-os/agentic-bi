@@ -4,6 +4,7 @@ import io.staffos.app.store.SharedSemantics;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.semantic.model.Hint;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
@@ -234,7 +235,7 @@ public class HintStore {
               proposal.id(),
               proposal.generation(),
               proposal.state().name(),
-              proposal.updatedAt(),
+              Timestamp.from(proposal.updatedAt()),
               json.writeValueAsString(proposal))
           .update();
       return proposal;
@@ -257,7 +258,7 @@ public class HintStore {
             .params(
                 next.generation(),
                 next.state().name(),
-                next.updatedAt(),
+                Timestamp.from(next.updatedAt()),
                 json.writeValueAsString(next),
                 tenant,
                 next.id(),
