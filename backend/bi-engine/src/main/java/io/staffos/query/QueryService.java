@@ -116,6 +116,9 @@ public final class QueryService {
         Hashing.shortSha256(
             compiled.fingerprint()
                 + "|"
+                // Row rules can name single users, which only shows in the filters of the SQL.
+                + compiled.sqlHash()
+                + "|"
                 + compiled.calibers()
                 + "|"
                 + compiled.aclFingerprint()
@@ -126,8 +129,10 @@ public final class QueryService {
     String cacheMode = query.effectiveOptions().cache();
     if (!"bypass".equals(cacheMode)) {
       Optional<QueryResult> hit = cache.get(key);
-      if (hit.isPresent()) {
-        return current(hit.get().asCached(), compiled, scope);
+      // The caller downloads under their own id; without stored rows the entry counts as a miss.
+      Optional<String> own = hit.flatMap(r -> store.share(r.resultId(), scope));
+      if (own.isPresent()) {
+        return current(hit.get().asCached(own.get()), compiled, scope);
       }
       if ("only".equals(cacheMode)) {
         throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");

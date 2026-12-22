@@ -255,7 +255,7 @@ GET    /api/v1/permissions/capabilities                调用者能否管理数�
 
 - 模块：新增 `bi-permission`（用户组、个人授权、数据集策略的存储接口、生效权限计算、校验和权限预览）；规则的编译与脱敏在 `bi-query-engine` 的 `PermissionEngine` 与 `SemanticCompiler` 中，`bi-modeling` 的数据集预览和 `bi-datasource` 的表预览共用同一套脱敏方式。
 - 生效权限在请求入口计算：`JwtScopeConverter` 把令牌里的身份交给 `ScopeResolver`（即 `PermissionDirectory`），得到合并了用户组和个人授权的 Scope；看板、订阅告警和定时报告按收件人或创建人身份运行时也经过同一个解析器。审计和用户目录记录的是令牌中的原始身份。
-- 缓存：`PermissionDirectory` 按租户缓存权限快照，本节点修改后立即失效，其他节点最多 5 秒（`bi.platform.permission-recheck`）后按版本号重新加载；查询结果缓存的指纹包含该版本号和用户组，规则变更后旧结果不会被命中。
+- 缓存：`PermissionDirectory` 按租户缓存权限快照，本节点修改后立即失效，其他节点最多 5 秒（`bi.platform.permission-recheck`）后按版本号重新加载；查询结果缓存的指纹包含该版本号和用户组，规则变更后旧结果不会被命中。行规则可以只点名某个用户，因此缓存键还包含编译后的 SQL 与参数，仅在实际行条件相同时共用结果。
 - 接口中的枚举按名称序列化：`unmatched` 取 `NONE` / `ALL`，`mask` 取 `FULL` / `KEEP_ENDS` / `FIRST_CHAR`。
 - 「保留前3后4」作用于整个取值：长度不超过 7 时整体遮盖为 `******`，否则保留首 3 位和末 4 位、中间每个字符换成 `*`（演示数据 `1380000G00` 显示为 `138***0G00`）。
 - 演示环境新增平台管理员 `ada`（角色 admin，密级 3）；dev / e2e 环境不预置任何用户组、授权或数据集规则。
