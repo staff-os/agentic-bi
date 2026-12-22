@@ -1,3 +1,4 @@
+import type { Calculation } from './analysis'
 import type { ChartSpec, Column, QueryResult } from './types'
 
 /** A time range of the query protocol: relative (with n for last_n_*) or start/end dates. */
@@ -48,6 +49,8 @@ export interface Widget {
   layout: { w: number; h: Height; page?: string; box?: { x: number; y: number; rows: number } }
   followTime: boolean
   linkage: boolean
+  /** Fields brought in from an analysis, computed by the server for each viewer. */
+  calculations?: Calculation[]
 }
 
 export interface DashboardSpec {
@@ -108,6 +111,8 @@ export interface DataView {
   timeFollowed: boolean
   /** The drill-down the data was computed with. */
   drill?: { path: DrillStep[]; at: string } | null
+  /** Calculated fields left out of this result, and why. */
+  notices?: string[]
 }
 
 export interface QuestionWidget {
@@ -297,9 +302,11 @@ export function widgetFromAnswer(
   query: SemanticQuery,
   chart: ChartSpec | undefined,
   title: string,
+  calculations: Calculation[] = [],
 ): Widget {
-  const kind = kindForChart(chart, query)
+  const kind = calculations.length > 0 ? 'table' : kindForChart(chart, query)
   return {
+    ...(calculations.length > 0 ? { calculations } : {}),
     id: 'new',
     kind,
     title: title.trim(),
@@ -364,6 +371,11 @@ export interface WidgetForm {
   layout: Widget['layout']
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
   keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & { rawFilters?: FilterNode }
+  /**
+   * The query and calculated fields of a widget made in an analysis. Sorting, row limit and
+   * dimensions all change what the fields mean, so the form does not edit them.
+   */
+  source?: Required<Pick<Widget, 'query' | 'calculations'>>
 }
 
 export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
@@ -410,6 +422,7 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.followTime = w.followTime
   f.linkage = w.linkage
   if (!q) return f
+  if (w.calculations?.length) f.source = { query: q, calculations: w.calculations }
   f.metrics = q.metrics.map((m) => m.metric)
   f.dimensions = q.dimensions.map((d) => d.dimension)
   const key = timeKey(q.time?.range)
@@ -439,6 +452,7 @@ export function formError(f: WidgetForm): string | null {
     if (!f.text.trim()) return '请输入文本内容'
     return f.text.length > 2000 ? '文本最多 2000 字' : null
   }
+  if (f.source) return f.kind === 'table' ? null : '计算字段只能在表格组件中展示'
   const m = f.metrics.length
   const d = f.dimensions.length
   if (m === 0) return '请选择指标'
@@ -461,6 +475,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   if (f.kind === 'text') {
     return { ...base, text: f.text, followTime: false, linkage: false }
   }
+  if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
   const query: SemanticQuery = {
     version: 'sq/1',
     metrics: f.metrics.map((metric) => ({ metric })),

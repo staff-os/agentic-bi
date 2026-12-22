@@ -66,7 +66,7 @@ export interface Calculation {
   metric: string
   op: string
   by: string[]
-  window?: number
+  window?: number | null
 }
 export interface Summary {
   keys: string[]
@@ -159,6 +159,26 @@ export const CONDITION_OP_LABEL: Record<ConditionOp, string> = {
   lt: '小于',
   lte: '小于等于',
   between: '介于',
+}
+
+export const CALCULATION_LABEL: Record<string, string> = {
+  sum: '求和',
+  avg: '平均值',
+  min: '最小值',
+  max: '最大值',
+  count: '非空计数',
+  running: '累计求和',
+  moving: '移动平均',
+  lag: '上一行',
+  rank: '降序排名',
+  share: '组内占比',
+  fixed: '固定粒度（LOD）',
+}
+
+/** 「GMV · 组内占比 · 大区」，用于分析台和看板组件的字段清单。 */
+export function describeCalculation(c: Calculation, name: (key: string) => string): string {
+  const by = c.by.map((k) => (k === PERIOD ? '时间' : name(k))).join(' / ') || '全部'
+  return `${name(c.metric)} · ${CALCULATION_LABEL[c.op] ?? c.op} · ${by}`
 }
 
 export const CHART_LABEL: Record<ChartKind, string> = {
@@ -495,6 +515,12 @@ export function widgetChart(
   kind: Exclude<ChartKind, 'auto'>,
   l: AnalysisLayout,
 ): { spec: ChartSpec; note: string | null } {
+  if (l.calculations?.length) {
+    return {
+      spec: { ...chartSpec('table', l), type: 'table' },
+      note: '含计算字段的分析在看板中以表格显示，计算字段只能在分析台修改',
+    }
+  }
   const mapped: Record<Exclude<ChartKind, 'auto'>, string> = {
     table: 'table',
     pivot: 'table',

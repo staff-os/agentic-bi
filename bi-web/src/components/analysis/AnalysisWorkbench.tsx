@@ -225,7 +225,7 @@ export function AnalysisWorkbench({
               <span>另存为</span>
             </Button>
           )}
-          {canSave && run && !ran?.calculations?.length && (
+          {canSave && run && (
             <Button
               type="button"
               variant="secondary"
@@ -365,6 +365,7 @@ export function AnalysisWorkbench({
         <AddToDashboardDialog
           query={run.query}
           chart={widget.spec}
+          calculations={ran?.calculations}
           note={widget.note}
           onDone={(id, name) =>
             setNotice({ text: `已加入「${name}」的草稿，发布后其他人可见。`, dashboard: id })

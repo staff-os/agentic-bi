@@ -128,6 +128,7 @@ final class DashboardExport {
     if (drill != null) {
       rows.add(row(drillText(drill, model)));
     }
+    d.notices().forEach(n -> rows.add(row(n)));
     QueryResult r = d.result();
     boolean cut = r.rows().size() > MAX_ROWS;
     if (cut || r.truncated()) {
@@ -165,6 +166,7 @@ final class DashboardExport {
     if (!d.ignored().isEmpty()) {
       out.add("不适用的筛选：" + names(d.ignored(), model));
     }
+    out.addAll(d.notices());
     if (d.result().truncated() || d.result().rows().size() > MAX_ROWS) {
       out.add("已截断");
     }

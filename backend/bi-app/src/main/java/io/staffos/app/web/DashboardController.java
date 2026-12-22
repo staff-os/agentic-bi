@@ -115,13 +115,15 @@ public class DashboardController {
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
    * @param drill the drill-down the data was computed with, or null
+   * @param notices calculated fields left out of this result, and why
    */
   public record DataView(
       QueryResult result,
       List<String> applied,
       List<String> ignored,
       boolean timeFollowed,
-      DrillStep.@Nullable Drill drill) {}
+      DrillStep.@Nullable Drill drill,
+      List<String> notices) {}
 
   /**
    * What the caller may do, so the UI can hide actions instead of failing them.
@@ -286,6 +288,6 @@ public class DashboardController {
 
   private static DataView view(WidgetData d, Scope scope) {
     QueryResult r = Access.canSeeSql(scope) ? d.result() : QueryController.masked(d.result());
-    return new DataView(r, d.applied(), d.ignored(), d.timeFollowed(), d.drill());
+    return new DataView(r, d.applied(), d.ignored(), d.timeFollowed(), d.drill(), d.notices());
   }
 }

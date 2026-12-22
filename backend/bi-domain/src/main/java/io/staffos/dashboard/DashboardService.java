@@ -1,5 +1,6 @@
 package io.staffos.dashboard;
 
+import io.staffos.analysis.AnalysisCalculations;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -114,18 +115,23 @@ public class DashboardService implements DependentAssetProvider {
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
    * @param drill the drill-down the data was computed with, or null
+   * @param notices calculated fields left out of this result, and why
    */
   public record WidgetData(
       QueryResult result,
       List<String> applied,
       List<String> ignored,
       boolean timeFollowed,
-      DrillStep.@Nullable Drill drill) {
+      DrillStep.@Nullable Drill drill,
+      List<String> notices) {
+    public WidgetData {
+      notices = List.copyOf(notices);
+    }
 
     /** Data without a drill-down. */
     public WidgetData(
         QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {
-      this(result, applied, ignored, timeFollowed, null);
+      this(result, applied, ignored, timeFollowed, null, List.of());
     }
   }
 
@@ -469,9 +475,18 @@ public class DashboardService implements DependentAssetProvider {
       throw e;
     }
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
-    // The cached path: dashboards are opened often with the same filters.
-    QueryResult result = queries.execute(c.query(), s);
-    return new WidgetData(result, c.applied(), c.ignored(), c.timeFollowed(), c.drill());
+    if (w.calculations().isEmpty()) {
+      // The cached path: dashboards are opened often with the same filters.
+      QueryResult result = queries.execute(c.query(), s);
+      return new WidgetData(
+          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of());
+    }
+    // 缓存只保留预览行，计算字段每次按查看人的权限取整页重新计算。
+    var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
+    QueryResult result =
+        new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();
+    return new WidgetData(
+        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), usable.notices());
   }
 
   /** Values to offer in a dimension filter, limited to the rows the caller may see. */

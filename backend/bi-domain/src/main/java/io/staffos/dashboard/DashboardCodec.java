@@ -1,5 +1,6 @@
 package io.staffos.dashboard;
 
+import io.staffos.analysis.AnalysisLayout.Calculation;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
@@ -31,7 +32,16 @@ public final class DashboardCodec {
   private static final Set<String> SPEC_KEYS =
       Set.of("title", "description", "filters", "widgets", "autoRefresh");
   private static final Set<String> WIDGET_KEYS =
-      Set.of("id", "kind", "title", "query", "text", "layout", "followTime", "linkage");
+      Set.of(
+          "id",
+          "kind",
+          "title",
+          "query",
+          "text",
+          "layout",
+          "followTime",
+          "linkage",
+          "calculations");
   private static final Set<String> STATE_KEYS =
       Set.of("time", "dimensions", "linkage", "refresh", "draft", "drill");
 
@@ -174,7 +184,33 @@ public final class DashboardCodec {
         text == null || text.isNull() ? null : text(n, "text", ""),
         layout,
         bool(n, "followTime", true),
-        bool(n, "linkage", true));
+        bool(n, "linkage", true),
+        calculations(n.get("calculations")));
+  }
+
+  private static List<Calculation> calculations(@Nullable JsonNode n) {
+    String where = "widget.calculations";
+    List<Calculation> out = new ArrayList<>();
+    if (n == null || n.isNull()) {
+      return out;
+    }
+    array(n, where);
+    for (JsonNode c : n) {
+      object(c, where);
+      keys(c, Set.of("label", "metric", "op", "by", "window"), where);
+      JsonNode window = c.get("window");
+      if (window != null && !window.isNull() && !window.isInt()) {
+        throw invalid(where, "窗口长度必须是整数");
+      }
+      out.add(
+          new Calculation(
+              text(c, "label", ""),
+              text(c, "metric", ""),
+              text(c, "op", ""),
+              strings(c.get("by"), where + ".by"),
+              window == null || window.isNull() ? null : window.intValue()));
+    }
+    return out;
   }
 
   public FilterState state(@Nullable JsonNode n) {

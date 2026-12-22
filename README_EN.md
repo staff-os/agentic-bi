@@ -166,7 +166,7 @@ Administrators can test and activate a tenant-specific embedding endpoint under 
 ## Roadmap
 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
-- [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
+- [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations (also available in dashboard tables, recalculated for each viewer) and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
 - [x] **Phase three** adds local and pgvector retrieval, Neo4j metric relationships, an embedded Java engine for forecasts, anomalies and permutation tests, and authenticated MCP tools. See the [setup guide](docs/design/intelligence.md). Both Java and Docker deployments provide forecasting without a separate worker.
 - [x] **Phase four** adds refreshable snapshots from ClickHouse, Hive, MaxCompute, Oracle, SQL Server and REST APIs, WeCom / DingTalk / Feishu / Webhook notifications, department membership approval, and mobile chat and dashboard navigation. See the [configuration guide](docs/design/phase-four.md).
 

@@ -1,21 +1,14 @@
 import { useState } from 'react'
-import type { AnalysisLayout, Calculation, FieldPanel } from '../../lib/analysis'
+import {
+  CALCULATION_LABEL,
+  describeCalculation,
+  type AnalysisLayout,
+  type Calculation,
+  type FieldPanel,
+} from '../../lib/analysis'
 import { BiSelect } from '../ui'
 import { Field } from '../Field'
 
-const ops: Record<string, string> = {
-  sum: '求和',
-  avg: '平均值',
-  min: '最小值',
-  max: '最大值',
-  count: '非空计数',
-  running: '累计求和',
-  moving: '移动平均',
-  lag: '上一行',
-  rank: '降序排名',
-  share: '组内占比',
-  fixed: '固定粒度（LOD）',
-}
 export function Calculations({
   layout,
   fields,
@@ -71,9 +64,7 @@ export function Calculations({
       {items.map((c, i) => (
         <div key={i} className="bi-inline-row flex-wrap">
           <strong>{c.label}</strong>
-          <span className="text-xs text-muted">
-            {name(c.metric)} · {ops[c.op]} · {c.by.map(name).join(' / ') || '全部'}
-          </span>
+          <span className="text-xs text-muted">{describeCalculation(c, name)}</span>
           <button
             type="button"
             disabled={!!draft}
@@ -130,7 +121,7 @@ export function Calculations({
                   value={draft.op}
                   onChange={(e) => setDraft({ ...draft, op: e.target.value })}
                 >
-                  {Object.entries(ops).map(([k, v]) => (
+                  {Object.entries(CALCULATION_LABEL).map(([k, v]) => (
                     <option key={k} value={k}>
                       {v}
                     </option>
@@ -148,7 +139,7 @@ export function Calculations({
                   min={1}
                   max={100}
                   type="number"
-                  value={draft.window}
+                  value={draft.window ?? 3}
                   onChange={(e) => setDraft({ ...draft, window: Number(e.target.value) })}
                 />
               )}
@@ -198,7 +189,7 @@ export function Calculations({
       )}
       {items.length > 0 && (
         <p className="text-xs text-muted">
-          计算结果显示在明细和交叉表中，随分析保存和导出。含计算字段时不支持添加到看板。
+          计算结果显示在明细和交叉表中，随分析保存和导出。添加到看板后以表格展示，按查看人的权限重新计算。
         </p>
       )}
     </section>

@@ -2,6 +2,7 @@ package io.staffos.dashboard;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.staffos.analysis.AnalysisLayout.Calculation;
 import io.staffos.common.Copies;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
@@ -110,6 +111,7 @@ public record DashboardSpec(
    * @param layout width and height
    * @param followTime whether the dashboard's time filter replaces the query's range
    * @param linkage whether clicking its dimension values filters the other widgets
+   * @param calculations fields computed over a table's rows, brought in from an analysis
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Widget(
@@ -120,10 +122,25 @@ public record DashboardSpec(
       @Nullable String text,
       Layout layout,
       boolean followTime,
-      boolean linkage) {
+      boolean linkage,
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations) {
     public Widget {
+      calculations = Copies.list(calculations);
       title = title == null ? "" : title;
       layout = layout == null ? Layout.defaultFor(kind) : layout;
+    }
+
+    /** A widget without calculated fields. */
+    public Widget(
+        String id,
+        String kind,
+        String title,
+        @Nullable SemanticQuery query,
+        @Nullable String text,
+        Layout layout,
+        boolean followTime,
+        boolean linkage) {
+      this(id, kind, title, query, text, layout, followTime, linkage, List.of());
     }
 
     /** A text widget has no query. */
@@ -133,7 +150,7 @@ public record DashboardSpec(
 
     /** The same widget with another id. */
     public Widget withId(String newId) {
-      return new Widget(newId, kind, title, query, text, layout, followTime, linkage);
+      return new Widget(newId, kind, title, query, text, layout, followTime, linkage, calculations);
     }
   }
 

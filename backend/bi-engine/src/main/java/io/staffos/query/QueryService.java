@@ -33,6 +33,9 @@ import java.util.Optional;
  * result and return a preview with lineage. Every execution is observed (timer + trace span).
  */
 public final class QueryService {
+  /** 分析整页的行数上限。 */
+  public static final int PAGE_ROWS = 1000;
+
   private final SemanticRepository semantics;
   private final SemanticCompiler compiler;
   private final QueryExecutor executor;
@@ -158,7 +161,14 @@ public final class QueryService {
   public QueryResult analysisPage(SemanticQuery query, Scope scope) {
     var compiled = compile(query, scope);
     return current(
-        run(compiled, scope, versions.version(compiled.dataSource()), 1000), compiled, scope);
+        run(compiled, scope, versions.version(compiled.dataSource()), PAGE_ROWS), compiled, scope);
+  }
+
+  /** 用追加计算列后的整页数据替换本次查询暂存的结果，使下载内容与页面一致。 */
+  public void replaceRows(QueryResult result, List<Map<String, Object>> rows, Scope scope) {
+    store.put(
+        result.resultId(),
+        new ResultStore.Stored(scope.userId(), scope.tenant(), rows, result.lineage()));
   }
 
   private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {

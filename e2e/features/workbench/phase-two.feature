@@ -40,6 +40,46 @@ Feature: Flexible dashboards, pivot totals and metric governance
       | light |
       | dark  |
 
+  Scenario: Calculated fields on a dashboard follow each viewer's permissions
+    Given I am signed in as "sam"
+    When I open the "分析" tab
+    And I start a new analysis
+    And I add the metric "GMV"
+    And I add the row dimension "大区"
+    And I add the row dimension "渠道"
+    And I set the analysis time range to "上周"
+    And I add the calculated field "大区内占比" as "组内占比" by "大区"
+    And I add the calculated field "总排名" as "降序排名"
+    And I run the analysis
+    And I add the analysis to the new dashboard "E2E 计算字段" as the widget "渠道占比"
+    And I open the dashboard from the answer
+    Then the widget "渠道占比" only lets me change its presentation
+    When I set the dashboard filters to time "上周" and the dimension "渠道"
+    And I share the dashboard with everyone and publish it
+    Then the dashboard should be published
+    And the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华东、华南、华北"
+    When I export the dashboard to Excel
+    Then a file named like "E2E 计算字段_*.xlsx" should be downloaded
+    When I filter "渠道" to "直播"
+    Then every "大区内占比" in the widget "渠道占比" should be "100.00%"
+    When I reset the dashboard filters
+    And I click "华东" in the widget "渠道占比"
+    And I choose "下钻到 省份"
+    Then the widget "渠道占比" should explain "下钻后不再按「大区」展示，计算字段「大区内占比」暂不显示，返回上一层后恢复"
+    And the widget "渠道占比" should have the column "总排名" but not "大区内占比"
+    When I go back to "大区：全部" in the widget "渠道占比"
+    Then the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华东、华南、华北"
+    Given I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 计算字段"
+    Then the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华东"
+    And I note the ranked rows of the widget "渠道占比"
+    Given I am signed in as "bob"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 计算字段"
+    Then the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华南"
+    And the ranked rows of the widget "渠道占比" should differ from the noted ones
+
   Scenario Outline: Manage a metric in <theme>
     Given I am signed in as "sam"
     When I set the phase two theme to "<theme>"

@@ -493,6 +493,21 @@
     font-size: 0.875rem;
   }
 
+  .bi-table-scroll {
+    max-height: 26rem;
+    overflow: auto;
+  }
+
+  /* A clipped table would be its own scroll container and its header would not stick. */
+  .bi-table-scroll > .bi-table {
+    overflow: visible;
+  }
+
+  .bi-table-scroll > .bi-table thead th {
+    position: sticky;
+    top: 0;
+  }
+
   .bi-table-wrap > table.grid,
   .bi-table-wrap > .bi-table {
     border: none;

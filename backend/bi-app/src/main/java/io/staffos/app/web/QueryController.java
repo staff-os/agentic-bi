@@ -83,7 +83,10 @@ public class QueryController {
   public ResponseEntity<String> csv(@PathVariable String id) {
     ResultStore.Stored s = queries.result(id, CurrentScope.get());
     List<String> cols = s.rows().isEmpty() ? List.of() : List.copyOf(s.rows().get(0).keySet());
-    StringBuilder sb = new StringBuilder(String.join(",", cols)).append('\n');
+    StringBuilder sb =
+        new StringBuilder(
+                cols.stream().map(QueryController::header).collect(Collectors.joining(",")))
+            .append('\n');
     for (Map<String, Object> row : s.rows()) {
       sb.append(cols.stream().map(c -> cell(row.get(c))).collect(Collectors.joining(",")))
           .append('\n');
@@ -99,6 +102,11 @@ public class QueryController {
     Scope scope = CurrentScope.get();
     Access.requireSql(scope);
     return gateway.execute(req.sql(), req.dataSource(), scope);
+  }
+
+  /** 计算列的表头是用户填写的名称，避免被电子表格当作公式执行。 */
+  private static String header(String name) {
+    return cell(!name.isEmpty() && "=+-@".indexOf(name.charAt(0)) >= 0 ? "'" + name : name);
   }
 
   private static String cell(Object v) {

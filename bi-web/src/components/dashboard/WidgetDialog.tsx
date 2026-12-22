@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { describeCalculation } from '../../lib/analysis'
 import { api } from '../../lib/api'
 import {
   COMPARE_LABEL,
@@ -115,6 +116,27 @@ export function WidgetDialog({
   const metricName = (k: string) => catalog.metrics.find((m) => m.key === k)?.name ?? k
   const dimension = (k: string) => catalog.dimensions.find((d) => d.key === k)
   const isData = form.kind !== 'text'
+  const source = form.source
+  const followToggle = (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={form.followTime}
+        onChange={(e) => set({ followTime: e.target.checked })}
+      />
+      跟随看板时间筛选
+    </label>
+  )
+  const linkToggle = (
+    <label className="check">
+      <input
+        type="checkbox"
+        checked={form.linkage}
+        onChange={(e) => set({ linkage: e.target.checked })}
+      />
+      点击联动其他组件
+    </label>
+  )
 
   return (
     <dialog
@@ -172,23 +194,43 @@ export function WidgetDialog({
               )}
             </div>
           )}
-          <fieldset>
-            <legend>类型</legend>
-            <div className="row">
-              {KINDS.map((k) => (
-                <label key={k} className="bi-choice">
-                  <input
-                    type="radio"
-                    name="kind"
-                    checked={form.kind === k}
-                    onChange={() => setKind(k)}
-                  />
-                  {KIND_LABEL[k]}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          {isData && (
+          {source && (
+            <fieldset>
+              <legend>来自分析的计算字段</legend>
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm">
+                {source.calculations.map((c) => (
+                  <li key={c.label}>
+                    <strong>{c.label}</strong>{' '}
+                    <span className="text-xs text-muted">
+                      {describeCalculation(c, (k) => dimension(k)?.name ?? metricName(k))}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 mb-0 text-xs text-muted">
+                更换指标、维度、排序、行数或图表类型会让计算字段失效，因此这里只能调整标题、筛选跟随、联动和布局。需要修改时，请在分析台调整后重新添加到看板。
+              </p>
+            </fieldset>
+          )}
+          {!source && (
+            <fieldset>
+              <legend>类型</legend>
+              <div className="row">
+                {KINDS.map((k) => (
+                  <label key={k} className="bi-choice">
+                    <input
+                      type="radio"
+                      name="kind"
+                      checked={form.kind === k}
+                      onChange={() => setKind(k)}
+                    />
+                    {KIND_LABEL[k]}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {isData && !source && (
             <>
               <PickList
                 label="指标"
@@ -252,14 +294,7 @@ export function WidgetDialog({
                   </div>
                 )}
               </div>
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={form.followTime}
-                  onChange={(e) => set({ followTime: e.target.checked })}
-                />
-                跟随看板时间筛选
-              </label>
+              {followToggle}
               <fieldset>
                 <legend>条件</legend>
                 {form.conditions.map((c, i) => {
@@ -361,15 +396,14 @@ export function WidgetDialog({
                   </div>
                 </div>
               )}
-              <label className="check">
-                <input
-                  type="checkbox"
-                  checked={form.linkage}
-                  onChange={(e) => set({ linkage: e.target.checked })}
-                />
-                点击联动其他组件
-              </label>
+              {linkToggle}
             </>
+          )}
+          {source && (
+            <div className="my-3 flex flex-wrap gap-x-6 gap-y-2">
+              {followToggle}
+              {linkToggle}
+            </div>
           )}
           {!isData && (
             <div className="field">

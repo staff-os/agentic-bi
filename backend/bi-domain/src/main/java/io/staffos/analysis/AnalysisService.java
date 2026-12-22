@@ -147,7 +147,8 @@ public final class AnalysisService implements DependentAssetProvider {
     if (layout.column() == null && layout.calculations().isEmpty()) {
       return new AnalysisRun(q, queries.execute(q, scope), List.of());
     }
-    return new AnalysisCalculations(queries, scope, layout).run(q);
+    var calculations = new AnalysisCalculations(queries, scope, q, layout.calculations());
+    return new AnalysisRun(q, calculations.result(), calculations.pivot(layout));
   }
 
   /** The layout for a query, such as an answer's, trimmed to what the viewer can use. */

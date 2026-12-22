@@ -2,6 +2,7 @@ import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { widgetFromAnswer, type DashboardSummary, type SemanticQuery } from '../../lib/dashboard'
+import type { Calculation } from '../../lib/analysis'
 import type { ChartSpec } from '../../lib/types'
 import { BiDialog, BiSelect } from '../ui'
 
@@ -9,12 +10,15 @@ import { BiDialog, BiSelect } from '../ui'
 export function AddToDashboardDialog({
   query,
   chart,
+  calculations,
   note,
   onDone,
   onClose,
 }: {
   query: SemanticQuery
   chart: ChartSpec | undefined
+  /** Calculated fields of the analysis, carried over with the query. */
+  calculations?: Calculation[]
   /** Shown in the dialog, e.g. how the chart will look on a dashboard. */
   note?: string | null
   onDone: (dashboardId: string, title: string) => void
@@ -59,7 +63,7 @@ export function AddToDashboardDialog({
         id = created.id
         name = newTitle.trim()
       }
-      await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title))
+      await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title, calculations))
       onDone(id, name)
       onClose()
     } catch (e) {

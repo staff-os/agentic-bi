@@ -3,6 +3,7 @@ package io.staffos.dashboard;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.staffos.analysis.AnalysisLayout.Calculation;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
 import io.staffos.dashboard.DashboardSpec.Filters;
 import io.staffos.dashboard.DashboardSpec.TimeFilter;
@@ -12,6 +13,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DashboardCodecTest {
+  private static final String BAR_QUERY =
+      "{'metrics':['gmv'],'dimensions':['area'],'time':{'range':{'relative':'last_week'}}}";
   final DashboardFixture fx = new DashboardFixture();
   final DashboardCodec codec = new DashboardCodec(fx.queries.parser());
 
@@ -99,5 +102,35 @@ class DashboardCodecTest {
             DashboardRules.validate(
                 codec.read(raw.replace("\"x\":2", "\"x\":8")), fx.semantics.current()))
         .hasMessageContaining("画布");
+  }
+
+  @Test
+  void calculationsRoundTripAndPlainWidgetsStayUnchanged() {
+    String raw =
+        "{'title':'占比','widgets':[{'id':'w1','kind':'table','title':'明细',"
+            + "'query':{'version':'sq/1','metrics':['gmv'],'dimensions':['area'],"
+            + "'time':{'range':{'relative':'last_week'}},'limit':500},"
+            + "'calculations':[{'label':'占比','metric':'gmv','op':'share','by':[]},"
+            + "{'label':'均值','metric':'gmv','op':'moving','by':['area'],'window':2}]}]}";
+    var spec = codec.read(raw.replace('\'', '"'));
+    assertThat(spec.widgets().getFirst().calculations())
+        .containsExactly(
+            new Calculation("占比", "gmv", "share", List.of(), null),
+            new Calculation("均值", "gmv", "moving", List.of("area"), 2));
+    DashboardRules.validate(spec, fx.semantics.current());
+    assertThat(codec.read(codec.write(spec))).isEqualTo(spec);
+
+    var plain =
+        new DashboardSpec("x", "", Filters.NONE, List.of(fx.widget("w1", "bar", BAR_QUERY)));
+    assertThat(codec.write(plain)).doesNotContain("calculations");
+
+    for (String bad :
+        List.of(
+            raw.replace("'window':2", "'window':'2'"),
+            raw.replace("'op':'share'", "'op':'share','sql':'1'"),
+            raw.replace("'by':['area']", "'by':'area'"))) {
+      assertThatThrownBy(() -> codec.read(bad.replace('\'', '"')))
+          .hasMessageContaining(bad.contains("sql") ? "不支持字段 sql" : "必须是");
+    }
   }
 }

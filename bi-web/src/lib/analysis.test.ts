@@ -27,6 +27,7 @@ import {
   setTime,
   summary,
   widgetChart,
+  describeCalculation,
   withShares,
   type AnalysisLayout,
   type FieldPanel,
@@ -457,6 +458,13 @@ describe('charts', () => {
     expect(widgetChart('kpi', layout()).note).toBeNull()
     expect(widgetChart('line', layout()).note).toBeNull()
     expect(widgetChart('table', layout()).note).toBeNull()
+    const share = { label: '占比', metric: 'gmv', op: 'share', by: ['area', 'period'] }
+    const calculated = widgetChart('bar', layout({ rows: ['area'], calculations: [share] }))
+    expect(calculated.spec.type).toBe('table')
+    expect(calculated.note).toContain('以表格显示')
+    const name = (k: string) => (k === 'gmv' ? 'GMV' : '大区')
+    expect(describeCalculation(share, name)).toBe('GMV · 组内占比 · 大区 / 时间')
+    expect(describeCalculation({ ...share, op: 'other', by: [] }, name)).toBe('GMV · other · 全部')
   })
 })
 

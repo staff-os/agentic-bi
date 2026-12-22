@@ -1,5 +1,5 @@
 import { Then, When } from '@cucumber/cucumber'
-import { expect } from '@playwright/test'
+import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 
 When('I set the phase two theme to {string}', async function (this: BiWorld, theme: string) {
@@ -100,5 +100,146 @@ Then(
     await page.getByLabel('计划生效时间').fill('2030-01-01T08:00')
     await page.screenshot({ path: 'cucumber-report/' + theme + '-governance.png' })
     expect(this.notes.get('phaseErrors')).toBe('')
+  },
+)
+
+// ------------------------------------------------------------------ 看板中的计算字段
+
+const DATA_TIMEOUT = 20_000
+
+const widget = (w: BiWorld, title: string): Locator =>
+  w.page.getByRole('region', { name: title, exact: true })
+
+/** 按表头读取组件表格，返回每行的列名与文本。 */
+async function tableRows(w: BiWorld, title: string): Promise<Record<string, string>[]> {
+  const table = widget(w, title).getByRole('table', { name: '查询结果' })
+  await expect(table).toBeVisible({ timeout: DATA_TIMEOUT })
+  const headers = await table.getByRole('columnheader').allInnerTexts()
+  const rows = await table
+    .locator('tbody tr')
+    .evaluateAll((trs) =>
+      trs.map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent ?? '')),
+    )
+  return rows.map((cells) => Object.fromEntries(headers.map((h, i) => [h.trim(), cells[i] ?? ''])))
+}
+
+async function addCalculation(w: BiWorld, label: string, op: string, by?: string): Promise<void> {
+  const zone = w.page.getByRole('region', { name: '分析计算字段' })
+  await zone.getByRole('button', { name: '新增计算字段' }).click()
+  await zone.getByLabel('计算字段名称').fill(label)
+  await zone.getByLabel('计算函数').selectOption({ label: op })
+  if (by) await zone.getByRole('checkbox', { name: by, exact: true }).check()
+  await zone.getByRole('button', { name: '应用字段' }).click()
+  await expect(zone.getByText(label, { exact: true })).toBeVisible()
+}
+
+When(
+  'I add the calculated field {string} as {string} by {string}',
+  async function (this: BiWorld, label: string, op: string, by: string) {
+    await addCalculation(this, label, op, by)
+  },
+)
+
+When(
+  'I add the calculated field {string} as {string}',
+  async function (this: BiWorld, label: string, op: string) {
+    await addCalculation(this, label, op)
+  },
+)
+
+When(
+  'I add the analysis to the new dashboard {string} as the widget {string}',
+  async function (this: BiWorld, dashboard: string, title: string) {
+    await this.page.getByRole('button', { name: '添加到看板', exact: true }).click()
+    const dialog = this.page.getByRole('dialog', { name: '添加到看板' })
+    await expect(dialog.getByRole('note')).toContainText('以表格显示')
+    await dialog.getByRole('radio', { name: '新建看板' }).check()
+    await dialog.getByLabel('新看板名称').fill(dashboard)
+    await dialog.getByLabel('组件标题').fill(title)
+    await dialog.getByRole('button', { name: '添加', exact: true }).click()
+    await expect(dialog).toBeHidden({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the widget {string} only lets me change its presentation',
+  async function (this: BiWorld, title: string) {
+    await this.page
+      .getByRole('group', { name: `${title}的布局` })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = this.page.getByRole('dialog', { name: '编辑组件' })
+    await expect(dialog.getByRole('group', { name: '来自分析的计算字段' })).toContainText(
+      'GMV · 组内占比 · 大区',
+    )
+    await expect(dialog.getByRole('radio')).toHaveCount(0)
+    await expect(dialog.getByLabel('添加指标')).toHaveCount(0)
+    await expect(dialog.getByRole('checkbox', { name: '点击联动其他组件' })).toBeVisible()
+    await expect(dialog.getByRole('region', { name: '预览' }).getByRole('table')).toContainText(
+      '大区内占比',
+      { timeout: DATA_TIMEOUT },
+    )
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  },
+)
+
+Then(
+  'the shares {string} in the widget {string} add up to 100% in each of {string}',
+  async function (this: BiWorld, label: string, title: string, areas: string) {
+    const expected = areas.split('、').sort()
+    await expect(async () => {
+      const totals = new Map<string, number>()
+      for (const row of await tableRows(this, title)) {
+        const area = row['大区'] ?? ''
+        totals.set(area, (totals.get(area) ?? 0) + Number.parseFloat(row[label] ?? ''))
+      }
+      expect([...totals.keys()].sort()).toEqual(expected)
+      for (const total of totals.values()) expect(Math.abs(total - 100)).toBeLessThan(0.05)
+    }).toPass({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'every {string} in the widget {string} should be {string}',
+  async function (this: BiWorld, label: string, title: string, value: string) {
+    await expect(async () => {
+      const values = (await tableRows(this, title)).map((row) => row[label])
+      expect(values.length).toBeGreaterThan(0)
+      expect(new Set(values)).toEqual(new Set([value]))
+    }).toPass({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the widget {string} should explain {string}',
+  async function (this: BiWorld, title: string, text: string) {
+    await expect(widget(this, title).getByRole('note')).toHaveText(text, { timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the widget {string} should have the column {string} but not {string}',
+  async function (this: BiWorld, title: string, shown: string, hidden: string) {
+    const headers = widget(this, title).getByRole('columnheader')
+    await expect(headers.filter({ hasText: shown })).toHaveCount(1)
+    await expect(headers.filter({ hasText: hidden })).toHaveCount(0)
+  },
+)
+
+const ranked = async (w: BiWorld, title: string): Promise<string> =>
+  JSON.stringify((await tableRows(w, title)).map((r) => [r['GMV'], r['大区内占比'], r['总排名']]))
+
+Then(
+  'I note the ranked rows of the widget {string}',
+  async function (this: BiWorld, title: string) {
+    this.notes.set('rankedRows', await ranked(this, title))
+  },
+)
+
+Then(
+  'the ranked rows of the widget {string} should differ from the noted ones',
+  async function (this: BiWorld, title: string) {
+    expect(await ranked(this, title)).not.toBe(this.notes.get('rankedRows'))
   },
 )

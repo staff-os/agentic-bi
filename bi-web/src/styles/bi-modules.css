@@ -2931,6 +2931,11 @@
       max-width: none;
     }
 
+    .bi-table-scroll {
+      max-height: none;
+      overflow: visible;
+    }
+
     .dashboard-grid {
       display: grid;
       gap: 0.5rem;

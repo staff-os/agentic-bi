@@ -796,7 +796,7 @@ export function DashboardPage({
               ))}
             </BiSelect>
             <span id="db-auto-hint" className="muted small text-[11px] leading-snug text-muted">
-              查看时按此间隔重新取数；数据没有变化时用缓存，不增加数据源压力。
+              查看时按此间隔重新取数；数据没有变化时用缓存，不增加数据源压力。含计算字段的表格每次都会重新查询。
             </span>
           </div>
           <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">

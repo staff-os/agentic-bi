@@ -116,6 +116,7 @@ final class SubscriptionRunner {
           withData++;
         }
         blocks.add(Digest.widget(w, data.result()));
+        data.notices().forEach(n -> blocks.add(MessageBlock.note(name, n)));
       } catch (BiException e) {
         if (e.code() == ErrorCode.PERMISSION_DENIED) {
           blocks.add(MessageBlock.note(name, e.getMessage()));

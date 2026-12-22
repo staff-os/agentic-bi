@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -77,6 +78,73 @@ class PhaseTwoApiTest extends ApiTestSupport {
         .andExpect(status().isBadRequest());
     String many = body(json(post(path), token("sam"), request));
     assertThat(list(many, "$.result.rows")).hasSizeGreaterThan(20);
+  }
+
+  @Test
+  void analysisCalculationsOnADashboardFollowTheViewer() throws Exception {
+    String sam = token("sam");
+    String layout =
+        q(
+            "{'metrics':['gmv'],'rows':['area','province'],'column':'channel',"
+                + "'time':{'range':{'relative':'last_week'}},'limit':500,'total':false,'chart':'table',"
+                + "'calculations':[{'label':'占比','op':'share','metric':'gmv','by':[]},"
+                + "{'label':'大区总额','op':'fixed','metric':'gmv','by':['area']}]}");
+    String run = body(json(post("/api/v1/analysis/run"), sam, layout));
+    var json = tools.jackson.databind.json.JsonMapper.builder().build();
+    String query = json.readTree(run).get("query").toString();
+    String calculations = json.readTree(layout).get("calculations").toString();
+    String boards = "/api/v1/dashboards";
+    String created = body(json(post(boards), sam, q("{'title':'渠道占比'}")));
+    String path = boards + "/" + JsonPath.read(created, "$.id");
+    String widget =
+        "{\"id\":\"new\",\"kind\":\"table\",\"title\":\"占比明细\",\"query\":"
+            + query
+            + ",\"calculations\":"
+            + calculations
+            + "}";
+    mvc.perform(json(post(path + "/widgets"), sam, widget.replace("\"table\"", "\"bar\"")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("计算字段只能在表格组件中展示"));
+    String view = body(json(post(path + "/widgets"), sam, widget));
+    String id = JsonPath.read(view, "$.draft.widgets[0].id");
+    assertThat((Integer) JsonPath.read(view, "$.draft.widgets[0].query.limit")).isEqualTo(500);
+    body(json(put(path + "/visibility"), sam, q("{'visibility':'TENANT'}")));
+    Integer version = JsonPath.read(body(as(get(path), sam)), "$.version");
+    mvc.perform(as(post(path + "/publish?version=" + version), sam)).andExpect(status().isOk());
+
+    String data = path + "/widgets/" + id + "/data";
+    var all = list(body(json(post(data), sam, "{}")), "$.result.rows");
+    assertThat(all).hasSizeGreaterThan(20);
+    assertThat(all).isEqualTo(list(run, "$.result.rows"));
+    for (var viewer : Map.of("alice", "华东", "bob", "华南").entrySet()) {
+      String token = token(viewer.getKey());
+      String response = body(json(post(data), token, "{}"));
+      var rows = list(response, "$.result.rows");
+      assertThat(rows).isNotEmpty().allMatch(r -> viewer.getValue().equals(r.get("area")));
+      double total = rows.stream().mapToDouble(r -> number(r, "gmv")).sum();
+      assertThat(rows.stream().mapToDouble(r -> number(r, "calc_4")).sum())
+          .isCloseTo(1.0, org.assertj.core.data.Offset.offset(0.00001));
+      assertThat(number(rows.getFirst(), "calc_5"))
+          .isCloseTo(total, org.assertj.core.data.Offset.offset(0.01));
+      String csv =
+          body(
+              as(
+                  get("/api/v1/results/" + JsonPath.read(response, "$.result.resultId") + "/csv"),
+                  token));
+      assertThat(csv).startsWith("area,province,channel,gmv,占比,大区总额\n");
+    }
+    String areas =
+        q(
+            "{'id':'x','kind':'table','title':'大区','query':{'version':'sq/1','metrics':['gmv'],"
+                + "'dimensions':['area'],'time':{'range':{'relative':'last_week'}}},"
+                + "'calculations':[{'label':'大区总额','op':'fixed','metric':'gmv','by':['area']}]}");
+    view = body(json(post(path + "/widgets"), sam, areas));
+    id = JsonPath.read(view, "$.draft.widgets[1].id");
+    String drill = "{'draft':true,'drill':[{'dimension':'area','value':'华东'}]}";
+    mvc.perform(json(post(path + "/widgets/" + id + "/data"), sam, q(drill)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.notices[0]").value("下钻后不再按「大区」展示，计算字段「大区总额」暂不显示，返回上一层后恢复"))
+        .andExpect(jsonPath("$.result.columns[?(@.label == '大区总额')]").isEmpty());
   }
 
   private static double number(Map<String, Object> row, String key) {

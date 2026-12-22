@@ -386,3 +386,36 @@ describe('rendering', () => {
     expect(visibleSpec({ ...v, draft: null })).toBeNull()
   })
 })
+
+describe('calculated fields from an analysis', () => {
+  const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+  const query = q({
+    dimensions: [{ dimension: 'area' }],
+    order_by: [{ field: 'area', desc: false }],
+    limit: 1000,
+  })
+
+  it('always lands in a table and keeps the fields', () => {
+    const w = widgetFromAnswer(
+      query,
+      { type: 'bar', x: 'area', y: ['gmv'], series: null, percent: false },
+      '占比',
+      calculations,
+    )
+    expect(w.kind).toBe('table')
+    expect(w.calculations).toEqual(calculations)
+    expect(widgetFromAnswer(query, undefined, '', [])).not.toHaveProperty('calculations')
+  })
+
+  it('edits only the presentation, never the query behind the fields', () => {
+    const w = widget('w1', { kind: 'table', query, calculations })
+    const form = widgetToForm(w)
+    expect(formError(form)).toBeNull()
+    expect(formToWidget(form, 'w1')).toEqual(w)
+    const renamed = formToWidget({ ...form, title: '新标题', followTime: false }, 'w1')
+    expect(renamed).toEqual({ ...w, title: '新标题', followTime: false })
+    expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
+    expect(widgetToForm(widget('w2')).source).toBeUndefined()
+    expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})

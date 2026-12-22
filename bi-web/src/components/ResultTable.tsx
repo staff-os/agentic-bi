@@ -6,14 +6,20 @@ import { FreshnessNote, LateWarning } from './FreshnessNote'
 export function ResultTable({
   result,
   rowsHidden = false,
+  scroll = false,
 }: {
   result: QueryResult
   rowsHidden?: boolean
+  /** Long results scroll inside the table instead of stretching the page. */
+  scroll?: boolean
 }) {
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
       {!rowsHidden && (
-        <div className="bi-table-wrap">
+        <div
+          className={`bi-table-wrap ${scroll ? 'bi-table-scroll' : ''}`}
+          {...(scroll ? { role: 'group', 'aria-label': '结果明细，可滚动', tabIndex: 0 } : {})}
+        >
           <table className="bi-table" aria-label="查询结果">
             <thead>
               <tr>

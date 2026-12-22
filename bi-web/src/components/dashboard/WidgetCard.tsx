@@ -11,6 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { describeCalculation } from '../../lib/analysis'
 import { api } from '../../lib/api'
 import {
   chartFor,
@@ -163,6 +164,7 @@ export function WidgetCard({
   const loadedAt = loaded.at
 
   const dimName = (k: string) => catalog?.dimensions.find((d) => d.key === k)?.name ?? k
+  const fieldName = (k: string) => catalog?.metrics.find((m) => m.key === k)?.name ?? dimName(k)
   const linked = Object.values(state.linkage).flat()
   // A drilled widget shows a finer dimension than the dashboard links on: it only drills further.
   const canLink = widget.linkage && path.length === 0
@@ -354,6 +356,12 @@ export function WidgetCard({
         />
       )}
 
+      {data?.notices?.map((n) => (
+        <p key={n} className="warning m-0 mb-2" role="note">
+          {n}
+        </p>
+      ))}
+
       <div className="widget-body flex flex-1 flex-col justify-center">
         {widget.kind === 'text' && (
           <p className="widget-text m-0 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
@@ -395,6 +403,19 @@ export function WidgetCard({
             >
               {JSON.stringify(widget.query, null, 2)}
             </pre>
+            {widget.calculations && (
+              <ul
+                aria-label="计算字段"
+                className="m-0 flex list-none flex-col gap-1 p-0 text-xs text-muted"
+              >
+                {widget.calculations.map((c) => (
+                  <li key={c.label}>
+                    <strong className="text-foreground">{c.label}</strong>{' '}
+                    {describeCalculation(c, fieldName)}
+                  </li>
+                ))}
+              </ul>
+            )}
             {data?.result.sql && (
               <pre
                 aria-label="SQL"
@@ -547,7 +568,7 @@ function WidgetContent({
   }
   return (
     <>
-      <ResultTable result={result} />
+      <ResultTable result={result} scroll={!!widget.calculations && result.rows.length > 20} />
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
   )

@@ -6,6 +6,7 @@ import static io.staffos.dashboard.DashboardSpec.LINE;
 import static io.staffos.dashboard.DashboardSpec.TABLE;
 import static io.staffos.dashboard.DashboardSpec.TEXT;
 
+import io.staffos.analysis.AnalysisCalculations;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
@@ -131,6 +132,7 @@ public final class DashboardRules {
       throw invalid(field, "组件标题最多 " + MAX_TITLE + " 个字");
     }
     validateLayout(w.layout(), field);
+    WidgetCalculations.validate(w, field);
     if (w.textual()) {
       String text = w.text();
       if (text == null || text.isBlank() || text.length() > MAX_TEXT) {
@@ -197,6 +199,11 @@ public final class DashboardRules {
     }
   }
 
+  /** 累计、占比等按前 N 行计算，截短行数会改变结果，因此含计算字段时沿用分析的行数。 */
+  private static int tableRows(Widget w) {
+    return w.calculations().isEmpty() ? TABLE_ROWS : AnalysisCalculations.PAGE_ROWS;
+  }
+
   /** Fills in defaults: row limits by kind and a generated title when blank. */
   public static Widget normalize(Widget w, SemanticModel model) {
     SemanticQuery q = w.query();
@@ -206,7 +213,7 @@ public final class DashboardRules {
     Integer limit = q.limit();
     Integer next =
         switch (w.kind()) {
-          case TABLE -> limit == null ? TABLE_ROWS : Math.min(limit, TABLE_ROWS);
+          case TABLE -> limit == null ? TABLE_ROWS : Math.min(limit, tableRows(w));
           case BAR -> limit == null ? BAR_DEFAULT_ROWS : Math.min(limit, 100);
           case LINE -> limit == null ? MAX_CHART_ROWS : Math.min(limit, MAX_CHART_ROWS);
           default -> limit;
@@ -226,7 +233,15 @@ public final class DashboardRules {
             q.options());
     String title = w.title().isBlank() ? title(query, model) : w.title().strip();
     return new Widget(
-        w.id(), w.kind(), title, query, null, w.layout(), w.followTime(), w.linkage());
+        w.id(),
+        w.kind(),
+        title,
+        query,
+        null,
+        w.layout(),
+        w.followTime(),
+        w.linkage(),
+        w.calculations());
   }
 
   /** "近8周各渠道GMV": time phrase, "各" + dimension names, metric names. */
