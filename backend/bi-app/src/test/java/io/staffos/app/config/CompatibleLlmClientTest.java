@@ -39,6 +39,8 @@ class CompatibleLlmClientTest {
       new CompatibleLlmClient(root, "qwen3", "local-test", 5, true).complete("格式", "上周销售额");
       assertThat(body.get())
           .contains("\"enable_thinking\":false", "\"temperature\":0", "\"max_tokens\":1024");
+      new CompatibleLlmClient(root, "qwen3-30b-a3b", "local-test", 5, true).complete("格式", "月度收入");
+      assertThat(body.get()).contains("\"enable_thinking\":false", "\"temperature\":0");
       assertThatThrownBy(() -> new CompatibleLlmClient(root, "test-model", "", 5).complete("", ""))
           .isInstanceOf(IllegalStateException.class);
     } finally {

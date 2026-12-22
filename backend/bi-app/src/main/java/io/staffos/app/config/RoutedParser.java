@@ -92,6 +92,20 @@ final class RoutedParser implements QuestionParser {
     return discovery.recommend(model, scope, text, !ModelCatalog.RULES.equals(id));
   }
 
+  @Override
+  public java.util.Optional<ParseOutcome> table(
+      String text, SemanticModel model, Scope scope, String dataset, String modelId) {
+    var settings = catalog.read(scope.tenant()).settings();
+    String primary = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+    catalog.requireActive(settings, primary);
+    if (ModelCatalog.RULES.equals(primary)) {
+      return java.util.Optional.empty();
+    }
+    return parser(settings, primary, scope)
+        .table(text, model, scope, dataset, primary)
+        .map(result -> label(result, name(settings, primary)));
+  }
+
   private static boolean accepted(ParseOutcome result) {
     return result instanceof ParseOutcome.Understood u
         && ("model".equals(u.source()) || u.source().startsWith("verified:"));

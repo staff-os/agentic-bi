@@ -59,7 +59,7 @@ public final class QueryParser {
           "this_year",
           "last_year",
           "ytd");
-  static final Set<String> ROLLUPS = Set.of("none", "total");
+  static final Set<String> ROLLUPS = Set.of("none", "total", "detail");
   static final Set<String> CACHE = Set.of("prefer", "bypass", "only");
 
   private final JsonMapper mapper = JsonMapper.builder().build();
@@ -307,7 +307,7 @@ public final class QueryParser {
     String rollup = text(o, "rollup", false);
     String cache = text(o, "cache", false);
     if (rollup != null && !ROLLUPS.contains(rollup)) {
-      throw invalid("options.rollup must be none or total");
+      throw invalid("options.rollup must be none, total or detail");
     }
     if (cache != null && !CACHE.contains(cache)) {
       throw invalid("options.cache must be prefer, bypass or only");

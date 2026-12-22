@@ -302,6 +302,12 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+[P5b / P5c 模型与实体识别](docs/design/model-and-entity-validation.md)说明了模型接入、实体消歧、执行前核对与多模型评测。
+
+[P5 明细、计数与执行前校验](docs/design/detail-and-count.md)说明了单表明细的适用边界和独立盲测结果。
+
+[业务本体 P4 独立盲测](docs/design/business-blind-validation.md)说明了如何冻结题集、复核关联、计算错误执行率和统计管理员维护用时。
+
 | 门禁 | 命令 | 规则 |
 | --- | --- | --- |
 | 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `npm run format` | google-java-format；Prettier |

@@ -15,6 +15,7 @@ import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Suggestions;
+import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.plan.PlanListener;
@@ -313,12 +314,14 @@ public final class AgentService {
         return;
       }
       // 限定后的模型不含这个维度，继续解析会把它当作没说过。
-      if (DatasetLimits.unboundDimension(local, model, datasets) != null) {
+      if (DatasetLimits.unboundDimension(local, model, datasets) != null
+          && !TableIntent.boundLocally(message, model, limited, scope, turn, datasets, local)) {
         offerAlternatives(sessionId, message, local, model, limited, scope);
         return;
       }
     }
-    ParseOutcome outcome = parser.parse(message, limited, scope, turn, modelId, false);
+    ParseOutcome outcome =
+        TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local);
     if (outcome instanceof ParseOutcome.Clarify c) {
       clarify(sessionId, message, c);
       return;
@@ -339,7 +342,12 @@ public final class AgentService {
       throw e;
     }
     Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("text", answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
+    boolean table = "table".equals(u.source()) || "table-model".equals(u.source());
+    payload.put(
+        "text",
+        u.query().detailRows()
+            ? "按原始记录返回 " + r.rowCount() + " 行明细，未合并相同值。"
+            : answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
     if (u.engine() != null) {
@@ -349,8 +357,11 @@ public final class AgentService {
     payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r));
     QuestionFrame frame = u.frame();
-    payload.put("frame", frame.toMap());
-    payload.put("standalone", FrameText.standalone(frame, model));
+    // 明细和行级阈值无法沿用旧式聚合追问帧，避免重放时丢失条件。
+    if (!table && !u.query().detailRows()) {
+      payload.put("frame", frame.toMap());
+    }
+    payload.put("standalone", table ? message : FrameText.standalone(frame, model));
     payload.put("conditions", FrameText.conditions(frame, model));
     ParseOutcome.FollowUp followUp = u.followUp();
     if (followUp != null) {
@@ -358,7 +369,10 @@ public final class AgentService {
     }
     payload.put(
         "suggestions",
-        suggestions.forAnswer(frame, model, scope, f -> planning.answerable(f, model, scope)));
+        table || u.query().detailRows()
+            ? List.of()
+            : suggestions.forAnswer(
+                frame, model, scope, f -> planning.answerable(f, model, scope)));
     events.append(sessionId, EventType.ANSWER, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }

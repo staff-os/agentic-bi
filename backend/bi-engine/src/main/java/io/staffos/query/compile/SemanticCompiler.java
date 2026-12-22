@@ -138,6 +138,9 @@ public final class SemanticCompiler {
     List<OutputColumn> out = OutputColumns.outputColumns(metrics, dims, grain, q, spec);
     boolean total =
         "total".equals(q.effectiveOptions().rollup()) && (!dims.isEmpty() || grain != null);
+    if (q.detailRows()) {
+      validateDetail(q, branches, metrics, masks);
+    }
     Sql sql = assemble(ctx, branches, cols, metrics, dims, limit, total, out);
     for (BoundMetric m : metrics) {
       if (total && m.caliber().additivity() == Additivity.NON_ADDITIVE) {
@@ -349,6 +352,43 @@ public final class SemanticCompiler {
       SemanticQuery query,
       Set<String> masked) {}
 
+  /** 只投影已授权的、单表可加指标的原字段。口径内筛选、脱敏和复合计算不能被展开。 */
+  private static void validateDetail(
+      SemanticQuery q,
+      List<Branch> branches,
+      List<BoundMetric> metrics,
+      Map<String, MaskPattern> masks) {
+    var detailTime = q.time();
+    if (branches.size() != 1
+        || metrics.size() != 1
+        || !masks.isEmpty()
+        || q.having() != null
+        || !q.derived().isEmpty()
+        || detailTime != null && (detailTime.grain() != null || !detailTime.compare().isEmpty())
+        || q.effectiveOptions().nullFill() != null) {
+      throw invalidDetail();
+    }
+    var m = metrics.getFirst();
+    var c = m.caliber();
+    var a = c.aggregation();
+    if (a == null
+        || a.fn() != AggFunction.SUM
+        || c.additivity() != Additivity.ADDITIVE
+        || !c.filters().isEmpty()
+        || !m.dataset().joins().isEmpty()
+        || m.dataset().customSql()) {
+      throw invalidDetail();
+    }
+    var f = m.dataset().field(a.field()).orElseThrow(SemanticCompiler::invalidDetail);
+    if (f.calculated() || f.semanticType() != SemanticType.MEASURE || f.sensitivity() > 0) {
+      throw invalidDetail();
+    }
+  }
+
+  private static BiException invalidDetail() {
+    return new BiException(ErrorCode.INVALID_QUERY, "明细只支持单表、无内置筛选且可直接展示的原子度量");
+  }
+
   private Sql assemble(
       Ctx ctx,
       List<Branch> branches,
@@ -359,7 +399,11 @@ public final class SemanticCompiler {
       boolean total,
       List<OutputColumn> out) {
     Sql sql = new Sql().add("WITH ");
-    sql.add(ctes(ctx, "b", "m", branches, cols, dims, ctx.grain()));
+    if (ctx.query().detailRows()) {
+      sql.add("m AS (").add(branch(ctx, branches.getFirst(), cols, dims, null)).add(")");
+    } else {
+      sql.add(ctes(ctx, "b", "m", branches, cols, dims, ctx.grain()));
+    }
     if (total) {
       sql.add(", ").add(ctes(ctx, "bt", "mt", branches, cols, List.of(), null));
     }
@@ -438,6 +482,11 @@ public final class SemanticCompiler {
       BoundMetric m = here.get(c);
       if (m == null) {
         items.add(new Sql().add("CAST(NULL AS " + ctx.dialect().doubleType() + ") AS " + c));
+      } else if (ctx.query().detailRows()) {
+        var agg = java.util.Objects.requireNonNull(m.caliber().aggregation());
+        var field = ds.field(agg.field()).orElseThrow();
+        aliases.addAll(field.uses());
+        items.add(new Sql().add(field.expr() + " AS " + c));
       } else {
         items.add(
             new Sql()
@@ -466,7 +515,7 @@ public final class SemanticCompiler {
       where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), grain));
     }
     Sql sql = select.add(" FROM ").add(from(ds, aliases)).add(where);
-    if (!groupBy.isEmpty()) {
+    if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
       sql.add(" GROUP BY " + String.join(", ", groupBy));
     }
     return sql;

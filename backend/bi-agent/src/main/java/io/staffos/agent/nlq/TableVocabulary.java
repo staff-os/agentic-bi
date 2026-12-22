@@ -1,0 +1,235 @@
+package io.staffos.agent.nlq;
+
+import io.staffos.common.Scope;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch;
+import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/** 仅使用可查询的已发布口径和授权维值，不从问题中拼出字段或物理表。 */
+final class TableVocabulary {
+  record Column(String field, String name, String dimension, Map<AggFunction, Metric> metrics) {
+    boolean measure() {
+      return dimension.isEmpty();
+    }
+
+    @Nullable Metric metric(AggFunction op) {
+      return metrics.get(op);
+    }
+  }
+
+  record Hit(int start, int end, Column column, String value) {
+    boolean entity() {
+      return !value.isEmpty();
+    }
+
+    boolean overlaps(Hit h) {
+      return start < h.end() && end > h.start();
+    }
+  }
+
+  record Word(String word, Column column, String value) {}
+
+  private final List<Word> words = new ArrayList<>();
+  private final List<Column> columns = new ArrayList<>();
+
+  static String normalize(String text) {
+    return Normalizer.normalize(text, Normalizer.Form.NFKC)
+        .toLowerCase(Locale.ROOT)
+        .replaceAll("\\s+", "")
+        .replace("的", "")
+        .replace("这周", "本周")
+        .replace("上星期", "上周")
+        .replace("一周", "周");
+  }
+
+  static @Nullable TableVocabulary build(SemanticModel model, Dataset ds, Scope scope) {
+    return build(model, ds, scope, false);
+  }
+
+  static @Nullable TableVocabulary build(
+      SemanticModel model, Dataset ds, Scope scope, boolean allowCounts) {
+    if (ds.customSql()
+        || !ds.joins().isEmpty()
+        || !SemanticSearch.visible(model, ds.domain(), scope)) {
+      return null;
+    }
+    var variants = variants(model, ds, scope);
+    // 同一字段声明了多种统计方式时才按报表列解析，保留普通业务指标和复合口径的既有路径。
+    if (!supported(variants, allowCounts)) {
+      return null;
+    }
+    var dict = new TableVocabulary();
+    for (var field : ds.fields()) {
+      if (field.calculated() || field.sensitivity() > scope.clearance()) {
+        continue;
+      }
+      var metrics = new EnumMap<AggFunction, Metric>(AggFunction.class);
+      variants
+          .getOrDefault(field.key(), Map.of())
+          .forEach((op, options) -> {
+            if (options.size() == 1) {
+              metrics.put(op, options.getFirst());
+            }
+          });
+      String key = field.dimension();
+      if (key != null) {
+        var dim = model.dimension(key).orElseThrow();
+        if (!SemanticSearch.visible(model, dim.domain(), scope)) {
+          continue;
+        }
+        var col = new Column(field.key(), dim.name(), key, metrics);
+        dict.columns.add(col);
+        for (var entry : dim.values()) {
+          dict.add(col, entry.value(), entry.value());
+          entry.aliases().forEach(a -> dict.add(col, a, entry.value()));
+        }
+      } else if (field.semanticType() == SemanticType.MEASURE && !metrics.isEmpty()) {
+        var sum = metrics.get(AggFunction.SUM);
+        String name = sum == null ? field.description().split("：", 2)[0] : sum.name();
+        var col = new Column(field.key(), name, "", metrics);
+        dict.columns.add(col);
+        for (String label : labels(name, sum)) {
+          dict.add(col, label, "");
+        }
+      }
+    }
+    return dict;
+  }
+
+  private static boolean supported(
+      Map<String, Map<AggFunction, List<Metric>>> variants, boolean allowCounts) {
+    boolean countTable =
+        allowCounts
+            && !variants.isEmpty()
+            && variants.values().stream()
+                .allMatch(v -> v.size() == 1 && v.containsKey(AggFunction.COUNT));
+    if (!countTable
+        && variants.values().stream()
+            .noneMatch(v ->
+                v.containsKey(AggFunction.SUM)
+                    && (v.containsKey(AggFunction.AVG)
+                        || v.containsKey(AggFunction.MAX)
+                        || v.containsKey(AggFunction.MIN)))) {
+      return false;
+    }
+    return true;
+  }
+
+  private static Map<String, Map<AggFunction, List<Metric>>> variants(
+      SemanticModel model, Dataset ds, Scope scope) {
+    Map<String, Map<AggFunction, List<Metric>>> variants = new LinkedHashMap<>();
+    for (var metric : model.metrics()) {
+      var id = metric.defaultCaliber();
+      if (id == null || !SemanticSearch.queryable(model, metric, scope)) {
+        continue;
+      }
+      var c = model.caliber(id).orElseThrow();
+      var agg = c.aggregation();
+      if (!ds.key().equals(c.dataset()) || agg == null || !c.filters().isEmpty()) {
+        continue;
+      }
+      variants
+          .computeIfAbsent(agg.field(), k -> new EnumMap<>(AggFunction.class))
+          .computeIfAbsent(agg.fn(), k -> new ArrayList<>())
+          .add(metric);
+    }
+    return variants;
+  }
+
+  private void add(Column c, String label, String value) {
+    String word = normalize(label);
+    if (word.length() >= 2 && (!value.isEmpty() || !word.matches("\\d{1,3}"))) {
+      words.add(new Word(word, c, value));
+    }
+  }
+
+  private static Set<String> labels(String name, @Nullable Metric metric) {
+    Set<String> labels = new LinkedHashSet<>();
+    labels.add(name);
+    if (metric != null) {
+      labels.addAll(metric.synonyms());
+    }
+    for (String s : List.copyOf(labels)) {
+      var clean =
+          normalize(s)
+              .replaceAll("\\((?:[百千万亿]*元|万|亿|%|万股|万平米|平方米|人次|倍|个|万元/平米)\\)$", "")
+              .replaceAll("%$", "");
+      labels.add(clean);
+      labels.add(clean.replaceFirst("^(?:最新|目前)", ""));
+      if (clean.matches(".*(?:同比|环比)增长率?")) {
+        labels.add(clean.replaceAll("增长率?$", ""));
+      }
+      if (clean.equals("总市值")) {
+        labels.add("市值");
+      }
+      if (clean.equals("股价")) {
+        labels.add("每股价格");
+        labels.add("每股多少钱");
+      }
+      if (clean.equals("周票房")) {
+        labels.add("本周票房");
+      }
+    }
+    return labels;
+  }
+
+  List<Column> columns() {
+    return List.copyOf(columns);
+  }
+
+  List<Word> words() {
+    return List.copyOf(words);
+  }
+
+  List<Column> dimensions() {
+    return columns.stream().filter(c -> !c.measure()).toList();
+  }
+
+  // 先匹配长词。相同片段对应不同列时不依赖遍历顺序猜测。
+  List<Hit> hits(String text) {
+    var all = new ArrayList<Hit>();
+    for (var w : words) {
+      for (int i = text.indexOf(w.word());
+          i >= 0;
+          i = text.indexOf(w.word(), i + w.word().length())) {
+        int end = i + w.word().length();
+        if (Character.isDigit(w.word().charAt(0))
+            && i > 0
+            && Character.isDigit(text.charAt(i - 1))) {
+          continue;
+        }
+        if (Character.isDigit(w.word().charAt(w.word().length() - 1))
+            && end < text.length()
+            && Character.isDigit(text.charAt(end))) {
+          continue;
+        }
+        all.add(new Hit(i, end, w.column(), w.value()));
+      }
+    }
+    all.sort(Comparator.comparingInt(h -> h.start() - h.end()));
+    List<Hit> selected = new ArrayList<>();
+    for (var hit : all) {
+      if (selected.stream()
+              .noneMatch(h -> h.overlaps(hit) && (h.start() != hit.start() || h.end() != hit.end()))
+          && !selected.contains(hit)) {
+        selected.add(hit);
+      }
+    }
+    selected.sort(Comparator.comparingInt(Hit::start));
+    return selected;
+  }
+}

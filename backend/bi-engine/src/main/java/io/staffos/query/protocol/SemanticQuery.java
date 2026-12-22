@@ -49,6 +49,11 @@ public record SemanticQuery(
     return options == null ? Options.DEFAULTS : options;
   }
 
+  /** 明细必须显式声明，不能依靠分组字段恰好唯一来模拟。 */
+  public boolean detailRows() {
+    return "detail".equals(effectiveOptions().rollup());
+  }
+
   /** The same query with another row limit. */
   public SemanticQuery withLimit(int rows) {
     return new SemanticQuery(
@@ -113,7 +118,7 @@ public record SemanticQuery(
   /**
    * Query options.
    *
-   * @param rollup none, total or subtotal
+   * @param rollup none, total or detail
    * @param nullFill value for empty metric cells, or null
    * @param cache prefer, bypass or only
    * @param timeoutMs execution timeout; capped by the quota
