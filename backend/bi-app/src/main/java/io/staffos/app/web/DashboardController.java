@@ -1,7 +1,10 @@
 package io.staffos.app.web;
 
+import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -18,6 +21,7 @@ import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.dashboard.DrillStep;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.SemanticModel;
@@ -54,16 +58,20 @@ public class DashboardController {
   private final DashboardCodec codec;
   private final QuestionParser parser;
   private final SemanticRepository semantics;
+  private final QueryService queries;
+  private final Alternatives alternatives = new Alternatives(new RuleBasedQuestionParser());
 
   public DashboardController(
       DashboardService service,
       DashboardCodec codec,
       QuestionParser parser,
-      SemanticRepository semantics) {
+      SemanticRepository semantics,
+      QueryService queries) {
     this.service = service;
     this.codec = codec;
     this.parser = parser;
     this.semantics = semantics;
+    this.queries = queries;
   }
 
   /**
@@ -247,11 +255,32 @@ public class DashboardController {
     if (outcome instanceof ParseOutcome.Clarify c) {
       return new QuestionWidget(null, c.question(), c.questions(question));
     }
-    SemanticQuery q = ((ParseOutcome.Understood) outcome).query();
+    ParseOutcome.Understood understood = (ParseOutcome.Understood) outcome;
+    SemanticQuery q = understood.query();
+    if (compileError(q, model, scope) == ErrorCode.INCOMPATIBLE_GRAIN) {
+      // 与问数一致，指标和维度不能组合时给出可直接生成的改问。
+      ParseOutcome.Clarify c =
+          alternatives.clarify(
+              question, understood, model, model, scope, f -> answerable(f, model, scope));
+      return new QuestionWidget(null, c.question(), c.questions(question));
+    }
     String kind = DashboardRules.kindFor(q);
     Widget w =
         DashboardRules.normalize(new Widget("new", kind, "", q, null, null, true, true), model);
     return new QuestionWidget(w, null, List.of());
+  }
+
+  private boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
+    return compileError(f.toQuery(), model, scope) == null;
+  }
+
+  private @Nullable ErrorCode compileError(SemanticQuery q, SemanticModel model, Scope scope) {
+    try {
+      queries.compile(q, model, scope);
+      return null;
+    } catch (BiException e) {
+      return e.code();
+    }
   }
 
   private static DataView view(WidgetData d, Scope scope) {

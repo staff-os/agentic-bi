@@ -32,7 +32,10 @@ public final class AnswerWriter {
   }
 
   private String write(QueryResult r, List<Map<String, Object>> details) {
-    if (r.rows().isEmpty()) {
+    // 只有合计时，没有数据也会返回一行空值。
+    if (r.columns().stream()
+        .filter(c -> "metric".equals(c.role()))
+        .allMatch(c -> r.rows().stream().allMatch(row -> row.get(c.name()) == null))) {
       return "没有查到数据（可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。";
     }
     List<OutputColumn> metrics =

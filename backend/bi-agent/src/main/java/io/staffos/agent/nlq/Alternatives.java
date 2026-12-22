@@ -1,5 +1,7 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
@@ -45,6 +47,28 @@ public final class Alternatives {
     public Advice {
       questions = io.staffos.common.Copies.list(questions);
     }
+  }
+
+  /**
+   * The advice as a clarification whose options replace the whole message.
+   *
+   * @param message the user's words
+   * @throws BiException with the reason when there is nothing safe to offer
+   */
+  public ParseOutcome.Clarify clarify(
+      String message,
+      ParseOutcome.Understood asked,
+      SemanticModel model,
+      SemanticModel allowed,
+      Scope scope,
+      Predicate<QuestionFrame> answerable) {
+    Advice advice = advise(asked.query(), asked.frame(), model, allowed, scope, answerable);
+    if (advice.questions().isEmpty()) {
+      throw new BiException(ErrorCode.INCOMPATIBLE_GRAIN, advice.reason() + "，请调整指标、分组或筛选条件后重新提问");
+    }
+    List<ParseOutcome.Clarify.Option> options =
+        advice.questions().stream().map(q -> new ParseOutcome.Clarify.Option(q, q)).toList();
+    return new ParseOutcome.Clarify(advice.reason() + "，可以改为：", "replace", message, options);
   }
 
   /**

@@ -35,12 +35,25 @@ public final class LlmQuestionParser implements QuestionParser {
       return ruled;
     }
     if (ruled instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
-      return ruled;
+      return c.modelMayAnswer() ? expressed(question, model, scope, c) : c;
     }
     try {
       return translate(question, model, scope, ruled);
     } catch (RuntimeException ex) {
       return ruled;
+    }
+  }
+
+  /** The model's query for a condition the rules cannot express, only if it states it. */
+  private ParseOutcome expressed(
+      String question, SemanticModel model, Scope scope, ParseOutcome.Clarify asked) {
+    try {
+      ParseOutcome answer = translate(question, model, scope, asked);
+      return answer instanceof ParseOutcome.Understood u && Unsupported.stated(question, u.query())
+          ? answer
+          : asked;
+    } catch (RuntimeException ex) {
+      return asked;
     }
   }
 

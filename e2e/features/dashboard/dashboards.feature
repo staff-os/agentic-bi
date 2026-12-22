@@ -21,6 +21,20 @@ Feature: Dashboards
     Then the widget "各大区GMV" should show "华南" but not "华东"
     And I should not be able to edit the dashboard
 
+  Scenario: A widget question that cannot be answered offers ones that can
+    Given I am signed in as "sam"
+    When I ask "上周GMV"
+    And I add the answer to a new dashboard "E2E 改问组件" as the widget "上周GMV"
+    And I open the dashboard from the answer
+    And I open the widget dialog
+    And I describe the widget as "上周各渠道期末库存"
+    Then the widget dialog should say "「期末库存」没有「渠道」维度" and offer:
+      | 上周按大区的期末库存 |
+      | 上周按品类的期末库存 |
+      | 上周的期末库存     |
+    When I choose the widget question "上周按大区的期末库存"
+    Then the widget preview should show "华东"
+
   Scenario: Filters and a click on a chart narrow the other widgets
     Given "sam" has shared a dashboard "E2E 联动" filtered by "channel" with the widgets:
       | title    | question      |
