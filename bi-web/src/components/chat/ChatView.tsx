@@ -13,6 +13,7 @@ import {
   groupTurns,
   lastPinned,
   unavailablePinned,
+  pin,
   planNodes,
   questionShortcuts,
   type DataChoice,
@@ -234,6 +235,24 @@ export function ChatView({
   }
 
   const baseCtx: TurnContext = {
+    busy,
+    pinnedKeys: pinned.map((d) => d.key),
+    onPin: (key) => {
+      const choice = choices?.find((item) => item.key === key && item.metrics.length > 0)
+      if (!choice) {
+        setError('该数据集当前不可用，请刷新目录后重试。')
+        return
+      }
+      const next = pin(
+        pinned.filter((d) => d.key !== unavailable?.key),
+        { key, name: choice.name },
+      )
+      setError(next.refused)
+      if (!next.refused) {
+        setPicked({ sid: current, list: next.list })
+        box.current?.focus()
+      }
+    },
     planNodes: allPlanNodes,
     planConfirmed: allConfirmedPlans,
     datasetNames,

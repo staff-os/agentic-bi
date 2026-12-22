@@ -133,6 +133,13 @@ function status(replies: SessionEvent[]): TurnStatus {
 
 function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
   const has = (type: string) => replies.some((e) => e.type === type)
+  const intent = replies.find((e) => e.type === 'intent')?.payload
+  if (
+    intent &&
+    !intent.next &&
+    ['CHAT', 'HELP', 'DISCOVERY', 'METADATA', 'UNKNOWN'].includes(String(intent.intent))
+  )
+    return []
   const out: TurnStep[] = [{ label: '理解问题', state: has('intent') ? 'done' : 'todo' }]
   const plan = replies.find((e) => e.type === 'plan_proposed')
   if (plan && typeof plan.payload.planId === 'string') {

@@ -300,6 +300,12 @@ final class TimePhrases {
         return dates.grain();
       }
       String relative = range == null || range.relative() == null ? "" : range.relative();
+      // 单月趋势按天展示，避免整条曲线只有一个月度点。用户指明的粒度已在上面优先处理。
+      if ("last_n_months".equals(relative)
+          && range != null
+          && Integer.valueOf(1).equals(range.n())) {
+        return "day";
+      }
       return relative.endsWith("months") ? "month" : relative.endsWith("days") ? "day" : "week";
     }
     return null;

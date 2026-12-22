@@ -17,10 +17,11 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -174,8 +175,9 @@ public class SessionController {
   @GetMapping("/{id}/history")
   public List<SessionEvent> history(
       @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
-    agent.session(id, CurrentScope.get());
-    return events.after(id, after);
+    Scope scope = CurrentScope.get();
+    agent.session(id, scope);
+    return events.after(id, after).stream().map(e -> agent.visibleEvent(e, scope)).toList();
   }
 
   /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
@@ -201,22 +203,13 @@ public class SessionController {
       @PathVariable String id,
       @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
       @RequestParam(required = false) Long after) {
-    agent.session(id, CurrentScope.get());
+    Scope scope = CurrentScope.get();
+    agent.session(id, scope);
     long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
     SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-    AtomicLong sent = new AtomicLong(from);
-    Object lock = new Object();
-    AutoCloseable sub =
-        events.subscribe(
-            id,
-            e -> {
-              synchronized (lock) {
-                if (e.seq() > sent.get()) {
-                  send(emitter, e);
-                  sent.set(e.seq());
-                }
-              }
-            });
+    var ordered =
+        new OrderedEvents(Math.max(0, from), e -> send(emitter, agent.visibleEvent(e, scope)));
+    AutoCloseable sub = events.subscribe(id, ordered);
     Runnable close =
         () -> {
           try {
@@ -228,15 +221,33 @@ public class SessionController {
     emitter.onCompletion(close);
     emitter.onTimeout(close);
     emitter.onError(t -> close.run());
-    synchronized (lock) {
-      for (SessionEvent e : events.after(id, from)) {
-        if (e.seq() > sent.get()) {
-          send(emitter, e);
-          sent.set(e.seq());
-        }
+    events.after(id, from).forEach(ordered);
+    return emitter;
+  }
+
+  /** 实时事件可能先于历史回放到达。只推进连续序号，避免新回答跳过用户提问或口径说明。 */
+  static final class OrderedEvents implements Consumer<SessionEvent> {
+    private final Map<Long, SessionEvent> pending = new HashMap<>();
+    private final Consumer<SessionEvent> output;
+    private long sent;
+
+    OrderedEvents(long sent, Consumer<SessionEvent> output) {
+      this.sent = sent;
+      this.output = output;
+    }
+
+    @Override
+    public synchronized void accept(SessionEvent event) {
+      if (event.seq() <= sent) {
+        return;
+      }
+      pending.put(event.seq(), event);
+      SessionEvent next;
+      while ((next = pending.remove(sent + 1)) != null) {
+        output.accept(next);
+        sent = next.seq();
       }
     }
-    return emitter;
   }
 
   private static void send(SseEmitter emitter, SessionEvent e) {

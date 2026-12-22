@@ -60,6 +60,7 @@ public final class AgentService {
   private final ReportPlanning planning;
   private final QuestionParser parser;
   private final IntentRouter router;
+  private final Dialogue dialogue;
   private final SkillRegistry skills;
   private final Planner planner = new Planner();
   private final PlanExecutor executor;
@@ -124,6 +125,7 @@ public final class AgentService {
     this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = new IntentRouter(skills);
+    this.dialogue = new Dialogue(semantics, parser, router, events);
     this.skills = skills;
     this.executor = executor;
     this.reviewer = reviewer;
@@ -219,29 +221,25 @@ public final class AgentService {
           choice != null && !"value".equals(choice.kind())
               ? Turn.rewrite(message, choice)
               : message;
-      Intent intent = router.route(text);
-      events.append(sessionId, EventType.INTENT, Map.of("intent", intent.name()));
-      if (intent == Intent.QUERY) {
-        QuestionFrame previous = how.fresh() ? null : latestFrame(sessionId);
-        answer(sessionId, text, scope, new Turn(previous, choice), how.datasets(), how.modelId());
-      } else {
-        propose(sessionId, text, intent, scope, how.datasets(), choice, how.modelId());
+      var result = dialogue.handle(sessionId, text, scope, how);
+      if (result.intent() == Intent.QUERY) {
+        answer(
+            sessionId,
+            result.text(),
+            scope,
+            new Turn(result.previous(), choice),
+            how.datasets(),
+            how.modelId());
+      } else if (result.intent() == Intent.REPORT || result.intent() == Intent.ANALYSIS) {
+        propose(sessionId, text, result.intent(), scope, how.datasets(), choice, how.modelId());
       }
     } catch (BiException e) {
       error(sessionId, e);
     }
   }
 
-  /** The frame of the session's latest answer, the context of a follow-up. */
-  private @Nullable QuestionFrame latestFrame(String sessionId) {
-    List<SessionEvent> all = events.after(sessionId, 0);
-    for (int i = all.size() - 1; i >= 0; i--) {
-      SessionEvent e = all.get(i);
-      if (EventType.ANSWER.equals(e.type())) {
-        return QuestionFrame.fromMap(e.payload().get("frame"));
-      }
-    }
-    return null;
+  public SessionEvent visibleEvent(SessionEvent event, Scope scope) {
+    return dialogue.visibleEvent(event, scope);
   }
 
   /**

@@ -1,11 +1,23 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.agent.route.Intent;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
+import java.util.List;
 
 /** Turns a question into an sq/1 query, or asks for clarification. */
 public interface QuestionParser {
   ParseOutcome parse(String question, SemanticModel model, Scope scope);
+
+  /** 复杂表述只允许模型在有限类别中选择，不接收生成的查询或目录内容。 */
+  default Intent classify(String question, Scope scope, String modelId) {
+    return Intent.UNKNOWN;
+  }
+
+  /** 返回当前范围内的推荐指标键，没接入检索时由目录提供名称匹配。 */
+  default List<String> recommend(String text, SemanticModel model, Scope scope, String modelId) {
+    return List.of();
+  }
 
   /** 在每次请求中选择模型，空标识使用当前场景的默认配置。 */
   default ParseOutcome parse(

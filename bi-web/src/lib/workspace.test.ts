@@ -354,3 +354,33 @@ describe('text', () => {
     expect(questionShortcuts([{ ...trade, metrics: ['GMV'] }], [])[0]?.text).toContain('GMV')
   })
 })
+
+describe('对话分流', () => {
+  it.each(['CHAT', 'HELP', 'UNKNOWN', 'DISCOVERY', 'METADATA'])(
+    '%s 不显示查询步骤，保留目录事件',
+    (intent) => {
+      const reply = ev('dialogue', { text: '可用数据' })
+      const turn = nth(
+        groupTurns([ev('user_message'), ev('intent', { intent }), reply, ev('turn_done')]),
+        0,
+      )
+      expect(turn.status).toBe('done')
+      expect(turn.steps).toEqual([])
+      expect(visibleReplies(turn)).toEqual([reply])
+    },
+  )
+  it('混合意图在一个轮次显示口径与数据', () => {
+    const turn = nth(
+      groupTurns([
+        ev('user_message'),
+        ev('intent', { intent: 'METADATA', next: 'QUERY' }),
+        ev('dialogue'),
+        ev('answer'),
+        ev('turn_done'),
+      ]),
+      0,
+    )
+    expect(turn.steps).toHaveLength(3)
+    expect(visibleReplies(turn).map((e) => e.type)).toEqual(['dialogue', 'answer'])
+  })
+})

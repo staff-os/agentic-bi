@@ -5,6 +5,7 @@ public final class EventType {
   public static final String USER_MESSAGE = "user_message";
   public static final String INTENT = "intent";
   public static final String CLARIFICATION = "clarification";
+  public static final String DIALOGUE = "dialogue";
   public static final String ANSWER = "answer";
   public static final String PLAN_PROPOSED = "plan_proposed";
   public static final String PLAN_CONFIRMED = "plan_confirmed";

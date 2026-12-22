@@ -46,6 +46,28 @@ public class Discovery {
     return rank(new CatalogGraph(models.current(), scope), text, true, scope.tenant());
   }
 
+  /** 使用本轮已限定的数据目录。以指标为中心时，补充同源和有依赖关系的指标，避免仅共享大区就推荐无关业务。 */
+  public List<String> recommend(SemanticModel model, Scope scope, String text, boolean remote) {
+    var graph = new CatalogGraph(model, scope);
+    var matches = rank(graph, text, remote, scope.tenant());
+    var keys = new java.util.LinkedHashSet<String>();
+    matches.items().forEach(item -> keys.add(item.key()));
+    if (!keys.isEmpty()) {
+      String root = "metric:" + keys.iterator().next();
+      for (var edge : graphIndex.links(graph, root, 2).edges()) {
+        if (!edge.relation().equals("取自") && !edge.relation().equals("依赖")) {
+          continue;
+        }
+        for (String id : List.of(edge.source(), edge.target())) {
+          if (id.startsWith("metric:") && graph.nodes().containsKey(id)) {
+            keys.add(graph.nodes().get(id).key());
+          }
+        }
+      }
+    }
+    return keys.stream().limit(6).toList();
+  }
+
   private Matches rank(CatalogGraph graph, String text, boolean allowRemote, String tenant) {
     String q = text.toLowerCase(Locale.ROOT).strip();
     if (TermVectors.clean(q).isBlank()) {

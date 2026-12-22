@@ -44,6 +44,13 @@ class QuestionParserTest {
   }
 
   @Test
+  void singleMonthTrendRespectsExplicitGranularity() {
+    assertThat(frame("最近一个月的GMV趋势").grain()).isEqualTo("day");
+    assertThat(frame("近1个月按周看GMV趋势").grain()).isEqualTo("week");
+    assertThat(frame("近3个月的GMV趋势").grain()).isEqualTo("month");
+  }
+
+  @Test
   void repeatedGroupingWordsOutsideMetricNamesAreKept() {
     var model = F.semantics.current();
     var city = rename(model, "province", "城市");
