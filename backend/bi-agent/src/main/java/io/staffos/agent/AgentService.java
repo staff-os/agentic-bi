@@ -6,6 +6,7 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
+import io.staffos.agent.nlq.EmptyAnswers;
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
@@ -72,6 +73,7 @@ public final class AgentService {
   private final RuleBasedQuestionParser rules;
   private final Suggestions suggestions;
   private final Alternatives alternatives;
+  private final EmptyAnswers emptyAnswers;
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
   public record Ask(
@@ -122,6 +124,7 @@ public final class AgentService {
     this.rules = new RuleBasedQuestionParser(queries::today);
     this.suggestions = new Suggestions(rules);
     this.alternatives = new Alternatives(rules);
+    this.emptyAnswers = new EmptyAnswers(rules, queries);
     this.parser = parser;
     this.router = new IntentRouter(skills);
     this.skills = skills;
@@ -324,7 +327,7 @@ public final class AgentService {
       r = queries.execute(u.query(), scope);
     } catch (BiException e) {
       if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
-        clarify(sessionId, message, fromAmbiguity(e), model.version());
+        clarify(sessionId, message, Alternatives.meanings(e), model.version());
         return;
       }
       if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
@@ -343,7 +346,16 @@ public final class AgentService {
       throw e;
     }
     Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("text", answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
+    EmptyAnswers.Advice empty =
+        AnswerWriter.empty(r) ? emptyAnswers.explain(u, r, model, limited, scope) : null;
+    payload.put(
+        "text",
+        empty != null && empty.reason() != null
+            ? empty.reason()
+            : answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
+    if (empty != null) {
+      payload.put("empty", true);
+    }
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
     if (u.engine() != null) {
@@ -363,7 +375,10 @@ public final class AgentService {
     }
     payload.put(
         "suggestions",
-        suggestions.forAnswer(frame, model, scope, f -> planning.answerable(f, model, scope)));
+        empty != null
+            ? empty.questions()
+            : suggestions.forAnswer(
+                frame, model, scope, f -> planning.answerable(f, model, scope)));
     events.append(sessionId, EventType.ANSWER, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
@@ -397,21 +412,6 @@ public final class AgentService {
     payload.put("modelVersion", version);
     events.append(sessionId, EventType.CLARIFICATION, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
-  }
-
-  private static ParseOutcome.Clarify fromAmbiguity(BiException e) {
-    String field = String.valueOf(e.details().get("field"));
-    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
-    Object candidates = e.details().get("candidates");
-    if (candidates instanceof List<?> list) {
-      for (Object c : list) {
-        if (c instanceof Map<?, ?> m) {
-          String name = String.valueOf(m.get("name"));
-          options.add(new ParseOutcome.Clarify.Option(name, name));
-        }
-      }
-    }
-    return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
   }
 
   private void propose(

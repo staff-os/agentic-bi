@@ -385,18 +385,18 @@ function AnswerCard({
   const query = p.query as SemanticQuery | undefined
   const chart = p.chart as ChartSpec | undefined
   const first = defaultView(chart)
-  const hasChart = first !== null
+  const { conditions, followUp, suggestions, standalone, empty } = answerExtras(p)
+  const hasChart = first !== null && !empty
   const [view, setView] = useState<'chart' | 'table'>(first ?? 'table')
   const copy = async () => {
     setError(null)
     try {
-      await navigator.clipboard.writeText(answerText(p.text as string, result))
+      await navigator.clipboard.writeText(answerText(p.text as string, empty ? undefined : result))
       setCopied(true)
     } catch {
       setError('复制失败，请手动选择文字复制')
     }
   }
-  const { conditions, followUp, suggestions, standalone } = answerExtras(p)
   const isSaved = saved || (standalone !== null && (savedQuestions?.has(standalone) ?? false))
   const understood = Array.isArray(p.understood) ? (p.understood as string[]) : []
   const source = understood.find((u) => u.startsWith('命中已验证查询') || u.startsWith('由模型'))
@@ -528,11 +528,11 @@ function AnswerCard({
         <div
           className="suggestions flex flex-wrap items-center gap-1.5 pt-1"
           role="group"
-          aria-label="你还可以问"
+          aria-label={empty ? '可以改问' : '你还可以问'}
         >
           <span className="inline-flex items-center gap-1 text-xs font-medium text-muted">
             <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
-            <span>你还可以问</span>
+            <span>{empty ? '可以改问' : '你还可以问'}</span>
           </span>
           {suggestions.map((q) => (
             <button

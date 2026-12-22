@@ -75,3 +75,5 @@
 修改沉淀卡片、别名检查或关联键复查时，回归 EvolutionServiceTest、TermConflictsTest、SettlementApiTest、GovernanceApiTest、JoinKeysTest、FreshnessHooksTest、settlement.test.ts 和 @semantic-proposal。别名检查只能解析和试编译，不得取数、写会话或调用外部模型。让已知正确的问题变错的别名不得用理由绕过。口径卡片只能生成指标草稿，不得直接生效。检查结果不得包含其他租户的问句，也不得显示普通提问的内容。
 
 修改业务用词、使用说明或自动建议时，回归 UsageRulesTest、ProposalMinerTest、EvolutionServiceTest、SemanticModelTest、BusinessWordsApiTest、usage.test.ts、@semantic-words 和 @usage-rules。按租户读取用词须经 `SemanticRepository.current(tenant)` 或 `SemanticModel.forTenant(tenant)`，合并后的模型不得用于发布。使用说明不得改变数字，问答、看板、导出和周报必须一致。自动建议只能生成卡片，不得直接生效，卡片中不得出现用户的原问题。
+
+修改业务词解析或空结果说明时，回归 SemanticResolverTest、EmptyAnswersTest、PhaseThreeApiTest、conversation.test.ts 和 @empty-answer。试查必须使用当前用户的权限，每个回答最多 4 次、共 2 秒，不得提示有数据被权限隐藏。含义不唯一的业务词不得按已确定返回。

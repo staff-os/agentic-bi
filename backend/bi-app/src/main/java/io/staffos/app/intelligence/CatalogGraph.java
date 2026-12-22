@@ -4,6 +4,7 @@ import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticResolver;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -44,18 +45,8 @@ public final class CatalogGraph {
       for (String key : sources) {
         model.dataset(key).ifPresent(ds -> link(id, add("dataset", key, ds.name()), "取自"));
       }
-      for (var dim : model.dimensions()) {
-        if (!sources.isEmpty()
-            && SemanticSearch.visible(model, dim.domain(), scope)
-            && sources.stream()
-                .allMatch(k ->
-                    model
-                        .dataset(k)
-                        .flatMap(ds -> ds.fieldForDimension(dim.key()))
-                        .filter(f -> f.sensitivity() <= scope.clearance())
-                        .isPresent())) {
-          link(id, add("dimension", dim.key(), dim.name()), "可分组");
-        }
+      for (var dim : SemanticResolver.dimensionsOf(model, m, scope)) {
+        link(id, add("dimension", dim.key(), dim.name()), "可分组");
       }
     }
     for (var dim : model.dimensions()) {

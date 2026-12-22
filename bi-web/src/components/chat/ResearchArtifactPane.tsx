@@ -101,7 +101,11 @@ export function extractArtifact(
     ? (allPlanNodes[planId] ?? (planEv?.payload.nodes as TaskNode[] | undefined) ?? [])
     : []
   const result = (answerEv?.payload.result as QueryResult | undefined) ?? null
-  const chart = (answerEv?.payload.chart as ChartSpec | undefined) ?? null
+  // 没有数据时只留文字说明，不画空图。
+  const chart =
+    answerEv?.payload.empty === true
+      ? null
+      : ((answerEv?.payload.chart as ChartSpec | undefined) ?? null)
   const query = (answerEv?.payload.query as SemanticQuery | undefined) ?? null
   const answerText = typeof answerEv?.payload.text === 'string' ? answerEv.payload.text : null
   const stepLineages = extractStepLineages(reportEv, turn.replies, nodes)

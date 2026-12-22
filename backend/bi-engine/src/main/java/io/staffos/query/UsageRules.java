@@ -7,7 +7,7 @@ import io.staffos.query.result.UsageNote;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.UsageRule;
-import io.staffos.semantic.service.SemanticSearch;
+import io.staffos.semantic.service.SemanticResolver;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -54,7 +54,7 @@ final class UsageRules {
         .filter(r -> r.metrics().isEmpty() || r.metrics().stream().anyMatch(read::contains))
         .filter(r -> r.dimensions().isEmpty() || r.dimensions().stream().anyMatch(by::contains))
         .filter(r -> covers(r, time))
-        .filter(r -> visible(r, model, scope))
+        .filter(r -> SemanticResolver.visible(r, model, scope))
         .sorted(Comparator.comparing(UsageRule::level))
         .map(r -> new UsageNote(r.level(), r.text()))
         .distinct()
@@ -73,15 +73,5 @@ final class UsageRules {
     LocalDate from = r.from();
     LocalDate to = r.to();
     return (from == null || !end.isBefore(from)) && (to == null || !start.isAfter(to));
-  }
-
-  /** A rule may name everything it is about, so its reader has to be allowed to see all of it. */
-  static boolean visible(UsageRule r, SemanticModel model, Scope scope) {
-    return r.metrics().stream()
-            .flatMap(k -> model.metric(k).stream())
-            .allMatch(m -> SemanticSearch.visible(model, m.domain(), scope))
-        && r.dimensions().stream()
-            .flatMap(k -> model.dimension(k).stream())
-            .allMatch(d -> SemanticSearch.visible(model, d.domain(), scope));
   }
 }

@@ -141,6 +141,30 @@ class PhaseThreeApiTest extends ApiTestSupport {
   }
 
   @Test
+  void wordsAreResolvedBeforeQuerying() throws Exception {
+    var words = Map.<String, Object>of("terms", List.of("成交额", "金额", "不存在的词"));
+    var found = tool(token("alice"), "semantic_resolve", words).at("/result/structuredContent");
+    assertThat(found.path("modelVersion").asLong()).isEqualTo(semantics.current("t1").version());
+    assertThat(found.at("/terms/0/status").asString()).isEqualTo("resolved");
+    assertThat(found.at("/terms/0/meanings/0/key").asString()).isEqualTo("gmv");
+    assertThat(found.at("/terms/0/meanings/0/dimensions").toString()).contains("channel");
+    assertThat(found.at("/terms/1/status").asString()).isEqualTo("ambiguous");
+    assertThat(found.at("/terms/2/status").asString()).isEqualTo("not_found");
+    var guest = tool(token("guest"), "semantic_resolve", Map.of("terms", List.of("成交额")));
+    assertThat(guest.at("/result/structuredContent/terms/0/status").asString())
+        .isEqualTo("not_found");
+    for (Object bad :
+        List.of(
+            List.of(), List.of("a", "b", "c", "d", "e", "f"), List.of(" "), List.of(1), "GMV")) {
+      assertThat(
+              tool(token("alice"), "semantic_resolve", Map.of("terms", bad))
+                  .at("/error/code")
+                  .asInt())
+          .isEqualTo(-32602);
+    }
+  }
+
+  @Test
   void transportAndToolBoundaries() throws Exception {
     var sam = token("sam");
     var request = q("{'jsonrpc':'2.0','method':'notifications/initialized'}");

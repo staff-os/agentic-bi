@@ -28,7 +28,7 @@ public final class Alternatives {
   private static final int MAX_SPLITS = 2;
 
   /** Longest question a clarification choice may carry. */
-  private static final int MAX_LENGTH = 200;
+  static final int MAX_LENGTH = 200;
 
   private final RuleBasedQuestionParser rules;
 
@@ -154,6 +154,21 @@ public final class Alternatives {
     return List.copyOf(questions);
   }
 
+  /** Which of several things a name in a query stands for. */
+  public static ParseOutcome.Clarify meanings(BiException e) {
+    String field = String.valueOf(e.details().get("field"));
+    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
+    if (e.details().get("candidates") instanceof List<?> list) {
+      for (Object c : list) {
+        if (c instanceof Map<?, ?> m) {
+          String name = String.valueOf(m.get("name"));
+          options.add(new ParseOutcome.Clarify.Option(name, name));
+        }
+      }
+    }
+    return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
+  }
+
   private static List<QuestionFrame> candidates(
       QuestionFrame frame,
       Map<String, Set<String>> missing,
@@ -226,7 +241,7 @@ public final class Alternatives {
         .allMatch(k -> model.dataset(k).flatMap(ds -> ds.fieldForDimension(dimension)).isPresent());
   }
 
-  private static QuestionFrame without(QuestionFrame f, List<String> metrics, Set<String> gone) {
+  static QuestionFrame without(QuestionFrame f, List<String> metrics, Set<String> gone) {
     List<String> dims = f.dimensions().stream().filter(d -> !gone.contains(d)).toList();
     Map<String, List<String>> filters = new LinkedHashMap<>(f.filters());
     filters.keySet().removeAll(gone);
@@ -250,7 +265,11 @@ public final class Alternatives {
     if (!(rules.frame(text, model, scope) instanceof ParseOutcome.Understood u)) {
       return false;
     }
-    QuestionFrame read = u.frame();
+    return same(u.frame(), f);
+  }
+
+  /** Whether two frames ask for the same figures. */
+  static boolean same(QuestionFrame read, QuestionFrame f) {
     return Set.copyOf(read.metrics()).equals(Set.copyOf(f.metrics()))
         && Set.copyOf(read.dimensions()).equals(Set.copyOf(f.dimensions()))
         && (f.top() == null || read.metrics().getFirst().equals(f.metrics().getFirst()))

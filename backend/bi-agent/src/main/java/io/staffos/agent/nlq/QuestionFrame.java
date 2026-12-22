@@ -166,6 +166,25 @@ public record QuestionFrame(
         List.of());
   }
 
+  /** The same frame over other days. */
+  QuestionFrame dated(Dates days) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        days,
+        null,
+        null,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        List.of());
+  }
+
   /** The same frame with other limits. */
   QuestionFrame limited(List<Threshold> thresholds) {
     return new QuestionFrame(

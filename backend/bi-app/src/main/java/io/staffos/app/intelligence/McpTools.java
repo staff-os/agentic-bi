@@ -9,7 +9,9 @@ import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.service.SemanticRepository;
+import io.staffos.semantic.service.SemanticResolver;
 import io.staffos.semantic.service.SemanticSearch;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
@@ -25,6 +27,28 @@ public class McpTools {
       List.of(
           tool("metric_catalog", "列出可查询指标，或按业务词搜索。", Map.of("q", STRING)),
           tool("metric_graph", "查找指标依赖、数据集和可分组维度。", Map.of("metric", STRING), "metric"),
+          tool(
+              "semantic_resolve",
+              "查数前确认业务词的含义。最多 5 个词，逐个返回 resolved、ambiguous 或 not_found，"
+                  + "并附口径、可用维度和使用说明。含义不唯一时应请用户选择，不要自行猜测。",
+              Map.of(
+                  "terms",
+                  Map.of(
+                      "type",
+                      "array",
+                      "items",
+                      Map.of(
+                          "type",
+                          "string",
+                          "minLength",
+                          1,
+                          "maxLength",
+                          SemanticResolver.MAX_LENGTH),
+                      "minItems",
+                      1,
+                      "maxItems",
+                      SemanticResolver.MAX_TERMS)),
+              "terms"),
           tool(
               "semantic_query",
               "执行 sq/1 语义查询，返回有权查看的预览行。禁止 SQL。",
@@ -77,6 +101,7 @@ public class McpTools {
   private final AgentService agent;
   private final SessionEventStore events;
   private final JsonMapper json;
+  private final SemanticResolver resolver = new SemanticResolver();
 
   public McpTools(
       SemanticRepository models,
@@ -136,6 +161,7 @@ public class McpTools {
     return switch (name) {
       case "metric_catalog" -> catalog(args, scope);
       case "metric_graph" -> discovery.neighborhood(scope, text(args, "metric"), 2);
+      case "semantic_resolve" -> resolve(args.path("terms"), scope);
       case "semantic_query" -> query(args.path("query"), scope);
       case "series_insights" ->
           series.run(
@@ -186,6 +212,38 @@ public class McpTools {
                     String.valueOf(m.unit()),
                     "synonyms",
                     m.synonyms()))
+            .toList());
+  }
+
+  private Object resolve(JsonNode input, Scope scope) {
+    if (!input.isArray() || input.isEmpty() || input.size() > SemanticResolver.MAX_TERMS) {
+      throw new IllegalArgumentException("请提供 1 至 " + SemanticResolver.MAX_TERMS + " 个业务词");
+    }
+    List<String> terms = new ArrayList<>();
+    for (var t : input) {
+      if (!t.isString()
+          || t.asString().isBlank()
+          || t.asString().length() > SemanticResolver.MAX_LENGTH) {
+        throw new IllegalArgumentException("每个业务词应为 1 至 " + SemanticResolver.MAX_LENGTH + " 个字");
+      }
+      terms.add(t.asString().strip());
+    }
+    var model = models.current(scope.tenant());
+    return Map.of(
+        "modelVersion",
+        model.version(),
+        "terms",
+        resolver.resolve(model, terms, scope).stream()
+            .map(r ->
+                Map.of(
+                    "term",
+                    r.term(),
+                    "status",
+                    SemanticResolver.code(r.status()),
+                    "meanings",
+                    r.meanings(),
+                    "total",
+                    r.total()))
             .toList());
   }
 

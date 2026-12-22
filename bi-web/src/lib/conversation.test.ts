@@ -38,7 +38,9 @@ describe('answers', () => {
       followUp: null,
       suggestions: [],
       standalone: null,
+      empty: false,
     })
+    expect(answerExtras({ empty: true }).empty).toBe(true)
   })
 
   it('says what a follow-up kept and changed', () => {

@@ -67,6 +67,7 @@ Neo4j 使用参数化 Cypher 按需同步和查询两层关系。应用端只接
 |---|---|
 | metric_catalog | 可选 q，返回可查询指标或检索结果 |
 | metric_graph | metric，返回最多两层关系 |
+| semantic_resolve | terms 为 1 至 5 个业务词，逐个返回 resolved、ambiguous 或 not_found，附口径、可用维度和使用说明。查数前先用它确认含义 |
 | semantic_query | query 为 sq/1 对象，metrics 使用 1 至 10 个目录标识，返回授权预览、列和行数 |
 | series_insights | metric、grain、history、horizon，由内置 Java 引擎执行 |
 | plan_attribution | question 为明确的异动归因问题，返回会话和待确认计划标识 |

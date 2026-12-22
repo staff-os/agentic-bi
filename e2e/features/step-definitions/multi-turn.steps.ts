@@ -91,6 +91,26 @@ When('I click the suggested follow-up {string}', async function (this: BiWorld, 
   await waitForAnswer(this, bubbles + 1)
 })
 
+Then(
+  'I should be told why there are no figures: {string}',
+  async function (this: BiWorld, reason: string) {
+    const answer = lastAnswer(this)
+    await expect(answer).toContainText(reason, { timeout: ANSWER_TIMEOUT })
+    await expect(answer).toContainText('以上只统计你的数据权限范围内的数据')
+    // 没有数据时不画空图。
+    await expect(answer.getByRole('group', { name: '展示方式' })).toHaveCount(0)
+  },
+)
+
+When('I ask the offered question {string}', async function (this: BiWorld, q: string) {
+  const bubbles = await this.page.locator('.bubble.user').count()
+  await lastAnswer(this)
+    .getByRole('group', { name: '可以改问' })
+    .getByRole('button', { name: q })
+    .click()
+  await waitForAnswer(this, bubbles + 1)
+})
+
 When('I remove the condition {string}', async function (this: BiWorld, label: string) {
   const bubbles = await this.page.locator('.bubble.user').count()
   await lastAnswer(this)

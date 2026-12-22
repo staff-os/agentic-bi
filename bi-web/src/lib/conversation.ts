@@ -76,6 +76,8 @@ export function answerExtras(p: Record<string, unknown>): {
   followUp: FollowUpInfo | null
   suggestions: string[]
   standalone: string | null
+  /** No figure was found; the text says why and the suggestions do have some. */
+  empty: boolean
 } {
   const conditions = Array.isArray(p.conditions)
     ? (p.conditions as unknown[]).filter(
@@ -96,6 +98,7 @@ export function answerExtras(p: Record<string, unknown>): {
         : null,
     suggestions: strings(p.suggestions),
     standalone: typeof p.standalone === 'string' && p.standalone ? p.standalone : null,
+    empty: p.empty === true,
   }
 }
 
