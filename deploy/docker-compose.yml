@@ -20,22 +20,14 @@ services:
       - bi_internal
 
   bi-api:
-    image: ${JAVA_IMAGE:-eclipse-temurin:21-jre}
+    image: ghcr.io/staff-os/agentic-bi-api:${BI_IMAGE_TAG:-main}
     container_name: staffos-bi-api
     restart: unless-stopped
     depends_on:
       bi-meta:
         condition: service_healthy
     volumes:
-      - ./bi-app.jar:/app/bi-app.jar:ro
       - ./integrations:/app/integrations:ro
-    entrypoint:
-      - java
-      - -Xms256m
-      - -Xmx1024m
-      - -XX:+UseG1GC
-      - -jar
-      - /app/bi-app.jar
     environment:
       BI_ENTERPRISE_DRIVERS: /app/integrations/drivers
       SPRING_CONFIG_IMPORT: optional:file:/app/integrations/enterprise.yml
@@ -78,6 +70,7 @@ services:
       BI_MCP_ORIGINS: ${BI_MCP_ORIGINS:-}
       BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
       BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
+      BI_SNAPSHOT_REFRESH_TICK: ${BI_SNAPSHOT_REFRESH_TICK:-PT1M}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || curl -fsS http://127.0.0.1:8080/actuator/health"]
       start_period: 30s
@@ -91,17 +84,14 @@ services:
           - bi-api
 
   bi-web:
-    image: ${NGINX_IMAGE:-nginx:latest}
+    image: ghcr.io/staff-os/agentic-bi-web:${BI_IMAGE_TAG:-main}
     container_name: staffos-bi-web
     restart: unless-stopped
     depends_on:
       bi-api:
         condition: service_healthy
-    volumes:
-      - ./dist:/usr/share/nginx/html:ro
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/healthz"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 6

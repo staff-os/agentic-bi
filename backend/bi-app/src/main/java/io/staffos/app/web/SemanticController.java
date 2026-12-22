@@ -116,7 +116,8 @@ public class SemanticController {
                     x.parent()))
             .toList();
     List<String> questions =
-        m.verifiedQueries().stream()
+        m.verifiedQueries(scope.tenant()).stream()
+            .filter(q -> !q.disabled())
             .filter(q ->
                 q.metrics().stream()
                     .allMatch(k ->
@@ -152,8 +153,9 @@ public class SemanticController {
 
   @GetMapping("/metrics/{key}/impact")
   public CaliberGovernance.Impact impact(@PathVariable String key) {
-    Access.requireSteward(CurrentScope.get());
-    return governance.impact(key);
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return governance.impact(key, scope.tenant());
   }
 
   private static Map<String, Object> caliber(MetricCaliber c) {

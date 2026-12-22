@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
  * @param caliber draft caliber id once confirmed
  * @param replay replay report for caliber changes
  * @param createdAt when it was detected
+ * @param tenant tenant of the conversation; only its stewards see the card, because the evidence
+ *     and the replayed questions are its users' words
  */
 public record SettlementCard(
     String id,
@@ -29,13 +31,14 @@ public record SettlementCard(
     CardStatus status,
     @Nullable String caliber,
     @Nullable ReplayReport replay,
-    Instant createdAt) {
+    Instant createdAt,
+    String tenant) {
   public SettlementCard {
     proposal = io.staffos.common.Copies.map(proposal);
   }
 
   SettlementCard with(CardStatus s, @Nullable String caliberId, @Nullable ReplayReport report) {
     return new SettlementCard(
-        id, type, title, proposal, evidence, proposedBy, s, caliberId, report, createdAt);
+        id, type, title, proposal, evidence, proposedBy, s, caliberId, report, createdAt, tenant);
   }
 }

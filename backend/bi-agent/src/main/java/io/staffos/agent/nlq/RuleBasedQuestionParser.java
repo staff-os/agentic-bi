@@ -48,6 +48,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   /** What one message mentions, before it is combined with any context. */
   private record Mentions(
+      List<Hit> hits,
+      List<String> asked,
       List<String> metrics,
       Map<String, List<String>> filters,
       List<String> dims,
@@ -103,15 +105,25 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     Mentions m = (Mentions) recognized;
     QuestionFrame previous = turn.previous();
     if (previous != null && isFollowUp(question, m)) {
-      return followUp(question, m, previous, model);
+      ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+      return unsupported != null ? unsupported : followUp(question, m, previous, model);
     }
     if (turn.choice() == null) {
-      ParseOutcome verified = verified(question, model);
+      ParseOutcome verified = verified(question, model, scope);
       if (verified != null) {
         return verified;
       }
     }
-    return newQuestion(question, m, model, scope);
+    // 已验证问句由管理员核对过，规则表达不了的条件也以它为准，因此放在后面检查。
+    ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+    return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
+  }
+
+  private static ParseOutcome.@Nullable Clarify unsupported(
+      String question, Mentions m, SemanticModel model, Scope scope) {
+    return m.asked().isEmpty()
+        ? null
+        : Unsupported.find(question, m.hits(), m.asked(), model, scope);
   }
 
   /** Recognizes the parts of a question without the verified-query shortcut or any context. */
@@ -120,12 +132,19 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     if (recognized instanceof ParseOutcome.Clarify c) {
       return c;
     }
-    return newQuestion(question, (Mentions) recognized, model, scope);
+    Mentions m = (Mentions) recognized;
+    ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+    return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
+  }
+
+  /** Whether the words alone mark a follow-up; such a message never reaches a verified query. */
+  public static boolean wordedAsFollowUp(String question) {
+    return FOLLOW_UP.matcher(question).find();
   }
 
   /** A follow-up starts or ends like one, or names conditions but no metric. */
   static boolean isFollowUp(String question, boolean namesMetric, boolean saysAnything) {
-    if (FOLLOW_UP.matcher(question).find()) {
+    if (wordedAsFollowUp(question)) {
       return true;
     }
     return !namesMetric && saysAnything;
@@ -135,9 +154,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return isFollowUp(question, !m.metrics().isEmpty(), m.saysAnything());
   }
 
-  private @Nullable ParseOutcome verified(String question, SemanticModel model) {
+  private @Nullable ParseOutcome verified(String question, SemanticModel model, Scope scope) {
     String hash = SemanticModelLoader.questionHash(question);
-    for (VerifiedQuery vq : model.verifiedQueries()) {
+    for (VerifiedQuery vq : model.verifiedQueries(scope.tenant())) {
       if (vq.status() == VerifiedQueryStatus.ACTIVE && vq.questionHash().equals(hash)) {
         var query = queryParser.parse(vq.query());
         QuestionFrame frame =
@@ -174,12 +193,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     QuestionFrame context = turn.previous();
     if (asked.isEmpty() && context != null) {
       asked = context.metrics();
-    }
-    if (!asked.isEmpty()) {
-      ParseOutcome.Clarify unsupported = Unsupported.find(question, hits, asked, model, scope);
-      if (unsupported != null) {
-        return unsupported;
-      }
     }
     Set<String> metrics = new LinkedHashSet<>();
     Map<String, List<String>> filters = new LinkedHashMap<>();
@@ -228,6 +241,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       asc = true;
     }
     return new Mentions(
+        hits,
+        asked,
         List.copyOf(metrics),
         filters,
         List.copyOf(dims),

@@ -1,7 +1,7 @@
-# Multi-stage Dockerfile for standalone agentic-bi quickstart.
-# Targets:
-#   - api : Spring Boot 4 backend (Java 21)
-#   - web : React 19 frontend served by Nginx with /api reverse proxy
+# 多阶段构建：后端、独立体验前端与 StaffOS 平台前端。
+# api：Spring Boot 4 后端（Java 21）。
+# web：独立体验前端，Nginx 转发 /api 请求。
+# web-platform：平台前端，API 由 StaffOS 网关转发。
 
 FROM eclipse-temurin:21-jdk AS backend-build
 WORKDIR /workspace
@@ -27,3 +27,6 @@ FROM nginx:alpine AS web
 COPY --from=frontend-build /workspace/bi-web/dist /usr/share/nginx/html
 COPY deploy/nginx.quickstart.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
+
+FROM web AS web-platform
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

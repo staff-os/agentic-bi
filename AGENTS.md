@@ -29,6 +29,7 @@
   npm run build   # 生产构建校验
   ```
 - **后端验证**（如改动 Java 代码）：在 `backend/` 执行 `mvn test` 或对应模块测试。
+- **镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](docs/design/container-publishing.md)。
 - 修改消息中心、告警或订阅手动运行时回归 `@inbox-race` 及订阅告警无障碍场景。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
@@ -54,6 +55,8 @@
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。
 
-第四阶段回归 PhaseFourApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
+第四阶段回归 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
 
 影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
+
+已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SemanticModelTest、verified.test.ts 和 @verified-question。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。

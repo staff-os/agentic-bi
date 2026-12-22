@@ -9,3 +9,4 @@ cucumber-report/
 *.iml
 *.tsbuildinfo
 /deploy/integrations/
+/deploy/.env

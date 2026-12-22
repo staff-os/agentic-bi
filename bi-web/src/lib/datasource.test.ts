@@ -3,13 +3,17 @@ import {
   actionLabel,
   connectionFingerprint,
   emptyForm,
+  everyText,
   formFrom,
   formatTime,
   parseParams,
+  refreshResultText,
+  refreshScheduleText,
   syncText,
   toDraft,
   validateForm,
   type DataSourceView,
+  type SnapshotRefreshView,
   type TypeView,
 } from './datasource'
 
@@ -184,5 +188,38 @@ describe('datasource labels', () => {
     )
     expect(actionLabel('datasource.sync')).toBe('同步元数据')
     expect(actionLabel('other.thing')).toBe('other.thing')
+  })
+})
+
+describe('外部快照刷新', () => {
+  const manual: SnapshotRefreshView = {
+    everySeconds: 0,
+    ok: true,
+    automatic: false,
+    failures: 0,
+    lastAt: '2026-12-15T02:00:00Z',
+  }
+
+  it('周期使用能整除的最大单位', () => {
+    expect([86400, 21600, 5400, 45].map(everyText)).toEqual([
+      '每 1 天',
+      '每 6 小时',
+      '每 90 分钟',
+      '每 45 秒',
+    ])
+  })
+  it('区分未开启与下次执行时间', () => {
+    expect(refreshScheduleText(manual)).toContain('未开启定时刷新')
+    const nextAt = '2026-12-15T03:00:00Z'
+    expect(refreshScheduleText({ ...manual, everySeconds: 3600, nextAt })).toBe(
+      `每 1 小时自动刷新 · 下次 ${formatTime(nextAt)}`,
+    )
+    expect(refreshScheduleText({ ...manual, everySeconds: 3600 })).toBe('每 1 小时自动刷新')
+  })
+  it('说明最近一次刷新的方式和结果', () => {
+    expect(refreshResultText({ ...manual, lastAt: null })).toBe('导入后尚未刷新')
+    expect(refreshResultText(manual)).toContain('手动刷新成功')
+    expect(refreshResultText({ ...manual, ok: false, automatic: true })).toContain('自动刷新失败')
+    expect(actionLabel('datasource.snapshot')).toBe('刷新外部快照')
   })
 })

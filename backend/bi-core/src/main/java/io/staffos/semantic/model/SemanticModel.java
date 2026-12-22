@@ -140,6 +140,11 @@ public final class SemanticModel {
     return verifiedQueries.values();
   }
 
+  /** The shared verified queries and the tenant's own; every read on behalf of a user uses this. */
+  public List<VerifiedQuery> verifiedQueries(String tenant) {
+    return verifiedQueries.values().stream().filter(q -> q.visibleTo(tenant)).toList();
+  }
+
   public Optional<VerifiedQuery> verifiedQuery(String id) {
     return Optional.ofNullable(verifiedQueries.get(id));
   }

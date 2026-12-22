@@ -9,3 +9,8 @@ e2e
 docs
 *.log
 .server.log*
+**/.env
+**/.env.*
+!**/.env.example
+deploy/integrations
+deploy/bi-app.jar

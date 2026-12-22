@@ -167,8 +167,8 @@ public final class MetricQueries {
             .filter(x -> SemanticSearch.queryable(m, x, scope))
             .map(x -> new KeyName(x.key(), x.name()))
             .toList(),
-        m.verifiedQueries().stream()
-            .filter(q -> q.metrics().contains(key))
+        m.verifiedQueries(scope.tenant()).stream()
+            .filter(q -> !q.disabled() && q.metrics().contains(key))
             .map(VerifiedQuery::question)
             .toList(),
         actions,

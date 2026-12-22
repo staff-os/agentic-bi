@@ -86,6 +86,7 @@ public final class Enums {
   /** Status of a verified question-to-query example. */
   public enum VerifiedQueryStatus {
     ACTIVE,
-    NEEDS_REVIEW
+    NEEDS_REVIEW,
+    DISABLED
   }
 }

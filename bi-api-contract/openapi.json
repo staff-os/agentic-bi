@@ -778,6 +778,15 @@
         },
         "type" : "object"
       },
+      "ConfirmVerifiedRequest" : {
+        "properties" : {
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ConnectionSettings" : {
         "properties" : {
           "connectTimeoutSeconds" : {
@@ -815,6 +824,17 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "CorrectionRequest" : {
+        "properties" : {
+          "question" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "question" ],
         "type" : "object"
       },
       "CreateDashboardRequest" : {
@@ -1054,6 +1074,9 @@
           },
           "name" : {
             "type" : "string"
+          },
+          "refresh" : {
+            "$ref" : "#/components/schemas/RefreshView"
           },
           "settings" : {
             "$ref" : "#/components/schemas/ConnectionSettings"
@@ -4086,6 +4109,35 @@
         },
         "type" : "object"
       },
+      "PublishVerifiedRequest" : {
+        "properties" : {
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "query" : {
+            "maxLength" : 8000,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "question" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "wordings" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "maxItems" : 2,
+            "minItems" : 0,
+            "type" : "array"
+          }
+        },
+        "required" : [ "query", "question", "wordings" ],
+        "type" : "object"
+      },
       "PublishView" : {
         "properties" : {
           "dataset" : {
@@ -4231,6 +4283,40 @@
           },
           "user" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefreshView" : {
+        "properties" : {
+          "automatic" : {
+            "type" : "boolean"
+          },
+          "everySeconds" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "lastAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lastSuccessAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "ok" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -4684,6 +4770,9 @@
           },
           "status" : {
             "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
+            "type" : "string"
+          },
+          "tenant" : {
             "type" : "string"
           },
           "title" : {
@@ -5401,6 +5490,90 @@
             "type" : "array"
           },
           "value" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "VerifiedQuestion" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "lastVerified" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "shared" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "enum" : [ "ACTIVE", "NEEDS_REVIEW", "DISABLED" ],
+            "type" : "string"
+          },
+          "verifiedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "VerifiedTrial" : {
+        "properties" : {
+          "conditions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "engine" : {
+            "type" : "string"
+          },
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "notes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "query" : {
+            "type" : "string"
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "result" : {
+            "$ref" : "#/components/schemas/QueryResult"
+          },
+          "wordings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/VerifiedWording"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "VerifiedWording" : {
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "problem" : {
+            "type" : "string"
+          },
+          "text" : {
             "type" : "string"
           }
         },
@@ -10154,6 +10327,97 @@
         "tags" : [ "question-controller" ]
       }
     },
+    "/api/v1/questions/feedback/{sessionId}/{seq}/verified" : {
+      "post" : {
+        "operationId" : "publish",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PublishVerifiedRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/VerifiedQuestion"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
+      }
+    },
+    "/api/v1/questions/feedback/{sessionId}/{seq}/verified/preview" : {
+      "post" : {
+        "operationId" : "preview",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "sessionId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CorrectionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VerifiedTrial"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
+      }
+    },
     "/api/v1/questions/saved" : {
       "get" : {
         "operationId" : "saved",
@@ -10218,6 +10482,115 @@
           }
         },
         "tags" : [ "question-controller" ]
+      }
+    },
+    "/api/v1/questions/verified" : {
+      "get" : {
+        "operationId" : "listVerified",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/VerifiedQuestion"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
+      }
+    },
+    "/api/v1/questions/verified/{id}/confirm" : {
+      "post" : {
+        "operationId" : "confirmVerified",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ConfirmVerifiedRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VerifiedQuestion"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
+      }
+    },
+    "/api/v1/questions/verified/{id}/disable" : {
+      "post" : {
+        "operationId" : "disable",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VerifiedQuestion"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
+      }
+    },
+    "/api/v1/questions/verified/{id}/review" : {
+      "post" : {
+        "operationId" : "reviewVerified",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/VerifiedTrial"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "verified-question-controller" ]
       }
     },
     "/api/v1/results/{id}" : {

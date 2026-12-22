@@ -487,6 +487,38 @@ class ModelingServiceTest {
   }
 
   @Test
+  void aTenantsVerifiedQuestionBlocksDeletionWithoutShowingItsWords() {
+    DatasetRecord saved = modeled();
+    fx.service.publish(ModelingFixture.TENANT, "sam", "traffic_daily", saved.version());
+    var entry =
+        new io.staffos.semantic.model.VerifiedQuery(
+            "vq_other",
+            "别家租户的问句",
+            "hash",
+            "{}",
+            List.of("page_view_total"),
+            List.of(),
+            "eve",
+            0,
+            java.time.Instant.EPOCH,
+            io.staffos.semantic.model.Enums.VerifiedQueryStatus.ACTIVE,
+            "t2");
+    fx.semantics.update(b -> b.putVerifiedQuery(entry));
+    assertThatThrownBy(() -> fx.service.delete(ModelingFixture.TENANT, "traffic_daily"))
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e ->
+                assertThat(e.getMessage() + e.details())
+                    .contains("租户新增的已验证问句")
+                    .doesNotContain(entry.question()));
+    fx.semantics.update(b ->
+        b.putVerifiedQuery(
+            entry.withStatus(io.staffos.semantic.model.Enums.VerifiedQueryStatus.DISABLED)));
+    fx.service.delete(ModelingFixture.TENANT, "traffic_daily");
+    assertThat(fx.semantics.current().metric("page_view_total")).isEmpty();
+  }
+
+  @Test
   void publishedDatasetsAreLoadedAgainAfterARestart() {
     DatasetRecord saved = modeled();
     fx.service.publish(ModelingFixture.TENANT, "sam", "traffic_daily", saved.version());

@@ -4,7 +4,6 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Enums.CaliberStatus;
-import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -34,7 +33,8 @@ public final class CaliberGovernance {
    *
    * @param metric metric key
    * @param derivedMetrics metrics that depend on it
-   * @param verifiedQueries verified query ids that reference it
+   * @param verifiedQueries ids of the verified queries in use that reference it, shared or of the
+   *     asking tenant
    * @param assets dashboards, reports and subscriptions that use it
    */
   public record Impact(
@@ -43,8 +43,8 @@ public final class CaliberGovernance {
       List<String> verifiedQueries,
       List<String> assets) {}
 
-  /** Lists what depends on the metric. */
-  public Impact impact(String metricKey) {
+  /** Lists what depends on the metric, as far as the tenant may know. */
+  public Impact impact(String metricKey, String tenant) {
     SemanticModel m = repository.current();
     List<String> derived =
         m.metrics().stream()
@@ -52,8 +52,8 @@ public final class CaliberGovernance {
             .map(Metric::key)
             .toList();
     List<String> vqs =
-        m.verifiedQueries().stream()
-            .filter(q -> q.metrics().contains(metricKey))
+        m.verifiedQueries(tenant).stream()
+            .filter(q -> !q.disabled() && q.metrics().contains(metricKey))
             .map(VerifiedQuery::id)
             .sorted()
             .toList();
@@ -95,7 +95,7 @@ public final class CaliberGovernance {
           ErrorCode.CONFLICT,
           caliberId + " is " + c.status() + "; only review versions can be approved");
     }
-    Impact impact = impact(c.metric());
+    Impact impact = impact(c.metric(), approver.tenant());
     MetricCaliber active = c.withStatus(CaliberStatus.ACTIVE, approver.userId());
     repository.update(b -> {
       b.putCaliber(active);
@@ -103,7 +103,7 @@ public final class CaliberGovernance {
       b.putMetric(metric(cur, c.metric()).withDefaultCaliber(active.id()));
       for (VerifiedQuery q : cur.verifiedQueries()) {
         if (q.metrics().contains(c.metric())) {
-          b.putVerifiedQuery(q.withStatus(VerifiedQueryStatus.NEEDS_REVIEW));
+          b.putVerifiedQuery(q.flagged());
         }
       }
       return b;

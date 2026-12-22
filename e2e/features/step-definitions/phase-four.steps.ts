@@ -1,6 +1,9 @@
-import { When, Then } from '@cucumber/cucumber'
+import { createServer, type Server } from 'node:http'
+import { After, Given, When, Then } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
+import { snapshotPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
+import { openTab } from './session.steps.ts'
 
 const failures = new WeakMap<Page, string[]>()
 async function checkPhone(page: Page, name: string) {
@@ -101,3 +104,114 @@ When('I approve the application for {string}', async function (this: BiWorld, na
   await row.getByRole('button', { name: '通过' }).click()
   await expect(row).toContainText('已通过')
 })
+
+// ------------------------------------------------------------------ external snapshots
+
+const external: { server?: Server; amount: string | null } = { amount: null }
+
+After({ tags: '@snapshot-refresh' }, function () {
+  external.server?.closeAllConnections()
+  external.server?.close()
+  external.server = undefined
+})
+
+const refreshPanel = (page: Page) => page.getByRole('region', { name: '快照刷新' })
+
+async function openSource(w: BiWorld, name: string): Promise<void> {
+  await openTab(w, '数据源')
+  await w.page
+    .getByRole('table', { name: '数据源' })
+    .getByRole('button', { name, exact: true })
+    .click()
+  await expect(refreshPanel(w.page)).toBeVisible()
+}
+
+Given(
+  'a local service provides the external snapshot {string} with the amount {string}',
+  async function (this: BiWorld, _name: string, amount: string) {
+    external.amount = amount
+    const server = createServer((req, res) => {
+      if (req.headers.authorization !== 'Bearer fixture-only' || external.amount === null) {
+        res.writeHead(503).end()
+        return
+      }
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify([{ shop: '一号店', amount: Number(external.amount) }]))
+    })
+    external.server = server
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(snapshotPort, '127.0.0.1', resolve)
+    })
+  },
+)
+When(
+  'I import the external snapshot {string} of type {string}',
+  async function (this: BiWorld, name: string, type: string) {
+    const page = this.page
+    await openTab(this, '数据源')
+    await page.getByRole('button', { name: '新建数据源' }).click()
+    await page.getByRole('button', { name: new RegExp(`^${type}`) }).click()
+    await page.getByRole('button', { name: new RegExp(`^${name}`) }).click()
+    await expect(page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+    await expect(refreshPanel(page)).toContainText('每 2 秒自动刷新')
+  },
+)
+When('the external service provides the amount {string}', function (amount: string) {
+  external.amount = amount
+})
+When('the external service stops working', function () {
+  external.amount = null
+})
+Then('the snapshot preview should show {string}', async function (this: BiWorld, amount: string) {
+  const page = this.page
+  await page
+    .getByRole('list', { name: '表' })
+    .getByRole('button', { name: /uploaded_data/ })
+    .click()
+  await page.getByRole('button', { name: '预览数据' }).click()
+  await expect(page.getByRole('table', { name: '数据预览' })).toContainText(amount)
+})
+Then('{string} should be refreshed automatically', async function (this: BiWorld, name: string) {
+  await expect(async () => {
+    await openSource(this, name)
+    await expect(refreshPanel(this.page)).toContainText('自动刷新成功', { timeout: 1000 })
+  }).toPass({ timeout: 20_000 })
+  await this.page.screenshot({ path: 'cucumber-report/snapshot-refreshed.png' })
+})
+Then(
+  '{string} should report repeated refresh failures',
+  async function (this: BiWorld, name: string) {
+    const page = this.page
+    await expect(async () => {
+      await openSource(this, name)
+      await expect(refreshPanel(page)).toContainText(/已连续失败 \d+ 次/, { timeout: 1000 })
+    }).toPass({ timeout: 20_000 })
+    const panel = refreshPanel(page)
+    await expect(panel).toContainText('自动刷新失败')
+    await expect(panel).toContainText('无法读取外部数据')
+    await expect(panel).not.toContainText(/127\.0\.0\.1|fixture-only/)
+    await page.screenshot({ path: 'cucumber-report/light-snapshot-failed.png' })
+    await page.getByRole('button', { name: /切换主题/ }).click()
+    await page.screenshot({ path: 'cucumber-report/dark-snapshot-failed.png' })
+  },
+)
+Then(
+  'I should have one message about {string} that opens the data source',
+  async function (this: BiWorld, name: string) {
+    const page = this.page
+    await page.getByRole('button', { name: /^消息/ }).click()
+    const message = page.getByRole('article', { name: new RegExp(`${name}.*定时刷新失败`) })
+    await expect(message).toHaveCount(1)
+    await expect(message).toContainText('已保留原快照')
+    await page.screenshot({ path: 'cucumber-report/snapshot-message.png' })
+    await message.getByRole('button', { name: '查看数据源' }).click()
+    await expect(refreshPanel(page)).toBeVisible()
+    await page.getByRole('button', { name: '删除', exact: true }).click()
+    await page
+      .getByRole('dialog', { name: '删除数据源' })
+      .getByRole('button', { name: '确认删除' })
+      .click()
+    await expect(page.getByRole('table', { name: '数据源' })).toBeVisible()
+  },
+)

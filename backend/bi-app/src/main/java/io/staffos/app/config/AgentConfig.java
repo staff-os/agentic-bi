@@ -3,6 +3,7 @@ package io.staffos.app.config;
 import io.staffos.agent.AgentService;
 import io.staffos.agent.QuestionService;
 import io.staffos.agent.SessionStore;
+import io.staffos.agent.VerifiedQuestionService;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.memory.AnswerFeedbackStore;
 import io.staffos.agent.memory.SavedQuestionStore;
@@ -11,6 +12,7 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SpringAiLlmClient;
 import io.staffos.agent.plan.PlanExecutor;
+import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.DrilldownTool;
 import io.staffos.agent.tool.EventRecallTool;
 import io.staffos.agent.tool.MetricChangeTool;
@@ -147,6 +149,19 @@ public class AgentConfig {
       AnswerFeedbackStore feedback,
       Clock clock) {
     return new QuestionService(agent, events, saved, feedback, clock);
+  }
+
+  @Bean
+  VerifiedQuestionService verifiedQuestionService(
+      SemanticRepository semantics,
+      QueryService queries,
+      QuestionParser parser,
+      SkillRegistry skills,
+      AnswerFeedbackStore feedback,
+      SessionEventStore events,
+      Clock clock) {
+    return new VerifiedQuestionService(
+        semantics, queries, parser, new IntentRouter(skills), feedback, events, clock);
   }
 
   @Bean

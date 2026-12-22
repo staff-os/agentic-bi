@@ -244,6 +244,51 @@ class SemanticModelTest {
   }
 
   @Test
+  void ownedVerifiedQueriesStayInTheirTenantAndDisabledOnesStayDisabled() {
+    var shared = model.verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
+    var repo = new InMemorySemanticRepository(model);
+    repo.update(b ->
+        b.putVerifiedQuery(owned(shared, "vq_t1", "t1", VerifiedQueryStatus.ACTIVE))
+            .putVerifiedQuery(owned(shared, "vq_t2", "t2", VerifiedQueryStatus.ACTIVE))
+            .putVerifiedQuery(owned(shared, "vq_off", "t1", VerifiedQueryStatus.DISABLED)));
+    assertThat(repo.current().verifiedQueries("t1"))
+        .extracting(q -> q.id())
+        .contains("vq_channel_gmv_last_week", "vq_t1", "vq_off")
+        .doesNotContain("vq_t2");
+    var gov = new CaliberGovernance(repo, List.of());
+    assertThat(gov.impact("gmv", "t1").verifiedQueries())
+        .containsExactly("vq_channel_gmv_last_week", "vq_t1");
+    var draft = gov.draftFromDefault("gmv", List.of(), "全量口径");
+    gov.submit(draft.id());
+    gov.approve(draft.id(), DemoModel.steward());
+    // The metric is shared, so every tenant's questions on it go back to review.
+    for (String id : List.of("vq_channel_gmv_last_week", "vq_t1", "vq_t2")) {
+      assertThat(repo.current().verifiedQuery(id).orElseThrow().status())
+          .isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
+    }
+    assertThat(repo.current().verifiedQuery("vq_off").orElseThrow().disabled()).isTrue();
+  }
+
+  private static io.staffos.semantic.model.VerifiedQuery owned(
+      io.staffos.semantic.model.VerifiedQuery q,
+      String id,
+      String tenant,
+      VerifiedQueryStatus status) {
+    return new io.staffos.semantic.model.VerifiedQuery(
+        id,
+        tenant + " 的问句 " + id,
+        SemanticModelLoader.questionHash(tenant + id),
+        q.query(),
+        q.metrics(),
+        q.dimensions(),
+        "sam",
+        0,
+        q.lastVerified(),
+        status,
+        tenant);
+  }
+
+  @Test
   void arbiterOutcomes() {
     var a = new ConflictArbiter();
     Claim old = new Claim("metric:gmv", "x", 0.6, true);

@@ -124,6 +124,39 @@ class EvolutionServiceTest {
   }
 
   @Test
+  void cardsAndReplayedQuestionsStayInTheTenant() {
+    var shared = semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
+    semantics.update(b -> {
+      for (String tenant : List.of("t1", "t2")) {
+        b.putVerifiedQuery(
+            new io.staffos.semantic.model.VerifiedQuery(
+                "vq_" + tenant,
+                tenant + "的问句",
+                tenant,
+                shared.query(),
+                shared.metrics(),
+                shared.dimensions(),
+                "sam",
+                0,
+                shared.lastVerified(),
+                VerifiedQueryStatus.ACTIVE,
+                tenant));
+      }
+      return b;
+    });
+    Scope other = new Scope("t2", "w1", "sam", steward.roles(), steward.attributes(), 2);
+    String id = evolution.observe("以后GMV都不含线下渠道", analyst).get(0).id();
+    assertThat(evolution.cards(steward)).hasSize(1);
+    assertThat(evolution.cards(other)).isEmpty();
+    assertThatThrownBy(() -> evolution.confirm(id, other))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+    assertThat(evolution.confirm(id, steward).replay().rows())
+        .extracting(ReplayReport.Row::verifiedQuery)
+        .containsExactlyInAnyOrder("vq_channel_gmv_last_week", "vq_t1");
+  }
+
+  @Test
   void aliasesGoLiveOnConfirmation() {
     List<SettlementCard> cards = evolution.observe("华东一区就是华东", analyst);
     assertThat(cards)

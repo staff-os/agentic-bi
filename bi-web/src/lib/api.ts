@@ -15,6 +15,7 @@ import {
 } from './conversation'
 import { apiUrl, isPortalContext, postSessionExpired } from './portal'
 import { SseParser } from './sse'
+import type { PublishVerified, VerifiedQuestion, VerifiedTrial } from './verified'
 import type {
   AnalysisLayout,
   AnalysisRun,
@@ -302,6 +303,30 @@ export const api = {
       }),
     feedback: (rating?: 'up' | 'down', days = 30) =>
       call<AnswerFeedback[]>(`/api/v1/questions/feedback${query({ rating, days: String(days) })}`),
+    verified: () => call<VerifiedQuestion[]>('/api/v1/questions/verified'),
+    previewVerified: (on: { sessionId: string; seq: number }, question: string) =>
+      call<VerifiedTrial>(
+        `/api/v1/questions/feedback/${encodeURIComponent(on.sessionId)}/${on.seq}/verified/preview`,
+        { method: 'POST', body: JSON.stringify({ question }) },
+      ),
+    publishVerified: (on: { sessionId: string; seq: number }, body: PublishVerified) =>
+      call<VerifiedQuestion[]>(
+        `/api/v1/questions/feedback/${encodeURIComponent(on.sessionId)}/${on.seq}/verified`,
+        { method: 'POST', body: JSON.stringify(body) },
+      ),
+    reviewVerified: (id: string) =>
+      call<VerifiedTrial>(`/api/v1/questions/verified/${encodeURIComponent(id)}/review`, {
+        method: 'POST',
+      }),
+    confirmVerified: (id: string, modelVersion: number) =>
+      call<VerifiedQuestion>(`/api/v1/questions/verified/${encodeURIComponent(id)}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ modelVersion }),
+      }),
+    disableVerified: (id: string) =>
+      call<VerifiedQuestion>(`/api/v1/questions/verified/${encodeURIComponent(id)}/disable`, {
+        method: 'POST',
+      }),
   },
   confirmPlan: (planId: string, edits: PlanEdits) =>
     call<{ accepted: boolean }>(`/api/v1/plans/${planId}/confirm`, {

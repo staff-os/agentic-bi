@@ -160,6 +160,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 - **连续归因** 每次提问分别展示执行进度、结论和审查结果。变化不显著时，剩余步骤标记为已放弃，刷新后仍按原计划回放。
 - **透明执行与交互**：每条回答展示结论、数据来源、理解为的条件标签（可点 `✕` 删减）、三层字段级口径溯源（指标口径定义、绝对时间窗与行级权限边界、含物理表列与 JOIN 的取数字段矩阵、折叠态编译 SQL 带值预览，并打通慢路径归因研报的分步溯源）与「数据截至」、图表/表格切换，以及 👍/👎 反馈、复制、添加到看板、在分析中打开和收藏（每人最多 50 条常用问题）。
 - **多轮追问与歧义澄清**：问完「上周各大区GMV」后接着问「那华南呢」「按省份拆开」「换成订单数」「看环比」，自动继承上文条件并标明变更；问句有歧义，或包含暂时表达不了的条件（如“11月”“除了华东”）时，给出选项澄清而不是瞎猜；推荐追问均按当前用户权限预校验。
+- **差评修正与复用**：数据管理员在「口径治理」从差评出发，写出正确问法，核对试算结果后发布为已验证问句。本租户再问同一句时直接使用核对过的理解，按提问人自己的权限取数。口径变更后自动转为待复核，可随时停用。
 
 </details>
 
@@ -210,7 +211,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 ## 使用第四阶段功能
 
-- 企业数据源提供 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 和 REST API 快照导入与手动刷新。
+- 企业数据源提供 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 和 REST API 快照导入，支持手动刷新和按来源配置的定时刷新。定时刷新失败时保留原数据，并通知数据管理员。
 - 看板订阅和告警可推送到企业微信、钉钉、飞书与 Webhook，默认仅发送提醒。
 - 支持部门层级、批量添加、申请审批和行规则复用。手机可切换对话与研报，并快速定位看板组件。
 
@@ -251,6 +252,15 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 ### StaffOS Platform 集成与容器化部署
 
 仓库提供面向 StaffOS Platform 的同源部署编排与声明式产品清单，位于 [deploy/](deploy/)：
+
+前后端由 [GitHub Actions](.github/workflows/publish-images.yml) 自动构建并推送至 `ghcr.io/staff-os/agentic-bi-api` 和 `ghcr.io/staff-os/agentic-bi-web`（Linux amd64）。推送 `main` 更新 `main` 镜像，推送 `v*` 标签发布同名版本；也支持手动运行。部署在 `deploy/.env` 中设置统一的 `BI_IMAGE_TAG`，生产建议固定已发布版本或 `sha-完整提交号`。具体权限配置、拉取升级和回退步骤见 [GHCR 镜像发布与部署](docs/design/container-publishing.md)。
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml pull bi-api bi-web
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
+```
+
+部署前确认同一提交的 CI 与两个镜像发布任务均成功，并已填写 `deploy/.env`、启动 StaffOS 平台网络。应用文件由镜像提供，不再依赖服务器上的 JAR 或 `dist` 目录；`deploy/integrations` 只读挂载继续保留。
 
 - [deploy/docker-compose.yml](deploy/docker-compose.yml)：独立元数据库（PostgreSQL 16）、后端 `bi-api` 与前端 `bi-web`（Nginx），加入外部网络 `platform_net`，对外统一经 StaffOS `platform-gateway` 暴露。
 - [deploy/docker-compose.yml](deploy/docker-compose.yml) 直接使用公开镜像 `pgvector/pgvector:1.0.0-pg16`。部署前请复制 [deploy/.env.example](deploy/.env.example) 为 `deploy/.env` 并替换所有密钥占位符。启用向量索引前请阅读[数据库初始化与升级](docs/design/intelligence.md#pgvector-和-neo4j)。
