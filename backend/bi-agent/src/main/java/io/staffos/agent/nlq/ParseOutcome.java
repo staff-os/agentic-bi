@@ -1,6 +1,7 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.semantic.model.BusinessTerm;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -49,6 +50,14 @@ public sealed interface ParseOutcome {
   }
 
   /**
+   * A word the catalog lacks.
+   *
+   * @param word the word
+   * @param kind what it seems to name
+   */
+  record Unrecognized(String word, BusinessTerm.Kind kind) {}
+
+  /**
    * More information is needed.
    *
    * @param question what to ask the user
@@ -59,12 +68,23 @@ public sealed interface ParseOutcome {
    * @param options the choices
    * @param modelMayAnswer the rules understood the condition but cannot express it; a model's query
    *     that does may be used instead
+   * @param unrecognized the one word that is not in the catalog, when that is why; null otherwise
    */
   record Clarify(
-      String question, String kind, String text, List<Option> options, boolean modelMayAnswer)
+      String question,
+      String kind,
+      String text,
+      List<Option> options,
+      boolean modelMayAnswer,
+      @Nullable Unrecognized unrecognized)
       implements ParseOutcome {
     public Clarify(String question, String kind, String text, List<Option> options) {
-      this(question, kind, text, options, false);
+      this(question, kind, text, options, false, null);
+    }
+
+    /** The same question with other choices. */
+    public Clarify withOptions(List<Option> next) {
+      return new Clarify(question, kind, text, next, modelMayAnswer, unrecognized);
     }
 
     public Clarify {

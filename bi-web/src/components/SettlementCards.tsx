@@ -8,18 +8,24 @@ import {
   isAlias,
   mentioned,
   settlementStatus,
+  sourceOf,
   type CheckCase,
   type CheckReport,
   type SettlementCard,
+  type Word,
 } from '../lib/settlement'
 import { Field } from './Field'
 import { EmptyState, StatusChip } from './ui'
+
+const LINK =
+  'link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline disabled:cursor-default disabled:text-muted'
 
 const TONE = {
   PENDING: 'warning',
   VERIFYING: 'warning',
   ACTIVE: 'success',
   REJECTED: 'danger',
+  REVOKED: 'default',
 } as const
 
 function Cases({ title, cases }: { title: string; cases: CheckCase[] }) {
@@ -112,7 +118,7 @@ function CardItem({
             {often && ` · ${often}`}
           </p>
           <p className="evidence m-0 rounded-xl bg-surface-secondary/60 px-3 py-2 text-xs leading-relaxed text-foreground">
-            来源：{c.evidence ?? '原会话已删除'}
+            来源：{sourceOf(c)}
           </p>
           {c.status === 'PENDING' && !alias && (
             <p className="m-0 text-xs text-muted">
@@ -203,7 +209,85 @@ function CardItem({
   )
 }
 
-/** Proposals from conversations: aliases are checked and confirmed here, calibers move on to review. */
+/** Words in use beyond the catalog's own names, which can be taken back. */
+function WordsInUse({ words, onChanged }: { words: Word[]; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const act = async (w: Word, action: 'revoke' | 'share') => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.cardAction(w.id, action)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+      onChanged()
+    }
+  }
+  if (words.length === 0) return null
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="m-0 text-[13px] font-semibold text-foreground">在用的业务用词</h4>
+      {error && (
+        <p role="alert" className="m-0 text-xs text-danger">
+          {error}
+        </p>
+      )}
+      <div className="bi-table-wrap">
+        <table className="bi-table" aria-label="在用的业务用词">
+          <thead>
+            <tr>
+              <th scope="col">用词</th>
+              <th scope="col">含义</th>
+              <th scope="col">范围</th>
+              <th scope="col">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {words.map((w) => (
+              <tr key={w.id}>
+                <td className="text-xs font-medium text-foreground">{w.text}</td>
+                <td className="text-xs text-muted">{w.meaning}</td>
+                <td className="text-xs">{w.shared ? '所有租户' : '本租户'}</td>
+                <td>
+                  <span className="flex gap-3 whitespace-nowrap">
+                    {w.shareable && (
+                      <button
+                        type="button"
+                        className={LINK}
+                        disabled={busy}
+                        aria-label={`设为所有租户共用「${w.text}」`}
+                        onClick={() => void act(w, 'share')}
+                      >
+                        设为共用
+                      </button>
+                    )}
+                    {w.revocable ? (
+                      <button
+                        type="button"
+                        className={LINK}
+                        disabled={busy}
+                        aria-label={`撤销「${w.text}」`}
+                        onClick={() => void act(w, 'revoke')}
+                      >
+                        撤销
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted">由平台管理员维护</span>
+                    )}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/** Proposals from conversations: words are checked and confirmed here, calibers move on to review. */
 export function SettlementCards({
   onOpenMetric,
   onError,
@@ -212,8 +296,10 @@ export function SettlementCards({
   onError: (message: string) => void
 }) {
   const [cards, setCards] = useState<SettlementCard[] | null>(null)
+  const [words, setWords] = useState<Word[]>([])
   const load = useCallback(() => {
     api.cards().then(setCards, (e: Error) => onError(e.message))
+    api.words().then(setWords, (e: Error) => onError(e.message))
   }, [onError])
   useEffect(load, [load])
   return (
@@ -228,6 +314,7 @@ export function SettlementCards({
           <CardItem key={c.id} card={c} onChanged={load} onOpenMetric={onOpenMetric} />
         ))}
       </ul>
+      <WordsInUse words={words} onChanged={load} />
     </section>
   )
 }

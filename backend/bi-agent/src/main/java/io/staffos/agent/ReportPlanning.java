@@ -185,7 +185,7 @@ final class ReportPlanning {
 
   boolean answerable(QuestionFrame f, SemanticModel model, Scope scope) {
     try {
-      queries.compile(f.toQuery(), model, scope);
+      queries.requireAnswerable(f.toQuery(), model, scope);
       return true;
     } catch (BiException e) {
       return false;

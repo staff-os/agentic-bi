@@ -13,6 +13,8 @@ public enum ErrorCode {
   CALIBER_CONFLICT(409),
   /** Metrics and dimensions cannot be combined at one grain. */
   INCOMPATIBLE_GRAIN(400),
+  /** The tenant decided that this figure is not given out; the message says why. */
+  USAGE_BLOCKED(409),
   /** The caller is not authenticated or supplied invalid credentials. */
   UNAUTHORIZED(401),
   /** The caller may not access a metric, dimension, column or table. */

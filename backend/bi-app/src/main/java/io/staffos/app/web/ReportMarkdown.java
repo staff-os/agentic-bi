@@ -59,6 +59,7 @@ final class ReportMarkdown {
     m.section("结论");
     m.line(paragraph(report.path("conclusion").asString("")));
     m.claims(report.path("claims"));
+    m.notes(report.path("notes"));
     m.section("时间范围");
     m.periods(queries);
     m.filters(queries);
@@ -125,6 +126,16 @@ final class ReportMarkdown {
     for (JsonNode c : claims) {
       boolean inferred = "INFERENCE".equals(c.path("kind").asString(""));
       line(i++ + ". " + (inferred ? "（推断）" : "") + text(c.path("text")));
+    }
+  }
+
+  private void notes(JsonNode notes) {
+    if (notes.isEmpty()) {
+      return;
+    }
+    section("使用说明");
+    for (JsonNode n : notes) {
+      line("- " + text(n));
     }
   }
 

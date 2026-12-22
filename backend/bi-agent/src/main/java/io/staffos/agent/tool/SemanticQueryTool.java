@@ -63,7 +63,17 @@ public final class SemanticQueryTool implements AnalysisTool {
     return new ToolOutput(
         "查询返回 " + r.rowCount() + " 行",
         evidence,
-        Map.of("result", r, "lineage", r.lineage(), "sql", r.sql(), "freshness", r.freshness()),
+        Map.of(
+            "result",
+            r,
+            "lineage",
+            r.lineage(),
+            "sql",
+            r.sql(),
+            "freshness",
+            r.freshness(),
+            "notes",
+            r.notes()),
         false);
   }
 }

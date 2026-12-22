@@ -12,6 +12,7 @@ import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -170,7 +171,7 @@ public class McpTools {
     if (args.has("q")) {
       return discovery.search(scope, text(args, "q"));
     }
-    var model = models.current();
+    var model = models.current(scope.tenant());
     return Map.of(
         "items",
         model.metrics().stream()
@@ -194,7 +195,7 @@ public class McpTools {
         || input.path("metrics").size() > 10) {
       throw new IllegalArgumentException("请提供 sq/1 查询对象和 1 至 10 个指标");
     }
-    var model = models.current();
+    var model = models.current(scope.tenant());
     for (var m : input.path("metrics")) {
       if (!m.isString()
           || model
@@ -216,7 +217,7 @@ public class McpTools {
         "truncated",
         r.truncated() || r.rows().size() < r.rowCount(),
         "warnings",
-        r.warnings());
+        Stream.concat(r.warnings().stream(), r.notes().stream().map(n -> n.text())).toList());
   }
 
   private Object propose(String question, Scope scope) {
@@ -274,7 +275,7 @@ public class McpTools {
     }
     var data = json.valueToTree(report.get().payload());
     if (!scope.permissionFingerprint().equals(data.path("accessVersion").asString(""))
-        || models.current().version() != data.path("modelVersion").asLong(-1)) {
+        || models.current(scope.tenant()).version() != data.path("modelVersion").asLong(-1)) {
       throw new BiException(ErrorCode.PERMISSION_DENIED, "访问范围或口径已变化，请重新分析");
     }
     var review =

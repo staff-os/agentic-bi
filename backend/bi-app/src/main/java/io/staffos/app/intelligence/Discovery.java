@@ -43,7 +43,8 @@ public class Discovery {
     if (text == null || text.isBlank() || text.length() > 300) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请输入 1–300 字的检索词");
     }
-    return rank(new CatalogGraph(models.current(), scope), text, true, scope.tenant());
+    return rank(
+        new CatalogGraph(models.current(scope.tenant()), scope), text, true, scope.tenant());
   }
 
   private Matches rank(CatalogGraph graph, String text, boolean allowRemote, String tenant) {
@@ -112,9 +113,7 @@ public class Discovery {
             .limit(4)
             .map(x -> new ParseOutcome.Clarify.Option(x.name(), x.name()))
             .toList();
-    return options.isEmpty()
-        ? result
-        : new ParseOutcome.Clarify(c.question(), c.kind(), c.text(), options);
+    return options.isEmpty() ? result : c.withOptions(options);
   }
 
   public Neighborhood neighborhood(Scope scope, String key, int depth) {

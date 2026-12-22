@@ -4272,6 +4272,12 @@
           "lineage" : {
             "$ref" : "#/components/schemas/Lineage"
           },
+          "notes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UsageNote"
+            },
+            "type" : "array"
+          },
           "resultId" : {
             "type" : "string"
           },
@@ -4416,6 +4422,22 @@
           },
           "ok" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Repeated" : {
+        "properties" : {
+          "people" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "times" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4892,7 +4914,7 @@
             "type" : "string"
           },
           "status" : {
-            "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED" ],
+            "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED", "REVOKED" ],
             "type" : "string"
           },
           "tenant" : {
@@ -4906,12 +4928,34 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "METRIC_CALIBER", "DIMENSION_VALUE_ALIAS" ],
+            "enum" : [ "METRIC_CALIBER", "DIMENSION_VALUE_ALIAS", "METRIC_SYNONYM", "DIMENSION_SYNONYM" ],
             "type" : "string"
           },
           "updatedAt" : {
             "format" : "date-time",
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Signals" : {
+        "properties" : {
+          "oldest" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "remind" : {
+            "type" : "boolean"
+          },
+          "repeated" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Repeated"
+            },
+            "type" : "array"
+          },
+          "waiting" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5547,6 +5591,96 @@
         },
         "type" : "object"
       },
+      "UsageNote" : {
+        "properties" : {
+          "level" : {
+            "enum" : [ "BLOCK", "WARN", "NOTE" ],
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageRule" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "from" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "level" : {
+            "enum" : [ "BLOCK", "WARN", "NOTE" ],
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageRuleRequest" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "from" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "level" : {
+            "enum" : [ "BLOCK", "WARN", "NOTE" ],
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "minLength" : 1,
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "text" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "to" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "required" : [ "text" ],
+        "type" : "object"
+      },
       "UserGroup" : {
         "properties" : {
           "attrs" : {
@@ -5901,6 +6035,29 @@
             "type" : "string"
           },
           "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Word" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "meaning" : {
+            "type" : "string"
+          },
+          "revocable" : {
+            "type" : "boolean"
+          },
+          "shareable" : {
+            "type" : "boolean"
+          },
+          "shared" : {
+            "type" : "boolean"
+          },
+          "text" : {
             "type" : "string"
           }
         },
@@ -8358,6 +8515,106 @@
         "tags" : [ "evolution-controller" ]
       }
     },
+    "/api/v1/evolution/cards/{id}/revoke" : {
+      "post" : {
+        "operationId" : "revoke",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CardDecision"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettlementCard"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evolution-controller" ]
+      }
+    },
+    "/api/v1/evolution/cards/{id}/share" : {
+      "post" : {
+        "operationId" : "share",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettlementCard"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evolution-controller" ]
+      }
+    },
+    "/api/v1/evolution/signals" : {
+      "get" : {
+        "operationId" : "signals",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Signals"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evolution-controller" ]
+      }
+    },
+    "/api/v1/evolution/words" : {
+      "get" : {
+        "operationId" : "words",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Word"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evolution-controller" ]
+      }
+    },
     "/api/v1/freshness/datasets" : {
       "get" : {
         "operationId" : "listFreshness",
@@ -9315,7 +9572,7 @@
     },
     "/api/v1/models" : {
       "get" : {
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "responses" : {
           "200" : {
             "content" : {
@@ -9579,7 +9836,7 @@
     },
     "/api/v1/models/{id}" : {
       "delete" : {
-        "operationId" : "remove",
+        "operationId" : "remove_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -11024,7 +11281,7 @@
     },
     "/api/v1/schedules" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "responses" : {
           "200" : {
             "content" : {
@@ -11526,6 +11783,106 @@
           }
         },
         "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/rules" : {
+      "get" : {
+        "operationId" : "list_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/UsageRule"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "usage-rule-controller" ]
+      },
+      "post" : {
+        "operationId" : "add",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UsageRuleRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsageRule"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "usage-rule-controller" ]
+      }
+    },
+    "/api/v1/semantic/rules/{id}" : {
+      "delete" : {
+        "operationId" : "remove",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "usage-rule-controller" ]
+      },
+      "put" : {
+        "operationId" : "change",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UsageRuleRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsageRule"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "usage-rule-controller" ]
       }
     },
     "/api/v1/semantic/search" : {

@@ -4,6 +4,7 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.semantic.model.BusinessTerm;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -314,7 +315,13 @@ final class Unsupported {
     if (options.isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "没有识别到「" + word + "」这个维度，请调整后重新提问");
     }
-    return replace("没有识别到「" + word + "」这个维度，可以换成：", word, options);
+    return new ParseOutcome.Clarify(
+        "没有识别到「" + word + "」这个维度，可以换成：",
+        "replace",
+        word,
+        options,
+        true,
+        new ParseOutcome.Unrecognized(word, BusinessTerm.Kind.DIMENSION));
   }
 
   /** Names of the dimensions every metric can be split by. */
@@ -374,6 +381,6 @@ final class Unsupported {
 
   private static ParseOutcome.Clarify replace(
       String ask, String text, List<ParseOutcome.Clarify.Option> options) {
-    return new ParseOutcome.Clarify(ask, "replace", text, options, true);
+    return new ParseOutcome.Clarify(ask, "replace", text, options, true, null);
   }
 }

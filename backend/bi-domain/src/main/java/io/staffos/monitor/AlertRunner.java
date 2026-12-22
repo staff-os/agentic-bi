@@ -68,6 +68,9 @@ final class AlertRunner {
       if (e.code() == ErrorCode.PERMISSION_DENIED) {
         return new RecipientResult(p.userId(), Status.SKIPPED, "无权查看该指标");
       }
+      if (e.code() == ErrorCode.USAGE_BLOCKED) {
+        return new RecipientResult(p.userId(), Status.SKIPPED, e.getMessage());
+      }
       return new RecipientResult(p.userId(), Status.FAILED, e.getMessage());
     } catch (RuntimeException e) {
       return new RecipientResult(p.userId(), Status.FAILED, "检查失败");

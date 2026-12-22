@@ -72,6 +72,8 @@ bi:
       - 100.100.100.200
     max-tables: 5000
     preview-rows: 50
+  semantic:
+    terms: ${BI_SEMANTIC_TERMS:true}
   platform:
     timezone: Asia/Shanghai
     fiscal-start-month: 4

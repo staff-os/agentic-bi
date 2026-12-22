@@ -46,6 +46,16 @@ public record Dimension(
         .findFirst();
   }
 
+  /** The same dimension with one more synonym. */
+  public Dimension withSynonym(String synonym) {
+    if (synonyms.contains(synonym)) {
+      return this;
+    }
+    List<String> next = new java.util.ArrayList<>(synonyms);
+    next.add(synonym);
+    return new Dimension(key, name, next, domain, type, parent, values);
+  }
+
   /** The same dimension with one more alias on a value (creates the value when missing). */
   public Dimension withValueAlias(String value, String alias) {
     List<DimensionValue> next = new java.util.ArrayList<>();

@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An immutable snapshot of the semantic layer. Each change produces a new snapshot with a higher
@@ -25,6 +26,9 @@ public final class SemanticModel {
   private final Map<String, BusinessEvent> events;
   private final Map<String, UserMemory> userMemories;
   private final List<RowPolicy> rowPolicies;
+  private final Map<String, BusinessTerm> terms;
+  private final Map<String, UsageRule> rules;
+  private final Map<String, SemanticModel> views = new java.util.concurrent.ConcurrentHashMap<>();
 
   private SemanticModel(Builder b) {
     this.version = b.version;
@@ -39,6 +43,8 @@ public final class SemanticModel {
     this.events = io.staffos.common.Copies.map(b.events);
     this.userMemories = io.staffos.common.Copies.map(b.userMemories);
     this.rowPolicies = List.copyOf(b.rowPolicies);
+    this.terms = io.staffos.common.Copies.map(b.terms);
+    this.rules = io.staffos.common.Copies.map(b.rules);
   }
 
   public long version() {
@@ -165,6 +171,61 @@ public final class SemanticModel {
     return rowPolicies;
   }
 
+  /** Every tenant's terms; reads on behalf of a user go through {@link #forTenant}. */
+  public Collection<BusinessTerm> terms() {
+    return terms.values();
+  }
+
+  public Optional<BusinessTerm> term(String id) {
+    return Optional.ofNullable(terms.get(id));
+  }
+
+  /** The usage rules a tenant wrote. */
+  public List<UsageRule> rules(String tenant) {
+    return rules.values().stream().filter(r -> r.tenant().equals(tenant)).toList();
+  }
+
+  public Collection<UsageRule> rules() {
+    return rules.values();
+  }
+
+  public Optional<UsageRule> rule(String id) {
+    return Optional.ofNullable(rules.get(id));
+  }
+
+  /**
+   * This snapshot in the words of one tenant: its terms are synonyms and aliases like any other. It
+   * has the same version and is for reading questions, searching and showing the catalog. Never
+   * publish from it, that would hand one tenant's words to all others.
+   */
+  public SemanticModel forTenant(String tenant) {
+    return views.computeIfAbsent(tenant, this::inWordsOf);
+  }
+
+  private SemanticModel inWordsOf(String tenant) {
+    List<BusinessTerm> own = terms.values().stream().filter(t -> t.visibleTo(tenant)).toList();
+    if (own.isEmpty()) {
+      return this;
+    }
+    Builder b = toBuilder().version(version);
+    b.terms.clear();
+    for (BusinessTerm t : own) {
+      // 指标、维度或取值可能已被删除，此时用词不再起作用。
+      switch (t.kind()) {
+        case METRIC -> b.metrics.computeIfPresent(t.target(), (k, m) -> m.withSynonym(t.text()));
+        case DIMENSION ->
+            b.dimensions.computeIfPresent(t.target(), (k, d) -> d.withSynonym(t.text()));
+        default ->
+            b.dimensions.computeIfPresent(t.target(), (k, d) -> withValue(d, t.value(), t.text()));
+      }
+    }
+    return b.build();
+  }
+
+  private static Dimension withValue(Dimension d, @Nullable String value, String text) {
+    return value == null || d.findValue(value).isEmpty() ? d : d.withValueAlias(value, text);
+  }
+
   /** A builder seeded with this snapshot and version + 1. */
   public Builder toBuilder() {
     Builder b = new Builder();
@@ -180,6 +241,8 @@ public final class SemanticModel {
     b.events.putAll(events);
     b.userMemories.putAll(userMemories);
     b.rowPolicies.addAll(rowPolicies);
+    b.terms.putAll(terms);
+    b.rules.putAll(rules);
     return b;
   }
 
@@ -201,6 +264,8 @@ public final class SemanticModel {
     private final Map<String, BusinessEvent> events = new LinkedHashMap<>();
     private final Map<String, UserMemory> userMemories = new LinkedHashMap<>();
     private final List<RowPolicy> rowPolicies = new java.util.ArrayList<>();
+    private final Map<String, BusinessTerm> terms = new LinkedHashMap<>();
+    private final Map<String, UsageRule> rules = new LinkedHashMap<>();
 
     private static <T> Map<String, T> index(Collection<T> items, Function<T, String> key) {
       return items.stream()
@@ -264,6 +329,36 @@ public final class SemanticModel {
 
     public Builder rowPolicies(Collection<RowPolicy> items) {
       rowPolicies.addAll(items);
+      return this;
+    }
+
+    public Builder terms(Collection<BusinessTerm> items) {
+      terms.putAll(index(items, BusinessTerm::id));
+      return this;
+    }
+
+    public Builder rules(Collection<UsageRule> items) {
+      rules.putAll(index(items, UsageRule::id));
+      return this;
+    }
+
+    public Builder putTerm(BusinessTerm t) {
+      terms.put(t.id(), t);
+      return this;
+    }
+
+    public Builder removeTerm(String id) {
+      terms.remove(id);
+      return this;
+    }
+
+    public Builder putRule(UsageRule r) {
+      rules.put(r.id(), r);
+      return this;
+    }
+
+    public Builder removeRule(String id) {
+      rules.remove(id);
       return this;
     }
 

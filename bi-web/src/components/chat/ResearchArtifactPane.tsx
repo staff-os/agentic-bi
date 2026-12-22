@@ -25,6 +25,7 @@ import { defaultView, sourceNames, type Turn } from '../../lib/workspace'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { ResultTable } from '../ResultTable'
+import { UsageHints, UsageWarnings } from '../UsageNotes'
 import { DownloadReport } from './DownloadReport'
 
 type ArtifactTab = 'report' | 'table' | 'lineage'
@@ -360,6 +361,13 @@ export function ResearchArtifactPane({
               )}
             </div>
 
+            {snapshot.report?.notes?.map((n) => (
+              <p key={n} className="warning m-0" role="note">
+                {n}
+              </p>
+            ))}
+            {!snapshot.report && <UsageWarnings notes={snapshot.result?.notes} />}
+
             {kpis.length > 0 && (
               <div className="grid grid-cols-3 gap-2.5">
                 {kpis.map((k) => (
@@ -418,6 +426,8 @@ export function ResearchArtifactPane({
                 </div>
               </div>
             )}
+
+            {!snapshot.report && <UsageHints notes={snapshot.result?.notes} />}
 
             {regularClaims.length > 0 && (
               <div className="flex flex-col gap-2">

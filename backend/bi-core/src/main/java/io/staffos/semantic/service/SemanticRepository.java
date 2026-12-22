@@ -12,6 +12,11 @@ public interface SemanticRepository {
   /** The current snapshot. */
   SemanticModel current();
 
+  /** The current snapshot in the words of one tenant; for reading only. */
+  default SemanticModel current(String tenant) {
+    return current().forTenant(tenant);
+  }
+
   /**
    * Applies a change and publishes the result as the next version.
    *

@@ -22,7 +22,7 @@ class ReviewAgentTest {
           "fp1");
 
   private AnalysisReport report(List<Claim> claims, Evidence... evidence) {
-    return new AnalysisReport("t", "c", claims, List.of(evidence));
+    return new AnalysisReport("t", "c", claims, List.of(evidence), List.of());
   }
 
   private static Claim fact(String text, Figure... figures) {

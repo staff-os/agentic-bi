@@ -7,7 +7,9 @@ public enum CardStatus {
   /** Became a caliber draft; metric review decides. */
   VERIFYING,
   ACTIVE,
-  REJECTED;
+  REJECTED,
+  /** Was in use and taken back. */
+  REVOKED;
 
   /** Still waits for a decision. */
   public boolean open() {

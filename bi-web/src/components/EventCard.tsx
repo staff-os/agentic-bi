@@ -43,6 +43,7 @@ import {
 } from '../lib/workspace'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
+import { UsageWarnings } from './UsageNotes'
 import { AnswerAlert } from './chat/AnswerAlert'
 import { DownloadReport } from './chat/DownloadReport'
 import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
@@ -183,6 +184,11 @@ function ReportCard({ event }: { event: SessionEvent }) {
       <p className="conclusion bi-callout-stripe m-0 text-[13.5px] leading-relaxed font-medium text-foreground">
         {report.conclusion}
       </p>
+      {report.notes?.map((n) => (
+        <p key={n} className="warning m-0" role="note">
+          {n}
+        </p>
+      ))}
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
         {report.claims.map((c, i) => (
           <li
@@ -473,6 +479,8 @@ function AnswerCard({
         )
       )}
 
+      {result && <UsageWarnings notes={result.notes} />}
+
       {result && hasChart && (
         <div
           className="view-switch inline-flex w-fit items-center gap-1 rounded-xl bg-surface-secondary p-1"
@@ -514,7 +522,7 @@ function AnswerCard({
         </div>
       )}
 
-      {result && <ResultTable result={result} rowsHidden={hasChart && view === 'chart'} />}
+      {result && <ResultTable result={result} rowsHidden={hasChart && view === 'chart'} warned />}
 
       {suggestions.length > 0 && (
         <div

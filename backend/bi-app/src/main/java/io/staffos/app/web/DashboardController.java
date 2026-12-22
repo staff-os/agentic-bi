@@ -324,7 +324,7 @@ public class DashboardController {
   }
 
   private static DataView view(WidgetData d, Scope scope) {
-    QueryResult r = Access.canSeeSql(scope) ? d.result() : QueryController.masked(d.result());
+    QueryResult r = Access.canSeeSql(scope) ? d.result() : d.result().withoutSql();
     return new DataView(r, d.applied(), d.ignored(), d.timeFollowed(), d.drill(), d.notices());
   }
 }

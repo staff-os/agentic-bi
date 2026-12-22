@@ -5,9 +5,11 @@ import { api } from '../lib/api'
 import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
 import { formatTime } from '../lib/datasource'
 import { percent, type CaliberReview } from '../lib/metrics'
+import type { Signals } from '../lib/settlement'
 import type { VerifiedQuestion } from '../lib/verified'
 import { SettlementCards } from './SettlementCards'
 import { PageHeader, PageShell, StatusChip } from './ui'
+import { UsageRules } from './UsageRules'
 import { CorrectionDialog, VerifiedQuestionList } from './VerifiedQuestions'
 
 /** Recent down-rated answers, to see what the question answering gets wrong and correct it. */
@@ -125,6 +127,31 @@ function FeedbackList({
   )
 }
 
+/** Says when cards and complaints pile up, and which complaint keeps coming back. */
+function Reminder() {
+  const [signals, setSignals] = useState<Signals | null>(null)
+  useEffect(() => {
+    // 提醒取不到时不影响页面其他部分。
+    api.signals().then(setSignals, () => setSignals(null))
+  }, [])
+  if (!signals || (!signals.remind && signals.repeated.length === 0)) return null
+  return (
+    <div className="warning mb-6 flex flex-col gap-1" role="note" aria-label="待处理提醒">
+      {signals.remind && (
+        <p className="bi-num m-0">
+          有 {signals.waiting} 项沉淀卡片和差评待处理
+          {signals.oldest && `，最早的一项来自 ${formatTime(signals.oldest)}`}。
+        </p>
+      )}
+      {signals.repeated.map((r) => (
+        <p key={r.text} className="bi-num m-0">
+          {r.people} 人在 {r.times} 条差评中提到「{r.text}」，可以考虑新增使用说明。
+        </p>
+      ))}
+    </div>
+  )
+}
+
 /** Metric caliber changes waiting for a second steward. */
 function MetricReviews({ onOpenMetric }: { onOpenMetric?: (key: string) => void }) {
   const [rows, setRows] = useState<CaliberReview[] | null>(null)
@@ -208,7 +235,8 @@ function MetricReviews({ onOpenMetric }: { onOpenMetric?: (key: string) => void 
 
 /**
  * The data steward's queue: metric caliber changes to review, caliber and alias proposals from
- * conversations, the answers users rated down and the verified questions made from them.
+ * conversations, the answers users rated down, the verified questions made from them and what to tell
+ * the readers of the figures.
  */
 export function StewardView({
   onAsk,
@@ -221,7 +249,7 @@ export function StewardView({
     <PageShell className="steward">
       <PageHeader
         title="口径治理"
-        subtitle="集中评审指标口径变更、处理对话沉淀的口径/同义词提案，并追踪用户反馈的问数偏差。"
+        subtitle="集中评审指标口径变更、处理对话沉淀的口径/同义词提案，追踪用户反馈的问数偏差，并维护使用说明。"
       />
       {error && (
         <Alert status="danger" className="mb-4" role="alert">
@@ -230,6 +258,7 @@ export function StewardView({
           </Alert.Content>
         </Alert>
       )}
+      {!error && <Reminder />}
       {!error && <MetricReviews onOpenMetric={onOpenMetric} />}
 
       <SettlementCards onOpenMetric={onOpenMetric} onError={setError} />
@@ -238,6 +267,7 @@ export function StewardView({
         <>
           <FeedbackList onAsk={onAsk} onPublished={() => setPublishes((n) => n + 1)} />
           <VerifiedQuestionList key={publishes} />
+          <UsageRules />
         </>
       )}
     </PageShell>

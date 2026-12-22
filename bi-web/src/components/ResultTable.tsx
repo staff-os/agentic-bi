@@ -1,6 +1,7 @@
 import { formatCell } from '../lib/format'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
+import { UsageHints, UsageWarnings } from './UsageNotes'
 
 /** Result rows with column labels, units and caliber lineage; only the lineage when rowsHidden. */
 export function ResultTable({
@@ -8,6 +9,7 @@ export function ResultTable({
   rowsHidden = false,
   scroll = false,
   limitNote = true,
+  warned = false,
 }: {
   result: QueryResult
   rowsHidden?: boolean
@@ -15,9 +17,12 @@ export function ResultTable({
   scroll?: boolean
   /** Say here that rows are missing; dashboards say it themselves, with their own row limit. */
   limitNote?: boolean
+  /** The usage warnings already stand above, next to the chart. */
+  warned?: boolean
 }) {
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
+      {!warned && <UsageWarnings notes={result.notes} />}
       {!rowsHidden && (
         <div
           className={`bi-table-wrap ${scroll ? 'bi-table-scroll' : ''}`}
@@ -56,6 +61,7 @@ export function ResultTable({
           </span>
         )}
       </p>
+      <UsageHints notes={result.notes} />
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
         <p key={w} className="warning m-0" role="note">

@@ -252,7 +252,7 @@ public final class AgentService {
     if (keys.size() > Ask.MAX_DATASETS) {
       throw new BiException(ErrorCode.INVALID_QUERY, "最多限定 " + Ask.MAX_DATASETS + " 个数据集");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope.tenant());
     if (keys.isEmpty()) {
       return List.of();
     }
@@ -291,7 +291,7 @@ public final class AgentService {
       Turn turn,
       List<String> datasets,
       String modelId) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope.tenant());
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
@@ -329,6 +329,15 @@ public final class AgentService {
       }
       if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
         offerAlternatives(sessionId, message, u, model, limited, scope);
+        return;
+      }
+      if (e.code() == ErrorCode.USAGE_BLOCKED) {
+        clarify(
+            sessionId,
+            message,
+            alternatives.without(
+                message, u.frame(), model, scope, e, f -> planning.answerable(f, model, scope)),
+            model.version());
         return;
       }
       throw e;
@@ -382,6 +391,9 @@ public final class AgentService {
     payload.put("text", c.text());
     payload.put("original", original);
     payload.put("options", c.options());
+    if (c.unrecognized() != null) {
+      payload.put("unrecognized", c.unrecognized());
+    }
     payload.put("modelVersion", version);
     events.append(sessionId, EventType.CLARIFICATION, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
@@ -410,7 +422,7 @@ public final class AgentService {
       List<String> datasets,
       Turn.@Nullable Choice choice,
       String modelId) {
-    SemanticModel full = semantics.current();
+    SemanticModel full = semantics.current(scope.tenant());
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
     if (local != null) {
@@ -502,7 +514,7 @@ public final class AgentService {
     return planning.variables(
         skills.skill("weekly-business-report").orElseThrow(),
         null,
-        semantics.current(),
+        semantics.current(scope.tenant()),
         scope,
         options);
   }
@@ -527,7 +539,10 @@ public final class AgentService {
     // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
     limitedTo(st.datasets(), scope);
     TaskGraph g =
-        edits.apply(planId, st.graph(), DatasetLimits.limitTo(semantics.current(), st.datasets()));
+        edits.apply(
+            planId,
+            st.graph(),
+            DatasetLimits.limitTo(semantics.current(scope.tenant()), st.datasets()));
     PlanState accepted =
         new PlanState(
             st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);
@@ -635,22 +650,7 @@ public final class AgentService {
   }
 
   private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {
-    if (scope.hasRole("sql_explorer")) {
-      return r;
-    }
-    return new QueryResult(
-        r.status(),
-        r.columns(),
-        r.rows(),
-        r.total(),
-        r.rowCount(),
-        r.truncated(),
-        r.resultId(),
-        r.lineage().withoutSqlParams(),
-        r.warnings(),
-        r.cached(),
-        "",
-        r.freshness());
+    return scope.hasRole("sql_explorer") ? r : r.withoutSql();
   }
 
   private static List<Map<String, Object>> stepLineages(

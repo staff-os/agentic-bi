@@ -22,9 +22,13 @@ import io.staffos.agent.tool.ToolBox;
 import io.staffos.agent.tool.WriteReportTool;
 import io.staffos.evolution.AskedQuestions;
 import io.staffos.evolution.EvolutionService;
+import io.staffos.evolution.FeedbackSignals;
+import io.staffos.evolution.ProposalMiner;
 import io.staffos.evolution.ProposalStore;
 import io.staffos.evolution.SemanticCheck;
+import io.staffos.evolution.WordChoices;
 import io.staffos.governance.limits.ResourceLimits;
+import io.staffos.guidance.UsageRuleService;
 import io.staffos.metrics.MetricChangeStore;
 import io.staffos.metrics.MetricService;
 import io.staffos.query.QueryService;
@@ -186,6 +190,30 @@ public class AgentConfig {
       Clock clock) {
     return new EvolutionService(
         semantics, store, check, new MetricCaliberProposals(semantics, metrics, changes), clock);
+  }
+
+  @Bean
+  ProposalMiner proposalMiner(
+      SemanticRepository semantics,
+      WordChoices choices,
+      EvolutionService evolution,
+      QueryService queries,
+      Clock clock) {
+    return new ProposalMiner(semantics, choices, evolution, queries, clock);
+  }
+
+  @Bean
+  FeedbackSignals feedbackSignals(
+      EvolutionService evolution,
+      AnswerFeedbackStore feedback,
+      SemanticRepository semantics,
+      Clock clock) {
+    return new FeedbackSignals(evolution, feedback, semantics, clock);
+  }
+
+  @Bean
+  UsageRuleService usageRuleService(SemanticRepository semantics) {
+    return new UsageRuleService(semantics);
   }
 
   @Bean

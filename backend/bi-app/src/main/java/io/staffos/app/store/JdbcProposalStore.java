@@ -7,6 +7,8 @@ import io.staffos.evolution.CardType;
 import io.staffos.evolution.CheckReport;
 import io.staffos.evolution.ProposalStore;
 import io.staffos.evolution.SettlementCard;
+import io.staffos.evolution.WordChoices;
+import io.staffos.semantic.model.BusinessTerm;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -19,11 +21,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Settlement cards in semantic_proposal, and the messages behind them. */
 @Component
-public class JdbcProposalStore implements ProposalStore, AskedQuestions {
+public class JdbcProposalStore implements ProposalStore, AskedQuestions, WordChoices {
   /** Cards shown in the queue. */
   private static final int MAX_LISTED = 200;
 
@@ -163,6 +166,62 @@ public class JdbcProposalStore implements ProposalStore, AskedQuestions {
         .map(p -> json.readTree(p).path("standalone").asString(""))
         .filter(q -> !q.isBlank())
         .toList();
+  }
+
+  /** A clarification about an unknown word, with the message that came next. */
+  private static final String CHOICES =
+      """
+       FROM session_event e
+       JOIN chat_session s ON s.id = e.session_id
+       JOIN session_event n ON n.session_id = e.session_id AND n.type = 'user_message'
+         AND n.seq = (SELECT MIN(x.seq) FROM session_event x
+           WHERE x.session_id = e.session_id AND x.seq > e.seq AND x.type = 'user_message')
+       WHERE e.type = 'clarification' AND e.created_at >= ?
+         AND e.payload LIKE '%"unrecognized":%' AND n.payload LIKE '%"choice":%'
+      """;
+
+  @Override
+  public List<String> tenants(Instant since) {
+    return jdbc.sql("SELECT DISTINCT s.tenant" + CHOICES)
+        .param(Timestamp.from(since))
+        .query(String.class)
+        .list();
+  }
+
+  @Override
+  public List<Choice> choices(String tenant, Instant since, int limit) {
+    return jdbc
+        .sql(
+            "SELECT e.session_id, s.owner AS person, e.payload AS asked, n.payload AS picked,"
+                + " n.created_at"
+                + CHOICES
+                + " AND s.tenant = ? ORDER BY n.created_at DESC, n.session_id, n.seq LIMIT ?")
+        .params(Timestamp.from(since), tenant, limit)
+        .query((rs, i) -> choice(rs))
+        .list()
+        .stream()
+        .flatMap(Optional::stream)
+        .toList();
+  }
+
+  private Optional<Choice> choice(ResultSet rs) throws SQLException {
+    JsonNode asked = json.readTree(rs.getString("asked"));
+    JsonNode unknown = asked.path("unrecognized");
+    String label = json.readTree(rs.getString("picked")).path("choice").asString("");
+    String word = unknown.path("word").asString("");
+    for (JsonNode option : asked.path("options")) {
+      if (!word.isBlank() && option.path("label").asString("").equals(label)) {
+        return Optional.of(
+            new Choice(
+                rs.getString("session_id"),
+                rs.getString("person"),
+                word,
+                BusinessTerm.Kind.valueOf(unknown.path("kind").asString("METRIC")),
+                option.path("value").asString(""),
+                rs.getTimestamp("created_at").toInstant()));
+      }
+    }
+    return Optional.empty();
   }
 
   private SettlementCard card(ResultSet rs, int n) throws SQLException {

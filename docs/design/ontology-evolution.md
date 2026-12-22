@@ -1,6 +1,6 @@
 # 语义层持续改进方案：借鉴 auto-ontology 与 EvoOntology
 
-> 第一阶段（第 5 节）已实现，第二阶段起仍是设计提案。第 2 节描述的是实现第一阶段之前的情况，基于仓库 `351d96c`。
+> 第一阶段（第 5 节）和第二阶段（6.1、6.2）已实现，第三阶段起仍是设计提案。第 2 节描述的是实现第一阶段之前的情况，基于仓库 `351d96c`。
 >
 > 对照对象：[NVIDIA/auto-ontology](https://github.com/NVIDIA/auto-ontology) `9d6a8d69`（Apache-2.0）和 [ruc-datalab/EvoOntology](https://github.com/ruc-datalab/EvoOntology) `379f611`（MIT）。只读了代码和文档，没有运行这两个项目，文中引用的效果数字是作者自报。
 
@@ -198,61 +198,65 @@
 
 ## 6. 后续阶段
 
-### 6.1 第二阶段：业务用词和使用说明
+### 6.1 第二阶段：业务用词和使用说明（已实现）
 
-**租户自己的用词。** 现在的别名写进共享的 `Dimension`，A 租户的说法会影响 B 租户，也会出现在 B 的目录里。新增对象：
+**租户自己的用词。** 以前的别名写进共享的 `Dimension`，A 租户的说法会影响 B 租户，也会出现在 B 的目录里。现在单独保存：
 
 ```java
 /** 某个租户对指标、维度或取值的叫法。tenant 为空表示所有租户共用。 */
 record BusinessTerm(
-    String id, @Nullable String tenant, TermKind kind,   // METRIC、DIMENSION、VALUE
-    String target, @Nullable String value, String text,
-    TermStatus status, String proposalId) {}
+    String id, @Nullable String tenant, Kind kind,   // METRIC、DIMENSION、VALUE
+    String target, @Nullable String value, String text) {}
 ```
 
-`SemanticModel.forTenant(tenant)` 把用词合并进指标和维度，按语义版本和租户缓存，供解析、搜索和目录使用。好处是撤销时只需停用一条记录，补上了别名目前不能撤销的缺口。已有别名保持不变。设为共用需要平台管理员操作。
+- `id` 就是沉淀卡片的编号。模型里有这条记录就是在用，撤销就是删除记录，过程和理由留在卡片上，因此没有单独的状态字段。
+- `SemanticModel.forTenant(tenant)` 把用词合并进指标和维度，结果按语义版本和租户缓存，供解析、搜索、目录和 MCP 使用。合并后的模型只能读，不能用来发布。
+- 第一阶段之前已写入 `Dimension` 的别名保持不变，对所有租户生效。
+- 数据管理员可以撤销本租户的用词，撤销后问题恢复原来的理解。再次有人提出时可以重新生成卡片。
+- 平台管理员可以把本租户的用词设为所有租户共用。系统先检查它是否影响其他租户。有影响时只说明不能共用，不透露对方的用词和问句。共用后只有平台管理员能撤销。
 
-**使用说明。** 新增对象：
+**使用说明。**
 
 ```java
 record UsageRule(
-    String id, @Nullable String tenant, String text,
+    String id, String tenant, String text,
     List<String> metrics, List<String> dimensions,       // 适用对象
     @Nullable LocalDate from, @Nullable LocalDate to,    // 涉及的数据日期
-    List<String> triggers, RuleLevel level,              // NOTE、WARN、BLOCK
-    String proposalId) {}
+    Level level, String updatedBy) {}                    // BLOCK、WARN、NOTE
 ```
 
 | 级别 | 效果 | 例子 |
 | --- | --- | --- |
-| 说明 | 回答下方显示 | “退款金额按退款完成日统计” |
-| 提醒 | 回答上方显示，导出和周报同样带上 | “3 月 1 日至 5 日线下数据不完整” |
-| 拦截 | 不给数字，说明原因和可选问法 | “转化率不支持按门店查看” |
+| 说明 | 显示在回答和自助分析结果下方 | “退款金额按退款完成日统计” |
+| 提醒 | 显示在数字上方，看板、导出、报告、周报和 MCP 同样带上 | “3 月 1 日至 5 日线下数据不完整” |
+| 拦截 | 不给数字，说明原因和可以改问的问题 | “转化率不支持按门店查看” |
 
-匹配只看最终查询里的指标、维度和日期。触发词只能用来缩小范围，不能单独触发拦截，否则一句无关的话就会让问题答不了。规则数量和文字长度设上限，用户只看到自己有权查看的对象的规则。
+- 查询用到任意一个所选指标、任意一个所选维度（没选的一类不作要求），并且取数日期与说明的日期有重叠时才匹配。日期包含对比期。维度用作拆分或筛选都算。对组成指标的说明同样适用于由它计算的复合指标。
+- 说明不改变任何数字，也不进入结果缓存，命中缓存时显示的是当前说明。
+- 设计时考虑过触发词，实现时去掉了：同一个查询在问答、导出和周报中必须得到相同的说明，而导出和周报没有用户的原话。
+- 说明只属于一个租户，不能共用。每租户最多 100 条，每条最多 200 字，每个回答最多显示 3 条，级别高的优先。看不到所涉指标或维度的用户，也看不到这条说明。
+- 看板卡片只显示提醒，不显示说明级别的内容。被拦截的看板组件、订阅和告警会给出原因。
 
-`SharedSemantics.Snapshot` 增加这两个列表，读取旧快照时缺失按空处理。滚动升级时，旧实例写快照会丢掉新字段，因此先发布能读写新字段的版本，再打开写入开关 `BI_SEMANTIC_TERMS`。
+**快照与升级。** `SharedSemantics` 的快照增加 `terms` 和 `rules`，读取旧快照时缺失按空处理。滚动升级时，旧版本实例写快照会丢掉新字段。多实例滚动升级时，先设 `BI_SEMANTIC_TERMS=false` 部署新版本，全部实例更新后再改为 `true`。单实例部署不用处理，开关默认打开。关闭时仍会读取已有用词和说明，只是不能新增、修改或撤销。
 
-### 6.2 第二阶段：从问答中发现该补什么
+### 6.2 第二阶段：从问答中发现该补什么（已实现）
 
-新增定时任务 `ProposalMiner`，先只用确定性规则：
+`ProposalMiner` 每小时运行一次（`bi.semantic.suggest`），只用确定性规则，不调用大模型：
 
-| 信号 | 建议 | 条件 |
+| 信号 | 结果 | 条件 |
 | --- | --- | --- |
-| 没识别到指标，用户随后选择了某个指标 | 把没识别的词加为该指标的同义词 | 至少 2 人、3 次，且 80% 以上选了同一个 |
-| 没识别到维度，用户改用某个维度 | 维度同义词 | 同上 |
-| 差评原因为“指标不对”，随后被管理员修正 | 加入同义词或使用说明 | 有管理员修正过的已验证问句 |
-| 同一说明在多条差评留言中出现 | 提醒管理员考虑新增说明 | 只提醒，不自动写内容 |
+| 没识别到指标，用户随后选择了某个指标 | 指标同义词卡片 | 近 90 天至少 2 人、3 次，且 80% 以上选了同一个 |
+| 没识别到维度，用户改用某个维度 | 维度同义词卡片 | 同上 |
+| 管理员把含有生词的差评问句修正为已验证问句，且只涉及一个指标 | 指标同义词卡片 | 有一条生效中的修正即可 |
+| 同一留言在多条差评中出现 | 在口径治理页提醒考虑新增说明 | 至少 2 人、3 次，只提醒，不自动写内容 |
 
-`ParseOutcome.Clarify.text` 在没识别到指标时保存的是整句话，需要增加单独的“未识别词”字段，挖掘才有依据。
+- 澄清事件增加 `unrecognized`（未识别的词和类型）。没识别到指标时，只有整句恰好剩下一个生词才记录，多个生词无法判断对应关系。
+- 用户选完指标后，系统仍会提示没读懂的词，不会悄悄忽略，所以挖掘只看第一次选择。
+- 卡片写明是哪个词、随后选了什么，不保存用户的原问题。重复运行不会重复生成。撤销或驳回以前的选择不再作为依据。
+- 卡片和对话中产生的一样，必须经过冲突检查和改前改后对比，由数据管理员确认。
+- 待处理的卡片，加上管理员上次处理之后的差评，达到 30 项或最早一项超过 7 天时，在口径治理页提醒。
 
-积累 30 条未处理的问题，或距上次处理超过 7 天，在口径治理页显示提醒。大模型归纳放在规则版本验证有效之后，并且只能生成卡片。
-
-每张卡片标明问题出在哪里，避免什么都用同义词解决：
-
-- **语义内容**：缺同义词、说明或口径。生成卡片。
-- **解析规则**：词都认识，但条件组合理解错了。导出为评测集候选题，由开发处理。
-- **数据模型**：缺维度或缺数据集。转给建模人员。
+**没有实现的部分。** 原设计要求标明问题出在语义内容、解析规则还是数据模型。目前自动生成的都是语义内容类建议，后两类无法用确定性规则可靠判断，仍由管理员看差评后决定。大模型归纳同样没有加入。
 
 ### 6.3 第三阶段：回答时用上这些知识
 
@@ -274,7 +278,11 @@ record UsageRule(
 | `GET /api/v1/evolution/cards` | 已实现。增加提到的人数和次数、检查结果、处理人和理由，删除 `replay` |
 | `POST /api/v1/evolution/cards/{id}/check` | 已实现。检查别名并保存结果 |
 | `POST /api/v1/evolution/cards/{id}/confirm`、`/reject` | 已实现。可带 `{note}`，检查未通过或结果有变返回 409 |
-| `POST /api/v1/evolution/cards/{id}/activate`、`/rollback` | 已删除。第二阶段为用词和说明重新提供撤销 |
+| `POST /api/v1/evolution/cards/{id}/activate`、`/rollback` | 已删除 |
+| `GET /api/v1/evolution/words` | 已实现。本租户在用的业务用词 |
+| `POST /api/v1/evolution/cards/{id}/revoke`、`/share` | 已实现。撤销用词，或设为所有租户共用（仅平台管理员） |
+| `GET /api/v1/evolution/signals` | 已实现。待处理提醒和反复出现的差评留言 |
+| `/api/v1/semantic/rules` | 已实现。使用说明的查看、新增、修改和删除 |
 | MCP `semantic_resolve` | 第三阶段新增，只读 |
 
 同步更新 `bi-api-contract/openapi.json`。
@@ -316,7 +324,7 @@ record UsageRule(
 
 - 已有：`EvolutionServiceTest`、`SemanticModelTest`、`VerifiedQuestionServiceTest`、`VerifiedQuestionApiTest`、`QuestionEvaluationTest`、`QuestionParserTest`、`MetricApiTest`、`DatasetApiTest`、`PermissionApiTest`、`GovernanceApiTest`、`ArchitectureTest`，以及 `@verified-question`、`@metric-access`。
 - 第一阶段新增：`TermConflictsTest`、`SettlementApiTest`、`JoinKeysTest`、`settlement.test.ts` 和浏览器场景 `@semantic-proposal`。`EvolutionServiceTest`、`GovernanceApiTest`、`FreshnessHooksTest` 已按新流程更新。
-- 第二阶段起需要：旧快照读取测试、新旧实例滚动升级测试。
+- 第二阶段新增：`UsageRulesTest`、`ProposalMinerTest`、`BusinessWordsApiTest`（含旧快照读取和写入开关）、`usage.test.ts`，以及浏览器场景 `@semantic-words`、`@usage-rules`。
 
 ## 9. 风险与待定事项
 
@@ -326,7 +334,7 @@ record UsageRule(
 | 规则解析器通过，但大模型解析变差 | 第一阶段明确只保证规则解析。大模型保留现有校验和回退，第三阶段用评测集单独比较 |
 | 题目过多，检查太慢 | 每租户已验证问句上限为 500 条，点赞和近期提问也有上限。超过 20 秒则停止，卡片保持待确认 |
 | 恶意或误说的话被反复提出 | 需要多人多次才成为挖掘建议，被拒绝的内容 180 天内不再提出 |
-| 使用说明越积越多 | 每个回答最多显示 3 条，支持结束日期，长期未匹配的提示清理 |
+| 使用说明越积越多 | 每个回答最多显示 3 条，支持结束日期，每租户最多 100 条。长期未匹配的提示清理尚未实现 |
 
 **需要产品确认**：用词默认只对本租户生效（本方案的建议），还是继续由所有租户共用。只有一个租户时没有区别。此事影响第二阶段的数据结构，不影响第一阶段。
 

@@ -3,7 +3,9 @@ import {
   aliasStep,
   checkSummary,
   mentioned,
+  isAlias,
   settlementStatus,
+  sourceOf,
   type CheckReport,
   type SettlementCard,
 } from './settlement'
@@ -37,6 +39,16 @@ const card: SettlementCard = {
 }
 
 describe('settlement cards', () => {
+  it('treat every added word alike and name where it comes from', () => {
+    expect(isAlias({ ...card, type: 'METRIC_SYNONYM' })).toBe(true)
+    expect(isAlias({ ...card, type: 'CALIBER_EXCLUDE' })).toBe(false)
+    expect(settlementStatus('REVOKED')).toBe('已撤销')
+    expect(sourceOf(card)).toBe('华东一区就是华东')
+    const corrected = { ...card.proposal, source: '已验证问句「上周流水额」' }
+    expect(sourceOf({ ...card, evidence: null, proposal: corrected })).toBe(corrected.source)
+    expect(sourceOf({ ...card, evidence: null })).toBe('原会话已删除')
+  })
+
   it('ask for a check first, then a reason when something needs a look', () => {
     expect(aliasStep(card)).toBe('check')
     expect(aliasStep({ ...card, check: report })).toBe('ready')

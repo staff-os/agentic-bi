@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.semantic.model.BusinessTerm;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.Cardinality;
@@ -283,5 +284,25 @@ class SemanticModelTest {
         q.lastVerified(),
         status,
         tenant);
+  }
+
+  @Test
+  void eachTenantReadsTheCatalogInItsOwnWords() {
+    SemanticModel m =
+        model.toBuilder()
+            .putTerm(new BusinessTerm("a", "t1", BusinessTerm.Kind.VALUE, "area", "华东", "大本营"))
+            .putTerm(new BusinessTerm("b", "t2", BusinessTerm.Kind.VALUE, "area", "华南", "大本营"))
+            .putTerm(new BusinessTerm("c", null, BusinessTerm.Kind.METRIC, "gmv", null, "流水"))
+            .putTerm(new BusinessTerm("d", "t1", BusinessTerm.Kind.METRIC, "gone", null, "没了"))
+            .build();
+    assertThat(m.dimension("area").orElseThrow().findValue("大本营")).isEmpty();
+    SemanticModel ours = m.forTenant("t1");
+    assertThat(ours.version()).isEqualTo(m.version());
+    assertThat(ours).isSameAs(m.forTenant("t1"));
+    assertThat(ours.dimension("area").orElseThrow().normalize("大本营")).isEqualTo("华东");
+    assertThat(m.forTenant("t2").dimension("area").orElseThrow().normalize("大本营")).isEqualTo("华南");
+    assertThat(m.forTenant("t3").metric("gmv").orElseThrow().synonyms()).contains("流水");
+    SemanticModel without = m.toBuilder().removeTerm("a").build();
+    assertThat(without.forTenant("t1").dimension("area").orElseThrow().findValue("大本营")).isEmpty();
   }
 }

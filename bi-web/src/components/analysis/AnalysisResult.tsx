@@ -23,6 +23,7 @@ import type { ChartSpec, QueryResult } from '../../lib/types'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { FreshnessNote, LateWarning } from '../FreshnessNote'
+import { UsageHints, UsageWarnings } from '../UsageNotes'
 
 /**
  * The result of a run: chart picker, the chart (or indicator cards), a menu for a clicked value,
@@ -107,6 +108,8 @@ export function AnalysisResult({
           {problem}，已改用表格显示。
         </p>
       )}
+
+      <UsageWarnings notes={result.notes} />
 
       {kind === 'kpi' && <KpiCards result={result} />}
 
@@ -237,6 +240,7 @@ export function AnalysisResult({
           {result.sql}
         </pre>
       )}
+      <UsageHints notes={result.notes} />
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
         <p key={w} className="warning m-0" role="note">

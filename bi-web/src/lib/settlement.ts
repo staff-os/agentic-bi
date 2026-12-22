@@ -1,6 +1,6 @@
 /** Changes to the semantic layer proposed in conversations, and how a steward decides on them. */
 
-export type SettlementStatus = 'PENDING' | 'VERIFYING' | 'ACTIVE' | 'REJECTED'
+export type SettlementStatus = 'PENDING' | 'VERIFYING' | 'ACTIVE' | 'REJECTED' | 'REVOKED'
 
 /** One known question whose reading changes. */
 export interface CheckCase {
@@ -44,14 +44,40 @@ const STATUS: Record<SettlementStatus, string> = {
   VERIFYING: '指标评审中',
   ACTIVE: '已生效',
   REJECTED: '已驳回',
+  REVOKED: '已撤销',
 }
 
 export function settlementStatus(status: SettlementStatus): string {
   return STATUS[status] ?? status
 }
 
+/** Whether the card adds a word, which is checked here; calibers go to metric review instead. */
 export function isAlias(card: SettlementCard): boolean {
-  return card.type === 'DIMENSION_VALUE_ALIAS'
+  return ['DIMENSION_VALUE_ALIAS', 'METRIC_SYNONYM', 'DIMENSION_SYNONYM'].includes(card.type)
+}
+
+/** Where the card comes from. */
+export function sourceOf(card: SettlementCard): string {
+  return card.evidence ?? card.proposal.source ?? '原会话已删除'
+}
+
+/** A word in use beyond the catalog's own names. */
+export interface Word {
+  /** Its card. */
+  id: string
+  text: string
+  meaning: string
+  shared: boolean
+  revocable: boolean
+  shareable: boolean
+}
+
+/** Whether cards and complaints pile up. */
+export interface Signals {
+  waiting: number
+  oldest: string | null
+  remind: boolean
+  repeated: { text: string; people: number; times: number }[]
 }
 
 /** Where the statement was made, e.g. {@code 3 人在 4 个会话中提到}. */

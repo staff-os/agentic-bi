@@ -89,7 +89,7 @@ public class SemanticController {
   @GetMapping("/catalog")
   public Catalog catalog() {
     Scope scope = CurrentScope.get();
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope.tenant());
     List<MetricInfo> metrics =
         m.metrics().stream()
             .filter(x -> SemanticSearch.queryable(m, x, scope))
@@ -129,13 +129,14 @@ public class SemanticController {
 
   @GetMapping("/search")
   public List<SemanticSearch.Hit> search(@RequestParam String q) {
-    return search.search(semantics.current(), q, CurrentScope.get());
+    Scope scope = CurrentScope.get();
+    return search.search(semantics.current(scope.tenant()), q, scope);
   }
 
   @GetMapping("/metrics/{key}")
   public Map<String, Object> metric(@PathVariable String key) {
     Scope scope = CurrentScope.get();
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope.tenant());
     Metric metric =
         m.metric(key)
             .filter(x -> SemanticSearch.queryable(m, x, scope))

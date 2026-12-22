@@ -99,10 +99,12 @@ public class CoreConfig {
       PlatformProperties props,
       Clock clock,
       JdbcClient jdbc,
-      tools.jackson.databind.json.JsonMapper json)
+      tools.jackson.databind.json.JsonMapper json,
+      @org.springframework.beans.factory.annotation.Value("${bi.semantic.terms:true}")
+          boolean words)
       throws IOException {
     if (props.demo() != null && props.demo().enabled()) {
-      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json);
+      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json, words);
     }
     List<InputStream> docs = new ArrayList<>();
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
@@ -113,7 +115,7 @@ public class CoreConfig {
     }
     try {
       SemanticModel model = new SemanticModelLoader().load(docs);
-      return new SharedSemantics(model, jdbc, json);
+      return new SharedSemantics(model, jdbc, json, words);
     } finally {
       for (InputStream in : docs) {
         in.close();

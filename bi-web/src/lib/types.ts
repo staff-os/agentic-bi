@@ -1,4 +1,6 @@
 import type { DataFreshness } from './freshness'
+import type { UsageNote } from './usage'
+
 export interface DemoUser {
   name: string
   roles: string[]
@@ -123,6 +125,8 @@ export interface QueryResult {
   cached?: boolean
   sql?: string
   freshness?: DataFreshness[]
+  /** What the data stewards say about these figures. */
+  notes?: UsageNote[]
 }
 
 export interface ChartSpec {
@@ -157,6 +161,8 @@ export interface Report {
   title: string
   conclusion: string
   claims: Claim[]
+  /** Usage notes on the figures; absent from older reports. */
+  notes?: string[]
 }
 
 export interface Review {

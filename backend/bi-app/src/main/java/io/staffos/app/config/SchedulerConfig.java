@@ -44,6 +44,9 @@ public class SchedulerConfig {
           for (Claim c : report.claims()) {
             body.append("\n- ").append(c.text());
           }
+          for (String n : report.notes()) {
+            body.append("\n注意：").append(n);
+          }
           return new ReportOutcome(
               review.passed(),
               report.title(),

@@ -41,8 +41,8 @@ import tools.jackson.databind.json.JsonMapper;
  * conversation, so the same question always gives the same verdict.
  *
  * <p>Questions with a known right reading are the verified ones and answers users rated up. One of
- * them turning wrong blocks the change. Other tenants share the catalog, so their verified
- * questions are read too, but all that is said about them is that one would break.
+ * them turning wrong blocks the change. A word every tenant shares is also read against the other
+ * tenants' verified questions, but all that is said about them is that one would break.
  */
 public final class SemanticCheck {
   /** Fewer questions than this containing the new words say little about them. */
@@ -117,12 +117,13 @@ public final class SemanticCheck {
       Scope steward) {
     Instant deadline = Instant.now().plus(BUDGET);
     Tally t = new Tally(words);
-    compareKnown(before, after, source, steward, deadline, t);
-    compareAsked(before, after, source, steward, deadline, t);
-    boolean shared = othersHold(before, after, steward, deadline);
+    SemanticModel was = before.forTenant(steward.tenant());
+    SemanticModel is = after.forTenant(steward.tenant());
+    compareKnown(was, is, source, steward, deadline, t);
+    compareAsked(was, is, source, steward, deadline, t);
     return new CheckReport(
         before.version(),
-        t.blockers(shared),
+        t.blockers(),
         t.warnings(),
         t.total,
         t.covering,
@@ -170,15 +171,12 @@ public final class SemanticCheck {
       }
     }
 
-    List<String> blockers(boolean sharedHold) {
+    List<String> blockers() {
       List<String> out = new ArrayList<>();
       int bad = broken.size() + hiddenBroken;
       if (bad > 0) {
         String hidden = hiddenBroken == 0 ? "" : "，其中 " + hiddenBroken + " 道你无权查看";
         out.add(bad + " 道原本理解正确的问题会变错" + hidden);
-      }
-      if (!sharedHold) {
-        out.add("共享检查未通过，请联系平台管理员");
       }
       return out;
     }
@@ -281,8 +279,8 @@ public final class SemanticCheck {
   }
 
   /** Whether every verified question of the other tenants reads as before. */
-  private boolean othersHold(
-      SemanticModel before, SemanticModel after, Scope steward, Instant deadline) {
+  public boolean othersHold(SemanticModel before, SemanticModel after, Scope steward) {
+    Instant deadline = Instant.now().plus(BUDGET);
     for (VerifiedQuery q : before.verifiedQueries()) {
       String tenant = q.tenant();
       if (tenant == null || tenant.equals(steward.tenant()) || q.disabled()) {
@@ -295,14 +293,9 @@ public final class SemanticCheck {
         continue;
       }
       Known k = new Known(q.question(), query, q);
-      Verdict v =
-          judge(
-              k,
-              read(k.question(), before, all),
-              read(k.question(), after, all),
-              before,
-              after,
-              all);
+      SemanticModel was = before.forTenant(tenant);
+      SemanticModel is = after.forTenant(tenant);
+      Verdict v = judge(k, read(k.question(), was, all), read(k.question(), is, all), was, is, all);
       if (v == Verdict.BROKEN) {
         return false;
       }

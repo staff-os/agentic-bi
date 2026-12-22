@@ -12,6 +12,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
+import io.staffos.query.result.UsageNote;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.RowPolicy;
@@ -154,7 +155,7 @@ public class DashboardService implements DependentAssetProvider {
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
    * @param drill the drill-down the data was computed with, or null
-   * @param notices calculated fields left out of this result, and why
+   * @param notices what the reader has to know: usage warnings, and calculated fields left out
    */
   public record WidgetData(
       QueryResult result,
@@ -629,14 +630,20 @@ public class DashboardService implements DependentAssetProvider {
       // widget's own limit, not the short preview 问数 shows.
       QueryResult result = queries.page(c.query(), s);
       return new WidgetData(
-          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of());
+          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), warnings(result));
     }
     // 计算字段每次按查看人的权限取整页重新计算。
     var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
     QueryResult result =
         new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();
-    return new WidgetData(
-        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), usable.notices());
+    List<String> notices = new ArrayList<>(warnings(result));
+    notices.addAll(usable.notices());
+    return new WidgetData(result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), notices);
+  }
+
+  /** 使用说明里的提醒随组件一起显示、导出和发送。 */
+  private static List<String> warnings(QueryResult r) {
+    return r.notes().stream().filter(UsageNote::warns).map(UsageNote::text).toList();
   }
 
   /** Values to offer in a dimension filter, limited to the rows the caller may see. */

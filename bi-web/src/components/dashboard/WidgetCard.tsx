@@ -598,7 +598,7 @@ function WidgetContent({
   }
   return (
     <>
-      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} />
+      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} warned />
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
   )

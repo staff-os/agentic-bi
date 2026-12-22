@@ -165,7 +165,7 @@ class VerifiedQuestionApiTest extends ApiTestSupport {
   private void reviewedOnEveryInstance(
       String id, io.staffos.semantic.model.SemanticModel base, String sam, String alice)
       throws Exception {
-    var replica = new SharedSemantics(base, jdbc, mapper);
+    var replica = new SharedSemantics(base, jdbc, mapper, true);
     replica.start();
     assertThat(state(replica, id)).isEqualTo(VerifiedQueryStatus.ACTIVE);
     assertThat(replica.current().verifiedQuery(id).orElseThrow().tenant()).isEqualTo("t1");
@@ -176,7 +176,7 @@ class VerifiedQuestionApiTest extends ApiTestSupport {
     semantics.refresh();
     assertThat(state(semantics, id)).isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
     assertThat(source(alice, ASKED)).isEqualTo("rule");
-    var restarted = new SharedSemantics(base, jdbc, mapper);
+    var restarted = new SharedSemantics(base, jdbc, mapper, true);
     restarted.start();
     assertThat(state(restarted, id)).isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
 

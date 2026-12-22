@@ -8,6 +8,7 @@ import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.result.UsageNote;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +47,7 @@ public class QueryController {
   public QueryResult query(@RequestBody String body) {
     Scope scope = CurrentScope.get();
     QueryResult r = queries.execute(queries.parser().parse(body), scope);
-    return Access.canSeeSql(scope) ? r : masked(r);
+    return Access.canSeeSql(scope) ? r : r.withoutSql();
   }
 
   @Audited("query.explain")
@@ -91,6 +92,13 @@ public class QueryController {
       sb.append(cols.stream().map(c -> cell(row.get(c))).collect(Collectors.joining(",")))
           .append('\n');
     }
+    // 提醒随数据一起带走，放在末尾并空一行，不影响表头和数据行的位置。
+    List<UsageNote> warnings =
+        queries.notes(s.lineage(), CurrentScope.get()).stream().filter(UsageNote::warns).toList();
+    if (!warnings.isEmpty()) {
+      sb.append('\n');
+      warnings.forEach(n -> sb.append(cell("注意：" + n.text())).append('\n'));
+    }
     return ResponseEntity.ok()
         .header("Content-Disposition", "attachment; filename=\"" + id + ".csv\"")
         .body(sb.toString());
@@ -114,21 +122,5 @@ public class QueryController {
     return s.contains(",") || s.contains("\"") || s.contains("\n")
         ? "\"" + s.replace("\"", "\"\"") + "\""
         : s;
-  }
-
-  static QueryResult masked(QueryResult r) {
-    return new QueryResult(
-        r.status(),
-        r.columns(),
-        r.rows(),
-        r.total(),
-        r.rowCount(),
-        r.truncated(),
-        r.resultId(),
-        r.lineage().withoutSqlParams(),
-        r.warnings(),
-        r.cached(),
-        "",
-        r.freshness());
   }
 }

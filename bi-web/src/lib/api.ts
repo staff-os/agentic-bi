@@ -1,4 +1,5 @@
-import type { SettlementCard } from './settlement'
+import type { SettlementCard, Signals, Word } from './settlement'
+import type { UsageRule, UsageRuleDraft } from './usage'
 import type {
   EmbeddingView,
   EmbeddingDraft,
@@ -358,11 +359,27 @@ export const api = {
       body: JSON.stringify(edits),
     }),
   cards: () => call<SettlementCard[]>('/api/v1/evolution/cards'),
-  cardAction: (id: string, action: 'check' | 'confirm' | 'reject', note = '') =>
+  cardAction: (
+    id: string,
+    action: 'check' | 'confirm' | 'reject' | 'revoke' | 'share',
+    note = '',
+  ) =>
     call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, {
       method: 'POST',
-      body: action === 'check' ? undefined : JSON.stringify({ note }),
+      body: action === 'check' || action === 'share' ? undefined : JSON.stringify({ note }),
     }),
+  words: () => call<Word[]>('/api/v1/evolution/words'),
+  signals: () => call<Signals>('/api/v1/evolution/signals'),
+  usageRules: {
+    list: () => call<UsageRule[]>('/api/v1/semantic/rules'),
+    save: (id: string | null, draft: UsageRuleDraft) =>
+      call<UsageRule>(`/api/v1/semantic/rules${id ? `/${encodeURIComponent(id)}` : ''}`, {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(draft),
+      }),
+    remove: (id: string) =>
+      call<unknown>(`/api/v1/semantic/rules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
   dataSources: dataSourceApi(),
   schedules: scheduleApi(),
   datasets: datasetApi(),

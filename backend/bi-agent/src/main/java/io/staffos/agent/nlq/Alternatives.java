@@ -108,6 +108,52 @@ public final class Alternatives {
     return new Advice(reason, List.copyOf(questions));
   }
 
+  /**
+   * What to ask instead of a question whose figures a usage rule keeps back: the same question
+   * without one or all of its splits and filters.
+   *
+   * @param message the user's words
+   * @param why the refusal; thrown when there is nothing to offer
+   */
+  public ParseOutcome.Clarify without(
+      String message,
+      QuestionFrame frame,
+      SemanticModel model,
+      Scope scope,
+      BiException why,
+      Predicate<QuestionFrame> answerable) {
+    List<ParseOutcome.Clarify.Option> options =
+        broader(frame, model, scope, answerable).stream()
+            .map(q -> new ParseOutcome.Clarify.Option(q, q))
+            .toList();
+    if (options.isEmpty()) {
+      throw why;
+    }
+    return new ParseOutcome.Clarify(why.getMessage() + "。可以改为：", "replace", message, options);
+  }
+
+  private List<String> broader(
+      QuestionFrame frame, SemanticModel model, Scope scope, Predicate<QuestionFrame> answerable) {
+    Set<String> used = new LinkedHashSet<>(frame.dimensions());
+    used.addAll(frame.filtered());
+    List<Set<String>> drops = new ArrayList<>();
+    used.forEach(d -> drops.add(Set.of(d)));
+    drops.add(used);
+    Set<String> questions = new LinkedHashSet<>();
+    for (Set<String> gone : drops) {
+      QuestionFrame f = without(frame, frame.metrics(), gone);
+      String text = FrameText.standalone(f, model);
+      if (!gone.isEmpty()
+          && questions.size() < MAX
+          && text.length() <= MAX_LENGTH
+          && answerable.test(f)
+          && readsBack(text, f, model, scope)) {
+        questions.add(text);
+      }
+    }
+    return List.copyOf(questions);
+  }
+
   private static List<QuestionFrame> candidates(
       QuestionFrame frame,
       Map<String, Set<String>> missing,

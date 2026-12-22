@@ -79,7 +79,7 @@ class FreshnessHooksTest {
     assertThat(again.cached()).isTrue();
     assertThat(again.freshness()).isNotEmpty().allMatch(DataFreshness::late);
     assertThat(again.freshness().getFirst().latest()).isEqualTo(LocalDate.of(2026, 12, 14));
-    assertThat(again.withFreshness(List.of()).freshness()).isEmpty();
+    assertThat(again.asOfNow(List.of(), List.of()).freshness()).isEmpty();
   }
 
   @Test

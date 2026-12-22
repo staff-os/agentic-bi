@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.semantic.model.BusinessTerm;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.VerifiedQuery;
@@ -432,7 +433,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   private ParseOutcome newQuestion(String question, Mentions m, SemanticModel model, Scope scope) {
     if (m.metrics().isEmpty()) {
-      return clarifyNoMetric(question, model, scope);
+      return clarifyNoMetric(question, m.said().unread(), model, scope);
     }
     Unsupported.Asked said = m.said();
     TimePhrases.Range range = m.range();
@@ -635,7 +636,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   }
 
   private static ParseOutcome.Clarify clarifyNoMetric(
-      String question, SemanticModel model, Scope scope) {
+      String question, String unread, SemanticModel model, Scope scope) {
     List<ParseOutcome.Clarify.Option> options =
         model.metrics().stream()
             .filter(m -> SemanticSearch.queryable(model, m, scope))
@@ -646,6 +647,13 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       throw new io.staffos.common.BiException(
           io.staffos.common.ErrorCode.INVALID_QUERY, "当前范围暂无可用指标，请切换数据集，或联系数据管理员配置指标");
     }
-    return new ParseOutcome.Clarify("没有识别到要看的指标，你想看哪个指标？", "append", question.strip(), options);
+    // 只剩一个没读懂的词时，它多半就是用户对指标的叫法。
+    List<Leftover.Word> words = Leftover.words(unread, unread.length());
+    ParseOutcome.Unrecognized word =
+        words.size() == 1
+            ? new ParseOutcome.Unrecognized(words.getFirst().text(), BusinessTerm.Kind.METRIC)
+            : null;
+    return new ParseOutcome.Clarify(
+        "没有识别到要看的指标，你想看哪个指标？", "append", question.strip(), options, false, word);
   }
 }

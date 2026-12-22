@@ -9,6 +9,8 @@ import io.staffos.agent.event.InMemorySessionEventStore;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.memory.AnswerFeedback;
 import io.staffos.agent.memory.InMemoryQuestionMemory;
+import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -35,6 +37,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.h2.jdbcx.JdbcDataSource;
@@ -124,7 +127,29 @@ class EvolutionServiceTest {
   }
 
   private boolean known(String alias) {
-    return semantics.current().dimensions().stream().anyMatch(d -> d.findValue(alias).isPresent());
+    return known(alias, analyst.tenant());
+  }
+
+  private boolean known(String alias, String tenant) {
+    return semantics.current(tenant).dimensions().stream()
+        .anyMatch(d -> d.findValue(alias).isPresent());
+  }
+
+  private Scope admin(String tenant) {
+    return new Scope(tenant, "w1", "ada", Set.of(Scope.ADMIN), Map.of(), 3);
+  }
+
+  private SettlementCard live(String message) {
+    SettlementCard c = said(message);
+    evolution.check(c.id(), steward);
+    return evolution.confirm(c.id(), "业务方确认", steward);
+  }
+
+  private String filter(String question, String tenant) {
+    var o =
+        new RuleBasedQuestionParser(queries::today)
+            .parse(question, semantics.current(tenant), admin(tenant));
+    return ((ParseOutcome.Understood) o).frame().filters().toString();
   }
 
   private static final String BY_CHANNEL =
@@ -205,7 +230,40 @@ class EvolutionServiceTest {
   }
 
   @Test
-  void anotherTenantsQuestionBlocksWithoutBeingShown() {
+  void aWordIsReadOnlyByItsTenantAndCanBeTakenBack() {
+    SettlementCard c = live("华东一区就是华东");
+    assertThat(known("华东一区", "t2")).isFalse();
+    assertThat(filter("昨天华东一区的GMV", analyst.tenant())).isEqualTo("{area=[华东]}");
+    assertThat(evolution.words(steward))
+        .containsExactly(new EvolutionService.Word(c.id(), "华东一区", "大区「华东」", false, true, false));
+    assertThat(evolution.words(admin("t2"))).isEmpty();
+    assertThatThrownBy(() -> evolution.revoke(c.id(), null, analyst))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+
+    SettlementCard gone = evolution.revoke(c.id(), "叫法变了", steward);
+    assertThat(gone.status()).isEqualTo(CardStatus.REVOKED);
+    assertThat(gone.reviewNote()).isEqualTo("叫法变了");
+    assertThat(known("华东一区")).isFalse();
+    assertThat(evolution.words(steward)).isEmpty();
+    conflict(() -> evolution.revoke(c.id(), null, steward), "没有在使用");
+    assertThat(evolution.observe("s2", "华东一区就是华东", analyst)).hasSize(1);
+  }
+
+  @Test
+  void twoTenantsMayMeanDifferentThingsByOneWord() {
+    live("大本营就是华东");
+    Scope other = admin("t2");
+    SettlementCard theirs = evolution.observe("s5", "大本营就是华南", other).getFirst();
+    evolution.check(theirs.id(), other);
+    evolution.confirm(theirs.id(), "确认", other);
+    assertThat(filter("昨天大本营的GMV", "t1")).isEqualTo("{area=[华东]}");
+    assertThat(filter("昨天大本营的GMV", "t2")).isEqualTo("{area=[华南]}");
+    conflict(() -> evolution.share(theirs.id(), other), "其他租户");
+  }
+
+  @Test
+  void anotherTenantsQuestionStopsSharingOnly() {
     semantics.update(b -> {
       for (VerifiedQuery q : semantics.current().verifiedQueries()) {
         b.putVerifiedQuery(q.withStatus(VerifiedQueryStatus.DISABLED));
@@ -213,9 +271,31 @@ class EvolutionServiceTest {
       return b;
     });
     verified("t2", "上周各渠道GMV是多少");
-    CheckReport report = evolution.check(said("各渠就是直播").id(), steward).check();
-    assertThat(report.blockers()).containsExactly("共享检查未通过，请联系平台管理员");
-    assertThat(report.toString()).doesNotContain("上周各渠道").doesNotContain("t2");
+    SettlementCard c = said("各渠就是直播");
+    CheckReport report = evolution.check(c.id(), steward).check();
+    assertThat(report.blockers()).isEmpty();
+    evolution.confirm(c.id(), "确认", steward);
+    assertThatThrownBy(() -> evolution.share(c.id(), steward))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    assertThatThrownBy(() -> evolution.share(c.id(), admin("t1")))
+        .hasMessage("这个词会影响其他租户的问题，不能设为共用");
+    assertThat(known("各渠", "t2")).isFalse();
+  }
+
+  @Test
+  void aSharedWordReachesEveryTenantAndOnlyAnAdministratorTakesItBack() {
+    SettlementCard c = live("华东一区就是华东");
+    evolution.share(c.id(), admin("t1"));
+    assertThat(known("华东一区", "t2")).isTrue();
+    assertThat(evolution.words(admin("t2")))
+        .singleElement()
+        .satisfies(w -> assertThat(w.revocable()).isFalse());
+    assertThatThrownBy(() -> evolution.revoke(c.id(), null, steward))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    evolution.revoke(c.id(), null, admin("t1"));
+    assertThat(known("华东一区", "t2")).isFalse();
   }
 
   @Test

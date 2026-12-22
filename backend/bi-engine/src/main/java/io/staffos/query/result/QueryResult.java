@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  * @param cached served from cache
  * @param sql the executed SQL (shown to users with SQL access only)
  * @param freshness how current each dataset behind the result is, at the time it is returned
+ * @param notes what the tenant wants its readers to know, at the time it is returned
  */
 public record QueryResult(
     String status,
@@ -34,26 +35,46 @@ public record QueryResult(
     List<String> warnings,
     boolean cached,
     String sql,
-    List<DataFreshness> freshness) {
+    List<DataFreshness> freshness,
+    List<UsageNote> notes) {
 
   public QueryResult {
     columns = List.copyOf(columns);
     rows = List.copyOf(rows);
     warnings = List.copyOf(warnings);
     freshness = freshness == null ? List.of() : List.copyOf(freshness);
+    notes = notes == null ? List.of() : List.copyOf(notes);
   }
 
-  /** A copy with the given freshness. */
-  public QueryResult withFreshness(List<DataFreshness> current) {
+  /** A copy with what is true of the data right now. */
+  public QueryResult asOfNow(List<DataFreshness> current, List<UsageNote> said) {
     return new QueryResult(
         status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, cached, sql,
-        current);
+        current, said);
   }
 
   /** A copy marked as served from cache, whose full rows the caller reads under the given id. */
   public QueryResult asCached(String ownId) {
     return new QueryResult(
         status, columns, rows, total, rowCount, truncated, ownId, lineage, warnings, true, sql,
-        freshness);
+        freshness, notes);
+  }
+
+  /** A copy for users without SQL access. */
+  public QueryResult withoutSql() {
+    return new QueryResult(
+        status,
+        columns,
+        rows,
+        total,
+        rowCount,
+        truncated,
+        resultId,
+        lineage.withoutSqlParams(),
+        warnings,
+        cached,
+        "",
+        freshness,
+        notes);
   }
 }

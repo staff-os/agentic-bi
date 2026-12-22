@@ -1,5 +1,6 @@
 package io.staffos.agent.tool;
 
+import io.staffos.query.result.UsageNote;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.Evidence;
@@ -73,8 +74,27 @@ public final class WriteReportTool implements AnalysisTool {
       conclusion += "变化集中在「" + String.join("」「", drillTops) + "」。";
     }
     String title = "weekly".equals(kind) ? call.param("title", "经营周报") : "异动归因报告";
-    AnalysisReport report = new AnalysisReport(title, conclusion, claims, evidence);
+    AnalysisReport report = new AnalysisReport(title, conclusion, claims, evidence, notes(call));
     return new ToolOutput(conclusion, null, Map.of("report", report), false);
+  }
+
+  /** What the figures' own notes say, warnings first, each once. */
+  private static List<String> notes(ToolCall call) {
+    List<UsageNote> all = new ArrayList<>();
+    for (ToolOutput out : call.upstream().values()) {
+      if (out.data().get("notes") instanceof List<?> notes) {
+        notes.forEach(n -> {
+          if (n instanceof UsageNote note) {
+            all.add(note);
+          }
+        });
+      }
+    }
+    return all.stream()
+        .sorted(java.util.Comparator.comparing(UsageNote::level))
+        .map(UsageNote::text)
+        .distinct()
+        .toList();
   }
 
   private static Claim changeClaim(String nodeId, ToolOutput out) {

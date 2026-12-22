@@ -3,6 +3,7 @@ package io.staffos.app.store;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.semantic.model.BusinessEvent;
+import io.staffos.semantic.model.BusinessTerm;
 import io.staffos.semantic.model.DataSource;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
@@ -12,12 +13,15 @@ import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.PhysicalTable;
 import io.staffos.semantic.model.RowPolicy;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.UsageRule;
 import io.staffos.semantic.model.UserMemory;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.Collection;
+import java.util.List;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
@@ -39,7 +43,9 @@ public class SharedSemantics implements SemanticRepository {
       Collection<VerifiedQuery> verifiedQueries,
       Collection<BusinessEvent> events,
       Collection<UserMemory> userMemories,
-      Collection<RowPolicy> rowPolicies) {
+      Collection<RowPolicy> rowPolicies,
+      @Nullable Collection<BusinessTerm> terms,
+      @Nullable Collection<UsageRule> rules) {
     static Snapshot of(SemanticModel model) {
       return new Snapshot(
           model.version(),
@@ -53,7 +59,9 @@ public class SharedSemantics implements SemanticRepository {
           model.verifiedQueries(),
           model.events(),
           model.userMemories(),
-          model.rowPolicies());
+          model.rowPolicies(),
+          model.terms(),
+          model.rules());
     }
 
     SemanticModel model() {
@@ -70,6 +78,9 @@ public class SharedSemantics implements SemanticRepository {
           .events(events)
           .userMemories(userMemories)
           .rowPolicies(rowPolicies)
+          // 旧版本写入的快照没有这两项。
+          .terms(terms == null ? List.of() : terms)
+          .rules(rules == null ? List.of() : rules)
           .build();
     }
   }
@@ -80,8 +91,14 @@ public class SharedSemantics implements SemanticRepository {
   private final SemanticModel base;
   private long revision;
   private boolean ready;
+  private final boolean words;
 
-  public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json) {
+  /**
+   * @param words whether terms and usage rules may be published. Instances of a version without
+   *     them drop them when they publish, so this stays off until all are upgraded.
+   */
+  public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json, boolean words) {
+    this.words = words;
     this.current = new InMemorySemanticRepository(base).current();
     this.base = base;
     this.jdbc = jdbc;
@@ -147,12 +164,19 @@ public class SharedSemantics implements SemanticRepository {
   public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
     // 启动时先回放本地配置、数据集和口径，完成前不广播中间模型。
     var next = new InMemorySemanticRepository(current).update(change);
+    if (!words && !(same(next.terms(), current.terms()) && same(next.rules(), current.rules()))) {
+      throw new BiException(ErrorCode.CONFLICT, "业务用词和使用说明尚未启用，请联系平台管理员");
+    }
     if (ready) {
       publish(next);
       revision++;
     }
     current = next;
     return next;
+  }
+
+  private static boolean same(Collection<?> a, Collection<?> b) {
+    return List.copyOf(a).equals(List.copyOf(b));
   }
 
   private void publish(SemanticModel next) {

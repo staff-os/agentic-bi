@@ -19,8 +19,10 @@ import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.result.UsageNote;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.UsageRule;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -102,7 +104,7 @@ public final class QueryService {
 
   /** Compiles without executing; used for explain, replay verification and tests. */
   public CompiledQuery compile(SemanticQuery query, Scope scope) {
-    return compile(query, semantics.current(), scope);
+    return compile(query, semantics.current(scope.tenant()), scope);
   }
 
   /** Compiles against a given model snapshot (for verifying a candidate change). */
@@ -133,6 +135,7 @@ public final class QueryService {
   private record Rows(int shown, int kept) {}
 
   private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
+    requireAllowed(notes(compiled, scope));
     String dataVersion = versions.version(compiled.dataSource());
     String key =
         Hashing.shortSha256(
@@ -172,12 +175,13 @@ public final class QueryService {
     return current(result, compiled, scope);
   }
 
-  /** The result with the datasets' freshness as of now (cached results included). */
+  /** The result with freshness and usage notes as of now (cached results included). */
   private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
-    return r.withFreshness(
+    return r.asOfNow(
         freshness.of(scope.tenant(), compiled.datasets()).stream()
             .map(f -> joinsRepeatedKeys(compiled, f.dataset()) ? f.withRepeatedKeys() : f)
-            .toList());
+            .toList(),
+        notes(compiled, scope));
   }
 
   /**
@@ -209,6 +213,7 @@ public final class QueryService {
   /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
   public QueryResult analysisPage(SemanticQuery query, Scope scope) {
     var compiled = compile(query, scope);
+    requireAllowed(notes(compiled, scope));
     var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE);
     return current(
         run(compiled, scope, versions.version(compiled.dataSource()), rows), compiled, scope);
@@ -282,11 +287,38 @@ public final class QueryService {
         compiled.warnings(),
         false,
         compiled.sql(),
+        List.of(),
         List.of());
   }
 
-  /** Full rows of a stored result, checked against the caller. */
+  /** Full rows of a stored result, checked against the caller and the rules in force now. */
   public ResultStore.Stored result(String resultId, Scope scope) {
-    return store.get(resultId, scope);
+    ResultStore.Stored stored = store.get(resultId, scope);
+    requireAllowed(notes(stored.lineage(), scope));
+    return stored;
+  }
+
+  /** The usage notes that go with figures of the given origin. */
+  public List<UsageNote> notes(Lineage from, Scope scope) {
+    return UsageRules.of(
+        semantics.current(), from.metrics(), from.fields(), from.resolvedTime(), scope);
+  }
+
+  /** Compiles a query and refuses one whose figures the tenant does not give out. */
+  public void requireAnswerable(SemanticQuery query, SemanticModel model, Scope scope) {
+    requireAllowed(notes(compile(query, model, scope), scope));
+  }
+
+  private List<UsageNote> notes(CompiledQuery q, Scope scope) {
+    return UsageRules.of(
+        semantics.current(), q.metricTraces(), q.fieldTraces(), q.resolvedTime(), scope);
+  }
+
+  private static void requireAllowed(List<UsageNote> notes) {
+    for (UsageNote n : notes) {
+      if (n.level() == UsageRule.Level.BLOCK) {
+        throw new BiException(ErrorCode.USAGE_BLOCKED, n.text());
+      }
+    }
   }
 }

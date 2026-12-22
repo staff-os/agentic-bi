@@ -104,6 +104,7 @@ public final class DrilldownTool implements AnalysisTool {
     data.put("lineage", r.lineage());
     data.put("sql", r.sql());
     data.put("freshness", r.freshness());
+    data.put("notes", r.notes());
     if (rows.isEmpty()) {
       return new ToolOutput("按" + dimLabel + "拆解没有数据", evidence, data, false);
     }

@@ -55,7 +55,7 @@ class DatasetApiTest extends ApiTestSupport {
                 .header("Authorization", "Bearer " + token("alice")))
         .andExpect(status().isForbidden());
     var base = semantics.current();
-    var replica = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper);
+    var replica = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper, true);
     replica.start();
     mvc.perform(
             org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(endpoint)
@@ -185,7 +185,7 @@ class DatasetApiTest extends ApiTestSupport {
     replica.refresh();
     assertThat(replica.current().dataSource("network_csv")).isEmpty();
     assertThat(replica.current().dataSource("warehouse")).isPresent();
-    var cold = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper);
+    var cold = new io.staffos.app.store.SharedSemantics(base, jdbc, mapper, true);
     cold.start();
     assertThat(cold.current().dataSource("network_csv")).isEmpty();
   }
