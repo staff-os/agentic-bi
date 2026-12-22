@@ -71,3 +71,5 @@
 已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SemanticModelTest、verified.test.ts 和 @verified-question。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。
 
 从回答设为告警、报告下载或会话搜索相关改动回归 ReportMarkdownTest、ReportDownloadApiTest、SessionSearchApiTest、alertFromAnswer.test.ts 和 @chat-actions。告警表达不了的条件必须列给用户，不得静默丢弃。报告文件由服务端按下载人当前权限生成，没有 SQL 查看权限时不得出现 SQL 和物理表名。会话搜索只返回本人、本租户的会话。
+
+问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。

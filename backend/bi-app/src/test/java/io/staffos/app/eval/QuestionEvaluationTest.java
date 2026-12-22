@@ -50,7 +50,7 @@ import tools.jackson.databind.json.JsonMapper;
 class QuestionEvaluationTest {
   /** Events that end a turn with something to show. */
   private static final Set<String> REPLIES =
-      Set.of("answer", "clarification", "error", "out_of_scope", "plan_proposed");
+      Set.of("answer", "dialogue", "clarification", "error", "out_of_scope", "plan_proposed");
 
   @Autowired AgentService agent;
   @Autowired SessionEventStore events;

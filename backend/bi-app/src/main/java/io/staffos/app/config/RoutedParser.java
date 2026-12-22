@@ -5,9 +5,11 @@ import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.agent.route.Intent;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.SemanticModel;
+import java.util.List;
 
 /** 每轮只读取一次路由配置。模型只做语义解析，取数和隔离审查沿用本地引擎。 */
 final class RoutedParser implements QuestionParser {
@@ -67,6 +69,24 @@ final class RoutedParser implements QuestionParser {
       }
     }
     return discovery.suggest(label(outcome, "规则引擎"), q, model, scope, true);
+  }
+
+  @Override
+  public Intent classify(String question, Scope scope, String modelId) {
+    var settings = catalog.read(scope.tenant()).settings();
+    String id = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+    catalog.requireActive(settings, id);
+    if (ModelCatalog.RULES.equals(id)) {
+      return Intent.UNKNOWN;
+    }
+    return parser(settings, id, scope).classify(question, scope, id);
+  }
+
+  @Override
+  public List<String> recommend(String text, SemanticModel model, Scope scope, String modelId) {
+    var settings = catalog.read(scope.tenant()).settings();
+    String id = modelId.isEmpty() ? catalog.options(settings).routing().query() : modelId;
+    return discovery.recommend(model, scope, text, !ModelCatalog.RULES.equals(id));
   }
 
   private static boolean accepted(ParseOutcome result) {

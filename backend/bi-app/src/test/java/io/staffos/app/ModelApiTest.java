@@ -61,8 +61,15 @@ class ModelApiTest extends ApiTestSupport {
                             "message",
                             Map.of(
                                 "content",
-                                q(
-                                    "{'version':'sq/1','metrics':['gmv'],'time':{'range':'last_week'}}")))),
+                                request
+                                        .path("messages")
+                                        .path(0)
+                                        .path("content")
+                                        .asString("")
+                                        .contains("意图标签")
+                                    ? "DISCOVERY"
+                                    : q(
+                                        "{'version':'sq/1','metrics':['gmv'],'time':{'range':'last_week'}}")))),
                     "usage",
                     Map.of("total_tokens", 23));
             byte[] response = json.writeValueAsString(reply).getBytes(StandardCharsets.UTF_8);
@@ -129,6 +136,10 @@ class ModelApiTest extends ApiTestSupport {
       var list = catalog.overview(scope).models();
       assertThat(list.getFirst().usage().tokens()).isEqualTo(69);
       assertThat(list.getLast().usage().failures()).isEqualTo(2);
+      assertThat(parser.classify("从何开始探索", scope, id))
+          .isEqualTo(io.staffos.agent.route.Intent.DISCOVERY);
+      assertThat(parser.classify("从何开始探索", scope, "rules"))
+          .isEqualTo(io.staffos.agent.route.Intent.UNKNOWN);
       mvc.perform(json(put(BASE + "/" + id + "?revision=4"), admin, keep.replace("true", "false")))
           .andExpect(status().isOk());
       assertThat(parse(scope, down, false)).isEqualTo("规则引擎");

@@ -23,6 +23,7 @@ import {
   type Turn,
   type TurnStep,
 } from '../../lib/workspace'
+import { DialogueReply } from './DialogueReply'
 import { EventCard } from '../EventCard'
 
 function StepIcon({ state }: { state: TurnStep['state'] }) {
@@ -48,6 +49,9 @@ function StepIcon({ state }: { state: TurnStep['state'] }) {
 }
 
 export interface TurnContext {
+  onPin: (key: string) => void
+  pinnedKeys: string[]
+  busy: boolean
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
   datasetNames: ReadonlyMap<string, string>
@@ -97,7 +101,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
   const running = turn.status === 'running'
   // Steps start open while the assistant works; the user's own toggle wins after that.
   const [toggled, setToggled] = useState<boolean | null>(null)
-  const open = toggled ?? running
+  const open = turn.steps.length > 0 && (toggled ?? running)
   const replies = visibleReplies(turn)
   const asked = typeof turn.user?.payload.text === 'string' ? turn.user.payload.text : ''
   const fresh = turn.user?.payload.fresh === true
@@ -124,13 +128,15 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <span className="name text-[13.5px] font-semibold text-foreground">智析助手</span>
-        <span
-          className="status inline-flex items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-muted"
-          role={running ? 'status' : undefined}
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} aria-hidden="true" />
-          <span>{TURN_STATUS[turn.status]}</span>
-        </span>
+        {(turn.steps.length > 0 || running || turn.status === 'error') && (
+          <span
+            className="status inline-flex items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-muted"
+            role={running ? 'status' : undefined}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${statusDot}`} aria-hidden="true" />
+            <span>{TURN_STATUS[turn.status]}</span>
+          </span>
+        )}
         {typeof engine === 'string' && (
           <span className="max-w-44 truncate text-xs text-muted" title={engine}>
             解析 · {engine}
@@ -157,19 +163,21 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
               <span>右侧研报</span>
             </button>
           )}
-          <button
-            type="button"
-            className="link steps-toggle inline-flex cursor-pointer items-center gap-1 rounded-md border border-separator bg-surface px-2 py-0.5 text-[11.5px] font-medium text-muted transition-colors hover:border-border hover:text-foreground"
-            aria-expanded={open}
-            onClick={() => setToggled(!open)}
-          >
-            {open ? (
-              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
-            <span className="bi-num">{turn.steps.length} 步</span>
-          </button>
+          {turn.steps.length > 0 && (
+            <button
+              type="button"
+              className="link steps-toggle inline-flex cursor-pointer items-center gap-1 rounded-md border border-separator bg-surface px-2 py-0.5 text-[11.5px] font-medium text-muted transition-colors hover:border-border hover:text-foreground"
+              aria-expanded={open}
+              onClick={() => setToggled(!open)}
+            >
+              {open ? (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span className="bi-num">{turn.steps.length} 步</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -193,28 +201,32 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
       )}
 
       <div className="assistant-body flex flex-col gap-4">
-        {replies.map((e) => (
-          <EventCard
-            key={e.seq}
-            event={e}
-            planNodes={ctx.planNodes}
-            planConfirmed={ctx.planConfirmed}
-            datasetNames={ctx.datasetNames}
-            turn={{ asked, fresh, status: turn.status }}
-            onAsk={ctx.onAsk}
-            onSaved={ctx.onSaved}
-            savedQuestions={ctx.savedQuestions}
-            canBuildDashboards={ctx.canBuildDashboards}
-            onOpenDashboard={ctx.onOpenDashboard}
-            onOpenAnalysis={ctx.onOpenAnalysis}
-            alertsAs={ctx.alertsAs}
-            onOpenAlert={ctx.onOpenAlert}
-          />
-        ))}
+        {replies.map((e) =>
+          e.type === 'dialogue' ? (
+            <DialogueReply key={e.seq} payload={e.payload} ctx={ctx} />
+          ) : (
+            <EventCard
+              key={e.seq}
+              event={e}
+              planNodes={ctx.planNodes}
+              planConfirmed={ctx.planConfirmed}
+              datasetNames={ctx.datasetNames}
+              turn={{ asked, fresh, status: turn.status }}
+              onAsk={ctx.onAsk}
+              onSaved={ctx.onSaved}
+              savedQuestions={ctx.savedQuestions}
+              canBuildDashboards={ctx.canBuildDashboards}
+              onOpenDashboard={ctx.onOpenDashboard}
+              onOpenAnalysis={ctx.onOpenAnalysis}
+              alertsAs={ctx.alertsAs}
+              onOpenAlert={ctx.onOpenAlert}
+            />
+          ),
+        )}
         {running && replies.length === 0 && (
           <p className="thinking m-0 flex items-center gap-2 text-sm text-muted">
             <Spinner size="sm" />
-            <span>正在分析…</span>
+            <span>正在理解问题…</span>
           </p>
         )}
       </div>
