@@ -46,11 +46,8 @@ final class DatasetLimits {
 
   // 全目录仅用于本地范围检查，避免把限定外的元数据发送给模型。
   static ParseOutcome.@Nullable Understood locally(
-      String message, SemanticModel model, Scope scope, Turn turn) {
-    return new RuleBasedQuestionParser().parse(message, model, scope, turn)
-            instanceof ParseOutcome.Understood u
-        ? u
-        : null;
+      RuleBasedQuestionParser rules, String message, SemanticModel model, Scope scope, Turn turn) {
+    return rules.parse(message, model, scope, turn) instanceof ParseOutcome.Understood u ? u : null;
   }
 
   static List<String> outsideMetrics(
@@ -66,7 +63,7 @@ final class DatasetLimits {
   static @Nullable String unboundDimension(
       ParseOutcome.Understood u, SemanticModel model, List<String> datasets) {
     var dimensions = new java.util.LinkedHashSet<>(u.frame().dimensions());
-    dimensions.addAll(u.frame().filters().keySet());
+    dimensions.addAll(u.frame().filtered());
     return dimensions.stream()
         .filter(dim ->
             datasets.stream()

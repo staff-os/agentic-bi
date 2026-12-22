@@ -38,7 +38,9 @@ public final class Suggestions {
     if (frame.grain() == null && frame.top() == null) {
       groups.add(List.of("看近8周趋势"));
     }
-    if (frame.compare() == null && frame.range() != null && frame.grain() == null) {
+    if (frame.compare() == null
+        && (frame.range() != null || frame.dates() != null)
+        && frame.grain() == null) {
       groups.add(List.of("看环比"));
     }
     List<String> out = new ArrayList<>();

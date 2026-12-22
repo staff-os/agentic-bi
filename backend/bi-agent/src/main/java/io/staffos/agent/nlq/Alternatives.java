@@ -13,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 
@@ -89,12 +88,12 @@ public final class Alternatives {
     Map<String, Set<String>> missing = new LinkedHashMap<>();
     for (String metric : frame.metrics()) {
       Set<String> dims = new LinkedHashSet<>(frame.dimensions());
-      dims.addAll(frame.filters().keySet());
+      dims.addAll(frame.filtered());
       dims.removeIf(d -> covers(model, metric, d));
       missing.put(metric, dims);
     }
     String reason = reason(frame, missing, model);
-    if (!expresses(frame, query)) {
+    if (!frame.expresses(query)) {
       return new Advice(reason, List.of());
     }
     Set<String> questions = new LinkedHashSet<>();
@@ -168,7 +167,7 @@ public final class Alternatives {
     }
     return allowed.dimensions().stream()
         .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-        .filter(d -> !frame.filters().containsKey(d.key()))
+        .filter(d -> !frame.filtered().contains(d.key()))
         .filter(d -> frame.metrics().stream().allMatch(m -> covers(model, m, d.key())))
         .sorted(
             Comparator.comparingInt(d -> above.contains(d.key()) ? 0 : d.parent() == null ? 1 : 2))
@@ -185,33 +184,19 @@ public final class Alternatives {
     List<String> dims = f.dimensions().stream().filter(d -> !gone.contains(d)).toList();
     Map<String, List<String>> filters = new LinkedHashMap<>(f.filters());
     filters.keySet().removeAll(gone);
+    Map<String, List<String>> excluded = new LinkedHashMap<>(f.excluded());
+    excluded.keySet().removeAll(gone);
     // 没有分组时排名没有意义，避免改问后仍带「前 N 名」。
     boolean ranked = !dims.isEmpty() || f.dimensions().isEmpty();
-    return new QuestionFrame(
-        metrics,
-        dims,
-        filters,
-        f.range(),
-        f.n(),
-        f.grain(),
-        f.compare(),
-        ranked ? f.top() : null,
-        ranked && f.ascending(),
-        List.of());
+    return f.with(metrics, dims, filters, excluded)
+        .ranked(ranked ? f.top() : null, ranked && f.ascending());
   }
 
-  private static QuestionFrame splitBy(QuestionFrame f, String dimension, QuestionFrame ranking) {
-    return new QuestionFrame(
-        f.metrics(),
-        List.of(dimension),
-        f.filters(),
-        f.range(),
-        f.n(),
-        f.grain(),
-        f.compare(),
-        ranking.top(),
-        ranking.ascending(),
-        List.of());
+  /** The figures split by another dimension, keeping the original ranking and limits. */
+  private static QuestionFrame splitBy(QuestionFrame rest, String dimension, QuestionFrame asked) {
+    return asked
+        .with(asked.metrics(), List.of(dimension), rest.filters(), rest.excluded())
+        .ranked(asked.top(), asked.ascending());
   }
 
   /** 指标和分组的先后只影响列顺序。排名按首个指标计算，因此带排名时首个指标也要一致。 */
@@ -231,17 +216,6 @@ public final class Alternatives {
     out.remove("metrics");
     out.remove("dimensions");
     return out;
-  }
-
-  /**
-   * Whether the frame says everything the query does; a model may write more than a frame holds.
-   */
-  private static boolean expresses(QuestionFrame frame, SemanticQuery q) {
-    SemanticQuery same = frame.toQuery();
-    return q.having() == null
-        && q.derived().isEmpty()
-        && Objects.equals(same.filters(), q.filters())
-        && Objects.equals(same.time(), q.time());
   }
 
   private static String reason(

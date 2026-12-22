@@ -81,6 +81,11 @@ public final class SemanticCompiler {
     this.lineageBuilder = new LineageBuilder(binder, permissions);
   }
 
+  /** The day relative periods are counted from. */
+  public java.time.LocalDate today() {
+    return timeResolver.today();
+  }
+
   record BoundMetric(
       String column,
       String label,

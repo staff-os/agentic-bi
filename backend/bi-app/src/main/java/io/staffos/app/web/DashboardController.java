@@ -59,7 +59,7 @@ public class DashboardController {
   private final QuestionParser parser;
   private final SemanticRepository semantics;
   private final QueryService queries;
-  private final Alternatives alternatives = new Alternatives(new RuleBasedQuestionParser());
+  private final Alternatives alternatives;
 
   public DashboardController(
       DashboardService service,
@@ -72,6 +72,7 @@ public class DashboardController {
     this.parser = parser;
     this.semantics = semantics;
     this.queries = queries;
+    this.alternatives = new Alternatives(new RuleBasedQuestionParser(queries::today));
   }
 
   /**

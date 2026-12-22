@@ -42,17 +42,19 @@ final class ReportPlanning {
             ? keys(options, "metrics", 10)
             : f == null ? List.of() : f.metrics();
     var filters = f == null ? Map.<String, List<String>>of() : f.filters();
+    var excluded = f == null ? Map.<String, List<String>>of() : f.excluded();
     if (weekly && metrics.isEmpty() && !options.containsKey("metrics")) {
       metrics =
           model.metrics().stream()
               .filter(m -> SemanticSearch.queryable(model, m, scope))
               .map(m -> m.key())
-              .filter(k -> canDrill(model, scope, k, List.of(), filters))
+              .filter(k -> canDrill(model, scope, k, List.of(), filters, excluded))
               .limit(3)
               .toList();
     }
     if (metrics.isEmpty()
-        || metrics.stream().anyMatch(k -> !canDrill(model, scope, k, List.of(), filters))) {
+        || metrics.stream()
+            .anyMatch(k -> !canDrill(model, scope, k, List.of(), filters, excluded))) {
       throw new BiException(ErrorCode.INVALID_QUERY, "请选择当前有权查询且支持对比的指标");
     }
     String metric = metrics.getFirst();
@@ -63,7 +65,7 @@ final class ReportPlanning {
     if (!List.of("detail", "summary").contains(template)) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "未知报告模板");
     }
-    var dims = drillDimensions(f, model, scope, options, metric, filters);
+    var dims = drillDimensions(f, model, scope, options, metric, filters, excluded);
     vars.put("template", template);
     vars.put("dimensions", template.equals("summary") ? List.of() : dims);
     String title = String.valueOf(options.getOrDefault("title", "经营周报")).strip();
@@ -80,11 +82,12 @@ final class ReportPlanning {
       Scope scope,
       Map<String, Object> options,
       String metric,
-      Map<String, List<String>> filters) {
+      Map<String, List<String>> filters,
+      Map<String, List<String>> excluded) {
     List<String> dims = new ArrayList<>();
     if (options.containsKey("dimensions")) {
       for (String key : keys(options, "dimensions", 5)) {
-        if (!canDrill(model, scope, metric, List.of(key), filters)) {
+        if (!canDrill(model, scope, metric, List.of(key), filters, excluded)) {
           throw new BiException(ErrorCode.INVALID_QUERY, "所选维度不能拆解首个指标");
         }
         dims.add(key);
@@ -92,7 +95,7 @@ final class ReportPlanning {
     } else {
       if (f != null) {
         for (String key : f.dimensions()) {
-          if (!canDrill(model, scope, metric, List.of(key), filters)) {
+          if (!canDrill(model, scope, metric, List.of(key), filters, excluded)) {
             throw new BiException(ErrorCode.INVALID_QUERY, "所选维度不适用于该指标");
           }
           dims.add(key);
@@ -110,7 +113,7 @@ final class ReportPlanning {
         if (filters.containsKey(key) || dims.contains(key)) {
           continue;
         }
-        if (canDrill(model, scope, metric, List.of(key), filters)) {
+        if (canDrill(model, scope, metric, List.of(key), filters, excluded)) {
           dims.add(key);
         }
       }
@@ -123,7 +126,8 @@ final class ReportPlanning {
       Scope scope,
       String key,
       List<String> dims,
-      Map<String, List<String>> filters) {
+      Map<String, List<String>> filters,
+      Map<String, List<String>> excluded) {
     var sources = model.datasetsOf(key);
     if (model.metric(key).isEmpty()
         || sources.isEmpty()
@@ -139,7 +143,19 @@ final class ReportPlanning {
     }
     return answerable(
         new QuestionFrame(
-            List.of(key), dims, filters, "last_week", null, null, "wow", null, false, List.of()),
+            List.of(key),
+            dims,
+            filters,
+            excluded,
+            List.of(),
+            null,
+            "last_week",
+            null,
+            null,
+            "wow",
+            null,
+            false,
+            List.of()),
         model,
         scope);
   }

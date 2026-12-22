@@ -14,7 +14,7 @@ final class RoutedParser implements QuestionParser {
   private final ModelCatalog catalog;
   private final QueryService queries;
   private final QuestionParser deployment;
-  private final RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
+  private final RuleBasedQuestionParser rules;
 
   private final io.staffos.app.intelligence.Discovery discovery;
 
@@ -26,6 +26,7 @@ final class RoutedParser implements QuestionParser {
     this.discovery = discovery;
     this.catalog = catalog;
     this.queries = queries;
+    this.rules = new RuleBasedQuestionParser(queries::today);
     this.deployment = deployment;
   }
 

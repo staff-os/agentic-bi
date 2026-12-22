@@ -27,6 +27,27 @@ Feature: Multi-turn question answering
     Then the answer should be understood as "按大区拆分"
     And I should get an answer table with the column "期末库存"
 
+  Scenario: Dates, exclusions and limits are answered and can be removed
+    Given I am signed in as "sam"
+    When I ask "11月除了直播以外GMV超过1万的省份"
+    Then the answer should be understood as "2026年11月"
+    And the answer should be understood as "渠道：不含直播"
+    And the answer should be understood as "GMV超过1万"
+    When I remove the condition "GMV超过1万"
+    Then the answer should not be understood as "GMV超过1万"
+    And the answer should be understood as "渠道：不含直播"
+    And the answer should have 7 rows
+    When I remove the condition "渠道：不含直播"
+    Then the answer should not be understood as "渠道：不含直播"
+
+  Scenario: Words nobody recognized are pointed out instead of ignored
+    Given I am signed in as "sam"
+    When I ask "上周新客各渠道的GMV"
+    Then I should be told "没有识别到「新客」" and offered:
+      | 上周各渠道的GMV |
+    When I pick "上周各渠道的GMV"
+    Then the answer should be understood as "按渠道拆分"
+
   Scenario: Suggested follow-ups and removable conditions
     Given I am signed in as "sam"
     When I ask "上周各大区GMV"

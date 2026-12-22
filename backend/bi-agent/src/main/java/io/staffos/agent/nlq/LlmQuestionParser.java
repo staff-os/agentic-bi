@@ -49,7 +49,8 @@ public final class LlmQuestionParser implements QuestionParser {
       String question, SemanticModel model, Scope scope, ParseOutcome.Clarify asked) {
     try {
       ParseOutcome answer = translate(question, model, scope, asked);
-      return answer instanceof ParseOutcome.Understood u && Unsupported.stated(question, u.query())
+      return answer instanceof ParseOutcome.Understood u
+              && rules.stated(question, model, scope, u.query())
           ? answer
           : asked;
     } catch (RuntimeException ex) {
@@ -71,6 +72,10 @@ public final class LlmQuestionParser implements QuestionParser {
             && !preserves(expected.frame(), frame)) {
           return ruled;
         }
+        // 没识别到指标时模型可以补充，但不能丢掉问题里的其他条件。
+        if (ruled instanceof ParseOutcome.Clarify && !rules.stated(question, model, scope, q)) {
+          return ruled;
+        }
         List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
         understood.add(0, "由模型解析为语义查询");
         frame = frame.withUnderstood(understood);
@@ -90,6 +95,9 @@ public final class LlmQuestionParser implements QuestionParser {
     return actual.metrics().containsAll(expected.metrics())
         && actual.dimensions().equals(expected.dimensions())
         && actual.filters().entrySet().containsAll(expected.filters().entrySet())
+        && actual.excluded().entrySet().containsAll(expected.excluded().entrySet())
+        && actual.thresholds().containsAll(expected.thresholds())
+        && (expected.dates() == null || java.util.Objects.equals(expected.dates(), actual.dates()))
         && (expected.range() == null
             || java.util.Objects.equals(expected.range(), actual.range())
                 && java.util.Objects.equals(expected.n(), actual.n()))
@@ -164,7 +172,9 @@ public final class LlmQuestionParser implements QuestionParser {
   private static boolean safeChange(
       String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
     // 未显式提及的筛选条件不可通过改写删除或替换。
-    if (!next.filters().equals(base.filters())) {
+    if (!next.filters().equals(base.filters())
+        || !next.excluded().equals(base.excluded())
+        || !next.thresholds().equals(base.thresholds())) {
       return false;
     }
     if (!next.metrics().equals(base.metrics())
@@ -181,11 +191,8 @@ public final class LlmQuestionParser implements QuestionParser {
 
   private static boolean safeTimeAndRank(
       String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
-    if (!java.util.Objects.equals(base.range(), next.range())
-        || !java.util.Objects.equals(base.n(), next.n())) {
-      if (!java.util.Objects.equals(base.range(), prev.range())
-          || !java.util.Objects.equals(base.n(), prev.n())
-          || !question.matches(".*(天|日|周|月|季|年|期).*")) {
+    if (!samePeriod(base, next)) {
+      if (!samePeriod(base, prev) || !question.matches(".*(天|日|周|月|季|年|期).*")) {
         return false;
       }
     }
@@ -197,13 +204,19 @@ public final class LlmQuestionParser implements QuestionParser {
             || base.top() == null && question.matches(".*(高|低|多|少|排|名|前|后|最大|最小).*"));
   }
 
+  private static boolean samePeriod(QuestionFrame a, QuestionFrame b) {
+    return java.util.Objects.equals(a.range(), b.range())
+        && java.util.Objects.equals(a.n(), b.n())
+        && java.util.Objects.equals(a.dates(), b.dates());
+  }
+
   static String extractJson(String text) {
     int start = text.indexOf('{');
     int end = text.lastIndexOf('}');
     return start >= 0 && end > start ? text.substring(start, end + 1) : text;
   }
 
-  private static String system(SemanticModel model, Scope scope) {
+  private String system(SemanticModel model, Scope scope) {
     String metrics =
         model.metrics().stream()
             .filter(m -> SemanticSearch.queryable(model, m, scope))
@@ -220,7 +233,9 @@ public final class LlmQuestionParser implements QuestionParser {
     只填问题要求的字段，禁止填充示例以外的默认值，不要用 null、空对象或空字符串占位。
     - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
     - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
-    - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。
+    - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。具体日期写成 {"start":"2026-01-01","end":"2026-01-31"}，今天是 {{today}}。
+    - 排除某个值用 "op":"ne"，多值用 "not_in" 和数组。按指标大小筛选分组才用 having，例如 {"field":"指标key","op":"gt","value":1000000}，op 只能是 gt、gte、lt、lte，百分比写成小数。
+    - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
     - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。只有排名才输出 order_by 和 limit。
     结构示例（用实际目录替换 key）：{"version":"sq/1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
 
@@ -230,6 +245,7 @@ public final class LlmQuestionParser implements QuestionParser {
     维度：
     {{dimensions}}
     """
+        .replace("{{today}}", queries.today().toString())
         .replace("{{metrics}}", metrics)
         .replace("{{dimensions}}", dims);
   }

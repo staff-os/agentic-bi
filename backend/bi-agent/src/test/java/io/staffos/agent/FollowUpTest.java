@@ -27,7 +27,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class FollowUpTest {
   private static final AgentFixture F = new AgentFixture();
-  private final RuleBasedQuestionParser parser = new RuleBasedQuestionParser();
+  private final RuleBasedQuestionParser parser =
+      new RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
   private final Scope sam = DemoModel.steward("sam");
   private final SemanticModel model = F.semantics.current();
 

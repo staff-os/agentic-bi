@@ -95,7 +95,7 @@ public class AgentConfig {
 
   private static QuestionParser deploymentParser(
       PlatformProperties props, ObjectProvider<ChatClient.Builder> chat, QueryService queries) {
-    RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
+    RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries::today);
     var llm = props.llm();
     if (llm != null && llm.enabled() && !llm.baseUrl().isBlank()) {
       return new LlmQuestionParser(

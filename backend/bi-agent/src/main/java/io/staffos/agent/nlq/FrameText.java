@@ -5,6 +5,7 @@ import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -15,7 +16,7 @@ public final class FrameText {
   /**
    * One condition chip.
    *
-   * @param kind metric, time, grain, filter, dimension, compare or top
+   * @param kind metric, time, grain, filter, dimension, compare, threshold or top
    * @param label what the chip says
    * @param remove the follow-up that takes the condition away; null when it cannot be removed
    */
@@ -50,6 +51,23 @@ public final class FrameText {
     };
   }
 
+  /** The period a frame covers in words; null when there is none. */
+  public static @Nullable String period(QuestionFrame f) {
+    Dates dates = f.dates();
+    return dates != null ? dates.label() : range(f.range(), f.n());
+  }
+
+  /** The limits on metrics, e.g. GMV不低于50万，GMV不超过100万. */
+  static String limits(QuestionFrame f, SemanticModel model) {
+    return f.thresholds().stream()
+        .map(t -> metricName(model, t.metric()) + limit(t, model))
+        .collect(Collectors.joining("，"));
+  }
+
+  private static String limit(Threshold t, SemanticModel model) {
+    return t.text(model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent());
+  }
+
   static String grain(String grain) {
     return switch (grain) {
       case "day" -> "日趋势";
@@ -71,8 +89,9 @@ public final class FrameText {
     List<String> out = new ArrayList<>();
     f.metrics().forEach(m -> out.add("指标：" + metricName(model, m)));
     f.filters().forEach((d, v) -> out.add(dimName(model, d) + "：" + String.join("、", v)));
+    f.excluded().forEach((d, v) -> out.add(dimName(model, d) + "：不含" + String.join("、", v)));
     f.dimensions().forEach(d -> out.add("按" + dimName(model, d) + "拆分"));
-    String time = range(f.range(), f.n());
+    String time = period(f);
     if (time != null) {
       out.add("时间：" + time);
     }
@@ -81,6 +100,9 @@ public final class FrameText {
     }
     if (f.compare() != null) {
       out.add("对比：" + f.compare());
+    }
+    if (!f.thresholds().isEmpty()) {
+      out.add("条件：" + limits(f, model));
     }
     if (f.top() != null) {
       out.add((f.ascending() ? "后 " : "前 ") + f.top() + " 名");
@@ -92,7 +114,7 @@ public final class FrameText {
   public static List<Condition> conditions(QuestionFrame f, SemanticModel model) {
     List<Condition> out = new ArrayList<>();
     f.metrics().forEach(m -> out.add(new Condition("metric", metricName(model, m), null)));
-    String time = range(f.range(), f.n());
+    String time = period(f);
     if (time != null) {
       out.add(new Condition("time", time, null));
     }
@@ -105,6 +127,11 @@ public final class FrameText {
           String name = dimName(model, d);
           out.add(new Condition("filter", name + "：" + String.join("、", v), "去掉" + name + "筛选"));
         });
+    f.excluded()
+        .forEach((d, v) -> {
+          String name = dimName(model, d);
+          out.add(new Condition("filter", name + "：不含" + String.join("、", v), "去掉" + name + "筛选"));
+        });
     f.dimensions()
         .forEach(d -> {
           String name = dimName(model, d);
@@ -113,6 +140,9 @@ public final class FrameText {
     String c = f.compare();
     if (c != null) {
       out.add(new Condition("compare", compare(c), "不对比"));
+    }
+    if (!f.thresholds().isEmpty()) {
+      out.add(new Condition("threshold", limits(f, model), "去掉数值条件"));
     }
     Integer t = f.top();
     if (t != null) {
@@ -127,13 +157,18 @@ public final class FrameText {
    */
   public static String standalone(QuestionFrame f, SemanticModel model) {
     StringBuilder s = new StringBuilder();
-    String time = range(f.range(), f.n());
+    String time = period(f);
     if (time != null) {
       s.append(time);
     }
     List<String> values = new ArrayList<>();
     f.filters().values().forEach(values::addAll);
     s.append(String.join("、", values));
+    List<String> without = new ArrayList<>();
+    f.excluded().values().forEach(without::addAll);
+    if (!without.isEmpty()) {
+      s.append("不含").append(String.join("、", without));
+    }
     f.dimensions().forEach(d -> s.append("按").append(dimName(model, d)));
     if (!s.isEmpty()) {
       s.append("的");
@@ -147,8 +182,20 @@ public final class FrameText {
     if (c != null) {
       s.append(compare(c));
     }
+    if (!f.thresholds().isEmpty()) {
+      Threshold only = f.thresholds().getFirst();
+      boolean plain =
+          f.thresholds().size() == 1
+              && g == null
+              && c == null
+              && only.metric().equals(f.metrics().getLast());
+      s.append(plain ? limit(only, model) : "，" + limits(f, model));
+    }
     Integer t = f.top();
     if (t != null) {
+      if (f.metrics().size() > 1) {
+        s.append("，").append(metricName(model, f.metrics().getFirst()));
+      }
       s.append(top(t, f.ascending()));
     }
     return s.toString();

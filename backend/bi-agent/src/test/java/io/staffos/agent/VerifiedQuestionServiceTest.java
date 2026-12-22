@@ -91,10 +91,10 @@ class VerifiedQuestionServiceTest {
   void aVerifiedQuestionIsUsedEvenWhenTheRulesCannotExpressIt() {
     for (var item :
         Map.of(
-                "11月的GMV",
-                "\"time\":{\"range\":{\"start\":\"2026-11-01\",\"end\":\"2026-11-30\"}}",
-                "上周除了华东以外的GMV",
-                "\"filters\":{\"field\":\"area\",\"op\":\"ne\",\"value\":\"华东\"},\"time\":{\"range\":\"last_week\"}",
+                "国庆期间的GMV",
+                "\"time\":{\"range\":{\"start\":\"2026-10-01\",\"end\":\"2026-10-07\"}}",
+                "上周线上的GMV",
+                "\"filters\":{\"field\":\"channel\",\"op\":\"ne\",\"value\":\"线下\"},\"time\":{\"range\":\"last_week\"}",
                 "上周各城市的GMV",
                 "\"dimensions\":[\"province\"],\"time\":{\"range\":\"last_week\"}")
             .entrySet()) {
@@ -285,6 +285,7 @@ class VerifiedQuestionServiceTest {
                       """
                       {"version":"sq/1","metrics":["成交额"],"dimensions":["大区"],
                        "filters":{"field":"channel","op":"ne","value":"线下"},
+                       "having":{"field":"gmv","op":"between","value":[0,900000000]},
                        "time":{"range":{"start":"2026-12-07","end":"2026-12-13"}},
                        "options":{"rollup":"total","null_fill":0,"cache":"only"}}\
                       """);
@@ -293,6 +294,7 @@ class VerifiedQuestionServiceTest {
     Complaint c = complaint("上周GMV分布");
     VerifiedQuestionService modeled = service(model);
     VerifiedTrial t = modeled.preview(sam, c.sessionId(), c.seq(), "上周线上各大区成交额");
+    assertThat(t.conditions()).contains("渠道：不含线下", "2026年12月7日至2026年12月13日");
     assertThat(t.notes()).hasSize(2);
     assertThat(t.notes().get(0)).contains("2026-12-07", "不会随日期变化");
     assertThat(t.query()).contains("null_fill", "total").doesNotContain("cache");

@@ -197,6 +197,21 @@ class AgentServiceTest {
   }
 
   @Test
+  void anIncidentInAnExcludedAreaIsNotRecalled() {
+    var recall =
+        new io.staffos.agent.tool.EventRecallTool(
+            F.semantics, F.time, new io.staffos.query.acl.PermissionEngine());
+    for (String op : List.of("eq", "ne")) {
+      var area = io.staffos.query.protocol.FilterNode.leaf("area", op, "华东");
+      var result =
+          recall.run(
+              new io.staffos.agent.tool.ToolCall(
+                  "events", Map.of("metric", "gmv"), alice, area, Map.of()));
+      assertThat(result.evidence().rows().isEmpty()).as(op).isEqualTo(op.equals("ne"));
+    }
+  }
+
+  @Test
   void anIncidentCannotExplainGrowthOrAnInsignificantChange() {
     var recall =
         new io.staffos.agent.tool.EventRecallTool(

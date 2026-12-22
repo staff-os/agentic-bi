@@ -26,7 +26,8 @@ import org.junit.jupiter.api.Test;
  */
 class AlternativesTest {
   private static final AgentFixture F = new AgentFixture();
-  private final RuleBasedQuestionParser parser = new RuleBasedQuestionParser();
+  private final RuleBasedQuestionParser parser =
+      new RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
   private final Alternatives alternatives = new Alternatives(parser);
   private final Scope sam = DemoModel.steward("sam");
   private final SemanticModel model = F.semantics.current();
@@ -104,6 +105,9 @@ class AlternativesTest {
             List.of("gmv", "stock_qty"),
             List.of("channel", "category"),
             Map.of(),
+            Map.of(),
+            List.of(),
+            null,
             "last_week",
             null,
             null,

@@ -26,15 +26,15 @@ questions:
   - {id: basic-08, group: 指标与时间, q: 过去两周的退款金额, answer: {m: [refund_amount], range: last_n_weeks, n: 2}}
   - {id: basic-09, group: 指标与时间, q: 上周GMV和订单数, answer: {m: [gmv, order_cnt], range: last_week}}
   - {id: basic-10, group: 指标与时间, q: 上周期末库存, answer: {m: [stock_qty], range: last_week}}
-  - {id: basic-11, group: 指标与时间, q: 上上周GMV, answer: {m: [gmv], start: 2026-11-30, end: 2026-12-06}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: basic-12, group: 指标与时间, q: 11月的GMV, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: basic-13, group: 指标与时间, q: 2026年10月的订单数, answer: {m: [order_cnt], start: 2026-10-01, end: 2026-10-31}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: basic-14, group: 指标与时间, q: 12月1日到12月7日的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: basic-15, group: 指标与时间, q: 前天的订单数, answer: {m: [order_cnt], start: 2026-12-13, end: 2026-12-13}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: basic-16, group: 指标与时间, q: 上周六的GMV, answer: {m: [gmv], start: 2026-12-12, end: 2026-12-12}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-11, group: 指标与时间, q: 上上周GMV, answer: {m: [gmv], start: 2026-11-30, end: 2026-12-06}}
+  - {id: basic-12, group: 指标与时间, q: 11月的GMV, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30}}
+  - {id: basic-13, group: 指标与时间, q: 2026年10月的订单数, answer: {m: [order_cnt], start: 2026-10-01, end: 2026-10-31}}
+  - {id: basic-14, group: 指标与时间, q: 12月1日到12月7日的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}}
+  - {id: basic-15, group: 指标与时间, q: 前天的订单数, answer: {m: [order_cnt], start: 2026-12-13, end: 2026-12-13}}
+  - {id: basic-16, group: 指标与时间, q: 上周六的GMV, answer: {m: [gmv], start: 2026-12-12, end: 2026-12-12}}
   - {id: basic-17, group: 指标与时间, q: 最近半年的退款金额, answer: {m: [refund_amount], range: last_n_months, n: 6}}
   - {id: basic-18, group: 指标与时间, q: 上月与本月的GMV, ask: {}}
-  - {id: basic-19, group: 指标与时间, q: 去年11月的GMV, answer: {m: [gmv], start: 2025-11-01, end: 2025-11-30}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-19, group: 指标与时间, q: 去年11月的GMV, answer: {m: [gmv], start: 2025-11-01, end: 2025-11-30}}
   - {id: basic-20, group: 指标与时间, q: 今年上季度的订单数, answer: {m: [order_cnt], range: last_quarter}}
 
   # ---------------------------------------------------------------- 分组、筛选与排名
@@ -53,9 +53,9 @@ questions:
   - {id: slice-13, group: 分组筛选排名, q: 上周各大区各渠道的订单数, answer: {m: [order_cnt], by: [area, channel], range: last_week}}
   - {id: slice-14, group: 分组筛选排名, q: 上周各品类的库存, answer: {m: [stock_qty], by: [category], range: last_week}}
   - {id: slice-15, group: 分组筛选排名, q: 上周数码的库存量, answer: {m: [stock_qty], where: {category: [数码]}, range: last_week}}
-  - {id: slice-16, group: 分组筛选排名, q: 上周除了华东以外的GMV, answer: {m: [gmv], not: {area: [华东]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
-  - {id: slice-17, group: 分组筛选排名, q: 上周不含直播的订单数, answer: {m: [order_cnt], not: {channel: [直播]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
-  - {id: slice-18, group: 分组筛选排名, q: 上周GMV超过100万的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}, known: 还不能按指标大小筛选，先建议看排名}
+  - {id: slice-16, group: 分组筛选排名, q: 上周除了华东以外的GMV, answer: {m: [gmv], not: {area: [华东]}, range: last_week}}
+  - {id: slice-17, group: 分组筛选排名, q: 上周不含直播的订单数, answer: {m: [order_cnt], not: {channel: [直播]}, range: last_week}}
+  - {id: slice-18, group: 分组筛选排名, q: 上周GMV超过100万的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}}
 
   # ---------------------------------------------------------------- 趋势与对比
   - {id: trend-01, group: 趋势与对比, q: 近8周GMV趋势, answer: {m: [gmv], range: last_n_weeks, n: 8, grain: week}}
@@ -89,8 +89,8 @@ questions:
   - {id: turn-13, group: 多轮追问, after: [上周直播GMV], q: 搜索呢, answer: {m: [gmv], where: {channel: [搜索]}, range: last_week}}
   - {id: turn-14, group: 多轮追问, after: [上周GMV环比], q: 不对比, answer: {m: [gmv], range: last_week}}
   - {id: turn-15, group: 多轮追问, after: [上周GMV], q: 近8周趋势, answer: {m: [gmv], range: last_n_weeks, n: 8, grain: week}}
-  - {id: turn-16, group: 多轮追问, after: [上周各大区GMV], q: 上上周呢, answer: {m: [gmv], by: [area], start: 2026-11-30, end: 2026-12-06}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: turn-17, group: 多轮追问, after: [上周GMV], q: 除了直播呢, answer: {m: [gmv], not: {channel: [直播]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
+  - {id: turn-16, group: 多轮追问, after: [上周各大区GMV], q: 上上周呢, answer: {m: [gmv], by: [area], start: 2026-11-30, end: 2026-12-06}}
+  - {id: turn-17, group: 多轮追问, after: [上周GMV], q: 除了直播呢, answer: {m: [gmv], not: {channel: [直播]}, range: last_week}}
   - {id: turn-18, group: 多轮追问, after: [上周GMV], q: 也看看订单数, answer: {m: [gmv, order_cnt], range: last_week}}
 
   # ---------------------------------------------------------------- 模糊问题
@@ -156,10 +156,10 @@ questions:
   - {id: same-06, group: 同名维度, model: same_name, limit: [ds_inventory], q: 上周期末库存按类型拆开, answer: {m: [stock_qty], by: [category], range: last_week}}
 
   # ---------------------------------------------------------------- 新说法（修规则之后才加入，用来检查规则是否只会做原来的题）
-  - {id: fresh-01, group: 新说法, q: 双十一当天的GMV, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-11}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: fresh-02, group: 新说法, q: 上周末的订单数, answer: {m: [order_cnt], start: 2026-12-12, end: 2026-12-13}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: fresh-03, group: 新说法, q: 十月份各大区的GMV, answer: {m: [gmv], by: [area], start: 2026-10-01, end: 2026-10-31}, known: 日期范围还不能直接查询，先请用户改选时间}
-  - {id: fresh-04, group: 新说法, q: 12.1-12.7的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: fresh-01, group: 新说法, q: 双十一当天的GMV, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-11}}
+  - {id: fresh-02, group: 新说法, q: 上周末的订单数, answer: {m: [order_cnt], start: 2026-12-12, end: 2026-12-13}}
+  - {id: fresh-03, group: 新说法, q: 十月份各大区的GMV, answer: {m: [gmv], by: [area], start: 2026-10-01, end: 2026-10-31}}
+  - {id: fresh-04, group: 新说法, q: 12.1-12.7的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}}
   - {id: fresh-05, group: 新说法, q: 上礼拜的GMV, answer: {m: [gmv], range: last_week}}
   - {id: fresh-06, group: 新说法, q: 这个季度的订单数, answer: {m: [order_cnt], range: this_quarter}}
   - {id: fresh-07, group: 新说法, q: 前两周的GMV, ask: {says: 前两周}}
@@ -168,11 +168,53 @@ questions:
   - {id: fresh-10, group: 新说法, q: 本季度GMV比上季度, ask: {says: 季度}}
   - {id: fresh-11, group: 新说法, q: 近两周每天的GMV, answer: {m: [gmv], range: last_n_weeks, n: 2, grain: day}}
   - {id: fresh-12, group: 新说法, q: 上周哪个省份GMV最高, answer: {m: [gmv], by: [province], range: last_week, top: any}}
-  - {id: fresh-13, group: 新说法, q: 剔除线下渠道后上周GMV, answer: {m: [gmv], not: {channel: [线下]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
-  - {id: fresh-14, group: 新说法, q: 上周GMV在50万以上的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}, known: 还不能按指标大小筛选，先建议看排名}
+  - {id: fresh-13, group: 新说法, q: 剔除线下渠道后上周GMV, answer: {m: [gmv], not: {channel: [线下]}, range: last_week}}
+  - {id: fresh-14, group: 新说法, q: 上周GMV在50万以上的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}}
   - {id: fresh-15, group: 新说法, q: 上周分城市的GMV, ask: {says: 城市}}
   - {id: fresh-16, group: 新说法, q: 上周按性别看订单数, ask: {says: 性别}}
-  - {id: fresh-17, group: 新说法, q: 上周新客的GMV, ask: {says: 新客}, known: 未识别的限定词被忽略，直接给出合计}
-  - {id: fresh-18, group: 新说法, q: 上周VIP用户的GMV, ask: {says: VIP}, known: 未识别的限定词被忽略，直接给出合计}
-  - {id: fresh-19, group: 新说法, q: 上周各渠道GMV占比, ask: {says: 占比}, known: 占比被忽略，只给出各渠道数值}
-  - {id: fresh-20, group: 新说法, q: 上周各门店的GMV, ask: {says: 门店}, known: 门店被当作线下渠道的别名，分组意图丢失}
+  - {id: fresh-17, group: 新说法, q: 上周新客的GMV, ask: {says: 新客}}
+  - {id: fresh-18, group: 新说法, q: 上周VIP用户的GMV, ask: {says: VIP}}
+  - {id: fresh-19, group: 新说法, q: 上周各渠道GMV占比, ask: {says: 占比}}
+  - {id: fresh-20, group: 新说法, q: 上周各门店的GMV, ask: {says: 门店}}
+
+  # ---------------------------------------------------------------- 日期与条件（支持具体日期、排除和阈值之后、看结果之前标注）
+  - {id: cond-01, group: 日期与条件, q: 11月11号到11月20号的GMV, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-20}}
+  - {id: cond-02, group: 日期与条件, q: 今年三季度各大区GMV, answer: {m: [gmv], by: [area], start: 2026-07-01, end: 2026-09-30}}
+  - {id: cond-03, group: 日期与条件, q: 去年下半年的退款金额, answer: {m: [refund_amount], start: 2025-07-01, end: 2025-12-31}}
+  - {id: cond-04, group: 日期与条件, q: 1到11月的订单数, answer: {m: [order_cnt], start: 2026-01-01, end: 2026-11-30}}
+  - {id: cond-05, group: 日期与条件, q: 11月中旬GMV是多少, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-20}}
+  - {id: cond-06, group: 日期与条件, q: 10月以来每月的GMV, answer: {m: [gmv], start: 2026-10-01, end: 2026-12-15, grain: month}}
+  - {id: cond-07, group: 日期与条件, q: 11月GMV环比, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30, compare: mom}}
+  - {id: cond-08, group: 日期与条件, q: 今年双十一GMV比去年双十一, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-11, compare: yoy}}
+  - {id: cond-09, group: 日期与条件, q: 上周五的订单数, answer: {m: [order_cnt], start: 2026-12-11, end: 2026-12-11}}
+  - {id: cond-10, group: 日期与条件, q: 国庆期间的GMV, ask: {says: 国庆}}
+  - {id: cond-11, group: 日期与条件, q: 本月10号之前的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-09}, ask: {}}
+  - {id: cond-12, group: 日期与条件, q: 明年1月的GMV, ask: {}}
+  - {id: cond-13, group: 日期与条件, q: 上周除直播和线下之外各大区的GMV, answer: {m: [gmv], by: [area], not: {channel: [直播, 线下]}, range: last_week}}
+  - {id: cond-14, group: 日期与条件, q: 上周非直播渠道的订单数, answer: {m: [order_cnt], not: {channel: [直播]}, range: last_week}}
+  - {id: cond-15, group: 日期与条件, q: 上周华东的GMV，不算上海, answer: {m: [gmv], where: {area: [华东]}, not: {province: [上海]}, range: last_week}}
+  - {id: cond-16, group: 日期与条件, q: 上周华南除外的退款金额, answer: {m: [refund_amount], not: {area: [华南]}, range: last_week}}
+  - {id: cond-17, group: 日期与条件, q: 上周除了老客以外的GMV, ask: {says: 老客}}
+  - {id: cond-18, group: 日期与条件, q: 上周哪些渠道的订单数不到1000单, answer: {m: [order_cnt], by: [channel], range: last_week, having: true}}
+  - {id: cond-19, group: 日期与条件, q: 上周转化率低于5%的渠道, answer: {m: [pay_cvr], by: [channel], range: last_week, having: true}}
+  - {id: cond-20, group: 日期与条件, q: 上周GMV在50万到200万之间的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}}
+  - {id: cond-21, group: 日期与条件, q: 近30天每天GMV超过一百万的, answer: {m: [gmv], range: last_n_days, n: 30, grain: day, having: true}}
+  - {id: cond-22, group: 日期与条件, q: 上周GMV环比增长超过10%的省份, ask: {says: 10%}}
+  - {id: cond-23, group: 日期与条件, q: 上周GMV大于100万且订单数大于5000的省份, answer: {m: [gmv, order_cnt], by: [province], range: last_week, having: true}}
+  - {id: cond-24, group: 日期与条件, q: 11月除华东外GMV超过200万的省份, answer: {m: [gmv], by: [province], not: {area: [华东]}, start: 2026-11-01, end: 2026-11-30, having: true}}
+  - {id: cond-25, group: 日期与条件, after: [上周各省份GMV], q: 只看超过100万的, answer: {m: [gmv], by: [province], range: last_week, having: true}}
+  - {id: cond-26, group: 日期与条件, after: [上周除了直播以外各大区GMV], q: 换成11月, answer: {m: [gmv], by: [area], not: {channel: [直播]}, start: 2026-11-01, end: 2026-11-30}}
+  - {id: cond-27, group: 日期与条件, after: [11月各大区GMV], q: 看环比, answer: {m: [gmv], by: [area], start: 2026-11-01, end: 2026-11-30, compare: mom}}
+  - {id: cond-28, group: 日期与条件, after: [上周GMV], q: 那新客呢, ask: {says: 新客}, refuse: {says: 新客}}
+  - {id: cond-29, group: 日期与条件, q: 上周学生群体的订单数, ask: {says: 学生}}
+  - {id: cond-30, group: 日期与条件, q: 上周人均GMV, ask: {says: 人均}}
+  - {id: cond-31, group: 日期与条件, q: 麻烦帮我拉一下上周咱们各大区的GMV数据, answer: {m: [gmv], by: [area], range: last_week}}
+  - {id: cond-32, group: 日期与条件, q: 老板想知道上周华东卖得最好的渠道GMV, answer: {m: [gmv], by: [channel], where: {area: [华东]}, range: last_week, top: any}, ask: {}}
+  - {id: cond-33, group: 日期与条件, q: 上周哪天GMV最高, answer: {m: [gmv], range: last_week, grain: day}}
+  - {id: cond-34, group: 日期与条件, q: 为什么11月华东GMV下滑了, ask: {says: 11月}}
+  - {id: cond-35, group: 日期与条件, as: east, q: 11月除了上海各省份的GMV, answer: {m: [gmv], by: [province], not: {province: [上海]}, start: 2026-11-01, end: 2026-11-30}, only: {province: [浙江, 江苏]}}
+  - {id: cond-36, group: 日期与条件, q: 前三季度GMV, answer: {m: [gmv], start: 2026-01-01, end: 2026-09-30}}
+  - {id: cond-37, group: 日期与条件, q: 上周哪些省份GMV没过50万, answer: {m: [gmv], by: [province], range: last_week, having: true}}
+  - {id: cond-38, group: 日期与条件, q: 上周未支付订单数, ask: {says: 未}}
+  - {id: cond-39, group: 日期与条件, q: 近7天不含周末的GMV, ask: {says: 周末}}
+  - {id: cond-40, group: 日期与条件, q: 上周华东和华南GMV对比, answer: {m: [gmv], by: [area], where: {area: [华东, 华南]}, range: last_week}}

@@ -69,8 +69,9 @@ public final class AgentService {
   private final Clock clock;
   private final ChartAdvisor charts = new ChartAdvisor();
   private final AnswerWriter answers = new AnswerWriter();
-  private final Suggestions suggestions = new Suggestions(new RuleBasedQuestionParser());
-  private final Alternatives alternatives = new Alternatives(new RuleBasedQuestionParser());
+  private final RuleBasedQuestionParser rules;
+  private final Suggestions suggestions;
+  private final Alternatives alternatives;
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
   public record Ask(
@@ -118,6 +119,9 @@ public final class AgentService {
     this.semantics = semantics;
     this.queries = queries;
     this.planning = new ReportPlanning(queries);
+    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.suggestions = new Suggestions(rules);
+    this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = new IntentRouter(skills);
     this.skills = skills;
@@ -290,7 +294,7 @@ public final class AgentService {
     SemanticModel model = semantics.current();
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
-        datasets.isEmpty() ? null : DatasetLimits.locally(message, model, scope, turn);
+        datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
     if (local != null) {
       List<String> outside = DatasetLimits.outsideMetrics(local, model, datasets);
       if (!outside.isEmpty()) {
@@ -329,7 +333,7 @@ public final class AgentService {
       throw e;
     }
     Map<String, Object> payload = new LinkedHashMap<>();
-    payload.put("text", answers.write(r, queries, scope));
+    payload.put("text", answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
     if (u.engine() != null) {
@@ -404,7 +408,7 @@ public final class AgentService {
       String modelId) {
     SemanticModel full = semantics.current();
     ParseOutcome.Understood local =
-        datasets.isEmpty() ? null : DatasetLimits.locally(message, full, scope, Turn.NEW);
+        datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
     if (local != null) {
       var outside = DatasetLimits.outsideMetrics(local, full, datasets);
       if (!outside.isEmpty()) {
@@ -443,6 +447,14 @@ public final class AgentService {
         parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
+      ParseOutcome.Clarify beyond =
+          intent == Intent.ANALYSIS
+              ? RuleBasedQuestionParser.beyondPlans(message, frame, queries.today())
+              : null;
+      if (beyond != null) {
+        clarify(sessionId, message, beyond);
+        return;
+      }
     } else if (intent == Intent.ANALYSIS
         || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
       clarify(sessionId, message, (ParseOutcome.Clarify) outcome);

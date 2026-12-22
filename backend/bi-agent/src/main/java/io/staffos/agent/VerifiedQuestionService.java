@@ -65,8 +65,8 @@ public final class VerifiedQuestionService {
   private final AnswerFeedbackStore feedback;
   private final SessionEventStore events;
   private final Clock clock;
-  private final RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
-  private final Alternatives alternatives = new Alternatives(new RuleBasedQuestionParser());
+  private final RuleBasedQuestionParser rules;
+  private final Alternatives alternatives;
   private final JsonMapper json = JsonMapper.builder().build();
 
   public VerifiedQuestionService(
@@ -79,6 +79,8 @@ public final class VerifiedQuestionService {
       Clock clock) {
     this.semantics = semantics;
     this.queries = queries;
+    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = router;
     this.feedback = feedback;
@@ -507,8 +509,9 @@ public final class VerifiedQuestionService {
       out.add("时间固定为 " + range.start() + " 至 " + range.end() + "，以后再问也不会随日期变化");
     }
     FilterNode filters = q.filters();
-    if (filters != null && !shown(filters)
-        || q.having() != null
+    FilterNode having = q.having();
+    if (filters != null && !shown(filters, List.of("eq", "in", "ne", "not_in"))
+        || having != null && !shown(having, List.of("gt", "gte", "lt", "lte"))
         || !q.derived().isEmpty()
         || q.metrics().stream().anyMatch(m -> m.caliber() != null)) {
       out.add("查询包含条件标签未列出的筛选、计算或指定口径，请展开语义查询核对");
@@ -516,14 +519,18 @@ public final class VerifiedQuestionService {
     return out;
   }
 
-  /** Condition chips only show values each dimension must have, all of them at once. */
-  private static boolean shown(FilterNode n) {
+  /** Condition chips only show plain conditions that must all hold, one of a kind per field. */
+  private static boolean shown(FilterNode n, List<String> ops) {
     List<FilterNode> and = n.and();
     if (and != null) {
-      return and.stream().allMatch(VerifiedQuestionService::shown)
-          && n.leaves().stream().map(FilterNode::field).distinct().count() == n.leaves().size();
+      return and.stream().allMatch(x -> shown(x, ops))
+          && n.leaves().stream()
+                  .map(x -> x.field() + (List.of("eq", "in").contains(x.op()) ? "" : x.op()))
+                  .distinct()
+                  .count()
+              == n.leaves().size();
     }
-    return n.isLeaf() && ("eq".equals(n.op()) || "in".equals(n.op()));
+    return n.isLeaf() && ops.contains(n.op());
   }
 
   private VerifiedQuery entry(String id, String text, Bound bound, Scope scope) {

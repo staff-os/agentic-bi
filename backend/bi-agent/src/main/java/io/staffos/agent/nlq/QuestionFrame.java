@@ -6,10 +6,14 @@ import io.staffos.query.protocol.SemanticQuery.DimensionRef;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.query.protocol.SemanticQuery.OrderBy;
 import io.staffos.query.protocol.TimeSpec;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +23,9 @@ import org.jspecify.annotations.Nullable;
  * @param metrics metric keys
  * @param dimensions group-by dimension keys
  * @param filters dimension key to canonical values
+ * @param excluded dimension key to canonical values left out
+ * @param thresholds limits on the size of metrics
+ * @param dates calendar days; set instead of {@code range}
  * @param range relative range name, or null for the engine default
  * @param n count for {@code last_n_*} ranges
  * @param grain time grain for trends
@@ -31,6 +38,9 @@ public record QuestionFrame(
     List<String> metrics,
     List<String> dimensions,
     Map<String, List<String>> filters,
+    Map<String, List<String>> excluded,
+    List<Threshold> thresholds,
+    @Nullable Dates dates,
     @Nullable String range,
     @Nullable Integer n,
     @Nullable String grain,
@@ -43,7 +53,61 @@ public record QuestionFrame(
     metrics = io.staffos.common.Copies.list(metrics);
     dimensions = io.staffos.common.Copies.list(dimensions);
     filters = io.staffos.common.Copies.map(filters);
+    excluded = io.staffos.common.Copies.map(excluded);
+    thresholds = io.staffos.common.Copies.list(thresholds);
     understood = io.staffos.common.Copies.list(understood);
+  }
+
+  /** Every dimension the figures are limited by. */
+  public Set<String> filtered() {
+    Set<String> out = new LinkedHashSet<>(filters.keySet());
+    out.addAll(excluded.keySet());
+    return out;
+  }
+
+  /**
+   * The same frame for other metrics, groups and filters. Limits on metrics that are gone, or with
+   * nothing left to list, go too.
+   */
+  QuestionFrame with(
+      List<String> metrics,
+      List<String> dimensions,
+      Map<String, List<String>> filters,
+      Map<String, List<String>> excluded) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        dimensions.isEmpty() && grain == null
+            ? List.of()
+            : thresholds.stream().filter(t -> metrics.contains(t.metric())).toList(),
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        top,
+        ascending,
+        List.of());
+  }
+
+  /** The same frame with another ranking. */
+  QuestionFrame ranked(@Nullable Integer top, boolean ascending) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        top,
+        ascending,
+        understood);
   }
 
   /** The filters as an sq/1 filter tree, or null. */
@@ -54,6 +118,15 @@ public record QuestionFrame(
             values.size() == 1
                 ? FilterNode.leaf(dim, "eq", values.get(0))
                 : FilterNode.leaf(dim, "in", values)));
+    excluded.forEach((dim, values) ->
+        leaves.add(
+            values.size() == 1
+                ? FilterNode.leaf(dim, "ne", values.get(0))
+                : FilterNode.leaf(dim, "not_in", values)));
+    return all(leaves);
+  }
+
+  private static @Nullable FilterNode all(List<FilterNode> leaves) {
     if (leaves.isEmpty()) {
       return null;
     }
@@ -63,12 +136,14 @@ public record QuestionFrame(
   /** Builds the sq/1 query. */
   public SemanticQuery toQuery() {
     TimeSpec time =
-        range == null && grain == null && compare == null
+        range == null && dates == null && grain == null && compare == null
             ? null
             : new TimeSpec(
                 null,
                 grain,
-                range == null ? null : TimeSpec.TimeRange.relative(range, n),
+                dates != null
+                    ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                    : range == null ? null : TimeSpec.TimeRange.relative(range, n),
                 compare == null ? List.of() : List.of(compare),
                 null,
                 null);
@@ -83,7 +158,7 @@ public record QuestionFrame(
         List.of(),
         dimensions.stream().map(DimensionRef::of).toList(),
         filterNode(),
-        null,
+        all(thresholds.stream().map(Threshold::node).toList()),
         time,
         order,
         top,
@@ -93,7 +168,19 @@ public record QuestionFrame(
   /** The same frame with another description. */
   public QuestionFrame withUnderstood(List<String> text) {
     return new QuestionFrame(
-        metrics, dimensions, filters, range, n, grain, compare, top, ascending, text);
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        top,
+        ascending,
+        text);
   }
 
   /** The frame as plain values, stored on answer events as the next turn's context. */
@@ -102,6 +189,16 @@ public record QuestionFrame(
     m.put("metrics", metrics);
     m.put("dimensions", dimensions);
     m.put("filters", filters);
+    if (!excluded.isEmpty()) {
+      m.put("excluded", excluded);
+    }
+    if (!thresholds.isEmpty()) {
+      m.put("thresholds", thresholds.stream().map(Threshold::toMap).toList());
+    }
+    if (dates != null) {
+      m.put("start", dates.start().toString());
+      m.put("end", dates.end().toString());
+    }
     if (range != null) {
       m.put("range", range);
     }
@@ -126,14 +223,15 @@ public record QuestionFrame(
     if (!(raw instanceof Map<?, ?> m) || !(m.get("metrics") instanceof List<?> ms)) {
       return null;
     }
-    Map<String, List<String>> filters = new LinkedHashMap<>();
-    if (m.get("filters") instanceof Map<?, ?> f) {
-      f.forEach((k, v) -> filters.put(String.valueOf(k), strings(v)));
-    }
     return new QuestionFrame(
         strings(ms),
         strings(m.get("dimensions")),
-        filters,
+        values(m.get("filters")),
+        values(m.get("excluded")),
+        Threshold.fromMaps(m.get("thresholds")),
+        m.get("start") instanceof String s && m.get("end") instanceof String e
+            ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
+            : null,
         m.get("range") instanceof String r ? r : null,
         m.get("n") instanceof Number x ? Integer.valueOf(x.intValue()) : null,
         m.get("grain") instanceof String g ? g : null,
@@ -141,6 +239,14 @@ public record QuestionFrame(
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
         Boolean.TRUE.equals(m.get("ascending")),
         List.of());
+  }
+
+  private static Map<String, List<String>> values(@Nullable Object raw) {
+    Map<String, List<String>> out = new LinkedHashMap<>();
+    if (raw instanceof Map<?, ?> m) {
+      m.forEach((k, v) -> out.put(String.valueOf(k), strings(v)));
+    }
+    return out;
   }
 
   private static List<String> strings(@Nullable Object v) {
@@ -151,23 +257,45 @@ public record QuestionFrame(
     return out;
   }
 
-  /** What a written query asks for: equality filters, relative time, ordering by a metric. */
-  public static QuestionFrame fromQuery(SemanticQuery q, List<String> understood) {
-    Map<String, List<String>> filters = new LinkedHashMap<>();
-    FilterNode node = q.filters();
+  /** Whether this frame says everything a query does; a query may hold more than a frame can. */
+  public boolean expresses(SemanticQuery q) {
+    SemanticQuery same = toQuery();
+    return q.derived().isEmpty()
+        && Objects.equals(same.having(), q.having())
+        && Objects.equals(same.filters(), q.filters())
+        && Objects.equals(same.time(), q.time());
+  }
+
+  private static Map<String, List<String>> values(@Nullable FilterNode node, String... ops) {
+    Map<String, List<String>> out = new LinkedHashMap<>();
     if (node != null && node.or() == null) {
       for (FilterNode leaf : node.leaves()) {
-        String field = leaf.field();
-        if (field != null && ("eq".equals(leaf.op()) || "in".equals(leaf.op()))) {
-          filters.put(
-              field,
-              strings(
-                  leaf.value() instanceof List<?>
-                      ? leaf.value()
-                      : List.of(String.valueOf(leaf.value()))));
+        if (leaf.field() != null && List.of(ops).contains(String.valueOf(leaf.op()))) {
+          Object v = leaf.value();
+          out.put(leaf.field(), strings(v instanceof List<?> ? v : List.of(String.valueOf(v))));
         }
       }
     }
+    return out;
+  }
+
+  private static List<Threshold> limits(SemanticQuery q) {
+    List<Threshold> out = new ArrayList<>();
+    FilterNode having = q.having();
+    if (having != null && having.or() == null) {
+      for (FilterNode leaf : having.leaves()) {
+        Threshold limit = Threshold.of(leaf);
+        if (limit != null
+            && q.metrics().stream().anyMatch(x -> x.metric().equals(limit.metric()))) {
+          out.add(limit);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** What a written query asks for: values, limits, time and ordering by a metric. */
+  public static QuestionFrame fromQuery(SemanticQuery q, List<String> understood) {
     TimeSpec t = q.time();
     TimeSpec.TimeRange r = t == null ? null : t.range();
     List<OrderBy> order = q.orderBy();
@@ -177,7 +305,10 @@ public record QuestionFrame(
     return new QuestionFrame(
         q.metrics().stream().map(MetricRef::metric).toList(),
         q.dimensions().stream().map(DimensionRef::dimension).toList(),
-        filters,
+        values(q.filters(), "eq", "in"),
+        values(q.filters(), "ne", "not_in"),
+        limits(q),
+        r == null || r.start() == null || r.end() == null ? null : new Dates(r.start(), r.end()),
         r == null ? null : r.relative(),
         r == null ? null : r.n(),
         t == null ? null : t.grain(),

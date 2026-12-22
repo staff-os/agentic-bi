@@ -49,11 +49,11 @@ final class AgentFixture {
   final QueryService queries;
   final SkillRegistry skills = new SkillRegistry(SkillRegistry.loadClasspath(), new BuiltinTools());
   final InMemorySessionEventStore events = new InMemorySessionEventStore(clock);
-  final RuleBasedQuestionParser rules = new RuleBasedQuestionParser();
+  final RuleBasedQuestionParser rules = new RuleBasedQuestionParser(() -> ANCHOR);
   final AgentService agent;
 
   AgentFixture() {
-    this(new RuleBasedQuestionParser());
+    this(new RuleBasedQuestionParser(() -> ANCHOR));
   }
 
   AgentFixture(QuestionParser parser) {

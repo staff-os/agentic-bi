@@ -89,6 +89,11 @@ public final class QueryService {
     return parser;
   }
 
+  /** The day relative periods are counted from. */
+  public java.time.LocalDate today() {
+    return compiler.today();
+  }
+
   /** Compiles without executing; used for explain, replay verification and tests. */
   public CompiledQuery compile(SemanticQuery query, Scope scope) {
     return compile(query, semantics.current(), scope);

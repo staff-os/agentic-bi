@@ -36,6 +36,21 @@ public final class EventRecallTool implements AnalysisTool {
     return BuiltinTools.EVENT_RECALL;
   }
 
+  private static boolean compatible(
+      BusinessEvent e, Map<String, List<String>> filters, Map<String, List<String>> excluded) {
+    return filters.entrySet().stream()
+            .allMatch(f -> {
+              List<String> scoped = e.scope().get(f.getKey());
+              return scoped == null || f.getValue().containsAll(scoped);
+            })
+        // 只影响被排除取值的事件与问题无关。
+        && excluded.entrySet().stream()
+            .noneMatch(f -> {
+              List<String> scoped = e.scope().get(f.getKey());
+              return scoped != null && f.getValue().containsAll(scoped);
+            });
+  }
+
   @Override
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
@@ -45,6 +60,7 @@ public final class EventRecallTool implements AnalysisTool {
             new TimeSpec(
                 null, null, TimeSpec.TimeRange.relative(range, null), List.of(), null, null));
     Map<String, List<String>> filters = new LinkedHashMap<>();
+    Map<String, List<String>> excluded = new LinkedHashMap<>();
     FilterNode f = call.filters();
     if (f != null) {
       for (FilterNode leaf : f.leaves()) {
@@ -55,7 +71,8 @@ public final class EventRecallTool implements AnalysisTool {
         } else {
           values.add(String.valueOf(v));
         }
-        filters.put(String.valueOf(leaf.field()), values);
+        boolean out = "ne".equals(leaf.op()) || "not_in".equals(leaf.op());
+        (out ? excluded : filters).put(String.valueOf(leaf.field()), values);
       }
     }
     List<Map<String, Object>> rows = new ArrayList<>();
@@ -83,13 +100,7 @@ public final class EventRecallTool implements AnalysisTool {
       if (!e.metrics().isEmpty() && !e.metrics().contains(metric)) {
         continue;
       }
-      boolean compatible =
-          filters.entrySet().stream()
-              .allMatch(fe -> {
-                List<String> scoped = e.scope().get(fe.getKey());
-                return scoped == null || fe.getValue().containsAll(scoped);
-              });
-      if (!compatible) {
+      if (!compatible(e, filters, excluded)) {
         continue;
       }
       Map<String, Object> row = new LinkedHashMap<>();

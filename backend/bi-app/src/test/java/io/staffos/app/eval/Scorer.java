@@ -46,8 +46,10 @@ final class Scorer {
   Verdict score(Question q, String type, JsonNode reply) {
     List<String> diff = new ArrayList<>();
     boolean answered = type.equals("answer") && hasFigures(reply.path("result"));
-    if (q.answer() != null && (answered || q.ask() == null)) {
-      if (!answered) {
+    // 查询正确但没有符合条件的数据，如实说明也算答对。
+    boolean queried = type.equals("answer");
+    if (q.answer() != null && (queried || q.ask() == null)) {
+      if (!queried) {
         return new Verdict(Outcome.MISSED, "应直接回答，实际为 " + type + "：" + shown(type, reply));
       }
       query(q.answer(), reply.path("query"), diff);

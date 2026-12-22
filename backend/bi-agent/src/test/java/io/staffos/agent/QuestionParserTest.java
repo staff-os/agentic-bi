@@ -22,7 +22,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class QuestionParserTest {
   private static final AgentFixture F = new AgentFixture();
-  private final RuleBasedQuestionParser parser = new RuleBasedQuestionParser();
+  private final RuleBasedQuestionParser parser =
+      new RuleBasedQuestionParser(() -> AgentFixture.ANCHOR);
   private final Scope alice = DemoModel.steward("alice");
 
   private QuestionFrame frame(String q) {

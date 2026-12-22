@@ -13,6 +13,21 @@ public final class AnswerWriter {
     return write(r, r.rows());
   }
 
+  /**
+   * As {@link #write(QueryResult, io.staffos.query.QueryService, io.staffos.common.Scope)}.
+   *
+   * @param limited whether groups were left out by a limit on a metric
+   */
+  public String write(
+      QueryResult r,
+      io.staffos.query.QueryService queries,
+      io.staffos.common.Scope scope,
+      boolean limited) {
+    return limited && r.rows().isEmpty()
+        ? "没有符合数值条件的数据（也可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。"
+        : write(r, queries, scope);
+  }
+
   /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
   public String write(
       QueryResult r, io.staffos.query.QueryService queries, io.staffos.common.Scope scope) {
