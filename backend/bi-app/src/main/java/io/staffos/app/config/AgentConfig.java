@@ -89,17 +89,24 @@ public class AgentConfig {
       ObjectProvider<ChatClient.Builder> chat,
       QueryService queries,
       ModelCatalog models,
-      io.staffos.app.intelligence.Discovery discovery) {
-    return new RoutedParser(models, queries, deploymentParser(props, chat, queries), discovery);
+      io.staffos.app.intelligence.Discovery discovery,
+      @org.springframework.beans.factory.annotation.Value("${BI_LLM_QWEN3_FAST:false}")
+          boolean fastQwen) {
+    return new RoutedParser(
+        models, queries, deploymentParser(props, chat, queries, fastQwen), discovery);
   }
 
   private static QuestionParser deploymentParser(
-      PlatformProperties props, ObjectProvider<ChatClient.Builder> chat, QueryService queries) {
+      PlatformProperties props,
+      ObjectProvider<ChatClient.Builder> chat,
+      QueryService queries,
+      boolean fastQwen) {
     RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries::today);
     var llm = props.llm();
     if (llm != null && llm.enabled() && !llm.baseUrl().isBlank()) {
       return new LlmQuestionParser(
-          new CompatibleLlmClient(llm.baseUrl(), llm.model(), llm.apiKey(), llm.timeoutSeconds()),
+          new CompatibleLlmClient(
+              llm.baseUrl(), llm.model(), llm.apiKey(), llm.timeoutSeconds(), fastQwen),
           queries,
           rules);
     }

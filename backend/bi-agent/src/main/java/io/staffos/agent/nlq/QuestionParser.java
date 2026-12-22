@@ -9,6 +9,12 @@ import java.util.List;
 public interface QuestionParser {
   ParseOutcome parse(String question, SemanticModel model, Scope scope);
 
+  /** 明确限定单表时可先做有界的列、口径与实体选择，无配置时沿用原路径。 */
+  default java.util.Optional<ParseOutcome> table(
+      String text, SemanticModel model, Scope scope, String dataset, String modelId) {
+    return java.util.Optional.empty();
+  }
+
   /** 复杂表述只允许模型在有限类别中选择，不接收生成的查询或目录内容。 */
   default Intent classify(String question, Scope scope, String modelId) {
     return Intent.UNKNOWN;

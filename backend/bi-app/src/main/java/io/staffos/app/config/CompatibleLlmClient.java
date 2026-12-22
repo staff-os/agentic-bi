@@ -27,7 +27,8 @@ final class CompatibleLlmClient implements LlmClient {
   }
 
   CompatibleLlmClient(String base, String model, String key, int seconds, boolean fastQwen) {
-    this.fastQwen = fastQwen && "qwen3".equalsIgnoreCase(model);
+    this.fastQwen =
+        fastQwen && ("qwen3".equalsIgnoreCase(model) || "qwen3-30b-a3b".equalsIgnoreCase(model));
     String url = base.strip().replaceAll("/+$", "");
     endpoint =
         URI.create(

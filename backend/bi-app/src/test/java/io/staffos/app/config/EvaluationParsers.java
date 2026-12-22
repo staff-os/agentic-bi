@@ -25,6 +25,37 @@ public final class EvaluationParsers {
         catalog, queries, new RuleBasedQuestionParser(queries::today), discovery);
   }
 
+  /** 公开题模型联调只接受回环端口，绝不复用平台凭据。 */
+  public static QuestionParser model(
+      ModelCatalog catalog,
+      QueryService queries,
+      Discovery discovery,
+      int port,
+      java.util.function.Consumer<String> trace) {
+    String alias =
+        switch (port) {
+          case 18507 -> "qwen3";
+          case 18508 -> "qwen3.8-flash-next-iq3_s";
+          default -> "qwen3-30b-a3b";
+        };
+    var real = new CompatibleLlmClient("http://127.0.0.1:" + port + "/v1", alias, "", 45, true);
+    io.staffos.agent.nlq.LlmClient client =
+        (system, user) -> {
+          try {
+            var answer = real.complete(system, user);
+            trace.accept(system.startsWith("你是中文业务表格") ? answer : "route");
+            return answer;
+          } catch (RuntimeException e) {
+            trace.accept("transport-error");
+            throw e;
+          }
+        };
+    var deployment =
+        new io.staffos.agent.nlq.LlmQuestionParser(
+            client, queries, new RuleBasedQuestionParser(queries::today));
+    return new RoutedParser(catalog, queries, deployment, discovery);
+  }
+
   public static Discovery dictionary(
       SemanticRepository repository, VectorIndex vectors, GraphIndex graph, HintSettings settings) {
     return new Discovery(repository, vectors, graph) {
