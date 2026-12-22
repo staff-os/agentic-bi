@@ -54,6 +54,7 @@ export interface TurnContext {
   busy: boolean
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
+  planActions: { busy: boolean; onRestart: () => void }
   datasetNames: ReadonlyMap<string, string>
   onAsk: (text: string, opts?: AskOptions) => void
   onSaved: () => void
@@ -77,7 +78,7 @@ export function UserMessage({ turn }: { turn: Turn }) {
     <div className="user-message bi-prompt-card flex flex-col gap-1.5">
       <div className="meta flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
         <span className="bi-num inline-flex items-center gap-1.5">
-          <span>提问</span>
+          <span>{user.payload.reanalysisOf ? '重新分析' : '提问'}</span>
           <span aria-hidden="true">·</span>
           <time dateTime={user.at}>{shortTime(user.at)}</time>
         </span>
@@ -101,7 +102,9 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
   const running = turn.status === 'running'
   // Steps start open while the assistant works; the user's own toggle wins after that.
   const [toggled, setToggled] = useState<boolean | null>(null)
-  const open = turn.steps.length > 0 && (toggled ?? running)
+  const open =
+    turn.steps.length > 0 &&
+    (toggled ?? (running && !turn.replies.some((e) => e.type === 'plan_proposed')))
   const replies = visibleReplies(turn)
   const asked = typeof turn.user?.payload.text === 'string' ? turn.user.payload.text : ''
   const fresh = turn.user?.payload.fresh === true
@@ -113,7 +116,9 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
         ? 'bg-foreground animate-pulse'
         : turn.status === 'confirm' || turn.status === 'clarify'
           ? 'bg-warning'
-          : 'bi-dot-teal'
+          : turn.status === 'stopped'
+            ? 'bg-muted'
+            : 'bi-dot-teal'
 
   return (
     <article
@@ -210,6 +215,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
               event={e}
               planNodes={ctx.planNodes}
               planConfirmed={ctx.planConfirmed}
+              planActions={ctx.planActions}
               datasetNames={ctx.datasetNames}
               turn={{ asked, fresh, status: turn.status }}
               onAsk={ctx.onAsk}

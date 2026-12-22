@@ -30,6 +30,11 @@ class AgentServiceTest {
     return F.events.after(sessionId, before);
   }
 
+  private List<SessionEvent> preview(String sid, String question, Scope scope) {
+    F.agent.proposeAttribution(sid, question, scope);
+    return F.events.after(sid, 0);
+  }
+
   private static List<String> types(List<SessionEvent> events) {
     return events.stream().map(SessionEvent::type).toList();
   }
@@ -78,7 +83,8 @@ class AgentServiceTest {
     Map<String, Object> plan = last(proposed, EventType.PLAN_PROPOSED).payload();
     assertThat(plan)
         .containsEntry("skill", "anomaly-attribution")
-        .containsEntry("requiresConfirmation", true);
+        .containsEntry("requiresConfirmation", false)
+        .containsEntry("adjustable", true);
     List<TaskNode> nodes = new java.util.ArrayList<>();
     if (plan.get("nodes") instanceof List<?> raw) {
       raw.forEach(n -> nodes.add((TaskNode) n));
@@ -87,15 +93,11 @@ class AgentServiceTest {
     assertThat(nodes)
         .extracting(TaskNode::id)
         .containsExactly("confirm", "drill:province", "drill:channel", "events", "report");
-    assertThat(last(proposed, EventType.TURN_DONE).payload()).containsEntry("awaiting", "plan");
-
     String planId = (String) plan.get("planId");
-    long before = F.events.after(sid, 0).size();
-    F.agent.confirm(planId, PlanEdits.NONE, alice);
-    List<SessionEvent> run = F.events.after(sid, before);
+    List<SessionEvent> run = proposed;
     assertThat(types(run))
+        .doesNotContain(EventType.PLAN_CONFIRMED)
         .contains(
-            EventType.PLAN_CONFIRMED,
             EventType.NODE_STARTED,
             EventType.NODE_DONE,
             EventType.REPORT,
@@ -124,7 +126,7 @@ class AgentServiceTest {
     assertThat(F.agent.plan(planId, alice).nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
 
     // Editing a drill-down re-runs it and the report, nothing else.
-    before = F.events.after(sid, 0).size();
+    long before = F.events.after(sid, 0).size();
     F.agent.edit(planId, "drill:channel", Map.of("dimension", "area"), alice);
     List<String> rerun =
         F.events.after(sid, before).stream()
@@ -135,11 +137,73 @@ class AgentServiceTest {
   }
 
   @Test
+  void stopCancelsInFlightStepsAndNewAnalysisDoesNotOverwriteHistory() throws Exception {
+    String sid = F.agent.createSession(alice, "停止").id();
+    try (var sub =
+        F.events.subscribe(
+            sid,
+            e -> {
+              if (e.type().equals(EventType.NODE_STARTED)
+                  && "drill:province".equals(e.payload().get("node"))) {
+                String id = (String) e.payload().get("planId");
+                F.agent.stop(id, alice);
+                assertThatThrownBy(() -> F.agent.reanalyze(id, null, alice, Runnable::run))
+                    .isInstanceOf(BiException.class);
+              }
+            })) {
+      F.agent.ask(sid, "为什么上周华东GMV下滑了", alice);
+    }
+    var log = F.events.after(sid, 0);
+    String id = (String) last(log, EventType.PLAN_PROPOSED).payload().get("planId");
+    assertThat(types(log))
+        .doesNotContain(EventType.REPORT, EventType.REVIEW, EventType.ANSWER)
+        .containsOnlyOnce(EventType.NODE_DONE, EventType.NODE_ABANDONED, EventType.TURN_DONE);
+    assertThat(last(log, EventType.TURN_DONE).payload()).containsEntry("stopped", true);
+    var original = F.agent.plan(id, alice).nodes();
+    assertThat(original).filteredOn(n -> n.status() == NodeStatus.ABANDONED).hasSize(4);
+    String next = F.agent.reanalyze(id, List.of("channel"), alice, Runnable::run);
+    assertThat(next).isNotEqualTo(id);
+    assertThat(F.agent.plan(next, alice).nodes())
+        .extracting(TaskNode::id)
+        .containsExactly("confirm", "drill:channel", "events", "report");
+    assertThat(F.agent.plan(id, alice).nodes()).isEqualTo(original);
+    assertThat(types(F.events.after(sid, log.size())))
+        .containsOnlyOnce(EventType.REPORT, EventType.REVIEW);
+  }
+
+  @Test
+  void reanalysisChecksCurrentScopeAndRetainsDatasetAndFilters() {
+    String sid = F.agent.createSession(alice, "限定重跑").id();
+    F.agent.ask(
+        sid, "为什么上周华东GMV下滑了", alice, new AgentService.Ask(false, null, List.of("ds_trade")));
+    var original = F.events.after(sid, 0);
+    String id = (String) last(original, EventType.PLAN_PROPOSED).payload().get("planId");
+    assertThatThrownBy(() -> F.agent.reanalyze(id, null, DemoModel.guest("alice"), Runnable::run))
+        .isInstanceOf(BiException.class);
+    assertThatThrownBy(() -> F.agent.reanalyze(id, List.of("category"), alice, Runnable::run))
+        .isInstanceOf(BiException.class);
+    assertThat(F.events.after(sid, 0)).hasSize(original.size());
+    String next = F.agent.reanalyze(id, List.of(), alice, Runnable::run);
+    assertThat(F.agent.plan(next, alice).nodes())
+        .extracting(TaskNode::id)
+        .containsExactly("confirm", "events", "report");
+    var repeated = F.events.after(sid, original.size());
+    assertThat(last(repeated, EventType.USER_MESSAGE).payload().get("datasets"))
+        .isEqualTo(last(original, EventType.USER_MESSAGE).payload().get("datasets"));
+    assertThat(F.agent.plan(next, alice).node("confirm").summary())
+        .isNotNull()
+        .isEqualTo(F.agent.plan(id, alice).node("confirm").summary());
+    assertThat(types(repeated)).containsOnlyOnce(EventType.REVIEW, EventType.REPORT);
+  }
+
+  @Test
   void usersCanAddDimensionsBeforeConfirming() {
     String sid = F.agent.createSession(alice, "归因").id();
     String planId =
         (String)
-            last(turn(sid, "上周GMV为什么下跌", alice), EventType.PLAN_PROPOSED).payload().get("planId");
+            last(preview(sid, "上周GMV为什么下跌", alice), EventType.PLAN_PROPOSED)
+                .payload()
+                .get("planId");
     F.agent.confirm(planId, new PlanEdits(List.of("province"), List.of("drill:area")), alice);
     assertThat(F.agent.plan(planId, alice).nodes())
         .extracting(TaskNode::id)
@@ -155,9 +219,7 @@ class AgentServiceTest {
             last(turn(sid, "为什么上周华南GMV下滑了", alice), EventType.PLAN_PROPOSED)
                 .payload()
                 .get("planId");
-    long before = F.events.after(sid, 0).size();
-    F.agent.confirm(planId, PlanEdits.NONE, alice);
-    List<SessionEvent> run = F.events.after(sid, before);
+    List<SessionEvent> run = F.events.after(sid, 0);
     assertThat(last(run, EventType.NODE_ABANDONED).payload())
         .containsEntry("planId", planId)
         .containsKey("nodes");
@@ -248,7 +310,7 @@ class AgentServiceTest {
     String sid = F.agent.createSession(alice, "并发确认").id();
     String id =
         (String)
-            last(turn(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
+            last(preview(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
                 .payload()
                 .get("planId");
     try (var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
@@ -286,7 +348,7 @@ class AgentServiceTest {
     String sid = F.agent.createSession(alice, "重试确认").id();
     String id =
         (String)
-            last(turn(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
+            last(preview(sid, "为什么上周华东GMV下滑了", alice), EventType.PLAN_PROPOSED)
                 .payload()
                 .get("planId");
     assertThatThrownBy(() ->
@@ -311,7 +373,7 @@ class AgentServiceTest {
     assertThat(run.report().claims()).hasSizeGreaterThanOrEqualTo(4);
     assertThat(run.review().verdict()).isEqualTo(ReviewResult.Verdict.PASS);
     assertThatThrownBy(() -> F.agent.runSkill("anomaly-attribution", Map.of(), alice))
-        .hasMessageContaining("confirm");
+        .hasMessageContaining("会话");
   }
 
   @Test

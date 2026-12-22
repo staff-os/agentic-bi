@@ -5,7 +5,7 @@ version: 1.0.0
 description: 指标异动归因：确认变化、逐维度下钻定位、召回业务事件、写出有证据的结论
 triggers: [为什么, 原因, 归因, 怎么回事, 下滑, 下跌, 暴跌, 异常]
 tools: [metric_change, dimension_drilldown, event_recall, write_report]
-requiresConfirmation: true
+requiresConfirmation: false
 variables:
   dimensions: []
 plan:
@@ -37,4 +37,4 @@ plan:
 3. **事件召回**：时间、指标相关的事件才作为原因候选。
 4. **写结论**：每个数字都引用证据；事件与下钻结果互相印证时才写"主要原因"，否则写"可能原因"。
 
-计划先给用户确认；用户可以增删维度，改动后的下游节点重新执行。
+问数自动执行并展示进度。用户可中途停止，结束后可调整拆解维度并重新分析。外部工具只请求计划时保留确认。

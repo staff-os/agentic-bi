@@ -11,11 +11,12 @@ export interface PinnedDataset {
   name: string
 }
 
-export type TurnStatus = 'running' | 'done' | 'confirm' | 'clarify' | 'error'
+export type TurnStatus = 'running' | 'done' | 'confirm' | 'clarify' | 'error' | 'stopped'
 
 export const TURN_STATUS: Record<TurnStatus, string> = {
   running: '执行中',
   done: '执行完毕',
+  stopped: '已停止',
   confirm: '等你确认',
   clarify: '需要澄清',
   error: '出错',
@@ -124,10 +125,15 @@ export function confirmedPlans(events: SessionEvent[]): Set<string> {
 function status(replies: SessionEvent[]): TurnStatus {
   const last = replies[replies.length - 1]
   if (!last || last.type !== 'turn_done') return 'running'
+  if (last.payload.stopped === true) return 'stopped'
   const awaiting = last.payload.awaiting
   if (awaiting === 'clarification') return 'clarify'
   if (awaiting === 'plan') return 'confirm'
-  if (replies.some((e) => e.type === 'error')) return 'error'
+  if (
+    replies.some((e) => e.type === 'error') ||
+    (!replies.some((e) => e.type === 'review') && replies.some((e) => e.type === 'node_failed'))
+  )
+    return 'error'
   return 'done'
 }
 
@@ -161,7 +167,8 @@ function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
     const skipped =
       !has('review') &&
       !running &&
-      nodes.some((n) => n.status === 'ABANDONED' || n.status === 'FAILED')
+      (replies.at(-1)?.payload.stopped === true ||
+        nodes.some((n) => n.status === 'ABANDONED' || n.status === 'FAILED'))
     out.push({
       label: '审查结论',
       state: has('review') ? 'done' : skipped ? 'skipped' : 'todo',

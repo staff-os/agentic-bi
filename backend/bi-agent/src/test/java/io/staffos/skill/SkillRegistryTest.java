@@ -19,7 +19,7 @@ class SkillRegistryTest {
         .extracting(Skill::tier)
         .contains(SkillTier.ATOMIC, SkillTier.COMPOSITE, SkillTier.SCENARIO, SkillTier.META);
     Skill attribution = registry.skill("anomaly-attribution").orElseThrow();
-    assertThat(attribution.requiresConfirmation()).isTrue();
+    assertThat(attribution.requiresConfirmation()).isFalse();
     assertThat(attribution.plan())
         .extracting(PlanStep::id)
         .containsExactly("confirm", "drill", "events", "report");

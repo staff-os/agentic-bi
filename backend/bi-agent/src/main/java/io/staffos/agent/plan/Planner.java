@@ -65,10 +65,17 @@ public final class Planner {
       PlanStep step, String id, List<String> deps, Map<String, Object> vars) {
     Map<String, Object> params = new LinkedHashMap<>();
     step.params().forEach((k, v) -> params.put(k, fill(v, vars)));
+    Map<String, Object> titleVars = vars;
+    if ("dimensions".equals(step.forEach())
+        && vars.get("dimension_names") instanceof Map<?, ?> names
+        && names.get(vars.get("item")) instanceof String label) {
+      titleVars = new LinkedHashMap<>(vars);
+      titleVars.put("item", label);
+    }
     return new TaskNode(
         id,
         step.id(),
-        String.valueOf(fill(step.title(), vars)),
+        String.valueOf(fill(step.title(), titleVars)),
         step.tool(),
         params,
         deps,

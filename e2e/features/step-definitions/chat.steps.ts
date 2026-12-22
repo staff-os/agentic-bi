@@ -51,20 +51,59 @@ Then('I should see a chart', async function (this: BiWorld) {
   ).toBeVisible()
 })
 
-Then('I should see an analysis plan waiting for confirmation', async function (this: BiWorld) {
+Then('I should see an analysis plan running automatically', async function (this: BiWorld) {
   const plan = this.page.getByRole('region', { name: '分析计划' }).last()
   await expect(plan).toBeVisible({ timeout: ANSWER_TIMEOUT })
-  await expect(plan.getByRole('button', { name: '确认并执行' })).toBeEnabled()
-  await expect(this.page.getByRole('region', { name: '分析报告' })).toHaveCount(0)
+  await expect(plan.getByRole('button', { name: '确认并执行' })).toHaveCount(0)
+  await expect(plan.getByRole('progressbar', { name: '分析进度' })).toBeVisible()
+  await expect(plan.locator('li[data-status="DONE"]').first()).toBeVisible({
+    timeout: ANSWER_TIMEOUT,
+  })
 })
 
-When('I confirm the plan', async function (this: BiWorld) {
+When('I adjust the plan to break down only by channel', async function (this: BiWorld) {
+  const page = this.page
+  const plan = page.getByRole('region', { name: '分析计划' }).last()
+  await plan.getByRole('button', { name: '调整计划' }).click()
+  const dialog = page.getByRole('dialog', { name: '调整分析计划' })
+  await expect(dialog.getByRole('checkbox', { name: '渠道' })).toBeChecked()
+  const province = dialog.getByRole('checkbox', { name: '省份' })
+  await expect(province).toBeChecked()
+  await province.uncheck()
+  await expect(dialog).toContainText('已选 1 / 5')
+  await dialog.getByRole('button', { name: '应用并重新分析' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+When('I rerun the latest attribution', async function (this: BiWorld) {
   await this.page
     .getByRole('region', { name: '分析计划' })
     .last()
-    .getByRole('button', { name: '确认并执行' })
+    .getByRole('button', { name: '重新分析', exact: true })
     .click()
 })
+
+Then(
+  'I should see {int} independent attribution reports',
+  async function (this: BiWorld, count: number) {
+    const plans = this.page.getByRole('region', { name: '分析计划' })
+    await expect(plans).toHaveCount(count, { timeout: ANSWER_TIMEOUT })
+    await expect(this.page.getByRole('region', { name: '分析报告' })).toHaveCount(count, {
+      timeout: ANSWER_TIMEOUT,
+    })
+    await expect(this.page.getByRole('region', { name: '审查结论' })).toHaveCount(count)
+    await expect(plans.first().locator('li[data-status="DONE"]')).toHaveCount(5)
+    await expect(plans.first()).toContainText('按 省份 拆解')
+    for (let i = 1; i < count; i++) {
+      const plan = plans.nth(i)
+      await expect(plan.locator('li[data-status="DONE"]')).toHaveCount(4)
+      await expect(plan).toContainText('按 渠道 拆解')
+      await expect(plan).not.toContainText('按 省份 拆解')
+      await expect(plan.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '4')
+      await expect(plan.getByRole('button', { name: '重新分析', exact: true })).toBeEnabled()
+    }
+  },
+)
 
 Then('every plan step should finish', async function (this: BiWorld) {
   const plan = this.page.getByRole('region', { name: '分析计划' }).last()

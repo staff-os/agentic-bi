@@ -8,6 +8,30 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Sessions in memory. */
 public final class InMemorySessionStore implements SessionStore {
+  private final Map<String, Analysis> analyses = new ConcurrentHashMap<>();
+  private final Map<String, RunState> states = new ConcurrentHashMap<>();
+
+  @Override
+  public void startAnalysis(String id, Analysis analysis) {
+    analyses.put(id, analysis);
+    states.put(id, RunState.RUNNING);
+  }
+
+  @Override
+  public Optional<Analysis> analysis(String id) {
+    return Optional.ofNullable(analyses.get(id));
+  }
+
+  @Override
+  public RunState runState(String id) {
+    return states.getOrDefault(id, RunState.STOPPED);
+  }
+
+  @Override
+  public boolean transition(String id, RunState from, RunState to) {
+    return states.replace(id, from, to);
+  }
+
   private final Map<String, Proposal> pending = new ConcurrentHashMap<>();
   private final java.util.Set<String> claimed = ConcurrentHashMap.newKeySet();
 
@@ -59,6 +83,15 @@ public final class InMemorySessionStore implements SessionStore {
   @Override
   public void delete(String id) {
     sessions.remove(id);
+    analyses
+        .entrySet()
+        .removeIf(e -> {
+          if (!e.getValue().sessionId().equals(id)) {
+            return false;
+          }
+          states.remove(e.getKey());
+          return true;
+        });
     pending.entrySet().removeIf(e -> e.getValue().sessionId().equals(id));
   }
 }

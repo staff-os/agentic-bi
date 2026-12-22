@@ -126,6 +126,32 @@ describe('turns', () => {
     expect(canConfirmPlan(true, 'confirm', false, [])).toBe(false)
   })
 
+  it('停止后保留完成步骤，重新分析在独立轮次中执行', () => {
+    const events = [
+      ev('user_message', { text: '为什么' }),
+      ev('intent'),
+      ev('plan_proposed', {
+        planId: 'first',
+        nodes,
+        adjustable: true,
+        requiresConfirmation: false,
+      }),
+      ev('node_done', { planId: 'first', node: 'a', summary: '下降' }),
+      ev('node_started', { planId: 'first', node: 'b' }),
+      ev('node_abandoned', { planId: 'first', nodes: ['b'], why: '用户已停止分析' }),
+      ev('turn_done', { planId: 'first', stopped: true }),
+      ev('user_message', { text: '为什么', reanalysisOf: 'first' }),
+      ev('intent'),
+      ev('plan_proposed', { planId: 'next', nodes }),
+      ev('node_started', { planId: 'next', node: 'a' }),
+    ]
+    const turns = groupTurns(events)
+    expect(turns.map((t) => t.status)).toEqual(['stopped', 'running'])
+    expect(nth(turns, 0).steps.map((s) => s.state)).toEqual(['done', 'done', 'skipped', 'skipped'])
+    expect(planNodes(events).first?.map((n) => n.status)).toEqual(['DONE', 'ABANDONED'])
+    expect(planNodes(events).next?.map((n) => n.status)).toEqual(['RUNNING', 'TODO'])
+  })
+
   it('follows plan nodes as they run', () => {
     const events = [
       ev('user_message', { text: '为什么' }),
@@ -211,7 +237,7 @@ describe('turns', () => {
     expect(planNodes(log).p2).toEqual(nodes)
     expect(planNodes(log).p1?.[0]).toMatchObject({ status: 'FAILED', error: '超时', summary: null })
     const turns = groupTurns(log)
-    expect(turns.map((t) => t.status)).toEqual(['done', 'confirm'])
+    expect(turns.map((t) => t.status)).toEqual(['error', 'confirm'])
     expect(turns[1]?.replies.map((e) => e.type)).toEqual(['plan_proposed', 'turn_done'])
     expect(turns[0]?.steps[1]?.summary).not.toBe('旧值')
   })

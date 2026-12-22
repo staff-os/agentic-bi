@@ -1,5 +1,8 @@
 package io.staffos.agent;
 
+import io.staffos.agent.PlanRunner.PlanState;
+import io.staffos.agent.SessionStore.Analysis;
+import io.staffos.agent.SessionStore.RunState;
 import io.staffos.agent.chart.AnswerWriter;
 import io.staffos.agent.chart.ChartAdvisor;
 import io.staffos.agent.event.EventType;
@@ -13,7 +16,6 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Suggestions;
 import io.staffos.agent.nlq.Turn;
-import io.staffos.agent.plan.NodeStatus;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.plan.PlanListener;
 import io.staffos.agent.plan.Planner;
@@ -28,7 +30,6 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
-import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.ReviewAgent;
@@ -48,12 +49,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
-/**
- * The analysis agent's host: routes each message, answers simple questions on the fast path, and
- * for analysis builds a plan from a scenario skill, waits for the user to confirm or edit it, runs
- * it as a DAG, and has the report reviewed in isolation before showing it. Every step is written to
- * the session's event log, which clients stream and replay.
- */
+/** 问数直接执行归因计划，外部工具可以单独请求待确认的计划。执行和独立审查进度写入会话事件。 */
 public final class AgentService {
   private final SemanticRepository semantics;
   private final QueryService queries;
@@ -64,6 +60,7 @@ public final class AgentService {
   private final SkillRegistry skills;
   private final Planner planner = new Planner();
   private final PlanExecutor executor;
+  private final PlanRunner runner;
   private final ReviewAgent reviewer;
   private final SessionEventStore events;
   private final SessionStore sessions;
@@ -96,16 +93,6 @@ public final class AgentService {
     }
   }
 
-  /** A plan and what it runs with. */
-  private record PlanState(
-      String sessionId,
-      Scope scope,
-      TaskGraph graph,
-      Map<String, ToolOutput> outputs,
-      @Nullable FilterNode filters,
-      List<String> datasets,
-      boolean awaitingConfirmation) {}
-
   /** The intent router is built from the skill registry's meta skill. */
   public AgentService(
       SemanticRepository semantics,
@@ -128,6 +115,7 @@ public final class AgentService {
     this.dialogue = new Dialogue(semantics, parser, router, events);
     this.skills = skills;
     this.executor = executor;
+    this.runner = new PlanRunner(semantics, executor, reviewer, events, sessions);
     this.reviewer = reviewer;
     this.events = events;
     this.sessions = sessions;
@@ -198,6 +186,18 @@ public final class AgentService {
    * it is asked fresh; a clarification choice settles what was ambiguous.
    */
   public void ask(String sessionId, String message, Scope scope, Ask how) {
+    ask(sessionId, message, scope, how, false);
+  }
+
+  /** 供只生成计划的外部工具使用。 */
+  public void proposeAttribution(String sessionId, String message, Scope scope) {
+    if (!isAttribution(message)) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "请提供归因问题");
+    }
+    ask(sessionId, message, scope, Ask.PLAIN, true);
+  }
+
+  private void ask(String sessionId, String message, Scope scope, Ask how, boolean preview) {
     session(sessionId, scope);
     Turn.Choice choice = how.choice();
     Map<String, Object> said = new LinkedHashMap<>();
@@ -231,7 +231,15 @@ public final class AgentService {
             how.datasets(),
             how.modelId());
       } else if (result.intent() == Intent.REPORT || result.intent() == Intent.ANALYSIS) {
-        propose(sessionId, text, result.intent(), scope, how.datasets(), choice, how.modelId());
+        propose(
+            sessionId,
+            text,
+            result.intent(),
+            scope,
+            how.datasets(),
+            choice,
+            how.modelId(),
+            preview);
       }
     } catch (BiException e) {
       error(sessionId, e);
@@ -403,7 +411,8 @@ public final class AgentService {
       Scope scope,
       List<String> datasets,
       Turn.@Nullable Choice choice,
-      String modelId) {
+      String modelId,
+      boolean preview) {
     SemanticModel full = semantics.current();
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
@@ -437,7 +446,7 @@ public final class AgentService {
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
     Skill skill =
         matched.stream()
-            .filter(s -> intent != Intent.ANALYSIS || s.requiresConfirmation())
+            .filter(s -> intent != Intent.ANALYSIS || s.name().equals("anomaly-attribution"))
             .findFirst()
             .orElseGet(() -> skills.skill(fallback).orElseThrow());
     QuestionFrame frame = null;
@@ -459,35 +468,139 @@ public final class AgentService {
       return;
     }
     Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
-    FilterNode filters = frame == null ? null : frame.filterNode();
     TaskGraph graph = planner.plan(skill, vars);
-    if (skill.requiresConfirmation()) {
+    boolean manual = preview || skill.requiresConfirmation();
+    boolean controlled = !manual && skill.name().equals("anomaly-attribution");
+    if (controlled) {
+      var analysis =
+          new Analysis(
+              sessionId,
+              message,
+              java.util.Objects.requireNonNull(frame),
+              datasets,
+              dimensions(graph));
+      sessions.startAnalysis(graph.id(), analysis);
+    }
+    publishPlan(
+        sessionId,
+        skill,
+        graph,
+        scope,
+        datasets,
+        frame,
+        manual,
+        controlled,
+        outcome instanceof ParseOutcome.Understood u ? u.engine() : null);
+  }
+
+  private static List<String> dimensions(TaskGraph graph) {
+    return graph.nodes().stream()
+        .filter(n -> n.tool().equals("dimension_drilldown"))
+        .map(n -> (String) n.params().get("dimension"))
+        .toList();
+  }
+
+  private void publishPlan(
+      String sessionId,
+      Skill skill,
+      TaskGraph graph,
+      Scope scope,
+      List<String> datasets,
+      @Nullable QuestionFrame frame,
+      boolean manual,
+      boolean controlled,
+      @Nullable String engine) {
+    FilterNode filters = frame == null ? null : frame.filterNode();
+    PlanState st =
+        new PlanState(
+            sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, manual);
+    if (manual) {
       sessions.propose(
           graph.id(),
           new SessionStore.Proposal(sessionId, graph.skill(), graph.nodes(), filters, datasets));
     } else {
-      plans.put(
-          graph.id(),
-          new PlanState(
-              sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, false));
+      plans.put(graph.id(), st);
     }
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("planId", graph.id());
-    if (outcome instanceof ParseOutcome.Understood u && u.engine() != null) {
-      payload.put("engine", u.engine());
+    if (engine != null) {
+      payload.put("engine", engine);
+    }
+    if (controlled) {
+      payload.put("adjustable", true);
     }
     payload.put("skill", skill.name());
     payload.put("description", skill.description());
     payload.put("nodes", graph.nodes());
-    payload.put("requiresConfirmation", skill.requiresConfirmation());
+    payload.put("requiresConfirmation", manual);
     payload.put("understood", frame == null ? List.of() : frame.understood());
     events.append(sessionId, EventType.PLAN_PROPOSED, payload);
-    if (skill.requiresConfirmation()) {
+    if (manual) {
       events.append(
           sessionId, EventType.TURN_DONE, Map.of("awaiting", "plan", "planId", graph.id()));
     } else {
-      run(graph.id());
+      runner.run(st, controlled);
     }
+  }
+
+  private Analysis ownedAnalysis(String id, Scope scope) {
+    Analysis analysis =
+        sessions
+            .analysis(id)
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "找不到可调整的分析计划"));
+    session(analysis.sessionId(), scope);
+    return analysis;
+  }
+
+  public void stop(String id, Scope scope) {
+    ownedAnalysis(id, scope);
+    if (!sessions.transition(id, RunState.RUNNING, RunState.STOPPING)
+        && sessions.runState(id) != RunState.STOPPING) {
+      throw new BiException(ErrorCode.CONFLICT, "分析已经结束");
+    }
+  }
+
+  public record PlanOptions(List<String> selected, List<Map<String, String>> choices) {}
+
+  public PlanOptions planOptions(String id, Scope scope) {
+    Analysis a = ownedAnalysis(id, scope);
+    limitedTo(a.datasets(), scope);
+    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    return new PlanOptions(a.dimensions(), planning.choices(a.frame(), model, scope));
+  }
+
+  /** 复用解析后的条件和当前身份，不重新猜测原问题，也不修改原轮次。 */
+  public String reanalyze(
+      String id,
+      @Nullable List<String> dimensions,
+      Scope scope,
+      java.util.concurrent.Executor worker) {
+    Analysis a = ownedAnalysis(id, scope);
+    RunState state = sessions.runState(id);
+    if (state != RunState.FINISHED && state != RunState.STOPPED) {
+      throw new BiException(ErrorCode.CONFLICT, "请先停止分析或等待执行结束");
+    }
+    var limited = limitedTo(a.datasets(), scope);
+    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    var skill = skills.skill("anomaly-attribution").orElseThrow();
+    List<String> selected = dimensions == null ? a.dimensions() : List.copyOf(dimensions);
+    if (selected.stream().distinct().count() != selected.size()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请勿重复选择维度");
+    }
+    var vars = planning.variables(skill, a.frame(), model, scope, Map.of("dimensions", selected));
+    TaskGraph graph = planner.plan(skill, vars);
+    String sid = a.sessionId();
+    worker.execute(() -> {
+      sessions.startAnalysis(
+          graph.id(), new Analysis(sid, a.question(), a.frame(), a.datasets(), selected));
+      events.append(
+          sid,
+          EventType.USER_MESSAGE,
+          Map.of("text", a.question(), "datasets", limited, "reanalysisOf", id));
+      events.append(sid, EventType.INTENT, Map.of("intent", Intent.ANALYSIS.name()));
+      publishPlan(sid, skill, graph, scope, a.datasets(), a.frame(), false, true, null);
+    });
+    return graph.id();
   }
 
   public Map<String, Object> reportVariables(Map<String, Object> options, Scope scope) {
@@ -531,7 +644,7 @@ public final class AgentService {
       worker.execute(() -> {
         events.append(
             st.sessionId(), EventType.PLAN_CONFIRMED, Map.of("planId", planId, "nodes", g.nodes()));
-        run(planId);
+        runner.run(accepted, false);
       });
     } catch (java.util.concurrent.RejectedExecutionException ex) {
       plans.remove(planId, accepted);
@@ -561,7 +674,7 @@ public final class AgentService {
         st.sessionId(),
         EventType.PLAN_CONFIRMED,
         Map.of("planId", planId, "edited", nodeId, "reset", reset, "nodes", st.graph().nodes()));
-    run(planId);
+    runner.run(st, false);
   }
 
   private PlanState state(String planId, Scope scope) {
@@ -585,47 +698,6 @@ public final class AgentService {
     return st;
   }
 
-  private void run(String planId) {
-    PlanState st = plans.get(planId);
-    String sid = st.sessionId();
-    if (!st.datasets().isEmpty()) {
-      var model = semantics.current();
-      for (var node : st.graph().nodes()) {
-        if (node.params().get("metric") instanceof String metric
-            && (model.metric(metric).isEmpty()
-                || !st.datasets().containsAll(model.datasetsOf(metric)))) {
-          throw new BiException(ErrorCode.INVALID_QUERY, "指标已不属于限定数据，请重新提问");
-        }
-      }
-    }
-    executor.run(
-        st.graph(), st.outputs(), st.scope(), st.filters(), listener(sid, planId, st.scope()));
-    AnalysisReport report = report(st.outputs());
-    if (report != null) {
-      ReviewResult review = reviewer.review(report);
-      Map<String, Object> reportPayload = new LinkedHashMap<>();
-      reportPayload.put("planId", planId);
-      reportPayload.put("report", report);
-      reportPayload.put("accessVersion", st.scope().permissionFingerprint());
-      reportPayload.put("modelVersion", semantics.current().version());
-      List<Map<String, Object>> steps = stepLineages(st.graph(), st.outputs(), st.scope());
-      if (!steps.isEmpty()) {
-        reportPayload.put("stepLineages", steps);
-      }
-      events.append(sid, EventType.REPORT, reportPayload);
-      events.append(sid, EventType.REVIEW, Map.of("planId", planId, "review", review));
-    } else {
-      String why =
-          st.graph().nodes().stream()
-              .filter(n -> n.status() == NodeStatus.DONE && n.summary() != null)
-              .map(TaskNode::summary)
-              .reduce((a, b) -> b)
-              .orElse("计划没有完成");
-      events.append(sid, EventType.ANSWER, Map.of("text", why, "planId", planId));
-    }
-    events.append(sid, EventType.TURN_DONE, Map.of("planId", planId));
-  }
-
   private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {
     if (scope.hasRole("sql_explorer")) {
       return r;
@@ -645,90 +717,6 @@ public final class AgentService {
         r.freshness());
   }
 
-  private static List<Map<String, Object>> stepLineages(
-      TaskGraph graph, Map<String, ToolOutput> outputs, Scope scope) {
-    boolean canSeeSql = scope.hasRole("sql_explorer");
-    List<Map<String, Object>> steps = new ArrayList<>();
-    for (TaskNode node : graph.nodes()) {
-      ToolOutput out = outputs.get(node.id());
-      if (out == null || !(out.data().get("lineage") instanceof Lineage lin)) {
-        continue;
-      }
-      Map<String, Object> entry = new LinkedHashMap<>();
-      entry.put("nodeId", node.id());
-      entry.put("title", node.title());
-      entry.put("tool", node.tool());
-      entry.put("lineage", canSeeSql ? lin : lin.withoutSqlParams());
-      if (canSeeSql && out.data().get("sql") instanceof String sql && !sql.isBlank()) {
-        entry.put("sql", sql);
-      }
-      if (out.data().get("freshness") instanceof List<?> fresh && !fresh.isEmpty()) {
-        entry.put("freshness", fresh);
-      }
-      steps.add(entry);
-    }
-    return steps;
-  }
-
-  private static @Nullable AnalysisReport report(Map<String, ToolOutput> outputs) {
-    for (ToolOutput o : outputs.values()) {
-      if (o.data().get("report") instanceof AnalysisReport r) {
-        return r;
-      }
-    }
-    return null;
-  }
-
-  private PlanListener listener(String sid, String planId, Scope scope) {
-    boolean canSeeSql = scope.hasRole("sql_explorer");
-    return new PlanListener() {
-      @Override
-      public void started(TaskNode node) {
-        events.append(
-            sid,
-            EventType.NODE_STARTED,
-            Map.of("planId", planId, "node", node.id(), "title", node.title()));
-      }
-
-      @Override
-      public void done(TaskNode node, ToolOutput output) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("planId", planId);
-        payload.put("node", node.id());
-        payload.put("title", node.title());
-        payload.put("tool", node.tool());
-        payload.put("summary", output.summary());
-        if (output.evidence() != null) {
-          payload.put("evidence", output.evidence());
-        }
-        if (output.data().get("lineage") instanceof Lineage lin) {
-          payload.put("lineage", canSeeSql ? lin : lin.withoutSqlParams());
-          if (canSeeSql && output.data().get("sql") instanceof String sql && !sql.isBlank()) {
-            payload.put("sql", sql);
-          }
-          if (output.data().get("freshness") instanceof List<?> fresh && !fresh.isEmpty()) {
-            payload.put("freshness", fresh);
-          }
-        }
-        events.append(sid, EventType.NODE_DONE, payload);
-      }
-
-      @Override
-      public void failed(TaskNode node, String error) {
-        events.append(
-            sid,
-            EventType.NODE_FAILED,
-            Map.of("planId", planId, "node", node.id(), "error", error));
-      }
-
-      @Override
-      public void abandoned(List<String> nodeIds, String why) {
-        events.append(
-            sid, EventType.NODE_ABANDONED, Map.of("planId", planId, "nodes", nodeIds, "why", why));
-      }
-    };
-  }
-
   /**
    * Runs a scenario skill end to end without a conversation; used by the scheduler. The plan is not
    * shown for confirmation, so only skills that do not require it may run this way.
@@ -738,9 +726,8 @@ public final class AgentService {
         skills
             .skill(skillName)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No skill " + skillName));
-    if (skill.requiresConfirmation()) {
-      throw new BiException(
-          ErrorCode.INVALID_QUERY, skillName + " needs a person to confirm its plan");
+    if (skill.requiresConfirmation() || skillName.equals("anomaly-attribution")) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "该分析需要在会话中执行");
     }
     TaskGraph graph =
         planner.plan(
@@ -750,7 +737,7 @@ public final class AgentService {
                 : variables);
     Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
     executor.run(graph, outputs, scope, null, NO_OP);
-    AnalysisReport report = report(outputs);
+    AnalysisReport report = PlanRunner.report(outputs);
     ReviewResult review = report == null ? null : reviewer.review(report);
     return new SkillRun(graph.id(), graph.nodes(), report, review);
   }

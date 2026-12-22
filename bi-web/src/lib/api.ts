@@ -356,6 +356,17 @@ export const api = {
         method: 'POST',
       }),
   },
+  stopPlan: (id: string) =>
+    call<undefined>(`/api/v1/plans/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
+  planOptions: (id: string) =>
+    call<{ selected: string[]; choices: { key: string; name: string }[] }>(
+      `/api/v1/plans/${encodeURIComponent(id)}/options`,
+    ),
+  reanalyze: (id: string, dimensions?: string[]) =>
+    call<{ planId: string }>(`/api/v1/plans/${encodeURIComponent(id)}/reanalyze`, {
+      method: 'POST',
+      body: JSON.stringify({ dimensions }),
+    }),
   confirmPlan: (planId: string, edits: PlanEdits) =>
     call<{ accepted: boolean }>(`/api/v1/plans/${planId}/confirm`, {
       method: 'POST',

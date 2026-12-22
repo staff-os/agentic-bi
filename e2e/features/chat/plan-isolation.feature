@@ -5,15 +5,13 @@ Feature: Keep analysis plans and dataset selection within their own scope
     And I use the "<theme>" theme for analysis
     When I pick the data "交易渠道日汇总" with @
     And I ask "为什么上周华东GMV下滑了"
-    Then I should see an analysis plan waiting for confirmation
-    When I confirm the plan
+    Then I should see an analysis plan running automatically
     Then every plan step should finish
     And I should see a report whose conclusion mentions "直播推流平台故障"
     When I ask "为什么上周期末库存下降了"
     Then I should be told the chosen data has no "期末库存"
     When I ask again without the limit
-    Then the inventory plan should have five untouched steps
-    When I confirm the plan
+    Then the inventory plan should have five independent steps
     Then the inventory stop should not change the GMV plan
     When I reload and reopen the most recent attribution
     Then the inventory stop should not change the GMV plan

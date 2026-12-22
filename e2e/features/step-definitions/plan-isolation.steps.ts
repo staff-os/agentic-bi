@@ -9,17 +9,17 @@ Given('I use the {string} theme for analysis', async function (this: BiWorld, th
   await expect(button).toHaveAccessibleName(theme === 'dark' ? /深色主题/ : /浅色主题/)
 })
 
-Then('the inventory plan should have five untouched steps', async function (this: BiWorld) {
+Then('the inventory plan should have five independent steps', async function (this: BiWorld) {
   const plans = this.page.getByRole('region', { name: '分析计划' })
   await expect(plans).toHaveCount(2)
   const stock = plans.last()
-  await expect(stock.getByRole('button', { name: '确认并执行' })).toBeEnabled()
-  await expect(stock.locator('li[data-status="TODO"]')).toHaveCount(5)
+  await expect(stock.getByRole('button', { name: '确认并执行' })).toHaveCount(0)
+  await expect(stock.locator('li[data-status]')).toHaveCount(5)
   await expect(stock).not.toContainText('GMV')
   const pane = this.page.getByRole('complementary', { name: '研报预览' })
   await expect(pane).toContainText('期末库存')
   await expect(pane).not.toContainText('直播推流平台故障')
-  await expect(pane).toContainText('0/5')
+  await expect(pane).toContainText('1/5')
 })
 
 Then('the inventory stop should not change the GMV plan', async function (this: BiWorld) {

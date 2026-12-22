@@ -24,6 +24,7 @@ Feature: Subscriptions, alerts and messages
     When I open the messages
     Then the message "【订阅】E2E 周报订阅" should show "华南" but not "华东"
 
+  @attribution-alert
   Scenario: An alert finds a drop and leads to an analysis of why
     Given I am signed in as "alice"
     When I open the "订阅与告警" tab
@@ -36,7 +37,7 @@ Feature: Subscriptions, alerts and messages
     And I should have unread messages
     When I open the messages
     And I follow "分析原因" in the message "【告警】E2E GMV 周环比 · 华东"
-    Then I should see an analysis plan waiting for confirmation
+    Then I should see an analysis plan running automatically
 
   @alert-conditions
   Scenario: An alert with several conditions says which of them held

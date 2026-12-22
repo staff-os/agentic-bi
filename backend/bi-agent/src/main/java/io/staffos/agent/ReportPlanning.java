@@ -66,6 +66,7 @@ final class ReportPlanning {
       throw new BiException(ErrorCode.INVALID_REQUEST, "未知报告模板");
     }
     var dims = drillDimensions(f, model, scope, options, metric, filters, excluded);
+    vars.put("dimension_names", dimensionNames(model, dims));
     vars.put("template", template);
     vars.put("dimensions", template.equals("summary") ? List.of() : dims);
     String title = String.valueOf(options.getOrDefault("title", "经营周报")).strip();
@@ -74,6 +75,14 @@ final class ReportPlanning {
     }
     vars.put("title", title);
     return vars;
+  }
+
+  private static Map<String, String> dimensionNames(SemanticModel model, List<String> dims) {
+    Map<String, String> names = new LinkedHashMap<>();
+    for (String key : dims) {
+      names.put(key, model.dimension(key).map(Dimension::name).orElse(key));
+    }
+    return names;
   }
 
   private List<String> drillDimensions(
@@ -119,6 +128,15 @@ final class ReportPlanning {
       }
     }
     return dims;
+  }
+
+  List<Map<String, String>> choices(QuestionFrame frame, SemanticModel model, Scope scope) {
+    String metric = frame.metrics().getFirst();
+    return model.dimensions().stream()
+        .filter(d ->
+            canDrill(model, scope, metric, List.of(d.key()), frame.filters(), frame.excluded()))
+        .map(d -> Map.of("key", d.key(), "name", d.name()))
+        .toList();
   }
 
   private boolean canDrill(

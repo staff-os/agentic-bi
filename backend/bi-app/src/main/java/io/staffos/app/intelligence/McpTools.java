@@ -226,7 +226,7 @@ public class McpTools {
     var session =
         agent.createSession(
             scope, "MCP · " + question.substring(0, Math.min(60, question.length())));
-    agent.ask(session.id(), question, scope);
+    agent.proposeAttribution(session.id(), question, scope);
     for (var event : events.after(session.id(), 0)) {
       if (EventType.PLAN_PROPOSED.equals(event.type())
           && Boolean.TRUE.equals(event.payload().get("requiresConfirmation"))) {

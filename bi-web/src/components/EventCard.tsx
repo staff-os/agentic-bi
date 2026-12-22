@@ -44,6 +44,7 @@ import {
 } from '../lib/workspace'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
+import { PlanActions, type PlanActionContext } from './chat/PlanActions'
 import { AnswerAlert } from './chat/AnswerAlert'
 import { DownloadReport } from './chat/DownloadReport'
 import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
@@ -56,12 +57,16 @@ const STATUS: Record<string, string> = {
   ABANDONED: '已放弃',
 }
 
-/** The plan of a deep analysis; the user confirms it before it runs. */
+/** 自动归因与待确认的外部计划共用同一条进度时间线。 */
 function PlanCard({
   payload,
   nodes,
   canConfirm,
+  status,
+  actions,
 }: {
+  status?: TurnStatus
+  actions?: PlanActionContext
   payload: Record<string, unknown>
   nodes: TaskNode[]
   canConfirm: boolean
@@ -96,9 +101,11 @@ function PlanCard({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="m-0 text-[13.5px] font-semibold text-foreground">分析计划</h3>
-              <span className="mono rounded bg-surface-secondary px-1.5 py-0.5 text-[11px] text-muted">
-                {payload.skill as string}
-              </span>
+              {payload.skill !== 'anomaly-attribution' && (
+                <span className="mono rounded bg-surface-secondary px-1.5 py-0.5 text-[11px] text-muted">
+                  {payload.skill as string}
+                </span>
+              )}
             </div>
             <p className="mt-0.5 mb-0 text-xs leading-relaxed text-muted">
               {payload.description as string}
@@ -106,12 +113,27 @@ function PlanCard({
           </div>
         </div>
         {nodes.length > 0 && (
-          <span className="bi-num text-xs font-medium text-muted">
+          <span className="bi-num text-xs font-medium text-muted" role="status">
             {doneCount} / {nodes.length} 已完成
           </span>
         )}
       </div>
 
+      {nodes.length > 0 && (
+        <div
+          className="h-1 overflow-hidden rounded-full bg-surface-secondary"
+          role="progressbar"
+          aria-label="分析进度"
+          aria-valuenow={doneCount}
+          aria-valuemin={0}
+          aria-valuemax={nodes.length}
+        >
+          <div
+            className="h-full rounded-full bg-foreground transition-[width] motion-reduce:transition-none"
+            style={{ width: `${(100 * doneCount) / nodes.length}%` }}
+          />
+        </div>
+      )}
       <ol className="relative m-0 ml-2.5 flex list-none flex-col gap-2.5 border-l border-separator py-0.5 pl-5">
         {nodes.map((n, idx) => {
           const isDone = n.status === 'DONE'
@@ -144,7 +166,9 @@ function PlanCard({
                   {n.title}
                 </span>
                 <span className={`status mono shrink-0 text-[11px] ${statusTone}`}>
-                  {STATUS[n.status] ?? n.status}
+                  {status === 'stopped' && n.status === 'ABANDONED'
+                    ? '已停止'
+                    : (STATUS[n.status] ?? n.status)}
                 </span>
               </div>
               {n.summary && (
@@ -155,6 +179,9 @@ function PlanCard({
         })}
       </ol>
 
+      {payload.adjustable === true && actions && status && (
+        <PlanActions key={status} id={planId} status={status} actions={actions} />
+      )}
       {canConfirm && (
         <div className="flex justify-start pl-3">
           <Button type="button" variant="primary" size="sm" isDisabled={busy} onPress={confirm}>
@@ -657,6 +684,7 @@ export function EventCard({
   event,
   planNodes,
   planConfirmed,
+  planActions,
   turn,
   onAsk,
   onSaved,
@@ -673,6 +701,7 @@ export function EventCard({
   datasetNames?: ReadonlyMap<string, string>
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
+  planActions?: PlanActionContext
   /** The message this answer or clarification answers. */
   turn?: { asked: string; fresh: boolean; status: TurnStatus }
   onAsk: (text: string, opts?: AskOptions) => void
@@ -776,6 +805,8 @@ export function EventCard({
         <PlanCard
           payload={p}
           nodes={nodes}
+          status={turn?.status}
+          actions={planActions}
           canConfirm={canConfirmPlan(
             p.requiresConfirmation,
             turn?.status,
