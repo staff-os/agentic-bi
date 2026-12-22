@@ -52,6 +52,8 @@
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
 
+修改业务词义建议时回归 HintResolverTest、QuestionEvaluationTest、`@hints` 和 `@metric-access`。同时核对 `rules.md`、`literal.md`、`ontology.md`、`changes.txt` 和 `hints.md`。组合召回另查 `transfer-oov`、`novel` 与 `holdout`，核对词表未命中、真实点选、反例和逐题回退。影子模式须保留原回复。冻结题集及摘要禁止按结果修改，新增问法独立标注。运行方法见[业务词义评测](docs/design/ontology-evaluation.md)。
+
 修改看板取数、行数上限或结果缓存时，回归 DashboardRowsTest、DashboardApiTest、MonitorServiceTest、dashboard.test.ts 和 @dashboard-rows。看板按组件上限取整页数据，问数预览行数保持不变。
 
 第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，定时发布使用隔离元数据库和测试时钟。
@@ -59,6 +61,14 @@
 看板发布、草稿或版本历史相关改动回归 DashboardVersionsTest、DashboardVersionApiTest、DashboardVersionMigrationTest 和 @dashboard-versions。历史内容须原样保存（含计算字段），恢复只能写入草稿，不得直接改变已发布内容。
 
 第三阶段回归 PhaseThreeApiTest、SeriesAnalyticsTest、intelligence.test.ts 和 @phase-three。默认浏览器套件直接验证 Java 预测、异常检测和置换检验。使用已启用 pgvector 和 Neo4j 的隔离环境时，按 docs/design/intelligence.md 设置 E2E_BI_GRAPH。不要把真实密钥、索引数据或容器卷加入仓库。
+
+持续进化相关改动回归 LearningApiTest、QuestionApiTest、QuestionServiceTest、HintGovernanceApiTest、QuestionEvaluationTest、ApiContractTest、learning.test.ts、@learning、@hint-governance 和 @verified-question。仅显式授权的脱敏短语可以生成提案。不得把会话原文、评论或业务行复制进信号、候选、审计或外部索引；验收会话不得参与候选生成。见[持续进化](docs/design/continuous-learning.md)。
+
+业务概念治理改动回归 HintGovernanceApiTest、ApiContractTest、HintResolverTest、QuestionEvaluationTest、hints.test.ts、@hint-governance、@hints 和 @metric-access。审批须与提交分离，回放只试编译，恢复只能形成新提案。不得用管理页例题代替独立问数验证。见[概念治理](docs/design/hint-governance.md)。
+
+自动建模回归 AutoModelerTest、AutoModelApiTest、ModelingServiceTest、DataSourceServiceTest、DatasetApiTest、ApiContractTest、modelAdvice.test.ts、@auto-model 和数据集发布场景。建议只进草稿，自动关联在采用和发布时都要复核；不得返回重复键原值。真实 PostgreSQL 仅在独立测试库运行，复现说明见[自动建模](docs/design/auto-modeling.md)。
+
+修改向量语义建议时回归 SemanticHintIndexTest、HintResolverTest、QuestionEvaluationTest 和 @hints。真实向量对照只用隔离 H2 与本机回环服务，按[向量联合评测](docs/design/vector-hints.md)运行 @vector-hints 和核对 dense.md。
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。
 

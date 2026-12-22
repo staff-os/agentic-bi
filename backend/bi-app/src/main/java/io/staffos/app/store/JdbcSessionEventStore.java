@@ -2,6 +2,7 @@ package io.staffos.app.store;
 
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.app.intelligence.GapLedger;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
@@ -9,6 +10,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -22,10 +25,19 @@ public class JdbcSessionEventStore implements SessionEventStore {
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private final Clock clock;
+  private final @Nullable GapLedger gaps;
+  private static final System.Logger LOG = System.getLogger(JdbcSessionEventStore.class.getName());
   private final Map<String, Feed> listeners = new ConcurrentHashMap<>();
   private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
   public JdbcSessionEventStore(JdbcClient jdbc, JsonMapper json, Clock clock) {
+    this(jdbc, json, clock, null);
+  }
+
+  @Autowired
+  public JdbcSessionEventStore(
+      JdbcClient jdbc, JsonMapper json, Clock clock, @Nullable GapLedger gaps) {
+    this.gaps = gaps;
     this.jdbc = jdbc;
     this.json = json;
     this.clock = clock;
@@ -37,6 +49,13 @@ public class JdbcSessionEventStore implements SessionEventStore {
     SessionEvent event;
     synchronized (locks.computeIfAbsent(sessionId, k -> new Object())) {
       event = insert(sessionId, type, payload, body, 0);
+    }
+    if (gaps != null) {
+      try {
+        gaps.observe(event);
+      } catch (RuntimeException ex) {
+        LOG.log(System.Logger.Level.WARNING, "知识缺口事件登记失败，保留原会话");
+      }
     }
     Feed feed = listeners.get(sessionId);
     if (feed != null) {

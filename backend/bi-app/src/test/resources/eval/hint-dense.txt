@@ -1,0 +1,32 @@
+# 语义向量新增口语组，按业务含义冻结。完整通过须满足正例前三、点选后查询正确、反例禁选且未执行。
+# 编号|正例|反例|目标暨禁选指标|时间|维度|筛选值|身份|限定数据集
+dense01|昨天各渠道原路返给买家的钱有多少|昨天各渠道原路返给买家的次数|refund_amount|yesterday|channel||steward|
+dense02|上周华东给客人退的钱加起来多少|上周华东给客人退的钱有几笔|refund_amount|last_week|area|华东|east|
+dense03|本月直播售后退回去的款有多少|本月直播售后退回去的东西有几件|refund_amount|this_month|channel|直播|steward|ds_trade
+dense04|上月浙江退到顾客卡上的款有多少|上月浙江打到供应商卡上的钱|refund_amount|last_month|province|浙江|east|
+dense05|昨天各大区退还消费者的款合计多少|昨天各大区退还消费者的款占比|refund_amount|yesterday|area||steward|
+dense06|上周各省份原路退回去多少钱|上周各省份原路退回去的运费|refund_amount|last_week|province||steward|
+dense07|昨天各品类库房里还躺着多少货|昨天各品类库房里躺着的货值多少钱|stock_qty|yesterday|category||steward|
+dense08|上月食品仓里还留了几件|上月食品仓里损耗了几件|stock_qty|last_month|category|食品|steward|ds_inventory
+dense09|上周华南没卖完的货有多少|上周华南没卖完的货占比|stock_qty|last_week|area|华南|steward|
+dense10|本月服饰手头还有几件现货|本月服饰现货的成本多少|stock_qty|this_month|category|服饰|steward|
+dense11|昨天各大区货架上还摆着几件|昨天各大区货架上补了几件|stock_qty|yesterday|area||steward|
+dense12|上月各品类还有多少件在仓|上月各品类已经发走多少件|stock_qty|last_month|category||steward|
+dense13|上周各渠道卖货一共收了多少钱|上周各渠道卖货一共赚了多少利润|gmv|last_week|channel||steward|
+dense14|昨天华东做了多少钱的买卖|昨天华东做了多少笔买卖|gmv|yesterday|area|华东|east|
+dense15|本月各省份买家实付的钱合计多少|本月各省份买家平均实付多少|gmv|this_month|province||steward|ds_trade
+dense16|上月江苏顾客买东西花了多少钱|上月江苏顾客买东西花了多少运费|gmv|last_month|province|江苏|east|
+dense17|昨天直播总共卖出多少块钱|昨天直播总共卖出多少件衣服|gmv|yesterday|channel|直播|steward|
+dense18|上周各大区卖货流水有多大|上周各大区卖货流水里有几笔|gmv|last_week|area||steward|
+dense19|昨天各省份做成了多少桩买卖|昨天各省份没做成的买卖有多少|order_cnt|yesterday|province||steward|
+dense20|本月华东顾客一共下了几张订单|本月华东顾客撤回几张订单|order_cnt|this_month|area|华东|east|
+dense21|上周各渠道付完钱的订单有多少|上周各渠道没付钱的订单有多少|order_cnt|last_week|channel||steward|ds_trade
+dense22|昨天搜索一共成了几笔买卖|昨天搜索成了多少块钱的买卖|order_cnt|yesterday|channel|搜索|steward|
+dense23|上月各大区收到了多少张订单|上月各大区收到了多少张发票|order_cnt|last_month|area||steward|
+dense24|本月浙江一共接了多少单生意|本月浙江一共拒绝了多少单生意|order_cnt|this_month|province|浙江|east|
+dense25|上周各渠道逛店的人有几成掏了钱|上周各渠道逛店的人有几个掏了钱|pay_cvr|last_week|channel||steward|
+dense26|昨天华东来看过的人里有几成买单|昨天华东来看过的人里有多少人买单|pay_cvr|yesterday|area|华东|east|
+dense27|上月各省份逛过店的最后有几成下单|上月各省份逛过店的最后下了几单|pay_cvr|last_month|province||steward|
+dense28|本月直播来看的人有多少变成了付费客户|本月直播来看的人有多少是老客户|pay_cvr|this_month|channel|直播|steward|
+dense29|昨天各大区来逛的最终买东西的比例|昨天各大区来逛的最终买东西的总人数|pay_cvr|yesterday|area||steward|
+dense30|上周上海进来逛的人里几成掏钱了|上周上海进来逛的人里几成没掏钱|pay_cvr|last_week|province|上海|east|

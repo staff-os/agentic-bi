@@ -1,0 +1,17 @@
+# 组合召回代码定稿后编写，独立报告，不回流到本轮词表和规则。
+# 编号|正例|反例|正例目标及反例禁选指标|时间|维度|筛选值|身份|限定数据集
+holdout01|昨天各渠道退还给客户多少钱|昨天各渠道退还给客户多少件|refund_amount|yesterday|channel||steward|
+holdout02|上周华东退单的总额|上周华东退单占几成|refund_amount|last_week|area|华东|east|
+holdout03|上月江苏打回买家账户的钱有多少|上月江苏打回买家账户有多少笔|refund_amount|last_month|province|江苏|east|
+holdout04|上月服饰仓库还余多少件|上月服饰仓库还余多少元|stock_qty|last_month|category|服饰|steward|ds_inventory
+holdout05|昨天各大区压着几件货|昨天各大区压着的商品值多少钱|stock_qty|yesterday|area||steward|
+holdout06|上周数码产品还积了多少台|上周数码产品一共出了多少台|stock_qty|last_week|category|数码|steward|
+holdout07|本月各渠道一共卖掉多少钱|本月各渠道一共卖掉几件|gmv|this_month|channel||steward|
+holdout08|上月华东交易的总金额|上月华东交易的笔数|gmv|last_month|area|华东|east|ds_trade
+holdout09|上周各大区做了多大的买卖|上周各大区买卖有几笔|gmv|last_week|area||steward|
+holdout10|昨天浙江成交的单数|昨天浙江没成交的单数|order_cnt|yesterday|province|浙江|east|
+holdout11|上周各渠道总共卖掉多少单|上周各渠道总共卖掉多少元|order_cnt|last_week|channel||steward|
+holdout12|本月直播总共接到几张订单|本月直播撤销了几张订单|order_cnt|this_month|channel|直播|steward|
+holdout13|昨天各渠道进店的人有几成买了|昨天各渠道进店的人有几个买了|pay_cvr|yesterday|channel||steward|
+holdout14|上月华东访客中付过钱的比例|上月华东访客中付过钱的人数|pay_cvr|last_month|area|华东|east|
+holdout15|上周各大区一百个访客中有几个最终买了东西|上周各大区访客最终买了多少东西|pay_cvr|last_week|area||steward|

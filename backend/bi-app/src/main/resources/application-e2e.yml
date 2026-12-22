@@ -9,6 +9,8 @@ spring:
 # 外部快照的定时刷新场景：来源是浏览器测试在回环地址上启动的替身，周期缩短到秒级。
 BI_SNAPSHOT_REFRESH_TICK: PT1S
 bi:
+  hints:
+    mode: ACTIVE
   enterprise:
     sources:
       - tenant: t1

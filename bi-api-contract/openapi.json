@@ -1,6 +1,84 @@
 {
   "components" : {
     "schemas" : {
+      "AcceptGap" : {
+        "properties" : {
+          "base" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Adoption" : {
+        "properties" : {
+          "choices" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "draft" : {
+            "$ref" : "#/components/schemas/DatasetSpec"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Advice" : {
+        "properties" : {
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BusinessField"
+            },
+            "type" : "array"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "grainBasis" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricSpec"
+            },
+            "type" : "array"
+          },
+          "relations" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Relation"
+            },
+            "type" : "array"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "syncedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "timeField" : {
+            "type" : "string"
+          },
+          "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "AggSpec" : {
         "properties" : {
           "field" : {
@@ -316,6 +394,54 @@
             "type" : "string"
           },
           "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Book" : {
+        "properties" : {
+          "concepts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Concept"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "BusinessField" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "dimension" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "nullable" : {
+            "type" : "boolean"
+          },
+          "primaryPosition" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "protectedField" : {
+            "type" : "boolean"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "rename" : {
+            "type" : "boolean"
+          },
+          "role" : {
+            "enum" : [ "MEASURE", "DIMENSION", "TIME", "IDENTIFIER" ],
             "type" : "string"
           }
         },
@@ -778,6 +904,57 @@
         },
         "type" : "object"
       },
+      "Concept" : {
+        "properties" : {
+          "caliber" : {
+            "type" : "string"
+          },
+          "definition" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "measure" : {
+            "enum" : [ "AMOUNT", "ITEMS", "ORDERS", "RATE" ],
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "negative" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "phrases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "positive" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ConfirmVerifiedRequest" : {
         "properties" : {
           "modelVersion" : {
@@ -821,6 +998,34 @@
             "type" : "string"
           },
           "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CorrectionForm" : {
+        "properties" : {
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Target"
+            },
+            "type" : "array"
+          },
+          "submitted" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "CorrectionInput" : {
+        "properties" : {
+          "consent" : {
+            "type" : "boolean"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "phrase" : {
             "type" : "string"
           }
         },
@@ -1517,6 +1722,25 @@
         },
         "type" : "object"
       },
+      "DraftRequest" : {
+        "properties" : {
+          "base" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "concept" : {
+            "$ref" : "#/components/schemas/Edit"
+          },
+          "generation" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requestId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Drill" : {
         "properties" : {
           "at" : {
@@ -1554,6 +1778,47 @@
             "type" : "string"
           },
           "target" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Edit" : {
+        "properties" : {
+          "definition" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "negative" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "phrases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "positive" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "source" : {
             "type" : "string"
           }
         },
@@ -1849,6 +2114,76 @@
         },
         "type" : "object"
       },
+      "GapItem" : {
+        "properties" : {
+          "category" : {
+            "type" : "string"
+          },
+          "clarifications" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "complaints" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "corrections" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "explanation" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "metricName" : {
+            "type" : "string"
+          },
+          "phrase" : {
+            "type" : "string"
+          },
+          "proposalId" : {
+            "type" : "string"
+          },
+          "sessions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "suggestion" : {
+            "$ref" : "#/components/schemas/Edit"
+          }
+        },
+        "type" : "object"
+      },
+      "Gaps" : {
+        "properties" : {
+          "base" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GapItem"
+            },
+            "type" : "array"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          },
+          "windowDays" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "GatewayResult" : {
         "properties" : {
           "columns" : {
@@ -1978,6 +2313,74 @@
             "type" : "string"
           },
           "parentId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HintReplay" : {
+        "properties" : {
+          "after" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "before" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "by" : {
+            "type" : "string"
+          },
+          "digest" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "passed" : {
+            "type" : "boolean"
+          },
+          "permissions" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "proposal" : {
+            "type" : "string"
+          },
+          "regressions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "samples" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Sample"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "HintReviewRequest" : {
+        "properties" : {
+          "acceptLoss" : {
+            "type" : "boolean"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "generation" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "runId" : {
             "type" : "string"
           }
         },
@@ -2334,6 +2737,9 @@
           },
           "cardinality" : {
             "enum" : [ "ONE_TO_ONE", "MANY_TO_ONE", "ONE_TO_MANY" ],
+            "type" : "string"
+          },
+          "evidence" : {
             "type" : "string"
           },
           "keys" : {
@@ -3740,6 +4146,17 @@
         },
         "type" : "object"
       },
+      "Outcome" : {
+        "properties" : {
+          "pass" : {
+            "type" : "boolean"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "OutputColumn" : {
         "properties" : {
           "caliber" : {
@@ -4130,6 +4547,55 @@
         },
         "type" : "object"
       },
+      "Proposal" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "base" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "candidate" : {
+            "$ref" : "#/components/schemas/Book"
+          },
+          "change" : {
+            "type" : "string"
+          },
+          "comment" : {
+            "type" : "string"
+          },
+          "generation" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "restoreFrom" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "runId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "DRAFT", "BLOCKED", "READY", "REJECTED", "PUBLISHED" ],
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "PublishVerifiedRequest" : {
         "properties" : {
           "modelVersion" : {
@@ -4342,6 +4808,92 @@
         },
         "type" : "object"
       },
+      "Relation" : {
+        "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "completed" : {
+            "type" : "boolean"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "evidence" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "keys" : {
+            "items" : {
+              "$ref" : "#/components/schemas/KeyPair"
+            },
+            "type" : "array"
+          },
+          "matched" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "nullRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "sampled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          },
+          "unique" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Release" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "book" : {
+            "$ref" : "#/components/schemas/Book"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "parent" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "proposal" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Replay" : {
         "properties" : {
           "at" : {
@@ -4481,6 +5033,18 @@
         },
         "type" : "object"
       },
+      "RestoreRequest" : {
+        "properties" : {
+          "base" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requestId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ReviewRequest" : {
         "properties" : {
           "comment" : {
@@ -4567,6 +5131,29 @@
           },
           "targets" : {
             "$ref" : "#/components/schemas/Targets"
+          }
+        },
+        "type" : "object"
+      },
+      "Sample" : {
+        "properties" : {
+          "after" : {
+            "$ref" : "#/components/schemas/Outcome"
+          },
+          "before" : {
+            "$ref" : "#/components/schemas/Outcome"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "positive" : {
+            "type" : "boolean"
+          },
+          "question" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -5243,6 +5830,23 @@
         },
         "type" : "object"
       },
+      "Target" : {
+        "properties" : {
+          "caliber" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Targets" : {
         "properties" : {
           "everyone" : {
@@ -5684,6 +6288,31 @@
         },
         "type" : "object"
       },
+      "Version" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "proposal" : {
+            "type" : "string"
+          },
+          "reviewer" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "VersionSummary" : {
         "properties" : {
           "current" : {
@@ -5847,6 +6476,43 @@
           },
           "title" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Workspace" : {
+        "properties" : {
+          "active" : {
+            "$ref" : "#/components/schemas/Book"
+          },
+          "history" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Version"
+            },
+            "type" : "array"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Target"
+            },
+            "type" : "array"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "proposals" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Proposal"
+            },
+            "type" : "array"
+          },
+          "user" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -7370,6 +8036,86 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/QueryResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/model-suggestions" : {
+      "post" : {
+        "operationId" : "discoverModel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DatasetSpec"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Advice"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/model-suggestions/apply" : {
+      "post" : {
+        "operationId" : "adoptModel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Adoption"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetSpec"
                 }
               }
             },
@@ -11334,6 +12080,306 @@
         "tags" : [ "discovery-controller" ]
       }
     },
+    "/api/v1/semantic/hint-proposals" : {
+      "get" : {
+        "operationId" : "hintWorkspace",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Workspace"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      },
+      "post" : {
+        "operationId" : "createHint",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DraftRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-proposals/{id}" : {
+      "get" : {
+        "operationId" : "hintProposal",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      },
+      "put" : {
+        "operationId" : "editHint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DraftRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-proposals/{id}/evaluate" : {
+      "post" : {
+        "operationId" : "evaluateHint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "generation",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HintReplay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-proposals/{id}/publish" : {
+      "post" : {
+        "operationId" : "publishHint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HintReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-proposals/{id}/reject" : {
+      "post" : {
+        "operationId" : "rejectHint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HintReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-releases/{version}" : {
+      "get" : {
+        "operationId" : "hintRelease",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Release"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-releases/{version}/restore" : {
+      "post" : {
+        "operationId" : "restoreHint",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-runs/{id}" : {
+      "get" : {
+        "operationId" : "hintReplay",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HintReplay"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
     "/api/v1/semantic/impact/preview" : {
       "post" : {
         "operationId" : "previewImpact",
@@ -11391,6 +12437,60 @@
           }
         },
         "tags" : [ "impact-controller" ]
+      }
+    },
+    "/api/v1/semantic/knowledge-gaps" : {
+      "get" : {
+        "operationId" : "knowledgeGaps",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Gaps"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "learning-controller" ]
+      }
+    },
+    "/api/v1/semantic/knowledge-gaps/{gap}/adopt" : {
+      "post" : {
+        "operationId" : "adoptGap",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "gap",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AcceptGap"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Proposal"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "learning-controller" ]
       }
     },
     "/api/v1/semantic/metrics/{key}" : {
@@ -11723,6 +12823,100 @@
           }
         },
         "tags" : [ "session-controller" ]
+      }
+    },
+    "/api/v1/sessions/{id}/events/{seq}/correction" : {
+      "delete" : {
+        "operationId" : "withdrawCorrection",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "learning-controller" ]
+      },
+      "get" : {
+        "operationId" : "correctionForm",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CorrectionForm"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "learning-controller" ]
+      },
+      "put" : {
+        "operationId" : "submitCorrection",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CorrectionInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "learning-controller" ]
       }
     },
     "/api/v1/sessions/{id}/history" : {

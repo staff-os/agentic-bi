@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../lib/api'
+import { MeaningCorrection } from './MeaningCorrection'
 import { canAlertOn } from '../lib/alertFromAnswer'
 import {
   answerExtras,
@@ -281,6 +282,9 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
       >
         <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
+      {rating === 'down' && reason === 'metric' && !asking && (
+        <MeaningCorrection sessionId={sessionId} seq={seq} />
+      )}
       {done && (
         <span role="status" className="text-xs font-medium text-success-soft-foreground">
           已收到反馈
@@ -725,38 +729,45 @@ export function EventCard({
     case 'clarification':
       if (!clarifyOptions(p).length) {
         return (
-          <section className="card clarify text-sm" aria-label="需要澄清">
-            <p>
-              没有可供选择的选项。请重新描述问题，或用「@
-              选择数据」切换数据集。若没有可用指标，请联系数据管理员。
-            </p>
-          </section>
+          <>
+            <section className="card clarify text-sm" aria-label="需要澄清">
+              <p>
+                {typeof p.question === 'string' && p.question.trim()
+                  ? p.question
+                  : '没有可供选择的选项。请重新描述问题，或用「@ 选择数据」切换数据集。若没有可用指标，请联系数据管理员。'}
+              </p>
+            </section>
+            <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />
+          </>
         )
       }
       return (
-        <section
-          className="card clarify flex flex-col gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/40 p-4 text-sm"
-          aria-label="需要澄清"
-        >
-          <p className="m-0 font-medium text-foreground">{p.question as string}</p>
-          <div className="flex flex-wrap gap-2">
-            {clarifyOptions(p).map((o) => (
-              <Button
-                key={o.value}
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
-                onPress={() => {
-                  const { text, choice } = choiceFor(p, o)
-                  onAsk(text, { choice, fresh: turn?.fresh })
-                }}
-              >
-                {o.label}
-              </Button>
-            ))}
-          </div>
-        </section>
+        <>
+          <section
+            className="card clarify flex flex-col gap-2.5 rounded-xl border border-accent/25 bg-accent-soft/40 p-4 text-sm"
+            aria-label="需要澄清"
+          >
+            <p className="m-0 font-medium text-foreground">{p.question as string}</p>
+            <div className="flex flex-wrap gap-2">
+              {clarifyOptions(p).map((o) => (
+                <Button
+                  key={o.value}
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
+                  onPress={() => {
+                    const { text, choice } = choiceFor(p, o)
+                    onAsk(text, { choice, fresh: turn?.fresh })
+                  }}
+                >
+                  {o.label}
+                </Button>
+              ))}
+            </div>
+          </section>
+          <MeaningCorrection sessionId={event.sessionId} seq={event.seq} />
+        </>
       )
     case 'plan_proposed': {
       const id = p.planId as string
