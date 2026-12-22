@@ -1,0 +1,22 @@
+# 向量实现定稿后编写。本批不参与本轮示例、词组或阈值调整。
+# 编号|正例|反例|目标暨禁选指标|时间|维度|筛选值|身份|限定数据集
+blind01|上月各渠道售后给买家打回了多少钱|上月各渠道售后给买家打回了多少笔款|refund_amount|last_month|channel||steward|
+blind02|昨天上海原路返回顾客的钱有多少|昨天上海原路返回顾客的钱有几笔|refund_amount|yesterday|province|上海|east|
+blind03|本月各大区客人拿回去的钱一共多少|本月各大区客人拿回去的赠品一共多少|refund_amount|this_month|area||steward|
+blind04|上周搜索退到客人钱包的款总计多少|上周搜索退到客人钱包的款有没有超时|refund_amount|last_week|channel|搜索|steward|ds_trade
+blind05|上月各品类仓里还放着多少货|上月各品类仓里还放着的货价值多少|stock_qty|last_month|category||steward|
+blind06|昨天华北手上现货还有几件|昨天华北手上现货有多少元|stock_qty|yesterday|area|华北|steward|
+blind07|上周食品库里没清掉的有多少件|上周食品库里报废了多少件|stock_qty|last_week|category|食品|steward|ds_inventory
+blind08|本月各大区货架上的商品还剩多少个|本月各大区货架上的商品换了多少次|stock_qty|this_month|area||steward|
+blind09|本月各省份买家一共花了多少钱|本月各省份买家平均花了多少钱|gmv|this_month|province||steward|
+blind10|上周浙江卖东西收的钱总共多少|上周浙江卖东西赚的利润总共多少|gmv|last_week|province|浙江|east|
+blind11|昨天各渠道做买卖的总流水是多少|昨天各渠道做买卖的总利润是多少|gmv|yesterday|channel||steward|ds_trade
+blind12|上月各大区生意一共做了多大|上月各大区生意一共做了几笔|gmv|last_month|area||steward|
+blind13|本月各省份收上来多少张订单|本月各省份撤销多少张订单|order_cnt|this_month|province||steward|
+blind14|上周直播客人一共订了几单|上周直播客人退订了几单|order_cnt|last_week|channel|直播|steward|
+blind15|上月华东已经付清的订单有多少|上月华东没付清的订单有多少|order_cnt|last_month|area|华东|east|
+blind16|昨天各大区谈妥的买卖一共有几桩|昨天各大区没谈妥的买卖一共有几桩|order_cnt|yesterday|area||steward|
+blind17|本月各渠道逛过的人中几成掏钱买了|本月各渠道逛过的人中几人掏钱买了|pay_cvr|this_month|channel||steward|
+blind18|昨天直播进来看的人几成最终付费|昨天直播进来看的人有多少人最终付费|pay_cvr|yesterday|channel|直播|steward|
+blind19|上周各大区看过商品的有几个百分点变成了买家|上周各大区看过商品的有几个变成了买家|pay_cvr|last_week|area||steward|
+blind20|上月上海来店里逛了一圈的人最后几成买东西|上月上海来店里逛了一圈的人最后买了几件东西|pay_cvr|last_month|province|上海|east|

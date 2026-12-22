@@ -23,6 +23,13 @@ final class PublishChecks {
 
   static void joinIssues(JoinSpec j, JoinCheck c, List<Issue> issues) {
     String target = "join:" + j.alias();
+    if (j.evidence() != null) {
+      String risk = RelationFinder.quality(c);
+      if (risk != null) {
+        issues.add(Issue.error(target, "自动关联未通过复核：" + (c.error() == null ? risk : c.error())));
+      }
+      return;
+    }
     if (!c.completed()) {
       issues.add(Issue.warning(target, "关联检查没有完成（" + c.error() + "），请确认关联键正确后再发布"));
       return;

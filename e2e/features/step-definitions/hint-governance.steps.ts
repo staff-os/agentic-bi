@@ -1,0 +1,117 @@
+import { When, Then } from '@cucumber/cucumber'
+import { expect } from '@playwright/test'
+import type { BiWorld } from '../support/world.ts'
+
+const panel = (w: BiWorld) => w.page.getByRole('region', { name: '业务概念', exact: true })
+const dialog = (w: BiWorld) => w.page.getByRole('dialog')
+const issues = new WeakMap<BiWorld, string[]>()
+function watch(w: BiWorld) {
+  const list = issues.get(w) ?? []
+  issues.set(w, list)
+  w.page.on('pageerror', (e) => list.push(e.message))
+  w.page.on('console', (m) => {
+    if (m.type() === 'error') list.push(m.text())
+  })
+}
+async function inspect(w: BiWorld, name: string) {
+  const card = dialog(w)
+  await expect(card).toBeVisible()
+  expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await card.screenshot({ path: 'cucumber-report/hint-' + name + '.png' })
+  expect(issues.get(w)).toEqual([])
+}
+
+When('I prepare the warehouse concept and review its examples', async function (this: BiWorld) {
+  watch(this)
+  await this.page.setViewportSize({ width: 1440, height: 1000 })
+  await panel(this).getByRole('button', { name: '新增概念' }).click()
+  const d = dialog(this)
+  await d.getByLabel('概念名称').fill('仓储结余')
+  await d.getByLabel('目标指标', { exact: true }).selectOption('order_cnt')
+  await d.getByLabel('业务定义').fill('以最后一次盘点为准，统计仓库结余件数')
+  await d.getByLabel('口径依据').fill('仓储部盘点规范')
+  await d.getByLabel(/触发短语/).fill('压仓量')
+  await d.getByLabel(/正例 ·/).fill('上周各品类压仓量')
+  await d.getByLabel(/反例 ·/).fill('上周压仓量金额')
+  // 故意误选交易指标。修正目标时不改变例题。
+  await d.getByRole('button', { name: '保存草稿' }).click()
+  await d.getByRole('button', { name: '回放并送审' }).click()
+  await expect(d).toContainText('回放未通过')
+  await expect(d.getByRole('button', { name: '批准并发布' })).toHaveCount(0)
+  await inspect(this, 'blocked')
+  await d.getByRole('button', { name: '修改草稿' }).click()
+  await d.getByLabel('目标指标', { exact: true }).selectOption('stock_qty')
+  await expect(d.getByLabel(/正例 ·/)).toHaveValue('上周各品类压仓量')
+  await inspect(this, 'light')
+  await d.getByRole('button', { name: '保存草稿' }).click()
+  await d.getByRole('button', { name: '回放并送审' }).click()
+  await expect(d.getByRole('table', { name: '正反例回放' })).toContainText('点选试编译通过')
+})
+Then('my concept replay is ready for another steward', async function (this: BiWorld) {
+  const d = dialog(this)
+  await expect(d).toContainText('等待另一位管理员审批')
+  await expect(d.getByRole('button', { name: '批准并发布' })).toHaveCount(0)
+  await d.getByRole('button', { name: '关闭弹窗' }).click()
+})
+When('I approve the concept proposal in dark mode', async function (this: BiWorld) {
+  watch(this)
+  await this.page.setViewportSize({ width: 1440, height: 960 })
+  await this.page.getByRole('button', { name: /切换主题/ }).click()
+  await panel(this)
+    .getByRole('button', { name: /提案审批/ })
+    .click()
+  await panel(this)
+    .getByRole('article', { name: '新增「仓储结余」' })
+    .getByRole('button', { name: '查看提案' })
+    .click()
+  const d = dialog(this)
+  await expect(d).toContainText('回放通过')
+  await d.getByLabel(/审批意见/).fill('已复核件数与金额')
+  await inspect(this, 'dark')
+  await d.getByRole('button', { name: '批准并发布' }).click()
+})
+Then('the warehouse concept is published as version 1', async function (this: BiWorld) {
+  await expect(panel(this)).toContainText('已发布版本 v1')
+  await expect(panel(this).getByRole('article', { name: '仓储结余' })).toContainText('压仓量')
+})
+Then('I can choose the governed stock meaning', async function (this: BiWorld) {
+  const c = this.page.getByRole('region', { name: '需要澄清' }).last()
+  await expect(c).toContainText('最后一次盘点')
+  await c.getByRole('button', { name: '期末库存' }).click()
+})
+When('I prepare a rollback to the initial catalog', async function (this: BiWorld) {
+  const p = panel(this)
+  await p.getByRole('button', { name: '版本历史' }).click()
+  await p.getByRole('button', { name: '查看初始版本' }).click()
+  const d = dialog(this)
+  await d.getByRole('button', { name: '创建回滚提案' }).click()
+  await d.getByRole('button', { name: '回放并送审' }).click()
+  await expect(d).toContainText('旧题')
+})
+When('I approve the catalog rollback after checking lost cases', async function (this: BiWorld) {
+  const p = panel(this)
+  await p.getByRole('button', { name: /提案审批/ }).click()
+  await p
+    .getByRole('article', { name: '恢复至 v0' })
+    .getByRole('button', { name: '查看提案' })
+    .click()
+  const d = dialog(this)
+  const button = d.getByRole('button', { name: '批准并发布' })
+  await expect(button).toBeDisabled()
+  await d.getByRole('checkbox', { name: /核对回滚/ }).check()
+  await button.click()
+  await expect(p).toContainText('已发布版本 v2')
+})
+Then('both concept releases remain in the history', async function (this: BiWorld) {
+  const p = panel(this)
+  await expect(p.getByRole('article', { name: '仓储结余' })).toHaveCount(0)
+  await p.getByRole('button', { name: '版本历史' }).click()
+  await expect(p.getByRole('article', { name: '版本 v1' })).toContainText('仓储结余')
+  await expect(p.getByRole('article', { name: '版本 v2' })).toContainText('当前版本')
+  expect(issues.get(this)).toEqual([])
+})
+Then('the retired warehouse suggestion is gone', async function (this: BiWorld) {
+  const card = this.page.getByRole('region', { name: '需要澄清' }).last()
+  await expect(card).toBeVisible()
+  await expect(card).not.toContainText('最后一次盘点')
+})

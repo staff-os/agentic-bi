@@ -1,0 +1,32 @@
+# 新问法保留组，在实现前冻结。每组正例须在前三位提供目标，反例不得推该目标。
+# 编号|正例|反例|正例目标及反例禁选指标|时间|维度|筛选值|身份|限定数据集
+novel01|上月各渠道返给买家多少元|上月各渠道返给买家几件|refund_amount|last_month|channel||steward|ds_trade
+novel02|昨天华东退回了多少款|昨天华东退回了多少单|refund_amount|yesterday|area|华东|east|
+novel03|上周上海退给客户的总钱数|上周上海退给客户的总次数|refund_amount|last_week|province|上海|east|
+novel04|本月各大区退了多少元|本月各大区退了多少人|refund_amount|this_month|area||steward|
+novel05|上周直播退单的金额|上周直播退单的数量|refund_amount|last_week|channel|直播|steward|
+novel06|昨天还给消费者多少钱|昨天借给消费者多少钱|refund_amount|yesterday|||steward|
+novel07|上周各品类还剩几件|上周各品类还剩几元|stock_qty|last_week|category||steward|
+novel08|昨天华南库里还有几件货|昨天华南库里还有多少货值|stock_qty|yesterday|area|华南|steward|
+novel09|本月食品余下多少件|本月食品卖掉多少件|stock_qty|this_month|category|食品|steward|ds_inventory
+novel10|上月各大区仓里压着多少件|上月各大区仓里压着多少资金|stock_qty|last_month|area||steward|
+novel11|上周服饰剩下多少件货|上周服饰剩下多少钱|stock_qty|last_week|category|服饰|steward|
+novel12|昨天数码还有多少件没售出|昨天数码一共售出多少件|stock_qty|yesterday|category|数码|steward|
+novel13|上周各省份卖出多少钱|上周各省份卖出多少单|gmv|last_week|province||steward|
+novel14|本月华东成交了多少元|本月华东成交了多少笔|gmv|this_month|area|华东|east|ds_trade
+novel15|昨天各渠道做了多少钱的生意|昨天各渠道做了多少笔生意|gmv|yesterday|channel||steward|
+novel16|上月上海的交易总额|上月上海的交易总笔数|gmv|last_month|province|上海|east|
+novel17|本月直播的成交规模|本月直播的成交件数|gmv|this_month|channel|直播|steward|
+novel18|昨天各大区进账多少|昨天各大区的利润是多少|gmv|yesterday|area||steward|
+novel19|本月各渠道一共成交几笔|本月各渠道一共成交几件|order_cnt|this_month|channel||steward|
+novel20|上周浙江出了多少单|上周浙江取消多少单|order_cnt|last_week|province|浙江|east|
+novel21|昨天华东卖掉几单|昨天华东卖掉几件|order_cnt|yesterday|area|华东|east|ds_trade
+novel22|上月各大区做成了几笔生意|上月各大区没做成的生意有几笔|order_cnt|last_month|area||steward|
+novel23|本月搜索成交多少单|本月搜索成交多少人|order_cnt|this_month|channel|搜索|steward|
+novel24|昨天一共收了多少张单|昨天一共收了多少张发票|order_cnt|yesterday|||steward|
+novel25|上周各渠道访客中几成付款|上周各渠道访客中多少人付款|pay_cvr|last_week|channel||steward|
+novel26|本月华东来访用户的购买比例|本月华东来访用户的购买笔数|pay_cvr|this_month|area|华东|east|
+novel27|昨天各省份访客付钱的百分比|昨天各省份访客付钱的总额|pay_cvr|yesterday|province||steward|
+novel28|上月直播访客有几成下了单|上月直播访客有几人下了单|pay_cvr|last_month|channel|直播|steward|ds_trade
+novel29|昨天各大区访问者里有几成购买|昨天各大区访问者里有几成复购|pay_cvr|yesterday|area||steward|
+novel30|上周浏览后付款的人占几成|上周浏览后付款的人有几个|pay_cvr|last_week|||steward|

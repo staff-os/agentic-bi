@@ -100,20 +100,7 @@ public final class ModelingService {
 
   // ---------------------------------------------------------------- reading
 
-  /**
-   * A dataset in the list.
-   *
-   * @param key key
-   * @param name name
-   * @param domain domain key
-   * @param dataSource data source key
-   * @param baseTable base table
-   * @param status DRAFT, PUBLISHED, CHANGED, FAILED or CODE (defined in YAML)
-   * @param fields visible field count
-   * @param metrics metric count
-   * @param updatedBy last editor, empty for code-managed datasets
-   * @param updatedAt last edit
-   */
+  /** 数据集列表项，代码管理的数据集仅供查看。 */
   public record Summary(
       String key,
       String name,
@@ -168,20 +155,7 @@ public final class ModelingService {
     return out;
   }
 
-  /**
-   * A dataset as the editor shows it.
-   *
-   * @param draft the draft (for code-managed datasets: built from the semantic layer)
-   * @param status as in {@link Summary#status()}
-   * @param readOnly code-managed: shown but not editable
-   * @param version optimistic lock version
-   * @param publishedVersion times published
-   * @param publishedAt last publish
-   * @param publishedBy last publisher
-   * @param lastError why loading failed at startup
-   * @param publishedMetrics keys of metrics whose computation is fixed (already published)
-   * @param rowPolicies dimension key to the user attribute that filters it
-   */
+  /** 编辑器视图包含草稿、发布历史摘要和行权限，不返回查询结果。 */
   public record View(
       DatasetSpec draft,
       String status,
@@ -412,11 +386,27 @@ public final class ModelingService {
     return new JoinSuggestion(join, inferred.fields(), inferred.dimensions(), inferred.skipped());
   }
 
-  /** Checks a join of the (unsaved) draft against the data. */
+  public AutoModeler automatic(Scope scope, String key, DatasetSpec draft, long version) {
+    var r = editable(scope.tenant(), key);
+    if (r.version() != version) {
+      throw conflict(r);
+    }
+    var source = sourceOf(scope.tenant(), key, draft);
+    return AutoModeler.open(scope, r, draft, source, dataSources, semantics.current(), store);
+  }
+
+  /** 关联检查始终基于当前源数据。 */
   public JoinCheck checkJoin(String tenant, String key, DatasetSpec draft, JoinSpec join) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     if (join.keys().isEmpty()) {
       throw invalid("keys", "请至少设置一对关联键");
+    }
+    if (join.evidence() != null) {
+      if (draft.base().customSql()) {
+        throw invalid("base", "自定义 SQL 不能复用自动关联");
+      }
+      return new AutoModeler(tenant, draft, dataSources, source, semantics.current(), store)
+          .verify(join);
     }
     return SqlDatasets.checkJoin(dataSources, tenant, source, draft, join);
   }

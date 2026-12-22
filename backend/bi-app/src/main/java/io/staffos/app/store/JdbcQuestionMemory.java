@@ -25,7 +25,10 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
           + " comment, created_at, updated_at FROM answer_feedback";
   private final JdbcClient jdbc;
 
-  public JdbcQuestionMemory(JdbcClient jdbc) {
+  private final io.staffos.app.intelligence.GapLedger gaps;
+
+  public JdbcQuestionMemory(JdbcClient jdbc, io.staffos.app.intelligence.GapLedger gaps) {
+    this.gaps = gaps;
     this.jdbc = jdbc;
   }
 
@@ -94,6 +97,7 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
             Timestamp.from(f.createdAt()),
             Timestamp.from(f.updatedAt()))
         .update();
+    gaps.rated(f);
   }
 
   @Override

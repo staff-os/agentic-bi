@@ -1,0 +1,17 @@
+# 词表固定后补充。每项业务两组新表达、一组已知主题配新上下文。单独报告，不参与 80 组门槛。
+# 编号|正例|反例|正例目标及反例禁选指标|时间|维度|筛选值|身份|限定数据集
+transfer01|上周退给顾客多少钱|上周退给顾客多少件|refund_amount|last_week|||steward|
+transfer02|本月华东的退单款项|华东退单总件数|refund_amount|this_month|area|华东|east|
+transfer03|帮我看看昨天各大区的退款情况|昨天各大区的退款占总额比例|refund_amount|yesterday|area||steward|ds_trade
+transfer04|上月库里压了多少件货|上月库里压了多少资金|stock_qty|last_month|||steward|
+transfer05|昨天食品还余几件|昨天食品还余多少钱|stock_qty|yesterday|category|食品|steward|ds_inventory
+transfer06|本月各大区的存货怎么样|本月各大区存货周转天数|stock_qty|this_month|area||steward|
+transfer07|昨天店铺做了多少生意|昨天店铺做了几笔生意|gmv|yesterday|||steward|
+transfer08|上周浙江的交易规模|浙江交易笔数|gmv|last_week|province|浙江|east|
+transfer09|请列出上月各省份的营业额|各省份营业额和毛利润|gmv|last_month|province||steward|
+transfer10|昨天一共卖出几单|昨天一共卖出几件|order_cnt|yesterday|||steward|
+transfer11|上周各渠道成了多少单|各渠道没成的单有多少|order_cnt|last_week|channel||steward|ds_trade
+transfer12|帮忙查下本月华东的成交笔数|本月华东成交笔数和客单价|order_cnt|this_month|area|华东|east|
+transfer13|上周来访的人有几成付了钱|上周来访的人付了多少钱|pay_cvr|last_week|||steward|
+transfer14|昨天各渠道访客下单比例|昨天各渠道下单人数|pay_cvr|yesterday|channel||steward|
+transfer15|上月各大区的访客成交率如何|上月各大区的访客成交率和客单价|pay_cvr|last_month|area||steward|

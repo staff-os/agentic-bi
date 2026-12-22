@@ -201,7 +201,17 @@ public record DatasetSpec(
    * @param keys column pairs, base table column first
    */
   public record JoinSpec(
-      String table, String alias, JoinType type, Cardinality cardinality, List<KeyPair> keys) {
+      String table,
+      String alias,
+      JoinType type,
+      Cardinality cardinality,
+      List<KeyPair> keys,
+      @Nullable String evidence) {
+    public JoinSpec(
+        String table, String alias, JoinType type, Cardinality cardinality, List<KeyPair> keys) {
+      this(table, alias, type, cardinality, keys, null);
+    }
+
     public JoinSpec {
       type = type == null ? JoinType.LEFT : type;
       cardinality = cardinality == null ? Cardinality.MANY_TO_ONE : cardinality;

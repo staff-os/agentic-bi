@@ -19,6 +19,7 @@ import {
 } from '../../lib/dataset'
 import type { Column, TableSummary } from '../../lib/datasource'
 import { BiSelect } from '../ui'
+import { ModelingAdvice } from './ModelingAdvice'
 import type { EditorContext } from './DatasetEditor'
 import { CompactTableTreePicker } from './TableTreePicker'
 
@@ -205,6 +206,9 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
 
   return (
     <div className="model-tab">
+      {!readOnly && !isSqlBase(draft.base) && (
+        <ModelingAdvice ctx={ctx} clearChecks={() => setChecks({})} />
+      )}
       <StarDiagram ctx={ctx} />
       {isSqlBase(draft.base) && <SqlBasePanel ctx={ctx} />}
       <h3>关联表</h3>
@@ -247,6 +251,9 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
                     {CARDINALITY_LABEL[j.cardinality]} · {JOIN_TYPE_LABEL[j.type]}
                   </td>
                   <td>
+                    {!c && j.evidence && (
+                      <span className="text-xs text-muted">自动建议 · 发布前复核</span>
+                    )}
                     {c === 'running' && <span role="status">检查中…</span>}
                     {c && c !== 'running' && (
                       <span
@@ -399,7 +406,8 @@ function JoinDialog({
 
   const confirm = () => {
     if (editing) {
-      const join = { ...editing, keys, type }
+      const changed = type !== editing.type || JSON.stringify(keys) !== JSON.stringify(editing.keys)
+      const join = { ...editing, keys, type, evidence: changed ? null : editing.evidence }
       onDone(replaceJoin(draft, join), join)
       return
     }
@@ -436,6 +444,9 @@ function JoinDialog({
               ariaLabel="维表"
             />
           </div>
+        )}
+        {editing?.evidence && (
+          <p className="text-xs text-muted">修改键或关联方式后将按手工关联检查。</p>
         )}
         {(editing || suggestion) && (
           <>

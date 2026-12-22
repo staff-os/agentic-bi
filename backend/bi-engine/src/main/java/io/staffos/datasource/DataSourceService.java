@@ -9,6 +9,7 @@ import io.staffos.datasource.jdbc.ConnectionPools;
 import io.staffos.datasource.jdbc.ConnectionTester;
 import io.staffos.datasource.jdbc.ErrorClassifier;
 import io.staffos.datasource.jdbc.JdbcUrls;
+import io.staffos.datasource.jdbc.KeyMetadata;
 import io.staffos.datasource.jdbc.MetadataReader;
 import io.staffos.datasource.jdbc.PreviewReader;
 import io.staffos.datasource.jdbc.SqlDatasetInspector;
@@ -408,6 +409,39 @@ public final class DataSourceService implements AutoCloseable {
           0,
           0,
           ErrorClassifier.classify(e).label() + "：" + Objects.toString(e.getMessage(), ""));
+    }
+  }
+
+  /** 只能读取该租户已同步的表。拿不到实时元数据时禁止标记为可采用。 */
+  public KeyMetadata keys(String tenant, String key, TableMeta t) {
+    var source = get(tenant, key);
+    if (!table(tenant, key, t.schema(), t.name()).equals(t)) {
+      return KeyMetadata.unknown();
+    }
+    try (Connection c = connection(source)) {
+      return KeyMetadata.read(c, source.type(), t);
+    } catch (SQLException | UnsupportedOperationException e) {
+      return KeyMetadata.unknown();
+    }
+  }
+
+  /** 限定键数、样本和单条语句耗时，失败时不返回底层数据库报错。 */
+  public JoinCheck inspectJoin(
+      String tenant,
+      String key,
+      String base,
+      String lookup,
+      List<String> left,
+      List<String> right) {
+    if (left.isEmpty() || left.size() > 8 || left.size() != right.size()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "候选关联需要 1–8 对键");
+    }
+    requireColumns(tenant, key, base, left);
+    requireColumns(tenant, key, lookup, right);
+    try (Connection c = connection(get(tenant, key))) {
+      return TableProfiler.inspect(c, base, lookup, left, right);
+    } catch (SQLException e) {
+      return new JoinCheck(false, false, List.of(), 0, 0, "检查未完成");
     }
   }
 

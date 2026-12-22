@@ -38,7 +38,7 @@ public final class TableProfiler {
       throws SQLException {
     String q = quote(c);
     return checkJoinFrom(
-        c, quoted(base, q), lookup, baseColumns, lookupColumns, sampleRows, timeout);
+        c, quoted(base, q), lookup, baseColumns, lookupColumns, sampleRows, timeout, false);
   }
 
   /**
@@ -58,7 +58,22 @@ public final class TableProfiler {
       Duration timeout)
       throws SQLException {
     return checkJoinFrom(
-        c, "(" + baseSql + ") bi_sq", lookup, baseColumns, lookupColumns, sampleRows, timeout);
+        c,
+        "(" + baseSql + ") bi_sq",
+        lookup,
+        baseColumns,
+        lookupColumns,
+        sampleRows,
+        timeout,
+        false);
+  }
+
+  /** 自动发现只取统计量。重复键检查不读取实际键值。 */
+  public static JoinCheck inspect(
+      Connection c, String base, String lookup, List<String> left, List<String> right)
+      throws SQLException {
+    return checkJoinFrom(
+        c, quoted(base, quote(c)), lookup, left, right, 10000, Duration.ofSeconds(3), true);
   }
 
   private static JoinCheck checkJoinFrom(
@@ -68,7 +83,8 @@ public final class TableProfiler {
       List<String> baseColumns,
       List<String> lookupColumns,
       int sampleRows,
-      Duration timeout)
+      Duration timeout,
+      boolean summary)
       throws SQLException {
     String q = quote(c);
     StringJoiner keys = new StringJoiner(", ");
@@ -80,7 +96,7 @@ public final class TableProfiler {
     List<String> duplicates = new ArrayList<>();
     String dupSql =
         "SELECT "
-            + keys
+            + (summary ? "1" : keys)
             + " FROM "
             + quoted(lookup, q)
             + " WHERE "
@@ -93,6 +109,9 @@ public final class TableProfiler {
       ps.setQueryTimeout(seconds(timeout));
       try (ResultSet rs = ps.executeQuery()) {
         while (rs.next() && duplicates.size() < DUPLICATE_SAMPLES) {
+          if (summary) {
+            return new JoinCheck(true, false, List.of(), 0, 0, null);
+          }
           StringJoiner v = new StringJoiner(" / ");
           for (int i = 1; i <= lookupColumns.size(); i++) {
             v.add(String.valueOf(rs.getObject(i)));
@@ -102,8 +121,10 @@ public final class TableProfiler {
       }
     }
     StringJoiner sampleCols = new StringJoiner(", ");
+    StringJoiner missing = new StringJoiner(" OR ");
     StringJoiner on = new StringJoiner(" AND ");
     for (int i = 0; i < baseColumns.size(); i++) {
+      missing.add("b.k" + i + " IS NULL");
       sampleCols.add(quoted(baseColumns.get(i), q) + " AS k" + i);
       on.add("b.k" + i + " = l." + quoted(lookupColumns.get(i), q));
     }
@@ -111,7 +132,9 @@ public final class TableProfiler {
     String matchSql =
         "SELECT COUNT(*), COUNT("
             + probe
-            + ") FROM (SELECT "
+            + ")"
+            + (summary ? ", COUNT(CASE WHEN " + missing + " THEN 1 END)" : "")
+            + " FROM (SELECT "
             + sampleCols
             + " FROM "
             + baseFrom
@@ -128,7 +151,13 @@ public final class TableProfiler {
       try (ResultSet rs = ps.executeQuery()) {
         rs.next();
         return new JoinCheck(
-            true, duplicates.isEmpty(), duplicates, rs.getLong(1), rs.getLong(2), null);
+            true,
+            duplicates.isEmpty(),
+            duplicates,
+            rs.getLong(1),
+            rs.getLong(2),
+            null,
+            summary ? rs.getLong(3) : 0);
       }
     }
   }

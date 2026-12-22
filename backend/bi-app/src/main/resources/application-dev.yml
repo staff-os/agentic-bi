@@ -6,6 +6,73 @@ spring:
     password: ""
 
 bi:
+  # 只供演示，用概念描述区分容易混淆的业务对象和统计方式。
+  hint-vectors:
+    enabled: ${BI_HINT_VECTORS_ENABLED:false}
+    profiles:
+      - tenant: t1
+        metric: refund_amount
+        caliber: refund_amount@v1
+        positive: [商家退回消费者账户的资金总额, 退单后退给买方的货款, 售后原路返款合计, 退钱给客户一共多少钱]
+        negative: [退过货的商品件数, 给客户放款的本金]
+      - tenant: t1
+        metric: stock_qty
+        caliber: stock_qty@v1
+        positive: [仓库目前剩余的实物件数, 还没卖出去的商品数量, 手里可见的现货有多少件, 仓储积压商品总数量]
+        negative: [存货占用的资金总额, 已经出库发出的商品数量]
+      - tenant: t1
+        metric: gmv
+        caliber: gmv@v2
+        positive: [买家下单实付总额, 做生意卖货收取的全部价款, 买卖成交的金额有多大, 顾客买货付了多少元]
+        negative: [商家扣去成本赚的净利润, 银行到账流水余额]
+      - tenant: t1
+        metric: order_cnt
+        caliber: order_cnt@v1
+        positive: [收到的订单总笔数, 成功完成的买卖有几宗, 已付款的订单一共有几张, 客户订了多少单]
+        negative: [取消或未支付的订单笔数, 已开票的发票张数]
+      - tenant: t1
+        metric: pay_cvr
+        caliber: pay_cvr@v2
+        positive: [逛店访客中付费顾客所占比例, 每百名访问者有多少人购买, 看过商品的人变成买家的百分比, 进入店里的人有几成消费]
+        negative: [付款的顾客人数, 回头客再次购买的概率]
+  # 仅演示租户加载这些建议。用户确认后，仍按指标自身的口径和权限计算。
+  hints:
+    entries:
+      - tenant: t1
+        domain: trade
+        metric: refund_amount
+        topic: REFUND
+        measure: AMOUNT
+        phrases: [退货, 退货款, 退货金额, 退款, 退了多少钱, 退回多少钱, 退钱, 退货概况]
+        evidence: {source: semantic-demo/trade, caliber: refund_amount@v1, explanation: 按发起退款日期统计金额（元），退货和退款可能发生在不同日期}
+      - tenant: t1
+        domain: supply
+        metric: stock_qty
+        topic: STOCK
+        measure: ITEMS
+        phrases: [存货, 存货量, 结存, 结存件数, 仓库余量, 剩货, 还有多少货, 还剩多少货, 仓库里还剩多少货, 这批货剩多少, 还有多少货没卖掉, 余货]
+        evidence: {source: semantic-demo/trade, caliber: stock_qty@v1, explanation: 按期末快照统计库存件数，不能按天累加}
+      - tenant: t1
+        domain: trade
+        metric: gmv
+        topic: TRADE
+        measure: AMOUNT
+        phrases: [营业额, 卖了多少钱, 销售收入, 销售金额, 成交金额, 卖货收入, 销售情况, 销售, 卖了多少]
+        evidence: {source: semantic-demo/trade, caliber: gmv@v2, explanation: 按支付成功的订单统计金额（元），不含测试账号}
+      - tenant: t1
+        domain: trade
+        metric: order_cnt
+        topic: TRADE
+        measure: ORDERS
+        phrases: [下单笔数, 成交笔数, 成交了几单, 出了几单, 订单量, 付款笔数, 成交单数, 下了多少单, 成交了多少单]
+        evidence: {source: semantic-demo/trade, caliber: order_cnt@v1, explanation: 只统计支付成功的订单笔数，不含测试账号}
+      - tenant: t1
+        domain: trade
+        metric: pay_cvr
+        topic: CONVERSION
+        measure: RATE
+        phrases: [购买率, 支付成功率, 付款转化, 购买转化, 支付转化, 下单率, 访客成交率, 付款率, 访客有多少变成了买家]
+        evidence: {source: semantic-demo/trade, caliber: pay_cvr@v2, explanation: 按支付用户数除以访问用户数计算，不是支付请求成功率}
   security:
     jwt-secret: dev-only-secret-change-me-0123456789abcdef
   datasource:
