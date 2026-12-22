@@ -197,11 +197,15 @@ public final class LlmQuestionParser implements QuestionParser {
 
   /** 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。 */
   private static boolean explicitRemoval(ParseOutcome ruled, QuestionFrame previous) {
-    if (!(ruled instanceof ParseOutcome.Understood known) || known.followUp() == null) {
+    if (!(ruled instanceof ParseOutcome.Understood known)) {
+      return false;
+    }
+    var followUp = known.followUp();
+    if (followUp == null) {
       return false;
     }
     var next = known.frame();
-    return !known.followUp().removed().isEmpty()
+    return !followUp.removed().isEmpty()
         || !previous.excluded().equals(next.excluded())
         || !next.dimensions().containsAll(previous.dimensions())
         || previous.compare() != null && next.compare() == null;
