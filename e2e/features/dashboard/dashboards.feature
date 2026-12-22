@@ -80,3 +80,26 @@ Feature: Dashboards
     Then the widget "上周订单数" should show a figure
     And the widget "上周GMV" should say "你没有查看这个组件数据的权限"
     And I should not be able to edit the dashboard
+
+  @dashboard-rows
+  Scenario: Long tables and trends show every row up to the widget's own limit
+    Given "sam" has shared a dashboard "E2E 每日明细" with daily GMV over the last days:
+      | title   | kind  | days |
+      | 近七天明细 | table | 7    |
+      | 近两月明细 | table | 60   |
+      | 近月趋势   | line  | 30   |
+    And I am signed in as "sam"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 每日明细"
+    Then the widget "近七天明细" should list 84 rows and scroll inside
+    And the widget "近七天明细" should not say that rows are missing
+    And the widget "近两月明细" should list 200 rows and scroll inside
+    And the widget "近两月明细" should note "只显示前 200 行，缩小筛选范围可查看其余数据"
+    And the widget "近月趋势" should not say that rows are missing
+    And the CSV of the widget "近七天明细" should hold 84 rows
+    When I export the dashboard to Excel
+    Then a file named like "E2E 每日明细_*.xlsx" should be downloaded
+    Given I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 每日明细"
+    Then the widget "近七天明细" should list 28 rows and scroll inside

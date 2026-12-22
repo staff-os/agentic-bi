@@ -20,6 +20,7 @@ import {
   dimensionOf,
   followUpQuestion,
   kpiFigures,
+  rowLimitNote,
   type DataView,
   type DrillStep,
   type FilterState,
@@ -39,6 +40,9 @@ interface Loaded {
   error: string | null
   at: Date | null
 }
+
+/** Buttons offered under a table for linkage and drill-down. */
+const MAX_LINKS = 30
 
 const NOTHING: Loaded = { key: '', data: null, error: null, at: null }
 
@@ -395,6 +399,7 @@ export function WidgetCard({
             }}
           />
         )}
+        {data && !error && <RowLimit widget={widget} result={data.result} />}
         {showQuery && widget.query && (
           <div className="widget-query mt-3 flex flex-col gap-2">
             <pre
@@ -568,9 +573,20 @@ function WidgetContent({
   }
   return (
     <>
-      <ResultTable result={result} scroll={!!widget.calculations && result.rows.length > 20} />
+      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} />
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
+  )
+}
+
+/** Says that a widget stops at its row limit. Nothing when every row is shown. */
+export function RowLimit({ widget, result }: { widget: Widget; result: DataView['result'] }) {
+  const note = rowLimitNote(widget, result)
+  if (!note) return null
+  return (
+    <p className="widget-limit bi-num m-0 mt-2 text-xs text-muted" role="note">
+      {note}
+    </p>
   )
 }
 
@@ -586,7 +602,8 @@ function TableLinks({
 }) {
   const column = result.columns.find((c) => c.role === 'dimension')
   if (!column) return null
-  const values = [...new Set(result.rows.map((r) => String(r[column.name])))].slice(0, 30)
+  const all = [...new Set(result.rows.map((r) => String(r[column.name])))]
+  const values = all.slice(0, MAX_LINKS)
   return (
     <div
       className="pick-list mt-2.5 flex flex-wrap gap-1.5"
@@ -611,6 +628,11 @@ function TableLinks({
           </button>
         )
       })}
+      {all.length > MAX_LINKS && (
+        <span className="bi-num self-center text-xs text-muted">
+          只列出前 {MAX_LINKS} 个取值，共 {all.length} 个
+        </span>
+      )}
     </div>
   )
 }

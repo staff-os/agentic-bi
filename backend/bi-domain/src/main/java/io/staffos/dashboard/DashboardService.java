@@ -476,12 +476,13 @@ public class DashboardService implements DependentAssetProvider {
     }
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
     if (w.calculations().isEmpty()) {
-      // The cached path: dashboards are opened often with the same filters.
-      QueryResult result = queries.execute(c.query(), s);
+      // The cached path: dashboards are opened often with the same filters. Every row up to the
+      // widget's own limit, not the short preview 问数 shows.
+      QueryResult result = queries.page(c.query(), s);
       return new WidgetData(
           result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of());
     }
-    // 缓存只保留预览行，计算字段每次按查看人的权限取整页重新计算。
+    // 计算字段每次按查看人的权限取整页重新计算。
     var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
     QueryResult result =
         new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();

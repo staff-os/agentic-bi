@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { Given, Then, When } from '@cucumber/cucumber'
 import type { DataTable } from '@cucumber/cucumber'
 import { expect, request, type APIRequestContext, type Locator } from '@playwright/test'
@@ -43,52 +44,74 @@ interface View {
   draft: Record<string, unknown> & { widgets: unknown[] }
 }
 
+type Setup = <T>(method: 'get' | 'post' | 'put', path: string, data?: unknown) => Promise<T>
+
+/** Creates, shares and publishes a dashboard with the given widgets and filters. */
+async function share(
+  user: string,
+  title: string,
+  filters: Record<string, unknown>,
+  widgets: (call: Setup) => Promise<Record<string, unknown>[]>,
+): Promise<void> {
+  const { api, token } = await signedIn(user)
+  const call: Setup = (method, path, data) => send(api, token, method, path, data)
+  try {
+    let view = await call<View>('post', '/api/v1/dashboards', { title })
+    for (const w of await widgets(call)) {
+      view = await call<View>('post', `/api/v1/dashboards/${view.id}/widgets`, w)
+    }
+    view = await call<View>('put', `/api/v1/dashboards/${view.id}?version=${view.version}`, {
+      ...view.draft,
+      filters,
+    })
+    view = await call<View>('put', `/api/v1/dashboards/${view.id}/visibility`, {
+      visibility: 'TENANT',
+    })
+    await call('post', `/api/v1/dashboards/${view.id}/publish?version=${view.version}`)
+  } finally {
+    await api.dispose()
+  }
+}
+
 Given(
   '{string} has shared a dashboard {string} filtered by {string} with the widgets:',
   async function (this: BiWorld, user: string, title: string, dimension: string, table: DataTable) {
-    const { api, token } = await signedIn(user)
-    try {
-      let view = await send<View>(api, token, 'post', '/api/v1/dashboards', { title })
+    const filters = {
+      time: { default: { relative: 'last_week' } },
+      dimensions: [{ dimension, default: [] }],
+    }
+    await share(user, title, filters, async (call) => {
+      const widgets: Record<string, unknown>[] = []
       for (const row of table.hashes()) {
-        const made = await send<{ widget: Record<string, unknown> | null }>(
-          api,
-          token,
+        const made = await call<{ widget: Record<string, unknown> | null }>(
           'post',
           '/api/v1/dashboards/widgets/from-question',
           { question: row.question },
         )
         if (!made.widget) throw new Error(`The question was not understood: ${row.question}`)
-        view = await send<View>(api, token, 'post', `/api/v1/dashboards/${view.id}/widgets`, {
-          ...made.widget,
-          title: row.title,
-        })
+        widgets.push({ ...made.widget, title: row.title })
       }
-      const draft = {
-        ...view.draft,
-        filters: {
-          time: { default: { relative: 'last_week' } },
-          dimensions: [{ dimension, default: [] }],
+      return widgets
+    })
+  },
+)
+
+Given(
+  '{string} has shared a dashboard {string} with daily GMV over the last days:',
+  async function (this: BiWorld, user: string, title: string, table: DataTable) {
+    await share(user, title, { dimensions: [] }, async () =>
+      table.hashes().map((row) => ({
+        id: 'new',
+        kind: row.kind,
+        title: row.title,
+        query: {
+          version: 'sq/1',
+          metrics: [{ metric: 'gmv' }],
+          dimensions: row.kind === 'line' ? [] : [{ dimension: 'area' }, { dimension: 'channel' }],
+          time: { grain: 'day', range: { relative: 'last_n_days', n: Number(row.days) } },
         },
-      }
-      view = await send<View>(
-        api,
-        token,
-        'put',
-        `/api/v1/dashboards/${view.id}?version=${view.version}`,
-        draft,
-      )
-      view = await send<View>(api, token, 'put', `/api/v1/dashboards/${view.id}/visibility`, {
-        visibility: 'TENANT',
-      })
-      await send(
-        api,
-        token,
-        'post',
-        `/api/v1/dashboards/${view.id}/publish?version=${view.version}`,
-      )
-    } finally {
-      await api.dispose()
-    }
+      })),
+    )
   },
 )
 
@@ -201,6 +224,49 @@ When('I open the dashboard {string}', async function (this: BiWorld, title: stri
     .click()
   await expect(this.page.getByRole('heading', { level: 2, name: title })).toBeVisible()
 })
+
+Then(
+  'the widget {string} should list {int} rows and scroll inside',
+  async function (this: BiWorld, title: string, rows: number) {
+    const details = widget(this, title).getByRole('group', { name: '结果明细，可滚动' })
+    await expect(details.locator('tbody tr')).toHaveCount(rows, { timeout: DATA_TIMEOUT })
+    expect(await details.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  },
+)
+
+Then(
+  'the widget {string} should note {string}',
+  async function (this: BiWorld, title: string, note: string) {
+    await expect(widget(this, title).getByRole('note')).toHaveText(note, { timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the widget {string} should not say that rows are missing',
+  async function (this: BiWorld, title: string) {
+    await expect(
+      widget(this, title)
+        .getByText(/口径：/)
+        .first(),
+    ).toBeVisible({
+      timeout: DATA_TIMEOUT,
+    })
+    await expect(widget(this, title).getByText(/只显示前|仅显示前/)).toHaveCount(0)
+  },
+)
+
+Then(
+  'the CSV of the widget {string} should hold {int} rows',
+  async function (this: BiWorld, title: string, rows: number) {
+    await widget(this, title)
+      .getByRole('button', { name: `${title}的更多操作` })
+      .click()
+    const download = this.page.waitForEvent('download')
+    await this.page.getByRole('menuitem', { name: '导出 CSV' }).click()
+    const csv = await readFile(await (await download).path(), 'utf8')
+    expect(csv.trim().split('\n')).toHaveLength(rows + 1)
+  },
+)
 
 Then('the widget {string} should show a figure', async function (this: BiWorld, title: string) {
   await expect(figure(this, title)).toHaveText(/\d/, { timeout: DATA_TIMEOUT })

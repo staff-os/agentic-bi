@@ -14,6 +14,7 @@ import {
   initialState,
   kindForChart,
   kpiFigures,
+  rowLimitNote,
   linkableDimensions,
   moveWidget,
   newWidgetId,
@@ -417,5 +418,27 @@ describe('calculated fields from an analysis', () => {
     expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})
+
+describe('row limits', () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({ area: `a${i}` }))
+  const cut = { ...result([], rows), truncated: true }
+
+  it('says how many rows a truncated widget shows', () => {
+    expect(rowLimitNote(widget('w', { kind: 'table' }), cut)).toBe(
+      '只显示前 200 行，缩小筛选范围可查看其余数据',
+    )
+    expect(rowLimitNote(widget('w', { kind: 'line' }), cut)).toBe(
+      '只显示前 200 行，部分日期可能未显示，请缩短时间范围或减少拆分',
+    )
+    expect(rowLimitNote(widget('w', { kind: 'bar' }), cut)).toBe('只显示前 200 行')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    expect(rowLimitNote(widget('w', { kind: 'table', calculations }), cut)).toBe('只显示前 200 行')
+  })
+
+  it('stays silent when nothing is missing', () => {
+    expect(rowLimitNote(widget('w', { kind: 'table' }), result([], rows))).toBeNull()
+    expect(rowLimitNote(widget('w', { kind: 'kpi' }), cut)).toBeNull()
   })
 })
