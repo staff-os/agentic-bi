@@ -52,6 +52,6 @@
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。
 
-第四阶段回归 PhaseFourApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
+第四阶段回归 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
 
 影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。

@@ -5,9 +5,12 @@ import {
   SSL_LABEL,
   actionLabel,
   formatTime,
+  refreshResultText,
+  refreshScheduleText,
   syncText,
   type AuditEntry,
   type DataSourceView,
+  type SnapshotRefreshView,
   type TableMeta,
   type TablePreview,
   type TableSummary,
@@ -82,6 +85,8 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
       setRevision((n) => n + 1)
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message })
+      // A failed refresh is recorded too; show it.
+      if (kind === 'file') load()
     } finally {
       setBusy(null)
     }
@@ -207,6 +212,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             上次同步：{syncText(source.lastSync)}
             {source.lastTest && ` · 上次测试：${formatTime(source.lastTest.testedAt)}`}
           </p>
+          {source.refresh && <SnapshotRefresh refresh={source.refresh} />}
           {source.type === 'FILE' && updateOpen && (
             <FileUpdate
               busy={busy !== null}
@@ -267,6 +273,33 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
         </p>
       )}
     </>
+  )
+}
+
+function SnapshotRefresh({ refresh }: { refresh: SnapshotRefreshView }) {
+  const failed = !!refresh.lastAt && !refresh.ok
+  return (
+    <section
+      className={failed ? 'bi-snapshot-refresh failed' : 'bi-snapshot-refresh'}
+      aria-label="快照刷新"
+    >
+      <p>
+        <strong>最近刷新</strong> <span className="bi-num">{refreshResultText(refresh)}</span>
+        {refresh.failures > 1 && `，已连续失败 ${refresh.failures} 次`}
+      </p>
+      {failed && (
+        <p>
+          {refresh.message}。当前仍使用
+          {refresh.lastSuccessAt ? (
+            <span className="bi-num"> {formatTime(refresh.lastSuccessAt)} </span>
+          ) : (
+            '之前'
+          )}
+          成功导入的数据。
+        </p>
+      )}
+      <p className="muted bi-num">{refreshScheduleText(refresh)}</p>
+    </section>
   )
 }
 

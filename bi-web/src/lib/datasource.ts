@@ -67,6 +67,19 @@ export interface SyncSummary {
   millis: number
 }
 
+/** Schedule and latest result of an external snapshot's refresh. */
+export interface SnapshotRefreshView {
+  /** 0 when only refreshed by hand. */
+  everySeconds: number
+  nextAt?: string | null
+  lastAt?: string | null
+  ok: boolean
+  automatic: boolean
+  message?: string | null
+  failures: number
+  lastSuccessAt?: string | null
+}
+
 export interface DataSourceView {
   key: string
   name: string
@@ -81,6 +94,7 @@ export interface DataSourceView {
   status: SourceStatus
   lastTest?: TestResult | null
   lastSync?: SyncSummary | null
+  refresh?: SnapshotRefreshView | null
   usageCount: number
   createdBy: string
   createdAt: string
@@ -186,6 +200,7 @@ const ACTION_LABEL: Record<string, string> = {
   'datasource.test': '测试连接',
   'datasource.test-draft': '测试连接（表单）',
   'datasource.sync': '同步元数据',
+  'datasource.snapshot': '刷新外部快照',
   'datasource.preview': '预览数据',
 }
 
@@ -341,4 +356,29 @@ export function syncText(s: SyncSummary | null | undefined): string {
   parts.push(changes.length ? changes.join(' / ') : '无变化')
   if (s.truncated) parts.push('表数量超过上限，仅同步了前一部分')
   return `${formatTime(s.at)} · ${parts.join(' · ')}`
+}
+
+/** A refresh interval in the largest unit that divides it: 每 6 小时, 每 90 分钟. */
+export function everyText(seconds: number): string {
+  const units: [number, string][] = [
+    [86400, '天'],
+    [3600, '小时'],
+    [60, '分钟'],
+  ]
+  const [size, unit] = units.find(([n]) => seconds % n === 0) ?? [1, '秒']
+  return `每 ${seconds / size} ${unit}`
+}
+
+export function refreshScheduleText(r: SnapshotRefreshView): string {
+  if (r.everySeconds <= 0) return '未开启定时刷新，由部署配置管理'
+  return (
+    `${everyText(r.everySeconds)}自动刷新` + (r.nextAt ? ` · 下次 ${formatTime(r.nextAt)}` : '')
+  )
+}
+
+/** When the snapshot was last refreshed, by whom and with what result. */
+export function refreshResultText(r: SnapshotRefreshView): string {
+  if (!r.lastAt) return '导入后尚未刷新'
+  const how = r.automatic ? '自动' : '手动'
+  return `${formatTime(r.lastAt)} · ${how}刷新${r.ok ? '成功' : '失败'}`
 }

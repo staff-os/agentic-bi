@@ -31,11 +31,14 @@ export function StatusBadge({ status }: { status: SourceStatus }) {
 
 /** Data source management: list, create, detail and edit pages. */
 export function DataSourcesView({
+  open,
   onModel,
 }: {
+  /** A data source to show at once, e.g. from a message about it. */
+  open?: string | null
   onModel?: (dataSource: string, table: string) => void
 }) {
-  const [page, setPage] = useState<Page>({ kind: 'list' })
+  const [page, setPage] = useState<Page>(open ? { kind: 'detail', key: open } : { kind: 'list' })
   const [types, setTypes] = useState<TypeView[]>([])
   const [forbidden, setForbidden] = useState(false)
 

@@ -14,6 +14,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.sql.DriverManager;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -55,7 +56,7 @@ class EnterpriseTest {
 
   @Test
   void snapshots() throws Exception {
-    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null);
+    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null);
     var click =
         new Source(
             "t",
@@ -65,7 +66,8 @@ class EnterpriseTest {
             url + "ch",
             "reader",
             "",
-            "SELECT * FROM orders");
+            "SELECT * FROM orders",
+            null);
     var reader =
         new ExternalSnapshots(
             new EnterpriseProperties(List.of(api, click), List.of()),
@@ -88,6 +90,19 @@ class EnterpriseTest {
       assertThat(table.labels()).containsExactly("CITY", "AMOUNT");
       assertThat(table.rows().getFirst()).containsExactly("成都", "123");
     }
+  }
+
+  @Test
+  void scheduledRefreshIsOptIn() {
+    assertThat(refreshing(null).scheduled()).isFalse();
+    assertThat(refreshing(Duration.ZERO).scheduled()).isFalse();
+    assertThat(refreshing(Duration.ofHours(1)).scheduled()).isTrue();
+    assertThatThrownBy(() -> refreshing(Duration.ofHours(-1)))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  private static Source refreshing(Duration every) {
+    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every);
   }
 
   @Test

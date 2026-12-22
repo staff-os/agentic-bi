@@ -281,6 +281,8 @@ export function App() {
   // A table picked in a data source's detail to start a dataset on.
   const [modelOn, setModelOn] = useState<{ dataSource: string; table: string } | null>(null)
   const [openDataset, setOpenDataset] = useState<string | null>(null)
+  // A data source to open (from a message about its refresh).
+  const [openDataSource, setOpenDataSource] = useState<string | null>(null)
   // A metric to open in 指标目录 (e.g. from a message about its caliber).
   const [openMetric, setOpenMetric] = useState<string | null>(null)
   // A dashboard to open (e.g. after adding an answer to it).
@@ -399,6 +401,7 @@ export function App() {
     setAutoAsk(false)
     setModelOn(null)
     setOpenDataset(null)
+    setOpenDataSource(null)
     setOpenMetric(null)
     setBoard(null)
     setAnalysisQuery(null)
@@ -546,6 +549,7 @@ export function App() {
       {tab === 'datasource' && (
         <DataSourcesView
           key={visit}
+          open={openDataSource}
           onModel={(dataSource, table) => {
             go('dataset')
             setModelOn({ dataSource, table })
@@ -650,6 +654,10 @@ export function App() {
             onOpenDataset={(key) => {
               go('dataset')
               setOpenDataset(key)
+            }}
+            onOpenDataSource={(key) => {
+              go('datasource')
+              setOpenDataSource(key)
             }}
             onOpenMetric={(key) => {
               go('catalog')
