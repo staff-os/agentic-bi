@@ -40,9 +40,19 @@ public final class LlmQuestionParser implements QuestionParser {
     return Intent.valueOf(category);
   }
 
+  /** 宽泛的经营评价没有指定计量方式。让用户选指标，避免模型擅自替换成金额或笔数。 */
+  private static boolean needsMeasure(String question, ParseOutcome ruled) {
+    return ruled instanceof ParseOutcome.Clarify c
+        && "append".equals(c.kind())
+        && question.matches("(?s).*(怎么样|怎样了|表现如何|情况如何|好不好|卖得如何|好不好卖|卖得好吗)[呢呀啊吗？?。！!\\s]*");
+  }
+
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope) {
     ParseOutcome ruled = rules.parse(question, model, scope);
+    if (needsMeasure(question, ruled)) {
+      return ruled;
+    }
     if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
       return ruled;
     }
@@ -137,6 +147,16 @@ public final class LlmQuestionParser implements QuestionParser {
     }
     if (ruled instanceof ParseOutcome.Understood u && u.followUp() == null) {
       return parse(question, model, scope);
+    }
+    // 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。
+    if (needsMeasure(question, ruled)
+        || ruled instanceof ParseOutcome.Understood known
+            && known.followUp() != null
+            && (!known.followUp().removed().isEmpty()
+                || !prev.excluded().equals(known.frame().excluded())
+                || !known.frame().dimensions().containsAll(prev.dimensions())
+                || prev.compare() != null && known.frame().compare() == null)) {
+      return ruled;
     }
     // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
     try {
