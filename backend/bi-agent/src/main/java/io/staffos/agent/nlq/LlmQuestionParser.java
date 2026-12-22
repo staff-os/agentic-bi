@@ -104,6 +104,7 @@ public final class LlmQuestionParser implements QuestionParser {
         && java.util.Objects.equals(expected.grain(), actual.grain())
         && (expected.compare() == null
             || java.util.Objects.equals(expected.compare(), actual.compare()))
+        && java.util.Objects.equals(expected.calc(), actual.calc())
         && (expected.top() == null
             || java.util.Objects.equals(expected.top(), actual.top())
                 && expected.ascending() == actual.ascending());
@@ -174,7 +175,8 @@ public final class LlmQuestionParser implements QuestionParser {
     // 未显式提及的筛选条件不可通过改写删除或替换。
     if (!next.filters().equals(base.filters())
         || !next.excluded().equals(base.excluded())
-        || !next.thresholds().equals(base.thresholds())) {
+        || !next.thresholds().equals(base.thresholds())
+        || !java.util.Objects.equals(next.calc(), base.calc())) {
       return false;
     }
     if (!next.metrics().equals(base.metrics())
@@ -235,6 +237,9 @@ public final class LlmQuestionParser implements QuestionParser {
     - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
     - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。具体日期写成 {"start":"2026-01-01","end":"2026-01-31"}，今天是 {{today}}。
     - 排除某个值用 "op":"ne"，多值用 "not_in" 和数组。按指标大小筛选分组才用 having，例如 {"field":"指标key","op":"gt","value":1000000}，op 只能是 gt、gte、lt、lte，百分比写成小数。
+    - 占比、日均用 derived，例如 {"name":"指标key_share","expr":"share(指标key)"}，日均为 _daily 和 daily()。占比只能带一个维度，日均不能带 time.grain 和 compare。
+    - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1。
+    - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
     - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
     - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。只有排名才输出 order_by 和 limit。
     结构示例（用实际目录替换 key）：{"version":"sq/1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}

@@ -511,8 +511,8 @@ public final class VerifiedQuestionService {
     FilterNode filters = q.filters();
     FilterNode having = q.having();
     if (filters != null && !shown(filters, List.of("eq", "in", "ne", "not_in"))
-        || having != null && !shown(having, List.of("gt", "gte", "lt", "lte"))
-        || !q.derived().isEmpty()
+        || having != null && !QuestionFrame.fromQuery(q, List.of()).limits(q)
+        || !QuestionFrame.fromQuery(q, List.of()).derived().equals(q.derived())
         || q.metrics().stream().anyMatch(m -> m.caliber() != null)) {
       out.add("查询包含条件标签未列出的筛选、计算或指定口径，请展开语义查询核对");
     }

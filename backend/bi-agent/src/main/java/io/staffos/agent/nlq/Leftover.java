@@ -21,7 +21,7 @@ final class Leftover {
   /** Calculations over a metric that cannot be asked for yet. */
   private static final Pattern COMPUTED =
       Pattern.compile(
-          "占比|比例|(?:每个?|各个?|[按分])季度|前[0-9一二两三四五六七八九十百]+[%％]|占总\\p{IsHan}{0,3}|比重|份额|人均|日均|周均|月均|平均值?|均值|中位数|贡献[度率]|(?:增|降|涨|跌)(?:速|幅)|增长率|目标(?:完成率|达成率)?|完成率|达成率");
+          "(?:后|末尾|倒数)[0-9]+(?:\\.[0-9]+)?[%％]|人均|周均|月均|平均值?|均值|中位数|贡献[度率]|(?:增|降|涨|跌)(?:速|幅)|增长率|变化率|目标(?:完成率|达成率)?|完成率|达成率");
 
   /** Everyday words, longest first within the alternation. */
   private static final Pattern EVERYDAY =
@@ -44,7 +44,12 @@ final class Leftover {
       Pattern.compile("(?<![解免扣去清])除(?!以)[了去开]?|不含|不包括|不包含|不算|不计|排除|剔除|扣除|[以之除]外");
 
   private static final Pattern LEFT_OUT_SPAN =
-      Pattern.compile("除(?:(?!以外|之外|外).)*(?:以外|之外|外)|[^，,的\\s]*?(?=的|[，,\\s]|$)");
+      Pattern.compile("除(?:(?!以外|之外|外).)*(?:以外|之外|外)|[^，,的\\s）)]*?(?=的|[，,\\s）)]|$)");
+
+  private static final Pattern ONLY =
+      Pattern.compile("(?:只|仅|限|单独?|就)(?:算|看|统计|计算|包括|包含|含|要|查|限)?\\s*$");
+  private static final Pattern GROUP_OF_RECORDS =
+      Pattern.compile("(?:客户|用户|会员|客群|人群|群体|新客|老客|订单|门店|品类|类目|品牌|部分|类型)$");
 
   private Leftover() {}
 
@@ -59,10 +64,42 @@ final class Leftover {
     return new Word(m.start(), text);
   }
 
-  /** The first calculation asked for that cannot be done, or null. */
-  static @Nullable String computed(String unread) {
+  /**
+   * The first calculation asked for that cannot be done, or null.
+   *
+   * @param compared whether the period to compare with is known, which is all that 增速 needs
+   */
+  static @Nullable String computed(String unread, boolean compared) {
     Matcher m = COMPUTED.matcher(unread);
-    return m.find() ? m.group() : null;
+    while (m.find()) {
+      if (!compared || !rate(m.group())) {
+        return m.group();
+      }
+    }
+    return null;
+  }
+
+  /** Whether a calculation is a change that only lacks the period to compare with. */
+  static boolean rate(String word) {
+    return word.matches("[增降涨跌][速幅]|增长率|变化率");
+  }
+
+  /**
+   * Words after the metric that still narrow the records: 只算新客, 企业客户的. Other words there mostly are
+   * small talk.
+   *
+   * @param from where the metric and groups end
+   */
+  static List<Word> narrowingAfter(String question, String unread, int from) {
+    return words(unread, unread.length()).stream()
+        .filter(w -> w.at() >= from)
+        .filter(w ->
+            ONLY.matcher(question.substring(0, w.at())).find()
+                || GROUP_OF_RECORDS.matcher(w.text()).find()
+                || question
+                    .substring(w.at() + w.text().length())
+                    .matches("(?:业务|商品|产品).*|的(?:[\\s，,。？?！!].*)?"))
+        .toList();
   }
 
   /**
@@ -106,7 +143,7 @@ final class Leftover {
             换成 改成 改为 换为 只看 仅看 只要 单看 单独 同时 以及 还有 另外 然后 接着 继续 那么 那个 这个 这些 那些 其中 刚才 上面 前者 后者 前一个 后一个 第一个 第二个 最后一个 首个
             实际 大概 大约 具体 详细 最新 最近 近期 真实 准确 简单 直接 一起 一下子 维度 口径 角度 方面 粒度 层面 级别 范围 之内 以内 里面 当中 全国 各地
             为什么 为何 为啥 原因 归因 诊断 分析 解释 异常 突然 怎么回事 下滑 下降 下跌 减少 上涨 上升 增长 增加 波动 涨了 跌了 降了 多了 少了 变多 变少
-            经营 周报 日报 月报 报告 报表 图表 图 表格 看板 业务 数量 金额 件数 单数 商品 产品 符合 满足 达标 的话 时候 就是 使用
+            经营 周报 日报 月报 报告 报表 图表 图 表格 看板 业务 数量 金额 件数 单数 商品 产品 符合 满足 达标 只算 只统计 仅算 仅统计 仅限 只限 只含 升高 走高 走低 季度 分季度 哪个季度 哪几个季度 哪一季度 哪一个季度 每季度 各季度 按季度 每个季度 各个季度 季度趋势 季度走势 逐季 增速 增幅 降幅 涨幅 跌幅 增长率 变化率 的话 时候 就是 使用
             """
                 .strip()
                 .split("\\s+"));

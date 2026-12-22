@@ -218,7 +218,7 @@ describe('widget form', () => {
     expect(formError(valid({ metrics: [] }))).toBe('请选择指标')
     expect(formError(valid({ time: 'nope' }))).toBe('请选择时间范围')
     expect(formError(valid({ kind: 'kpi' }))).toContain('指标卡')
-    expect(formError(valid({ kind: 'line', grain: '' }))).toContain('按日、周或月')
+    expect(formError(valid({ kind: 'line', grain: '' }))).toContain('按日、周、月或季度')
     expect(formError(valid({ kind: 'line', grain: 'week', dimensions: ['a', 'b'] }))).toContain(
       '折线图',
     )
@@ -300,6 +300,19 @@ describe('widget form', () => {
       and: [odd.query?.filters, { field: 'channel', op: 'in', value: ['直播'] }],
     })
     expect(rebuilt.query?.derived).toEqual([{ name: 'x' }])
+    const over = { field: 'gmv', op: 'gt', value: 100 }
+    const share = widgetToForm(
+      widget('w4', {
+        query: q({
+          derived: [{ name: 'gmv_share', expr: 'share(gmv)' }],
+          having: { and: [over, { field: 'gmv_share', op: 'gt', value: 0.2 }] },
+        }),
+      }),
+    )
+    expect(formToWidget(share, 'w4').query?.derived).toHaveLength(1)
+    const other = formToWidget({ ...share, metrics: ['order_cnt'] }, 'w4')
+    expect(other.query?.derived).toBeUndefined()
+    expect(other.query?.having).toEqual({ and: [over] })
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),
@@ -317,6 +330,14 @@ describe('rendering', () => {
     channel: { name: 'channel', role: 'dimension', ref: 'dim:channel', label: '渠道' },
     period: { name: 'period', role: 'time', ref: 'time:week', label: '周' },
     gmv: { name: 'gmv', role: 'metric', ref: 'metric:gmv', label: 'GMV', caliber: 'gmv@v1' },
+    share: {
+      name: 'gmv_share',
+      role: 'derived',
+      ref: 'expr:share(gmv)',
+      label: 'GMV占比',
+      format: 'percent',
+    },
+    daily: { name: 'gmv_daily', role: 'derived', ref: 'expr:daily(gmv)', label: '日均GMV' },
     wow: {
       name: 'gmv_wow',
       role: 'compare',
@@ -340,6 +361,8 @@ describe('rendering', () => {
       series: 'channel',
     })
     expect(chartFor(widget('w', { kind: 'line' }), result([cols.gmv], []))).toBeNull()
+    const shares = result([cols.channel, cols.gmv, cols.share], [])
+    expect(chartFor(widget('w'), shares)).toMatchObject({ y: ['gmv_share'], percent: true })
     expect(chartFor(widget('w'), result([cols.gmv], []))).toBeNull()
     expect(chartFor(widget('w', { kind: 'table' }), bar)).toBeNull()
   })
@@ -350,6 +373,9 @@ describe('rendering', () => {
     expect(dimensionOf(undefined)).toBeNull()
     const k = kpiFigures(result([cols.gmv, cols.wow], [{ gmv: 100, gmv_wow: -0.1 }]))
     expect(k).toMatchObject({ value: 100, change: -0.1 })
+    expect(
+      kpiFigures(result([cols.gmv, cols.daily], [{ gmv: 700, gmv_daily: 100 }])),
+    ).toMatchObject({ value: 100, metric: cols.daily })
     expect(kpiFigures(result([], []))).toEqual({
       value: null,
       metric: null,

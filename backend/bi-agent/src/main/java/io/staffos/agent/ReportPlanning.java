@@ -154,6 +154,7 @@ final class ReportPlanning {
             null,
             "wow",
             null,
+            null,
             false,
             List.of()),
         model,

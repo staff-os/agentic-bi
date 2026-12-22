@@ -266,7 +266,7 @@ export function AnalysisWorkbench({
 
       {dropped.length > 0 && (
         <p className="warning m-0" role="note">
-          已去掉你看不到或已删除的：{dropped.join('、')}
+          以下内容没有带入（暂不支持、已删除或你无权查看）：{dropped.join('、')}
         </p>
       )}
 

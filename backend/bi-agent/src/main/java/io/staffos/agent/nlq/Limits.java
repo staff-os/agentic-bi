@@ -1,0 +1,467 @@
+package io.staffos.agent.nlq;
+
+import io.staffos.common.Scope;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch.Hit;
+import io.staffos.semantic.service.SemanticSearch.Kind;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Reads the limits in one question: on a metric (超过100万), its change (环比下降超过10%), its share
+ * (占比超过30%), the average (高于平均值) or the rank (前10%).
+ */
+final class Limits {
+  private static final String AMOUNT =
+      "([0-9零一二两三四五六七八九十百千万亿][0-9.,零一二两三四五六七八九十百千万亿]*+(?:[wWkK](?![A-Za-z]))?+)\\s*+([%％]|个?百分点|个点|成(?![交本功员为立])|)";
+  private static final String UNIT = "(?:[元块单件笔]|个(?!月|星期|季度|百分点|点))?+";
+
+  /** Days, ranks and counts of things are not amounts of a metric. */
+  private static final String NOT_TIME = "(?!\\s*(?:[天日周月年号名位季]|个(?:月|星期|季度)))";
+
+  private static final Map<String, String> OPS = new LinkedHashMap<>();
+
+  static {
+    for (String w : "没有超过 没超过 没有过 没过 未超过 不超过 不高于 不大于 不多于 至多 <= ≤".split(" ")) {
+      OPS.put(w, "lte");
+    }
+    for (String w : "不低于 不少于 不小于 至少 达到 >= ≥".split(" ")) {
+      OPS.put(w, "gte");
+    }
+    for (String w : "没有达到 没达到 未达到 没到 不到 不足 低于 小于 少于 < ＜".split(" ")) {
+      OPS.put(w, "lt");
+    }
+    for (String w : "超过 超出 大于 高于 多于 突破 超 过 破 > ＞".split(" ")) {
+      OPS.put(w, "gt");
+    }
+  }
+
+  private static final String OP =
+      "("
+          + OPS.keySet().stream()
+              .sorted(Comparator.comparingInt(String::length).reversed())
+              .map(w -> w.equals("过") ? "(?<![通经去度])过" : Pattern.quote(w))
+              .collect(Collectors.joining("|"))
+          + ")了?\\s*";
+
+  /** 环比为负: always a condition, unlike 环比下降, which may only describe what to show. */
+  private static final Pattern SIGN =
+      Pattern.compile("(?:环比|同比)(?:增[速幅]|增长率)?\\s*(?:为|是)\\s*(负|正)(?:增长|数|值)?");
+
+  private static final Pattern AVERAGE =
+      Pattern.compile(
+          "(?:"
+              + OP
+              + "(\\p{IsHan}{0,5}?)\\s*(?:平均(?:值|水平|数|线)?+|均值|均线)|在?平均(?:值|水平|线)?(以上|以下|之上|之下))"
+              + "(\\s*的?\\s*[0-9.一二两三四五六七八九十]+\\s*(?:倍|成|[%％]))?");
+
+  private static final Pattern BESIDE_AVERAGE =
+      Pattern.compile("比(\\p{IsHan}{0,5}?)\\s*(?:平均(?:值|水平|数|线)?+|均值|均线)(?:要|还|更)?([高低大小多少])");
+
+  /** Words that only say which groups the average is over. */
+  private static final Pattern OWN_AVERAGE =
+      Pattern.compile("(?:全国|整体|总体|全部|所有|大盘|各?省份?|各?渠道|各?大区|各?地区|各?品类|组内)?的?");
+
+  private static final Pattern RANK =
+      Pattern.compile(
+          "(?:(?:排名?在?|排行|位[于居]|处[于在])\\s*)?(?:前|top)\\s*([0-9]+(?:\\.[0-9]+)?)\\s*[%％]",
+          Pattern.CASE_INSENSITIVE);
+  private static final Pattern BETWEEN =
+      Pattern.compile(
+          "(?:(?:介于|在)|(?=[0-9零一二两三四五六七八九十百千万亿.,%％wWkK元块单件笔个分点到至和~～—\\s-]{3,30}之间)"
+              + "|(?<="
+              + Change.MOVES
+              + "了?)(?=[0-9.%％\\s]+[到至~～—-]))"
+              + AMOUNT
+              + UNIT
+              + "\\s*[到至和~～—-]\\s*"
+              + AMOUNT
+              + UNIT
+              + NOT_TIME
+              + "(?:之间)?");
+  private static final Pattern BEFORE = Pattern.compile(OP + "[-−]?" + AMOUNT + UNIT + NOT_TIME);
+  private static final Pattern AFTER =
+      Pattern.compile("在?" + AMOUNT + UNIT + "(及?以上|及?以下|以内|左右|上下)");
+
+  /** 下降最多, 增长最快, 降幅最大. */
+  private static final Pattern MOST_CHANGED =
+      Pattern.compile(
+          "(?:(?:环比|同比)的?)?" + Change.WORDS + "+了?得?\\s*最[多大高快猛少小慢低]|最[多大快猛慢]的?\\s*[增降涨跌]幅");
+
+  /** A fall or rise that picks groups: 环比下降的省份, 哪些省份环比下降了. */
+  private static final Pattern MOVED =
+      Pattern.compile(
+          "(?:(?:环比|同比)(?:有所|出现|是|都|在|呈)?正?\\s*)?(?:(?:没有?|未|不)(?:出现)?)?" + Change.MOVES + "了?");
+
+  private static final Pattern WHICH = Pattern.compile("哪些|哪几个|哪个|哪家|哪几家|有谁");
+  private static final Pattern WHY = Pattern.compile("为什么|为何|为啥|原因|归因|导致|造成|拉动|拖累|影响|贡献");
+
+  /** A number that is a part of something. */
+  private static final Pattern PART = Pattern.compile("[%％]|百分点|个点|成");
+
+  private static final List<Pattern> PATTERNS =
+      List.of(MOST_CHANGED, SIGN, BESIDE_AVERAGE, AVERAGE, RANK, BETWEEN, BEFORE, AFTER);
+
+  private final String question;
+  private final StringBuilder rest;
+  private final List<Hit> hits;
+  private final List<String> metrics;
+  private final @Nullable String calc;
+  private final SemanticModel model;
+  private final Scope scope;
+
+  private final List<Threshold> found = new ArrayList<>();
+  private final List<Integer> starts = new ArrayList<>();
+  private final List<Integer> ends = new ArrayList<>();
+  private @Nullable String unclear;
+  private @Nullable String instead;
+  private @Nullable String first;
+  private int at;
+
+  /**
+   * @param rest the question with time phrases, metric names and exclusions blanked out; limits are
+   *     blanked out too as they are read
+   * @param metrics the metrics asked for, or the previous answer's for a follow-up
+   * @param calc share or daily when the question asks for it
+   */
+  Limits(
+      String question,
+      StringBuilder rest,
+      List<Hit> hits,
+      List<String> metrics,
+      @Nullable String calc,
+      SemanticModel model,
+      Scope scope) {
+    this.question = question;
+    this.rest = rest;
+    this.hits = hits;
+    this.metrics = metrics;
+    this.calc = calc;
+    this.model = model;
+    this.scope = scope;
+    this.at = question.length();
+  }
+
+  Limits read() {
+    for (Pattern p : PATTERNS) {
+      if (p == MOST_CHANGED && WHY.matcher(question).find()) {
+        continue;
+      }
+      Matcher m = p.matcher(rest.toString());
+      while (m.find()) {
+        String metric = metricBefore(m.start());
+        Phrase phrase = phrase(m, metric);
+        if (phrase.change() != Change.NONE && WHY.matcher(question).find()) {
+          // 「为什么GMV下滑超过5%」说的是现象，不是筛选。
+          Conditions.blank(rest, m.start(), m.end());
+          continue;
+        }
+        List<Threshold> read = metric == null ? List.of() : limits(p, m, metric, phrase);
+        add(read, phrase.text(), m.start(), m.end());
+      }
+    }
+    if (found.stream().noneMatch(Threshold::ofChange) && !WHY.matcher(question).find()) {
+      moved();
+    }
+    return this;
+  }
+
+  List<Threshold> thresholds() {
+    // 「增长超过5%但低于50%」已经大于 0，不用再写一遍。
+    return found.stream()
+        .distinct()
+        .filter(t -> !t.ofChange() || t.value().signum() != 0 || !impliedByAnother(t))
+        .toList();
+  }
+
+  private boolean impliedByAnother(Threshold zero) {
+    return found.stream()
+        .filter(t -> t.metric().equals(zero.metric()) && Objects.equals(t.kind(), zero.kind()))
+        .anyMatch(t ->
+            t.value().signum() != 0
+                && t.op().charAt(0) == zero.op().charAt(0)
+                && t.op().startsWith("g") == t.value().signum() > 0);
+  }
+
+  /** The first limit that cannot be told, or null. */
+  @Nullable String unclear() {
+    return unclear;
+  }
+
+  /** What the unclear limit should say to be understood, or null. */
+  @Nullable String instead() {
+    return instead;
+  }
+
+  /** The first limit's words, or null. */
+  @Nullable String first() {
+    return first;
+  }
+
+  private void add(List<Threshold> read, String words, int from, int to) {
+    if (read.isEmpty() && unclear == null) {
+      unclear = words;
+    }
+    // 按问句里的先后排列，标签读回来时顺序不变。
+    int place = (int) starts.stream().filter(s -> s <= from).count();
+    found.addAll(place, read);
+    read.forEach(t -> starts.add(place, from));
+    if (from < at) {
+      at = from;
+      first = words;
+    }
+    ends.add(to);
+    Conditions.blank(rest, from, to);
+  }
+
+  /**
+   * What a limit is about.
+   *
+   * @param change the kind of change, from the words before the number
+   * @param share whether those words say 占比
+   * @param text the limit as the user wrote it, from the words about the change on
+   */
+  private record Phrase(Change change, boolean share, String text) {}
+
+  private Phrase phrase(Matcher m, @Nullable String metric) {
+    int named = metric == null ? 0 : lastEnd(m.start(), metric);
+    int from =
+        Math.max(named, ends.stream().filter(e -> e <= m.start()).max(Integer::compare).orElse(0));
+    String words = question.substring(from, m.start());
+    // 「环比下降且低于平均值」后半句说的是指标本身。
+    words = words.substring(Math.max(words.lastIndexOf('且'), words.lastIndexOf('，')) + 1);
+    boolean own = words.length() == m.start() - named;
+    if (!own && Change.of(words) == Change.NONE && PART.matcher(m.group()).find()) {
+      // 「环比增长超过10%但低于20%」后半句说的仍是环比。
+      words = question.substring(named, m.start());
+      own = false;
+    } else {
+      own = true;
+    }
+    Change change = Change.of(words);
+    int start = change == Change.NONE ? -1 : Change.start(words);
+    String text =
+        start < 0 || !own
+            ? m.group()
+            : question.substring(m.start() - words.length() + start, m.end());
+    return new Phrase(change, Calculations.saysShare(words), text.strip());
+  }
+
+  private List<Threshold> limits(Pattern p, Matcher m, String metric, Phrase phrase) {
+    if (p == MOST_CHANGED || phrase.change() == Change.UNCLEAR || bothPeriods(phrase.change())) {
+      return List.of();
+    }
+    if (p == SIGN) {
+      return List.of(Change.moved(metric, changeKind(metric), m.group(1).equals("负")));
+    }
+    boolean plain = phrase.change() == Change.NONE;
+    if (p == BESIDE_AVERAGE) {
+      return plain && OWN_AVERAGE.matcher(m.group(1)).matches()
+          ? List.of(
+              new Threshold(
+                  metric,
+                  "高大多".contains(m.group(2)) ? "gt" : "lt",
+                  BigDecimal.ZERO,
+                  Threshold.VS_AVERAGE))
+          : List.of();
+    }
+    if (p == AVERAGE) {
+      return plain ? average(m, metric) : List.of();
+    }
+    if (p == RANK) {
+      BigDecimal part = new BigDecimal(m.group(1)).movePointLeft(2);
+      return plain && part.signum() > 0 && part.compareTo(BigDecimal.ONE) < 0
+          ? List.of(new Threshold(metric, "lt", part, Threshold.RANK_TOP))
+          : List.of();
+    }
+    return p == BETWEEN ? between(m, metric, phrase) : one(p, m, metric, phrase);
+  }
+
+  /** 「环比下降超过10%且同比增长」要同时比较两个时期，一次查询只能比一个。 */
+  private boolean bothPeriods(Change change) {
+    return change != Change.NONE && question.contains("环比") && question.contains("同比");
+  }
+
+  private static List<Threshold> average(Matcher m, String metric) {
+    String side = m.group(3);
+    String over = m.group(2);
+    // 「平均值的1.5倍」还不能表达。
+    if (m.group(4) != null || over != null && !OWN_AVERAGE.matcher(over).matches()) {
+      return List.of();
+    }
+    String op = side == null ? OPS.get(m.group(1)) : side.endsWith("上") ? "gte" : "lt";
+    return op == null
+        ? List.of()
+        : List.of(new Threshold(metric, op, BigDecimal.ZERO, Threshold.VS_AVERAGE));
+  }
+
+  private List<Threshold> between(Matcher m, String metric, Phrase phrase) {
+    BigDecimal high = amount(m.group(3), m.group(4), metric, phrase);
+    // 「50到100万之间」两头都是万。
+    String unit = m.group(1).matches("[0-9.]+") ? m.group(3).replaceAll("^[0-9.,]+", "") : "";
+    BigDecimal low =
+        amount(m.group(1) + unit, m.group(2).isEmpty() ? m.group(4) : m.group(2), metric, phrase);
+    if (low == null || high == null || low.compareTo(high) > 0) {
+      return List.of();
+    }
+    if (phrase.change() == Change.DOWN) {
+      String kind = changeKind(metric);
+      return List.of(
+          new Threshold(metric, "gte", high.negate(), kind),
+          new Threshold(metric, "lte", low.negate(), kind));
+    }
+    String kind = kind(metric, phrase, m.group(4));
+    return List.of(
+        new Threshold(metric, "gte", low, kind), new Threshold(metric, "lte", high, kind));
+  }
+
+  private List<Threshold> one(Pattern p, Matcher m, String metric, Phrase phrase) {
+    int number = p == BEFORE ? 2 : 1;
+    String word = p == BEFORE ? m.group(1) : m.group(3);
+    String op =
+        p == BEFORE
+            ? OPS.get(word)
+            : word.endsWith("以上")
+                ? "gte"
+                : word.equals("以内") ? "lte" : word.endsWith("以下") ? "lt" : null;
+    String sign = m.group(number + 1);
+    BigDecimal value = amount(m.group(number), sign, metric, phrase);
+    if (op == null || value == null) {
+      return List.of();
+    }
+    if (p == BEFORE && "-−".indexOf(rest.charAt(m.start(2) - 1)) >= 0) {
+      if (phrase.change() != Change.SIGNED) {
+        return List.of();
+      }
+      value = value.negate();
+    }
+    String kind = kind(metric, phrase, sign);
+    return phrase.change() == Change.NONE
+        ? List.of(new Threshold(metric, op, value, kind))
+        : phrase.change().limits(metric, changeKind(metric), op, value);
+  }
+
+  private @Nullable String kind(String metric, Phrase phrase, String sign) {
+    if (phrase.change() != Change.NONE) {
+      return changeKind(metric);
+    }
+    if (phrase.share() || QuestionFrame.SHARE.equals(calc) && !sign.isEmpty() && !percent(metric)) {
+      return QuestionFrame.SHARE;
+    }
+    return QuestionFrame.DAILY.equals(calc) ? QuestionFrame.DAILY : null;
+  }
+
+  private String changeKind(String metric) {
+    return Additive.changesInPoints(metric, model, scope) ? Threshold.POINTS : Threshold.CHANGE;
+  }
+
+  /** The amount in the unit of what is limited; null when it does not fit. */
+  private @Nullable BigDecimal amount(String digits, String sign, String metric, Phrase phrase) {
+    BigDecimal v = Amounts.read(digits);
+    if (v == null) {
+      return null;
+    }
+    boolean points = sign.endsWith("百分点");
+    BigDecimal part = v.movePointLeft(sign.equals("成") ? 1 : 2);
+    if (phrase.change() != Change.NONE) {
+      boolean inPoints = changeKind(metric).equals(Threshold.POINTS);
+      if (inPoints && sign.matches("[%％]") && instead == null) {
+        // 转化率从 10% 降到 9%，是下降 1 个百分点，也是下降 10%。
+        instead = phrase.text().replaceAll("\\s*[%％]", "个百分点");
+      }
+      // 「10个点」两种说法都常用。
+      return sign.equals("个点") || !sign.isEmpty() && inPoints == points ? part : null;
+    }
+    boolean share =
+        phrase.share() || QuestionFrame.SHARE.equals(calc) && !sign.isEmpty() && !percent(metric);
+    if (!sign.isEmpty()) {
+      return !points && (share || percent(metric)) ? part : null;
+    }
+    // 「转化率高于5」说不清是 5% 还是 500%。
+    return share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0 ? null : v;
+  }
+
+  private boolean percent(String metric) {
+    return model.metric(metric).filter(x -> "percent".equals(x.format())).isPresent();
+  }
+
+  // ------------------------------------------------------------------ falls and rises
+
+  private void moved() {
+    Matcher m = MOVED.matcher(rest.toString());
+    while (m.find()) {
+      String metric = metricBefore(m.start());
+      if (metric != null && picksGroups(m)) {
+        Change change = Change.of(m.group());
+        add(
+            change == Change.UNCLEAR || bothPeriods(change)
+                ? List.of()
+                : List.of(Change.moved(metric, changeKind(metric), change == Change.DOWN)),
+            m.group().strip(),
+            m.start(),
+            m.end());
+      }
+    }
+  }
+
+  /** 「各省份GMV环比下降」只是看变化，「环比下降的省份」和「哪些省份环比下降了」才是筛选。 */
+  private boolean picksGroups(Matcher m) {
+    String after =
+        rest.substring(m.end()).strip().replaceFirst("^(?:并且|而且|同时|且|但|，|,)\\s*(?=的)", "");
+    String before = rest.substring(0, m.start());
+    Stream<String> groups =
+        hits.stream().filter(h -> h.kind() == Kind.DIMENSION).map(Hit::matchedText);
+    if (after.startsWith("的")) {
+      String next = after.substring(1).strip();
+      return next.startsWith("有哪些") || groups.anyMatch(g -> startsWith(next, g));
+    }
+    Matcher which = WHICH.matcher(before);
+    return after.matches("[？?。！!呢]*")
+        && which.find()
+        && groups.anyMatch(
+            g -> startsWith(before.substring(which.end()).replaceFirst("^\\s*的?\\s*", ""), g));
+  }
+
+  private static boolean startsWith(String text, String word) {
+    return text.toLowerCase(Locale.ROOT).startsWith(word.toLowerCase(Locale.ROOT));
+  }
+
+  // ------------------------------------------------------------------ the metric
+
+  /** The metric a limit is about: the one named just before it, or else the only one. */
+  private @Nullable String metricBefore(int position) {
+    String s = question.toLowerCase(Locale.ROOT);
+    return hits.stream()
+        .filter(h -> h.kind() == Kind.METRIC)
+        .filter(h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), position) >= 0)
+        .max(
+            Comparator.comparingInt(
+                h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), position)))
+        .map(Hit::key)
+        .orElse(metrics.size() == 1 ? metrics.getFirst() : null);
+  }
+
+  private int lastEnd(int position, String metric) {
+    String s = question.substring(0, position).toLowerCase(Locale.ROOT);
+    return model
+        .metric(metric)
+        .map(x -> Stream.concat(Stream.of(x.name()), x.synonyms().stream()))
+        .orElse(Stream.of())
+        .map(w -> w.toLowerCase(Locale.ROOT))
+        .filter(s::contains)
+        .mapToInt(w -> s.lastIndexOf(w) + w.length())
+        .max()
+        .orElse(0);
+  }
+}

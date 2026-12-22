@@ -35,6 +35,16 @@ Feature: Dashboards
     When I choose the widget question "上周按大区的期末库存"
     Then the widget preview should show "华东"
 
+  @question-calculations
+  Scenario: A widget question can ask for shares
+    Given I am signed in as "sam"
+    When I ask "上周GMV"
+    And I add the answer to a new dashboard "E2E 占比组件" as the widget "上周GMV"
+    And I open the dashboard from the answer
+    And I add a widget described as "上周各渠道GMV占比"
+    And I share the dashboard with everyone and publish it
+    Then the dashboard should be published
+
   Scenario: Filters and a click on a chart narrow the other widgets
     Given "sam" has shared a dashboard "E2E 联动" filtered by "channel" with the widgets:
       | title    | question      |

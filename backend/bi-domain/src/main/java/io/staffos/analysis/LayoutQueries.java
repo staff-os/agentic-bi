@@ -103,7 +103,9 @@ public final class LayoutQueries {
     }
     if (!q.derived().isEmpty()) {
       dropped.add(
-          "派生计算（" + String.join("、", q.derived().stream().map(d -> d.name()).toList()) + "）");
+          "派生计算（"
+              + String.join("、", q.derived().stream().map(LayoutQueries::says).distinct().toList())
+              + "）");
     }
     List<LayoutFilter> filters = new ArrayList<>();
     for (FilterNode leaf : leaves(q.filters(), dropped, "筛选")) {
@@ -118,7 +120,7 @@ public final class LayoutQueries {
     for (FilterNode leaf : leaves(q.having(), dropped, "指标条件")) {
       LayoutCondition c = condition(leaf);
       if (c == null || !metrics.contains(c.metric())) {
-        dropped.add("指标条件「" + leaf.field() + " " + leaf.op() + "」");
+        dropped.add(condition(leaf, q));
       } else {
         conditions.add(c);
       }
@@ -154,6 +156,33 @@ public final class LayoutQueries {
             "auto",
             java.util.List.of());
     return new FromQuery(layout, dropped);
+  }
+
+  private static String says(SemanticQuery.Derived d) {
+    String expr = d.expr();
+    return expr.startsWith("share(")
+        ? "占比"
+        : expr.startsWith("daily(")
+            ? "日均值"
+            : expr.startsWith("vs_average(")
+                ? "与平均值比较"
+                : expr.startsWith("rank_top(") ? "排名百分比" : d.name();
+  }
+
+  private static String condition(FilterNode leaf, SemanticQuery q) {
+    String field = String.valueOf(leaf.field());
+    for (SemanticQuery.Derived d : q.derived()) {
+      if (d.name().equals(field)) {
+        return says(d) + "条件";
+      }
+    }
+    TimeSpec time = q.time();
+    for (String c : time == null ? List.<String>of() : time.compare()) {
+      if (field.endsWith("_" + c) || field.endsWith("_" + c + "_diff")) {
+        return (c.equals("yoy") ? "同比" : "环比") + "条件";
+      }
+    }
+    return "指标条件「" + field + " " + leaf.op() + "」";
   }
 
   /** The smallest offered row limit that holds the asked one. */

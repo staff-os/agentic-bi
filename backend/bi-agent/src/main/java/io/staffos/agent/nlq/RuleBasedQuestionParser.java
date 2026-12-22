@@ -36,7 +36,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   private static final Pattern TOP =
       Pattern.compile(
           "(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年%％]|个?月|个?星期)");
-  private static final Pattern BOTTOM = Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)");
+  private static final Pattern BOTTOM =
+      Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9.%％])");
   private static final Pattern MOST =
       Pattern.compile("最([高多大好低少小差])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家])?");
   private static final Pattern FIRST = Pattern.compile("(?:排名?|排行)?第一名?(?![个次周季月天步])");
@@ -90,6 +91,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
           || !dropDims.isEmpty()
           || !said.conditions().excluded().isEmpty()
           || said.conditions().limit() != null
+          || said.calc().calc() != null
+          || said.calc().none()
           || noLimit
           || range != null
           || top != null
@@ -128,7 +131,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     QuestionFrame previous = turn.previous();
     if (previous != null && isFollowUp(question, m)) {
       ParseOutcome.Clarify unsupported = unsupported(m, previous, model, scope);
-      return unsupported != null ? unsupported : followUp(question, m, previous, model);
+      return unsupported != null ? unsupported : followUp(question, m, previous, model, scope);
     }
     if (turn.choice() == null) {
       ParseOutcome verified = verified(question, model, scope);
@@ -160,6 +163,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         a.metrics(),
         a.conditions(),
         a.range() != null ? a.range() : TimePhrases.Range.of(previous),
+        a.compare() != null ? a.compare() : previous.compare(),
+        a.calc(),
         a.lists() || !previous.dimensions().isEmpty() || previous.grain() != null,
         true,
         a.today());
@@ -220,10 +225,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   // ------------------------------------------------------------------ recognition
 
-  /** The mentions of a message, or a clarification when a word means several things. */
-  private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
-    List<Hit> found = search.mentions(model, question, scope);
-    List<Hit> hits = found;
+  /** Asks which metric is meant when one word names several. */
+  private static ParseOutcome.@Nullable Clarify severalMetrics(
+      List<Hit> hits, SemanticModel model) {
     Map<String, Set<String>> metricsByText = new LinkedHashMap<>();
     for (Hit h : hits) {
       if (h.kind() == SemanticSearch.Kind.METRIC) {
@@ -235,11 +239,21 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         return clarifyMetric(e.getKey(), e.getValue(), model);
       }
     }
-    var resolved = DimensionResolver.resolve(hits, model, scope, turn);
+    return null;
+  }
+
+  /** The mentions of a message, or a clarification when a word means several things. */
+  private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
+    List<Hit> found = search.mentions(model, question, scope);
+    ParseOutcome.Clarify several = severalMetrics(found, model);
+    if (several != null) {
+      return several;
+    }
+    var resolved = DimensionResolver.resolve(found, model, scope, turn);
     if (resolved.clarification() != null) {
       return resolved.clarification();
     }
-    hits = resolved.hits();
+    List<Hit> hits = resolved.hits();
     List<String> asked =
         hits.stream().filter(h -> h.kind() == SemanticSearch.Kind.METRIC).map(Hit::key).toList();
     QuestionFrame context = turn.previous();
@@ -247,9 +261,20 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       asked = context.metrics();
     }
     LocalDate day = today.get();
-    String plain = TimePhrases.compared(without(question, hits, SemanticSearch.Kind.METRIC), day);
+    // 「平均每天」「占比」不是趋势，也不是对比，先认出来再看时间。
+    String said = TimePhrases.compared(without(question, hits, SemanticSearch.Kind.METRIC), day);
+    Calculations.Said calc = Calculations.read(said, TimePhrases.without(said, day));
+    String plain = calc.rest();
     String timeless = TimePhrases.without(plain, day);
-    Conditions conditions = Conditions.read(question, timeless, hits, asked, model);
+    Conditions conditions =
+        Conditions.read(
+            question,
+            timeless,
+            hits,
+            asked,
+            calc.after(context == null ? null : context.calc()),
+            model,
+            scope);
     String rest = conditions.rest().toLowerCase(Locale.ROOT);
     Set<String> metrics = new LinkedHashSet<>();
     Map<String, List<String>> filters = new LinkedHashMap<>();
@@ -313,6 +338,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             asked,
             conditions,
             range,
+            TimePhrases.compare(plain, range, day),
+            calc,
             !dims.isEmpty() || trend,
             false,
             day),
@@ -411,7 +438,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     TimePhrases.Range range = m.range();
     Integer top = m.top();
     boolean asc = m.ascending();
-    String q = question.toLowerCase(Locale.ROOT);
+    // 「排名前10%」已经当作条件，不再另外排名。
+    String q = said.conditions().rest().toLowerCase(Locale.ROOT);
     if (top == null && !m.dims().isEmpty() && q.matches(".*(最高|最多|最大|最好|排名|排行).*")) {
       top = 10;
     } else if (top == null && !m.dims().isEmpty() && q.matches(".*(最低|最少|最小|最差).*")) {
@@ -429,10 +457,15 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             range == null ? null : range.relative(),
             range == null ? null : range.n(),
             TimePhrases.grain(said.plain(), range),
-            m.noCompare() ? null : TimePhrases.compare(said.plain(), range, said.today()),
+            m.noCompare() ? null : said.compare(),
+            said.calc().calc(),
             top,
             asc,
             List.of());
+    ParseOutcome.Clarify wrong = Calculations.check(question, frame, said.calc(), model, scope);
+    if (wrong != null) {
+      return wrong;
+    }
     frame = frame.withUnderstood(FrameText.understood(frame, model));
     return new ParseOutcome.Understood(frame.toQuery(), frame, "rule");
   }
@@ -440,13 +473,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   // ------------------------------------------------------------------ follow-ups
 
   private static ParseOutcome followUp(
-      String question, Mentions m, QuestionFrame prev, SemanticModel model) {
-    List<String> metrics = m.metrics().isEmpty() ? prev.metrics() : m.metrics();
-    if (!m.metrics().isEmpty() && ADD_METRICS.matcher(question).find()) {
-      Set<String> both = new LinkedHashSet<>(prev.metrics());
-      both.addAll(m.metrics());
-      metrics = List.copyOf(both);
-    }
+      String question, Mentions m, QuestionFrame prev, SemanticModel model, Scope scope) {
+    List<String> metrics = metrics(question, m, prev);
     Unsupported.Asked said = m.said();
     Map<String, List<String>> filters = new LinkedHashMap<>(prev.filters());
     Map<String, List<String>> excluded = new LinkedHashMap<>(prev.excluded());
@@ -477,6 +505,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       grain = prev.grain();
     }
     String compare = m.noCompare() ? null : comparison(m, prev, range);
+    String calc = said.calc().calc();
+    if (QuestionFrame.DAILY.equals(calc)) {
+      // 日均不能再按时间拆分或对比，以刚说的为准。
+      grain = TimePhrases.grain(said.plain(), range);
+      compare = said.compare();
+    }
     Integer top = m.top();
     boolean asc = m.ascending();
     if (top == null && !m.noTop()) {
@@ -495,12 +529,35 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             range == null ? null : range.n(),
             grain,
             compare,
+            said.calc().after(prev.calc()),
             top,
             top != null && asc,
             List.of());
+    ParseOutcome.Clarify wrong = Calculations.check(question, frame, said.calc(), model, scope);
+    if (wrong != null && calc == null) {
+      // 沿用的占比或日均在新条件下没有意义，回到指标本身。
+      frame = frame.calculated(null);
+      wrong = Calculations.check(question, frame, said.calc(), model, scope);
+    }
+    if (wrong != null) {
+      return wrong;
+    }
     frame = frame.withUnderstood(FrameText.understood(frame, model));
     return new ParseOutcome.Understood(
         frame.toQuery(), frame, "rule", difference(prev, frame, model));
+  }
+
+  /** The metrics of a follow-up: the ones it names, added to the earlier ones when it says so. */
+  private static List<String> metrics(String question, Mentions m, QuestionFrame prev) {
+    if (m.metrics().isEmpty()) {
+      return prev.metrics();
+    }
+    if (!ADD_METRICS.matcher(question).find()) {
+      return m.metrics();
+    }
+    Set<String> both = new LinkedHashSet<>(prev.metrics());
+    both.addAll(m.metrics());
+    return List.copyOf(both);
   }
 
   private static @Nullable String comparison(

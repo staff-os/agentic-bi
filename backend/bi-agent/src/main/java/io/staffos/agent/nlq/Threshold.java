@@ -1,6 +1,9 @@
 package io.staffos.agent.nlq;
 
 import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQuery.Derived;
+import io.staffos.query.protocol.TimeSpec;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,15 +11,30 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A limit on the size of a metric, e.g. GMV超过100万.
+ * A limit on a metric, e.g. GMV超过100万, or on something calculated from it, e.g. GMV环比下降超过10%.
  *
  * @param metric metric key
  * @param op gt, gte, lt or lte
  * @param value the limit in the metric's own unit; 5% is 0.05
+ * @param kind what is limited; null for the metric itself
  */
-public record Threshold(String metric, String op, BigDecimal value) {
-  static final Map<String, String> WORDS =
+public record Threshold(String metric, String op, BigDecimal value, @Nullable String kind) {
+  /** The relative change to the compared period. */
+  static final String CHANGE = "change";
+
+  /** The change of a ratio in percentage points. */
+  static final String POINTS = "points";
+
+  /** The distance to the average of all groups; the value is 0. */
+  static final String VS_AVERAGE = "vs_average";
+
+  /** The part of groups ranked ahead; below 0.1 is 前10%. */
+  static final String RANK_TOP = "rank_top";
+
+  private static final Map<String, String> WORDS =
       Map.of("gt", "超过", "gte", "不低于", "lt", "低于", "lte", "不超过");
+  private static final Map<String, String> THAN_AVERAGE =
+      Map.of("gt", "高于", "gte", "不低于", "lt", "低于", "lte", "不高于");
   private static final BigDecimal WAN = BigDecimal.valueOf(10_000);
   private static final BigDecimal YI = BigDecimal.valueOf(100_000_000);
 
@@ -27,12 +45,42 @@ public record Threshold(String metric, String op, BigDecimal value) {
     }
   }
 
-  /** The condition in words the parser reads back, without the metric's name. */
-  String text(boolean percent) {
+  /** A limit on the metric itself. */
+  public Threshold(String metric, String op, BigDecimal value) {
+    this(metric, op, value, null);
+  }
+
+  /** Whether it needs a comparison with another period. */
+  boolean ofChange() {
+    return CHANGE.equals(kind) || POINTS.equals(kind);
+  }
+
+  /** The calculation the metric's name is followed or preceded by, or null. */
+  @Nullable String calc() {
+    return QuestionFrame.SHARE.equals(kind) || QuestionFrame.DAILY.equals(kind) ? kind : null;
+  }
+
+  /**
+   * The condition in words the parser reads back, without the metric's name.
+   *
+   * @param percent whether the metric itself is a percentage
+   * @param compare 环比 or 同比
+   */
+  String text(boolean percent, String compare) {
+    if (VS_AVERAGE.equals(kind)) {
+      return THAN_AVERAGE.get(op) + "平均值";
+    }
+    if (RANK_TOP.equals(kind)) {
+      return "前" + percent(value);
+    }
+    if (ofChange()) {
+      return compare + change();
+    }
+    if (percent || QuestionFrame.SHARE.equals(kind)) {
+      return WORDS.get(op) + percent(value);
+    }
     String number;
-    if (percent) {
-      number = plain(value.movePointRight(2)) + "%";
-    } else if (value.abs().compareTo(YI) >= 0) {
+    if (value.abs().compareTo(YI) >= 0) {
       number = plain(value.movePointLeft(8)) + "亿";
     } else if (value.abs().compareTo(WAN) >= 0) {
       number = plain(value.movePointLeft(4)) + "万";
@@ -42,26 +90,107 @@ public record Threshold(String metric, String op, BigDecimal value) {
     return WORDS.get(op) + number;
   }
 
+  private String change() {
+    boolean above = op.startsWith("g");
+    if (value.signum() == 0 && !op.endsWith("e")) {
+      return above ? "为正" : "为负";
+    }
+    String size =
+        CHANGE.equals(kind) ? percent(value.abs()) : plain(value.abs().movePointRight(2)) + "个百分点";
+    if (value.signum() > 0 && above) {
+      return "增长" + WORDS.get(op) + size;
+    }
+    if (value.signum() < 0 && !above) {
+      return "下降" + (op.equals("lt") ? "超过" : "不低于") + size;
+    }
+    return WORDS.get(op) + (value.signum() < 0 ? "-" : "") + size;
+  }
+
+  private static String percent(BigDecimal v) {
+    return plain(v.movePointRight(2)) + "%";
+  }
+
   private static String plain(BigDecimal v) {
     return v.signum() == 0 ? "0" : v.stripTrailingZeros().toPlainString();
   }
 
+  /** Whether the condition makes sense when {@code asked} is calculated. */
+  boolean fits(@Nullable String asked) {
+    String own = calc();
+    return own == null || own.equals(asked);
+  }
+
+  /** The result column the condition is on. */
+  String column(@Nullable String compare) {
+    if (kind == null) {
+      return metric;
+    }
+    if (ofChange()) {
+      return metric + "_" + compare + (POINTS.equals(kind) ? "_diff" : "");
+    }
+    return metric + "_" + kind;
+  }
+
+  /** The calculated column the query has to bring; null when the result has the column anyway. */
+  @Nullable Derived derived() {
+    return kind == null || ofChange() ? null : derived(metric, kind);
+  }
+
+  static Derived derived(String metric, String function) {
+    return new Derived(metric + "_" + function, function + "(" + metric + ")");
+  }
+
   /** The condition as an sq/1 leaf. */
-  FilterNode node() {
+  FilterNode node(@Nullable String compare) {
     return FilterNode.leaf(
-        metric, op, value.scale() == 0 && value.precision() < 19 ? value.longValueExact() : value);
+        column(compare),
+        op,
+        value.scale() == 0 && value.precision() < 19 ? value.longValueExact() : value);
   }
 
   /** Reads a leaf written as sq/1; null when it is another kind of condition. */
-  static @Nullable Threshold of(FilterNode leaf) {
+  static @Nullable Threshold of(FilterNode leaf, SemanticQuery q) {
     String field = leaf.field();
     String op = leaf.op();
-    return field != null
-            && op != null
-            && WORDS.containsKey(op)
-            && leaf.value() instanceof Number number
-        ? new Threshold(field, op, new BigDecimal(number.toString()))
-        : null;
+    if (field == null
+        || op == null
+        || !WORDS.containsKey(op)
+        || !(leaf.value() instanceof Number number)) {
+      return null;
+    }
+    BigDecimal value = new BigDecimal(number.toString());
+    TimeSpec time = q.time();
+    List<String> compares = time == null ? List.of() : time.compare();
+    String compare = compares.isEmpty() ? null : compares.getFirst();
+    for (var m : q.metrics()) {
+      for (String kind :
+          java.util.Arrays.asList(
+              null,
+              CHANGE,
+              POINTS,
+              QuestionFrame.SHARE,
+              QuestionFrame.DAILY,
+              VS_AVERAGE,
+              RANK_TOP)) {
+        Threshold t = new Threshold(m.metric(), op, value, kind);
+        if (t.column(compare).equals(field) && t.stands(q, compare)) {
+          return t;
+        }
+      }
+    }
+    return null;
+  }
+
+  /** Whether the query has the column with this meaning, and the words can say the limit. */
+  private boolean stands(SemanticQuery q, @Nullable String compare) {
+    if (ofChange()) {
+      return compare != null;
+    }
+    Derived d = derived();
+    return d == null
+        || q.derived().contains(d)
+            && (!VS_AVERAGE.equals(kind) || value.signum() == 0)
+            && (!RANK_TOP.equals(kind) || op.equals("lt"));
   }
 
   Map<String, Object> toMap() {
@@ -69,6 +198,9 @@ public record Threshold(String metric, String op, BigDecimal value) {
     m.put("metric", metric);
     m.put("op", op);
     m.put("value", value.toPlainString());
+    if (kind != null) {
+      m.put("kind", kind);
+    }
     return m;
   }
 
@@ -83,7 +215,8 @@ public record Threshold(String metric, String op, BigDecimal value) {
             new Threshold(
                 String.valueOf(m.get("metric")),
                 String.valueOf(m.get("op")),
-                new BigDecimal(String.valueOf(m.get("value")))))
+                new BigDecimal(String.valueOf(m.get("value"))),
+                m.get("kind") instanceof String k ? k : null))
         .toList();
   }
 }

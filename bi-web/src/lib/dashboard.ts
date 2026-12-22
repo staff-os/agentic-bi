@@ -28,7 +28,7 @@ export interface SemanticQuery {
   version: string
   metrics: { metric: string; caliber?: string; alias?: string }[]
   dimensions: { dimension: string; level?: string; alias?: string }[]
-  derived?: unknown[]
+  derived?: { name: string; expr?: string }[]
   filters?: FilterNode
   having?: FilterNode
   time?: { field?: string; grain?: string; range?: TimeRange; compare?: string[] }
@@ -185,7 +185,12 @@ export const COMPARE_LABEL: Record<string, string> = {
   yoy: '同比',
 }
 
-export const GRAIN_LABEL: Record<string, string> = { day: '日', week: '周', month: '月' }
+export const GRAIN_LABEL: Record<string, string> = {
+  day: '日',
+  week: '周',
+  month: '月',
+  quarter: '季度',
+}
 
 /** The key of a range in TIME_OPTIONS, or 'custom'. */
 export function timeKey(range: TimeRange | undefined): string {
@@ -459,7 +464,7 @@ export function formError(f: WidgetForm): string | null {
   if (!RANGE_BY_KEY.has(f.time)) return '请选择时间范围'
   if (f.kind === 'kpi' && (m !== 1 || d !== 0)) return '指标卡需要 1 个指标、不带维度'
   if (f.kind === 'line' && (m > 3 || d > 1)) return '折线图需要 1–3 个指标、最多 1 个维度'
-  if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周或月'
+  if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周、月或季度'
   if (f.kind === 'bar' && (m > 3 || d < 1 || d > 2)) return '柱状图需要 1–3 个指标、1–2 个维度'
   if (f.kind === 'table' && (m > 5 || d > 3)) return '表格需要 1–5 个指标、最多 3 个维度'
   if (new Set(f.metrics).size !== m || new Set(f.dimensions).size !== d) return '指标或维度重复'
@@ -467,6 +472,14 @@ export function formError(f: WidgetForm): string | null {
     return '条件需要选择维度和取值'
   if (f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
   return null
+}
+
+/** A condition tree without the leaves on some fields; null when nothing is left. */
+function withoutFields(node: FilterNode, fields: Set<string>): FilterNode | null {
+  if (!node.and && !node.or) return fields.has(node.field ?? '') ? null : node
+  const left = (node.and ?? node.or ?? []).flatMap((n) => withoutFields(n, fields) ?? [])
+  if (left.length === 0) return null
+  return node.and ? { and: left } : { or: left }
 }
 
 /** The widget for a valid form. */
@@ -498,23 +511,43 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     if (f.metrics[0]) query.order_by = [{ field: f.metrics[0], desc: f.sortDesc }]
     if (f.limit) query.limit = Number(f.limit)
   }
-  if (f.keep?.derived?.length) query.derived = f.keep.derived
-  if (f.keep?.having) query.having = f.keep.having
+  // A calculation goes away with its metric, and so do the conditions on it.
+  const derived = f.keep?.derived ?? []
+  const gone = derived.filter((d) => {
+    const metric = /^(?:share|daily|vs_average|rank_top)\((\w+)\)$/.exec(d.expr ?? '')?.[1]
+    return metric !== undefined && !f.metrics.includes(metric)
+  })
+  const kept = derived.filter((d) => !gone.includes(d))
+  if (kept.length) query.derived = kept
+  if (f.keep?.having) {
+    const having = withoutFields(f.keep.having, new Set(gone.map((d) => d.name)))
+    if (having) query.having = having
+  }
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
+}
+
+/** What a result is about: the shares or daily averages if asked for, else the metrics. */
+export function askedColumns(columns: Column[]): Column[] {
+  const calculated = columns.filter(
+    (c) => c.role === 'derived' && /^expr:(?:share|daily)\(/.test(c.ref ?? ''),
+  )
+  return calculated.length ? calculated : columns.filter((c) => c.role === 'metric')
 }
 
 /** The chart drawn for a widget's result. */
 export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
   if (w.kind !== 'line' && w.kind !== 'bar') return null
   const dims = result.columns.filter((c) => c.role === 'dimension').map((c) => c.name)
-  const metrics = result.columns.filter((c) => c.role === 'metric').map((c) => c.name)
+  const asked = askedColumns(result.columns)
+  const metrics = asked.map((c) => c.name)
+  const percent = asked.some((c) => c.role === 'derived' && c.format === 'percent')
   const time = result.columns.find((c) => c.role === 'time')?.name ?? null
   if (w.kind === 'line') {
     if (!time) return null
-    return { type: 'line', x: time, y: metrics, series: dims[0] ?? null, percent: false }
+    return { type: 'line', x: time, y: metrics, series: dims[0] ?? null, percent }
   }
   if (!dims[0]) return null
-  return { type: 'bar', x: dims[0], y: metrics, series: dims[1] ?? null, percent: false }
+  return { type: 'bar', x: dims[0], y: metrics, series: dims[1] ?? null, percent }
 }
 
 /** The dimension key behind a result column (columns carry "dim:area" references). */
@@ -531,7 +564,7 @@ export function kpiFigures(result: QueryResult): {
   changeColumn: Column | null
 } {
   const row = result.rows.at(0) ?? {}
-  const metric = result.columns.find((c) => c.role === 'metric') ?? null
+  const metric = askedColumns(result.columns)[0] ?? null
   const changeColumn = result.columns.find((c) => c.role === 'compare') ?? null
   return {
     value: metric ? row[metric.name] : null,

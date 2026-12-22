@@ -11,18 +11,24 @@ import java.util.List;
  */
 public final class ChartAdvisor {
 
+  /** The columns the question is about: shares or daily averages when asked for, else metrics. */
+  public static List<OutputColumn> asked(QueryResult r) {
+    List<OutputColumn> calculated =
+        r.columns().stream()
+            .filter(c -> "derived".equals(c.role()))
+            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily)\\(.*"))
+            .toList();
+    return calculated.isEmpty()
+        ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()
+        : calculated;
+  }
+
   public ChartSpec advise(QueryResult r) {
     List<OutputColumn> dims =
         r.columns().stream().filter(c -> "dimension".equals(c.role())).toList();
-    List<String> metrics =
-        r.columns().stream()
-            .filter(c -> "metric".equals(c.role()))
-            .map(OutputColumn::name)
-            .toList();
-    boolean percent =
-        r.columns().stream()
-            .filter(c -> "metric".equals(c.role()))
-            .allMatch(c -> "percent".equals(c.format()));
+    List<OutputColumn> asked = asked(r);
+    List<String> metrics = asked.stream().map(OutputColumn::name).toList();
+    boolean percent = asked.stream().allMatch(c -> "percent".equals(c.format()));
     boolean time = r.columns().stream().anyMatch(c -> "time".equals(c.role()));
     if (time && dims.size() <= 1) {
       return new ChartSpec(

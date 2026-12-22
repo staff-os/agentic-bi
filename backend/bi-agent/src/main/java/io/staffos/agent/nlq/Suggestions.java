@@ -43,6 +43,9 @@ public final class Suggestions {
         && frame.grain() == null) {
       groups.add(List.of("看环比"));
     }
+    if (frame.calc() == null && frame.dimensions().size() == 1) {
+      groups.add(List.of("看占比"));
+    }
     List<String> out = new ArrayList<>();
     for (List<String> group : groups) {
       for (String text : group) {

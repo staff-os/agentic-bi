@@ -86,10 +86,15 @@ final class TimePhrases {
 
   private static final String AGAINST = "(?:[比较]于?|超过|超出|高于|低于|大于|小于|多于|少于|不到|[vV][sS])\\s*";
 
-  private static final String CHANGED = "(?:涨|跌|降|增长)了?(?:多少|几)";
+  private static final String CHANGED =
+      "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加)了(?:吗|没有?))";
 
   /** Data arrives a day late, so 截至昨天 adds nothing to a period that is still running. */
   private static final Pattern SO_FAR = Pattern.compile("截[至止]到?(?:昨[天日]|今[天日])");
+
+  /** 「本季度趋势」 is a trend within one quarter, not a quarterly one. */
+  private static final Pattern QUARTERLY =
+      Pattern.compile("[每各]一?个?季度?|[按分]季度?|逐季|哪一?个?季度|哪几个季度|(?<![上本这个一二三四两几前去0-9Qq])季度(?![初末底])");
 
   private TimePhrases() {}
 
@@ -285,6 +290,9 @@ final class TimePhrases {
     }
     if (q.matches(".*([每各]个?月|按月|月趋势|逐月|月度|哪一?个?月|哪几个月).*")) {
       return "month";
+    }
+    if (QUARTERLY.matcher(q).find()) {
+      return "quarter";
     }
     if (q.matches(".*(趋势|走势|变化曲线).*")) {
       Dates dates = range == null ? null : range.dates();

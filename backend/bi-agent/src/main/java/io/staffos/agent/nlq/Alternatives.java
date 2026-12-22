@@ -215,6 +215,8 @@ public final class Alternatives {
     Map<String, Object> out = f.toMap();
     out.remove("metrics");
     out.remove("dimensions");
+    // 几个数值条件要同时满足，先后没有区别。
+    out.put("thresholds", Set.copyOf(f.thresholds()));
     return out;
   }
 

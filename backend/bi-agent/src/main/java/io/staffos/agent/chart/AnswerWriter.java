@@ -59,12 +59,15 @@ public final class AnswerWriter {
         r.columns().stream()
             .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
             .toList();
-    OutputColumn m = metrics.get(0);
+    List<OutputColumn> asked = ChartAdvisor.asked(r);
+    OutputColumn m = asked.get(0);
     String format = m.format() == null ? "number" : m.format();
     if (dims.isEmpty()) {
       Map<String, Object> row = r.rows().get(0);
       StringBuilder sb = new StringBuilder();
-      for (OutputColumn c : metrics) {
+      List<OutputColumn> shown = new java.util.ArrayList<>(metrics);
+      asked.stream().filter(c -> !metrics.contains(c)).forEach(shown::add);
+      for (OutputColumn c : shown) {
         if (sb.length() > 0) {
           sb.append("，");
         }

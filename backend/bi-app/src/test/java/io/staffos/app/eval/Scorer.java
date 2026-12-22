@@ -201,7 +201,34 @@ final class Scorer {
       }
       same("升序", want.asc(), !order.path("desc").asBoolean(), diff);
     }
-    same("指标条件", want.having(), got.hasNonNull("having"), diff);
+    same("指标条件", want.having() || want.limits() != null, got.hasNonNull("having"), diff);
+    TreeSet<String> calculated = new TreeSet<>();
+    got.path("derived")
+        .forEach(d -> calculated.add(d.path("expr").asString("").replaceAll("\\(.*", "")));
+    calculated.retainAll(List.of("share", "daily"));
+    same(
+        "计算",
+        want.calc() == null ? new TreeSet<String>() : new TreeSet<>(List.of(want.calc())),
+        calculated,
+        diff);
+    if (want.limits() != null) {
+      TreeSet<String> limits = new TreeSet<>();
+      limits(got.path("having"), limits);
+      same("条件", new TreeSet<>(want.limits()), limits, diff);
+    }
+  }
+
+  private static void limits(JsonNode node, TreeSet<String> out) {
+    if (node.hasNonNull("and")) {
+      node.path("and").forEach(n -> limits(n, out));
+    } else {
+      out.add(
+          node.path("field").asString("")
+              + " "
+              + node.path("op").asString("")
+              + " "
+              + node.path("value").asDecimal().stripTrailingZeros().toPlainString());
+    }
   }
 
   /** Equality and exclusion leaves by dimension; false when there is any other condition. */

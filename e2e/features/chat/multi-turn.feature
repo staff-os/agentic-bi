@@ -40,6 +40,40 @@ Feature: Multi-turn question answering
     When I remove the condition "渠道：不含直播"
     Then the answer should not be understood as "渠道：不含直播"
 
+  @question-calculations
+  Scenario: Shares, daily averages and quarters are calculated
+    Given I am signed in as "sam"
+    When I ask "上周各渠道GMV占比"
+    Then I should get an answer table with the column "GMV占比"
+    And the answer should be understood as "占比"
+    And the answer should have 4 rows
+    When I ask "超过20%的"
+    Then the answer should be understood as "GMV占比超过20%"
+    When I remove the condition "占比"
+    Then the answer should not be understood as "占比"
+    And the answer should have 4 rows
+    When I ask "上周日均订单数"
+    Then I should get an answer table with the column "日均订单数"
+    When I ask "今年各季度GMV"
+    Then the answer should be understood as "季度趋势"
+
+  @question-calculations
+  Scenario: Groups can be picked by their change, the average or their rank
+    Given I am signed in as "sam"
+    When I ask "上周GMV环比下降超过5%的省份"
+    Then the answer should be understood as "GMV环比下降超过5%"
+    And the answer should have 3 rows
+    When I ask "上周GMV高于平均值的省份"
+    Then the answer should have 4 rows
+    When I ask "上周GMV前20%的省份"
+    Then the answer should have 2 rows
+    When I ask "上周GMV下降的省份"
+    Then I should be told "要和哪一期比较" and offered:
+      | 环比下降 |
+      | 同比下降 |
+    When I pick "环比下降"
+    Then the answer should be understood as "GMV环比为负"
+
   Scenario: Words nobody recognized are pointed out instead of ignored
     Given I am signed in as "sam"
     When I ask "上周新客各渠道的GMV"

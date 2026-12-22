@@ -58,6 +58,14 @@ class CompilerSnapshotTest {
                   + "'limit':5}"
             },
             new String[] {
+              "share_and_rank_by_quarter",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_share','expr':'share(gmv)'},"
+                  + "{'name':'gmv_rank_top','expr':'rank_top(gmv)'}],'dimensions':['province'],"
+                  + "'having':{'field':'gmv_rank_top','op':'lt','value':0.1},"
+                  + "'time':{'grain':'quarter','range':{'relative':'ytd'}},"
+                  + "'order_by':[{'field':'gmv_share','desc':true}]}"
+            },
+            new String[] {
               "explicit_old_caliber",
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"
