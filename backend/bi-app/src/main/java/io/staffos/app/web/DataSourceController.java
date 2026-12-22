@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/datasources")
 public class DataSourceController {
   private final io.staffos.app.store.ExternalSnapshots snapshots;
+  private final io.staffos.app.store.SnapshotRefresh refresh;
   private final DataSourceService service;
   private final SemanticRepository semantics;
   private final JdbcAuditSink audit;
@@ -50,12 +51,14 @@ public class DataSourceController {
 
   public DataSourceController(
       io.staffos.app.store.ExternalSnapshots snapshots,
+      io.staffos.app.store.SnapshotRefresh refresh,
       DataSourceService service,
       SemanticRepository semantics,
       JdbcAuditSink audit,
       Clock clock,
       io.staffos.app.store.FileSources files) {
     this.snapshots = snapshots;
+    this.refresh = refresh;
     this.files = files;
     this.service = service;
     this.semantics = semantics;
@@ -107,6 +110,7 @@ public class DataSourceController {
    * @param status status of the latest test
    * @param lastTest latest test
    * @param lastSync latest metadata sync
+   * @param refresh schedule and latest result of an external snapshot; null for other sources
    * @param usageCount datasets reading from it
    * @param createdBy creator
    * @param createdAt created
@@ -128,6 +132,7 @@ public class DataSourceController {
       DataSourceRecord.Status status,
       @Nullable TestResult lastTest,
       @Nullable SyncSummary lastSync,
+      io.staffos.app.store.SnapshotRefresh.@Nullable RefreshView refresh,
       int usageCount,
       String createdBy,
       Instant createdAt,
@@ -152,7 +157,7 @@ public class DataSourceController {
   public DataSourceView pullSnapshot(@PathVariable String key, @RequestParam long version) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
-    return view(scope, snapshots.pull(service, scope, key, version));
+    return view(scope, refresh.pull(scope, key, version));
   }
 
   @GetMapping("/types")
@@ -389,6 +394,7 @@ public class DataSourceController {
         r.status(),
         r.lastTest(),
         r.lastSync(),
+        connector == null ? null : refresh.view(scope.tenant(), r),
         service.usage(scope.tenant(), r.key()).size(),
         r.createdBy(),
         r.createdAt(),

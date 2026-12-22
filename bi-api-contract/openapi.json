@@ -1075,6 +1075,9 @@
           "name" : {
             "type" : "string"
           },
+          "refresh" : {
+            "$ref" : "#/components/schemas/RefreshView"
+          },
           "settings" : {
             "$ref" : "#/components/schemas/ConnectionSettings"
           },
@@ -4280,6 +4283,40 @@
           },
           "user" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RefreshView" : {
+        "properties" : {
+          "automatic" : {
+            "type" : "boolean"
+          },
+          "everySeconds" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "lastAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lastSuccessAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "nextAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "ok" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"

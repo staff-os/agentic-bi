@@ -19,6 +19,20 @@ Feature: Enterprise integration and mobile use
       | light |
       | dark  |
 
+  @snapshot-refresh
+  Scenario: A scheduled snapshot refresh updates the data and reports a failure once
+    Given I am signed in as "sam"
+    And a local service provides the external snapshot "门店库存快照" with the amount "17"
+    When I import the external snapshot "门店库存快照" of type "REST API"
+    Then the snapshot preview should show "17"
+    When the external service provides the amount "38"
+    Then "门店库存快照" should be refreshed automatically
+    And the snapshot preview should show "38"
+    When the external service stops working
+    Then "门店库存快照" should report repeated refresh failures
+    And the snapshot preview should show "38"
+    And I should have one message about "门店库存快照" that opens the data source
+
   @permissions
   Scenario: A different administrator approves a user's department membership
     Given I am signed in as "ada"

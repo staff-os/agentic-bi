@@ -6,7 +6,18 @@ spring:
     url: jdbc:h2:mem:platform;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
+# 外部快照的定时刷新场景：来源是浏览器测试在回环地址上启动的替身，周期缩短到秒级。
+BI_SNAPSHOT_REFRESH_TICK: PT1S
 bi:
+  enterprise:
+    sources:
+      - tenant: t1
+        key: e2e_stock
+        name: 门店库存快照
+        type: API
+        url: http://127.0.0.1:${E2E_SNAPSHOT_PORT:18089}/stocks
+        password: fixture-only
+        refresh: PT2S
   security:
     jwt-secret: e2e-only-secret-change-me-0123456789abcdef
   limits:

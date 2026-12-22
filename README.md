@@ -211,7 +211,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 ## 使用第四阶段功能
 
-- 企业数据源提供 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 和 REST API 快照导入与手动刷新。
+- 企业数据源提供 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 和 REST API 快照导入，支持手动刷新和按来源配置的定时刷新。定时刷新失败时保留原数据，并通知数据管理员。
 - 看板订阅和告警可推送到企业微信、钉钉、飞书与 Webhook，默认仅发送提醒。
 - 支持部门层级、批量添加、申请审批和行规则复用。手机可切换对话与研报，并快速定位看板组件。
 

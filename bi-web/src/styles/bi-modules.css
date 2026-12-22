@@ -720,6 +720,26 @@
     line-height: 1.5;
   }
 
+  .bi-snapshot-refresh {
+    display: grid;
+    gap: 0.25rem;
+    margin: 1rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+  }
+
+  .bi-snapshot-refresh.failed {
+    border-left: 3px solid var(--danger);
+  }
+
+  .bi-snapshot-refresh > p {
+    margin: 0;
+  }
+
   .tables-layout {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);
