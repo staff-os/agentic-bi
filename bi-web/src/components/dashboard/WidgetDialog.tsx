@@ -23,6 +23,7 @@ import {
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
 import { ResultTable } from '../ResultTable'
+import { RowLimit } from './WidgetCard'
 
 const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'text']
 
@@ -505,7 +506,8 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
   return (
     <>
       {spec && <Chart spec={spec} result={data.result} />}
-      <ResultTable result={data.result} />
+      <ResultTable result={data.result} scroll={data.result.rows.length > 20} limitNote={false} />
+      <RowLimit widget={widget} result={data.result} />
     </>
   )
 }

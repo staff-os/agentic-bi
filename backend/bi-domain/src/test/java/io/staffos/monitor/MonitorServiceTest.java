@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.directory.UserProfile;
+import io.staffos.dashboard.DashboardSpec;
 import io.staffos.dashboard.FilterState;
 import io.staffos.monitor.MessageBody.MessageBlock;
 import io.staffos.monitor.MonitorRun.RecipientResult;
@@ -92,6 +93,41 @@ class MonitorServiceTest {
     assertThat(fx.mails)
         .containsExactly(
             "【订阅】周报订阅 · 12-15 -> [alice@example.com]", "【订阅】周报订阅 · 12-15 -> [bob@example.com]");
+  }
+
+  @Test
+  void longTablesAndTrendsAreSummedUpFromAllTheirRows() {
+    var r = fx.dashboards.create(SAM, "明细", null);
+    String daily =
+        "{'metrics':['gmv'],'dimensions':['area','channel'],"
+            + "'time':{'range':{'relative':'last_n_days','n':%d},'grain':'day'}}";
+    String trend =
+        "{'metrics':['gmv'],'time':{'range':{'relative':'last_n_days','n':30},'grain':'day'}}";
+    var saved =
+        fx.dashboards.save(
+            SAM,
+            r.id(),
+            r.version(),
+            new DashboardSpec(
+                "明细",
+                "",
+                new DashboardSpec.Filters(null, List.of()),
+                List.of(
+                    fx.widget("week", "table", "一周明细", daily.formatted(7)),
+                    fx.widget("long", "table", "长明细", daily.formatted(60)),
+                    fx.widget("trend", "line", "趋势", trend))));
+    fx.dashboards.publish(SAM, saved.id(), saved.version());
+    int week = fx.dashboards.data(SAM, r.id(), "week", FilterState.NONE).result().rows().size();
+    assertThat(week).isGreaterThan(20);
+
+    service.runNow(SAM, service.create(SAM, "明细订阅", sub(r.id(), List.of(), "sam")).item().id());
+    List<MessageBlock> blocks = inbox(SAM).get(0).body().blocks();
+    assertThat(blocks)
+        .extracting(MessageBlock::title)
+        .containsExactly("一周明细（前 10 行，共 " + week + " 行）", "长明细（前 10 行，超过 200 行）", "趋势（最近 10 个时间点）");
+    assertThat(blocks).allMatch(b -> b.rows().size() == 10);
+    // 趋势的最后一行是昨天，不是前 20 行里的最后一天。
+    assertThat(blocks.get(2).rows().getLast().getFirst()).contains("12-14");
   }
 
   @Test

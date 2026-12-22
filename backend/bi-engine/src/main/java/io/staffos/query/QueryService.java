@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -110,7 +111,26 @@ public final class QueryService {
 
   /** Parses, compiles and runs a query for a user. */
   public QueryResult execute(SemanticQuery query, Scope scope) {
-    CompiledQuery compiled = compile(query, scope);
+    return cached(compile(query, scope), scope, new Rows(limits.previewRows(), Integer.MAX_VALUE));
+  }
+
+  /** 看板组件的整页数据：返回查询行数上限内的全部行，并使用结果缓存。为区分“正好达到上限”与“还有更多行”，执行时多取一行，多出的行不进入结果、下载和缓存。 */
+  public QueryResult page(SemanticQuery query, Scope scope) {
+    int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
+    boolean probe = limit < limits.maxLimit();
+    CompiledQuery compiled = compile(probe ? query.withLimit(limit + 1) : query, scope);
+    return cached(compiled, scope, new Rows(limit, limit));
+  }
+
+  /**
+   * 一次取数返回和暂存的行数。
+   *
+   * @param shown 随结果返回的行数
+   * @param kept 暂存供下载的行数
+   */
+  private record Rows(int shown, int kept) {}
+
+  private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
     String dataVersion = versions.version(compiled.dataSource());
     String key =
         Hashing.shortSha256(
@@ -125,8 +145,10 @@ public final class QueryService {
                 + "|"
                 + compiled.modelVersion()
                 + "|"
-                + dataVersion);
-    String cacheMode = query.effectiveOptions().cache();
+                + dataVersion
+                + "|"
+                + rows);
+    String cacheMode = compiled.query().effectiveOptions().cache();
     if (!"bypass".equals(cacheMode)) {
       Optional<QueryResult> hit = cache.get(key);
       // The caller downloads under their own id; without stored rows the entry counts as a miss.
@@ -143,8 +165,8 @@ public final class QueryService {
             .lowCardinalityKeyValue("dataSource", compiled.dataSource())
             .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
             .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
-            .observe(() -> run(compiled, scope, dataVersion));
-    cache.put(key, java.util.Objects.requireNonNull(result));
+            .observe(() -> run(compiled, scope, dataVersion, rows));
+    cache.put(key, Objects.requireNonNull(result));
     return current(result, compiled, scope);
   }
 
@@ -159,14 +181,16 @@ public final class QueryService {
    */
   public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
     CompiledQuery compiled = compile(query, model, scope);
-    return run(compiled, scope, versions.version(compiled.dataSource()));
+    var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
+    return run(compiled, scope, versions.version(compiled.dataSource()), rows);
   }
 
   /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
   public QueryResult analysisPage(SemanticQuery query, Scope scope) {
     var compiled = compile(query, scope);
+    var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE);
     return current(
-        run(compiled, scope, versions.version(compiled.dataSource()), PAGE_ROWS), compiled, scope);
+        run(compiled, scope, versions.version(compiled.dataSource()), rows), compiled, scope);
   }
 
   /** 用追加计算列后的整页数据替换本次查询暂存的结果，使下载内容与页面一致。 */
@@ -176,12 +200,7 @@ public final class QueryService {
         new ResultStore.Stored(scope.userId(), scope.tenant(), rows, result.lineage()));
   }
 
-  private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion) {
-    return run(compiled, scope, dataVersion, limits.previewRows());
-  }
-
-  private QueryResult run(
-      CompiledQuery compiled, Scope scope, String dataVersion, int previewRows) {
+  private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion, Rows rows) {
     Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
     Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
     if (timeout.compareTo(limits.maxTimeout()) > 0) {
@@ -207,6 +226,10 @@ public final class QueryService {
         detail.add(clean);
       }
     }
+    boolean truncated = detail.size() >= compiled.limit();
+    if (detail.size() > rows.kept()) {
+      detail = new ArrayList<>(detail.subList(0, rows.kept()));
+    }
     Lineage lineage =
         new Lineage(
             compiled.fingerprint(),
@@ -225,14 +248,14 @@ public final class QueryService {
             compiled.params().stream().map(String::valueOf).toList());
     String resultId = Ids.newId("res");
     store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
-    List<Map<String, Object>> preview = detail.subList(0, Math.min(previewRows, detail.size()));
+    List<Map<String, Object>> preview = detail.subList(0, Math.min(rows.shown(), detail.size()));
     return new QueryResult(
         "ok",
         compiled.columns(),
         preview,
         total,
         detail.size(),
-        detail.size() >= compiled.limit(),
+        truncated,
         resultId,
         lineage,
         compiled.warnings(),

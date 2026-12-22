@@ -550,6 +550,16 @@ export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
   return { type: 'bar', x: dims[0], y: metrics, series: dims[1] ?? null, percent }
 }
 
+/** 组件达到自身行数上限且还有更多行时的说明，没有截断时返回 null。 */
+export function rowLimitNote(w: Widget, result: QueryResult): string | null {
+  if (!result.truncated || w.kind === 'kpi' || w.kind === 'text') return null
+  const shown = `只显示前 ${result.rows.length} 行`
+  // 柱状图的前 N 项和计算字段的前 N 行是组件自身的设置，只陈述事实。
+  if (w.kind === 'bar' || w.calculations) return shown
+  if (w.kind === 'line') return `${shown}，部分日期可能未显示，请缩短时间范围或减少拆分`
+  return `${shown}，缩小筛选范围可查看其余数据`
+}
+
 /** The dimension key behind a result column (columns carry "dim:area" references). */
 export function dimensionOf(column: Column | undefined): string | null {
   const ref = column?.ref

@@ -49,6 +49,22 @@ public record SemanticQuery(
     return options == null ? Options.DEFAULTS : options;
   }
 
+  /** The same query with another row limit. */
+  public SemanticQuery withLimit(int rows) {
+    return new SemanticQuery(
+        version,
+        dataset,
+        metrics,
+        derived,
+        dimensions,
+        filters,
+        having,
+        time,
+        orderBy,
+        rows,
+        options);
+  }
+
   /**
    * A metric reference.
    *
