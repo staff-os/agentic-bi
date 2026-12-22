@@ -156,6 +156,23 @@ describe('alert from an answer', () => {
       derived: [{ name: 'x', expr: 'gmv / 2' }],
       limit: 5,
     })
+    const share = from(
+      {
+        dimensions: [{ dimension: 'area' }],
+        derived: [
+          { name: 'gmv_share', expr: 'share(gmv)' },
+          { name: 'gmv_vs_average', expr: 'vs_average(gmv)' },
+        ],
+        having: { field: 'gmv_vs_average', op: 'gt', value: 0 },
+      },
+      [
+        { kind: 'calc', label: '占比' },
+        { kind: 'threshold', label: 'GMV高于平均值' },
+      ],
+    )
+    expect(share.dropped).toHaveLength(2)
+    expect(share.dropped[0]).toContain('「GMV高于平均值」')
+    expect(share.dropped[1]).toBe('「占比」：告警只判断指标本身')
     expect(ranked.dropped).toHaveLength(3)
     expect(ranked.dropped.join()).toMatch(/gmv@v1.*计算列.*前 5 行/)
   })

@@ -124,7 +124,12 @@ export function alertFromAnswer(
   for (const c of compares.filter((x) => x !== compare)) {
     dropped.push(`对比「${COMPARE_LABEL[c as Compare] ?? c}」：不适用于这个检查周期`)
   }
-  if (q.derived && q.derived.length > 0) dropped.push('计算列：告警只判断指标本身')
+  // 平均值和排名的计算列只服务于数值条件，上面已经列出。
+  const shown = (q.derived ?? []).filter((d) => !/^(?:vs_average|rank_top)\(/.test(d.expr ?? ''))
+  if (shown.length > 0) {
+    const calc = said('calc')
+    dropped.push(`${calc ? `「${calc}」` : '计算列'}：告警只判断指标本身`)
+  }
   if (q.limit !== undefined && q.dimensions.length > 0) {
     dropped.push(`「${said('top') ?? `前 ${q.limit} 行`}」：告警会判断拆分出的每个取值，最多 20 个`)
   }

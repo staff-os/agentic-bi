@@ -138,7 +138,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
           Map.of("metric", bm.metric().key()));
     }
     if (byPeriod && c.kind() == Calculation.Kind.DAILY) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "日均值按整段时间计算，不能再按日、周或月拆分");
+      throw new BiException(ErrorCode.INVALID_QUERY, "日均值按整段时间计算，不能再按时间拆分");
     }
   }
 
