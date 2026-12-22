@@ -25,11 +25,54 @@ Then(
   },
 )
 
-When('I confirm the card {string}', async function (this: BiWorld, title: string) {
-  const card = this.page.getByRole('listitem', { name: title }).first()
-  await expect(card).toBeVisible()
-  await card.getByRole('button', { name: '确认' }).click()
+function settlement(world: BiWorld, title: string) {
+  return world.page.getByRole('listitem', { name: title }).first()
+}
+
+When('I check the card {string}', async function (this: BiWorld, title: string) {
+  await settlement(this, title).getByRole('button', { name: '检查影响' }).click()
+  await expect(settlement(this, title).getByRole('region', { name: '检查结果' })).toBeVisible()
 })
+
+When(
+  'I confirm the card {string} because {string}',
+  async function (this: BiWorld, title: string, reason: string) {
+    const card = settlement(this, title)
+    await expect(card.getByRole('button', { name: '确认生效' })).toBeDisabled()
+    await card.getByLabel('确认理由').fill(reason)
+    await card.getByRole('button', { name: '确认生效' }).click()
+  },
+)
+
+Then(
+  'the card {string} should be blocked because {string}',
+  async function (this: BiWorld, title: string, reason: string) {
+    const card = settlement(this, title)
+    await expect(card.getByRole('region', { name: '检查结果' })).toContainText('不能生效')
+    await expect(card.getByRole('region', { name: '检查结果' })).toContainText(reason)
+    await expect(card.getByRole('button', { name: '确认生效' })).toHaveCount(0)
+  },
+)
+
+When('I reject the card {string}', async function (this: BiWorld, title: string) {
+  await settlement(this, title).getByRole('button', { name: '驳回' }).click()
+})
+
+When('I send the card {string} to metric review', async function (this: BiWorld, title: string) {
+  await settlement(this, title).getByRole('button', { name: '转入指标评审' }).click()
+})
+
+Then(
+  'the card {string} should open the caliber {string} of {string}',
+  async function (this: BiWorld, title: string, caliber: string, metric: string) {
+    await settlement(this, title)
+      .getByRole('button', { name: `查看口径 ${caliber}` })
+      .click()
+    await expect(
+      this.page.getByRole('heading', { level: 2 }).filter({ hasText: metric }),
+    ).toBeVisible()
+  },
+)
 
 Then(
   'the card {string} should be {string}',

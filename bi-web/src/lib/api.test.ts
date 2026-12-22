@@ -104,7 +104,8 @@ describe('api', () => {
     await api.updateSession('s 1', { pinned: true })
     await api.deleteSession('s1')
     await api.confirmPlan('p1', { addDimensions: [], removeNodes: [] })
-    await api.cardAction('c1', 'confirm')
+    await api.cardAction('c1', 'check')
+    await api.cardAction('c1', 'confirm', '业务方确认')
     await api.cards()
     await api.demoUsers()
     expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
@@ -112,10 +113,13 @@ describe('api', () => {
       '/api/v1/sessions/s%201',
       '/api/v1/sessions/s1',
       '/api/v1/plans/p1/confirm',
+      '/api/v1/evolution/cards/c1/check',
       '/api/v1/evolution/cards/c1/confirm',
       '/api/v1/evolution/cards',
       '/api/v1/dev/users',
     ])
+    expect(fetchMock.mock.calls[4]?.[1]?.body).toBeUndefined()
+    expect(fetchMock.mock.calls[5]?.[1]?.body).toBe('{"note":"业务方确认"}')
   })
 
   it('reaches the saved question and feedback endpoints', async () => {

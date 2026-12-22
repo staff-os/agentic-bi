@@ -2,6 +2,7 @@ package io.staffos.app.store;
 
 import io.staffos.freshness.FreshnessState;
 import io.staffos.freshness.FreshnessStore;
+import io.staffos.freshness.JoinKeyState;
 import io.staffos.freshness.SyncSchedule;
 import java.sql.Date;
 import java.sql.ResultSet;
@@ -111,6 +112,48 @@ public class JdbcFreshnessStore implements FreshnessStore {
       }
     }
     return version(dataSource);
+  }
+
+  @Override
+  public Optional<JoinKeyState> joinKeys(String dataset) {
+    return jdbc.sql(
+            "SELECT dataset, repeated, checked_at, attempted_at FROM dataset_join_key"
+                + " WHERE dataset = ?")
+        .param(dataset)
+        .query((rs, n) ->
+            new JoinKeyState(
+                rs.getString("dataset"),
+                rs.getString("repeated").lines().toList(),
+                instant(rs.getTimestamp("checked_at")),
+                rs.getTimestamp("attempted_at").toInstant()))
+        .optional();
+  }
+
+  @Override
+  public void save(JoinKeyState s) {
+    Object[] values = {
+      String.join("\n", s.repeated()),
+      timestamp(s.checkedAt()),
+      timestamp(s.attemptedAt()),
+      s.dataset()
+    };
+    int n =
+        jdbc.sql(
+                "UPDATE dataset_join_key SET repeated = ?, checked_at = ?, attempted_at = ?"
+                    + " WHERE dataset = ?")
+            .params(values)
+            .update();
+    if (n == 0) {
+      try {
+        jdbc.sql(
+                "INSERT INTO dataset_join_key (repeated, checked_at, attempted_at, dataset)"
+                    + " VALUES (?, ?, ?, ?)")
+            .params(values)
+            .update();
+      } catch (DuplicateKeyException e) {
+        save(s);
+      }
+    }
   }
 
   @Override

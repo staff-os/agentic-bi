@@ -5,6 +5,7 @@ import {
   notifyCommand,
   parseRule,
   readinessLabel,
+  repeatedJoins,
   ruleOf,
   ruleProblem,
   shortDay,
@@ -43,6 +44,11 @@ describe('freshness', () => {
       detail: '交易应于 12-15 06:00 前更新至 12-14\n库存数据延迟',
     })
     expect(freshnessLine([f({ status: 'LATE', latest: null })])?.text).toBe('数据截至 无数据')
+  })
+
+  it('names the datasets whose joins repeat rows', () => {
+    expect(repeatedJoins(undefined)).toEqual([])
+    expect(repeatedJoins([f({}), f({ name: '库存', repeatedKeys: true })])).toEqual(['库存'])
   })
 
   it('formats days, tones and rules', () => {

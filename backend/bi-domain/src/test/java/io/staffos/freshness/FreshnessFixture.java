@@ -71,6 +71,7 @@ final class FreshnessFixture implements AutoCloseable {
   final DataSourceService dataSources;
   final InMemorySemanticRepository semantics;
   final MemoryFreshnessStore store = new MemoryFreshnessStore();
+  final JoinKeys joinKeys;
   final FreshnessService service;
   final List<String> notices = new ArrayList<>();
   final SyncService sync;
@@ -106,6 +107,26 @@ final class FreshnessFixture implements AutoCloseable {
             "pw"));
     semantics = new InMemorySemanticRepository(DemoModel.load(ANCHOR));
     declare("T+1 06:00");
+    joinKeys =
+        new JoinKeys(
+            semantics,
+            new JdbcQueryExecutor(dataSources::pool),
+            store,
+            new FreshnessNotifier() {
+              @Override
+              public void structureChanged(
+                  String tenant,
+                  String dataSource,
+                  String dataSourceName,
+                  Dataset dataset,
+                  List<String> problems) {}
+
+              @Override
+              public void keysRepeated(Dataset ds, List<String> problems) {
+                notices.add(ds.key() + ": " + String.join("；", problems));
+              }
+            },
+            clock);
     service =
         new FreshnessService(
             semantics,

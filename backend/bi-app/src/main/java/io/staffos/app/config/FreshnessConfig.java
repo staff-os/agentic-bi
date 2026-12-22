@@ -4,6 +4,7 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.freshness.FreshnessNotifier;
 import io.staffos.freshness.FreshnessService;
 import io.staffos.freshness.FreshnessStore;
+import io.staffos.freshness.JoinKeys;
 import io.staffos.freshness.SyncService;
 import io.staffos.modeling.DatasetStore;
 import io.staffos.monitor.InboxStore;
@@ -35,6 +36,16 @@ public class FreshnessConfig {
       ZoneId zone,
       @Value("${bi.platform.freshness.interval:PT10M}") Duration interval) {
     return new FreshnessService(semantics, executor, store, clock, zone, interval);
+  }
+
+  @Bean
+  JoinKeys joinKeys(
+      SemanticRepository semantics,
+      QueryExecutor executor,
+      FreshnessStore store,
+      FreshnessNotifier notifier,
+      Clock clock) {
+    return new JoinKeys(semantics, executor, store, notifier, clock);
   }
 
   @Bean

@@ -20,6 +20,11 @@ public interface FreshnessStore {
   /** Increments the data source's version and returns the new value. */
   long bump(String dataSource);
 
+  /** What the last check of a dataset's join keys found. */
+  Optional<JoinKeyState> joinKeys(String dataset);
+
+  void save(JoinKeyState state);
+
   Optional<SyncSchedule> schedule(String tenant, String dataSource);
 
   List<SyncSchedule> schedules();

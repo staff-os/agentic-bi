@@ -57,6 +57,12 @@ When('I start changing the caliber', async function (this: BiWorld) {
   await expect(editor(this)).toBeVisible()
 })
 
+When('I delete the caliber draft v{int}', async function (this: BiWorld, version: number) {
+  await this.page.getByRole('button', { name: `继续修改 v${version}` }).click()
+  await editor(this).getByRole('button', { name: '删除草稿' }).click()
+  await expect(this.page.getByText(`已删除草稿 v${version}`)).toBeVisible()
+})
+
 When(
   'I add the filter {string} {string} {string}',
   async function (this: BiWorld, field: string, op: string, value: string) {

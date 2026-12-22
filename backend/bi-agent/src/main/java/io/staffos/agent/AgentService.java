@@ -302,6 +302,7 @@ public final class AgentService {
         p.put("text", "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。");
         p.put("question", message);
         p.put("metrics", outside);
+        p.put("modelVersion", model.version());
         events.append(sessionId, EventType.OUT_OF_SCOPE, p);
         events.append(sessionId, EventType.TURN_DONE, Map.of());
         return;
@@ -314,7 +315,7 @@ public final class AgentService {
     }
     ParseOutcome outcome = parser.parse(message, limited, scope, turn, modelId, false);
     if (outcome instanceof ParseOutcome.Clarify c) {
-      clarify(sessionId, message, c);
+      clarify(sessionId, message, c, model.version());
       return;
     }
     ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
@@ -323,7 +324,7 @@ public final class AgentService {
       r = queries.execute(u.query(), scope);
     } catch (BiException e) {
       if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
-        clarify(sessionId, message, fromAmbiguity(e));
+        clarify(sessionId, message, fromAmbiguity(e), model.version());
         return;
       }
       if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
@@ -340,6 +341,7 @@ public final class AgentService {
       payload.put("engine", u.engine());
     }
     payload.put("query", u.query());
+    payload.put("modelVersion", r.lineage().modelVersion());
     payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r));
     QuestionFrame frame = u.frame();
@@ -369,16 +371,18 @@ public final class AgentService {
         sessionId,
         message,
         alternatives.clarify(
-            message, u, model, limited, scope, f -> planning.answerable(f, model, scope)));
+            message, u, model, limited, scope, f -> planning.answerable(f, model, scope)),
+        model.version());
   }
 
-  private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+  private void clarify(String sessionId, String original, ParseOutcome.Clarify c, long version) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("question", c.question());
     payload.put("kind", c.kind());
     payload.put("text", c.text());
     payload.put("original", original);
     payload.put("options", c.options());
+    payload.put("modelVersion", version);
     events.append(sessionId, EventType.CLARIFICATION, payload);
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
   }
@@ -421,7 +425,9 @@ public final class AgentService {
                 "question",
                 message,
                 "metrics",
-                outside));
+                outside,
+                "modelVersion",
+                full.version()));
         events.append(sessionId, EventType.TURN_DONE, Map.of());
         return;
       }
@@ -452,12 +458,12 @@ public final class AgentService {
               ? RuleBasedQuestionParser.beyondPlans(message, frame, queries.today())
               : null;
       if (beyond != null) {
-        clarify(sessionId, message, beyond);
+        clarify(sessionId, message, beyond, full.version());
         return;
       }
     } else if (intent == Intent.ANALYSIS
         || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
-      clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
+      clarify(sessionId, message, (ParseOutcome.Clarify) outcome, full.version());
       return;
     }
     Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
@@ -767,7 +773,9 @@ public final class AgentService {
             "message",
             String.valueOf(e.getMessage()),
             "details",
-            e.details()));
+            e.details(),
+            "modelVersion",
+            semantics.current().version()));
     events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
   }
 

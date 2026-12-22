@@ -5,40 +5,104 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A proposed change to the semantic layer, detected in a conversation. Nothing changes until a data
- * steward confirms it; caliber changes are also replayed before activation.
+ * A proposed change to the semantic layer, detected in conversations. Nothing changes until a data
+ * steward confirms it: an alias after it was checked against known questions, a caliber change by
+ * going through metric review.
  *
  * @param id card id
  * @param type what it changes
  * @param title one line for the review queue
  * @param proposal the change (metric and filters, or dimension, value and alias)
- * @param evidence the user's words that prompted it
- * @param proposedBy user id
+ * @param evidence the latest words that prompted it; null once those conversations are deleted
+ * @param people how many users said it
+ * @param times in how many conversations it was said
+ * @param proposedBy who said it first
  * @param status lifecycle state
- * @param caliber draft caliber id once confirmed
- * @param replay replay report for caliber changes
+ * @param caliber the caliber draft made from it
+ * @param check what the last check found; aliases only
+ * @param reviewedBy who last decided on it
+ * @param reviewNote why, in the reviewer's words
  * @param createdAt when it was detected
- * @param tenant tenant of the conversation; only its stewards see the card, because the evidence
- *     and the replayed questions are its users' words
+ * @param updatedAt last change, for optimistic updates
+ * @param tenant tenant of the conversations; only its stewards see the card, because the evidence
+ *     and the checked questions are its users' words
  */
 public record SettlementCard(
     String id,
     CardType type,
     String title,
     Map<String, Object> proposal,
-    String evidence,
+    @Nullable String evidence,
+    int people,
+    int times,
     String proposedBy,
     CardStatus status,
     @Nullable String caliber,
-    @Nullable ReplayReport replay,
+    @Nullable CheckReport check,
+    @Nullable String reviewedBy,
+    @Nullable String reviewNote,
     Instant createdAt,
+    Instant updatedAt,
     String tenant) {
   public SettlementCard {
     proposal = io.staffos.common.Copies.map(proposal);
   }
 
-  SettlementCard with(CardStatus s, @Nullable String caliberId, @Nullable ReplayReport report) {
+  /** One value of the proposal as text. */
+  String get(String key) {
+    return String.valueOf(proposal.get(key));
+  }
+
+  SettlementCard checked(CheckReport report, Instant at) {
     return new SettlementCard(
-        id, type, title, proposal, evidence, proposedBy, s, caliberId, report, createdAt, tenant);
+        id,
+        type,
+        title,
+        proposal,
+        evidence,
+        people,
+        times,
+        proposedBy,
+        status,
+        caliber,
+        report,
+        reviewedBy,
+        reviewNote,
+        createdAt,
+        at,
+        tenant);
+  }
+
+  SettlementCard drafted(String caliberId, String by, Instant at) {
+    return moved(CardStatus.VERIFYING, caliberId, by, null, at);
+  }
+
+  SettlementCard decided(CardStatus next, @Nullable String by, @Nullable String note, Instant at) {
+    return moved(next, caliber, by, note, at);
+  }
+
+  private SettlementCard moved(
+      CardStatus next,
+      @Nullable String caliberId,
+      @Nullable String by,
+      @Nullable String note,
+      Instant at) {
+    return new SettlementCard(
+        id,
+        type,
+        title,
+        proposal,
+        evidence,
+        people,
+        times,
+        proposedBy,
+        next,
+        caliberId,
+        check,
+        by,
+        note,
+        createdAt,
+        at,
+        tenant);
   }
 }

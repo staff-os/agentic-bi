@@ -136,6 +136,7 @@ public final class QuestionService {
             rating,
             down ? reason : null,
             text,
+            answer.payload().get("modelVersion") instanceof Number v ? v.longValue() : null,
             first,
             now);
     feedback.save(f);

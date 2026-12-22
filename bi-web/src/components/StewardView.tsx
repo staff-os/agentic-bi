@@ -1,22 +1,14 @@
-import { Alert, Button, Card } from '@heroui/react'
-import { Check, ClipboardCheck, MessageSquareWarning, RotateCcw, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { Alert } from '@heroui/react'
+import { ClipboardCheck, MessageSquareWarning } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
 import { formatTime } from '../lib/datasource'
 import { percent, type CaliberReview } from '../lib/metrics'
-import type { SettlementCard } from '../lib/types'
 import type { VerifiedQuestion } from '../lib/verified'
-import { EmptyState, PageHeader, PageShell, StatusChip } from './ui'
+import { SettlementCards } from './SettlementCards'
+import { PageHeader, PageShell, StatusChip } from './ui'
 import { CorrectionDialog, VerifiedQuestionList } from './VerifiedQuestions'
-
-const STATUS: Record<string, string> = {
-  PENDING: '待确认',
-  VERIFYING: '回放验证中',
-  ACTIVE: '已生效',
-  REJECTED: '已驳回',
-  ROLLED_BACK: '已回滚',
-}
 
 /** Recent down-rated answers, to see what the question answering gets wrong and correct it. */
 function FeedbackList({
@@ -222,23 +214,8 @@ export function StewardView({
   onAsk,
   onOpenMetric,
 }: { onAsk?: (question: string) => void; onOpenMetric?: (key: string) => void } = {}) {
-  const [cards, setCards] = useState<SettlementCard[]>([])
   const [publishes, setPublishes] = useState(0)
   const [error, setError] = useState<string | null>(null)
-  const load = useCallback(() => {
-    api.cards().then(setCards, (e: Error) => setError(e.message))
-  }, [])
-  useEffect(load, [load])
-
-  const act = async (id: string, action: 'confirm' | 'activate' | 'reject' | 'rollback') => {
-    setError(null)
-    try {
-      await api.cardAction(id, action)
-      load()
-    } catch (e) {
-      setError((e as Error).message)
-    }
-  }
 
   return (
     <PageShell className="steward">
@@ -255,96 +232,7 @@ export function StewardView({
       )}
       {!error && <MetricReviews onOpenMetric={onOpenMetric} />}
 
-      <section className="flex flex-col gap-3">
-        <h3 className="m-0 flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-          <Sparkles className="h-4 w-4 text-accent" aria-hidden="true" />
-          <span>对话沉淀卡片</span>
-        </h3>
-        {cards.length === 0 && <EmptyState title="暂无待处理的沉淀卡片。" />}
-        <ul className="cards m-0 grid list-none gap-3 p-0 md:grid-cols-2">
-          {cards.map((c) => {
-            const color =
-              c.status === 'ACTIVE'
-                ? 'success'
-                : c.status === 'REJECTED' || c.status === 'ROLLED_BACK'
-                  ? 'danger'
-                  : 'warning'
-            return (
-              <li key={c.id} className="card" aria-label={c.title}>
-                <Card className="flex h-full flex-col justify-between gap-3 rounded-2xl border border-border bg-surface p-5 shadow-xs">
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="m-0 text-sm font-semibold text-foreground">{c.title}</h3>
-                      <StatusChip color={color}>{STATUS[c.status] ?? c.status}</StatusChip>
-                    </div>
-                    <p className="m-0 text-xs text-muted">
-                      状态：
-                      <strong className="text-foreground">{STATUS[c.status] ?? c.status}</strong> ·
-                      提出人 {c.proposedBy}
-                    </p>
-                    <p className="evidence m-0 rounded-xl bg-surface-secondary/60 px-3 py-2 text-xs leading-relaxed text-foreground">
-                      来源：{c.evidence}
-                    </p>
-                    {c.replay && (
-                      <p className="bi-num m-0 text-xs text-muted">
-                        回放：最大变化 {(c.replay.maxAbsChange * 100).toFixed(2)}%
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {c.status === 'PENDING' && (
-                      <>
-                        <Button
-                          type="button"
-                          variant="primary"
-                          size="sm"
-                          className="gap-1"
-                          onPress={() => void act(c.id, 'confirm')}
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>确认</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="danger-soft"
-                          size="sm"
-                          className="gap-1"
-                          onPress={() => void act(c.id, 'reject')}
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>驳回</span>
-                        </Button>
-                      </>
-                    )}
-                    {c.status === 'VERIFYING' && (
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        onPress={() => void act(c.id, 'activate')}
-                      >
-                        发布生效
-                      </Button>
-                    )}
-                    {c.status === 'ACTIVE' && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        className="gap-1"
-                        onPress={() => void act(c.id, 'rollback')}
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>回滚</span>
-                      </Button>
-                    )}
-                  </div>
-                </Card>
-              </li>
-            )
-          })}
-        </ul>
-      </section>
+      <SettlementCards onOpenMetric={onOpenMetric} onError={setError} />
 
       {!error && (
         <>

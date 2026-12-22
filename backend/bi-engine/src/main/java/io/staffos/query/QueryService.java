@@ -19,6 +19,7 @@ import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Duration;
@@ -28,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
@@ -172,7 +174,26 @@ public final class QueryService {
 
   /** The result with the datasets' freshness as of now (cached results included). */
   private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
-    return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
+    return r.withFreshness(
+        freshness.of(scope.tenant(), compiled.datasets()).stream()
+            .map(f -> joinsRepeatedKeys(compiled, f.dataset()) ? f.withRepeatedKeys() : f)
+            .toList());
+  }
+
+  /**
+   * Whether the query itself reads a joined table with repeated keys; unused joins are left out.
+   */
+  private boolean joinsRepeatedKeys(CompiledQuery compiled, String dataset) {
+    Set<String> repeated = freshness.repeatedJoins(dataset);
+    if (repeated.isEmpty()) {
+      return false;
+    }
+    Dataset ds = semantics.current().dataset(dataset).orElse(null);
+    return ds != null
+        && compiled.fieldTraces().stream()
+            .filter(t -> t.dataset().equals(dataset))
+            .flatMap(t -> ds.field(t.fieldKey()).stream())
+            .anyMatch(f -> f.uses().stream().anyMatch(repeated::contains));
   }
 
   /**

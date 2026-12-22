@@ -16,6 +16,17 @@ final class MemoryFreshnessStore implements FreshnessStore {
   final Map<String, Long> versions = new HashMap<>();
   final Map<String, SyncSchedule> schedules = new LinkedHashMap<>();
   final Set<String> notices = new HashSet<>();
+  final Map<String, JoinKeyState> joinKeys = new HashMap<>();
+
+  @Override
+  public Optional<JoinKeyState> joinKeys(String dataset) {
+    return Optional.ofNullable(joinKeys.get(dataset));
+  }
+
+  @Override
+  public void save(JoinKeyState state) {
+    joinKeys.put(state.dataset(), state);
+  }
 
   @Override
   public Optional<FreshnessState> find(String dataset) {

@@ -71,3 +71,5 @@
 已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SemanticModelTest、verified.test.ts 和 @verified-question。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。
 
 从回答设为告警、报告下载或会话搜索相关改动回归 ReportMarkdownTest、ReportDownloadApiTest、SessionSearchApiTest、alertFromAnswer.test.ts 和 @chat-actions。告警表达不了的条件必须列给用户，不得静默丢弃。报告文件由服务端按下载人当前权限生成，没有 SQL 查看权限时不得出现 SQL 和物理表名。会话搜索只返回本人、本租户的会话。
+
+修改沉淀卡片、别名检查或关联键复查时，回归 EvolutionServiceTest、TermConflictsTest、SettlementApiTest、GovernanceApiTest、JoinKeysTest、FreshnessHooksTest、settlement.test.ts 和 @semantic-proposal。别名检查只能解析和试编译，不得取数、写会话或调用外部模型。让已知正确的问题变错的别名不得用理由绕过。口径卡片只能生成指标草稿，不得直接生效。检查结果不得包含其他租户的问句，也不得显示普通提问的内容。

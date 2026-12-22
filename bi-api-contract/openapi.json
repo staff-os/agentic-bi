@@ -206,6 +206,10 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "owner" : {
             "type" : "string"
           },
@@ -598,6 +602,28 @@
         },
         "type" : "object"
       },
+      "CardDecision" : {
+        "properties" : {
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Case" : {
+        "properties" : {
+          "after" : {
+            "type" : "string"
+          },
+          "before" : {
+            "type" : "string"
+          },
+          "question" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Catalog" : {
         "properties" : {
           "dimensions" : {
@@ -647,6 +673,55 @@
           },
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CheckReport" : {
+        "properties" : {
+          "blockers" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "broken" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Case"
+            },
+            "type" : "array"
+          },
+          "changed" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Case"
+            },
+            "type" : "array"
+          },
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "covering" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "fixed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "modelVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -1007,6 +1082,9 @@
           },
           "note" : {
             "type" : "string"
+          },
+          "repeatedKeys" : {
+            "type" : "boolean"
           },
           "status" : {
             "type" : "string"
@@ -4369,24 +4447,6 @@
         },
         "type" : "object"
       },
-      "ReplayReport" : {
-        "properties" : {
-          "caliber" : {
-            "type" : "string"
-          },
-          "maxAbsChange" : {
-            "format" : "double",
-            "type" : "number"
-          },
-          "rows" : {
-            "items" : {
-              "$ref" : "#/components/schemas/Row"
-            },
-            "type" : "array"
-          }
-        },
-        "type" : "object"
-      },
       "ReplayRequest" : {
         "properties" : {
           "dimension" : {
@@ -4492,29 +4552,6 @@
       "RollbackRequest" : {
         "properties" : {
           "reason" : {
-            "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "Row" : {
-        "properties" : {
-          "after" : {
-            "format" : "double",
-            "type" : "number"
-          },
-          "before" : {
-            "format" : "double",
-            "type" : "number"
-          },
-          "change" : {
-            "format" : "double",
-            "type" : "number"
-          },
-          "question" : {
-            "type" : "string"
-          },
-          "verifiedQuery" : {
             "type" : "string"
           }
         },
@@ -4824,6 +4861,9 @@
           "caliber" : {
             "type" : "string"
           },
+          "check" : {
+            "$ref" : "#/components/schemas/CheckReport"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -4834,6 +4874,10 @@
           "id" : {
             "type" : "string"
           },
+          "people" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "proposal" : {
             "additionalProperties" : { },
             "type" : "object"
@@ -4841,21 +4885,32 @@
           "proposedBy" : {
             "type" : "string"
           },
-          "replay" : {
-            "$ref" : "#/components/schemas/ReplayReport"
+          "reviewNote" : {
+            "type" : "string"
+          },
+          "reviewedBy" : {
+            "type" : "string"
           },
           "status" : {
-            "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
+            "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED" ],
             "type" : "string"
           },
           "tenant" : {
             "type" : "string"
+          },
+          "times" : {
+            "format" : "int32",
+            "type" : "integer"
           },
           "title" : {
             "type" : "string"
           },
           "type" : {
             "enum" : [ "METRIC_CALIBER", "DIMENSION_VALUE_ALIAS" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
             "type" : "string"
           }
         },
@@ -8207,9 +8262,9 @@
         "tags" : [ "evolution-controller" ]
       }
     },
-    "/api/v1/evolution/cards/{id}/activate" : {
+    "/api/v1/evolution/cards/{id}/check" : {
       "post" : {
-        "operationId" : "activate",
+        "operationId" : "check",
         "parameters" : [ {
           "in" : "path",
           "name" : "id",
@@ -8244,6 +8299,15 @@
             "type" : "string"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CardDecision"
+              }
+            }
+          }
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -8270,32 +8334,15 @@
             "type" : "string"
           }
         } ],
-        "responses" : {
-          "200" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/SettlementCard"
-                }
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CardDecision"
               }
-            },
-            "description" : "OK"
+            }
           }
         },
-        "tags" : [ "evolution-controller" ]
-      }
-    },
-    "/api/v1/evolution/cards/{id}/rollback" : {
-      "post" : {
-        "operationId" : "rollback",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "id",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
         "responses" : {
           "200" : {
             "content" : {

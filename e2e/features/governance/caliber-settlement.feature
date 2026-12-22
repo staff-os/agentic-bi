@@ -2,14 +2,44 @@
 Feature: Settling knowledge from conversations
   Definitions stated in conversation become proposals; only a data steward makes them live.
 
-  Scenario: An analyst's alias goes live after a steward confirms it
+  @semantic-proposal
+  Scenario: An analyst's alias goes live after a steward checks and confirms it
     Given I am signed in as "bob"
     When I ask "华东一区就是华东"
     Then I should be told the proposal awaits a data steward
     Given I am signed in as "sam"
     When I open the "口径治理" tab
-    And I confirm the card "大区「华东」新增别名「华东一区」"
+    And I check the card "大区「华东」新增别名「华东一区」"
+    Then the page should have no "AA" accessibility violations
+    When I confirm the card "大区「华东」新增别名「华东一区」" because "业务方确认的叫法"
     Then the card "大区「华东」新增别名「华东一区」" should be "已生效"
+
+  @semantic-proposal
+  Scenario: A word that already means something else cannot become an alias
+    Given I am signed in as "alice"
+    When I ask "渠道就是直播"
+    Then I should be told the proposal awaits a data steward
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    And I check the card "新增别名「渠道」"
+    Then the card "新增别名「渠道」" should be blocked because "已经用于"
+    And the page should have no "AA" accessibility violations
+    When I reject the card "新增别名「渠道」"
+    Then the card "新增别名「渠道」" should be "已驳回"
+
+  @semantic-proposal
+  Scenario: A caliber change from a conversation goes through metric review
+    Given I am signed in as "alice"
+    When I ask "以后支付转化率都不含线下渠道"
+    Then I should be told the proposal awaits a data steward
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    And I send the card "支付转化率 口径剔除" to metric review
+    Then the card "支付转化率 口径剔除" should be "指标评审中"
+    And the card "支付转化率 口径剔除" should open the caliber "pay_cvr@v3" of "支付转化率"
+    When I delete the caliber draft v3
+    And I open the "口径治理" tab
+    Then the card "支付转化率 口径剔除" should be "已驳回"
 
   Scenario: Analysts cannot open the steward queue
     Given I am signed in as "alice"

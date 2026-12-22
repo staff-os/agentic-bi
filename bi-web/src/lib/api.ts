@@ -1,3 +1,4 @@
+import type { SettlementCard } from './settlement'
 import type {
   EmbeddingView,
   EmbeddingDraft,
@@ -112,7 +113,6 @@ import type {
   SessionEvent,
   SessionHit,
   SessionInfo,
-  SettlementCard,
 } from './types'
 
 /** An API error with the platform's stable error code. */
@@ -358,8 +358,11 @@ export const api = {
       body: JSON.stringify(edits),
     }),
   cards: () => call<SettlementCard[]>('/api/v1/evolution/cards'),
-  cardAction: (id: string, action: 'confirm' | 'activate' | 'reject' | 'rollback') =>
-    call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, { method: 'POST' }),
+  cardAction: (id: string, action: 'check' | 'confirm' | 'reject', note = '') =>
+    call<SettlementCard>(`/api/v1/evolution/cards/${id}/${action}`, {
+      method: 'POST',
+      body: action === 'check' ? undefined : JSON.stringify({ note }),
+    }),
   dataSources: dataSourceApi(),
   schedules: scheduleApi(),
   datasets: datasetApi(),

@@ -365,7 +365,7 @@ export function VerifiedQuestionList() {
                           <button
                             type="button"
                             className={LINK}
-                            aria-label={`复核「${v.question}」`}
+                            aria-label={`${v.status === 'DISABLED' ? '重新启用' : '复核'}「${v.question}」`}
                             onClick={() => setReviewing(v)}
                           >
                             {v.status === 'DISABLED' ? '重新启用' : '复核'}

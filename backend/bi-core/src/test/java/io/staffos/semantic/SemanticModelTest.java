@@ -16,9 +16,6 @@ import io.staffos.semantic.model.UserMemory;
 import io.staffos.semantic.service.CaliberGovernance;
 import io.staffos.semantic.service.CaliberResolver;
 import io.staffos.semantic.service.CaliberResolver.Source;
-import io.staffos.semantic.service.ConflictArbiter;
-import io.staffos.semantic.service.ConflictArbiter.Claim;
-import io.staffos.semantic.service.ConflictArbiter.Outcome;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticModelException;
 import io.staffos.semantic.service.SemanticModelLoader;
@@ -286,21 +283,5 @@ class SemanticModelTest {
         q.lastVerified(),
         status,
         tenant);
-  }
-
-  @Test
-  void arbiterOutcomes() {
-    var a = new ConflictArbiter();
-    Claim old = new Claim("metric:gmv", "x", 0.6, true);
-    assertThat(a.decide(null, old)).isEqualTo(Outcome.SUPERSEDE);
-    assertThat(a.decide(old, new Claim("metric:gmv", "x", 0.9, false))).isEqualTo(Outcome.NOOP);
-    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.85, false)))
-        .isEqualTo(Outcome.SUPERSEDE);
-    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.7, true)))
-        .isEqualTo(Outcome.CONTRADICTS);
-    assertThat(a.decide(old, new Claim("metric:gmv", "y", 0.7, false)))
-        .isEqualTo(Outcome.PENDING_REVIEW);
-    assertThatThrownBy(() -> a.decide(old, new Claim("metric:x", "y", 1, true)))
-        .isInstanceOf(IllegalArgumentException.class);
   }
 }

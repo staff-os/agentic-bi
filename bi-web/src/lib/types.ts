@@ -187,14 +187,3 @@ export interface Catalog {
   }[]
   verifiedQuestions: string[]
 }
-
-export interface SettlementCard {
-  id: string
-  type: string
-  status: string
-  title: string
-  proposedBy: string
-  evidence: string
-  caliber: string | null
-  replay: { caliber: string; maxAbsChange: number; rows: unknown[] } | null
-}

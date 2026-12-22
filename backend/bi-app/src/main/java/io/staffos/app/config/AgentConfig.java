@@ -20,8 +20,13 @@ import io.staffos.agent.tool.SemanticQueryTool;
 import io.staffos.agent.tool.SqlExploreTool;
 import io.staffos.agent.tool.ToolBox;
 import io.staffos.agent.tool.WriteReportTool;
+import io.staffos.evolution.AskedQuestions;
 import io.staffos.evolution.EvolutionService;
+import io.staffos.evolution.ProposalStore;
+import io.staffos.evolution.SemanticCheck;
 import io.staffos.governance.limits.ResourceLimits;
+import io.staffos.metrics.MetricChangeStore;
+import io.staffos.metrics.MetricService;
 import io.staffos.query.QueryService;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.time.TimeResolver;
@@ -174,9 +179,22 @@ public class AgentConfig {
   @Bean
   EvolutionService evolutionService(
       SemanticRepository semantics,
-      CaliberGovernance governance,
-      QueryService queries,
+      ProposalStore store,
+      SemanticCheck check,
+      MetricService metrics,
+      MetricChangeStore changes,
       Clock clock) {
-    return new EvolutionService(semantics, governance, queries, clock);
+    return new EvolutionService(
+        semantics, store, check, new MetricCaliberProposals(semantics, metrics, changes), clock);
+  }
+
+  @Bean
+  SemanticCheck semanticCheck(
+      QueryService queries,
+      AnswerFeedbackStore feedback,
+      SessionEventStore events,
+      AskedQuestions asked,
+      Clock clock) {
+    return new SemanticCheck(queries, feedback, events, asked, clock);
   }
 }

@@ -22,7 +22,7 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
       "SELECT id, tenant, owner, question, created_at FROM saved_question";
   private static final String FEEDBACK =
       "SELECT session_id, seq, tenant, owner, question, standalone, understood, rating, reason,"
-          + " comment, created_at, updated_at FROM answer_feedback";
+          + " comment, model_version, created_at, updated_at FROM answer_feedback";
   private final JdbcClient jdbc;
 
   public JdbcQuestionMemory(JdbcClient jdbc) {
@@ -78,8 +78,8 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
         .update();
     jdbc.sql(
             "INSERT INTO answer_feedback (session_id, seq, tenant, owner, question, standalone,"
-                + " understood, rating, reason, comment, created_at, updated_at)"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                + " understood, rating, reason, comment, model_version, created_at, updated_at)"
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .params(
             f.sessionId(),
             f.seq(),
@@ -91,6 +91,7 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
             f.rating(),
             f.reason(),
             f.comment(),
+            f.modelVersion(),
             Timestamp.from(f.createdAt()),
             Timestamp.from(f.updatedAt()))
         .update();
@@ -143,6 +144,7 @@ public class JdbcQuestionMemory implements SavedQuestionStore, AnswerFeedbackSto
         rs.getString("rating"),
         rs.getString("reason"),
         rs.getString("comment"),
+        rs.getObject("model_version", Long.class),
         rs.getTimestamp("created_at").toInstant(),
         rs.getTimestamp("updated_at").toInstant());
   }

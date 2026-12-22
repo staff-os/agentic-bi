@@ -4,6 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.micrometer.observation.ObservationRegistry;
+import io.staffos.agent.event.EventType;
+import io.staffos.agent.event.InMemorySessionEventStore;
+import io.staffos.agent.event.SessionEvent;
+import io.staffos.agent.memory.AnswerFeedback;
+import io.staffos.agent.memory.InMemoryQuestionMemory;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -14,20 +19,24 @@ import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.demo.DemoWarehouse;
 import io.staffos.query.exec.JdbcQueryExecutor;
-import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
-import io.staffos.semantic.service.CaliberGovernance;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.InMemorySemanticRepository;
+import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,10 +48,46 @@ class EvolutionServiceTest {
   private InMemorySemanticRepository semantics;
   private QueryService queries;
   private EvolutionService evolution;
+  private SemanticCheck check;
+  private InMemorySessionEventStore events;
+  private Clock clock;
+  private final InMemoryProposalStore store = new InMemoryProposalStore();
+  private final InMemoryQuestionMemory memory = new InMemoryQuestionMemory();
+  private final Calibers calibers = new Calibers();
+  private List<String> asked = List.of();
+
+  /** Metric management, as far as cards see it. */
+  private static final class Calibers implements CaliberProposals {
+    Progress progress = Progress.OPEN;
+    boolean included;
+    final List<Condition> drafts = new ArrayList<>();
+    final List<String> discarded = new ArrayList<>();
+
+    @Override
+    public boolean includes(Condition condition) {
+      return included;
+    }
+
+    @Override
+    public String draft(Scope steward, Condition condition, String reason) {
+      drafts.add(condition);
+      return condition.metric() + "@v3";
+    }
+
+    @Override
+    public void discard(Scope steward, String caliber) {
+      discarded.add(caliber);
+    }
+
+    @Override
+    public Progress progress(String caliber) {
+      return progress;
+    }
+  }
 
   @BeforeEach
   void setUp() {
-    Clock clock =
+    clock =
         Clock.fixed(
             ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZoneId.of("Asia/Shanghai"));
     semantics = new InMemorySemanticRepository(DemoModel.load(ANCHOR));
@@ -62,131 +107,233 @@ class EvolutionServiceTest {
             new ResultStore(10),
             QueryLimits.DEFAULTS,
             ObservationRegistry.NOOP);
-    evolution =
-        new EvolutionService(
-            semantics, new CaliberGovernance(semantics, List.of()), queries, clock);
+    events = new InMemorySessionEventStore(clock);
+    check = new SemanticCheck(queries, memory, events, (tenant, since, limit) -> asked, clock);
+    evolution = new EvolutionService(semantics, store, check, calibers, clock);
   }
 
-  private double gmvLastWeek() {
-    var q =
-        new QueryParser()
-            .parse(
-                "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"},\"options\":{\"cache\":\"bypass\"}}");
-    return ((Number) queries.execute(q, steward).rows().get(0).get("gmv")).doubleValue();
+  private SettlementCard said(String message) {
+    return evolution.observe("s1", message, analyst).getFirst();
   }
 
-  @Test
-  void caliberChangesAreReplayedBeforeTheyGoLive() {
-    List<SettlementCard> cards = evolution.observe("以后GMV都不含线下渠道", analyst);
-    assertThat(cards)
-        .singleElement()
-        .satisfies(c -> {
-          assertThat(c.type()).isEqualTo(CardType.METRIC_CALIBER);
-          assertThat(c.proposal())
-              .containsEntry("metric", "gmv")
-              .containsEntry("dimension", "channel")
-              .containsEntry("value", "线下");
-          assertThat(c.status()).isEqualTo(CardStatus.PENDING);
-        });
-    String id = cards.get(0).id();
-    double before = gmvLastWeek();
-
-    assertThatThrownBy(() -> evolution.confirm(id, analyst))
+  private static void conflict(ThrowingCallable call, String message) {
+    assertThatThrownBy(call)
         .isInstanceOfSatisfying(
-            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
-
-    SettlementCard verifying = evolution.confirm(id, steward);
-    assertThat(verifying.status()).isEqualTo(CardStatus.VERIFYING);
-    assertThat(verifying.caliber()).isEqualTo("gmv@v3");
-    assertThat(verifying.replay().rows())
-        .singleElement()
-        .satisfies(r -> {
-          assertThat(r.verifiedQuery()).isEqualTo("vq_channel_gmv_last_week");
-          assertThat(r.after()).isLessThan(r.before());
-          assertThat(r.change()).isBetween(-0.15, -0.05);
-        });
-    // Nothing changed for users yet.
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v2");
-    assertThat(gmvLastWeek()).isEqualTo(before);
-
-    evolution.activate(id, steward);
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v3");
-    assertThat(semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow().status())
-        .isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
-    assertThat(gmvLastWeek()).isLessThan(before);
-
-    assertThat(evolution.rollback(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v2");
-    assertThat(gmvLastWeek()).isEqualTo(before);
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT))
+        .hasMessageContaining(message);
   }
 
-  @Test
-  void cardsAndReplayedQuestionsStayInTheTenant() {
-    var shared = semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
-    semantics.update(b -> {
-      for (String tenant : List.of("t1", "t2")) {
+  private boolean known(String alias) {
+    return semantics.current().dimensions().stream().anyMatch(d -> d.findValue(alias).isPresent());
+  }
+
+  private static final String BY_CHANNEL =
+      "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"channel\"],"
+          + "\"time\":{\"range\":{\"relative\":\"last_week\"}}}";
+
+  private void verified(String tenant, String question) {
+    semantics.update(b ->
         b.putVerifiedQuery(
-            new io.staffos.semantic.model.VerifiedQuery(
+            new VerifiedQuery(
                 "vq_" + tenant,
-                tenant + "的问句",
-                tenant,
-                shared.query(),
-                shared.metrics(),
-                shared.dimensions(),
+                question,
+                tenant + question,
+                BY_CHANNEL,
+                List.of("gmv"),
+                List.of("channel"),
                 "sam",
                 0,
-                shared.lastVerified(),
+                clock.instant(),
                 VerifiedQueryStatus.ACTIVE,
-                tenant));
+                tenant)));
+  }
+
+  @Test
+  void anAliasNeedsACheckAndAReasonWhenLittleIsKnownAboutIt() {
+    SettlementCard c = said("华东一区就是华东");
+    assertThat(c.type()).isEqualTo(CardType.DIMENSION_VALUE_ALIAS);
+    assertThatThrownBy(() -> evolution.check(c.id(), analyst))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    // Confirming unseen warnings shows them first.
+    conflict(() -> evolution.confirm(c.id(), "确认过", steward), "请核对");
+    CheckReport report = evolution.card(c.id(), steward).check();
+    assertThat(report).isNotNull();
+    assertThat(report.blockers()).isEmpty();
+    assertThat(report.warnings()).anyMatch(w -> w.contains("没有已知问题包含「华东一区」"));
+    conflict(() -> evolution.confirm(c.id(), " ", steward), "理由");
+    assertThat(known("华东一区")).isFalse();
+
+    SettlementCard live = evolution.confirm(c.id(), "业务方确认", steward);
+    assertThat(live.status()).isEqualTo(CardStatus.ACTIVE);
+    assertThat(live.reviewedBy()).isEqualTo("sam");
+    assertThat(live.reviewNote()).isEqualTo("业务方确认");
+    assertThat(known("华东一区")).isTrue();
+    assertThat(evolution.observe("s2", "华东一区就是华东", analyst)).isEmpty();
+    conflict(() -> evolution.reject(c.id(), null, steward), "已经处理过");
+  }
+
+  @Test
+  void aNameInUseCannotBecomeAnAlias() {
+    SettlementCard c = said("渠道就是直播");
+    assertThat(evolution.check(c.id(), steward).check().blockers())
+        .singleElement()
+        .asString()
+        .contains("已经用于");
+    conflict(() -> evolution.confirm(c.id(), "确认", steward), "不能生效");
+    assertThat(known("渠道")).isFalse();
+    assertThat(evolution.card(c.id(), steward).status()).isEqualTo(CardStatus.PENDING);
+  }
+
+  @Test
+  void breakingAQuestionReadRightTodayBlocks() {
+    verified(analyst.tenant(), "上周各渠道GMV是多少");
+    SettlementCard c = said("各渠就是直播");
+    CheckReport report = evolution.check(c.id(), steward).check();
+    assertThat(report.blockers()).anyMatch(b -> b.contains("会变错"));
+    assertThat(report.broken()).anyMatch(b -> b.question().equals("上周各渠道GMV是多少"));
+    conflict(() -> evolution.confirm(c.id(), "确认", steward), "不能生效");
+    assertThat(known("各渠")).isFalse();
+  }
+
+  @Test
+  void sortingAndTheCurrentPeriodDoNotHideThatAQuestionWasRight() {
+    // The built-in question is stored with an order and a weekly grain its words do not mention.
+    CheckReport report = evolution.check(said("各渠就是直播").id(), steward).check();
+    assertThat(report.broken()).extracting(CheckReport.Case::question).containsExactly("上周各渠道的GMV");
+    assertThat(report.changed()).isEmpty();
+  }
+
+  @Test
+  void anotherTenantsQuestionBlocksWithoutBeingShown() {
+    semantics.update(b -> {
+      for (VerifiedQuery q : semantics.current().verifiedQueries()) {
+        b.putVerifiedQuery(q.withStatus(VerifiedQueryStatus.DISABLED));
       }
       return b;
     });
+    verified("t2", "上周各渠道GMV是多少");
+    CheckReport report = evolution.check(said("各渠就是直播").id(), steward).check();
+    assertThat(report.blockers()).containsExactly("共享检查未通过，请联系平台管理员");
+    assertThat(report.toString()).doesNotContain("上周各渠道").doesNotContain("t2");
+  }
+
+  @Test
+  void answersRatedUpCountAsRight() {
+    var query = queries.parser().parse(BY_CHANNEL);
+    SessionEvent answer =
+        events.append("s9", EventType.ANSWER, Map.of("query", query, "standalone", "上周各渠道的GMV"));
+    memory.save(
+        new AnswerFeedback(
+            "s9",
+            answer.seq(),
+            analyst.tenant(),
+            "alice",
+            "上周各渠道的GMV",
+            "上周各渠道的GMV",
+            "",
+            "up",
+            null,
+            null,
+            null,
+            clock.instant(),
+            clock.instant()));
+    CheckReport report = evolution.check(said("各渠就是直播").id(), steward).check();
+    assertThat(report.broken()).anyMatch(b -> b.question().equals("上周各渠道的GMV"));
+  }
+
+  @Test
+  void recentQuestionsAreCountedNotShown() {
+    asked = List.of("昨天华东一区的GMV", "昨天各渠道GMV");
+    CheckReport report = evolution.check(said("华东一区就是华东").id(), steward).check();
+    assertThat(report.covering()).isEqualTo(1);
+    assertThat(report.toString()).doesNotContain("昨天");
+  }
+
+  @Test
+  void aModelChangedMeanwhileStopsTheConfirmationAndReopensTheCard() {
+    SettlementCard c = said("华东一区就是华东");
+    evolution.check(c.id(), steward);
+    SemanticRepository moving =
+        new SemanticRepository() {
+          @Override
+          public SemanticModel current() {
+            return semantics.current();
+          }
+
+          @Override
+          public SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
+            semantics.update(b -> b);
+            return semantics.update(change);
+          }
+        };
+    EvolutionService racing = new EvolutionService(moving, store, check, calibers, clock);
+    conflict(() -> racing.confirm(c.id(), "确认", steward), "语义模型已更新");
+    assertThat(evolution.card(c.id(), steward).status()).isEqualTo(CardStatus.PENDING);
+    assertThat(known("华东一区")).isFalse();
+  }
+
+  @Test
+  void caliberChangesBecomeDraftsAndFollowTheirReview() {
+    SettlementCard c = said("以后GMV都不含线下渠道");
+    assertThat(c.type()).isEqualTo(CardType.METRIC_CALIBER);
+    conflict(() -> evolution.check(c.id(), steward), "指标评审");
+    long version = semantics.current().version();
+    SettlementCard handed = evolution.confirm(c.id(), null, steward);
+    assertThat(handed.status()).isEqualTo(CardStatus.VERIFYING);
+    assertThat(handed.caliber()).isEqualTo("gmv@v3");
+    assertThat(calibers.drafts)
+        .containsExactly(new CaliberProposals.Condition("gmv", "channel", "ne", "线下"));
+    assertThat(semantics.current().version()).isEqualTo(version);
+    conflict(() -> evolution.reject(c.id(), null, steward), "指标目录");
+    calibers.progress = CaliberProposals.Progress.ADOPTED;
+    assertThat(evolution.cards(steward))
+        .singleElement()
+        .satisfies(x -> assertThat(x.status()).isEqualTo(CardStatus.ACTIVE));
+    calibers.included = true;
+    assertThat(evolution.observe("s2", "以后GMV都不含线下渠道", analyst)).isEmpty();
+  }
+
+  @Test
+  void aDeletedDraftClosesItsCard() {
+    SettlementCard c = said("GMV 不算直播");
+    evolution.confirm(c.id(), null, steward);
+    calibers.progress = CaliberProposals.Progress.DROPPED;
+    assertThat(evolution.card(c.id(), steward).status()).isEqualTo(CardStatus.REJECTED);
+  }
+
+  @Test
+  void theSameStatementAddsToOneCardAndStaysRejected() {
+    Scope bob = DemoModel.analyst("bob", "华东");
+    SettlementCard c = said("华东一区就是华东");
+    assertThat(evolution.observe("s1", "华东一区就是华东", analyst)).hasSize(1);
+    assertThat(evolution.observe("s2", "华东一区就是华东", bob)).hasSize(1);
+    assertThat(evolution.cards(steward))
+        .singleElement()
+        .satisfies(x -> {
+          assertThat(x.id()).isEqualTo(c.id());
+          assertThat(x.people()).isEqualTo(2);
+          assertThat(x.times()).isEqualTo(2);
+        });
+    evolution.reject(c.id(), "叫法不统一", steward);
+    assertThat(evolution.observe("s3", "华东一区就是华东", analyst)).isEmpty();
+    Clock later = Clock.offset(clock, EvolutionService.REJECTION_HOLDS.plusDays(1));
+    EvolutionService next = new EvolutionService(semantics, store, check, calibers, later);
+    assertThat(next.observe("s4", "华东一区就是华东", analyst)).hasSize(1);
+  }
+
+  @Test
+  void cardsStayInTheTenant() {
+    SettlementCard c = said("华东一区就是华东");
     Scope other = new Scope("t2", "w1", "sam", steward.roles(), steward.attributes(), 2);
-    String id = evolution.observe("以后GMV都不含线下渠道", analyst).get(0).id();
-    assertThat(evolution.cards(steward)).hasSize(1);
     assertThat(evolution.cards(other)).isEmpty();
-    assertThatThrownBy(() -> evolution.confirm(id, other))
+    assertThatThrownBy(() -> evolution.confirm(c.id(), "x", other))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
-    assertThat(evolution.confirm(id, steward).replay().rows())
-        .extracting(ReplayReport.Row::verifiedQuery)
-        .containsExactlyInAnyOrder("vq_channel_gmv_last_week", "vq_t1");
-  }
-
-  @Test
-  void aliasesGoLiveOnConfirmation() {
-    List<SettlementCard> cards = evolution.observe("华东一区就是华东", analyst);
-    assertThat(cards)
-        .singleElement()
-        .satisfies(c -> assertThat(c.type()).isEqualTo(CardType.DIMENSION_VALUE_ALIAS));
-    evolution.confirm(cards.get(0).id(), steward);
-    assertThat(
-            semantics
-                .current()
-                .dimension("area")
-                .orElseThrow()
-                .findValue("华东一区")
-                .orElseThrow()
-                .value())
-        .isEqualTo("华东");
-    assertThat(evolution.observe("华东一区就是华东", analyst)).isEmpty();
-  }
-
-  @Test
-  void rejectedCaliberDraftsAreRetired() {
-    String id = evolution.observe("GMV 不算直播", analyst).get(0).id();
-    SettlementCard verifying = evolution.confirm(id, steward);
-    assertThat(evolution.reject(id, steward).status()).isEqualTo(CardStatus.REJECTED);
-    assertThat(semantics.current().caliber(verifying.caliber()).orElseThrow().status().name())
-        .isEqualTo("RETIRED");
-    assertThatThrownBy(() -> evolution.activate(id, steward)).hasMessageContaining("REJECTED");
   }
 
   @Test
   void ordinaryMessagesCreateNoCards() {
-    assertThat(evolution.observe("上周各渠道GMV是多少", analyst)).isEmpty();
+    assertThat(evolution.observe("s1", "上周各渠道GMV是多少", analyst)).isEmpty();
   }
 }

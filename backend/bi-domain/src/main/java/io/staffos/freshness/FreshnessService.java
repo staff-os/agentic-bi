@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -205,6 +206,15 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
                       f.dataset(), f.name(), f.latest(), f.status().name(), f.note())));
     }
     return out;
+  }
+
+  @Override
+  public Set<String> repeatedJoins(String dataset) {
+    return semantics
+        .current()
+        .dataset(dataset)
+        .map(ds -> JoinKeys.repeated(ds, store))
+        .orElse(Set.of());
   }
 
   /**

@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param rating up or down
  * @param reason metric, filter, time, number or other; down ratings only
  * @param comment free text; down ratings only
+ * @param modelVersion semantic model the answer was computed with; null when it was not recorded
  * @param createdAt first rated
  * @param updatedAt last changed
  */
@@ -30,5 +31,6 @@ public record AnswerFeedback(
     String rating,
     @Nullable String reason,
     @Nullable String comment,
+    @Nullable Long modelVersion,
     Instant createdAt,
     Instant updatedAt) {}

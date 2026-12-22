@@ -2,236 +2,305 @@ package io.staffos.evolution;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.Hashing;
 import io.staffos.common.Ids;
 import io.staffos.common.Scope;
-import io.staffos.query.QueryService;
-import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.result.QueryResult;
-import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
-import io.staffos.semantic.model.Enums.CaliberStatus;
-import io.staffos.semantic.model.FieldFilter;
-import io.staffos.semantic.model.Metric;
-import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
-import io.staffos.semantic.model.VerifiedQuery;
-import io.staffos.semantic.service.CaliberGovernance;
-import io.staffos.semantic.service.ConflictArbiter;
 import io.staffos.semantic.service.SemanticRepository;
+import io.staffos.semantic.service.TermConflicts;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Runs the evolution loop: detect → card (pending) → steward confirms → caliber draft and replay of
- * verified queries (verifying) → steward activates → active, with rollback. Aliases go live on
- * confirmation unless they would contradict an existing alias.
+ * Runs the evolution loop: a statement in a conversation becomes a card, and a data steward decides
+ * on it. An alias goes live once it does not break questions that are read right today; a caliber
+ * change becomes a draft in metric management, where it is replayed and reviewed by somebody else.
  */
 public final class EvolutionService {
+  /** A rejected change is not proposed again for this long. */
+  static final Duration REJECTION_HOLDS = Duration.ofDays(180);
+
+  /** Longest review note. */
+  public static final int MAX_NOTE = 500;
+
   private final SemanticRepository semantics;
-  private final CaliberGovernance governance;
-  private final QueryService queries;
+  private final ProposalStore store;
+  private final SemanticCheck check;
+  private final CaliberProposals calibers;
   private final Clock clock;
   private final SettlementDetector detector = new SettlementDetector();
-  private final ConflictArbiter arbiter = new ConflictArbiter();
-  private final Map<String, SettlementCard> cards = new ConcurrentHashMap<>();
 
   public EvolutionService(
       SemanticRepository semantics,
-      CaliberGovernance governance,
-      QueryService queries,
+      ProposalStore store,
+      SemanticCheck check,
+      CaliberProposals calibers,
       Clock clock) {
     this.semantics = semantics;
-    this.governance = governance;
-    this.queries = queries;
+    this.store = store;
+    this.check = check;
+    this.calibers = calibers;
     this.clock = clock;
   }
 
-  /** Looks for settlements in a user message; returns the new pending cards. */
-  public List<SettlementCard> observe(String message, Scope scope) {
-    List<SettlementCard> created = new ArrayList<>();
+  // ------------------------------------------------------------------ detecting
+
+  /**
+   * Looks for settlements in a user message. The same change said again adds to its open card.
+   *
+   * @return the cards that wait for a steward because of this message
+   */
+  public List<SettlementCard> observe(String sessionId, String message, Scope scope) {
+    List<SettlementCard> out = new ArrayList<>();
     for (SettlementDetector.Detected d : detector.detect(message, semantics.current(), scope)) {
+      if (d.type() == CardType.METRIC_CALIBER && calibers.includes(condition(d.proposal()))) {
+        continue;
+      }
+      SettlementCard card = open(d, scope);
+      if (card != null) {
+        store.addSource(card.id(), sessionId, scope.userId(), message, now());
+        out.add(card);
+      }
+    }
+    return out;
+  }
+
+  /** The open card for a change, made when there is none; null when it was rejected lately. */
+  private @Nullable SettlementCard open(SettlementDetector.Detected d, Scope scope) {
+    String fingerprint = Hashing.sha256(d.type() + "|" + new TreeMap<>(d.proposal()));
+    Instant at = now();
+    // 两个实例同时发现同一说法时，只有一个能建卡，另一个改为补充来源。
+    for (int attempt = 0; attempt < 2; attempt++) {
+      SettlementCard last =
+          store.latest(scope.tenant(), fingerprint).map(this::settled).orElse(null);
+      if (last != null && last.status().open()) {
+        return last;
+      }
+      if (last != null
+          && last.status() == CardStatus.REJECTED
+          && last.updatedAt().plus(REJECTION_HOLDS).isAfter(at)) {
+        return null;
+      }
       SettlementCard card =
           new SettlementCard(
               Ids.newId("card"),
               d.type(),
               d.title(),
               d.proposal(),
-              message,
+              null,
+              0,
+              0,
               scope.userId(),
               CardStatus.PENDING,
               null,
               null,
-              clock.instant(),
+              null,
+              null,
+              at,
+              at,
               scope.tenant());
-      cards.put(card.id(), card);
-      created.add(card);
+      if (store.insert(card, fingerprint)) {
+        return card;
+      }
     }
-    return created;
+    return null;
   }
 
-  /** The cards of the caller's tenant, oldest first. */
+  // ------------------------------------------------------------------ reviewing
+
+  /** The cards of the caller's tenant: those waiting first, then the latest. */
   public List<SettlementCard> cards(Scope scope) {
-    return cards.values().stream()
-        .filter(c -> c.tenant().equals(scope.tenant()))
-        .sorted(Comparator.comparing(SettlementCard::createdAt))
-        .toList();
+    return store.list(scope.tenant()).stream().map(this::settled).toList();
   }
 
   public SettlementCard card(String id, Scope scope) {
-    SettlementCard c = cards.get(id);
-    if (c == null || !c.tenant().equals(scope.tenant())) {
-      throw new BiException(ErrorCode.NOT_FOUND, "No card " + id);
-    }
-    return c;
+    return store
+        .find(id)
+        .filter(c -> c.tenant().equals(scope.tenant()))
+        .map(this::settled)
+        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "沉淀卡片不存在"));
   }
 
-  /** A steward accepts a card: aliases go live; caliber changes become a draft and are replayed. */
-  public SettlementCard confirm(String id, Scope steward) {
+  /** Checks what an alias would do to known questions and keeps the result on the card. */
+  public SettlementCard check(String id, Scope steward) {
     requireSteward(steward);
-    SettlementCard c = expect(id, CardStatus.PENDING, steward);
-    SettlementCard next =
-        switch (c.type()) {
-          case DIMENSION_VALUE_ALIAS -> applyAlias(c);
-          case METRIC_CALIBER -> draftAndReplay(c, steward);
-        };
-    cards.put(id, next);
-    return next;
-  }
-
-  /** Activates a replayed caliber change. Verified queries on the metric go back to review. */
-  public SettlementCard activate(String id, Scope steward) {
-    SettlementCard c = expect(id, CardStatus.VERIFYING, steward);
-    governance.approve(java.util.Objects.requireNonNull(c.caliber()), steward);
-    SettlementCard next = c.with(CardStatus.ACTIVE, c.caliber(), c.replay());
-    cards.put(id, next);
-    return next;
-  }
-
-  /** Points the metric back to its previous caliber. */
-  public SettlementCard rollback(String id, Scope steward) {
-    SettlementCard c = expect(id, CardStatus.ACTIVE, steward);
-    if (c.type() != CardType.METRIC_CALIBER) {
-      throw new BiException(ErrorCode.CONFLICT, "Only caliber changes can be rolled back");
+    SettlementCard c = pending(id, steward);
+    if (c.type() != CardType.DIMENSION_VALUE_ALIAS) {
+      throw new BiException(ErrorCode.CONFLICT, "口径修改由指标评审试算，不在这里检查");
     }
-    governance.rollback(String.valueOf(c.proposal().get("metric")), steward);
-    SettlementCard next = c.with(CardStatus.ROLLED_BACK, c.caliber(), c.replay());
-    cards.put(id, next);
-    return next;
-  }
-
-  public SettlementCard reject(String id, Scope steward) {
-    requireSteward(steward);
-    SettlementCard c = card(id, steward);
-    if (c.status() != CardStatus.PENDING && c.status() != CardStatus.VERIFYING) {
-      throw new BiException(ErrorCode.CONFLICT, "Card " + id + " is " + c.status());
-    }
-    if (c.caliber() != null) {
-      governance.retire(c.caliber(), steward);
-    }
-    SettlementCard next = c.with(CardStatus.REJECTED, c.caliber(), c.replay());
-    cards.put(id, next);
-    return next;
-  }
-
-  private SettlementCard applyAlias(SettlementCard c) {
-    String dim = String.valueOf(c.proposal().get("dimension"));
-    String value = String.valueOf(c.proposal().get("value"));
-    String alias = String.valueOf(c.proposal().get("alias"));
-    SemanticModel model = semantics.current();
-    for (Dimension d : model.dimensions()) {
-      var existing = d.findValue(alias);
-      if (existing.isPresent() && !existing.get().value().equals(value)) {
-        var outcome =
-            arbiter.decide(
-                new ConflictArbiter.Claim(alias, existing.get().value(), 1.0, true),
-                new ConflictArbiter.Claim(alias, value, 0.6, false));
-        throw new BiException(
-            ErrorCode.CONFLICT,
-            "「" + alias + "」已是「" + existing.get().value() + "」的别名",
-            Map.of("arbiter", outcome.name()));
-      }
-    }
-    Dimension d = model.dimension(dim).orElseThrow();
-    semantics.update(b -> b.putDimension(d.withValueAlias(value, alias)));
-    return c.with(CardStatus.ACTIVE, null, null);
-  }
-
-  private SettlementCard draftAndReplay(SettlementCard c, Scope steward) {
-    String metricKey = String.valueOf(c.proposal().get("metric"));
-    SemanticModel model = semantics.current();
-    Metric metric = model.metric(metricKey).orElseThrow();
-    MetricCaliber base = model.caliber(String.valueOf(metric.defaultCaliber())).orElseThrow();
-    Dataset ds = model.dataset(base.dataset()).orElseThrow();
-    String dim = String.valueOf(c.proposal().get("dimension"));
-    Dataset.DatasetField field =
-        ds.fieldForDimension(dim)
-            .orElseThrow(() ->
-                new BiException(ErrorCode.INCOMPATIBLE_GRAIN, dim + " is not on " + ds.key()));
-    List<FieldFilter> filters = new ArrayList<>(base.filters());
-    filters.add(
-        new FieldFilter(
-            field.key(),
-            String.valueOf(c.proposal().get("op")),
-            List.of(c.proposal().get("value"))));
-    MetricCaliber draft = governance.draftFromDefault(metricKey, filters, c.title());
-    governance.submit(draft.id());
-    ReplayReport replay = replay(metricKey, draft.id(), steward);
-    return c.with(CardStatus.VERIFYING, draft.id(), replay);
+    return replace(c, c.checked(report(c, semantics.current(), steward), now()));
   }
 
   /**
-   * Re-runs the metric's verified queries the tenant may see under the current and the candidate
-   * caliber.
+   * A steward accepts a card. An alias is checked again on the spot: anything the steward has not
+   * seen, or that has no reason next to it, stops it. A caliber change becomes the steward's draft.
+   *
+   * @param note why it is right despite the warnings
    */
-  ReplayReport replay(String metricKey, String caliberId, Scope scope) {
-    SemanticModel current = semantics.current();
-    MetricCaliber candidate = current.caliber(caliberId).orElseThrow();
-    SemanticModel trial =
-        current.toBuilder()
-            .putCaliber(candidate.withStatus(CaliberStatus.ACTIVE, "replay"))
-            .putMetric(current.metric(metricKey).orElseThrow().withDefaultCaliber(caliberId))
-            .build();
-    List<ReplayReport.Row> rows = new ArrayList<>();
-    double max = 0;
-    for (VerifiedQuery vq : current.verifiedQueries(scope.tenant())) {
-      if (vq.disabled() || !vq.metrics().contains(metricKey)) {
-        continue;
-      }
-      SemanticQuery q = queries.parser().parse(vq.query());
-      double before = total(queries.execute(q, current, scope), metricKey);
-      double after = total(queries.execute(q, trial, scope), metricKey);
-      double change = before == 0 ? 0 : (after - before) / Math.abs(before);
-      max = Math.max(max, Math.abs(change));
-      rows.add(new ReplayReport.Row(vq.id(), vq.question(), before, after, change));
+  public SettlementCard confirm(String id, @Nullable String note, Scope steward) {
+    requireSteward(steward);
+    String why = note(note);
+    SettlementCard c = pending(id, steward);
+    return switch (c.type()) {
+      case DIMENSION_VALUE_ALIAS -> applyAlias(c, why, steward);
+      case METRIC_CALIBER -> draft(c, steward);
+    };
+  }
+
+  public SettlementCard reject(String id, @Nullable String note, Scope steward) {
+    requireSteward(steward);
+    SettlementCard c = pending(id, steward);
+    return replace(c, c.decided(CardStatus.REJECTED, steward.userId(), note(note), now()));
+  }
+
+  private SettlementCard applyAlias(SettlementCard c, @Nullable String why, Scope steward) {
+    SemanticModel model = semantics.current();
+    CheckReport report = report(c, model, steward);
+    CheckReport seen = c.check();
+    if (!report.blockers().isEmpty()) {
+      replace(c, c.checked(report, now()));
+      throw new BiException(ErrorCode.CONFLICT, "不能生效：" + String.join("；", report.blockers()));
     }
-    return new ReplayReport(caliberId, rows, max);
+    if (!report.warnings().isEmpty()) {
+      if (seen == null || !report.sameAs(seen)) {
+        replace(c, c.checked(report, now()));
+        throw new BiException(ErrorCode.CONFLICT, "检查结果有更新，请核对后再确认");
+      }
+      if (why == null) {
+        throw new BiException(ErrorCode.CONFLICT, "请填写确认理由");
+      }
+    }
+    // 先占用卡片，再发布语义，避免两位管理员同时处理。发布失败则退回待确认。
+    SettlementCard live =
+        replace(
+            c, c.checked(report, now()).decided(CardStatus.ACTIVE, steward.userId(), why, now()));
+    try {
+      semantics.update(b -> {
+        if (semantics.current().version() != model.version()) {
+          throw new BiException(ErrorCode.CONFLICT, "语义模型已更新，请重新检查后再确认");
+        }
+        return b.putDimension(renamed(c, model));
+      });
+    } catch (RuntimeException e) {
+      store.update(c.checked(report, now()), live);
+      throw e;
+    }
+    return live;
   }
 
-  private static double total(QueryResult r, String metric) {
-    return r.rows().stream()
-        .map(x -> x.get(metric))
-        .filter(Number.class::isInstance)
-        .mapToDouble(x -> ((Number) x).doubleValue())
-        .sum();
+  private CheckReport report(SettlementCard c, SemanticModel model, Scope steward) {
+    TermConflicts.Findings names =
+        TermConflicts.ofValueAlias(
+            model, c.get("dimension"), c.get("value"), c.get("alias"), steward);
+    if (!names.blockers().isEmpty()) {
+      return new CheckReport(
+          model.version(), names.blockers(), List.of(), 0, 0, 0, List.of(), List.of(), now());
+    }
+    SemanticModel next = model.toBuilder().putDimension(renamed(c, model)).build();
+    CheckReport r = check.run(model, next, c.get("alias"), c.evidence(), steward);
+    List<String> warnings = new ArrayList<>(names.warnings());
+    warnings.addAll(r.warnings());
+    return new CheckReport(
+        r.modelVersion(),
+        r.blockers(),
+        warnings,
+        r.total(),
+        r.covering(),
+        r.fixed(),
+        r.broken(),
+        r.changed(),
+        r.checkedAt());
   }
 
-  private SettlementCard expect(String id, CardStatus status, Scope scope) {
+  private static Dimension renamed(SettlementCard c, SemanticModel model) {
+    return model
+        .dimension(c.get("dimension"))
+        .filter(d -> d.findValue(c.get("value")).isPresent())
+        .orElseThrow(() -> new BiException(ErrorCode.CONFLICT, "维度或取值已不存在，请驳回这张卡片"))
+        .withValueAlias(c.get("value"), c.get("alias"));
+  }
+
+  private SettlementCard draft(SettlementCard c, Scope steward) {
+    String caliber = calibers.draft(steward, condition(c.proposal()), c.title());
+    try {
+      return replace(c, c.drafted(caliber, steward.userId(), now()));
+    } catch (BiException e) {
+      calibers.discard(steward, caliber);
+      throw e;
+    }
+  }
+
+  private static CaliberProposals.Condition condition(Map<String, Object> proposal) {
+    return new CaliberProposals.Condition(
+        String.valueOf(proposal.get("metric")),
+        String.valueOf(proposal.get("dimension")),
+        String.valueOf(proposal.get("op")),
+        String.valueOf(proposal.get("value")));
+  }
+
+  // ------------------------------------------------------------------ internals
+
+  /** A card under metric review, brought up to what the review decided. */
+  private SettlementCard settled(SettlementCard c) {
+    String caliber = c.caliber();
+    if (c.status() != CardStatus.VERIFYING || caliber == null) {
+      return c;
+    }
+    CardStatus next =
+        switch (calibers.progress(caliber)) {
+          case OPEN -> CardStatus.VERIFYING;
+          case ADOPTED -> CardStatus.ACTIVE;
+          case DROPPED -> CardStatus.REJECTED;
+        };
+    if (next == CardStatus.VERIFYING) {
+      return c;
+    }
+    SettlementCard done = c.decided(next, c.reviewedBy(), c.reviewNote(), now());
+    return store.update(done, c) ? done : store.find(c.id()).orElse(done);
+  }
+
+  private SettlementCard pending(String id, Scope scope) {
     SettlementCard c = card(id, scope);
-    if (c.status() != status) {
-      throw new BiException(
-          ErrorCode.CONFLICT, "Card " + id + " is " + c.status() + ", expected " + status);
+    if (c.status() == CardStatus.VERIFYING) {
+      throw new BiException(ErrorCode.CONFLICT, "这项口径修改已进入指标评审，请在指标目录中处理");
+    }
+    if (c.status() != CardStatus.PENDING) {
+      throw new BiException(ErrorCode.CONFLICT, "这张卡片已经处理过，请刷新");
     }
     return c;
+  }
+
+  private SettlementCard replace(SettlementCard from, SettlementCard to) {
+    if (!store.update(to, from)) {
+      throw new BiException(ErrorCode.CONFLICT, "这张卡片刚被别人处理过，请刷新后重试");
+    }
+    return to;
+  }
+
+  private static @Nullable String note(@Nullable String note) {
+    String n = note == null ? "" : note.strip();
+    if (n.length() > MAX_NOTE) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "说明最多 " + MAX_NOTE + " 字");
+    }
+    return n.isEmpty() ? null : n;
+  }
+
+  /** Now, to the millisecond, so stored times compare equal when read back. */
+  private Instant now() {
+    return clock.instant().truncatedTo(ChronoUnit.MILLIS);
   }
 
   private static void requireSteward(Scope scope) {
     if (!scope.hasRole(Scope.DATA_STEWARD) && !scope.isAdmin()) {
-      throw new BiException(
-          ErrorCode.PERMISSION_DENIED, "Only data stewards can change the semantic layer");
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "只有数据管理员可以处理沉淀卡片");
     }
   }
 }

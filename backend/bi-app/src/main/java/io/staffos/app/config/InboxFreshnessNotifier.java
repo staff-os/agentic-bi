@@ -82,4 +82,40 @@ final class InboxFreshnessNotifier implements FreshnessNotifier {
               null));
     }
   }
+
+  /** Only those who edit the dataset are told; built-in datasets have nobody to tell. */
+  @Override
+  public void keysRepeated(Dataset dataset, List<String> problems) {
+    DatasetRecord record = datasets.find(dataset.key()).orElse(null);
+    if (record == null) {
+      return;
+    }
+    List<MessageBlock> blocks = new ArrayList<>();
+    blocks.add(MessageBlock.text(null, "数据集「" + dataset.name() + "」的关联表出现重复记录："));
+    for (String p : problems) {
+      blocks.add(MessageBlock.text(null, "· " + p));
+    }
+    blocks.add(MessageBlock.note("影响", "用到这些关联的合计可能偏大，相关回答和图表已显示提醒。请清理重复记录，系统每小时复查一次，恢复后提醒自动消失。"));
+    MessageBody body =
+        new MessageBody(blocks, List.of(new MessageAction("open_dataset", "打开数据集", dataset.key())));
+    Set<String> people = new LinkedHashSet<>(List.of(record.createdBy(), record.updatedBy()));
+    people.removeIf(p -> p.isBlank() || p.equals("system"));
+    for (String user : people) {
+      inbox.add(
+          new InboxMessage(
+              Ids.newId("msg"),
+              record.tenant(),
+              user,
+              InboxMessage.Kind.SYSTEM,
+              null,
+              "joinkey:"
+                  + dataset.key()
+                  + ":"
+                  + LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC),
+              "【系统】数据集「" + dataset.name() + "」的关联表出现重复记录",
+              body,
+              clock.instant(),
+              null));
+    }
+  }
 }

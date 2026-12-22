@@ -9,6 +9,8 @@ export interface DataFreshness {
   latest: string | null
   status: FreshnessStatus | string
   note: string | null
+  /** The query joins a table whose keys are no longer unique, so sums may be too large. */
+  repeatedKeys?: boolean
 }
 
 /** One dataset's freshness, as its page shows it. */
@@ -78,6 +80,11 @@ export function freshnessLine(
       .concat(late.length === 0 ? known.map((f) => `${f.name}：截至 ${shortDay(f.latest)}`) : [])
       .join('\n'),
   }
+}
+
+/** Names of the datasets whose joined tables repeat rows; sums over them may be too large. */
+export function repeatedJoins(list: DataFreshness[] | undefined): string[] {
+  return (list ?? []).filter((f) => f.repeatedKeys).map((f) => f.name)
 }
 
 /** A badge tone for a status. */

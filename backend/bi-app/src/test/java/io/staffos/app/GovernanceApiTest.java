@@ -32,7 +32,14 @@ class GovernanceApiTest extends ApiTestSupport {
         JsonPath.read(
             body(as(get("/api/v1/evolution/cards"), sam)), "$[?(@.status == 'PENDING')].id");
     assertThat(ids).isNotEmpty();
-    mvc.perform(as(post("/api/v1/evolution/cards/" + ids.get(0) + "/confirm"), sam))
+    String card = "/api/v1/evolution/cards/" + ids.get(0);
+    mvc.perform(as(post(card + "/confirm"), sam)).andExpect(status().isConflict());
+    mvc.perform(as(post(card + "/check"), alice)).andExpect(status().isForbidden());
+    mvc.perform(as(post(card + "/check"), sam))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.check.blockers").isEmpty())
+        .andExpect(jsonPath("$.check.warnings").isNotEmpty());
+    mvc.perform(json(post(card + "/confirm"), sam, q("{'note':'业务方确认'}")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("ACTIVE"));
   }

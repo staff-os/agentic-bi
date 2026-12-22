@@ -19,4 +19,11 @@ public interface FreshnessNotifier {
       String dataSourceName,
       io.staffos.semantic.model.Dataset dataset,
       List<String> problems);
+
+  /**
+   * Joined tables of a published dataset no longer have unique keys, so sums may be too large.
+   *
+   * @param problems the joins concerned, one line each, without the repeated values
+   */
+  default void keysRepeated(io.staffos.semantic.model.Dataset dataset, List<String> problems) {}
 }

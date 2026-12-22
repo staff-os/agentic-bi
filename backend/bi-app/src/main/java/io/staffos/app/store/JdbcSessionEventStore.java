@@ -2,10 +2,13 @@ package io.staffos.app.store;
 
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
@@ -19,6 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class JdbcSessionEventStore implements SessionEventStore {
   private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
+  private static final String EVENT =
+      "SELECT session_id, seq, type, payload, created_at FROM session_event";
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private final Clock clock;
@@ -69,18 +74,27 @@ public class JdbcSessionEventStore implements SessionEventStore {
 
   @Override
   public List<SessionEvent> after(String sessionId, long afterSeq) {
-    return jdbc.sql(
-            "SELECT session_id, seq, type, payload, created_at FROM session_event"
-                + " WHERE session_id = ? AND seq > ? ORDER BY seq")
+    return jdbc.sql(EVENT + " WHERE session_id = ? AND seq > ? ORDER BY seq")
         .params(sessionId, afterSeq)
-        .query((rs, n) ->
-            new SessionEvent(
-                rs.getString("session_id"),
-                rs.getLong("seq"),
-                rs.getString("type"),
-                json.readValue(rs.getString("payload"), MAP),
-                rs.getTimestamp("created_at").toInstant()))
+        .query(this::event)
         .list();
+  }
+
+  @Override
+  public Optional<SessionEvent> find(String sessionId, long seq) {
+    return jdbc.sql(EVENT + " WHERE session_id = ? AND seq = ?")
+        .params(sessionId, seq)
+        .query(this::event)
+        .optional();
+  }
+
+  private SessionEvent event(ResultSet rs, int n) throws SQLException {
+    return new SessionEvent(
+        rs.getString("session_id"),
+        rs.getLong("seq"),
+        rs.getString("type"),
+        json.readValue(rs.getString("payload"), MAP),
+        rs.getTimestamp("created_at").toInstant());
   }
 
   @Override
