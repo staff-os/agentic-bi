@@ -1,11 +1,15 @@
 package io.staffos.app.store;
 
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.scheduler.Delivery;
 import io.staffos.scheduler.ReportSchedule;
 import io.staffos.scheduler.ReportScheduler;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -74,6 +78,42 @@ public class JdbcReportStore implements ReportScheduler.Store {
             Timestamp.from(at),
             json.writeValueAsString(outcome))
         .update();
+  }
+
+  /**
+   * 已投递周报的全文。
+   *
+   * @param id 周报标识，用于站内链接
+   * @param plan 所属周报任务
+   * @param firedAt 触发时间
+   * @param outcome 通过审查的内容
+   */
+  public record Report(
+      String id, String plan, Instant firedAt, io.staffos.scheduler.ReportOutcome outcome) {}
+
+  /** 保存一次运行的全文并返回标识。同一次运行再次保存时拒绝，调用方据此避免重复投递。 */
+  String save(String plan, Instant at, io.staffos.scheduler.ReportOutcome outcome) {
+    String id = io.staffos.common.Ids.newId("rep");
+    try {
+      jdbc.sql("INSERT INTO report_document(id,plan_id,fired_at,payload) VALUES(?,?,?,?)")
+          .params(id, plan, Timestamp.from(at), json.writeValueAsString(outcome))
+          .update();
+    } catch (DuplicateKeyException e) {
+      throw new BiException(ErrorCode.CONFLICT, "本次运行已投递，未重复发送");
+    }
+    return id;
+  }
+
+  public Optional<Report> report(String id) {
+    return jdbc.sql("SELECT id,plan_id,fired_at,payload FROM report_document WHERE id=?")
+        .param(id)
+        .query((r, i) ->
+            new Report(
+                r.getString(1),
+                r.getString(2),
+                r.getTimestamp(3).toInstant(),
+                json.readValue(r.getString(4), io.staffos.scheduler.ReportOutcome.class)))
+        .optional();
   }
 
   @Override

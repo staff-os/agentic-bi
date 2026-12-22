@@ -106,7 +106,7 @@ export BI_LLM_API_KEY=your-api-key
 export BI_LLM_TIMEOUT_SECONDS=25
 ~~~
 
-File sources support append, replacement and optional directory refresh. A persistent metadata database lets users confirm pending analysis plans after a restart. Administrators can reject withheld weekly reports or request regeneration with another automated check. See the [operations guide](docs/design/report-operations.md).
+File sources support append, replacement and optional directory refresh. A persistent metadata database lets users confirm pending analysis plans after a restart. Administrators can reject withheld weekly reports or request regeneration with another automated check. Weekly reports can go to WeCom, DingTalk, Feishu or a webhook as well as e-mail; those messages carry a summary and a link to the full report, which requires sign-in. See the [operations guide](docs/design/report-operations.md).
 
 ---
 

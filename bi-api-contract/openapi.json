@@ -1408,6 +1408,9 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "reportId" : {
+            "type" : "string"
+          },
           "scheduleId" : {
             "type" : "string"
           },
@@ -3587,9 +3590,21 @@
       },
       "NewSchedule" : {
         "properties" : {
+          "channels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "cron" : {
             "minLength" : 1,
             "type" : "string"
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "name" : {
             "minLength" : 1,
@@ -4377,6 +4392,30 @@
         },
         "type" : "object"
       },
+      "ReportView" : {
+        "properties" : {
+          "body" : {
+            "type" : "string"
+          },
+          "credibility" : {
+            "type" : "string"
+          },
+          "firedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Request" : {
         "properties" : {
           "applicant" : {
@@ -4587,8 +4626,22 @@
         },
         "type" : "object"
       },
+      "ScheduleOptions" : {
+        "properties" : {
+          "push" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "ScheduleView" : {
         "properties" : {
+          "channels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "cron" : {
             "type" : "string"
           },
@@ -4597,6 +4650,12 @@
           },
           "id" : {
             "type" : "string"
+          },
+          "members" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "name" : {
             "type" : "string"
@@ -4908,6 +4967,12 @@
           },
           "nextAt" : {
             "format" : "date-time",
+            "type" : "string"
+          },
+          "recipient" : {
+            "type" : "string"
+          },
+          "reportId" : {
             "type" : "string"
           },
           "sentAt" : {
@@ -10683,6 +10748,50 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/schedules/options" : {
+      "get" : {
+        "operationId" : "scheduleOptions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScheduleOptions"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/schedules/reports/{id}" : {
+      "get" : {
+        "operationId" : "scheduleReport",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReportView"
                 }
               }
             },

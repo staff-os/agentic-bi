@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -21,6 +22,15 @@ import org.springframework.stereotype.Component;
 
 @Component
 public class MailQueue {
+  /** 投递记录默认返回的条数。 */
+  private static final int RECENT = 50;
+
+  /**
+   * 一条投递记录。
+   *
+   * @param recipient 企业消息的接收人。邮件为空，地址见任务的收件人
+   * @param reportId 所属周报。看板订阅、告警和升级前的邮件为空
+   */
   public record Status(
       long id,
       String state,
@@ -29,7 +39,9 @@ public class MailQueue {
       Instant sentAt,
       Instant nextAt,
       String error,
-      Channel channel) {}
+      Channel channel,
+      @Nullable String recipient,
+      @Nullable String reportId) {}
 
   private record Mail(
       long id,
@@ -38,7 +50,8 @@ public class MailQueue {
       String recipients,
       int attempts,
       Channel channel,
-      String tenant) {}
+      String tenant,
+      @Nullable String report) {}
 
   private final EnterprisePush push;
   private final JdbcClient jdbc;
@@ -93,19 +106,27 @@ public class MailQueue {
   }
 
   public List<Status> history(String plan) {
+    return history(plan, RECENT);
+  }
+
+  public List<Status> history(String plan, int limit) {
     return jdbc.sql(
-            "SELECT id,state,attempts,created_at,sent_at,next_at,last_error,channel FROM report_outbox WHERE schedule_id=? ORDER BY id DESC LIMIT 50")
-        .param(plan)
-        .query((r, i) ->
-            new Status(
-                r.getLong(1),
-                r.getTimestamp(5) != null ? "SENT" : r.getString(2),
-                r.getInt(3),
-                r.getTimestamp(4).toInstant(),
-                instant(r.getTimestamp(5)),
-                instant(r.getTimestamp(6)),
-                r.getString(7),
-                Channel.valueOf(r.getString(8))))
+            "SELECT id,state,attempts,created_at,sent_at,next_at,last_error,channel,recipients,report_id FROM report_outbox WHERE schedule_id=? ORDER BY id DESC LIMIT ?")
+        .params(plan, limit)
+        .query((r, i) -> {
+          Channel channel = Channel.valueOf(r.getString(8));
+          return new Status(
+              r.getLong(1),
+              r.getTimestamp(5) != null ? "SENT" : r.getString(2),
+              r.getInt(3),
+              r.getTimestamp(4).toInstant(),
+              instant(r.getTimestamp(5)),
+              instant(r.getTimestamp(6)),
+              r.getString(7),
+              channel,
+              channel.external() ? r.getString(9) : null,
+              r.getString(10));
+        })
         .list();
   }
 
@@ -128,7 +149,7 @@ public class MailQueue {
   public void dispatch() {
     var batch =
         jdbc.sql(
-                "SELECT id,title,body,recipients,attempts,channel,route_tenant FROM report_outbox WHERE (channel<>'EMAIL' OR ?=1) AND sent_at IS NULL AND state IN ('PENDING','RETRY','SENDING') AND (next_at IS NULL OR next_at<=?) ORDER BY id LIMIT 20")
+                "SELECT id,title,body,recipients,attempts,channel,route_tenant,report_id FROM report_outbox WHERE (channel<>'EMAIL' OR ?=1) AND sent_at IS NULL AND state IN ('PENDING','RETRY','SENDING') AND (next_at IS NULL OR next_at<=?) ORDER BY id LIMIT 20")
             .params(host.isBlank() || from.isBlank() ? 0 : 1, Timestamp.from(clock.instant()))
             .query((r, i) ->
                 new Mail(
@@ -138,7 +159,8 @@ public class MailQueue {
                     r.getString(4),
                     r.getInt(5),
                     Channel.valueOf(r.getString(6)),
-                    r.getString(7)))
+                    r.getString(7),
+                    r.getString(8)))
             .list();
     for (Mail mail : batch) {
       Instant now = clock.instant();
@@ -163,7 +185,8 @@ public class MailQueue {
               mail.channel(),
               mail.title(),
               mail.body(),
-              mail.id());
+              mail.id(),
+              mail.report());
         }
       } catch (MessagingException | RuntimeException | java.io.IOException ex) {
         boolean terminal = mail.attempts() >= 3;

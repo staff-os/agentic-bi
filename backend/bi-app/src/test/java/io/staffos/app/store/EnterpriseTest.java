@@ -70,7 +70,7 @@ class EnterpriseTest {
             null);
     var reader =
         new ExternalSnapshots(
-            new EnterpriseProperties(List.of(api, click), List.of()),
+            new EnterpriseProperties(List.of(api, click), List.of(), null),
             null,
             json,
             new SnapshotDrivers("."));
@@ -108,9 +108,50 @@ class EnterpriseTest {
   @Test
   void sharedChannelOmitsPrivateDetails() throws Exception {
     var route = new Route("t", "alice", Channel.WEBHOOK, url + "team", false);
-    new EnterprisePush(new EnterpriseProperties(List.of(), List.of(route)), json)
-        .send("t", "alice", Channel.WEBHOOK, "薪资", "30000", 1);
+    new EnterprisePush(new EnterpriseProperties(List.of(), List.of(route), null), json)
+        .send("t", "alice", Channel.WEBHOOK, "薪资", "30000", 1, null);
     assertThat(received.get("/team")).contains("智析 BI").doesNotContain("alice", "薪资", "30000");
+  }
+
+  @Test
+  void reportMessagesKeepTheLinkWhenTheyAreShortened() throws Exception {
+    var routes =
+        List.of(
+            new Route("t", "alice", Channel.WECOM, url + "full", true),
+            new Route("t", "alice", Channel.WEBHOOK, url + "hook", false));
+    response.set("{\"errcode\":0}");
+    var push =
+        new EnterprisePush(
+            new EnterpriseProperties(List.of(), routes, "https://bi.example.com"), json);
+    push.send("t", "alice", Channel.WECOM, "周报", "增长".repeat(600), 1, "rep_1");
+    String text = json.readTree(received.get("/full")).at("/text/content").asString();
+    assertThat(text).startsWith("周报\n增长").endsWith("：https://bi.example.com/?report=rep_1");
+    assertThat(text.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(2000);
+    push.send("t", "alice", Channel.WEBHOOK, "周报", "增长 5%", 2, "rep_1");
+    var hook = json.readTree(received.get("/hook"));
+    assertThat(hook.path("link").asString()).isEqualTo("https://bi.example.com/?report=rep_1");
+    assertThat(received.get("/hook")).contains("经营周报").doesNotContain("alice", "5%");
+
+    // 没有访问地址时不发送缺少链接的周报
+    received.clear();
+    var unlinked = new EnterprisePush(new EnterpriseProperties(List.of(), routes, " "), json);
+    assertThatThrownBy(() -> unlinked.send("t", "alice", Channel.WECOM, "周报", "增长", 3, "rep_1"))
+        .isInstanceOf(java.io.IOException.class);
+    assertThat(received).isEmpty();
+  }
+
+  @Test
+  void publicUrlMustBeAPlainWebAddress() {
+    for (String bad :
+        List.of(
+            "bi.example.com",
+            "ftp://bi.example.com",
+            "https://u:p@bi.example.com",
+            "https://bi.example.com/?a=1",
+            "https://bi.example.com/#x")) {
+      assertThatThrownBy(() -> new EnterpriseProperties(List.of(), List.of(), bad))
+          .isInstanceOf(IllegalArgumentException.class);
+    }
   }
 
   @Test
@@ -119,7 +160,8 @@ class EnterpriseTest {
     var settings =
         new EnterpriseProperties(
             List.of(),
-            channels.stream().map(c -> new Route("t", "alice", c, url + c.name(), true)).toList());
+            channels.stream().map(c -> new Route("t", "alice", c, url + c.name(), true)).toList(),
+            null);
     var push = new EnterprisePush(settings, json);
     var jdbc = OperationsTest.database();
     var clock = Clock.systemUTC();

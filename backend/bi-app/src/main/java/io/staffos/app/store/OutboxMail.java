@@ -5,10 +5,11 @@ import io.staffos.monitor.MailOutbox;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
-/** Subscription and alert e-mails go to the same outbox table as scheduled reports. */
+/** The outbox shared by subscriptions, alerts and scheduled reports. */
 @Component
 public class OutboxMail implements MailOutbox {
   private final JdbcClient jdbc;
@@ -30,30 +31,46 @@ public class OutboxMail implements MailOutbox {
   @Override
   public void push(
       String item, String tenant, String user, Channel channel, String title, String text) {
-    jdbc.sql(
-            "INSERT INTO report_outbox(schedule_id,title,body,recipients,created_at,channel,route_tenant) VALUES(?,?,?,?,?,?,?)")
-        .params(
-            item,
-            title.substring(0, Math.min(title.length(), 200)),
-            text,
-            user,
-            Timestamp.from(clock.instant()),
-            channel.name(),
-            tenant)
-        .update();
+    enqueue(new Entry(item, channel, tenant, user, title, text, null));
   }
 
   @Override
   public void send(String itemId, String subject, String body, List<String> emails) {
+    enqueue(new Entry(itemId, Channel.EMAIL, null, String.join(",", emails), subject, body, null));
+  }
+
+  /**
+   * One message to queue.
+   *
+   * @param item subscription, alert or report schedule
+   * @param channel e-mail or an enterprise channel
+   * @param tenant tenant of the route; null for e-mail
+   * @param recipients addresses separated by commas, or one user id
+   * @param title subject, cut to the column's 200 characters
+   * @param text message text
+   * @param report the weekly report it announces, or null
+   */
+  record Entry(
+      String item,
+      Channel channel,
+      @Nullable String tenant,
+      String recipients,
+      String title,
+      String text,
+      @Nullable String report) {}
+
+  void enqueue(Entry e) {
     jdbc.sql(
-            "INSERT INTO report_outbox (schedule_id, title, body, recipients, created_at)"
-                + " VALUES (?, ?, ?, ?, ?)")
+            "INSERT INTO report_outbox(schedule_id,title,body,recipients,created_at,channel,route_tenant,report_id) VALUES(?,?,?,?,?,?,?,?)")
         .params(
-            itemId,
-            subject.length() > 200 ? subject.substring(0, 200) : subject,
-            body,
-            String.join(",", emails),
-            Timestamp.from(clock.instant()))
+            e.item(),
+            e.title().substring(0, Math.min(e.title().length(), 200)),
+            e.text(),
+            e.recipients(),
+            Timestamp.from(clock.instant()),
+            e.channel().name(),
+            e.tenant(),
+            e.report())
         .update();
   }
 }

@@ -178,18 +178,22 @@ public final class ReportScheduler {
                 s.id(),
                 firedAt,
                 Delivery.Status.WITHHELD,
-                "审查未通过，已转人工复核：" + String.join("；", outcome.issues()));
+                "审查未通过，已转人工复核：" + String.join("；", outcome.issues()),
+                null);
       } else {
-        channel.deliver(s, outcome);
+        DeliveryChannel.Receipt receipt = channel.deliver(s, outcome, firedAt);
         d =
             new Delivery(
                 s.id(),
                 firedAt,
                 Delivery.Status.DELIVERED,
-                "已提交发件箱，收件人数  " + s.recipients().size() + "（可信度 " + outcome.credibility() + "）");
+                receipt.summary() + "（可信度 " + outcome.credibility() + "）",
+                receipt.reportId());
       }
     } catch (RuntimeException e) {
-      d = new Delivery(s.id(), firedAt, Delivery.Status.FAILED, String.valueOf(e.getMessage()));
+      d =
+          new Delivery(
+              s.id(), firedAt, Delivery.Status.FAILED, String.valueOf(e.getMessage()), null);
     }
     if (store != null) {
       store.log(d);

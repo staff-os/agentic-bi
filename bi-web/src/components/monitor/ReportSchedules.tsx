@@ -1,25 +1,19 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@heroui/react'
 import { api, type ReviewItem, type Schedule, type MailStatus, type ReportRun } from '../../lib/api'
-import { shortTime } from '../../lib/monitor'
+import { shortTime, type ChannelKey, type Recipient } from '../../lib/monitor'
+import { DELIVERY_STATE, channelLabel, targetProblem } from '../../lib/reports'
 import type { Catalog } from '../../lib/types'
 import { Field } from '../Field'
 import { BiSelect } from '../ui'
+import { ChannelChoice, RecipientPicker } from './RecipientPicker'
+import { ReportRuns } from './ReportDelivery'
 
-const states: Record<string, string> = {
-  PENDING: '等待投递',
-  SENT: '已发送',
-  FAILED: '失败',
-  SENDING: '发送中',
-  RETRY: '等待重试',
-  WITHHELD: '审查未通过',
-  DELIVERED: '已入队',
-}
 const days = ['一', '二', '三', '四', '五', '六', '日']
 const codes = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 type History = { id: string; runs: ReportRun[]; mail: MailStatus[] }
 
-export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
+export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog | null }) {
   const [reviews, setReviews] = useState<ReviewItem[]>([])
   const [decision, setDecision] = useState('')
   const [list, setList] = useState<Schedule[]>([])
@@ -31,7 +25,16 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
   const [detail, setDetail] = useState(true)
   const [metrics, setMetrics] = useState<string[]>([])
   const [dims, setDims] = useState<string[]>([])
+  const [push, setPush] = useState(false)
+  const [people, setPeople] = useState<Recipient[]>([])
+  const [members, setMembers] = useState<string[]>([])
+  const [channels, setChannels] = useState<ChannelKey[]>(['email'])
+  const mail = channels.includes('email')
   useEffect(() => {
+    api.schedules.options().then(
+      (o) => setPush(o.push),
+      () => setPush(false),
+    )
     api.schedules.reviews().then(setReviews, (e: Error) => setError(e.message))
     api.schedules.list().then(setList, (e: Error) => setError(e.message))
   }, [])
@@ -61,7 +64,7 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
     <section aria-label="经营周报" className="flex min-w-0 flex-col gap-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted">
-          按创建人的数据权限生成上周报告，审查通过后进入邮件发件箱。
+          按创建人的数据权限生成上周报告，审查通过后按所选渠道投递。
         </p>
         <Button
           size="sm"
@@ -107,10 +110,10 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
                   const result = await api.schedules.decide(item.id, approve, note)
                   setDecision(
                     result.state === 'DELIVERED'
-                      ? '已通过校验，邮件已入队'
+                      ? '已通过校验，周报已入队'
                       : result.state === 'WITHHELD'
                         ? '再次校验未通过，已生成新的复核记录'
-                        : '已驳回，未发送邮件',
+                        : '已驳回，周报未发送',
                   )
                 }, item.scheduleId)
               }
@@ -131,12 +134,21 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
                 setError('请至少选择一个指标')
                 return
               }
+              const problem = targetProblem(channels, members, people)
+              if (problem) {
+                setError(problem)
+                return
+              }
               void act(async () => {
                 await api.schedules.create({
                   name: value('title'),
-                  recipients: value('recipients')
-                    .split(/[,，]/)
-                    .map((s) => s.trim()),
+                  recipients: mail
+                    ? value('recipients')
+                        .split(/[,，]/)
+                        .map((s) => s.trim())
+                    : [],
+                  channels,
+                  members: channels.some((c) => c !== 'email') ? members : [],
                   cron: ['0', Number(m), Number(h), '*', '*', value('day')].join(' '),
                   variables: {
                     title: value('title'),
@@ -149,6 +161,8 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
                 setMetrics([])
                 setDims([])
                 setDetail(true)
+                setMembers([])
+                setChannels(['email'])
               })
             }}
           >
@@ -247,20 +261,55 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
                   {(id) => <input id={id} name="time" type="time" defaultValue="09:00" required />}
                 </Field>
               </div>
-              <Field
-                label="收件邮箱"
-                hint="多个地址用逗号分隔。收件人将看到你有权查看的报告内容，请确认分享范围。"
-              >
-                {(id, h) => (
-                  <input
-                    id={id}
-                    name="recipients"
-                    required
-                    aria-describedby={h}
-                    placeholder="team@example.com"
-                  />
+            </fieldset>
+            <fieldset disabled={busy}>
+              <legend>接收人与渠道</legend>
+              <div className="flex flex-col gap-3">
+                <p className="text-xs text-muted">
+                  所有接收人看到的都是按你的数据权限生成的内容，请确认分享范围。
+                </p>
+                {push ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs">企业消息接收人</span>
+                    <RecipientPicker
+                      onRoutes={setPeople}
+                      me={me}
+                      value={members}
+                      channels={[]}
+                      onChange={setMembers}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted">
+                    管理员尚未配置站内链接的访问地址，目前只能发送邮件。
+                  </p>
                 )}
-              </Field>
+                <ChannelChoice
+                  inbox={false}
+                  people={push ? people : []}
+                  recipients={members}
+                  value={channels}
+                  onChange={setChannels}
+                />
+                {channels.some((c) => c !== 'email') && (
+                  <p className="text-xs text-muted">
+                    企业消息只包含摘要和站内链接，完整周报需登录后查看。
+                  </p>
+                )}
+                {mail && (
+                  <Field label="收件邮箱" hint="多个地址用逗号分隔，邮件包含完整周报。">
+                    {(id, h) => (
+                      <input
+                        id={id}
+                        name="recipients"
+                        required
+                        aria-describedby={h}
+                        placeholder="team@example.com"
+                      />
+                    )}
+                  </Field>
+                )}
+              </div>
             </fieldset>
             <Button type="submit" size="sm" variant="primary" isDisabled={busy}>
               保存周报
@@ -296,7 +345,8 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
               : ' · 摘要'}
           </p>
           <p className="break-all text-xs text-muted">
-            {s.owner} · {s.recipients.join('，')}
+            {s.owner} · {s.channels.map(channelLabel).join('、')} ·{' '}
+            {[...s.recipients, ...s.members].join('，')}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -329,7 +379,7 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
           </div>
           {confirm === s.id && (
             <div className="flex items-center gap-2">
-              <span>删除「{s.name}」？已入队邮件仍将投递。</span>
+              <span>删除「{s.name}」？已入队的消息仍将投递，周报全文会一并删除。</span>
               <Button
                 size="sm"
                 isDisabled={busy}
@@ -343,38 +393,12 @@ export function ReportSchedules({ catalog }: { catalog: Catalog | null }) {
             </div>
           )}
           {history?.id === s.id && (
-            <div
-              className="flex flex-col gap-2 border-t border-separator pt-3 text-xs"
-              role="status"
-            >
-              <h4>邮件投递</h4>
-              {!history.mail.length && <p>暂无邮件</p>}
-              {history.mail.map((row) => (
-                <div key={row.id} className="bi-num flex flex-wrap items-center gap-2">
-                  <span>
-                    {shortTime(row.createdAt)} · {states[row.state]} · 尝试 {row.attempts} 次{' '}
-                    {row.error} {row.sentAt && '送达服务器 ' + shortTime(row.sentAt)}{' '}
-                    {row.state === 'RETRY' && '下次 ' + shortTime(row.nextAt)}
-                  </span>
-                  {row.state === 'FAILED' && (
-                    <Button
-                      size="sm"
-                      isDisabled={busy}
-                      onPress={() => void act(() => api.schedules.retry(s.id, row.id), s.id)}
-                    >
-                      重新投递
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <h4>运行历史</h4>
-              {!history.runs.length && <p>暂无运行记录</p>}
-              {history.runs.map((run, i) => (
-                <p className="bi-num" key={run.firedAt + i}>
-                  {shortTime(run.firedAt)} · {states[run.status]} · {run.detail}
-                </p>
-              ))}
-            </div>
+            <ReportRuns
+              runs={history.runs}
+              messages={history.mail}
+              busy={busy}
+              onRetry={(id) => void act(() => api.schedules.retry(s.id, id), s.id)}
+            />
           )}
         </article>
       ))}
@@ -394,14 +418,8 @@ export function MonitorMail({ id }: { id: string }) {
       {err && <p role="alert">{err}</p>}
       {messages.map((m) => (
         <p className="bi-num text-xs" key={m.id}>
-          {{
-            EMAIL: '邮件',
-            WECOM: '企业微信',
-            DINGTALK: '钉钉',
-            FEISHU: '飞书',
-            WEBHOOK: 'Webhook',
-          }[m.channel] ?? m.channel}{' '}
-          · {shortTime(m.createdAt)} · {states[m.state]} · 尝试 {m.attempts} 次 {m.error}{' '}
+          {channelLabel(m.channel)} · {shortTime(m.createdAt)} · {DELIVERY_STATE[m.state]} · 尝试{' '}
+          {m.attempts} 次 {m.error}{' '}
           {m.state === 'FAILED' && (
             <Button
               size="sm"

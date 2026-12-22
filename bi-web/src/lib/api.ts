@@ -91,6 +91,7 @@ import type {
   Widget,
 } from './dashboard'
 import type {
+  ChannelKey,
   InboxMessage,
   ItemKind,
   MessageKind,
@@ -374,6 +375,10 @@ export interface Schedule {
   enabled: boolean
   owner: string
   recipients: string[]
+  /** Where the report goes: email and the enterprise channels. */
+  channels: ChannelKey[]
+  /** Users who get the enterprise messages. */
+  members: string[]
   variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
 }
 export interface ReviewItem {
@@ -394,6 +399,16 @@ export interface ReportRun {
   firedAt: string
   status: string
   detail: string
+  /** The full report, when one was delivered. */
+  reportId?: string | null
+}
+export interface ReportText {
+  id: string
+  title: string
+  owner: string
+  firedAt: string
+  credibility: string
+  body: string
 }
 export interface MailStatus {
   channel: string
@@ -404,6 +419,9 @@ export interface MailStatus {
   sentAt?: string
   nextAt?: string
   error?: string
+  /** Who gets the enterprise message; absent for e-mail. */
+  recipient?: string | null
+  reportId?: string | null
 }
 
 function scheduleApi() {
@@ -417,7 +435,11 @@ function scheduleApi() {
         method: 'POST',
         body: JSON.stringify({ approve, note }),
       }),
-    create: (s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients'>) =>
+    options: () => call<{ push: boolean }>(base + '/options'),
+    report: (id: string) => call<ReportText>(base + '/reports/' + encodeURIComponent(id)),
+    create: (
+      s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients' | 'channels' | 'members'>,
+    ) =>
       call<Schedule>(base, {
         method: 'POST',
         body: JSON.stringify({ ...s, zone: 'Asia/Shanghai', skill: 'weekly-business-report' }),

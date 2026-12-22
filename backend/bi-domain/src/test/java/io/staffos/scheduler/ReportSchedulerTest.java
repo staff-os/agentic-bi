@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.common.Scope;
+import io.staffos.monitor.Channel;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -37,10 +38,18 @@ class ReportSchedulerTest {
         }
       };
   private final List<String> sent = new ArrayList<>();
+  private final List<Instant> runs = new ArrayList<>();
   private final AtomicReference<ReportOutcome> next =
       new AtomicReference<>(new ReportOutcome(true, "经营周报", "...", "HIGH", List.of()));
   private final ReportScheduler scheduler =
-      new ReportScheduler(clock, s -> next.get(), (s, o) -> sent.add(s.id() + ":" + o.title()));
+      new ReportScheduler(
+          clock,
+          s -> next.get(),
+          (s, o, at) -> {
+            sent.add(s.id() + ":" + o.title());
+            runs.add(at);
+            return new DeliveryChannel.Receipt("rep_1", "已入队");
+          });
 
   private static Instant at(int day, int hour, int minute) {
     return java.time.LocalDateTime.of(2026, 12, day, hour, minute).toInstant(ZoneOffset.ofHours(8));
@@ -58,7 +67,9 @@ class ReportSchedulerTest {
         Map.of(),
         List.of("ops@example.com"),
         true,
-        created);
+        created,
+        List.of(Channel.EMAIL),
+        List.of());
   }
 
   @Test
@@ -73,6 +84,12 @@ class ReportSchedulerTest {
         .satisfies(d -> assertThat(d.status()).isEqualTo(Delivery.Status.DELIVERED));
     assertThat(scheduler.tick()).isEmpty();
     assertThat(sent).containsExactly("s1:经营周报");
+    assertThat(runs).containsExactly(at(21, 9, 0));
+    assertThat(scheduler.deliveries("s1").getFirst())
+        .satisfies(d -> {
+          assertThat(d.reportId()).isEqualTo("rep_1");
+          assertThat(d.detail()).isEqualTo("已入队（可信度 HIGH）");
+        });
   }
 
   @Test
@@ -91,6 +108,7 @@ class ReportSchedulerTest {
     Delivery d = scheduler.runNow("s3");
     assertThat(d.status()).isEqualTo(Delivery.Status.WITHHELD);
     assertThat(d.detail()).contains("GMV 数字与证据不符");
+    assertThat(d.reportId()).isNull();
     assertThat(sent).isEmpty();
   }
 
@@ -102,7 +120,7 @@ class ReportSchedulerTest {
             s -> {
               throw new IllegalStateException("warehouse down");
             },
-            (s, o) -> {});
+            (s, o, at) -> new DeliveryChannel.Receipt(null, ""));
     broken.register(weekly("s4", at(14, 10, 0)));
     assertThat(broken.runNow("s4").status()).isEqualTo(Delivery.Status.FAILED);
     assertThat(broken.deliveries("s4")).hasSize(1);
@@ -122,7 +140,9 @@ class ReportSchedulerTest {
             paused.variables(),
             paused.recipients(),
             false,
-            paused.createdAt()));
+            paused.createdAt(),
+            List.of(Channel.EMAIL),
+            List.of()));
     now.set(at(21, 12, 0));
     assertThat(scheduler.tick()).isEmpty();
     assertThatThrownBy(() ->
@@ -137,7 +157,9 @@ class ReportSchedulerTest {
                     Map.of(),
                     List.of(),
                     true,
-                    at(1, 0, 0))))
+                    at(1, 0, 0),
+                    List.of(Channel.EMAIL),
+                    List.of())))
         .hasMessageContaining("cron");
   }
 }

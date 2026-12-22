@@ -1,7 +1,9 @@
 package io.staffos.app.web;
 
 import io.staffos.agent.AgentService;
+import io.staffos.app.store.JdbcReportStore;
 import io.staffos.app.store.MailQueue;
+import io.staffos.app.store.ReportRecipients;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Ids;
@@ -14,8 +16,11 @@ import io.staffos.scheduler.ReportScheduler;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -28,19 +33,28 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/schedules")
 public class ScheduleController {
+  /** One run can queue a message per member and channel, so this covers more than the last run. */
+  private static final int MAX_MESSAGES = 500;
+
   private final ReportScheduler scheduler;
   private final Clock clock;
 
   private final AgentService agent;
   private final MailQueue mail;
   private final io.staffos.app.store.ReportReviews reviews;
+  private final ReportRecipients targets;
+  private final JdbcReportStore reports;
 
   public ScheduleController(
       ReportScheduler scheduler,
       Clock clock,
       AgentService agent,
       MailQueue mail,
-      io.staffos.app.store.ReportReviews reviews) {
+      io.staffos.app.store.ReportReviews reviews,
+      ReportRecipients targets,
+      JdbcReportStore reports) {
+    this.targets = targets;
+    this.reports = reports;
     this.reviews = reviews;
     this.mail = mail;
     this.agent = agent;
@@ -56,7 +70,9 @@ public class ScheduleController {
    * @param cron cron expression (seconds first)
    * @param zone time zone
    * @param variables plan variables
-   * @param recipients addresses
+   * @param recipients e-mail addresses, when e-mail is selected
+   * @param channels email, wecom, dingtalk, feishu or webhook; e-mail when absent
+   * @param members users who get the enterprise messages, when an enterprise channel is selected
    */
   public record NewSchedule(
       @NotBlank String name,
@@ -64,7 +80,29 @@ public class ScheduleController {
       @NotBlank String cron,
       String zone,
       Map<String, Object> variables,
-      List<String> recipients) {}
+      List<String> recipients,
+      @Nullable List<String> channels,
+      @Nullable List<String> members) {}
+
+  /**
+   * What the deployment allows.
+   *
+   * @param push reports can go to enterprise channels: the address for in-app links is configured
+   */
+  public record ScheduleOptions(boolean push) {}
+
+  /**
+   * A delivered report in full.
+   *
+   * @param id id, as in the link of an enterprise message
+   * @param title title
+   * @param owner whose permissions it was computed with
+   * @param firedAt the run
+   * @param credibility review credibility
+   * @param body full text
+   */
+  public record ReportView(
+      String id, String title, String owner, Instant firedAt, String credibility, String body) {}
 
   /**
    * A schedule as listed.
@@ -75,6 +113,11 @@ public class ScheduleController {
    * @param cron cron
    * @param next next fire time
    * @param owner owner user id
+   * @param enabled whether it runs on schedule
+   * @param variables plan variables
+   * @param recipients e-mail addresses
+   * @param channels where the report goes
+   * @param members users who get the enterprise messages
    */
   public record ScheduleView(
       String id,
@@ -85,7 +128,29 @@ public class ScheduleController {
       String owner,
       boolean enabled,
       Map<String, Object> variables,
-      List<String> recipients) {}
+      List<String> recipients,
+      List<String> channels,
+      List<String> members) {}
+
+  private ScheduleView view(ReportSchedule s) {
+    return new ScheduleView(
+        s.id(),
+        s.name(),
+        s.skill(),
+        s.cron(),
+        scheduler.next(s).toInstant().toString(),
+        s.owner().userId(),
+        s.enabled(),
+        s.variables(),
+        s.recipients(),
+        s.channels().stream().map(c -> c.name().toLowerCase(Locale.ROOT)).toList(),
+        s.members());
+  }
+
+  @GetMapping("/options")
+  public ScheduleOptions scheduleOptions() {
+    return new ScheduleOptions(targets.pushReady());
+  }
 
   @GetMapping
   public List<ScheduleView> list() {
@@ -93,17 +158,7 @@ public class ScheduleController {
     return scheduler.schedules().stream()
         .filter(s -> s.owner().tenant().equals(scope.tenant()))
         .filter(s -> scope.isAdmin() || s.owner().userId().equals(scope.userId()))
-        .map(s ->
-            new ScheduleView(
-                s.id(),
-                s.name(),
-                s.skill(),
-                s.cron(),
-                scheduler.next(s).toInstant().toString(),
-                s.owner().userId(),
-                s.enabled(),
-                s.variables(),
-                s.recipients()))
+        .map(this::view)
         .toList();
   }
 
@@ -118,7 +173,7 @@ public class ScheduleController {
     if (!"weekly-business-report".equals(req.skill()) || req.name().length() > 100) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请检查周报名称或类型");
     }
-    MailQueue.validate(req.recipients());
+    var to = targets.check(scope.tenant(), req.channels(), req.recipients(), req.members());
     var options = req.variables() == null ? Map.<String, Object>of() : req.variables();
     var requestOptions = new java.util.LinkedHashMap<>(options);
     requestOptions.putIfAbsent("title", req.name());
@@ -143,19 +198,40 @@ public class ScheduleController {
                 req.cron(),
                 req.zone() == null ? clock.getZone().getId() : req.zone(),
                 vars,
-                req.recipients(),
+                to.emails(),
                 true,
-                clock.instant()));
-    return new ScheduleView(
-        s.id(),
-        s.name(),
-        s.skill(),
-        s.cron(),
-        scheduler.next(s).toInstant().toString(),
-        scope.userId(),
-        s.enabled(),
-        s.variables(),
-        s.recipients());
+                clock.instant(),
+                to.channels(),
+                to.members()));
+    return view(s);
+  }
+
+  /** The full report, for its owner, the tenant's admins and the schedule's message recipients. */
+  @GetMapping("/reports/{id}")
+  public ReportView scheduleReport(@PathVariable String id) {
+    Scope scope = CurrentScope.get();
+    var report = reports.report(id).orElseThrow(ScheduleController::noReport);
+    ReportSchedule s =
+        scheduler.schedules().stream()
+            .filter(x -> x.id().equals(report.plan()))
+            .filter(x -> x.owner().tenant().equals(scope.tenant()))
+            .filter(x ->
+                scope.isAdmin()
+                    || x.owner().userId().equals(scope.userId())
+                    || x.members().contains(scope.userId()))
+            .findFirst()
+            .orElseThrow(ScheduleController::noReport);
+    return new ReportView(
+        id,
+        report.outcome().title(),
+        s.owner().userId(),
+        report.firedAt(),
+        report.outcome().credibility(),
+        report.outcome().body());
+  }
+
+  private static BiException noReport() {
+    return new BiException(ErrorCode.NOT_FOUND, "周报不存在、已删除或无权查看");
   }
 
   public record Decision(
@@ -199,7 +275,7 @@ public class ScheduleController {
   @GetMapping("/{id}/mail")
   public List<MailQueue.Status> messages(@PathVariable String id) {
     own(id);
-    return mail.history(id);
+    return mail.history(id, MAX_MESSAGES);
   }
 
   @PostMapping("/{id}/mail/{mailId}/retry")

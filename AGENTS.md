@@ -57,6 +57,8 @@
 
 第四阶段回归 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
 
+修改周报投递渠道、发件箱或周报全文访问时，回归 ReportPushApiTest、EnterpriseTest、OperationsTest、reports.test.ts 和 @report-push。企业消息不得包含摘要以外的周报内容，全文只对创建者、同租户管理员和任务的接收人开放。
+
 影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
 
 已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SemanticModelTest、verified.test.ts 和 @verified-question。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。

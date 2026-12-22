@@ -31,6 +31,7 @@ bi:
         username: bi_reader
         password: "${HIVE_PASSWORD}"
         query: SELECT day_id, amount FROM orders LIMIT 1000
+    public-url: https://bi.example.com/
     routes:
       - tenant: "t1"
         recipient: sam
@@ -80,11 +81,13 @@ JDBC 驱动和依赖由管理员按授权自行提供，放在各自目录第一
 
 ## 企业消息
 
-订阅看板和指标告警均可选择 WECOM（企业微信）、DINGTALK（钉钉）、FEISHU（飞书）、WEBHOOK。每个租户、用户标识及渠道绑定一条地址。仅当所有收件人均绑定了渠道时可勾选。变更收件人后应取消不再适用的渠道。服务器会重新校验绑定。
+订阅看板、指标告警和经营周报均可选择 WECOM（企业微信）、DINGTALK（钉钉）、FEISHU（飞书）、WEBHOOK。每个租户、用户标识及渠道绑定一条地址。仅当所有收件人均绑定了渠道时可勾选。变更收件人后应取消不再适用的渠道。服务器会重新校验绑定。
 
-默认只发通用提醒，建议同时选择消息中心。仅当接收端所有成员都有权查看该收件人的数据时，才能开启 include-details，此时按收件人权限生成摘要，机器人长消息会截断。地址由服务端读取，不允许用户在表单内填写。群机器人的成员管理由外部平台负责，未实现签名型机器人协议。通用 Webhook 接收 JSON，包含 id、title、body，开启详情后另含 recipient。
+默认只发通用提醒，建议同时选择消息中心。仅当接收端所有成员都有权查看该收件人的数据时，才能开启 include-details，此时按收件人权限生成摘要，机器人长消息会截断。地址由服务端读取，不允许用户在表单内填写。群机器人的成员管理由外部平台负责，未实现签名型机器人协议。通用 Webhook 接收 JSON，包含 id、title、body，开启详情后另含 recipient，经营周报另含 link。
 
-消息进入 report_outbox，独立于 SMTP 启用。机器人需返回 HTTP 成功状态和业务成功码，通用 Webhook 以 HTTP 2xx 为成功，消费端可按 id 去重。失败后按 1、2、4 分钟退避，累计 4 次失败后可以在运行记录手动重试。外部系统可能已处理超时请求，投递不保证严格一次。经营周报沿用原邮件流程。
+经营周报需要先设置 public-url，即用户在浏览器中打开智析 BI 的完整地址，平台部署时包含挂载路径，例如 https://portal.example.com/apps/bi/。地址须为 http 或 https，不含账号、参数和锚点，格式错误会阻止服务启动。未设置时周报只能发邮件，看板订阅和告警不受影响。周报内容按创建者而非接收人的权限生成，开启 include-details 后，机器人所在群的成员都能看到结论摘要。规则见[周报投递渠道](report-operations.md#投递渠道)。
+
+消息进入 report_outbox，独立于 SMTP 启用。机器人需返回 HTTP 成功状态和业务成功码，通用 Webhook 以 HTTP 2xx 为成功，消费端可按 id 去重。失败后按 1、2、4 分钟退避，累计 4 次失败后可以在运行记录手动重试。外部系统可能已处理超时请求，投递不保证严格一次。
 
 ## 部门与审批
 
@@ -99,4 +102,4 @@ JDBC 驱动和依赖由管理员按授权自行提供，放在各自目录第一
 
 ## 验证
 
-后端执行 Maven verify，关注 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、PermissionApiTest、OperationsTest。前端执行 npm run check 和 npm run build。浏览器回归选择 @phase-four，使用本地隔离元库，在浅色与深色下检查对话、研报、组件定位和跨用户审批。外部快照场景 @snapshot-refresh 在回环地址启动替身，端口默认 18089，可用 E2E_SNAPSHOT_PORT 修改。企业推送只使用本地测试接收器，不向真实群发消息。
+后端执行 Maven verify，关注 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、ReportPushApiTest、PermissionApiTest、OperationsTest。前端执行 npm run check 和 npm run build。浏览器回归选择 @phase-four，使用本地隔离元库，在浅色与深色下检查对话、研报、组件定位和跨用户审批。外部快照场景 @snapshot-refresh 在回环地址启动替身，端口默认 18089，可用 E2E_SNAPSHOT_PORT 修改。周报推送场景 @report-push 的机器人替身默认使用 18090 端口，可用 E2E_PUSH_PORT 修改。企业推送只使用本地测试接收器，不向真实群发消息。

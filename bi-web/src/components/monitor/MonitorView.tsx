@@ -195,7 +195,7 @@ export function MonitorView({
       </div>
 
       {kind === 'REPORT' ? (
-        <ReportSchedules catalog={canCreate ? catalog : null} />
+        <ReportSchedules me={me} catalog={canCreate ? catalog : null} />
       ) : (
         <>
           {notice && (

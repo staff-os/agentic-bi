@@ -23,6 +23,7 @@ import { DatasetsView } from './components/dataset/DatasetsView'
 import { InboxView } from './components/monitor/InboxView'
 import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
+import { ReportDialog } from './components/monitor/ReportDelivery'
 import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
@@ -31,6 +32,7 @@ import { api, auth } from './lib/api'
 import { currentTheme } from './lib/chartTheme'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
+import { reportTarget } from './lib/reports'
 import {
   applyPortalTheme,
   createPortalBridge,
@@ -271,7 +273,9 @@ export function App() {
   const [portalError, setPortalError] = useState<string | null>(null)
   // A shared dashboard link (?dashboard=…&view=…) opens that dashboard first.
   const [link] = useState(() => linkTarget(window.location.search))
-  const [tab, setTab] = useState<Tab>(link ? 'dashboard' : 'chat')
+  // A link in an enterprise message (?report=…) opens that weekly report after sign-in.
+  const [report, setReport] = useState(() => reportTarget(window.location.search))
+  const [tab, setTab] = useState<Tab>(link ? 'dashboard' : report ? 'monitor' : 'chat')
   // Clicking a tab again starts it over (e.g. back to the data source list).
   const [visit, setVisit] = useState(0)
   // A question picked elsewhere (e.g. after publishing a dataset) to ask in 问数.
@@ -834,6 +838,15 @@ export function App() {
           {org ? orgContent : mineContent}
         </div>
       </div>
+      {report && (
+        <ReportDialog
+          id={report}
+          onClose={() => {
+            setReport(null)
+            window.history.replaceState(null, '', window.location.pathname)
+          }}
+        />
+      )}
     </div>
   )
 }

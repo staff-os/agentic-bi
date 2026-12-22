@@ -18,6 +18,27 @@ bi:
         url: http://127.0.0.1:${E2E_SNAPSHOT_PORT:18089}/stocks
         password: fixture-only
         refresh: PT2S
+    # 企业推送场景：机器人是浏览器测试在回环地址上启动的替身，不启动时消息只会等待重试。
+    public-url: http://localhost:${server.port:18080}/
+    routes:
+      - tenant: t1
+        recipient: sam
+        channel: WECOM
+        url: http://127.0.0.1:${E2E_PUSH_PORT:18090}/wecom
+        include-details: true
+      - tenant: t1
+        recipient: sam
+        channel: DINGTALK
+        url: http://127.0.0.1:${E2E_PUSH_PORT:18090}/dingtalk
+        include-details: true
+      - tenant: t1
+        recipient: sam
+        channel: FEISHU
+        url: http://127.0.0.1:${E2E_PUSH_PORT:18090}/feishu
+        include-details: false
+  # 未配置 SMTP 主机，邮件只入队，不会向外发送。
+  smtp:
+    interval: PT1S
   security:
     jwt-secret: e2e-only-secret-change-me-0123456789abcdef
   limits:

@@ -87,16 +87,18 @@ export function RecipientPicker({
   )
 }
 
-/** The inbox and e-mail checkboxes. */
+/** The channel checkboxes; weekly reports have no inbox message. */
 export function ChannelChoice({
   people,
   recipients,
   value,
+  inbox = true,
   onChange,
 }: {
   people: Recipient[]
   recipients: string[]
   value: ChannelKey[]
+  inbox?: boolean
   onChange: (next: ChannelKey[]) => void
 }) {
   const available = commonRoutes(recipients, people)
@@ -104,10 +106,16 @@ export function ChannelChoice({
     onChange(value.includes(c) ? value.filter((x) => x !== c) : [...value, c])
   return (
     <div className="bi-choice-group flex-wrap">
-      <label className="bi-choice">
-        <input type="checkbox" checked={value.includes('inbox')} onChange={() => toggle('inbox')} />
-        消息中心
-      </label>
+      {inbox && (
+        <label className="bi-choice">
+          <input
+            type="checkbox"
+            checked={value.includes('inbox')}
+            onChange={() => toggle('inbox')}
+          />
+          消息中心
+        </label>
+      )}
       <label className="bi-choice">
         <input type="checkbox" checked={value.includes('email')} onChange={() => toggle('email')} />
         邮件

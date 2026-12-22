@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.monitor.Channel;
 import io.staffos.scheduler.Delivery;
 import io.staffos.scheduler.ReportOutcome;
 import io.staffos.scheduler.ReportSchedule;
@@ -48,16 +49,30 @@ class OperationsTest {
             new ClassPathResource("db/migration/V14__operations.sql"),
             new ClassPathResource("db/migration/V15__workflows.sql"),
             new ClassPathResource("db/migration/V6__permissions.sql"),
-            new ClassPathResource("db/migration/V19__enterprise.sql"))
+            new ClassPathResource("db/migration/V19__enterprise.sql"),
+            new ClassPathResource("db/migration/V22__report_push.sql"))
         .execute(db);
     return JdbcClient.create(db);
+  }
+
+  /** 只发邮件的部署：没有机器人绑定，也没有访问地址。 */
+  private OutboxDeliveryChannel outbox() {
+    var json = JsonMapper.builder().build();
+    var push =
+        new EnterprisePush(
+            new io.staffos.app.config.EnterpriseProperties(List.of(), List.of(), null), json);
+    return new OutboxDeliveryChannel(
+        jdbc,
+        new OutboxMail(jdbc, clock, push),
+        new JdbcReportStore(jdbc, json),
+        new ReportRecipients(new JdbcUserDirectory(jdbc), push, clock));
   }
 
   private ReportScheduler scheduler() {
     return new ReportScheduler(
         clock,
         s -> new ReportOutcome(true, s.name(), "正文", "HIGH", List.of()),
-        new OutboxDeliveryChannel(jdbc, clock),
+        outbox(),
         new JdbcReportStore(jdbc, JsonMapper.builder().build()));
   }
 
@@ -74,7 +89,9 @@ class OperationsTest {
             Map.of("metrics", List.of("traffic")),
             List.of("a@example.org"),
             true,
-            clock.instant().minusSeconds(7200));
+            clock.instant().minusSeconds(7200),
+            List.of(Channel.EMAIL),
+            List.of());
     scheduler().register(s);
     var node = scheduler();
     assertThat(node.schedules()).containsExactly(s);
@@ -94,10 +111,59 @@ class OperationsTest {
   }
 
   @Test
+  void plansStoredBeforeChannelsExistedStillSendMailOnly() {
+    var node = scheduler();
+    jdbc.sql("INSERT INTO report_plan(id,payload,enabled,cursor_at) VALUES('old',?,TRUE,?)")
+        .params(
+            "{\"id\":\"old\",\"name\":\"周报\",\"owner\":{\"tenant\":\"t\",\"workspace\":\"w\",\"userId\":\"u\",\"roles\":[\"analyst\"],\"attributes\":{},\"clearance\":1},\"skill\":\"weekly-business-report\",\"cron\":\"0 0 9 * * MON\",\"zone\":\"UTC\",\"variables\":{},\"recipients\":[\"a@example.org\"],\"enabled\":true,\"createdAt\":\"2026-12-14T08:00:00Z\"}",
+            java.sql.Timestamp.from(clock.instant()))
+        .update();
+    var plan = node.schedules().getFirst();
+    assertThat(plan.channels()).containsExactly(Channel.EMAIL);
+    assertThat(plan.members()).isEmpty();
+    assertThat(node.runNow("old").detail()).isEqualTo("已提交发件箱，收件人数  1（可信度 HIGH）");
+    assertThat(
+            jdbc.sql("SELECT channel||':'||recipients||':'||body FROM report_outbox")
+                .query(String.class)
+                .list())
+        .containsExactly("EMAIL:a@example.org:正文");
+  }
+
+  @Test
+  void theSameRunIsNeverQueuedTwice() {
+    var plan =
+        new ReportSchedule(
+            "p",
+            "周报",
+            new Scope("t", "w", "u", Set.of("analyst"), Map.of(), 1),
+            "weekly-business-report",
+            "0 0 9 * * MON",
+            "UTC",
+            Map.of(),
+            List.of("a@example.org"),
+            true,
+            clock.instant(),
+            List.of(Channel.EMAIL),
+            List.of());
+    scheduler().register(plan);
+    var outbox = outbox();
+    var report = new ReportOutcome(true, "周报", "正文", "HIGH", List.of());
+    var receipt = outbox.deliver(plan, report, clock.instant());
+    assertThatThrownBy(() -> outbox.deliver(plan, report, clock.instant()))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining("未重复发送");
+    assertThat(outbox.queued("p")).isEqualTo(1);
+    var store = new JdbcReportStore(jdbc, JsonMapper.builder().build());
+    assertThat(store.report(receipt.reportId()).orElseThrow().outcome()).isEqualTo(report);
+    outbox.deliver(plan, report, clock.instant().plusSeconds(1));
+    assertThat(outbox.queued("p")).isEqualTo(2);
+  }
+
+  @Test
   void smtpRetriesAndSendsOnlyOnce() throws Exception {
     var push =
         new EnterprisePush(
-            new io.staffos.app.config.EnterpriseProperties(List.of(), List.of()),
+            new io.staffos.app.config.EnterpriseProperties(List.of(), List.of(), null),
             tools.jackson.databind.json.JsonMapper.builder().build());
     new OutboxMail(jdbc, clock, push).send("p", "流量周报", "设备数据", List.of("test@example.org"));
     try (var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -240,7 +306,7 @@ class OperationsTest {
     var store = new JdbcReportStore(jdbc, json);
     var owner = new Scope("t", "w", "owner", Set.of("analyst"), Map.of(), 1);
     var admin = new Scope("t", "w", "admin", Set.of("admin"), Map.of(), 3);
-    var outbox = new OutboxDeliveryChannel(jdbc, clock);
+    var outbox = outbox();
     var failed =
         new ReportScheduler(
             clock,
@@ -258,7 +324,9 @@ class OperationsTest {
             Map.of(),
             List.of("test@example.org"),
             true,
-            clock.instant()));
+            clock.instant(),
+            List.of(Channel.EMAIL),
+            List.of()));
     failed.runNow("p");
     var reviews = new ReportReviews(jdbc, json, scheduler(), clock);
     var row = reviews.list(admin).getFirst();

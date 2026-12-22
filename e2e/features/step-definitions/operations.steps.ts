@@ -1,7 +1,9 @@
-import { When, Then } from '@cucumber/cucumber'
+import { createServer, type Server } from 'node:http'
+import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
+import { pushPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
-import { openTab } from './session.steps.ts'
+import { openTab, signInWithPassword } from './session.steps.ts'
 
 async function verifyForm(page: Page, theme: string, name: string) {
   const form = page.getByRole('form', { name })
@@ -159,8 +161,162 @@ When(
     await page.getByLabel('复核意见').fill('请核实来源')
     await verifyForm(page, theme, '复核设备运行周报')
     await reject.click()
-    await expect(page.getByText('已驳回，未发送邮件')).toBeVisible()
+    await expect(page.getByText('已驳回，周报未发送')).toBeVisible()
     expect(decision).toEqual({ approve: false, note: '请核实来源' })
     expect(errors).toEqual([])
+  },
+)
+
+// ------------------------------------------------------------------ enterprise messages
+
+/** A robot stand-in on the loopback address, keyed by request path. */
+const robots: { server?: Server; received: Map<string, string[]>; rejecting: string } = {
+  received: new Map(),
+  rejecting: '',
+}
+
+After({ tags: '@report-push' }, function () {
+  robots.server?.closeAllConnections()
+  robots.server?.close()
+  robots.server = undefined
+})
+
+const reportRow = (w: BiWorld, name: string) =>
+  w.page.getByRole('article').filter({ has: w.page.getByRole('heading', { name, exact: true }) })
+
+const pushedText = (robot: string): string => {
+  const body = JSON.parse(robots.received.get(robot)?.at(-1) ?? '{}') as {
+    text?: { content: string }
+    content?: { text: string }
+  }
+  return body.text?.content ?? body.content?.text ?? ''
+}
+
+Given(
+  'a local service receives enterprise messages but {string} rejects them',
+  async function (robot: string) {
+    robots.received.clear()
+    robots.rejecting = robot
+    const server = createServer((req, res) => {
+      const key = (req.url ?? '/').slice(1)
+      let body = ''
+      req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')))
+      req.on('end', () => {
+        robots.received.set(key, [...(robots.received.get(key) ?? []), body])
+        const code = key === robots.rejecting ? 1 : 0
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({ errcode: code, code }))
+      })
+    })
+    robots.server = server
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(pushPort, '127.0.0.1', resolve)
+    })
+  },
+)
+
+When(
+  'I schedule the weekly report {string} for enterprise channels in {string}',
+  async function (this: BiWorld, name: string, theme: string) {
+    const page = this.page
+    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    await openTab(this, '订阅与告警')
+    await page.getByRole('tab', { name: '经营周报' }).click()
+    await page.getByRole('button', { name: '新建周报' }).click()
+    const form = page.getByRole('form', { name: '新建周报' })
+    await form.getByLabel('周报标题').fill(name)
+    await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
+    await form.getByRole('checkbox', { name: '渠道', exact: true }).check()
+    // 渠道只在所有接收人都已绑定时可选。
+    await expect(form.getByRole('checkbox', { name: '企业微信' })).toBeDisabled()
+    await form.getByLabel('添加收件人').selectOption('bob')
+    await expect(form.getByRole('checkbox', { name: '企业微信' })).toBeDisabled()
+    await form.getByRole('button', { name: '移除收件人 bob' }).click()
+    await form.getByLabel('添加收件人').selectOption('sam')
+    for (const channel of ['企业微信', '钉钉', '飞书']) {
+      await form.getByRole('checkbox', { name: channel }).check()
+    }
+    await expect(form.getByRole('checkbox', { name: 'Webhook' })).toBeDisabled()
+    await form.getByRole('checkbox', { name: '邮件' }).uncheck()
+    await expect(form.getByLabel('收件邮箱')).toHaveCount(0)
+    await verifyForm(page, theme, '新建周报')
+    await page.getByRole('button', { name: '保存周报' }).click()
+    await expect(reportRow(this, name)).toContainText('企业微信、钉钉、飞书')
+  },
+)
+
+When('I run the weekly report {string}', async function (this: BiWorld, name: string) {
+  const row = reportRow(this, name)
+  await row.getByRole('button', { name: '立即运行' }).click()
+  await expect(row).toContainText('已入队')
+})
+
+Then(
+  'the latest run of {string} should show in {string}:',
+  async function (this: BiWorld, name: string, theme: string, table: DataTable) {
+    const row = reportRow(this, name)
+    const run = row.getByRole('status').getByRole('listitem').first()
+    for (const [channel, state] of table.rows()) {
+      await expect(async () => {
+        await row.getByRole('button', { name: '刷新记录' }).click()
+        await expect(run).toContainText(`${channel ?? ''} · ${state ?? ''} 1`, { timeout: 1000 })
+      }).toPass({ timeout: 20_000 })
+    }
+    await this.page.screenshot({
+      path: `cucumber-report/${theme}-report-channels.png`,
+      fullPage: true,
+    })
+  },
+)
+
+Then(
+  'each enterprise message about {string} should carry a summary or reminder and a link',
+  function (this: BiWorld, name: string) {
+    const link = /http:\/\/localhost:\d+\/\?report=rep_\w+$/
+    const wecom = pushedText('wecom')
+    expect(wecom).toContain(name)
+    expect(wecom).toContain('GMV')
+    expect(wecom).toMatch(link)
+    expect(wecom).not.toContain('\n- ')
+    expect(pushedText('feishu')).toContain('有新的经营周报')
+    expect(pushedText('feishu')).not.toContain('GMV')
+    expect(pushedText('feishu')).toMatch(link)
+    expect(robots.received.get('wecom')).toHaveLength(1)
+    expect(robots.received.get('feishu')).toHaveLength(1)
+    this.notes.set('report link', link.exec(wecom)?.[0] ?? '')
+  },
+)
+
+Then(
+  'the link should ask {string} to sign in and then open {string} in full in {string}',
+  async function (this: BiWorld, user: string, name: string, theme: string) {
+    await this.actor(`${user} on the phone`)
+    const page = this.page
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.goto(this.notes.get('report link') ?? '')
+    await expect(page.getByLabel('账号')).toBeVisible()
+    await expect(page.getByText(name)).toHaveCount(0)
+    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    await signInWithPassword(this, user)
+    const report = page.getByRole('dialog', { name: '周报全文' })
+    await expect(report).toContainText(name)
+    await expect(report).toContainText('\n- ')
+    await page.screenshot({ path: `cucumber-report/${theme}-report-full.png` })
+    await report.getByRole('button', { name: '关闭弹窗' }).click()
+    await expect(report).toHaveCount(0)
+    expect(new URL(page.url()).search).toBe('')
+  },
+)
+
+Then(
+  'the link should not open the report for {string}',
+  async function (this: BiWorld, user: string) {
+    await this.actor(user)
+    await this.page.goto(this.notes.get('report link') ?? '')
+    await signInWithPassword(this, user)
+    await expect(this.page.getByRole('dialog', { name: '周报全文' })).toContainText(
+      '周报不存在、已删除或无权查看',
+    )
   },
 )

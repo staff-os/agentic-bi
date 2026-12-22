@@ -7,7 +7,7 @@ import java.util.List;
  *
  * @param passed the independent review passed
  * @param title report title
- * @param body report text
+ * @param body report text; the first line is the conclusion, the claims follow
  * @param credibility review credibility
  * @param issues review issues when not passed
  */
