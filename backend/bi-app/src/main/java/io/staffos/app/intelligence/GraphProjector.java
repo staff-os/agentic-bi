@@ -87,8 +87,9 @@ public class GraphProjector {
     }
     Set<String> sharedQuestions = new HashSet<>();
     view.base().verifiedQueries().forEach(v -> sharedQuestions.add(v.id()));
-    for (var v : view.model().verifiedQueries()) {
-      if (!sharedQuestions.contains(v.id())) {
+    for (var v : view.model().verifiedQueries(tenant)) {
+      // 共享条目须来自部署目录，其余只投影本租户新增的问句。停用后不再算作引用。
+      if (v.disabled() || v.tenant() == null && !sharedQuestions.contains(v.id())) {
         continue;
       }
       var query = queries.parser().parse(v.query());

@@ -372,10 +372,21 @@ public final class SpecValidator {
           out.add(Issue.error("dataset", "不能移除指标 " + m.name() + "：派生指标 " + other.name() + " 依赖它"));
         }
       }
+      boolean own = false;
       for (var q : model.verifiedQueries()) {
-        if (q.metrics().contains(m.key())) {
-          out.add(Issue.error("dataset", "不能移除指标 " + m.name() + "：已验证问题“" + q.question() + "”使用它"));
+        if (q.disabled() || !q.metrics().contains(m.key())) {
+          continue;
         }
+        if (q.tenant() == null) {
+          out.add(Issue.error("dataset", "不能移除指标 " + m.name() + "：已验证问题“" + q.question() + "”使用它"));
+        } else {
+          own = true;
+        }
+      }
+      if (own) {
+        // 问句可能属于其他租户，只说明存在引用，不带出问句内容。
+        out.add(
+            Issue.error("dataset", "不能移除指标 " + m.name() + "：租户新增的已验证问句使用它，请先在口径治理中停用，或联系平台管理员"));
       }
     }
   }

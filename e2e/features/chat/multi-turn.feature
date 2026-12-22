@@ -68,3 +68,34 @@ Feature: Multi-turn question answering
     Then I should see feedback from "bob" on "近7天直播的订单数" because "时间不对"
     When I reproduce the question "近7天直播的订单数"
     Then the answer should be understood as "渠道：直播"
+
+  @verified-question
+  Scenario: A down-rated question is corrected once and answered right the next time
+    Given I am signed in as "bob"
+    When I ask "上周GMV分布"
+    Then the answer should have 1 rows
+    When I rate the answer down because "筛选或拆分不对" with "要分省份看"
+    Then I should be thanked for the feedback
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    And I correct the question "上周GMV分布" to "上周各省份的GMV"
+    Then the trial should have 7 rows and be understood as "按省份拆分"
+    When I publish the correction
+    Then the verified question "上周GMV分布" should be "已生效"
+    Given I am signed in as "bob"
+    When I start a new conversation
+    And I ask "上周GMV分布"
+    Then the answer should come from the verified question "上周GMV分布"
+    And the answer should only contain the rows:
+      | 广东 |
+      | 福建 |
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    And I disable the verified question "上周GMV分布"
+    Then the verified question "上周GMV分布" should be "已停用"
+    When I disable the verified question "上周各省份的GMV"
+    Then the verified question "上周各省份的GMV" should be "已停用"
+    Given I am signed in as "bob"
+    When I start a new conversation
+    And I ask "上周GMV分布"
+    Then the answer should have 1 rows

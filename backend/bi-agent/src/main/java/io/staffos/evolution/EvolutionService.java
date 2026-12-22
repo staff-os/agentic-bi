@@ -65,20 +65,25 @@ public final class EvolutionService {
               CardStatus.PENDING,
               null,
               null,
-              clock.instant());
+              clock.instant(),
+              scope.tenant());
       cards.put(card.id(), card);
       created.add(card);
     }
     return created;
   }
 
-  public List<SettlementCard> cards() {
-    return cards.values().stream().sorted(Comparator.comparing(SettlementCard::createdAt)).toList();
+  /** The cards of the caller's tenant, oldest first. */
+  public List<SettlementCard> cards(Scope scope) {
+    return cards.values().stream()
+        .filter(c -> c.tenant().equals(scope.tenant()))
+        .sorted(Comparator.comparing(SettlementCard::createdAt))
+        .toList();
   }
 
-  public SettlementCard card(String id) {
+  public SettlementCard card(String id, Scope scope) {
     SettlementCard c = cards.get(id);
-    if (c == null) {
+    if (c == null || !c.tenant().equals(scope.tenant())) {
       throw new BiException(ErrorCode.NOT_FOUND, "No card " + id);
     }
     return c;
@@ -87,7 +92,7 @@ public final class EvolutionService {
   /** A steward accepts a card: aliases go live; caliber changes become a draft and are replayed. */
   public SettlementCard confirm(String id, Scope steward) {
     requireSteward(steward);
-    SettlementCard c = expect(id, CardStatus.PENDING);
+    SettlementCard c = expect(id, CardStatus.PENDING, steward);
     SettlementCard next =
         switch (c.type()) {
           case DIMENSION_VALUE_ALIAS -> applyAlias(c);
@@ -99,7 +104,7 @@ public final class EvolutionService {
 
   /** Activates a replayed caliber change. Verified queries on the metric go back to review. */
   public SettlementCard activate(String id, Scope steward) {
-    SettlementCard c = expect(id, CardStatus.VERIFYING);
+    SettlementCard c = expect(id, CardStatus.VERIFYING, steward);
     governance.approve(java.util.Objects.requireNonNull(c.caliber()), steward);
     SettlementCard next = c.with(CardStatus.ACTIVE, c.caliber(), c.replay());
     cards.put(id, next);
@@ -108,7 +113,7 @@ public final class EvolutionService {
 
   /** Points the metric back to its previous caliber. */
   public SettlementCard rollback(String id, Scope steward) {
-    SettlementCard c = expect(id, CardStatus.ACTIVE);
+    SettlementCard c = expect(id, CardStatus.ACTIVE, steward);
     if (c.type() != CardType.METRIC_CALIBER) {
       throw new BiException(ErrorCode.CONFLICT, "Only caliber changes can be rolled back");
     }
@@ -120,7 +125,7 @@ public final class EvolutionService {
 
   public SettlementCard reject(String id, Scope steward) {
     requireSteward(steward);
-    SettlementCard c = card(id);
+    SettlementCard c = card(id, steward);
     if (c.status() != CardStatus.PENDING && c.status() != CardStatus.VERIFYING) {
       throw new BiException(ErrorCode.CONFLICT, "Card " + id + " is " + c.status());
     }
@@ -178,7 +183,10 @@ public final class EvolutionService {
     return c.with(CardStatus.VERIFYING, draft.id(), replay);
   }
 
-  /** Re-runs the metric's verified queries under the current and the candidate caliber. */
+  /**
+   * Re-runs the metric's verified queries the tenant may see under the current and the candidate
+   * caliber.
+   */
   ReplayReport replay(String metricKey, String caliberId, Scope scope) {
     SemanticModel current = semantics.current();
     MetricCaliber candidate = current.caliber(caliberId).orElseThrow();
@@ -189,8 +197,8 @@ public final class EvolutionService {
             .build();
     List<ReplayReport.Row> rows = new ArrayList<>();
     double max = 0;
-    for (VerifiedQuery vq : current.verifiedQueries()) {
-      if (!vq.metrics().contains(metricKey)) {
+    for (VerifiedQuery vq : current.verifiedQueries(scope.tenant())) {
+      if (vq.disabled() || !vq.metrics().contains(metricKey)) {
         continue;
       }
       SemanticQuery q = queries.parser().parse(vq.query());
@@ -211,8 +219,8 @@ public final class EvolutionService {
         .sum();
   }
 
-  private SettlementCard expect(String id, CardStatus status) {
-    SettlementCard c = card(id);
+  private SettlementCard expect(String id, CardStatus status, Scope scope) {
+    SettlementCard c = card(id, scope);
     if (c.status() != status) {
       throw new BiException(
           ErrorCode.CONFLICT, "Card " + id + " is " + c.status() + ", expected " + status);

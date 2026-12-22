@@ -146,6 +146,31 @@ describe('api', () => {
     })
   })
 
+  it('reaches the verified question endpoints', async () => {
+    fetchMock.mockImplementation(async () => json({}))
+    const on = { sessionId: 's 1', seq: 4 }
+    await api.questions.verified()
+    await api.questions.previewVerified(on, '上周各省份的GMV')
+    await api.questions.publishVerified(on, {
+      question: '上周各省份的GMV',
+      query: '{}',
+      modelVersion: 7,
+      wordings: ['original'],
+    })
+    await api.questions.reviewVerified('vq 1')
+    await api.questions.confirmVerified('vq 1', 8)
+    await api.questions.disableVerified('vq 1')
+    expect(fetchMock.mock.calls.map((c) => [c[0], c[1]?.method ?? 'GET'])).toEqual([
+      ['/api/v1/questions/verified', 'GET'],
+      ['/api/v1/questions/feedback/s%201/4/verified/preview', 'POST'],
+      ['/api/v1/questions/feedback/s%201/4/verified', 'POST'],
+      ['/api/v1/questions/verified/vq%201/review', 'POST'],
+      ['/api/v1/questions/verified/vq%201/confirm', 'POST'],
+      ['/api/v1/questions/verified/vq%201/disable', 'POST'],
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[4]?.[1]?.body as string)).toEqual({ modelVersion: 8 })
+  })
+
   it('reaches the monitor and inbox endpoints', async () => {
     fetchMock.mockImplementation(async () => json({}))
     const alert = {

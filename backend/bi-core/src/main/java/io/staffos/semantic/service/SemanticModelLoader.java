@@ -101,7 +101,8 @@ public final class SemanticModelLoader {
         v.verifiedBy(),
         0,
         Instant.EPOCH,
-        v.status() == null ? VerifiedQueryStatus.ACTIVE : v.status());
+        v.status() == null ? VerifiedQueryStatus.ACTIVE : v.status(),
+        null);
   }
 
   /** Hash of a question after removing whitespace and punctuation and lower-casing. */
