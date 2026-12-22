@@ -88,6 +88,41 @@ class VerifiedQuestionServiceTest {
   }
 
   @Test
+  void aVerifiedQuestionIsUsedEvenWhenTheRulesCannotExpressIt() {
+    for (var item :
+        Map.of(
+                "11月的GMV",
+                "\"time\":{\"range\":{\"start\":\"2026-11-01\",\"end\":\"2026-11-30\"}}",
+                "上周除了华东以外的GMV",
+                "\"filters\":{\"field\":\"area\",\"op\":\"ne\",\"value\":\"华东\"},\"time\":{\"range\":\"last_week\"}",
+                "上周各城市的GMV",
+                "\"dimensions\":[\"province\"],\"time\":{\"range\":\"last_week\"}")
+            .entrySet()) {
+      String question = item.getKey();
+      assertThat(f.rules.parse(question, f.semantics.current(), sam))
+          .isInstanceOf(ParseOutcome.Clarify.class);
+      var query =
+          f.queries
+              .parser()
+              .parse("{\"version\":\"sq/1\",\"metrics\":[\"gmv\"]," + item.getValue() + "}");
+      QuestionParser model =
+          (q, m, s) ->
+              new ParseOutcome.Understood(
+                  query, QuestionFrame.fromQuery(query, List.of()), "model");
+      Complaint c = complaint("上周GMV分布");
+      VerifiedTrial t = service(model).preview(sam, c.sessionId(), c.seq(), question);
+      assertThat(t.wordings()).contains(new VerifiedWording("corrected", question, null));
+      VerifiedQuestion added = publish(c, t, "corrected").getFirst();
+      assertThat(source(bob, question)).as(question).isEqualTo("verified:" + added.id());
+
+      service.disable(sam, added.id());
+      assertThat(f.rules.parse(question, f.semantics.current(), bob))
+          .as(question)
+          .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+  }
+
+  @Test
   void aCorrectedQuestionIsTriedPublishedAndHitWithTheAskersPermissions() {
     Complaint c = complaint("上周GMV分布");
     long before = f.semantics.current().version();

@@ -57,9 +57,16 @@ public sealed interface ParseOutcome {
    *     value of the chosen dimension)
    * @param text the ambiguous words, or the whole message for {@code append}
    * @param options the choices
+   * @param modelMayAnswer the rules understood the condition but cannot express it; a model's query
+   *     that does may be used instead
    */
-  record Clarify(String question, String kind, String text, List<Option> options)
+  record Clarify(
+      String question, String kind, String text, List<Option> options, boolean modelMayAnswer)
       implements ParseOutcome {
+    public Clarify(String question, String kind, String text, List<Option> options) {
+      this(question, kind, text, options, false);
+    }
+
     public Clarify {
       options = io.staffos.common.Copies.list(options);
     }

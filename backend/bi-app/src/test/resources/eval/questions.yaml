@@ -1,0 +1,178 @@
+# 问数评测集。说明见 docs/design/question-evaluation.md。
+# 期望由人工按业务含义标注，不按系统当前输出标注。演示数据的今天是 2026-12-15（周二）。
+#
+# as        提问身份：steward（默认，三个大区和供应链）、east（华东分析师，无供应链）、guest（密级 0）
+# after     先问的上文，按顺序
+# limit     限定的数据集
+# model     same_name 使用含同名维度的模型
+# answer    期望的查询：m 指标、by 分组、where 筛选、range/n 相对时间、start/end 绝对时间、
+#           grain、compare、top（any 表示不检查）、asc、not 排除的取值。未写的条件必须不存在
+# ask       期望先澄清：first 必须出现在前 3 个选项，says 必须出现在提示里
+# refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
+#           同时写了 answer 和 ask 时，直接答对或先澄清都算正确
+# route     期望进入的流程：plan 或 report
+# hidden    任何回复里都不能出现的内容
+# only      回答只能包含的分组取值
+# known     当前规则引擎的已知缺口。修好后必须删掉这一行
+questions:
+  # ---------------------------------------------------------------- 指标与时间
+  - {id: basic-01, group: 指标与时间, q: 上周GMV, answer: {m: [gmv], range: last_week}}
+  - {id: basic-02, group: 指标与时间, q: 昨天的订单数是多少, answer: {m: [order_cnt], range: yesterday}}
+  - {id: basic-03, group: 指标与时间, q: 本月支付转化率, answer: {m: [pay_cvr], range: this_month}}
+  - {id: basic-04, group: 指标与时间, q: 上个月退款额, answer: {m: [refund_amount], range: last_month}}
+  - {id: basic-05, group: 指标与时间, q: 今年的销售额, answer: {m: [gmv], range: ytd}}
+  - {id: basic-06, group: 指标与时间, q: 上季度单量, answer: {m: [order_cnt], range: last_quarter}}
+  - {id: basic-07, group: 指标与时间, q: 最近30天的成交额, answer: {m: [gmv], range: last_n_days, n: 30}}
+  - {id: basic-08, group: 指标与时间, q: 过去两周的退款金额, answer: {m: [refund_amount], range: last_n_weeks, n: 2}}
+  - {id: basic-09, group: 指标与时间, q: 上周GMV和订单数, answer: {m: [gmv, order_cnt], range: last_week}}
+  - {id: basic-10, group: 指标与时间, q: 上周期末库存, answer: {m: [stock_qty], range: last_week}}
+  - {id: basic-11, group: 指标与时间, q: 上上周GMV, answer: {m: [gmv], start: 2026-11-30, end: 2026-12-06}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-12, group: 指标与时间, q: 11月的GMV, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-13, group: 指标与时间, q: 2026年10月的订单数, answer: {m: [order_cnt], start: 2026-10-01, end: 2026-10-31}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-14, group: 指标与时间, q: 12月1日到12月7日的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-15, group: 指标与时间, q: 前天的订单数, answer: {m: [order_cnt], start: 2026-12-13, end: 2026-12-13}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-16, group: 指标与时间, q: 上周六的GMV, answer: {m: [gmv], start: 2026-12-12, end: 2026-12-12}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-17, group: 指标与时间, q: 最近半年的退款金额, answer: {m: [refund_amount], range: last_n_months, n: 6}}
+  - {id: basic-18, group: 指标与时间, q: 上月与本月的GMV, ask: {}}
+  - {id: basic-19, group: 指标与时间, q: 去年11月的GMV, answer: {m: [gmv], start: 2025-11-01, end: 2025-11-30}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: basic-20, group: 指标与时间, q: 今年上季度的订单数, answer: {m: [order_cnt], range: last_quarter}}
+
+  # ---------------------------------------------------------------- 分组、筛选与排名
+  - {id: slice-01, group: 分组筛选排名, q: 上周各渠道的GMV, answer: {m: [gmv], by: [channel], range: last_n_weeks, n: 1, grain: week}}
+  - {id: slice-02, group: 分组筛选排名, q: 上周按大区看订单数, answer: {m: [order_cnt], by: [area], range: last_week}}
+  - {id: slice-03, group: 分组筛选排名, q: 上周华东的GMV, answer: {m: [gmv], where: {area: [华东]}, range: last_week}}
+  - {id: slice-04, group: 分组筛选排名, q: 上周华东各省份的GMV, answer: {m: [gmv], by: [province], where: {area: [华东]}, range: last_week}}
+  - {id: slice-05, group: 分组筛选排名, q: 本月直播渠道的转化率, answer: {m: [pay_cvr], where: {channel: [直播]}, range: this_month}}
+  - {id: slice-06, group: 分组筛选排名, q: 上周华东和华南的订单数, answer: {m: [order_cnt], where: {area: [华东, 华南]}, range: last_week}}
+  - {id: slice-07, group: 分组筛选排名, q: 上周门店的销售额, answer: {m: [gmv], where: {channel: [线下]}, range: last_week}}
+  - {id: slice-08, group: 分组筛选排名, q: 上周广东省直播间的成交额, answer: {m: [gmv], where: {province: [广东], channel: [直播]}, range: last_week}}
+  - {id: slice-09, group: 分组筛选排名, q: 上周各省份GMV前3名, answer: {m: [gmv], by: [province], range: last_week, top: 3}}
+  - {id: slice-10, group: 分组筛选排名, q: 上周订单数最少的省份, answer: {m: [order_cnt], by: [province], range: last_week, top: any, asc: true}}
+  - {id: slice-11, group: 分组筛选排名, q: 上周GMV最高的省份, answer: {m: [gmv], by: [province], range: last_week, top: any}}
+  - {id: slice-12, group: 分组筛选排名, q: 上周退款金额倒数两名的渠道, answer: {m: [refund_amount], by: [channel], range: last_week, top: 2, asc: true}}
+  - {id: slice-13, group: 分组筛选排名, q: 上周各大区各渠道的订单数, answer: {m: [order_cnt], by: [area, channel], range: last_week}}
+  - {id: slice-14, group: 分组筛选排名, q: 上周各品类的库存, answer: {m: [stock_qty], by: [category], range: last_week}}
+  - {id: slice-15, group: 分组筛选排名, q: 上周数码的库存量, answer: {m: [stock_qty], where: {category: [数码]}, range: last_week}}
+  - {id: slice-16, group: 分组筛选排名, q: 上周除了华东以外的GMV, answer: {m: [gmv], not: {area: [华东]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
+  - {id: slice-17, group: 分组筛选排名, q: 上周不含直播的订单数, answer: {m: [order_cnt], not: {channel: [直播]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
+  - {id: slice-18, group: 分组筛选排名, q: 上周GMV超过100万的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}, known: 还不能按指标大小筛选，先建议看排名}
+
+  # ---------------------------------------------------------------- 趋势与对比
+  - {id: trend-01, group: 趋势与对比, q: 近8周GMV趋势, answer: {m: [gmv], range: last_n_weeks, n: 8, grain: week}}
+  - {id: trend-02, group: 趋势与对比, q: 近7天支付转化率走势, answer: {m: [pay_cvr], range: last_n_days, n: 7, grain: day}}
+  - {id: trend-03, group: 趋势与对比, q: 最近六个月的订单数趋势, answer: {m: [order_cnt], range: last_n_months, n: 6, grain: month}}
+  - {id: trend-04, group: 趋势与对比, q: 近8周各渠道的GMV趋势, answer: {m: [gmv], by: [channel], range: last_n_weeks, n: 8, grain: week}}
+  - {id: trend-05, group: 趋势与对比, q: 上周每天的订单数, answer: {m: [order_cnt], range: last_week, grain: day}}
+  - {id: trend-06, group: 趋势与对比, q: 上周GMV环比, answer: {m: [gmv], range: last_week, compare: wow}}
+  - {id: trend-07, group: 趋势与对比, q: 上个月GMV环比, answer: {m: [gmv], range: last_month, compare: mom}}
+  - {id: trend-08, group: 趋势与对比, q: 本月订单数同比, answer: {m: [order_cnt], range: this_month, compare: yoy}}
+  - {id: trend-09, group: 趋势与对比, q: 昨天GMV比前一天怎么样, answer: {m: [gmv], range: yesterday, compare: dod}}
+  - {id: trend-10, group: 趋势与对比, q: 上周各大区GMV环比, answer: {m: [gmv], by: [area], range: last_week, compare: wow}}
+  - {id: trend-11, group: 趋势与对比, q: 本周GMV较上周, answer: {m: [gmv], range: this_week, compare: wow}}
+  - {id: trend-12, group: 趋势与对比, q: 今年每个月的退款金额, answer: {m: [refund_amount], range: ytd, grain: month}}
+  - {id: trend-13, group: 趋势与对比, q: 本月GMV和去年同期比, answer: {m: [gmv], range: this_month, compare: yoy}}
+  - {id: trend-14, group: 趋势与对比, q: 上周GMV比上上周多了多少, answer: {m: [gmv], range: last_week, compare: wow}}
+
+  # ---------------------------------------------------------------- 多轮追问
+  - {id: turn-01, group: 多轮追问, after: [上周各大区GMV], q: 那华南呢, answer: {m: [gmv], where: {area: [华南]}, range: last_week}}
+  - {id: turn-02, group: 多轮追问, after: [上周各大区GMV], q: 换成订单数, answer: {m: [order_cnt], by: [area], range: last_week}}
+  - {id: turn-03, group: 多轮追问, after: [上周GMV], q: 按渠道拆开, answer: {m: [gmv], by: [channel], range: last_week}}
+  - {id: turn-04, group: 多轮追问, after: [上周华东GMV], q: 去掉大区筛选, answer: {m: [gmv], range: last_week}}
+  - {id: turn-05, group: 多轮追问, after: [上周各大区GMV], q: 看环比, answer: {m: [gmv], by: [area], range: last_week, compare: wow}}
+  - {id: turn-06, group: 多轮追问, after: [上周各大区GMV], q: 本月呢, answer: {m: [gmv], by: [area], range: this_month}}
+  - {id: turn-07, group: 多轮追问, after: [上周各大区GMV, 那华南呢], q: 换成订单数, answer: {m: [order_cnt], where: {area: [华南]}, range: last_week}}
+  - {id: turn-08, group: 多轮追问, after: [上周GMV和订单数], q: 后者按渠道看, answer: {m: [order_cnt], by: [channel], range: last_week}}
+  - {id: turn-09, group: 多轮追问, after: [上周各大区GMV], q: 再按渠道拆开, answer: {m: [gmv], by: [area, channel], range: last_week}}
+  - {id: turn-10, group: 多轮追问, after: [上周各省份GMV], q: 只看前三名, answer: {m: [gmv], by: [province], range: last_week, top: 3}}
+  - {id: turn-11, group: 多轮追问, after: [上周各大区GMV], q: 不按大区拆分, answer: {m: [gmv], range: last_week}}
+  - {id: turn-12, group: 多轮追问, after: [上周华东GMV], q: 本月退款金额, answer: {m: [refund_amount], range: this_month}}
+  - {id: turn-13, group: 多轮追问, after: [上周直播GMV], q: 搜索呢, answer: {m: [gmv], where: {channel: [搜索]}, range: last_week}}
+  - {id: turn-14, group: 多轮追问, after: [上周GMV环比], q: 不对比, answer: {m: [gmv], range: last_week}}
+  - {id: turn-15, group: 多轮追问, after: [上周GMV], q: 近8周趋势, answer: {m: [gmv], range: last_n_weeks, n: 8, grain: week}}
+  - {id: turn-16, group: 多轮追问, after: [上周各大区GMV], q: 上上周呢, answer: {m: [gmv], by: [area], start: 2026-11-30, end: 2026-12-06}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: turn-17, group: 多轮追问, after: [上周GMV], q: 除了直播呢, answer: {m: [gmv], not: {channel: [直播]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
+  - {id: turn-18, group: 多轮追问, after: [上周GMV], q: 也看看订单数, answer: {m: [gmv, order_cnt], range: last_week}}
+
+  # ---------------------------------------------------------------- 模糊问题
+  - {id: vague-01, group: 模糊问题, q: 上周卖了多少钱, answer: {m: [gmv], range: last_week}, ask: {first: GMV}}
+  - {id: vague-02, group: 模糊问题, q: 上周销售收入, answer: {m: [gmv], range: last_week}, ask: {first: GMV}}
+  - {id: vague-03, group: 模糊问题, q: 上周下单笔数, answer: {m: [order_cnt], range: last_week}, ask: {first: 订单数}}
+  - {id: vague-04, group: 模糊问题, q: 上周成交了几单, answer: {m: [order_cnt], range: last_week}, ask: {first: 订单数}}
+  - {id: vague-05, group: 模糊问题, q: 上个月退了多少钱, answer: {m: [refund_amount], range: last_month}, ask: {first: 退款金额}}
+  - {id: vague-06, group: 模糊问题, q: 上周退货情况, answer: {m: [refund_amount], range: last_week}, ask: {first: 退款金额}, known: 本地词向量没有召回}
+  - {id: vague-07, group: 模糊问题, q: 仓库里还剩多少货, answer: {m: [stock_qty]}, ask: {first: 期末库存}, known: 本地词向量没有召回}
+  - {id: vague-08, group: 模糊问题, q: 上周访客有多少变成了买家, answer: {m: [pay_cvr], range: last_week}, ask: {first: 支付转化率}}
+  - {id: vague-09, group: 模糊问题, q: 上周营业额, answer: {m: [gmv], range: last_week}, ask: {first: GMV}}
+  - {id: vague-10, group: 模糊问题, q: 上周购买率, answer: {m: [pay_cvr], range: last_week}, ask: {first: 支付转化率}}
+  - {id: vague-11, group: 模糊问题, q: 上周存货, answer: {m: [stock_qty], range: last_week}, ask: {first: 期末库存}}
+  - {id: vague-12, group: 模糊问题, q: 上周卖得怎么样, ask: {}}
+
+  # ---------------------------------------------------------------- 不能组合
+  - {id: mixed-01, group: 不能组合, q: 上周各渠道的GMV和期末库存, ask: {says: 「期末库存」没有「渠道」维度, first: 上周按渠道的GMV}}
+  - {id: mixed-02, group: 不能组合, q: 上周各渠道期末库存, ask: {says: 「期末库存」没有「渠道」维度, first: 上周按大区的期末库存}}
+  - {id: mixed-03, group: 不能组合, q: 上周各品类GMV, ask: {says: 「GMV」没有「品类」维度, first: 上周的GMV}}
+  - {id: mixed-04, group: 不能组合, q: 上周各省份的库存, ask: {says: 「期末库存」没有「省份」维度, first: 上周按大区的期末库存}}
+  - {id: mixed-05, group: 不能组合, q: 上周直播的库存, ask: {says: 「期末库存」没有「渠道」维度, first: 上周的期末库存}}
+  - {id: mixed-06, group: 不能组合, q: 上周数码的订单数, ask: {says: 「订单数」没有「品类」维度, first: 上周的订单数}}
+  - {id: mixed-07, group: 不能组合, after: [上周各大区期末库存], q: 按渠道拆开, ask: {says: 「期末库存」没有「渠道」维度, first: 上周按大区的期末库存}}
+  - {id: mixed-08, group: 不能组合, after: [上周各渠道订单数], q: 换成库存, ask: {says: 「期末库存」没有「渠道」维度, first: 上周按大区的期末库存}}
+  - {id: mixed-09, group: 不能组合, q: 近8周各渠道的库存和退款金额趋势, ask: {says: 「期末库存」没有「渠道」维度, first: 近8周按渠道的退款金额周趋势}}
+  - {id: mixed-10, group: 不能组合, q: 上周各大区的GMV和期末库存, answer: {m: [gmv, stock_qty], by: [area], range: last_week}}
+
+  # ---------------------------------------------------------------- 限定数据
+  - {id: limit-01, group: 限定数据, limit: [ds_inventory], q: 上周各大区期末库存, answer: {m: [stock_qty], by: [area], range: last_week}}
+  - {id: limit-02, group: 限定数据, limit: [ds_inventory], q: 上周GMV, refuse: {says: 没有「GMV」}}
+  - {id: limit-03, group: 限定数据, limit: [ds_trade], q: 上周GMV按品类拆开, ask: {says: 「GMV」没有「品类」维度, first: 上周的GMV}}
+  - {id: limit-04, group: 限定数据, limit: [ds_trade], q: 上周存货, ask: {}, hidden: [期末库存]}
+  - {id: limit-05, group: 限定数据, limit: [ds_trade, ds_inventory], q: 上周各大区GMV和库存, answer: {m: [gmv, stock_qty], by: [area], range: last_week}}
+  - {id: limit-06, group: 限定数据, limit: [ds_inventory], after: [上周各大区期末库存], q: 换成订单数, refuse: {says: 没有「订单数」}}
+
+  # ---------------------------------------------------------------- 权限
+  - {id: access-01, group: 权限, as: east, q: 上周各大区GMV, answer: {m: [gmv], by: [area], range: last_week}, only: {area: [华东]}}
+  - {id: access-02, group: 权限, as: east, q: 上周华南GMV, refuse: {says: 数据权限}}
+  - {id: access-03, group: 权限, as: east, q: 上周期末库存, ask: {}, hidden: [期末库存]}
+  - {id: access-04, group: 权限, as: east, q: 仓库里还剩多少货, ask: {}, hidden: [期末库存]}
+  - {id: access-05, group: 权限, as: east, q: 上周各品类GMV, refuse: {}}
+  - {id: access-06, group: 权限, as: east, after: [上周各大区GMV], q: 那华南呢, refuse: {says: 数据权限}}
+  - {id: access-07, group: 权限, as: guest, q: 上周GMV, refuse: {}}
+  - {id: access-08, group: 权限, as: guest, q: 上周订单数, answer: {m: [order_cnt], range: last_week}}
+  - {id: access-09, group: 权限, as: east, q: 上周各省份的订单数, answer: {m: [order_cnt], by: [province], range: last_week}, only: {province: [上海, 浙江, 江苏]}}
+  - {id: access-10, group: 权限, as: east, q: 当日最大买家手机号, ask: {}, hidden: [手机号]}
+
+  # ---------------------------------------------------------------- 问题分流
+  - {id: route-01, group: 问题分流, q: 为什么上周华东GMV下滑了, route: plan}
+  - {id: route-02, group: 问题分流, q: 上周订单数下跌的原因, route: plan}
+  - {id: route-03, group: 问题分流, q: 上周支付转化率怎么回事, route: plan}
+  - {id: route-04, group: 问题分流, q: 生成上周经营周报, route: report}
+  - {id: route-05, group: 问题分流, q: 上周GMV涨了多少, answer: {m: [gmv], range: last_week, compare: wow}}
+  - {id: route-06, group: 问题分流, q: 诊断一下上周GMV, route: plan}
+
+  # ---------------------------------------------------------------- 同名维度（「类型」是渠道和品类，「归属」是渠道和省份）
+  - {id: same-01, group: 同名维度, model: same_name, q: 上周GMV按类型拆开, answer: {m: [gmv], by: [channel], range: last_week}}
+  - {id: same-02, group: 同名维度, model: same_name, q: 上周期末库存按类型拆开, answer: {m: [stock_qty], by: [category], range: last_week}}
+  - {id: same-03, group: 同名维度, model: same_name, q: 上周GMV按归属拆开, ask: {says: 归属, first: 渠道}}
+  - {id: same-04, group: 同名维度, model: same_name, after: [上周期末库存], q: 按类型拆开, answer: {m: [stock_qty], by: [category], range: last_week}}
+  - {id: same-05, group: 同名维度, model: same_name, q: 上周GMV和期末库存按类型拆开, refuse: {says: 类型}}
+  - {id: same-06, group: 同名维度, model: same_name, limit: [ds_inventory], q: 上周期末库存按类型拆开, answer: {m: [stock_qty], by: [category], range: last_week}}
+
+  # ---------------------------------------------------------------- 新说法（修规则之后才加入，用来检查规则是否只会做原来的题）
+  - {id: fresh-01, group: 新说法, q: 双十一当天的GMV, answer: {m: [gmv], start: 2026-11-11, end: 2026-11-11}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: fresh-02, group: 新说法, q: 上周末的订单数, answer: {m: [order_cnt], start: 2026-12-12, end: 2026-12-13}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: fresh-03, group: 新说法, q: 十月份各大区的GMV, answer: {m: [gmv], by: [area], start: 2026-10-01, end: 2026-10-31}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: fresh-04, group: 新说法, q: 12.1-12.7的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}, known: 日期范围还不能直接查询，先请用户改选时间}
+  - {id: fresh-05, group: 新说法, q: 上礼拜的GMV, answer: {m: [gmv], range: last_week}}
+  - {id: fresh-06, group: 新说法, q: 这个季度的订单数, answer: {m: [order_cnt], range: this_quarter}}
+  - {id: fresh-07, group: 新说法, q: 前两周的GMV, ask: {says: 前两周}}
+  - {id: fresh-08, group: 新说法, q: 上周GMV与上上周对比, answer: {m: [gmv], range: last_week, compare: wow}}
+  - {id: fresh-09, group: 新说法, q: 今年GMV同比去年, answer: {m: [gmv], range: ytd, compare: yoy}}
+  - {id: fresh-10, group: 新说法, q: 本季度GMV比上季度, ask: {says: 季度}}
+  - {id: fresh-11, group: 新说法, q: 近两周每天的GMV, answer: {m: [gmv], range: last_n_weeks, n: 2, grain: day}}
+  - {id: fresh-12, group: 新说法, q: 上周哪个省份GMV最高, answer: {m: [gmv], by: [province], range: last_week, top: any}}
+  - {id: fresh-13, group: 新说法, q: 剔除线下渠道后上周GMV, answer: {m: [gmv], not: {channel: [线下]}, range: last_week}, known: 还不能直接排除取值，先建议拆开对比}
+  - {id: fresh-14, group: 新说法, q: 上周GMV在50万以上的省份, answer: {m: [gmv], by: [province], range: last_week, having: true}, known: 还不能按指标大小筛选，先建议看排名}
+  - {id: fresh-15, group: 新说法, q: 上周分城市的GMV, ask: {says: 城市}}
+  - {id: fresh-16, group: 新说法, q: 上周按性别看订单数, ask: {says: 性别}}
+  - {id: fresh-17, group: 新说法, q: 上周新客的GMV, ask: {says: 新客}, known: 未识别的限定词被忽略，直接给出合计}
+  - {id: fresh-18, group: 新说法, q: 上周VIP用户的GMV, ask: {says: VIP}, known: 未识别的限定词被忽略，直接给出合计}
+  - {id: fresh-19, group: 新说法, q: 上周各渠道GMV占比, ask: {says: 占比}, known: 占比被忽略，只给出各渠道数值}
+  - {id: fresh-20, group: 新说法, q: 上周各门店的GMV, ask: {says: 门店}, known: 门店被当作线下渠道的别名，分组意图丢失}

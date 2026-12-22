@@ -165,6 +165,28 @@ class DashboardApiTest extends ApiTestSupport {
   }
 
   @Test
+  void incompatibleQuestionsOfferOnesThatMakeAWidget() throws Exception {
+    String sam = token("sam");
+    String path = "/api/v1/dashboards/widgets/from-question";
+    String clarify = body(json(post(path), sam, q("{'question':'上周各渠道期末库存'}")));
+    assertThat((Object) JsonPath.read(clarify, "$.widget")).isNull();
+    assertThat(JsonPath.<String>read(clarify, "$.clarify")).isEqualTo("「期末库存」没有「渠道」维度，可以改为：");
+    List<String> options = JsonPath.read(clarify, "$.options");
+    assertThat(options).containsExactly("上周按大区的期末库存", "上周按品类的期末库存", "上周的期末库存");
+    for (String option : options) {
+      String made =
+          body(json(post(path), sam, mapper.writeValueAsString(Map.of("question", option))));
+      Map<String, Object> widget = JsonPath.read(made, "$.widget");
+      mvc.perform(
+              json(
+                  post("/api/v1/dashboards/widgets/preview"),
+                  sam,
+                  mapper.writeValueAsString(widget)))
+          .andExpect(status().isOk());
+    }
+  }
+
+  @Test
   void drillDownAndExport() throws Exception {
     String alice = token("alice");
     String id = published(alice, "大区下钻");

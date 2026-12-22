@@ -361,18 +361,11 @@ public final class AgentService {
       SemanticModel model,
       SemanticModel limited,
       Scope scope) {
-    Alternatives.Advice advice =
-        alternatives.advise(
-            u.query(), u.frame(), model, limited, scope, f -> planning.answerable(f, model, scope));
-    if (advice.questions().isEmpty()) {
-      throw new BiException(ErrorCode.INCOMPATIBLE_GRAIN, advice.reason() + "，请调整指标、分组或筛选条件后重新提问");
-    }
-    List<ParseOutcome.Clarify.Option> options =
-        advice.questions().stream().map(q -> new ParseOutcome.Clarify.Option(q, q)).toList();
     clarify(
         sessionId,
         message,
-        new ParseOutcome.Clarify(advice.reason() + "，可以改为：", "replace", message, options));
+        alternatives.clarify(
+            message, u, model, limited, scope, f -> planning.answerable(f, model, scope)));
   }
 
   private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {

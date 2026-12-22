@@ -31,13 +31,14 @@ import org.jspecify.annotations.Nullable;
  */
 public final class RuleBasedQuestionParser implements QuestionParser {
   private static final Pattern TOP =
-      Pattern.compile("(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)");
+      Pattern.compile("(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9天日周年]|个?月|个?星期)");
   private static final Pattern BOTTOM = Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)");
   private static final Pattern GROUP_HINT = Pattern.compile("(按|分|各|每个|每一个|不同)");
   private static final Pattern FOLLOW_UP =
       Pattern.compile(
           "^\\s*(那|那么|换成|改成|改为|再|只看|去掉|去除|取消|不按|不看|不分|不对比|不排名|不限|全部|也|同时)" + "|呢[\\s？?。!！]*$");
   private static final Pattern ADD_DIMS = Pattern.compile("(再|同时|也)按");
+  private static final Pattern ADD_METRICS = Pattern.compile("(也|同时)再?(看|加)|再加");
   private static final Pattern NO_COMPARE = Pattern.compile("不(要)?(对比|比较|看环比|看同比)|取消对比");
   private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
   private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
@@ -47,6 +48,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   /** What one message mentions, before it is combined with any context. */
   private record Mentions(
+      List<Hit> hits,
+      List<String> asked,
       List<String> metrics,
       Map<String, List<String>> filters,
       List<String> dims,
@@ -102,7 +105,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     Mentions m = (Mentions) recognized;
     QuestionFrame previous = turn.previous();
     if (previous != null && isFollowUp(question, m)) {
-      return followUp(question, m, previous, model);
+      ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+      return unsupported != null ? unsupported : followUp(question, m, previous, model);
     }
     if (turn.choice() == null) {
       ParseOutcome verified = verified(question, model, scope);
@@ -110,7 +114,16 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         return verified;
       }
     }
-    return newQuestion(question, m, model, scope);
+    // 已验证问句由管理员核对过，规则表达不了的条件也以它为准，因此放在后面检查。
+    ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+    return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
+  }
+
+  private static ParseOutcome.@Nullable Clarify unsupported(
+      String question, Mentions m, SemanticModel model, Scope scope) {
+    return m.asked().isEmpty()
+        ? null
+        : Unsupported.find(question, m.hits(), m.asked(), model, scope);
   }
 
   /** Recognizes the parts of a question without the verified-query shortcut or any context. */
@@ -119,7 +132,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     if (recognized instanceof ParseOutcome.Clarify c) {
       return c;
     }
-    return newQuestion(question, (Mentions) recognized, model, scope);
+    Mentions m = (Mentions) recognized;
+    ParseOutcome.Clarify unsupported = unsupported(question, m, model, scope);
+    return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
   }
 
   /** Whether the words alone mark a follow-up; such a message never reaches a verified query. */
@@ -173,6 +188,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       return resolved.clarification();
     }
     hits = resolved.hits();
+    List<String> asked =
+        hits.stream().filter(h -> h.kind() == SemanticSearch.Kind.METRIC).map(Hit::key).toList();
+    QuestionFrame context = turn.previous();
+    if (asked.isEmpty() && context != null) {
+      asked = context.metrics();
+    }
     Set<String> metrics = new LinkedHashSet<>();
     Map<String, List<String>> filters = new LinkedHashMap<>();
     Set<String> dims = new LinkedHashSet<>();
@@ -220,6 +241,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       asc = true;
     }
     return new Mentions(
+        hits,
+        asked,
         List.copyOf(metrics),
         filters,
         List.copyOf(dims),
@@ -271,6 +294,11 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   private static ParseOutcome followUp(
       String question, Mentions m, QuestionFrame prev, SemanticModel model) {
     List<String> metrics = m.metrics().isEmpty() ? prev.metrics() : m.metrics();
+    if (!m.metrics().isEmpty() && ADD_METRICS.matcher(question).find()) {
+      Set<String> both = new LinkedHashSet<>(prev.metrics());
+      both.addAll(m.metrics());
+      metrics = List.copyOf(both);
+    }
     Map<String, List<String>> filters = new LinkedHashMap<>(prev.filters());
     Set<String> dims = new LinkedHashSet<>(prev.dimensions());
     m.filters()

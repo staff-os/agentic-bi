@@ -123,6 +123,33 @@ When('I open the widget dialog', async function (this: BiWorld) {
   await expect(this.page.getByRole('dialog', { name: '添加组件' })).toBeVisible()
 })
 
+When('I describe the widget as {string}', async function (this: BiWorld, question: string) {
+  const dialog = this.page.getByRole('dialog', { name: '添加组件' })
+  await dialog.getByLabel('用一句话描述').fill(question)
+  await dialog.getByRole('button', { name: '生成' }).click()
+})
+
+Then(
+  'the widget dialog should say {string} and offer:',
+  async function (this: BiWorld, reason: string, table: DataTable) {
+    const notice = this.page.getByRole('dialog', { name: '添加组件' }).getByRole('status')
+    await expect(notice).toContainText(reason)
+    await expect(notice.getByRole('button')).toHaveText(table.raw().map((row) => row[0] ?? ''))
+  },
+)
+
+When('I choose the widget question {string}', async function (this: BiWorld, question: string) {
+  const dialog = this.page.getByRole('dialog', { name: '添加组件' })
+  await dialog.getByRole('button', { name: question, exact: true }).click()
+})
+
+Then('the widget preview should show {string}', async function (this: BiWorld, text: string) {
+  const preview = this.page
+    .getByRole('dialog', { name: '添加组件' })
+    .getByRole('region', { name: '预览' })
+  await expect(preview.getByRole('table')).toContainText(text, { timeout: DATA_TIMEOUT })
+})
+
 When('I add a widget described as {string}', async function (this: BiWorld, question: string) {
   await this.page.getByRole('button', { name: '+ 添加组件' }).click()
   const dialog = this.page.getByRole('dialog', { name: '添加组件' })
