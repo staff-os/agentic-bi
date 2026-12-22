@@ -384,8 +384,11 @@ class AgentServiceTest {
     String sid = F.agent.createSession(alice, "不兼容维度").id();
     F.agent.ask(sid, "上周GMV，按品类拆开", alice, new AgentService.Ask(false, null, List.of("ds_trade")));
     var history = F.events.after(sid, 0);
-    assertThat(types(history)).contains(EventType.ERROR).doesNotContain(EventType.ANSWER);
-    assertThat(last(history, EventType.ERROR).payload().toString()).contains("品类");
+    assertThat(types(history))
+        .contains(EventType.CLARIFICATION)
+        .doesNotContain(EventType.ANSWER, EventType.ERROR);
+    assertThat(last(history, EventType.CLARIFICATION).payload().toString())
+        .contains("「GMV」没有「品类」维度");
   }
 
   @Test

@@ -726,6 +726,7 @@ export function EventCard({
                 type="button"
                 variant="secondary"
                 size="sm"
+                className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
                 onPress={() => {
                   const { text, choice } = choiceFor(p, o)
                   onAsk(text, { choice, fresh: turn?.fresh })

@@ -1,4 +1,4 @@
-import { Then, When } from '@cucumber/cucumber'
+import { Then, When, type DataTable } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 
@@ -62,6 +62,15 @@ Then('I should be asked which metric I mean', async function (this: BiWorld) {
     this.page.getByRole('region', { name: '需要澄清' }).last().getByText('哪个指标'),
   ).toBeVisible({ timeout: ANSWER_TIMEOUT })
 })
+
+Then(
+  'I should be told {string} and offered:',
+  async function (this: BiWorld, reason: string, table: DataTable) {
+    const card = this.page.getByRole('region', { name: '需要澄清' }).last()
+    await expect(card).toContainText(reason, { timeout: ANSWER_TIMEOUT })
+    await expect(card.getByRole('button')).toHaveText(table.raw().map((r) => r[0] ?? ''))
+  },
+)
 
 When('I pick {string}', async function (this: BiWorld, option: string) {
   const bubbles = await this.page.locator('.bubble.user').count()

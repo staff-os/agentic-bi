@@ -16,6 +16,17 @@ Feature: Multi-turn question answering
     Then the answer should be understood as "订单数"
     And the answer should be understood as "大区：华南"
 
+  Scenario: Metrics that cannot share a split are explained with questions to ask instead
+    Given I am signed in as "sam"
+    When I ask "上周各渠道的GMV和期末库存"
+    Then I should be told "「期末库存」没有「渠道」维度" and offered:
+      | 上周按大区的期末库存和GMV |
+      | 上周按渠道的GMV      |
+      | 上周的期末库存         |
+    When I pick "上周按大区的期末库存和GMV"
+    Then the answer should be understood as "按大区拆分"
+    And I should get an answer table with the column "期末库存"
+
   Scenario: Suggested follow-ups and removable conditions
     Given I am signed in as "sam"
     When I ask "上周各大区GMV"
