@@ -5,6 +5,7 @@ import io.staffos.agent.chart.ChartAdvisor;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
@@ -69,6 +70,7 @@ public final class AgentService {
   private final ChartAdvisor charts = new ChartAdvisor();
   private final AnswerWriter answers = new AnswerWriter();
   private final Suggestions suggestions = new Suggestions(new RuleBasedQuestionParser());
+  private final Alternatives alternatives = new Alternatives(new RuleBasedQuestionParser());
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
   public record Ask(
@@ -278,38 +280,6 @@ public final class AgentService {
     return out;
   }
 
-  /** The model with only the metrics computed on the given datasets (all when none are given). */
-  static SemanticModel limitTo(SemanticModel model, List<String> datasets) {
-    if (datasets.isEmpty()) {
-      return model;
-    }
-    SemanticModel.Builder b = model.toBuilder();
-    for (var m : model.metrics()) {
-      if (!datasets.containsAll(model.datasetsOf(m.key()))) {
-        b.removeMetric(m.key());
-      }
-    }
-    // 限定数据的维度目录也只包含这些数据集实际绑定的字段，避免模型看到其他文件的同名列。
-    var allowed = new java.util.HashSet<String>();
-    for (String key : datasets) {
-      model
-          .dataset(key)
-          .ifPresent(ds ->
-              ds.fields()
-                  .forEach(f -> {
-                    if (f.dimension() != null) {
-                      allowed.add(f.dimension());
-                    }
-                  }));
-    }
-    for (var dim : model.dimensions()) {
-      if (!allowed.contains(dim.key())) {
-        b.removeDimension(dim.key());
-      }
-    }
-    return b.build();
-  }
-
   private void answer(
       String sessionId,
       String message,
@@ -318,8 +288,11 @@ public final class AgentService {
       List<String> datasets,
       String modelId) {
     SemanticModel model = semantics.current();
-    if (!datasets.isEmpty()) {
-      List<String> outside = outsideMetrics(message, model, scope, turn, datasets);
+    SemanticModel limited = DatasetLimits.limitTo(model, datasets);
+    ParseOutcome.Understood local =
+        datasets.isEmpty() ? null : DatasetLimits.locally(message, model, scope, turn);
+    if (local != null) {
+      List<String> outside = DatasetLimits.outsideMetrics(local, model, datasets);
       if (!outside.isEmpty()) {
         Map<String, Object> p = new LinkedHashMap<>();
         p.put("text", "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。");
@@ -329,9 +302,13 @@ public final class AgentService {
         events.append(sessionId, EventType.TURN_DONE, Map.of());
         return;
       }
+      // 限定后的模型不含这个维度，继续解析会把它当作没说过。
+      if (DatasetLimits.unboundDimension(local, model, datasets) != null) {
+        offerAlternatives(sessionId, message, local, model, limited, scope);
+        return;
+      }
     }
-    ParseOutcome outcome =
-        parser.parse(message, limitTo(model, datasets), scope, turn, modelId, false);
+    ParseOutcome outcome = parser.parse(message, limited, scope, turn, modelId, false);
     if (outcome instanceof ParseOutcome.Clarify c) {
       clarify(sessionId, message, c);
       return;
@@ -343,6 +320,10 @@ public final class AgentService {
     } catch (BiException e) {
       if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
         clarify(sessionId, message, fromAmbiguity(e));
+        return;
+      }
+      if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
+        offerAlternatives(sessionId, message, u, model, limited, scope);
         return;
       }
       throw e;
@@ -372,35 +353,26 @@ public final class AgentService {
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
 
-  // 全目录仅用于本地范围检查，避免把限定外的元数据发送给模型。
-  private List<String> outsideMetrics(
-      String message, SemanticModel model, Scope scope, Turn turn, List<String> datasets) {
-    if (new RuleBasedQuestionParser().parse(message, model, scope, turn)
-        instanceof ParseOutcome.Understood u) {
-      List<String> outside =
-          u.query().metrics().stream()
-              .map(m -> m.metric())
-              .filter(k -> !datasets.containsAll(model.datasetsOf(k)))
-              .map(k -> model.metric(k).map(x -> x.name()).orElse(k))
-              .toList();
-      if (outside.isEmpty()) {
-        var dimensions = new java.util.HashSet<>(u.frame().dimensions());
-        dimensions.addAll(u.frame().filters().keySet());
-        for (String dim : dimensions) {
-          if (datasets.stream()
-              .noneMatch(
-                  k -> model.dataset(k).flatMap(ds -> ds.fieldForDimension(dim)).isPresent())) {
-            throw new BiException(
-                ErrorCode.INVALID_QUERY,
-                "所选数据集没有「"
-                    + model.dimension(dim).map(Dimension::name).orElse("请求的分组")
-                    + "」维度，请切换数据集或调整条件");
-          }
-        }
-      }
-      return outside;
+  /** 指标、分组和筛选不能组合时说明原因，并给出当前用户可以直接执行的完整改问。 */
+  private void offerAlternatives(
+      String sessionId,
+      String message,
+      ParseOutcome.Understood u,
+      SemanticModel model,
+      SemanticModel limited,
+      Scope scope) {
+    Alternatives.Advice advice =
+        alternatives.advise(
+            u.query(), u.frame(), model, limited, scope, f -> planning.answerable(f, model, scope));
+    if (advice.questions().isEmpty()) {
+      throw new BiException(ErrorCode.INCOMPATIBLE_GRAIN, advice.reason() + "，请调整指标、分组或筛选条件后重新提问");
     }
-    return List.of();
+    List<ParseOutcome.Clarify.Option> options =
+        advice.questions().stream().map(q -> new ParseOutcome.Clarify.Option(q, q)).toList();
+    clarify(
+        sessionId,
+        message,
+        new ParseOutcome.Clarify(advice.reason() + "，可以改为：", "replace", message, options));
   }
 
   private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
@@ -438,8 +410,10 @@ public final class AgentService {
       Turn.@Nullable Choice choice,
       String modelId) {
     SemanticModel full = semantics.current();
-    if (!datasets.isEmpty()) {
-      var outside = outsideMetrics(message, full, scope, Turn.NEW, datasets);
+    ParseOutcome.Understood local =
+        datasets.isEmpty() ? null : DatasetLimits.locally(message, full, scope, Turn.NEW);
+    if (local != null) {
+      var outside = DatasetLimits.outsideMetrics(local, full, datasets);
       if (!outside.isEmpty()) {
         events.append(
             sessionId,
@@ -454,8 +428,16 @@ public final class AgentService {
         events.append(sessionId, EventType.TURN_DONE, Map.of());
         return;
       }
+      String unbound = DatasetLimits.unboundDimension(local, full, datasets);
+      if (unbound != null) {
+        throw new BiException(
+            ErrorCode.INVALID_QUERY,
+            "所选数据集没有「"
+                + full.dimension(unbound).map(Dimension::name).orElse("请求的分组")
+                + "」维度，请切换数据集或调整条件");
+      }
     }
-    SemanticModel model = limitTo(full, datasets);
+    SemanticModel model = DatasetLimits.limitTo(full, datasets);
     List<Skill> matched = skills.match(message, SkillTier.SCENARIO);
     String fallback = intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
     Skill skill =
@@ -533,7 +515,8 @@ public final class AgentService {
     }
     // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
     limitedTo(st.datasets(), scope);
-    TaskGraph g = edits.apply(planId, st.graph(), limitTo(semantics.current(), st.datasets()));
+    TaskGraph g =
+        edits.apply(planId, st.graph(), DatasetLimits.limitTo(semantics.current(), st.datasets()));
     PlanState accepted =
         new PlanState(
             st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);

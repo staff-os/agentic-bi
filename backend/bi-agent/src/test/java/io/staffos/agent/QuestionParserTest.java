@@ -85,7 +85,7 @@ class QuestionParserTest {
       assertThat(next.frame().dimensions()).containsExactly(item.getValue());
       var direct = (ParseOutcome.Understood) parser.parse(question + "，按设备拆开", model, scope);
       assertThat(direct.frame().dimensions()).containsExactly(item.getValue());
-      var limited = AgentService.limitTo(model, model.datasetsOf(previous.metrics().getFirst()));
+      var limited = DatasetLimits.limitTo(model, model.datasetsOf(previous.metrics().getFirst()));
       assertThat(
               ((ParseOutcome.Understood)
                       parser.parse("按设备拆开", limited, scope, new Turn(previous, null)))
@@ -113,7 +113,7 @@ class QuestionParserTest {
 
   @Test
   void modelCannotDropAnExplicitGroupingOrSeeOutOfScopeDimensions() {
-    var model = AgentService.limitTo(F.semantics.current(), List.of("ds_trade"));
+    var model = DatasetLimits.limitTo(F.semantics.current(), List.of("ds_trade"));
     assertThat(model.dimension("category")).isEmpty();
     var llm =
         new LlmQuestionParser(
