@@ -199,6 +199,113 @@ class QueryExecutionTest {
   }
 
   @Test
+  void sharesUseEveryGroupEvenWhenRowsAreFilteredOrCut() {
+    String share =
+        "{'metrics':['gmv'],'derived':[{'name':'gmv_share','expr':'share(gmv)'}],"
+            + "'dimensions':['channel'],'time':{'range':{'relative':'last_week'}},"
+            + "'order_by':[{'field':'gmv','desc':true}]";
+    QueryResult all = run(share + "}", DemoModel.admin("root"));
+    assertThat(all.rows().stream().mapToDouble(x -> num(x, "gmv_share")).sum())
+        .isCloseTo(1, within(1e-9));
+    double total = all.rows().stream().mapToDouble(x -> num(x, "gmv")).sum();
+    assertThat(all.rows())
+        .allSatisfy(
+            x -> assertThat(num(x, "gmv_share")).isCloseTo(num(x, "gmv") / total, within(1e-9)));
+    assertThat(all.columns())
+        .filteredOn(c -> c.name().equals("gmv_share"))
+        .singleElement()
+        .satisfies(c -> {
+          assertThat(c.label()).endsWith("占比");
+          assertThat(c.format()).isEqualTo("percent");
+          assertThat(c.unit()).isNull();
+        });
+    assertThat(all.warnings()).anyMatch(w -> w.contains("有权查看"));
+
+    QueryResult cut =
+        run(
+            share + ",'having':{'field':'gmv_share','op':'lt','value':0.9},'limit':1}",
+            DemoModel.admin("root"));
+    assertThat(cut.rows()).hasSize(1);
+    assertThat(num(cut.rows().get(0), "gmv_share"))
+        .isCloseTo(num(all.rows().get(0), "gmv_share"), within(1e-9));
+  }
+
+  @Test
+  void sharesByPeriodAddUpWithinEachPeriod() {
+    QueryResult r =
+        run(
+            "{'metrics':['gmv'],'derived':[{'name':'gmv_share','expr':'share(gmv)'}],"
+                + "'dimensions':['area'],"
+                + "'time':{'grain':'quarter','range':{'relative':'ytd'}}}",
+            DemoModel.admin("root"));
+    Map<Object, Double> sums = new java.util.HashMap<>();
+    r.rows().forEach(x -> sums.merge(x.get("period"), num(x, "gmv_share"), Double::sum));
+    assertThat(sums).isNotEmpty();
+    assertThat(sums.values()).allSatisfy(s -> assertThat(s).isCloseTo(1, within(1e-9)));
+  }
+
+  @Test
+  void dailyAverageAndTopGroups() {
+    QueryResult daily =
+        run(
+            "{'metrics':['gmv'],'derived':[{'name':'gmv_daily','expr':'daily(gmv)'}],"
+                + "'time':{'range':{'relative':'last_week'}}}",
+            DemoModel.admin("root"));
+    Map<String, Object> row = daily.rows().get(0);
+    assertThat(num(row, "gmv_daily")).isCloseTo(num(row, "gmv") / 7, within(1e-6));
+
+    String ranked =
+        "{'metrics':['gmv'],'derived':[{'name':'top','expr':'rank_top(gmv)'},"
+            + "{'name':'avg_gap','expr':'vs_average(gmv)'}],'dimensions':['province'],"
+            + "'time':{'range':{'relative':'last_week'}},'order_by':[{'field':'gmv','desc':true}]";
+    List<Map<String, Object>> all = run(ranked + "}", DemoModel.admin("root")).rows();
+    List<Map<String, Object>> top =
+        run(ranked + ",'having':{'field':'top','op':'lt','value':0.3}}", DemoModel.admin("root"))
+            .rows();
+    assertThat(top).hasSize((int) Math.ceil(all.size() * 0.3));
+    assertThat(top)
+        .extracting(x -> x.get("province"))
+        .isEqualTo(all.stream().limit(top.size()).map(x -> x.get("province")).toList());
+    double mean = all.stream().mapToDouble(x -> num(x, "gmv")).average().orElseThrow();
+    assertThat(all)
+        .allSatisfy(
+            x -> assertThat(num(x, "avg_gap")).isCloseTo(num(x, "gmv") / mean - 1, within(1e-9)));
+  }
+
+  @Test
+  void withoutGroupsPeriodsAreComparedWithEachOther() {
+    String days =
+        "{'metrics':['gmv'],'derived':[{'name':'gap','expr':'vs_average(gmv)'}],"
+            + "'time':{'grain':'day','range':{'relative':'last_week'}}";
+    List<Map<String, Object>> all = run(days + "}", DemoModel.admin("root")).rows();
+    double mean = all.stream().mapToDouble(x -> num(x, "gmv")).average().orElseThrow();
+    assertThat(
+            run(days + ",'having':{'field':'gap','op':'gt','value':0}}", DemoModel.admin("root"))
+                .rows())
+        .hasSize((int) all.stream().filter(x -> num(x, "gmv") > mean).count())
+        .isNotEmpty();
+  }
+
+  @Test
+  void calculationsRejectMetricsThatDoNotAddUp() {
+    for (String expr : List.of("share(pay_cvr)", "vs_average(pay_cvr)", "daily(pay_cvr)")) {
+      assertThatThrownBy(() ->
+              run(
+                  "{'metrics':['pay_cvr'],'derived':[{'name':'x','expr':'" + expr + "'}]}",
+                  DemoModel.admin("root")))
+          .satisfies(code(ErrorCode.INVALID_QUERY))
+          .hasMessageContaining("不能相加");
+    }
+    for (String expr : List.of("daily(stock_qty)", "median(gmv)", "share(order_cnt)")) {
+      assertThatThrownBy(() ->
+              run(
+                  "{'metrics':['gmv','stock_qty'],'derived':[{'name':'x','expr':'" + expr + "'}]}",
+                  DemoModel.admin("root")))
+          .satisfies(code(ErrorCode.INVALID_QUERY));
+    }
+  }
+
+  @Test
   void errorsCarryStructuredDetails() {
     assertThatThrownBy(() -> run("{'metrics':['gmvv']}", DemoModel.admin("root")))
         .isInstanceOfSatisfying(

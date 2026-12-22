@@ -5,6 +5,7 @@ import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
@@ -16,7 +17,7 @@ public final class FrameText {
   /**
    * One condition chip.
    *
-   * @param kind metric, time, grain, filter, dimension, compare, threshold or top
+   * @param kind metric, calc, time, grain, filter, dimension, compare, threshold or top
    * @param label what the chip says
    * @param remove the follow-up that takes the condition away; null when it cannot be removed
    */
@@ -57,21 +58,36 @@ public final class FrameText {
     return dates != null ? dates.label() : range(f.range(), f.n());
   }
 
-  /** The limits on metrics, e.g. GMV不低于50万，GMV不超过100万. */
+  /** The limits on metrics, e.g. GMV不低于50万，GMV环比下降超过10%. */
   static String limits(QuestionFrame f, SemanticModel model) {
     return f.thresholds().stream()
-        .map(t -> metricName(model, t.metric()) + limit(t, model))
+        .map(t -> named(metricName(model, t.metric()), t.calc()) + limit(t, f, model))
         .collect(Collectors.joining("，"));
   }
 
-  private static String limit(Threshold t, SemanticModel model) {
-    return t.text(model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent());
+  private static String limit(Threshold t, QuestionFrame f, SemanticModel model) {
+    boolean percent =
+        model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent();
+    return t.text(percent, compare(String.valueOf(f.compare())));
+  }
+
+  /** A metric with its calculation: GMV占比, 日均GMV. */
+  private static String named(String metric, @Nullable String calc) {
+    if (calc == null) {
+      return metric;
+    }
+    return QuestionFrame.SHARE.equals(calc) ? metric + calc(calc) : calc(calc) + metric;
+  }
+
+  static String calc(String calc) {
+    return QuestionFrame.SHARE.equals(calc) ? "占比" : "日均";
   }
 
   static String grain(String grain) {
     return switch (grain) {
       case "day" -> "日趋势";
       case "month" -> "月趋势";
+      case "quarter" -> "季度趋势";
       default -> "周趋势";
     };
   }
@@ -98,6 +114,10 @@ public final class FrameText {
     if (f.grain() != null) {
       out.add("趋势粒度：" + f.grain());
     }
+    String calc = f.calc();
+    if (calc != null) {
+      out.add("计算：" + calc(calc));
+    }
     if (f.compare() != null) {
       out.add("对比：" + f.compare());
     }
@@ -114,6 +134,10 @@ public final class FrameText {
   public static List<Condition> conditions(QuestionFrame f, SemanticModel model) {
     List<Condition> out = new ArrayList<>();
     f.metrics().forEach(m -> out.add(new Condition("metric", metricName(model, m), null)));
+    String calc = f.calc();
+    if (calc != null) {
+      out.add(new Condition("calc", calc(calc), "不看" + calc(calc)));
+    }
     String time = period(f);
     if (time != null) {
       out.add(new Condition("time", time, null));
@@ -173,14 +197,18 @@ public final class FrameText {
     if (!s.isEmpty()) {
       s.append("的");
     }
-    s.append(String.join("和", f.metrics().stream().map(m -> metricName(model, m)).toList()));
+    String c = f.compare();
+    String calc = f.calc();
+    // 「占比环比」说的是占比的变化，因此同时对比时占比放在后面。
+    boolean shareLast = c != null && QuestionFrame.SHARE.equals(calc);
+    String names = String.join("和", f.metrics().stream().map(m -> metricName(model, m)).toList());
+    s.append(shareLast ? names : named(names, calc));
     String g = f.grain();
     if (g != null) {
       s.append(grain(g));
     }
-    String c = f.compare();
     if (c != null) {
-      s.append(compare(c));
+      s.append(compare(c)).append(shareLast ? "和占比" : "");
     }
     if (!f.thresholds().isEmpty()) {
       Threshold only = f.thresholds().getFirst();
@@ -188,8 +216,9 @@ public final class FrameText {
           f.thresholds().size() == 1
               && g == null
               && c == null
+              && Objects.equals(only.calc(), calc)
               && only.metric().equals(f.metrics().getLast());
-      s.append(plain ? limit(only, model) : "，" + limits(f, model));
+      s.append(plain ? limit(only, f, model) : "，" + limits(f, model));
     }
     Integer t = f.top();
     if (t != null) {

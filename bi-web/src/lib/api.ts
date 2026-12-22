@@ -84,6 +84,8 @@ import type {
   DashboardSpec,
   DashboardSummary,
   DashboardView,
+  VersionSummary,
+  VersionView,
   DataView,
   QuestionWidget,
   SemanticQuery,
@@ -108,6 +110,7 @@ import type {
   PlanEdits,
   QueryResult,
   SessionEvent,
+  SessionHit,
   SessionInfo,
   SettlementCard,
 } from './types'
@@ -270,6 +273,26 @@ export const api = {
   },
   catalog: () => call<Catalog>('/api/v1/semantic/catalog'),
   sessions: () => call<SessionInfo[]>('/api/v1/sessions'),
+  searchSessions: (q: string) => call<SessionHit[]>(`/api/v1/sessions/search${query({ q })}`),
+  /** An analysis report as a Markdown file, written for what the caller may see now. */
+  downloadReport: async (
+    sessionId: string,
+    seq: number,
+  ): Promise<{ blob: Blob; fileName: string }> => {
+    const headers = new Headers()
+    const token = auth.token()
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}/reports/${seq}/markdown`
+    const res = await fetch(apiUrl(path), { headers })
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
+      throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '下载失败')
+    }
+    return {
+      blob: await res.blob(),
+      fileName: fileNameOf(res.headers.get('Content-Disposition'), '分析报告.md'),
+    }
+  },
   newSession: (title: string) =>
     call<SessionInfo>('/api/v1/sessions', { method: 'POST', body: JSON.stringify({ title }) }),
   updateSession: (sessionId: string, change: { title?: string; pinned?: boolean }) =>
@@ -802,6 +825,16 @@ function dashboardApi() {
     addWidget: (id: string, widget: Widget) => post<DashboardView>(`${one(id)}/widgets`, widget),
     data: (id: string, widget: string, state: Record<string, unknown>) =>
       post<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, state),
+    versions: (id: string) => call<VersionSummary[]>(`${one(id)}/versions`),
+    version: (id: string, number: number) => call<VersionView>(`${one(id)}/versions/${number}`),
+    versionData: (id: string, number: number, widget: string, state: Record<string, unknown>) =>
+      post<DataView>(
+        `${one(id)}/versions/${number}/widgets/${encodeURIComponent(widget)}/data`,
+        state,
+      ),
+    /** Copies a published version into the draft; `version` is the dashboard's lock version. */
+    restore: (id: string, number: number, version: number) =>
+      post<DashboardView>(`${one(id)}/versions/${number}/restore?version=${version}`),
     filterValues: (id: string, dimension: string) =>
       call<string[]>(`${one(id)}/filters/${encodeURIComponent(dimension)}/values`),
     preview: (widget: Widget) => post<DataView>(`${base}/widgets/preview`, widget),

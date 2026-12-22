@@ -11,6 +11,18 @@ Feature: Automated WCAG AA scan of the main pages
     Then I should get an answer table with the column "GMV"
     And the page should have no "AA" accessibility violations
 
+  Scenario: An alert from an answer with conditions left out, and a conversation search
+    Given I am signed in as "alice"
+    When I ask "12月1日到12月7日除华东外GMV超过1万的省份"
+    Then I should get an answer table with the column "GMV"
+    When I set an alert from the answer
+    Then the page should have no "AA" accessibility violations
+    When I name the alert "无障碍回答告警"
+    And I save the alert
+    Then the answer should say the alert "无障碍回答告警" was created
+    When I search my conversations for "除华东外"
+    Then the page should have no "AA" accessibility violations
+
   Scenario: New task, a limited conversation with the data picker open, and 我的数据
     Given I am signed in as "sam"
     Then the page should have no "AA" accessibility violations
@@ -85,7 +97,12 @@ Feature: Automated WCAG AA scan of the main pages
     When I present the dashboard full screen
     Then the page should have no "AA" accessibility violations
     When I press "Escape"
-    When I start editing the dashboard
+    And I open the version history
+    And I preview version 1
+    Then the widget "上周GMV" should show a figure
+    And the page should have no "AA" accessibility violations
+    When I choose "← 返回看板"
+    And I start editing the dashboard
     Then the page should have no "AA" accessibility violations
     When I open the widget dialog
     Then the page should have no "AA" accessibility violations

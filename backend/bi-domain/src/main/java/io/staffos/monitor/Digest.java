@@ -32,11 +32,16 @@ final class Digest {
       // A trend reads from its latest points.
       if (rows.size() > ROWS) {
         rows = rows.subList(rows.size() - ROWS, rows.size());
-        more = "（最近 " + ROWS + " 个时间点）";
+        // A truncated trend stops before its latest points, so these are not the most recent ones.
+        more =
+            result.truncated()
+                ? "（仅取到前 " + result.rows().size() + " 行，可能不含最新数据，以下为其中最后 " + ROWS + " 行）"
+                : "（最近 " + ROWS + " 个时间点）";
       }
     } else if (rows.size() > ROWS) {
       rows = rows.subList(0, ROWS);
-      more = "（前 " + ROWS + " 行，共 " + result.rows().size() + " 行）";
+      String all = (result.truncated() ? "超过 " : "共 ") + result.rows().size() + " 行";
+      more = "（前 " + ROWS + " 行，" + all + "）";
     }
     List<List<String>> cells = new ArrayList<>();
     for (Map<String, Object> r : rows) {

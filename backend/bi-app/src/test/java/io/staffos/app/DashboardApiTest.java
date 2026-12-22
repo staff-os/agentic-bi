@@ -187,6 +187,50 @@ class DashboardApiTest extends ApiTestSupport {
   }
 
   @Test
+  void longTablesComeWholeOnThePageAndInTheDownload() throws Exception {
+    String alice = token("alice");
+    String id =
+        JsonPath.read(body(json(post("/api/v1/dashboards"), alice, q("{'title':'每日明细'}"))), "$.id");
+    String table =
+        "{'id':'new','kind':'table','title':'%s','query':{'version':'sq/1',"
+            + "'metrics':[{'metric':'gmv'}],"
+            + "'dimensions':[{'dimension':'province'},{'dimension':'channel'}],"
+            + "'time':{'grain':'day','range':{'relative':'last_n_days','n':%d}}}}";
+    for (int days : List.of(7, 60)) {
+      body(
+          json(
+              post("/api/v1/dashboards/" + id + "/widgets"),
+              alice,
+              q(table.formatted(days + " 天", days))));
+    }
+    List<String> widgets =
+        JsonPath.read(body(as(get("/api/v1/dashboards/" + id), alice)), "$.draft.widgets[*].id");
+    String week = widgetData(alice, id, widgets.get(0));
+    String long60 = widgetData(alice, id, widgets.get(1));
+
+    int rows = JsonPath.read(week, "$.result.rows.length()");
+    assertThat(rows).isGreaterThan(20).isLessThan(200);
+    assertThat((Boolean) JsonPath.read(week, "$.result.truncated")).isFalse();
+    assertThat((Integer) JsonPath.read(long60, "$.result.rows.length()")).isEqualTo(200);
+    assertThat((Boolean) JsonPath.read(long60, "$.result.truncated")).isTrue();
+
+    // CSV 与页面行数一致，另有一行表头。
+    for (String d : List.of(week, long60)) {
+      String csv =
+          body(as(get("/api/v1/results/" + JsonPath.read(d, "$.result.resultId") + "/csv"), alice));
+      assertThat(csv.lines()).hasSize((Integer) JsonPath.read(d, "$.result.rows.length()") + 1);
+    }
+  }
+
+  private String widgetData(String token, String id, String widget) throws Exception {
+    return body(
+        json(
+            post("/api/v1/dashboards/" + id + "/widgets/" + widget + "/data"),
+            token,
+            q("{'draft':true}")));
+  }
+
+  @Test
   void drillDownAndExport() throws Exception {
     String alice = token("alice");
     String id = published(alice, "大区下钻");

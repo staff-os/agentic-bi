@@ -38,7 +38,7 @@ final class Unsupported {
 
   /** What taking a condition out leaves behind. */
   private static final String DANGLING =
-      "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、]$";
+      "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:只|仅)(?:算|看|统计|要|限)?$|[，,、的]+$|[（(]\\s*[）)]";
 
   private static final int MAX_OPTIONS = 4;
 
@@ -54,6 +54,8 @@ final class Unsupported {
    * @param metrics the metrics asked for, or the previous answer's for a follow-up
    * @param conditions exclusions and limits
    * @param range the period the answer would cover
+   * @param compare the comparison the answer would make, or null
+   * @param calc what the message asks to calculate
    * @param lists whether the answer lists groups or periods, so that a limit can apply
    * @param followUp whether the message changes the previous answer
    */
@@ -65,6 +67,8 @@ final class Unsupported {
       List<String> metrics,
       Conditions conditions,
       TimePhrases.@Nullable Range range,
+      @Nullable String compare,
+      Calculations.Said calc,
       boolean lists,
       boolean followUp,
       LocalDate today) {}
@@ -112,7 +116,8 @@ final class Unsupported {
         && limited
         && grouped
         && read
-        && Leftover.computed(a.unread()) == null
+        && Leftover.computed(a.unread(), a.compare() != null) == null
+        && (a.calc().calc() == null || a.calc().calc().equals(f.calc()))
         && c.excluded().entrySet().stream()
             .allMatch(
                 e -> f.excluded().getOrDefault(e.getKey(), List.of()).containsAll(e.getValue()));
@@ -131,6 +136,10 @@ final class Unsupported {
         throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用具体日期，请改用“上周”“上个月”等时间范围");
       }
       return times("归因分析还不能使用具体日期（「" + said.label() + "」），请改选时间范围：", said.label());
+    }
+    if (f.calc() != null) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(f.calc()) + "，请改为指标本身后重试");
     }
     if (!f.thresholds().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
@@ -178,35 +187,53 @@ final class Unsupported {
     if (words == null) {
       return null;
     }
-    String unclear = a.conditions().unclear();
-    if (a.lists()) {
-      return unclear == null
+    if (!a.lists()) {
+      return YES_NO.matcher(a.question()).find()
           ? null
           : questions(
-              "还不能按「" + unclear + "」筛选，可以先看全部：", a, List.of(a.question().replace(unclear, "")));
+              "「" + words + "」需要和分组一起使用，例如“各省份”。可以先看全部：",
+              a,
+              List.of(a.question().replace(words, "")));
     }
-    return YES_NO.matcher(a.question()).find()
-        ? null
-        : questions(
-            "「" + words + "」需要和分组一起使用，例如“各省份”。可以先看全部：",
-            a,
-            List.of(a.question().replace(words, "")));
+    String unclear = a.conditions().unclear();
+    if (unclear != null) {
+      String instead = a.conditions().instead();
+      return instead != null
+          ? replace(
+              "比率的变化按百分点计算，「" + unclear + "」可以改为：",
+              unclear,
+              List.of(new ParseOutcome.Clarify.Option(instead, instead)))
+          : questions(
+              "还不能按「" + unclear + "」筛选或排序，可以先看全部：", a, List.of(without(a.question(), unclear)));
+    }
+    boolean change = a.conditions().thresholds().stream().anyMatch(Threshold::ofChange);
+    if (!change || a.compare() != null) {
+      return null;
+    }
+    List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
+    if (TimePhrases.previous(a.range(), a.today()) != null) {
+      against.add(new ParseOutcome.Clarify.Option("环比" + words, "环比" + words));
+    }
+    against.add(new ParseOutcome.Clarify.Option("同比" + words, "同比" + words));
+    return replace("「" + words + "」要和哪一期比较？", words, against);
+  }
+
+  /** The question without a limit; 环比下降最多 leaves 环比, which can still be shown. */
+  private static String without(String question, String limit) {
+    boolean other = question.contains("环比") && question.contains("同比");
+    String kept = !other && limit.matches("(?:环比|同比).+") ? limit.substring(0, 2) : "";
+    return question.replaceFirst(
+        Pattern.quote(limit) + "(?:并且|而且|同时|且|但是?)?", Matcher.quoteReplacement(kept));
   }
 
   // ------------------------------------------------------------------ unread words
 
   private static ParseOutcome.@Nullable Clarify computed(Asked a) {
-    String word = Leftover.computed(a.unread());
+    String word = Leftover.computed(a.unread(), a.compare() != null);
     if (word == null) {
       return null;
     }
-    if (word.endsWith("季度")) {
-      return replace(
-          "还不能「" + word + "」统计，可以改看每月：",
-          word,
-          List.of(new ParseOutcome.Clarify.Option("每月", "每月")));
-    }
-    if (word.matches("[增降涨跌][速幅]|增长率")) {
+    if (Leftover.rate(word)) {
       return replace(
           "「" + word + "」要和哪一期比较？",
           word,
@@ -214,11 +241,7 @@ final class Unsupported {
               new ParseOutcome.Clarify.Option("环比", "环比"),
               new ParseOutcome.Clarify.Option("同比", "同比")));
     }
-    String plain = a.question().replace(word, "");
-    return questions(
-        "还不能直接计算「" + word + "」，可以先看原始数值：",
-        a,
-        List.of(word.equals("比例") ? plain.replace("占", "和") : plain));
+    return questions("还不能直接计算「" + word + "」，可以先看原始数值：", a, List.of(a.question().replace(word, "")));
   }
 
   private static List<Leftover.Word> words(Asked a) {
@@ -229,7 +252,7 @@ final class Unsupported {
     if (a.followUp()) {
       return Leftover.words(a.unread(), a.unread().length());
     }
-    // 限定词在指标和分组之前。之后的多是「怎么样」一类的话。
+    // 限定词多在指标和分组之前。之后多是「怎么样」一类的话，只留意明显的限定。
     String s = a.question().toLowerCase(Locale.ROOT);
     int end =
         a.hits().stream()
@@ -237,7 +260,9 @@ final class Unsupported {
             .mapToInt(h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT)))
             .max()
             .orElse(0);
-    return Leftover.words(a.unread(), end);
+    List<Leftover.Word> words = new ArrayList<>(Leftover.words(a.unread(), end));
+    words.addAll(Leftover.narrowingAfter(a.question(), a.unread(), end));
+    return words;
   }
 
   private static ParseOutcome.@Nullable Clarify unread(Asked a, SemanticModel model, Scope scope) {
@@ -294,6 +319,15 @@ final class Unsupported {
 
   /** Names of the dimensions every metric can be split by. */
   private static List<String> splits(List<String> metrics, SemanticModel model, Scope scope) {
+    return splitKeys(metrics, model, scope).stream()
+        .map(d -> FrameText.dimName(model, d))
+        .distinct()
+        .limit(MAX_OPTIONS)
+        .toList();
+  }
+
+  /** The dimensions every metric can be split by. */
+  static List<String> splitKeys(List<String> metrics, SemanticModel model, Scope scope) {
     var sources = metrics.stream().flatMap(k -> model.datasetsOf(k).stream()).distinct().toList();
     return model.dimensions().stream()
         .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
@@ -301,9 +335,7 @@ final class Unsupported {
             sources.stream()
                 .allMatch(
                     k -> model.dataset(k).flatMap(ds -> ds.fieldForDimension(d.key())).isPresent()))
-        .map(Dimension::name)
-        .distinct()
-        .limit(MAX_OPTIONS)
+        .map(Dimension::key)
         .toList();
   }
 
@@ -315,7 +347,7 @@ final class Unsupported {
             .collect(Collectors.joining());
     Pattern each =
         Pattern.compile(
-            "(?:各个?|每个|不同|哪个|哪些|哪家|(?<![部积得评])分(?![布别析类]))(\\p{IsHan}{2,8}?)(?="
+            "(?:各个?|每个|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类]))(\\p{IsHan}{2,8}?)(?="
                 + metrics
                 + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
             Pattern.CASE_INSENSITIVE);
@@ -328,6 +360,8 @@ final class Unsupported {
     }
     return words.stream()
         .filter(w -> !NOT_A_GROUP.matcher(w).find())
+        // 「超过各省平均」说的是平均值，不是分组。
+        .filter(w -> !w.contains("平均") && !w.contains("均值"))
         .filter(w ->
             hits.stream()
                 .noneMatch(h ->

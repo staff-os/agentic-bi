@@ -34,10 +34,13 @@ public final class DashboardRules {
   public static final int BAR_DEFAULT_ROWS = 20;
   public static final int MAX_CHART_ROWS = 500;
 
+  /** Published versions kept per dashboard, the current one included. */
+  public static final int MAX_VERSIONS = 30;
+
   static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, TEXT);
   static final Set<Integer> WIDTHS = Set.of(3, 4, 6, 8, 12);
   static final Set<String> HEIGHTS = Set.of("S", "M", "L");
-  static final Set<String> GRAINS = Set.of("day", "week", "month");
+  static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter");
   static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy");
   static final Set<String> RELATIVE =
       Set.of(
@@ -163,7 +166,7 @@ public final class DashboardRules {
       }
       case LINE -> {
         require(metrics >= 1 && metrics <= 3 && dims <= 1, field, "折线图需要 1–3 个指标、最多 1 个维度");
-        require(time.grain() != null && GRAINS.contains(time.grain()), field, "折线图需要按日、周或月");
+        require(time.grain() != null && GRAINS.contains(time.grain()), field, "折线图需要按日、周、月或季度");
       }
       case BAR ->
           require(
@@ -173,7 +176,7 @@ public final class DashboardRules {
       default -> require(metrics >= 1 && metrics <= 5 && dims <= 3, field, "表格需要 1–5 个指标、最多 3 个维度");
     }
     if (time.grain() != null && !GRAINS.contains(time.grain())) {
-      throw invalid(field, "时间粒度只能是日、周或月");
+      throw invalid(field, "时间粒度只能是日、周、月或季度");
     }
   }
 
@@ -261,10 +264,28 @@ public final class DashboardRules {
     }
     List<String> metrics = new ArrayList<>();
     q.metrics()
-        .forEach(m -> metrics.add(model.metric(m.metric()).map(x -> x.name()).orElse(m.metric())));
+        .forEach(m ->
+            metrics.add(
+                calculated(
+                    q,
+                    m.metric(),
+                    model.metric(m.metric()).map(x -> x.name()).orElse(m.metric()))));
     sb.append(String.join("、", metrics));
     String s = sb.toString();
     return s.length() > MAX_TITLE ? s.substring(0, MAX_TITLE) : s;
+  }
+
+  /** GMV占比, 日均GMV when that is what the query shows. */
+  private static String calculated(SemanticQuery q, String metric, String name) {
+    for (SemanticQuery.Derived d : q.derived()) {
+      if (d.expr().equals("share(" + metric + ")")) {
+        return name + "占比";
+      }
+      if (d.expr().equals("daily(" + metric + ")")) {
+        return "日均" + name;
+      }
+    }
+    return name;
   }
 
   static String timePhrase(TimeRange r) {

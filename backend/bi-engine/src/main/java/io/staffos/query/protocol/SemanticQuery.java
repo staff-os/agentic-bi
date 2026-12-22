@@ -49,6 +49,22 @@ public record SemanticQuery(
     return options == null ? Options.DEFAULTS : options;
   }
 
+  /** The same query with another row limit. */
+  public SemanticQuery withLimit(int rows) {
+    return new SemanticQuery(
+        version,
+        dataset,
+        metrics,
+        derived,
+        dimensions,
+        filters,
+        having,
+        time,
+        orderBy,
+        rows,
+        options);
+  }
+
   /**
    * A metric reference.
    *
@@ -81,7 +97,8 @@ public record SemanticQuery(
    * A derived computation, e.g. {@code gmv / order_cnt}.
    *
    * @param name output column name
-   * @param expr arithmetic over metrics of this query
+   * @param expr arithmetic over metrics of this query, or one of {@code share(m)}, {@code
+   *     daily(m)}, {@code vs_average(m)} and {@code rank_top(m)} over a single metric
    */
   public record Derived(String name, String expr) {}
 

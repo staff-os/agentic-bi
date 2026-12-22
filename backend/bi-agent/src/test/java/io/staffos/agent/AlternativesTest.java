@@ -113,6 +113,7 @@ class AlternativesTest {
             null,
             null,
             null,
+            null,
             false,
             List.of());
     var advice = advise(frame.toQuery(), frame, model);

@@ -15,6 +15,8 @@ import io.staffos.dashboard.DashboardService;
 import io.staffos.dashboard.DashboardService.DashboardSummary;
 import io.staffos.dashboard.DashboardService.DashboardView;
 import io.staffos.dashboard.DashboardService.ExportFile;
+import io.staffos.dashboard.DashboardService.VersionSummary;
+import io.staffos.dashboard.DashboardService.VersionView;
 import io.staffos.dashboard.DashboardService.WidgetData;
 import io.staffos.dashboard.DashboardSpec;
 import io.staffos.dashboard.DashboardSpec.Widget;
@@ -179,6 +181,41 @@ public class DashboardController {
   public DashboardView publishDashboard(@PathVariable String id, @RequestParam long version) {
     Scope scope = CurrentScope.get();
     service.publish(scope, id, version);
+    return service.get(scope, id);
+  }
+
+  /** What each publish showed, newest first; for those who may edit the dashboard. */
+  @GetMapping("/{id}/versions")
+  public List<VersionSummary> listDashboardVersions(@PathVariable String id) {
+    return service.versions(CurrentScope.get(), id);
+  }
+
+  @GetMapping("/{id}/versions/{number}")
+  @Audited("dashboard.view-version")
+  public VersionView getDashboardVersion(@PathVariable String id, @PathVariable int number) {
+    return service.version(CurrentScope.get(), id, number);
+  }
+
+  @PostMapping(
+      path = "/{id}/versions/{number}/widgets/{widget}/data",
+      consumes = MediaType.APPLICATION_JSON_VALUE)
+  public DataView versionWidgetData(
+      @PathVariable String id,
+      @PathVariable int number,
+      @PathVariable String widget,
+      @RequestBody String state) {
+    Scope scope = CurrentScope.get();
+    return view(
+        service.versionData(scope, id, number, widget, codec.state(codec.tree(state))), scope);
+  }
+
+  /** Copies an old version into the draft; it reaches viewers only when published. */
+  @PostMapping("/{id}/versions/{number}/restore")
+  @Audited("dashboard.restore")
+  public DashboardView restoreDashboardVersion(
+      @PathVariable String id, @PathVariable int number, @RequestParam long version) {
+    Scope scope = CurrentScope.get();
+    service.restore(scope, id, number, version);
     return service.get(scope, id);
   }
 

@@ -7,8 +7,9 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Result cache keyed by query fingerprint, caliber versions, permission fingerprint and data
- * version, so two users with different permissions never share an entry.
+ * Result cache keyed by query fingerprint, compiled SQL, caliber versions, permission fingerprint
+ * and data version, so two users with different permissions never share an entry. It holds
+ * previews; the full rows are in the {@link ResultStore}.
  */
 public final class ResultCache {
   private record Entry(QueryResult result, Instant expires) {}

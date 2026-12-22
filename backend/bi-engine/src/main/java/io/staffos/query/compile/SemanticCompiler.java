@@ -9,7 +9,6 @@ import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.acl.RowFilter;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.protocol.SemanticQuery.Derived;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
 import io.staffos.query.protocol.SemanticQuery.OrderBy;
 import io.staffos.query.protocol.TimeSpec;
@@ -36,7 +35,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.SerializationFeature;
@@ -53,7 +51,6 @@ import tools.jackson.databind.json.JsonMapper;
  * recomputed from raw rows, which keeps ratios and distinct counts correct.
  */
 public final class SemanticCompiler {
-  private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,62}");
   static final String TOTAL_FLAG = "bi_is_total";
 
   private final Binder binder = new Binder();
@@ -150,6 +147,7 @@ public final class SemanticCompiler {
         warnings.add(m.metric().key() + " 为半可加指标，沿时间取期末值");
       }
     }
+    OutputExpressions.warn(q, warnings);
     List<BoundMetric> all = new ArrayList<>(metrics);
     all.addAll(computed);
     List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
@@ -638,12 +636,14 @@ public final class SemanticCompiler {
       List<OutputColumn> out,
       boolean detail,
       int limit) {
-    Map<String, String> exprs = outputExpressions(ctx, m, metrics, dims, grain, detail);
+    OutputExpressions expressions =
+        OutputExpressions.of(ctx.query(), ctx.spec(), ctx.time(), m, metrics, dims, grain, detail);
+    Map<String, String> exprs = expressions.columns();
     List<String> items = new ArrayList<>();
     for (OutputColumn c : out) {
       items.add(exprs.get(c.name()) + " AS " + c.name());
     }
-    Sql sql = new Sql().add("SELECT " + String.join(", ", items) + " FROM " + m);
+    Sql sql = new Sql().add("SELECT " + String.join(", ", items) + " FROM " + expressions.source());
     FilterNode having = ctx.query().having();
     if (having != null) {
       sql.add(" WHERE ").add(having(ctx, having, exprs, metrics));
@@ -658,61 +658,6 @@ public final class SemanticCompiler {
     return sql;
   }
 
-  private Map<String, String> outputExpressions(
-      Ctx ctx,
-      String m,
-      List<BoundMetric> metrics,
-      List<BoundDim> dims,
-      @Nullable String grain,
-      boolean detail) {
-    Map<String, String> exprs = new LinkedHashMap<>();
-    for (BoundDim d : dims) {
-      exprs.put(d.column(), detail ? m + "." + d.column() : "CAST(NULL AS VARCHAR(255))");
-    }
-    if (grain != null) {
-      exprs.put("period", detail ? m + ".period" : "CAST(NULL AS DATE)");
-    }
-    Double fill = ctx.query().effectiveOptions().nullFill();
-    for (BoundMetric bm : metrics) {
-      String col = MetricBinding.value(bm, m, "");
-      exprs.put(bm.column(), fill == null ? col : "COALESCE(" + col + ", " + fill + ")");
-    }
-    Map<String, String> names = new LinkedHashMap<>(metricNames(metrics));
-    metrics.stream()
-        .filter(bm -> bm.caliber().isComposite())
-        .forEach(bm -> names.values().removeIf(bm.column()::equals));
-    for (Derived d : ctx.query().derived()) {
-      if (!NAME.matcher(d.name()).matches() || exprs.containsKey(d.name())) {
-        throw new BiException(
-            ErrorCode.INVALID_QUERY, "derived name " + d.name() + " is invalid or taken");
-      }
-      exprs.put(d.name(), new ExpressionCompiler(d.expr(), names, m).compile());
-    }
-    for (String c : ctx.spec().compare()) {
-      for (BoundMetric bm : metrics) {
-        String cur = MetricBinding.value(bm, m, "");
-        String prev = MetricBinding.value(bm, m, "__prev_" + c);
-        if (OutputColumns.usesDiff(bm)) {
-          exprs.put(bm.column() + "_" + c + "_diff", "(" + cur + " - " + prev + ")");
-        } else {
-          exprs.put(bm.column() + "_" + c, "(" + cur + " / NULLIF(" + prev + ", 0) - 1)");
-        }
-        exprs.put(bm.column() + "_" + c + "_prev", prev);
-      }
-    }
-    return exprs;
-  }
-
-  /** Metric names usable in expressions: column keys and display aliases. */
-  private static Map<String, String> metricNames(List<BoundMetric> metrics) {
-    Map<String, String> names = new LinkedHashMap<>();
-    for (BoundMetric bm : metrics) {
-      names.put(bm.column(), bm.column());
-      names.put(bm.label(), bm.column());
-    }
-    return names;
-  }
-
   private Sql having(Ctx ctx, FilterNode n, Map<String, String> exprs, List<BoundMetric> metrics) {
     if (!n.isLeaf()) {
       boolean and = n.and() != null;
@@ -725,7 +670,7 @@ public final class SemanticCompiler {
       return sql.add(")");
     }
     String field = java.util.Objects.requireNonNull(n.field());
-    String column = metricNames(metrics).getOrDefault(field, field);
+    String column = OutputExpressions.metricNames(metrics).getOrDefault(field, field);
     String expr = exprs.get(column);
     if (expr == null
         || ctx.query().dimensions().stream().anyMatch(d -> d.dimension().equals(field))) {

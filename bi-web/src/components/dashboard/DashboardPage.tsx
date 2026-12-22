@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileSpreadsheet,
+  History,
   Link2,
   Maximize2,
   Minimize2,
@@ -32,6 +33,7 @@ import {
   moveWidget,
   newWidgetId,
   replaceWidget,
+  restoredNotice,
   stateFor,
   toggleLinkage,
   visibleSpec,
@@ -62,6 +64,7 @@ import { BiSelect, EmptyState, StatusChip } from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { CanvasHandle } from './CanvasHandle'
+import { DashboardHistory } from './DashboardHistory'
 import { arrange, autoLayout, pageOf, sizeRows } from '../../lib/canvas'
 import { WidgetCard } from './WidgetCard'
 import { WidgetDialog } from './WidgetDialog'
@@ -95,6 +98,7 @@ export function DashboardPage({
   const [page, setPage] = useState('首页')
   const [preview, setPreview] = useState<Widget[] | null>(null)
   const [editing, setEditing] = useState(false)
+  const [history, setHistory] = useState(false)
   const [draft, setDraft] = useState<DashboardSpec | null>(null)
   const [visibility, setVisibility] = useState<Visibility>('PRIVATE')
   const [dirty, setDirty] = useState(false)
@@ -222,6 +226,28 @@ export function DashboardPage({
         <Spinner size="sm" />
         <span>加载中…</span>
       </p>
+    )
+  }
+
+  if (history) {
+    return (
+      <DashboardHistory
+        view={view}
+        catalog={catalog}
+        onAsk={onAsk}
+        onBack={() => setHistory(false)}
+        onConflict={() => void load(true)}
+        onRestored={(v, from) => {
+          setView(v)
+          setDraft(v.draft ?? null)
+          setVisibility(v.visibility)
+          setDirty(false)
+          if (v.draft) setState(initialState(v.draft))
+          setNotice(restoredNotice(from))
+          setHistory(false)
+          setEditing(true)
+        }}
+      />
     )
   }
 
@@ -615,6 +641,21 @@ export function DashboardPage({
               <span>订阅</span>
             </Button>
           )}
+          {!editing && !presenting && view.canEdit && view.published && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="gap-1.5"
+              onPress={() => {
+                setNotice(null)
+                setHistory(true)
+              }}
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>版本历史</span>
+            </Button>
+          )}
           {!editing && !presenting && view.canEdit && (
             <Button
               type="button"
@@ -735,7 +776,7 @@ export function DashboardPage({
           aria-label="确认删除看板"
         >
           <p className="m-0 text-foreground">
-            删除后看板和其中的组件都无法恢复，已共享给团队的看板也会一并消失。确定删除吗？
+            删除后看板、其中的组件和版本历史都无法恢复，已共享给团队的看板也会一并消失。确定删除吗？
           </p>
           <div className="actions flex items-center gap-2">
             <Button type="button" variant="ghost" size="sm" onPress={() => setConfirmDelete(false)}>

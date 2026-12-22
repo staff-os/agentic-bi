@@ -30,12 +30,12 @@ class DashboardRulesTest {
       delimiter = '|',
       value = {
         "kpi|{'metrics':['gmv'],'dimensions':['area'],'time':{'range':{'relative':'last_week'}}}|指标卡需要 1 个指标",
-        "line|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}|折线图需要按日、周或月",
+        "line|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}|折线图需要按日、周、月或季度",
         "bar|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}|柱状图需要",
         "table|{'metrics':['gmv'],'dimensions':['area','channel','province','category'],'time':{'range':{'relative':'last_week'}}}|表格需要",
         "kpi|{'metrics':['gmv']}|请选择时间范围",
         "kpi|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'},'compare':['wow','yoy']}}|最多 1 种对比",
-        "table|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'},'grain':'quarter'}}|粒度只能是",
+        "table|{'metrics':['gmv'],'time':{'range':{'relative':'last_week'},'grain':'year'}}|粒度只能是",
         "kpi|{'metrics':['gmv'],'time':{'range':{'relative':'last_n_days','n':400}}}|N 为 1–366",
       })
   void widgetShapes(String kind, String json, String message) {
@@ -117,6 +117,14 @@ class DashboardRulesTest {
                 "{'metrics':['gmv'],'time':{'range':{'relative':'this_month'}},'limit':5000}"),
             model);
     assertThat(table.query().limit()).isEqualTo(DashboardRules.TABLE_ROWS);
+    assertThat(
+            DashboardRules.title(
+                fx.query(
+                    "{'metrics':['gmv','order_cnt'],'derived':[{'name':'a','expr':'share(gmv)'},"
+                        + "{'name':'b','expr':'daily(order_cnt)'}],'dimensions':['channel'],"
+                        + "'time':{'range':{'relative':'last_week'}}}"),
+                model))
+        .isEqualTo("上周各渠道GMV占比、日均订单数");
     Widget titled = new Widget("w1", "kpi", " 本周GMV ", table.query(), null, null, true, true);
     assertThat(DashboardRules.normalize(titled, model).title()).isEqualTo("本周GMV");
   }

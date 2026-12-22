@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { bubbleText } from '../../lib/conversation'
-import type { SemanticQuery } from '../../lib/dashboard'
+import { askedColumns, type SemanticQuery } from '../../lib/dashboard'
 import { credibilityLabel, formatCell } from '../../lib/format'
 import type { DataFreshness } from '../../lib/freshness'
 import { mergeStepLineages } from '../../lib/lineage'
@@ -25,6 +25,7 @@ import { defaultView, sourceNames, type Turn } from '../../lib/workspace'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { ResultTable } from '../ResultTable'
+import { DownloadReport } from './DownloadReport'
 
 type ArtifactTab = 'report' | 'table' | 'lineage'
 
@@ -33,6 +34,7 @@ export interface ArtifactSnapshot {
   question: string
   at: string
   report: Report | null
+  reportEvent: SessionEvent | null
   review: Review | null
   planSkill: string | null
   planDescription: string | null
@@ -110,6 +112,7 @@ export function extractArtifact(
     question: turn.user ? bubbleText(turn.user.payload) : (report?.title ?? '分析研报'),
     at: turn.at,
     report,
+    reportEvent: reportEv ?? null,
     review,
     planSkill: typeof planEv?.payload.skill === 'string' ? planEv.payload.skill : null,
     planDescription:
@@ -141,7 +144,10 @@ function buildKpis(
     []
 
   if (result && result.rows.length > 0) {
-    const metricCols = result.columns.filter((c) => c.role === 'metric' || c.role === 'compare')
+    const metricCols = [
+      ...askedColumns(result.columns),
+      ...result.columns.filter((c) => c.role === 'compare'),
+    ]
     const primaryRow = result.total ?? result.rows[0]
     if (primaryRow) {
       for (const col of metricCols.slice(0, 3)) {
@@ -149,7 +155,8 @@ function buildKpis(
         if (raw === undefined || raw === null) continue
         const formatted = formatCell(raw, col)
         const num = typeof raw === 'number' ? raw : Number(raw)
-        const isCompare = col.role === 'compare' || col.format === 'percent'
+        const isCompare =
+          col.role === 'compare' || (col.role !== 'derived' && col.format === 'percent')
         const tone =
           isCompare && Number.isFinite(num)
             ? num < 0
@@ -342,6 +349,14 @@ export function ResearchArtifactPane({
                   {datasetSummary && <span>数据源：{datasetSummary}</span>}
                   {calibers.length > 0 && <span>· 口径：{calibers.join('、')}</span>}
                 </p>
+              )}
+              {snapshot.report && snapshot.reportEvent && (
+                <div className="mt-2.5">
+                  <DownloadReport
+                    sessionId={snapshot.reportEvent.sessionId}
+                    seq={snapshot.reportEvent.seq}
+                  />
+                </div>
               )}
             </div>
 

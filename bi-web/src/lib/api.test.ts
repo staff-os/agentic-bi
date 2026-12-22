@@ -527,6 +527,20 @@ describe('dashboard api', () => {
         'POST',
         { refresh: true },
       ],
+      [() => api.dashboards.versions('d'), '/api/v1/dashboards/d/versions', 'GET', undefined],
+      [() => api.dashboards.version('d', 2), '/api/v1/dashboards/d/versions/2', 'GET', undefined],
+      [
+        () => api.dashboards.versionData('d', 2, 'w 1', { linkage: {} }),
+        '/api/v1/dashboards/d/versions/2/widgets/w%201/data',
+        'POST',
+        { linkage: {} },
+      ],
+      [
+        () => api.dashboards.restore('d', 2, 7),
+        '/api/v1/dashboards/d/versions/2/restore?version=7',
+        'POST',
+        undefined,
+      ],
       [
         () => api.dashboards.filterValues('d', 'area'),
         '/api/v1/dashboards/d/filters/area/values',

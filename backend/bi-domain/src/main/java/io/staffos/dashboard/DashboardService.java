@@ -10,6 +10,7 @@ import io.staffos.dashboard.DashboardSpec.DimensionFilter;
 import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.CompiledQuery;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
@@ -108,6 +109,44 @@ public class DashboardService implements DependentAssetProvider {
       Map<String, List<String>> rowFiltered) {}
 
   /**
+   * A published version in the history.
+   *
+   * @param number publish count at the time
+   * @param title the dashboard's title in that version
+   * @param widgets widget count
+   * @param publishedBy publisher
+   * @param publishedAt publish time
+   * @param current viewers see this version now
+   */
+  public record VersionSummary(
+      int number,
+      String title,
+      int widgets,
+      String publishedBy,
+      Instant publishedAt,
+      boolean current) {}
+
+  /**
+   * A published version to preview.
+   *
+   * @param number publish count at the time
+   * @param content what was published
+   * @param publishedBy publisher
+   * @param publishedAt publish time
+   * @param current viewers see this version now
+   * @param problems widgets and filters that no longer work, and why
+   * @param rowFiltered dimensions whose values the caller sees only partly (row policies)
+   */
+  public record VersionView(
+      int number,
+      DashboardSpec content,
+      String publishedBy,
+      Instant publishedAt,
+      boolean current,
+      List<String> problems,
+      Map<String, List<String>> rowFiltered) {}
+
+  /**
    * One widget's data.
    *
    * @param result the query result, computed with the caller's permissions
@@ -202,12 +241,6 @@ public class DashboardService implements DependentAssetProvider {
   public DashboardView get(Scope s, String id) {
     DashboardRecord r = viewable(s, id);
     boolean edit = canEdit(r, s);
-    DashboardSpec visible = r.visible();
-    Map<String, List<String>> rowFiltered = new java.util.LinkedHashMap<>();
-    SemanticModel model = semantics.current();
-    for (DimensionFilter f : visible.filters().dimensions()) {
-      allowedValues(model, f.dimension(), s).ifPresent(v -> rowFiltered.put(f.dimension(), v));
-    }
     return new DashboardView(
         r.id(),
         r.owner(),
@@ -222,7 +255,107 @@ public class DashboardService implements DependentAssetProvider {
         r.updatedBy(),
         r.updatedAt(),
         r.version(),
-        rowFiltered);
+        rowFiltered(r.visible(), s));
+  }
+
+  private Map<String, List<String>> rowFiltered(DashboardSpec spec, Scope s) {
+    Map<String, List<String>> out = new java.util.LinkedHashMap<>();
+    SemanticModel model = semantics.current();
+    for (DimensionFilter f : spec.filters().dimensions()) {
+      allowedValues(model, f.dimension(), s).ifPresent(v -> out.put(f.dimension(), v));
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ history
+
+  /** Published versions, newest first; only for those who may edit the dashboard. */
+  public List<VersionSummary> versions(Scope s, String id) {
+    DashboardRecord r = historical(s, id);
+    return store.versions(id).stream()
+        .map(v ->
+            new VersionSummary(
+                v.number(),
+                v.content().title(),
+                v.content().widgets().size(),
+                v.publishedBy(),
+                v.publishedAt(),
+                v.number() == r.publishedVersion()))
+        .toList();
+  }
+
+  public VersionView version(Scope s, String id, int number) {
+    DashboardRecord r = historical(s, id);
+    DashboardVersion v = version(id, number);
+    return new VersionView(
+        v.number(),
+        v.content(),
+        v.publishedBy(),
+        v.publishedAt(),
+        v.number() == r.publishedVersion(),
+        problems(s, v.content()),
+        rowFiltered(v.content(), s));
+  }
+
+  /** One widget's data as an old version would show it, with the caller's permissions of today. */
+  public WidgetData versionData(
+      Scope s, String id, int number, String widgetId, FilterState state) {
+    historical(s, id);
+    return data(version(id, number).content(), widgetId, state, s);
+  }
+
+  /**
+   * Copies an old version into the draft; viewers see no change until it is published. Content is
+   * kept as it was even when a metric it uses is gone, so the editor can repair that widget and
+   * keep the others; publishing checks every widget again.
+   */
+  public DashboardRecord restore(Scope s, String id, int number, long version) {
+    requireCreate(s);
+    DashboardRecord r = historical(s, id);
+    checkVersion(r, version);
+    DashboardSpec content = version(id, number).content();
+    return write(r.withDraft(content, s.userId(), clock.instant()));
+  }
+
+  private DashboardRecord historical(Scope s, String id) {
+    DashboardRecord r = viewable(s, id);
+    if (!canEdit(r, s)) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "只有看板的创建人和平台管理员可以查看和恢复历史版本");
+    }
+    return r;
+  }
+
+  private DashboardVersion version(String id, int number) {
+    return store
+        .version(id, number)
+        .orElseThrow(() ->
+            new BiException(
+                ErrorCode.NOT_FOUND,
+                "第 " + number + " 版不存在或已清理，每个看板只保留最近 " + DashboardRules.MAX_VERSIONS + " 版"));
+  }
+
+  /** What stops this content from being published as it is, in the caller's words. */
+  private List<String> problems(Scope s, DashboardSpec spec) {
+    SemanticModel model = semantics.current();
+    List<String> out = new ArrayList<>();
+    for (DimensionFilter f : spec.filters().dimensions()) {
+      if (model.dimension(f.dimension()).isEmpty()) {
+        out.add("筛选器「" + f.dimension() + "」：维度已不存在");
+      }
+    }
+    for (Widget w : spec.widgets()) {
+      if (w.query() != null) {
+        try {
+          compile(w, model, s);
+        } catch (BiException e) {
+          out.add(
+              e.code() == ErrorCode.PERMISSION_DENIED
+                  ? "组件「" + name(w) + "」：你没有查看这个组件数据的权限"
+                  : String.valueOf(e.getMessage()));
+        }
+      }
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ write
@@ -269,7 +402,11 @@ public class DashboardService implements DependentAssetProvider {
     }
     // The model may have changed since the draft was saved: compile every widget again.
     check(s, r.draft(), null);
-    return write(r.withPublished(s.userId(), clock.instant()));
+    Instant now = clock.instant();
+    DashboardRecord next = r.withPublished(s.userId(), now);
+    DashboardVersion v =
+        new DashboardVersion(next.publishedVersion(), next.draft(), s.userId(), now);
+    return written(next, store.publish(next, v, DashboardRules.MAX_VERSIONS));
   }
 
   public DashboardRecord setVisibility(Scope s, String id, Visibility v) {
@@ -294,7 +431,11 @@ public class DashboardService implements DependentAssetProvider {
   }
 
   private DashboardRecord write(DashboardRecord next) {
-    if (!store.update(next)) {
+    return written(next, store.update(next));
+  }
+
+  private DashboardRecord written(DashboardRecord next, boolean saved) {
+    if (!saved) {
       long current = store.find(next.id()).map(DashboardRecord::version).orElse(-1L);
       throw new BiException(
           ErrorCode.CONFLICT, "看板已被修改，请刷新后再编辑", Map.of("currentVersion", current));
@@ -332,17 +473,22 @@ public class DashboardService implements DependentAssetProvider {
   }
 
   private CompiledQuery compile(Widget w, SemanticModel model, Scope s) {
+    SemanticQuery q = java.util.Objects.requireNonNull(w.query());
     try {
-      return queries.compile(java.util.Objects.requireNonNull(w.query()), model, s);
-    } catch (BiException e) {
-      String name = w.title().isBlank() ? w.id() : w.title();
+      return queries.compile(q, model, s);
+    } catch (BiException cause) {
+      BiException e = DashboardReferences.explain(cause, q, model);
       throw new BiException(
           e.code() == ErrorCode.PERMISSION_DENIED
               ? ErrorCode.PERMISSION_DENIED
               : ErrorCode.INVALID_REQUEST,
-          "组件「" + name + "」：" + e.getMessage(),
+          "组件「" + name(w) + "」：" + e.getMessage(),
           Map.of("field", "widgets." + w.id()));
     }
+  }
+
+  private static String name(Widget w) {
+    return w.title().isBlank() ? w.id() : w.title();
   }
 
   // ------------------------------------------------------------------ data
@@ -350,7 +496,10 @@ public class DashboardService implements DependentAssetProvider {
   /** One widget's data with the caller's filter values, computed with the caller's permissions. */
   public WidgetData data(Scope s, String id, String widgetId, FilterState state) {
     DashboardRecord r = viewable(s, id);
-    DashboardSpec spec = shown(r, s, state.draft());
+    return data(shown(r, s, state.draft()), widgetId, state, s);
+  }
+
+  private WidgetData data(DashboardSpec spec, String widgetId, FilterState state, Scope s) {
     Widget w =
         spec.widget(widgetId)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "组件不存在：" + widgetId));
@@ -472,16 +621,17 @@ public class DashboardService implements DependentAssetProvider {
         // and keep the details for the audit, the rest of the dashboard still loads.
         throw new BiException(ErrorCode.PERMISSION_DENIED, "你没有查看这个组件数据的权限", e.details());
       }
-      throw e;
+      throw DashboardReferences.explain(e, w.query(), model);
     }
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
     if (w.calculations().isEmpty()) {
-      // The cached path: dashboards are opened often with the same filters.
-      QueryResult result = queries.execute(c.query(), s);
+      // The cached path: dashboards are opened often with the same filters. Every row up to the
+      // widget's own limit, not the short preview 问数 shows.
+      QueryResult result = queries.page(c.query(), s);
       return new WidgetData(
           result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of());
     }
-    // 缓存只保留预览行，计算字段每次按查看人的权限取整页重新计算。
+    // 计算字段每次按查看人的权限取整页重新计算。
     var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
     QueryResult result =
         new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();

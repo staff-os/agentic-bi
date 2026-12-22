@@ -175,6 +175,8 @@ describe('alerts', () => {
     expect(inFilters(undefined)).toEqual({})
     expect(inFilters({ or: [{ field: 'a', op: 'in', value: ['x'] }] })).toEqual({})
     expect(inFilters({ field: 'a', op: 'in', value: ['x', 'y'] })).toEqual({ a: ['x', 'y'] })
+    expect(inFilters({ field: 'a', op: 'eq', value: 'x' })).toEqual({ a: ['x'] })
+    expect(inFilters({ field: 'a', op: 'ne', value: 'x' })).toEqual({})
   })
 
   it('keep a comparison that fits the period', () => {

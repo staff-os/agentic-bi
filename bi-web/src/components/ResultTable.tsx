@@ -7,11 +7,14 @@ export function ResultTable({
   result,
   rowsHidden = false,
   scroll = false,
+  limitNote = true,
 }: {
   result: QueryResult
   rowsHidden?: boolean
   /** Long results scroll inside the table instead of stretching the page. */
   scroll?: boolean
+  /** Say here that rows are missing; dashboards say it themselves, with their own row limit. */
+  limitNote?: boolean
 }) {
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
@@ -47,7 +50,7 @@ export function ResultTable({
       <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
         <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
         <FreshnessNote list={result.freshness} />
-        {result.truncated && (
+        {limitNote && result.truncated && (
           <span className="bi-num">
             （仅显示前 {result.rows.length} 行，共 {result.rowCount} 行）
           </span>

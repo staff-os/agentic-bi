@@ -39,9 +39,7 @@ final class OutputColumns {
       out.add(metricColumn(m, m.column(), "metric", m.label(), null, m.metric().format()));
     }
     for (Derived d : q.derived()) {
-      out.add(
-          new OutputColumn(
-              d.name(), "derived", "expr:" + d.expr(), d.name(), null, null, "number", null));
+      out.add(derivedColumn(d, metrics));
     }
     for (String c : spec.compare()) {
       for (BoundMetric m : metrics) {
@@ -59,6 +57,24 @@ final class OutputColumns {
       }
     }
     return out;
+  }
+
+  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics) {
+    Calculation c = Calculation.parse(d.expr());
+    String source = "expr:" + d.expr();
+    if (c == null) {
+      return new OutputColumn(d.name(), "derived", source, d.name(), null, null, "number", null);
+    }
+    BoundMetric m = OutputExpressions.metric(c, metrics);
+    return new OutputColumn(
+        d.name(),
+        "derived",
+        source,
+        c.label(m.label()),
+        m.caliber().id(),
+        c.keepsUnit() ? m.metric().unit() : null,
+        c.keepsUnit() ? m.metric().format() : "percent",
+        null);
   }
 
   static OutputColumn metricColumn(

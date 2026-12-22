@@ -20,6 +20,7 @@ import {
   dimensionOf,
   followUpQuestion,
   kpiFigures,
+  rowLimitNote,
   type DataView,
   type DrillStep,
   type FilterState,
@@ -40,6 +41,9 @@ interface Loaded {
   at: Date | null
 }
 
+/** Buttons offered under a table for linkage and drill-down. */
+const MAX_LINKS = 30
+
 const NOTHING: Loaded = { key: '', data: null, error: null, at: null }
 
 /** Loads one widget's data with the current filters and draws it. Errors stay in the card. */
@@ -51,6 +55,7 @@ export function WidgetCard({
   reload = 0,
   stagger = 0,
   draft,
+  version,
   unsaved = false,
   catalog,
   onPick,
@@ -71,6 +76,8 @@ export function WidgetCard({
   stagger?: number
   /** Read the draft version (editors in edit mode). */
   draft: boolean
+  /** Read this published version from the history instead of the current one. */
+  version?: number
   /** Edited but not saved yet: shown through the preview, without dashboard filters. */
   unsaved?: boolean
   catalog: Catalog | null
@@ -134,7 +141,9 @@ export function WidgetCard({
     const fetchData = () => {
       const load = unsaved
         ? api.dashboards.preview(w)
-        : api.dashboards.data(dashboardId, w.id, body)
+        : version === undefined
+          ? api.dashboards.data(dashboardId, w.id, body)
+          : api.dashboards.versionData(dashboardId, version, w.id, body)
       load.then(
         (d) => {
           if (live) setLoaded({ key, data: d, error: null, at: new Date() })
@@ -150,7 +159,19 @@ export function WidgetCard({
       live = false
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [dashboardId, widget.kind, key, request, widgetJson, refresh, own, unsaved, reload, stagger])
+  }, [
+    dashboardId,
+    widget.kind,
+    key,
+    request,
+    widgetJson,
+    refresh,
+    own,
+    unsaved,
+    reload,
+    stagger,
+    version,
+  ])
 
   // Tell the page how current this widget's data is, for the dashboard's 数据截至 line.
   useEffect(() => {
@@ -388,6 +409,7 @@ export function WidgetCard({
             widget={widget}
             data={data}
             picked={linked}
+            compact={version !== undefined}
             clickable={canLink || (!!onDrill && path.length < 3)}
             onPick={(column, value) => {
               const dim = dimensionOf(data.result.columns.find((c) => c.name === column))
@@ -395,6 +417,7 @@ export function WidgetCard({
             }}
           />
         )}
+        {data && !error && <RowLimit widget={widget} result={data.result} />}
         {showQuery && widget.query && (
           <div className="widget-query mt-3 flex flex-col gap-2">
             <pre
@@ -515,6 +538,7 @@ function WidgetContent({
   data,
   picked,
   clickable,
+  compact,
   onPick,
 }: {
   widget: Widget
@@ -522,6 +546,8 @@ function WidgetContent({
   picked: string[]
   /** Values can be clicked (to link or drill). */
   clickable: boolean
+  /** Shown in the narrower history preview: smaller figures, so they stay inside the card. */
+  compact: boolean
   onPick: (column: string, value: string) => void
 }) {
   const result = data.result
@@ -533,7 +559,11 @@ function WidgetContent({
     const change = typeof k.change === 'number' ? k.change : null
     return (
       <div className="kpi flex flex-col justify-center gap-2 py-3">
-        <p className="kpi-value bi-num m-0 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+        <p
+          className={`kpi-value bi-num m-0 font-bold tracking-tight text-foreground ${
+            compact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+          }`}
+        >
           {k.metric ? formatCell(k.value, k.metric) : '—'}
         </p>
         {k.changeColumn && (
@@ -568,9 +598,20 @@ function WidgetContent({
   }
   return (
     <>
-      <ResultTable result={result} scroll={!!widget.calculations && result.rows.length > 20} />
+      <ResultTable result={result} scroll={result.rows.length > 20} limitNote={false} />
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
+  )
+}
+
+/** Says that a widget stops at its row limit. Nothing when every row is shown. */
+export function RowLimit({ widget, result }: { widget: Widget; result: DataView['result'] }) {
+  const note = rowLimitNote(widget, result)
+  if (!note) return null
+  return (
+    <p className="widget-limit bi-num m-0 mt-2 text-xs text-muted" role="note">
+      {note}
+    </p>
   )
 }
 
@@ -586,7 +627,8 @@ function TableLinks({
 }) {
   const column = result.columns.find((c) => c.role === 'dimension')
   if (!column) return null
-  const values = [...new Set(result.rows.map((r) => String(r[column.name])))].slice(0, 30)
+  const all = [...new Set(result.rows.map((r) => String(r[column.name])))]
+  const values = all.slice(0, MAX_LINKS)
   return (
     <div
       className="pick-list mt-2.5 flex flex-wrap gap-1.5"
@@ -611,6 +653,11 @@ function TableLinks({
           </button>
         )
       })}
+      {all.length > MAX_LINKS && (
+        <span className="bi-num self-center text-xs text-muted">
+          只列出前 {MAX_LINKS} 个取值，共 {all.length} 个
+        </span>
+      )}
     </div>
   )
 }

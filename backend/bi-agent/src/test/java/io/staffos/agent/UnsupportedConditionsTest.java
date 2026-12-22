@@ -56,19 +56,14 @@ class UnsupportedConditionsTest {
     "上周分城市的GMV, 上周分大区的GMV",
     "上周哪个城市GMV最高, 上周哪个大区GMV最高",
     "上周各门店的GMV, 上周各大区的GMV",
-    "上周GMV环比超过10%的省份, 上周GMV环比的省份",
     "上周GMV在100万左右的省份, 上周GMV的省份",
     "上周转化率高于5的渠道, 上周转化率的渠道",
     "上周超过100元的订单数, 上周的订单数",
     "上周新客的GMV, 上周的GMV",
     "上周VIP用户各渠道的GMV, 上周各渠道的GMV",
     "上周除了新客以外的GMV, 上周的GMV",
-    "上周日均订单数, 上周订单数",
-    "上周各渠道GMV占比, 上周各渠道GMV",
     "上周GMV增速, 上周GMV环比",
-    "上周退款金额占GMV比例, 上周退款金额和GMV",
-    "上周GMV前10%的省份, 上周GMV的省份",
-    "上周GMV超过平均值的省份, 上周GMV的省份",
+    "上周退款金额占GMV比例, 上周的退款金额和GMV",
     "上周GMV超过上上周的省份, 上周GMV的省份",
     "上周未支付订单数, 上周支付订单数",
     "上周有效订单数, 上周订单数",
@@ -77,7 +72,6 @@ class UnsupportedConditionsTest {
     "上周除了GMV最高的省份以外的GMV, 上周的GMV",
     "11.11的GMV, GMV",
     "上周净GMV, 上周GMV",
-    "今年各季度GMV, 今年每月GMV",
   })
   void asksAndOffersAQuestionThatWorks(String question, String first) {
     ParseOutcome o = parse(question);

@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQuery.Derived;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.query.protocol.SemanticQuery.OrderBy;
@@ -13,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -30,6 +32,8 @@ import org.jspecify.annotations.Nullable;
  * @param n count for {@code last_n_*} ranges
  * @param grain time grain for trends
  * @param compare wow, mom, yoy or dod
+ * @param calc {@link #SHARE} or {@link #DAILY}, calculated from every metric; null for plain
+ *     figures
  * @param top row limit for rankings
  * @param ascending ranking direction
  * @param understood what was recognized, shown to the user
@@ -45,16 +49,28 @@ public record QuestionFrame(
     @Nullable Integer n,
     @Nullable String grain,
     @Nullable String compare,
+    @Nullable String calc,
     @Nullable Integer top,
     boolean ascending,
     List<String> understood) {
+
+  /** Each group's part of the total. */
+  static final String SHARE = "share";
+
+  /** The average per calendar day. */
+  static final String DAILY = "daily";
 
   public QuestionFrame {
     metrics = io.staffos.common.Copies.list(metrics);
     dimensions = io.staffos.common.Copies.list(dimensions);
     filters = io.staffos.common.Copies.map(filters);
     excluded = io.staffos.common.Copies.map(excluded);
-    thresholds = io.staffos.common.Copies.list(thresholds);
+    // 去掉对比或占比后，针对它们的数值条件也不再成立。
+    thresholds =
+        thresholds.stream()
+            .filter(t -> compare != null || !t.ofChange())
+            .filter(t -> t.fits(calc))
+            .toList();
     understood = io.staffos.common.Copies.list(understood);
   }
 
@@ -87,6 +103,83 @@ public record QuestionFrame(
         n,
         grain,
         compare,
+        calc,
+        top,
+        ascending,
+        List.of());
+  }
+
+  /** The same frame with another comparison, or none. */
+  QuestionFrame compared(@Nullable String compare) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        List.of());
+  }
+
+  /** The same frame with another calculation, or none. */
+  QuestionFrame calculated(@Nullable String calc) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        List.of());
+  }
+
+  /** The same frame with another time grain, or none. */
+  QuestionFrame grained(@Nullable String grain) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        List.of());
+  }
+
+  /** The same frame with other limits. */
+  QuestionFrame limited(List<Threshold> thresholds) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
         top,
         ascending,
         List.of());
@@ -105,6 +198,7 @@ public record QuestionFrame(
         n,
         grain,
         compare,
+        calc,
         top,
         ascending,
         understood);
@@ -150,19 +244,45 @@ public record QuestionFrame(
     List<OrderBy> order = new ArrayList<>();
     if (top != null) {
       order.add(new OrderBy(metrics.get(0), !ascending));
+    } else if (grain == null) {
+      ordered().ifPresent(order::add);
     }
     return new SemanticQuery(
         SemanticQuery.VERSION,
         null,
         metrics.stream().map(MetricRef::of).toList(),
-        List.of(),
+        derived(),
         dimensions.stream().map(DimensionRef::of).toList(),
         filterNode(),
-        all(thresholds.stream().map(Threshold::node).toList()),
+        all(thresholds.stream().map(t -> t.node(compare)).toList()),
         time,
         order,
         top,
         null);
+  }
+
+  /** The calculated columns: 占比 or 日均 of every metric, and what the limits are on. */
+  public List<Derived> derived() {
+    Set<Derived> out = new LinkedHashSet<>();
+    if (calc != null) {
+      metrics.forEach(m -> out.add(Threshold.derived(m, calc)));
+    }
+    thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
+    return List.copyOf(out);
+  }
+
+  /** 占比从大到小看，按变化筛选时变化最大的在前。 */
+  private Optional<OrderBy> ordered() {
+    if (dimensions.isEmpty()) {
+      return Optional.empty();
+    }
+    for (Threshold t : thresholds) {
+      if (t.ofChange()) {
+        return Optional.of(new OrderBy(t.column(compare), t.op().startsWith("g")));
+      }
+    }
+    boolean sized = SHARE.equals(calc) || thresholds.stream().anyMatch(t -> t.derived() != null);
+    return sized ? Optional.of(new OrderBy(metrics.getFirst(), true)) : Optional.empty();
   }
 
   /** The same frame with another description. */
@@ -178,6 +298,7 @@ public record QuestionFrame(
         n,
         grain,
         compare,
+        calc,
         top,
         ascending,
         text);
@@ -211,6 +332,9 @@ public record QuestionFrame(
     if (compare != null) {
       m.put("compare", compare);
     }
+    if (calc != null) {
+      m.put("calc", calc);
+    }
     if (top != null) {
       m.put("top", top);
     }
@@ -236,6 +360,7 @@ public record QuestionFrame(
         m.get("n") instanceof Number x ? Integer.valueOf(x.intValue()) : null,
         m.get("grain") instanceof String g ? g : null,
         m.get("compare") instanceof String c ? c : null,
+        m.get("calc") instanceof String k ? k : null,
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
         Boolean.TRUE.equals(m.get("ascending")),
         List.of());
@@ -260,10 +385,15 @@ public record QuestionFrame(
   /** Whether this frame says everything a query does; a query may hold more than a frame can. */
   public boolean expresses(SemanticQuery q) {
     SemanticQuery same = toQuery();
-    return q.derived().isEmpty()
+    return same.derived().equals(q.derived())
         && Objects.equals(same.having(), q.having())
         && Objects.equals(same.filters(), q.filters())
         && Objects.equals(same.time(), q.time());
+  }
+
+  /** Whether the limits of this frame are all of a query's. */
+  public boolean limits(SemanticQuery q) {
+    return Objects.equals(toQuery().having(), q.having());
   }
 
   private static Map<String, List<String>> values(@Nullable FilterNode node, String... ops) {
@@ -279,19 +409,29 @@ public record QuestionFrame(
     return out;
   }
 
-  private static List<Threshold> limits(SemanticQuery q) {
+  private static List<Threshold> thresholds(SemanticQuery q) {
     List<Threshold> out = new ArrayList<>();
     FilterNode having = q.having();
     if (having != null && having.or() == null) {
       for (FilterNode leaf : having.leaves()) {
-        Threshold limit = Threshold.of(leaf);
-        if (limit != null
-            && q.metrics().stream().anyMatch(x -> x.metric().equals(limit.metric()))) {
+        Threshold limit = Threshold.of(leaf, q);
+        if (limit != null) {
           out.add(limit);
         }
       }
     }
     return out;
+  }
+
+  /** The calculation a query does for all of its metrics, or null. */
+  private static @Nullable String calc(SemanticQuery q) {
+    for (String kind : List.of(SHARE, DAILY)) {
+      if (q.metrics().stream()
+          .allMatch(m -> q.derived().contains(Threshold.derived(m.metric(), kind)))) {
+        return kind;
+      }
+    }
+    return null;
   }
 
   /** What a written query asks for: values, limits, time and ordering by a metric. */
@@ -307,12 +447,13 @@ public record QuestionFrame(
         q.dimensions().stream().map(DimensionRef::dimension).toList(),
         values(q.filters(), "eq", "in"),
         values(q.filters(), "ne", "not_in"),
-        limits(q),
+        thresholds(q),
         r == null || r.start() == null || r.end() == null ? null : new Dates(r.start(), r.end()),
         r == null ? null : r.relative(),
         r == null ? null : r.n(),
         t == null ? null : t.grain(),
         t == null || t.compare().isEmpty() ? null : t.compare().get(0),
+        calc(q),
         byMetric ? q.limit() : null,
         byMetric && !order.get(0).desc(),
         understood);

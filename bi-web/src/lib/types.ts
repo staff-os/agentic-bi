@@ -12,6 +12,13 @@ export interface SessionInfo {
   pinned?: boolean
 }
 
+/** A conversation found by a search. */
+export interface SessionHit {
+  session: SessionInfo
+  /** The latest question with the text; null when only the title has it. */
+  question?: string | null
+}
+
 export interface SessionEvent {
   sessionId: string
   seq: number

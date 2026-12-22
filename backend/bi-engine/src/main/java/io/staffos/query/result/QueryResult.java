@@ -50,10 +50,10 @@ public record QueryResult(
         current);
   }
 
-  /** A copy marked as served from cache. */
-  public QueryResult asCached() {
+  /** A copy marked as served from cache, whose full rows the caller reads under the given id. */
+  public QueryResult asCached(String ownId) {
     return new QueryResult(
-        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, true, sql,
+        status, columns, rows, total, rowCount, truncated, ownId, lineage, warnings, true, sql,
         freshness);
   }
 }

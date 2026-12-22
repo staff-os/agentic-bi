@@ -8,6 +8,7 @@ import java.util.Optional;
 
 final class MemoryDashboardStore implements DashboardStore {
   final Map<String, DashboardRecord> rows = new LinkedHashMap<>();
+  final Map<String, List<DashboardVersion>> history = new LinkedHashMap<>();
 
   @Override
   public List<DashboardRecord> list(String tenant) {
@@ -57,7 +58,29 @@ final class MemoryDashboardStore implements DashboardStore {
   }
 
   @Override
+  public boolean publish(DashboardRecord r, DashboardVersion v, int keep) {
+    if (!update(r)) {
+      return false;
+    }
+    List<DashboardVersion> versions = history.computeIfAbsent(r.id(), k -> new ArrayList<>());
+    versions.addFirst(v);
+    versions.removeIf(x -> x.number() <= v.number() - keep);
+    return true;
+  }
+
+  @Override
+  public List<DashboardVersion> versions(String id) {
+    return List.copyOf(history.getOrDefault(id, List.of()));
+  }
+
+  @Override
+  public Optional<DashboardVersion> version(String id, int number) {
+    return versions(id).stream().filter(v -> v.number() == number).findFirst();
+  }
+
+  @Override
   public void delete(String id) {
     rows.remove(id);
+    history.remove(id);
   }
 }

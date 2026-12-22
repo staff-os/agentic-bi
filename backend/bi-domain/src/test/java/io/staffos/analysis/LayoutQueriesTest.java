@@ -156,6 +156,33 @@ class LayoutQueriesTest {
   }
 
   @Test
+  void droppedCalculationsAreNamedInPlainWords() {
+    SemanticQuery q =
+        new SemanticQuery(
+            SemanticQuery.VERSION,
+            "ds_trade",
+            List.of(MetricRef.of("gmv")),
+            List.of(
+                new Derived("gmv_share", "share(gmv)"),
+                new Derived("gmv_daily", "daily(gmv)"),
+                new Derived("gmv_gap", "vs_average(gmv)"),
+                new Derived("gmv_rank", "rank_top(gmv)")),
+            List.of(DimensionRef.of("area")),
+            null,
+            FilterNode.and(
+                List.of(
+                    FilterNode.leaf("gmv_share", "gt", 0.2),
+                    FilterNode.leaf("gmv_wow", "lt", -0.1))),
+            new TimeSpec(
+                "dt", null, TimeRange.relative("last_week", null), List.of("wow"), null, null),
+            List.of(),
+            null,
+            null);
+    assertThat(LayoutQueries.fromQuery(q).dropped())
+        .containsExactly("派生计算（占比、日均值、与平均值比较、排名百分比）", "占比条件", "环比条件");
+  }
+
+  @Test
   void aRoundTripKeepsTheLayout() {
     // A query does not say which dimension was the column; saved analyses keep the layout itself.
     AnalysisLayout l =

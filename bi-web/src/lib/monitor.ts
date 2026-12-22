@@ -532,7 +532,7 @@ export function inFilters(node: FilterNode | undefined): Record<string, string[]
     if (!n) return
     if (n.and) n.and.forEach(visit)
     if (!n.field || !n.op) return
-    if ((n.op === 'in' || n.op === '=') && n.value !== undefined) {
+    if (['in', 'eq', '='].includes(n.op) && n.value !== undefined) {
       const values = Array.isArray(n.value) ? n.value.map(String) : [String(n.value)]
       out[n.field] = [...(out[n.field] ?? []), ...values]
     }

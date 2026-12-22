@@ -8,17 +8,20 @@ import {
   defaultLayout,
   dimensionOf,
   emptyForm,
+  firstToPreview,
   followUpQuestion,
   formError,
   formToWidget,
   initialState,
   kindForChart,
   kpiFigures,
+  rowLimitNote,
   linkableDimensions,
   moveWidget,
   newWidgetId,
   rangeLabel,
   replaceWidget,
+  restoredNotice,
   stateFor,
   timeKey,
   toggleLinkage,
@@ -28,6 +31,8 @@ import {
   type DashboardSpec,
   type DashboardView,
   type SemanticQuery,
+  type VersionSummary,
+  type VersionView,
   type Widget,
   type WidgetForm,
 } from './dashboard'
@@ -218,7 +223,7 @@ describe('widget form', () => {
     expect(formError(valid({ metrics: [] }))).toBe('请选择指标')
     expect(formError(valid({ time: 'nope' }))).toBe('请选择时间范围')
     expect(formError(valid({ kind: 'kpi' }))).toContain('指标卡')
-    expect(formError(valid({ kind: 'line', grain: '' }))).toContain('按日、周或月')
+    expect(formError(valid({ kind: 'line', grain: '' }))).toContain('按日、周、月或季度')
     expect(formError(valid({ kind: 'line', grain: 'week', dimensions: ['a', 'b'] }))).toContain(
       '折线图',
     )
@@ -300,6 +305,19 @@ describe('widget form', () => {
       and: [odd.query?.filters, { field: 'channel', op: 'in', value: ['直播'] }],
     })
     expect(rebuilt.query?.derived).toEqual([{ name: 'x' }])
+    const over = { field: 'gmv', op: 'gt', value: 100 }
+    const share = widgetToForm(
+      widget('w4', {
+        query: q({
+          derived: [{ name: 'gmv_share', expr: 'share(gmv)' }],
+          having: { and: [over, { field: 'gmv_share', op: 'gt', value: 0.2 }] },
+        }),
+      }),
+    )
+    expect(formToWidget(share, 'w4').query?.derived).toHaveLength(1)
+    const other = formToWidget({ ...share, metrics: ['order_cnt'] }, 'w4')
+    expect(other.query?.derived).toBeUndefined()
+    expect(other.query?.having).toEqual({ and: [over] })
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),
@@ -317,6 +335,14 @@ describe('rendering', () => {
     channel: { name: 'channel', role: 'dimension', ref: 'dim:channel', label: '渠道' },
     period: { name: 'period', role: 'time', ref: 'time:week', label: '周' },
     gmv: { name: 'gmv', role: 'metric', ref: 'metric:gmv', label: 'GMV', caliber: 'gmv@v1' },
+    share: {
+      name: 'gmv_share',
+      role: 'derived',
+      ref: 'expr:share(gmv)',
+      label: 'GMV占比',
+      format: 'percent',
+    },
+    daily: { name: 'gmv_daily', role: 'derived', ref: 'expr:daily(gmv)', label: '日均GMV' },
     wow: {
       name: 'gmv_wow',
       role: 'compare',
@@ -340,6 +366,8 @@ describe('rendering', () => {
       series: 'channel',
     })
     expect(chartFor(widget('w', { kind: 'line' }), result([cols.gmv], []))).toBeNull()
+    const shares = result([cols.channel, cols.gmv, cols.share], [])
+    expect(chartFor(widget('w'), shares)).toMatchObject({ y: ['gmv_share'], percent: true })
     expect(chartFor(widget('w'), result([cols.gmv], []))).toBeNull()
     expect(chartFor(widget('w', { kind: 'table' }), bar)).toBeNull()
   })
@@ -350,6 +378,9 @@ describe('rendering', () => {
     expect(dimensionOf(undefined)).toBeNull()
     const k = kpiFigures(result([cols.gmv, cols.wow], [{ gmv: 100, gmv_wow: -0.1 }]))
     expect(k).toMatchObject({ value: 100, change: -0.1 })
+    expect(
+      kpiFigures(result([cols.gmv, cols.daily], [{ gmv: 700, gmv_daily: 100 }])),
+    ).toMatchObject({ value: 100, metric: cols.daily })
     expect(kpiFigures(result([], []))).toEqual({
       value: null,
       metric: null,
@@ -417,5 +448,52 @@ describe('calculated fields from an analysis', () => {
     expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})
+
+describe('row limits', () => {
+  const rows = Array.from({ length: 200 }, (_, i) => ({ area: `a${i}` }))
+  const cut = { ...result([], rows), truncated: true }
+
+  it('says how many rows a truncated widget shows', () => {
+    expect(rowLimitNote(widget('w', { kind: 'table' }), cut)).toBe(
+      '只显示前 200 行，缩小筛选范围可查看其余数据',
+    )
+    expect(rowLimitNote(widget('w', { kind: 'line' }), cut)).toBe(
+      '只显示前 200 行，部分日期可能未显示，请缩短时间范围或减少拆分',
+    )
+    expect(rowLimitNote(widget('w', { kind: 'bar' }), cut)).toBe('只显示前 200 行')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    expect(rowLimitNote(widget('w', { kind: 'table', calculations }), cut)).toBe('只显示前 200 行')
+  })
+
+  it('stays silent when nothing is missing', () => {
+    expect(rowLimitNote(widget('w', { kind: 'table' }), result([], rows))).toBeNull()
+    expect(rowLimitNote(widget('w', { kind: 'kpi' }), cut)).toBeNull()
+  })
+})
+
+describe('version history', () => {
+  const summary = (number: number, current = false) => ({ number, current }) as VersionSummary
+  const from = (problems: string[]) => ({ number: 2, problems }) as unknown as VersionView
+
+  it('opens with the version before the current one', () => {
+    expect(firstToPreview([summary(3, true), summary(2), summary(1)])).toBe(2)
+    expect(firstToPreview([summary(1, true)])).toBe(1)
+    expect(firstToPreview([])).toBeNull()
+  })
+
+  it('says that restoring did not publish, and what to repair first', () => {
+    expect(restoredNotice(from([]))).toEqual({
+      ok: true,
+      text: '已把第 2 版写入草稿，其他人看到的内容没有变化。核对后点击「发布」生效。',
+    })
+    const broken = restoredNotice(
+      from(['组件「订单」：指标「订单数」已下线', '筛选器「x」：维度已不存在']),
+    )
+    expect(broken.ok).toBe(false)
+    expect(broken.text).toContain(
+      '请先处理以下内容再发布：组件「订单」：指标「订单数」已下线；筛选器「x」：维度已不存在',
+    )
   })
 })
