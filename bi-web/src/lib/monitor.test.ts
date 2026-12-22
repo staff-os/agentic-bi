@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Widget } from './dashboard'
 import {
+  MAX_CONDITIONS,
+  addCondition,
   addRecipient,
   alertForm,
   alertFromWidget,
@@ -9,12 +11,15 @@ import {
   alertSpec,
   cadenceLabel,
   conditionLabel,
+  conditionState,
   inFilters,
   itemState,
   messagePreview,
   newAlert,
   newSubscription,
+  removeCondition,
   removeRecipient,
+  setCondition,
   setWhere,
   shortTime,
   subscriptionForm,
@@ -147,18 +152,23 @@ describe('alerts', () => {
       name: '直播GMV告警',
       metric: 'gmv',
       grain: 'day',
-      compare: 'wow',
+      conditions: [{ kind: 'change', compare: 'wow' }],
       where: { channel: ['直播'], area: ['华东'] },
       recipients: ['alice'],
     })
     const plain = alertFromWidget({ ...kpi, title: '', query: undefined }, 'alice')
-    expect(plain).toMatchObject({ name: '指标告警', metric: '', grain: 'week', compare: 'wow' })
+    expect(plain).toMatchObject({
+      name: '指标告警',
+      metric: '',
+      grain: 'week',
+      conditions: [{ compare: 'wow' }],
+    })
     const q = kpi.query ?? { version: 'sq/1', metrics: [], dimensions: [] }
     const monthly = alertFromWidget(
       { ...kpi, query: { ...q, time: { range: { relative: 'last_month' }, compare: ['wow'] } } },
       'a',
     )
-    expect(monthly.compare).toBe('mom')
+    expect(monthly.conditions[0]?.compare).toBe('mom')
   })
 
   it('reads dimension conditions only', () => {
@@ -169,9 +179,11 @@ describe('alerts', () => {
 
   it('keep a comparison that fits the period', () => {
     const f = newAlert('gmv', 'alice')
-    expect(withGrain(f, 'day').compare).toBe('wow')
-    expect(withGrain(f, 'month').compare).toBe('mom')
-    expect(withGrain({ ...f, compare: 'yoy' }, 'month').compare).toBe('yoy')
+    expect(withGrain(f, 'day').conditions[0]?.compare).toBe('wow')
+    expect(withGrain(f, 'month').conditions[0]?.compare).toBe('mom')
+    expect(withGrain(setCondition(f, 0, { compare: 'yoy' }), 'month').conditions[0]?.compare).toBe(
+      'yoy',
+    )
   })
 
   it('set and clear conditions', () => {
@@ -189,15 +201,21 @@ describe('alerts', () => {
     expect(alertQueryProblem({ ...f, splitBy: 'area', where: { area: ['华东'] } })).toBe(
       '拆分的维度不能同时作为条件',
     )
-    expect(alertQueryProblem({ ...f, percent: '0' })).toBe('变化幅度需在 0–1000% 之间')
-    expect(alertQueryProblem({ ...f, percent: '' })).toBe('变化幅度需在 0–1000% 之间')
-    expect(alertQueryProblem({ ...f, kind: 'threshold', value: 'abc' })).toBe('阈值需要是数字')
-    expect(alertQueryProblem({ ...f, kind: 'threshold', value: '100' })).toBeNull()
+    expect(alertQueryProblem(setCondition(f, 0, { percent: '0' }))).toBe(
+      '变化幅度需在 0–1000% 之间',
+    )
+    expect(alertQueryProblem(setCondition(f, 0, { percent: '' }))).toBe('变化幅度需在 0–1000% 之间')
+    expect(alertQueryProblem(setCondition(f, 0, { kind: 'threshold', value: 'abc' }))).toBe(
+      '阈值需要是数字',
+    )
+    expect(alertQueryProblem(setCondition(f, 0, { kind: 'threshold', value: '100' }))).toBeNull()
     expect(alertProblem({ ...f, name: '' })).toBe('请填写名称')
   })
 
   it('build the request and read it back', () => {
-    const f = { ...newAlert('gmv', 'alice'), name: 'GMV', splitBy: 'area', percent: '5' }
+    const f = setCondition({ ...newAlert('gmv', 'alice'), name: 'GMV', splitBy: 'area' }, 0, {
+      percent: '5',
+    })
     const spec = alertSpec(f)
     expect(spec).toEqual({
       type: 'alert',
@@ -213,20 +231,79 @@ describe('alerts', () => {
     })
     expect(alertForm('GMV', spec)).toMatchObject({ ...f, recipients: ['alice'] })
     expect(alertForm('GMV', { ...spec, readiness: undefined }).readiness.wait).toBe(false)
-    const t = alertSpec({ ...f, kind: 'threshold', op: '>=', value: '1000', splitBy: '' })
+    const t = alertSpec({
+      ...setCondition(f, 0, { kind: 'threshold', op: '>=', value: '1000' }),
+      splitBy: '',
+    })
     expect(t.condition).toEqual({ kind: 'threshold', op: '>=', value: 1000 })
     expect(t.splitBy).toBeUndefined()
-    expect(alertForm('x', t)).toMatchObject({ kind: 'threshold', op: '>=', value: '1000' })
+    expect(alertForm('x', t)).toMatchObject({
+      conditions: [{ kind: 'threshold', op: '>=', value: '1000' }],
+    })
   })
 
   it('describe the condition', () => {
     const f = newAlert('gmv', 'a')
     expect(conditionLabel(f, 'GMV')).toBe('周环比下降超过 10%')
-    expect(conditionLabel({ ...f, percent: '' }, 'GMV')).toBe('周环比下降超过 ?%')
-    expect(conditionLabel({ ...f, kind: 'threshold', op: '<', value: '5' }, 'GMV')).toBe(
-      'GMV低于 5',
+    expect(conditionLabel(setCondition(f, 0, { percent: '' }), 'GMV')).toBe('周环比下降超过 ?%')
+    expect(
+      conditionLabel(setCondition(f, 0, { kind: 'threshold', op: '<', value: '5' }), 'GMV'),
+    ).toBe('GMV低于 5')
+    expect(conditionLabel(setCondition(f, 0, { kind: 'threshold', value: '' }), 'GMV')).toBe(
+      'GMV低于 ?',
     )
-    expect(conditionLabel({ ...f, kind: 'threshold', value: '' }, 'GMV')).toBe('GMV低于 ?')
+  })
+})
+
+describe('alerts with several conditions', () => {
+  const one = { ...newAlert('gmv', 'alice'), name: 'GMV' }
+
+  it('add, change and remove conditions within the limit', () => {
+    const two = addCondition(one)
+    expect(two.conditions.map((c) => c.kind)).toEqual(['change', 'anomaly'])
+    expect(addCondition(two).conditions[2]?.kind).toBe('change')
+    expect(removeCondition(two, 0).conditions.map((c) => c.kind)).toEqual(['anomaly'])
+    expect(removeCondition(one, 0)).toBe(one)
+    let full = one
+    for (let i = 0; i < 10; i++) full = addCondition(full)
+    expect(full.conditions).toHaveLength(MAX_CONDITIONS)
+  })
+
+  it('write one level of conditions and read them back', () => {
+    const f = { ...addCondition(one), match: 'any' as const }
+    const spec = alertSpec(f)
+    expect(spec).toMatchObject({
+      match: 'any',
+      conditions: [
+        { kind: 'change', compare: 'wow', direction: 'down', percent: 10 },
+        { kind: 'anomaly', direction: 'down' },
+      ],
+    })
+    expect(spec).not.toHaveProperty('condition')
+    expect(alertForm('GMV', spec)).toMatchObject(f)
+    // A lone condition is written the way it always was.
+    const lone = alertSpec(removeCondition(f, 0))
+    expect(lone.condition).toEqual({ kind: 'anomaly', direction: 'down' })
+    expect(lone).not.toHaveProperty('match')
+    expect(lone).not.toHaveProperty('conditions')
+  })
+
+  it('say how each condition of a trial did', () => {
+    const c = { label: '异常下降', met: false, judged: true }
+    expect(conditionState({ ...c, met: true })).toBe('已满足')
+    expect(conditionState(c)).toBe('未满足')
+    expect(conditionState({ ...c, judged: false })).toBe('无法判断')
+  })
+
+  it('read as a sentence and say which condition is wrong', () => {
+    const f = addCondition(one)
+    expect(conditionLabel(f, 'GMV')).toBe('全部满足：周环比下降超过 10%；异常下降')
+    expect(conditionLabel({ ...f, match: 'any' }, 'GMV')).toMatch(/^任一满足：/)
+    expect(alertQueryProblem(f)).toBeNull()
+    expect(alertQueryProblem(setCondition(f, 1, { kind: 'threshold', value: '' }))).toBe(
+      '条件 2：阈值需要是数字',
+    )
+    expect(alertQueryProblem(setCondition(f, 1, { kind: 'change' }))).toBe('告警条件不能重复')
   })
 })
 

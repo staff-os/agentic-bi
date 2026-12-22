@@ -203,4 +203,76 @@ class MonitorApiTest extends ApiTestSupport {
         .andExpect(jsonPath("$.count").value(0));
     assertThat(store.runs(id, 10)).hasSize(1);
   }
+
+  @Test
+  void severalConditionsAndAnomaliesSayWhichOnesHeld() throws Exception {
+    String alice = token("alice");
+    String spec =
+        "{'type':'alert','metric':'gmv','grain':'week','splitBy':'area','match':'any',"
+            + "'conditions':[{'kind':'threshold','op':'<','value':1},"
+            + "{'kind':'change','compare':'wow','direction':'down','percent':5},"
+            + "{'kind':'anomaly','direction':'down'}],"
+            + "'time':'09:00','recipients':['alice'],'channels':['inbox']}";
+    mvc.perform(json(post("/api/v1/monitor/alerts/try"), alice, q(spec)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.checks[0].fired").value(true))
+        .andExpect(jsonPath("$.checks[0].conditions[0].met").value(false))
+        .andExpect(jsonPath("$.checks[0].conditions[0].judged").value(true))
+        .andExpect(
+            jsonPath("$.checks[0].conditions[1].detail")
+                .value(org.hamcrest.Matchers.startsWith("-9.64%")))
+        .andExpect(jsonPath("$.checks[0].conditions[2].label").value("异常下降"))
+        .andExpect(jsonPath("$.checks[0].conditions[2].met").value(true))
+        .andExpect(
+            jsonPath("$.checks[0].conditions[2].detail")
+                .value(org.hamcrest.Matchers.startsWith("正常区间 ¥")));
+
+    String created =
+        body(json(post("/api/v1/monitor/alerts"), alice, q("{'name':'组合','spec':" + spec + "}")));
+    String id = JsonPath.read(created, "$.id");
+    assertThat((String) JsonPath.read(created, "$.spec.match")).isEqualTo("any");
+    assertThat((Integer) JsonPath.read(created, "$.spec.conditions.length()")).isEqualTo(3);
+    assertThat((String) JsonPath.read(created, "$.condition"))
+        .isEqualTo("任一满足：低于 1；周环比下降超过 5%；异常下降");
+    String run = body(as(post("/api/v1/monitor/items/" + id + "/run"), alice));
+    assertThat((String) JsonPath.read(run, "$.recipients[0].note"))
+        .contains("周环比下降超过 5%：-9.64%", "异常下降：正常区间 ¥")
+        .doesNotContain("低于");
+    List<String> bodies =
+        JsonPath.read(body(as(get("/api/v1/inbox?kind=ALERT"), alice)), "$[0].body.blocks[*].text");
+    assertThat(bodies)
+        .contains("条件：任一满足")
+        .anyMatch(b -> b.startsWith("已满足 · 异常下降：正常区间 ¥"))
+        .anyMatch(b -> b.startsWith("未满足 · 低于"));
+
+    mvc.perform(
+            json(
+                post("/api/v1/monitor/alerts"),
+                alice,
+                q("{'name':'x','spec':" + spec.replace("'any'", "'some'") + "}")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("条件关系只能是 all 或 any"));
+  }
+
+  @Test
+  void alertsSavedBeforeConditionGroupsStillRun() throws Exception {
+    String alice = token("alice");
+    String id =
+        JsonPath.read(
+            body(json(post("/api/v1/monitor/alerts"), alice, alert("旧告警", "'alice'"))), "$.id");
+    // The stored form from before groups and readiness existed.
+    String old =
+        q(
+            "{'type':'alert','metric':'gmv','grain':'week','where':{},'splitBy':'area',"
+                + "'condition':{'kind':'change','compare':'wow','direction':'down','percent':5.0},"
+                + "'time':'09:00','recipients':['alice'],'channels':['inbox']}");
+    jdbc.sql("UPDATE monitor_item SET spec = ? WHERE id = ?").param(old).param(id).update();
+    mvc.perform(as(get("/api/v1/monitor/items/" + id), alice))
+        .andExpect(jsonPath("$.condition").value("周环比下降超过 5%"))
+        .andExpect(jsonPath("$.spec.condition.kind").value("change"))
+        .andExpect(jsonPath("$.spec.conditions").doesNotExist());
+    mvc.perform(as(post("/api/v1/monitor/items/" + id + "/run"), alice))
+        .andExpect(jsonPath("$.status").value("TRIGGERED"))
+        .andExpect(jsonPath("$.recipients[0].note").value("华东（-9.64%）"));
+  }
 }

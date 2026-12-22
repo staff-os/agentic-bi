@@ -10,6 +10,7 @@ import io.staffos.dashboard.DashboardService;
 import io.staffos.dashboard.DashboardService.DashboardView;
 import io.staffos.dashboard.DashboardSpec;
 import io.staffos.monitor.AlertEvaluator.Check;
+import io.staffos.monitor.AlertEvaluator.Finding;
 import io.staffos.monitor.AlertEvaluator.Outcome;
 import io.staffos.monitor.MessageBody.MessageAction;
 import io.staffos.monitor.MessageBody.MessageBlock;
@@ -148,13 +149,26 @@ public final class MonitorService implements DependentAssetProvider {
    * @param base formatted comparison value, or null
    * @param rate formatted change, or null
    * @param fired whether it would fire
+   * @param conditions what each condition found, in the rule's order
    */
   public record TrialRow(
       @Nullable String member,
       String value,
       @Nullable String base,
       @Nullable String rate,
-      boolean fired) {}
+      boolean fired,
+      List<TrialCondition> conditions) {}
+
+  /**
+   * One condition of a trial.
+   *
+   * @param label the condition as it reads
+   * @param met whether it holds
+   * @param judged whether there was enough data to tell
+   * @param detail the change or the normal range, or why it could not be judged
+   */
+  public record TrialCondition(
+      String label, boolean met, boolean judged, @Nullable String detail) {}
 
   // ------------------------------------------------------------------ access
 
@@ -235,8 +249,7 @@ public final class MonitorService implements DependentAssetProvider {
       target =
           semantics.current().metric(a.metric()).map(m -> m.name()).orElse(a.metric())
               + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy()));
-      Double threshold = a.condition().value();
-      condition = a.condition().label(threshold == null ? "" : Values.number(threshold));
+      condition = a.conditions().label(Values::number);
     } else {
       SubscriptionSpec sub = (SubscriptionSpec) spec;
       target = dashboardTitle(s, sub.dashboard());
@@ -481,7 +494,9 @@ public final class MonitorService implements DependentAssetProvider {
       }
     }
     try {
-      queries.compile(evaluator.query(a), model, owner);
+      for (SemanticQuery q : evaluator.queries(a)) {
+        queries.compile(q, model, owner);
+      }
     } catch (BiException e) {
       throw new BiException(
           e.code() == ErrorCode.PERMISSION_DENIED ? e.code() : ErrorCode.INVALID_REQUEST,
@@ -501,22 +516,37 @@ public final class MonitorService implements DependentAssetProvider {
             a.grain(),
             a.where(),
             a.splitBy(),
-            a.condition(),
+            a.conditions(),
             a.time(),
             List.of(s.userId()),
-            Set.of(Channel.INBOX)));
+            Set.of(Channel.INBOX),
+            Readiness.NONE));
     checkAlert(s, a);
     Outcome o = evaluator.evaluate(a, s, today());
     List<TrialRow> rows = new ArrayList<>();
     for (Check c : o.checks()) {
-      Double rate = c.rate();
+      Finding change =
+          c.findings().stream()
+              .filter(f -> f.condition().kind() == Condition.Kind.CHANGE)
+              .findFirst()
+              .orElse(null);
+      Double base = change == null ? null : change.base();
+      Double rate = change == null ? null : change.rate();
       rows.add(
           new TrialRow(
               c.member(),
               Values.cell(c.value(), o.metric()),
-              c.base() == null ? null : Values.cell(c.base(), o.metric()),
+              base == null ? null : Values.cell(base, o.metric()),
               rate == null ? null : Values.percent(rate),
-              c.fired()));
+              c.fired(),
+              c.findings().stream()
+                  .map(f ->
+                      new TrialCondition(
+                          f.condition().label(v -> Values.cell(v, o.metric())),
+                          f.met(),
+                          f.reason() == null,
+                          f.detail(o.metric())))
+                  .toList()));
     }
     String period =
         a.grain().phrase()

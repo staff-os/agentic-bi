@@ -2326,6 +2326,11 @@
     width: 6.5rem;
   }
 
+  /* Short cells stay on one line; only the conditions wrap. */
+  .monitor-dialog .trial-table :is(th, td):not(.conditions) {
+    white-space: nowrap;
+  }
+
   .monitor-dialog .trial tr.fired td {
     background: var(--warning-soft);
   }

@@ -1,15 +1,18 @@
 package io.staffos.monitor;
 
+import io.staffos.analysis.SeriesAnalytics.Latest;
+import java.util.function.DoubleFunction;
 import org.jspecify.annotations.Nullable;
 
 /**
- * When an alert fires: the value against a threshold, or its change against a comparison period.
+ * One condition of an alert: the value against a threshold, its change against a comparison period,
+ * or whether it leaves the normal range of its own history.
  *
- * @param kind threshold or change
+ * @param kind threshold, change or anomaly
  * @param op for thresholds: {@code >}, {@code >=}, {@code <}, {@code <=}
  * @param value for thresholds: the threshold
  * @param compare for changes: dod, wow, mom or yoy
- * @param direction for changes: down, up or either
+ * @param direction for changes and anomalies: down, up or either
  * @param percent for changes: how large a change fires, in percent
  */
 public record Condition(
@@ -23,7 +26,8 @@ public record Condition(
   /** Condition kinds. */
   public enum Kind {
     THRESHOLD,
-    CHANGE
+    CHANGE,
+    ANOMALY
   }
 
   /** Which way a change must go. */
@@ -41,14 +45,33 @@ public record Condition(
     return new Condition(Kind.CHANGE, null, null, compare, direction, percent);
   }
 
+  public static Condition anomaly(Direction direction) {
+    return new Condition(Kind.ANOMALY, null, null, null, direction, null);
+  }
+
   /**
-   * Whether the condition holds.
+   * Whether an anomaly condition holds.
+   *
+   * @param latest the period against its history
+   */
+  public boolean holds(Latest latest) {
+    return kind == Kind.ANOMALY
+        && latest.anomalous()
+        && switch (direction == null ? Direction.EITHER : direction) {
+          case DOWN -> latest.score() < 0;
+          case UP -> latest.score() > 0;
+          case EITHER -> true;
+        };
+  }
+
+  /**
+   * Whether a threshold or change condition holds.
    *
    * @param current the period's value
    * @param base the comparison period's value (changes only)
    */
   public boolean holds(@Nullable Double current, @Nullable Double base) {
-    if (current == null) {
+    if (current == null || kind == Kind.ANOMALY) {
       return false;
     }
     if (kind == Kind.THRESHOLD) {
@@ -81,9 +104,14 @@ public record Condition(
     return (current - base) / Math.abs(base);
   }
 
-  /** The condition as it reads, e.g. {@code 周环比下降超过 10%} or {@code 低于 100万}. */
-  public String label(String valueText) {
+  /**
+   * The condition as it reads, e.g. {@code 周环比下降超过 10%}, {@code 低于 100万} or {@code 异常下降}.
+   *
+   * @param number writes the threshold
+   */
+  public String label(DoubleFunction<String> number) {
     if (kind == Kind.THRESHOLD) {
+      String valueText = number.apply(value == null ? 0 : value);
       return switch (op == null ? "" : op) {
         case ">" -> "高于 " + valueText;
         case ">=" -> "不低于 " + valueText;
@@ -95,8 +123,11 @@ public record Condition(
         switch (direction == null ? Direction.EITHER : direction) {
           case DOWN -> "下降";
           case UP -> "上涨";
-          case EITHER -> "变化";
+          case EITHER -> kind == Kind.ANOMALY ? "波动" : "变化";
         };
+    if (kind == Kind.ANOMALY) {
+      return "异常" + way;
+    }
     return compareLabel(compare) + way + "超过 " + Values.number(percent == null ? 0 : percent) + "%";
   }
 

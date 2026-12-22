@@ -5360,10 +5360,33 @@
         },
         "type" : "object"
       },
+      "TrialCondition" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "judged" : {
+            "type" : "boolean"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "met" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "TrialRow" : {
         "properties" : {
           "base" : {
             "type" : "string"
+          },
+          "conditions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TrialCondition"
+            },
+            "type" : "array"
           },
           "fired" : {
             "type" : "boolean"

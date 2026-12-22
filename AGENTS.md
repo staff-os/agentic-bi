@@ -31,6 +31,7 @@
 - **后端验证**（如改动 Java 代码）：在 `backend/` 执行 `mvn test` 或对应模块测试。
 - **镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](docs/design/container-publishing.md)。
 - 修改消息中心、告警或订阅手动运行时回归 `@inbox-race` 及订阅告警无障碍场景。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
+- 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
 ## 文件导入与经营周报

@@ -46,14 +46,21 @@ export interface SubscriptionSpec {
 export type ConditionSpec =
   | { kind: 'threshold'; op: ThresholdOp; value: number }
   | { kind: 'change'; compare: Compare; direction: Direction; percent: number }
+  | { kind: 'anomaly'; direction: Direction }
 
-export interface AlertSpec {
+export type Match = 'all' | 'any'
+
+/** One condition, or several joined one level deep. */
+export type AlertConditions =
+  | { condition: ConditionSpec; match?: undefined; conditions?: undefined }
+  | { condition?: undefined; match: Match; conditions: ConditionSpec[] }
+
+export type AlertSpec = AlertConditions & {
   type: 'alert'
   metric: string
   grain: Grain
   where?: Record<string, string[]>
   splitBy?: string
-  condition: ConditionSpec
   time: string
   recipients: string[]
   channels: ChannelKey[]
@@ -115,6 +122,17 @@ export interface TrialRow {
   base?: string | null
   rate?: string | null
   fired: boolean
+  /** What each condition found, in the rule's order. */
+  conditions: TrialCondition[]
+}
+
+export interface TrialCondition {
+  label: string
+  met: boolean
+  /** Whether there was enough data to tell. */
+  judged: boolean
+  /** The change or the normal range, or why it could not be judged. */
+  detail?: string | null
 }
 
 export interface Trial {
@@ -184,12 +202,38 @@ export const DIRECTION_LABEL: Record<Direction, string> = {
   either: '变化',
 }
 
+export const ANOMALY_DIRECTION_LABEL: Record<Direction, string> = {
+  down: '下降',
+  up: '上涨',
+  either: '波动',
+}
+
 export const OP_LABEL: Record<ThresholdOp, string> = {
   '<': '低于',
   '<=': '不高于',
   '>': '高于',
   '>=': '不低于',
 }
+
+export const CONDITION_KIND_LABEL: Record<ConditionForm['kind'], string> = {
+  change: '同环比',
+  threshold: '阈值',
+  anomaly: '异常波动',
+}
+
+export const MATCH_LABEL: Record<Match, string> = {
+  all: '全部满足',
+  any: '任一满足',
+}
+
+/** What an anomaly condition needs before it can be judged, as the server requires. */
+export const ANOMALY_HISTORY: Record<Grain, string> = {
+  day: '连续 15 天',
+  week: '连续 8 周',
+  month: '连续 8 个月',
+}
+
+export const MAX_CONDITIONS = 5
 
 export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   SENT: '已发送',
@@ -360,23 +404,58 @@ export function subscriptionSpec(
   return spec
 }
 
+/** One condition's fields. Those of the other kinds are kept while the kind changes. */
+export interface ConditionForm {
+  kind: ConditionSpec['kind']
+  compare: Compare
+  direction: Direction
+  percent: string
+  op: ThresholdOp
+  value: string
+}
+
 /** The alert dialog's fields. Numbers are kept as typed. */
 export interface AlertForm {
   name: string
   metric: string
   grain: Grain
   time: string
-  kind: 'change' | 'threshold'
-  compare: Compare
-  direction: Direction
-  percent: string
-  op: ThresholdOp
-  value: string
+  match: Match
+  conditions: ConditionForm[]
   where: Record<string, string[]>
   splitBy: string
   recipients: string[]
   channels: ChannelKey[]
   readiness: Readiness
+}
+
+/** A change condition: down more than 10% against the period's usual comparison. */
+export function newCondition(grain: Grain): ConditionForm {
+  return {
+    kind: 'change',
+    compare: grain === 'month' ? 'mom' : 'wow',
+    direction: 'down',
+    percent: '10',
+    op: '<',
+    value: '',
+  }
+}
+
+/** Adds an anomaly condition, the usual second one, or a change when there is one already. */
+export function addCondition(f: AlertForm): AlertForm {
+  if (f.conditions.length >= MAX_CONDITIONS) return f
+  const next = newCondition(f.grain)
+  const kind = f.conditions.some((c) => c.kind === 'anomaly') ? 'change' : 'anomaly'
+  return { ...f, conditions: [...f.conditions, { ...next, kind }] }
+}
+
+export function setCondition(f: AlertForm, i: number, patch: Partial<ConditionForm>): AlertForm {
+  return { ...f, conditions: f.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) }
+}
+
+export function removeCondition(f: AlertForm, i: number): AlertForm {
+  if (f.conditions.length <= 1) return f
+  return { ...f, conditions: f.conditions.filter((_, j) => j !== i) }
 }
 
 /** A new alert on a metric: week over week down more than 10%, checked Mondays at 09:00. */
@@ -386,12 +465,8 @@ export function newAlert(metric: string, me: string): AlertForm {
     metric,
     grain: 'week',
     time: '09:00',
-    kind: 'change',
-    compare: 'wow',
-    direction: 'down',
-    percent: '10',
-    op: '<',
-    value: '',
+    match: 'all',
+    conditions: [newCondition('week')],
     where: {},
     splitBy: '',
     recipients: [me],
@@ -400,21 +475,22 @@ export function newAlert(metric: string, me: string): AlertForm {
   }
 }
 
+function conditionForm(c: ConditionSpec, grain: Grain): ConditionForm {
+  const base = newCondition(grain)
+  if (c.kind === 'change') return { ...base, ...c, percent: String(c.percent) }
+  if (c.kind === 'threshold') return { ...base, ...c, value: String(c.value) }
+  return { ...base, ...c }
+}
+
 /** The dialog's fields from a stored alert. */
 export function alertForm(name: string, a: AlertSpec): AlertForm {
-  const base = newAlert(a.metric, '')
-  const c = a.condition
   return {
-    ...base,
+    ...newAlert(a.metric, ''),
     name,
     grain: a.grain,
     time: a.time,
-    kind: c.kind,
-    compare: c.kind === 'change' ? c.compare : base.compare,
-    direction: c.kind === 'change' ? c.direction : base.direction,
-    percent: c.kind === 'change' ? String(c.percent) : base.percent,
-    op: c.kind === 'threshold' ? c.op : base.op,
-    value: c.kind === 'threshold' ? String(c.value) : '',
+    match: a.match ?? 'all',
+    conditions: (a.conditions ?? [a.condition]).map((c) => conditionForm(c, a.grain)),
     where: a.where ?? {},
     splitBy: a.splitBy ?? '',
     recipients: a.recipients,
@@ -444,7 +520,7 @@ export function alertFromWidget(w: Widget, me: string): AlertForm {
     ...form,
     name: `${w.title || '指标'}告警`.slice(0, MAX_NAME),
     grain,
-    compare: compare ?? COMPARES[grain][0] ?? 'yoy',
+    conditions: [{ ...newCondition(grain), compare: compare ?? COMPARES[grain][0] ?? 'yoy' }],
     where: inFilters(q?.filters),
   }
 }
@@ -465,10 +541,13 @@ export function inFilters(node: FilterNode | undefined): Record<string, string[]
   return out
 }
 
-/** Switching the period keeps a comparison that still fits, or takes the first that does. */
+/** Switching the period keeps comparisons that still fit, or takes the first that does. */
 export function withGrain(f: AlertForm, grain: Grain): AlertForm {
-  const compare = COMPARES[grain].includes(f.compare) ? f.compare : (COMPARES[grain][0] ?? 'yoy')
-  return { ...f, grain, compare }
+  const conditions = f.conditions.map((c) => ({
+    ...c,
+    compare: COMPARES[grain].includes(c.compare) ? c.compare : (COMPARES[grain][0] ?? 'yoy'),
+  }))
+  return { ...f, grain, conditions }
 }
 
 /** Sets the values of one condition; an empty list removes it. */
@@ -481,19 +560,46 @@ export function setWhere(
   return values.length > 0 ? { ...next, [dimension]: values } : next
 }
 
+/** How a condition did, in the words the messages use. */
+export function conditionState(c: TrialCondition): string {
+  if (c.met) return '已满足'
+  return c.judged ? '未满足' : '无法判断'
+}
+
 /** What is wrong with the form for a trial (no name or recipients needed), or null. */
 export function alertQueryProblem(f: AlertForm): string | null {
   if (!f.metric) return '请选择指标'
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(f.time)) return '时刻格式应为 HH:mm'
   if (f.splitBy && f.where[f.splitBy]) return '拆分的维度不能同时作为条件'
-  if (f.kind === 'change') {
-    const p = Number(f.percent)
-    if (!f.percent.trim() || !Number.isFinite(p) || p <= 0 || p > 1000)
-      return '变化幅度需在 0–1000% 之间'
-  } else if (!f.value.trim() || !Number.isFinite(Number(f.value))) {
-    return '阈值需要是数字'
+  for (const [i, c] of f.conditions.entries()) {
+    const problem = conditionProblem(c)
+    if (problem) return f.conditions.length > 1 ? `条件 ${i + 1}：${problem}` : problem
   }
+  const specs = f.conditions.map((c) => JSON.stringify(conditionSpec(c)))
+  return new Set(specs).size < specs.length ? '告警条件不能重复' : null
+}
+
+function conditionProblem(c: ConditionForm): string | null {
+  if (c.kind === 'change') {
+    const p = Number(c.percent)
+    if (!c.percent.trim() || !Number.isFinite(p) || p <= 0 || p > 1000)
+      return '变化幅度需在 0–1000% 之间'
+  }
+  if (c.kind === 'threshold' && (!c.value.trim() || !Number.isFinite(Number(c.value))))
+    return '阈值需要是数字'
   return null
+}
+
+function conditionSpec(c: ConditionForm): ConditionSpec {
+  if (c.kind === 'change')
+    return {
+      kind: 'change',
+      compare: c.compare,
+      direction: c.direction,
+      percent: Number(c.percent),
+    }
+  if (c.kind === 'threshold') return { kind: 'threshold', op: c.op, value: Number(c.value) }
+  return { kind: 'anomaly', direction: c.direction }
 }
 
 /** What is wrong with the form, or null when it can be saved. */
@@ -503,16 +609,17 @@ export function alertProblem(f: AlertForm): string | null {
 
 /** The request body for an alert. */
 export function alertSpec(f: AlertForm): AlertSpec {
-  const condition: ConditionSpec =
-    f.kind === 'change'
-      ? { kind: 'change', compare: f.compare, direction: f.direction, percent: Number(f.percent) }
-      : { kind: 'threshold', op: f.op, value: Number(f.value) }
+  const [first, ...rest] = f.conditions.map(conditionSpec)
+  const conditions: AlertConditions =
+    first && rest.length === 0
+      ? { condition: first }
+      : { match: f.match, conditions: first ? [first, ...rest] : [] }
   const spec: AlertSpec = {
     type: 'alert',
     metric: f.metric,
     grain: f.grain,
     where: f.where,
-    condition,
+    ...conditions,
     time: f.time,
     recipients: f.recipients,
     channels: f.channels,
@@ -522,12 +629,15 @@ export function alertSpec(f: AlertForm): AlertSpec {
   return spec
 }
 
-/** The condition as it reads, for the dialog's summary line. */
+/** The conditions as they read, for the dialog's summary line. */
 export function conditionLabel(f: AlertForm, metricName: string): string {
-  if (f.kind === 'change') {
-    return `${COMPARE_LABEL[f.compare]}${DIRECTION_LABEL[f.direction]}超过 ${f.percent || '?'}%`
-  }
-  return `${metricName}${OP_LABEL[f.op]} ${f.value || '?'}`
+  const all = f.conditions.map((c) => {
+    if (c.kind === 'change')
+      return `${COMPARE_LABEL[c.compare]}${DIRECTION_LABEL[c.direction]}超过 ${c.percent || '?'}%`
+    if (c.kind === 'anomaly') return `异常${ANOMALY_DIRECTION_LABEL[c.direction]}`
+    return `${metricName}${OP_LABEL[c.op]} ${c.value || '?'}`
+  })
+  return all.length > 1 ? `${MATCH_LABEL[f.match]}：${all.join('；')}` : all.join('')
 }
 
 /** Plain text of a message for previews (first lines). */

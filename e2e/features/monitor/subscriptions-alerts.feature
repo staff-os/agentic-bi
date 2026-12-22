@@ -38,6 +38,40 @@ Feature: Subscriptions, alerts and messages
     And I follow "分析原因" in the message "【告警】E2E GMV 周环比 · 华东"
     Then I should see an analysis plan waiting for confirmation
 
+  @alert-conditions
+  Scenario: An alert with several conditions says which of them held
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new alert "E2E 组合告警" on "GMV" split by "大区" when it drops more than "50" percent
+    And I add the anomaly condition "下降"
+    And I try the alert
+    Then the trial should not fire for "华东"
+    When I require "任一满足" of the conditions
+    And I try the alert
+    Then the trial should fire for "华东"
+    And the trial for "华东" should show "已满足 · 异常下降：正常区间 ¥"
+    When I save the alert
+    Then the alert "E2E 组合告警" should read "任一满足：周环比下降超过 50%；异常下降"
+    When I run "E2E 组合告警" now
+    Then I should be told "「E2E 组合告警」检查完成：触发 1 人"
+    And the latest run of "E2E 组合告警" should say "异常下降：正常区间 ¥"
+    When I edit the alert "E2E 组合告警"
+    Then the alert dialog should have 2 conditions joined by "任一满足"
+    When I close the dialog
+    And I open the messages
+    Then the message "【告警】E2E 组合告警" should show "已满足 · 异常下降：正常区间 ¥" but not "无法判断"
+    And the message "【告警】E2E 组合告警" should show "未满足 · 周环比下降超过 50%" but not "无法判断"
+
+  @alert-conditions
+  Scenario: An anomaly alert without enough history stays quiet and says why
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new monthly anomaly alert "E2E 月度异常" on "GMV"
+    And I save the alert
+    And I run "E2E 月度异常" now
+    Then I should be told "「E2E 月度异常」检查完成：未触发，异常波动未判断"
+    And the latest run of "E2E 月度异常" should say "历史数据不足，需要连续 8 个月的数据"
+
   @inbox-race
   Scenario Outline: Opening messages before an alert finishes keeps the latest inbox
     Given I am signed in as "alice"

@@ -9,18 +9,32 @@ import java.util.Set;
 
 /** The period an alert checks: yesterday, last week or last month. */
 public enum Grain {
-  DAY("yesterday", "昨天", Set.of("dod", "wow", "yoy")),
-  WEEK("last_week", "上周", Set.of("wow", "yoy")),
-  MONTH("last_month", "上月", Set.of("mom", "yoy"));
+  DAY("yesterday", "昨天", Set.of("dod", "wow", "yoy"), new History("last_n_days", "天", 7, 15, 42)),
+  WEEK("last_week", "上周", Set.of("wow", "yoy"), new History("last_n_weeks", "周", 52, 8, 105)),
+  MONTH("last_month", "上月", Set.of("mom", "yoy"), new History("last_n_months", "个月", 12, 8, 36));
+
+  /**
+   * The history an anomaly condition reads, the checked period included.
+   *
+   * @param relative the relative time range of the semantic query protocol
+   * @param unit how a count of periods reads
+   * @param season periods after which a pattern repeats
+   * @param least fewest consecutive periods that can be judged; days need two whole weeks before
+   *     the checked one, or a normal weekend looks like a jump
+   * @param size periods read
+   */
+  record History(String relative, String unit, int season, int least, int size) {}
 
   private final String relative;
   private final String phrase;
   private final Set<String> compares;
+  private final History history;
 
-  Grain(String relative, String phrase, Set<String> compares) {
+  Grain(String relative, String phrase, Set<String> compares, History history) {
     this.relative = relative;
     this.phrase = phrase;
     this.compares = compares;
+    this.history = history;
   }
 
   /** The relative time range of the semantic query protocol. */
@@ -36,6 +50,19 @@ public enum Grain {
   /** Comparisons that make sense for this period. */
   public Set<String> compares() {
     return compares;
+  }
+
+  History history() {
+    return history;
+  }
+
+  /** The start of the period before the one starting on {@code start}. */
+  LocalDate previous(LocalDate start) {
+    return switch (this) {
+      case DAY -> start.minusDays(1);
+      case WEEK -> start.minusWeeks(1);
+      case MONTH -> start.minusMonths(1);
+    };
   }
 
   /** Checks run on the day after the period ends: daily, Mondays, the 1st. */

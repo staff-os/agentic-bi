@@ -15,6 +15,7 @@ import io.staffos.dashboard.DashboardSpec.TimeFilter;
 import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.DatasetPolicies;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -25,6 +26,7 @@ import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import org.h2.jdbcx.JdbcDataSource;
 
 /** The demo warehouse and model, dashboards, a user directory and in-memory stores. */
@@ -65,8 +68,7 @@ final class MonitorFixture {
 
   final MutableClock clock =
       new MutableClock(ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
-  final InMemorySemanticRepository semantics =
-      new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+  final InMemorySemanticRepository semantics;
   final QueryService queries;
   final DashboardService dashboards;
   final DashboardCodec dashboardCodec;
@@ -78,6 +80,12 @@ final class MonitorFixture {
   final InboxService inboxService;
 
   MonitorFixture() {
+    this(DatasetPolicies.NONE, UnaryOperator.identity());
+  }
+
+  /** With dataset policies and an adjusted demo model. */
+  MonitorFixture(DatasetPolicies policies, UnaryOperator<SemanticModel> model) {
+    semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
     JdbcDataSource h2 = new JdbcDataSource();
     h2.setURL(
         "jdbc:h2:mem:mon"
@@ -87,7 +95,7 @@ final class MonitorFixture {
     queries =
         new QueryService(
             semantics,
-            new SemanticCompiler(new PermissionEngine(), new TimeResolver(clock, ZONE, 1)),
+            new SemanticCompiler(new PermissionEngine(policies), new TimeResolver(clock, ZONE, 1)),
             new JdbcQueryExecutor(Map.of("warehouse", h2)),
             new ResultCache(clock, Duration.ofMinutes(10), 100),
             new ResultStore(100),

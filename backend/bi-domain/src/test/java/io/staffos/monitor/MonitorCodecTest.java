@@ -47,7 +47,7 @@ class MonitorCodecTest {
                 + "'channels':['inbox']}");
     AlertSpec a = (AlertSpec) codec.read(change);
     assertThat(a.cadence().cron()).isEqualTo("0 0 9 * * MON");
-    assertThat(a.condition().label("")).isEqualTo("周环比下降超过 10%");
+    assertThat(a.conditions().label(String::valueOf)).isEqualTo("周环比下降超过 10%");
     assertThat(codec.read(codec.write(a))).isEqualTo(a);
 
     String threshold =
@@ -130,7 +130,7 @@ class MonitorCodecTest {
         .hasMessage("检查周期只能是 day、week 或 month");
     assertThatThrownBy(() -> codec.read(q(alert + "'grain':'day'}"))).hasMessage("缺少告警条件");
     assertThatThrownBy(() -> codec.read(q(alert + "'grain':'day','condition':{'kind':'between'}}")))
-        .hasMessage("条件只能是 threshold 或 change");
+        .hasMessage("条件只能是 threshold、change 或 anomaly");
     assertThatThrownBy(() ->
             codec.read(
                 q(alert + "'grain':'day','condition':{'kind':'threshold','op':'<','value':'x'}}")))
@@ -180,15 +180,15 @@ class MonitorCodecTest {
     assertThat(up.holds(105.0, 100.0)).isFalse();
     assertThat(up.holds(110.0, 0.0)).isFalse();
     assertThat(up.holds(null, 100.0)).isFalse();
-    assertThat(up.label("")).isEqualTo("同比上涨超过 10%");
+    assertThat(up.label(String::valueOf)).isEqualTo("同比上涨超过 10%");
     Condition either = Condition.change("dod", Condition.Direction.EITHER, 10);
     assertThat(either.holds(80.0, 100.0)).isTrue();
-    assertThat(either.label("")).isEqualTo("日环比变化超过 10%");
+    assertThat(either.label(String::valueOf)).isEqualTo("日环比变化超过 10%");
     assertThat(Condition.threshold(">", 1).holds(2.0, null)).isTrue();
     assertThat(Condition.threshold("<=", 1).holds(1.0, null)).isTrue();
-    assertThat(Condition.threshold(">=", 1).label("1")).isEqualTo("不低于 1");
-    assertThat(Condition.threshold("<=", 1).label("1")).isEqualTo("不高于 1");
-    assertThat(Condition.threshold(">", 1).label("1")).isEqualTo("高于 1");
+    assertThat(Condition.threshold(">=", 1).label(v -> "1")).isEqualTo("不低于 1");
+    assertThat(Condition.threshold("<=", 1).label(v -> "1")).isEqualTo("不高于 1");
+    assertThat(Condition.threshold(">", 1).label(v -> "1")).isEqualTo("高于 1");
     assertThat(Condition.compareLabel("mom")).isEqualTo("月环比");
     assertThat(Condition.compareLabel(null)).isEqualTo("对比");
     assertThat(Grain.MONTH.period(java.time.LocalDate.of(2026, 3, 10)))

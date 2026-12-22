@@ -1,28 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import {
-  COMPARES,
   COMPARE_LABEL,
-  DIRECTION_LABEL,
   GRAIN_LABEL,
   MAX_NAME,
-  OP_LABEL,
   alertProblem,
   alertQueryProblem,
   alertSpec,
-  conditionLabel,
+  conditionState,
   setWhere,
   withGrain,
   type AlertForm,
-  type Compare,
-  type Direction,
   type Grain,
   type MonitorItemView,
-  type ThresholdOp,
   type Trial,
 } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { ChannelChoice, RecipientPicker } from './RecipientPicker'
+import { ConditionFields } from './ConditionFields'
 import { ReadinessFields } from './ReadinessFields'
 
 /** Creates or changes an alert rule, with a trial run that sends nothing. */
@@ -56,14 +51,19 @@ export function AlertDialog({
     if (d && !d.open) d.showModal()
   }, [])
 
-  const set = (patch: Partial<AlertForm>) => {
-    setForm((f) => ({ ...f, ...patch }))
+  const change = (next: AlertForm) => {
+    setForm(next)
     setTrial(null)
   }
+  const set = (patch: Partial<AlertForm>) => change({ ...form, ...patch })
   const metric = catalog.metrics.find((m) => m.key === form.metric)
   const dims = catalog.dimensions
   const dimName = (k: string) => dims.find((d) => d.key === k)?.name ?? k
   const problem = alertProblem(form)
+  // One threshold or change fits the plain columns; anything else lists its conditions.
+  const only = form.conditions.length === 1 ? form.conditions[0] : undefined
+  const byChange = only?.kind === 'change' ? only : null
+  const simple = only !== undefined && only.kind !== 'anomaly'
 
   const runTrial = async () => {
     const p = alertQueryProblem(form)
@@ -151,10 +151,7 @@ export function AlertDialog({
                   type="radio"
                   name="grain"
                   checked={form.grain === g}
-                  onChange={() => {
-                    setForm((f) => withGrain(f, g))
-                    setTrial(null)
-                  }}
+                  onChange={() => change(withGrain(form, g))}
                 />
                 {GRAIN_LABEL[g]}
               </label>
@@ -170,88 +167,7 @@ export function AlertDialog({
             </label>
           </div>
         </fieldset>
-        <fieldset>
-          <legend>条件</legend>
-          <div className="target-row">
-            <label className="bi-choice">
-              <input
-                type="radio"
-                name="cond"
-                checked={form.kind === 'change'}
-                onChange={() => set({ kind: 'change' })}
-              />
-              同环比
-            </label>
-            <select
-              aria-label="对比"
-              value={form.compare}
-              disabled={form.kind !== 'change'}
-              onChange={(e) => set({ compare: e.target.value as Compare })}
-            >
-              {COMPARES[form.grain].map((c) => (
-                <option key={c} value={c}>
-                  {COMPARE_LABEL[c]}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="方向"
-              value={form.direction}
-              disabled={form.kind !== 'change'}
-              onChange={(e) => set({ direction: e.target.value as Direction })}
-            >
-              {(Object.keys(DIRECTION_LABEL) as Direction[]).map((d) => (
-                <option key={d} value={d}>
-                  {DIRECTION_LABEL[d]}
-                </option>
-              ))}
-            </select>
-            <label className="inline">
-              超过
-              <input
-                aria-label="变化幅度"
-                inputMode="decimal"
-                className="short"
-                value={form.percent}
-                disabled={form.kind !== 'change'}
-                onChange={(e) => set({ percent: e.target.value })}
-              />
-              %
-            </label>
-          </div>
-          <div className="target-row">
-            <label className="bi-choice">
-              <input
-                type="radio"
-                name="cond"
-                checked={form.kind === 'threshold'}
-                onChange={() => set({ kind: 'threshold' })}
-              />
-              阈值
-            </label>
-            <select
-              aria-label="比较"
-              value={form.op}
-              disabled={form.kind !== 'threshold'}
-              onChange={(e) => set({ op: e.target.value as ThresholdOp })}
-            >
-              {(Object.keys(OP_LABEL) as ThresholdOp[]).map((o) => (
-                <option key={o} value={o}>
-                  {OP_LABEL[o]}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label="阈值"
-              inputMode="decimal"
-              value={form.value}
-              disabled={form.kind !== 'threshold'}
-              onChange={(e) => set({ value: e.target.value })}
-            />
-            {metric?.unit && <span className="muted">{metric.unit}</span>}
-          </div>
-          <p className="muted small">条件：{conditionLabel(form, metric?.name ?? '指标')}</p>
-        </fieldset>
+        <ConditionFields form={form} metric={metric} onChange={change} />
         <fieldset>
           <legend>范围</legend>
           {whereDims.map((k) => (
@@ -369,13 +285,14 @@ export function AlertDialog({
               {trial.trial.checks.length === 0 ? (
                 <p className="muted">所选范围内没有数据。</p>
               ) : (
-                <table className="grid" aria-label="试运行结果">
+                <table className="grid trial-table" aria-label="试运行结果">
                   <thead>
                     <tr>
                       {form.splitBy && <th scope="col">{dimName(form.splitBy)}</th>}
                       <th scope="col">数值</th>
-                      {form.kind === 'change' && <th scope="col">对比值</th>}
-                      {form.kind === 'change' && <th scope="col">{COMPARE_LABEL[form.compare]}</th>}
+                      {byChange && <th scope="col">对比值</th>}
+                      {byChange && <th scope="col">{COMPARE_LABEL[byChange.compare]}</th>}
+                      {!simple && <th scope="col">条件</th>}
                       <th scope="col">结果</th>
                     </tr>
                   </thead>
@@ -384,8 +301,20 @@ export function AlertDialog({
                       <tr key={c.member ?? i} className={c.fired ? 'fired' : undefined}>
                         {form.splitBy && <td>{c.member ?? '—'}</td>}
                         <td>{c.value}</td>
-                        {form.kind === 'change' && <td>{c.base ?? '—'}</td>}
-                        {form.kind === 'change' && <td>{c.rate ?? '—'}</td>}
+                        {byChange && <td>{c.base ?? '—'}</td>}
+                        {byChange && <td>{c.rate ?? '—'}</td>}
+                        {!simple && (
+                          <td className="conditions">
+                            <ul className="plain m-0 list-none p-0">
+                              {c.conditions.map((x, j) => (
+                                <li key={j}>
+                                  {conditionState(x)} · {x.label}
+                                  {x.detail ? `：${x.detail}` : ''}
+                                </li>
+                              ))}
+                            </ul>
+                          </td>
+                        )}
                         <td>{c.fired ? '会触发' : '不触发'}</td>
                       </tr>
                     ))}

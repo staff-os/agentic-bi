@@ -50,6 +50,8 @@ public final class MonitorCodec {
           "where",
           "splitBy",
           "condition",
+          "match",
+          "conditions",
           "time",
           "recipients",
           "channels",
@@ -109,17 +111,13 @@ public final class MonitorCodec {
       if (a.splitBy() != null) {
         n.put("splitBy", a.splitBy());
       }
-      ObjectNode c = n.putObject("condition");
-      Condition cond = a.condition();
-      c.put("kind", cond.kind().name().toLowerCase(Locale.ROOT));
-      if (cond.kind() == Condition.Kind.THRESHOLD) {
-        c.put("op", cond.op());
-        c.put("value", cond.value());
+      ConditionGroup g = a.conditions();
+      if (g.single()) {
+        condition(n.putObject("condition"), g.items().get(0));
       } else {
-        c.put("compare", cond.compare());
-        Condition.Direction d = cond.direction();
-        c.put("direction", d == null ? "either" : d.name().toLowerCase(Locale.ROOT));
-        c.put("percent", cond.percent());
+        n.put("match", g.match().name().toLowerCase(Locale.ROOT));
+        ArrayNode items = n.putArray("conditions");
+        g.items().forEach(c -> condition(items.addObject(), c));
       }
       n.put("time", hhmm(a.time()));
     }
@@ -132,6 +130,23 @@ public final class MonitorCodec {
     r.put("maxHours", spec.readiness().maxHours());
     r.put("onTimeout", spec.readiness().onTimeout().name().toLowerCase(Locale.ROOT));
     return n;
+  }
+
+  private static void condition(ObjectNode n, Condition c) {
+    n.put("kind", c.kind().name().toLowerCase(Locale.ROOT));
+    if (c.kind() == Condition.Kind.THRESHOLD) {
+      n.put("op", c.op());
+      n.put("value", c.value());
+      return;
+    }
+    if (c.kind() == Condition.Kind.CHANGE) {
+      n.put("compare", c.compare());
+    }
+    Condition.Direction d = c.direction();
+    n.put("direction", d == null ? "either" : d.name().toLowerCase(Locale.ROOT));
+    if (c.kind() == Condition.Kind.CHANGE) {
+      n.put("percent", c.percent());
+    }
   }
 
   public MonitorSpec read(String json) {
@@ -223,7 +238,7 @@ public final class MonitorCodec {
         g,
         where,
         text(n, "splitBy", false),
-        condition(n.path("condition")),
+        conditions(n),
         time(n, "time"),
         list(n.path("recipients"), "recipients"),
         channels(n.path("channels")),
@@ -284,36 +299,67 @@ public final class MonitorCodec {
     };
   }
 
-  private Condition condition(JsonNode c) {
-    if (!c.isObject()) {
-      throw invalid("condition", "缺少告警条件");
+  /** One {@code condition}, or {@code match} with a flat list of {@code conditions}. */
+  private static ConditionGroup conditions(JsonNode n) {
+    JsonNode many = n.path("conditions");
+    if (many.isMissingNode() || many.isNull()) {
+      if (n.hasNonNull("match")) {
+        throw invalid("match", "match 只能和 conditions 一起使用");
+      }
+      return ConditionGroup.of(condition(n.path("condition"), "condition"));
     }
-    keys(c, CONDITION_KEYS, "condition");
+    if (n.hasNonNull("condition")) {
+      throw invalid("condition", "condition 和 conditions 只能填写一个");
+    }
+    if (!many.isArray()) {
+      throw invalid("conditions", "需要一个数组");
+    }
+    ConditionGroup.Match match;
+    try {
+      match = ConditionGroup.Match.valueOf(req(n, "match").toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw invalid("match", "条件关系只能是 all 或 any");
+    }
+    List<Condition> items = new ArrayList<>();
+    for (JsonNode c : many) {
+      items.add(condition(c, "conditions[" + items.size() + "]"));
+    }
+    return new ConditionGroup(match, items);
+  }
+
+  private static Condition condition(JsonNode c, String field) {
+    if (!c.isObject()) {
+      throw invalid(field, "缺少告警条件");
+    }
+    keys(c, CONDITION_KEYS, field);
     String kind = req(c, "kind");
     return switch (kind) {
       case "threshold" -> {
         JsonNode v = c.path("value");
         if (!v.isNumber()) {
-          throw invalid("condition.value", "阈值需要是数字");
+          throw invalid(field + ".value", "阈值需要是数字");
         }
         yield Condition.threshold(req(c, "op"), v.asDouble());
       }
       case "change" -> {
         JsonNode p = c.path("percent");
         if (!p.isNumber()) {
-          throw invalid("condition.percent", "变化幅度需要是数字");
+          throw invalid(field + ".percent", "变化幅度需要是数字");
         }
-        String dir = c.path("direction").asString("either");
-        Condition.Direction d;
-        try {
-          d = Condition.Direction.valueOf(dir.toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-          throw invalid("condition.direction", "方向只能是 down、up 或 either");
-        }
-        yield Condition.change(req(c, "compare"), d, p.asDouble());
+        yield Condition.change(req(c, "compare"), direction(c, field), p.asDouble());
       }
-      default -> throw invalid("condition.kind", "条件只能是 threshold 或 change");
+      case "anomaly" -> Condition.anomaly(direction(c, field));
+      default -> throw invalid(field + ".kind", "条件只能是 threshold、change 或 anomaly");
     };
+  }
+
+  private static Condition.Direction direction(JsonNode c, String field) {
+    try {
+      return Condition.Direction.valueOf(
+          c.path("direction").asString("either").toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException e) {
+      throw invalid(field + ".direction", "方向只能是 down、up 或 either");
+    }
   }
 
   private static Set<Channel> channels(JsonNode n) {

@@ -168,6 +168,84 @@ Then('the trial should fire for {string}', async function (this: BiWorld, member
   await expect(result.getByRole('row').filter({ hasText: member })).toContainText('会触发')
 })
 
+Then('the trial should not fire for {string}', async function (this: BiWorld, member: string) {
+  const result = this.page.getByRole('dialog').getByRole('table', { name: '试运行结果' })
+  await expect(result).toBeVisible({ timeout: DATA_TIMEOUT })
+  await expect(result.getByRole('row').filter({ hasText: member })).toContainText('不触发')
+})
+
+Then(
+  'the trial for {string} should show {string}',
+  async function (this: BiWorld, member: string, text: string) {
+    const result = this.page.getByRole('dialog').getByRole('table', { name: '试运行结果' })
+    await expect(result.getByRole('row').filter({ hasText: member })).toContainText(text)
+  },
+)
+
+When('I add the anomaly condition {string}', async function (this: BiWorld, direction: string) {
+  const dialog = this.page.getByRole('dialog')
+  const conditions = dialog.getByRole('group', { name: /^条件 \d+$/ })
+  const before = await conditions.count()
+  await dialog.getByRole('button', { name: '添加判断条件' }).click()
+  await expect(conditions).toHaveCount(before + 1)
+  await conditions.last().getByLabel('条件类型').selectOption({ label: '异常波动' })
+  await conditions.last().getByLabel('方向').selectOption({ label: direction })
+})
+
+When('I require {string} of the conditions', async function (this: BiWorld, match: string) {
+  await this.page.getByRole('dialog').getByRole('radio', { name: match }).check()
+})
+
+When(
+  'I start a new monthly anomaly alert {string} on {string}',
+  async function (this: BiWorld, name: string, metric: string) {
+    await this.page.getByRole('button', { name: '新建告警' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建告警' })
+    await dialog.getByLabel('名称').fill(name)
+    await dialog.getByLabel('指标').selectOption({ label: metric })
+    await dialog.getByRole('radio', { name: '每月 1 日检查上月' }).check()
+    await dialog.getByLabel('条件类型').selectOption({ label: '异常波动' })
+    await expect(dialog.getByText('至少需要连续 8 个月的数据')).toBeVisible()
+  },
+)
+
+const alertRow = (w: BiWorld, name: string): Locator =>
+  w.page.getByRole('table', { name: '告警' }).getByRole('row').filter({ hasText: name })
+
+Then(
+  'the alert {string} should read {string}',
+  async function (this: BiWorld, name: string, condition: string) {
+    await expect(alertRow(this, name)).toContainText(condition)
+  },
+)
+
+Then(
+  'the latest run of {string} should say {string}',
+  async function (this: BiWorld, name: string, text: string) {
+    const actions = alertRow(this, name).locator('xpath=following-sibling::tr[1]')
+    await actions.getByRole('button', { name: '运行记录' }).click()
+    const runs = actions.getByRole('table', { name: '运行记录' })
+    await expect(runs.locator('tbody tr').first()).toContainText(text)
+    await actions.getByRole('button', { name: '运行记录' }).click()
+    await expect(runs).toHaveCount(0)
+  },
+)
+
+When('I edit the alert {string}', async function (this: BiWorld, name: string) {
+  const actions = alertRow(this, name).locator('xpath=following-sibling::tr[1]')
+  await actions.getByRole('button', { name: '编辑' }).click()
+  await expect(this.page.getByRole('dialog', { name: '编辑告警' })).toBeVisible()
+})
+
+Then(
+  'the alert dialog should have {int} conditions joined by {string}',
+  async function (this: BiWorld, count: number, match: string) {
+    const dialog = this.page.getByRole('dialog', { name: '编辑告警' })
+    await expect(dialog.getByRole('group', { name: /^条件 \d+$/ })).toHaveCount(count)
+    await expect(dialog.getByRole('radio', { name: match })).toBeChecked()
+  },
+)
+
 When('I save the alert', async function (this: BiWorld) {
   const dialog = this.page.getByRole('dialog')
   await dialog.getByRole('button', { name: '保存', exact: true }).click()

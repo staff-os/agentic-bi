@@ -101,6 +101,8 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "订阅与告警" tab
     Then the page should have no "AA" accessibility violations
     When I start a new alert "无障碍告警" on "GMV" split by "大区" when it drops more than "5" percent
+    And I add the anomaly condition "下降"
+    And I require "任一满足" of the conditions
     And I try the alert
     Then the trial should fire for "华东"
     And the page should have no "AA" accessibility violations

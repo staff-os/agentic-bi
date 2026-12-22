@@ -66,7 +66,7 @@ public sealed interface MonitorSpec {
    * @param grain period checked
    * @param where dimension values the metric is limited to
    * @param splitBy dimension whose values are checked one by one, or null
-   * @param condition when it fires
+   * @param conditions when it fires
    * @param time time of day the check runs
    * @param recipients user ids
    * @param channels inbox and/or e-mail
@@ -76,7 +76,7 @@ public sealed interface MonitorSpec {
       Grain grain,
       Map<String, List<String>> where,
       @Nullable String splitBy,
-      Condition condition,
+      ConditionGroup conditions,
       LocalTime time,
       List<String> recipients,
       Set<Channel> channels,
@@ -88,7 +88,30 @@ public sealed interface MonitorSpec {
       channels = Set.copyOf(channels);
     }
 
-    /** A rule that does not wait for its data. */
+    /** A rule with one condition. */
+    public AlertSpec(
+        String metric,
+        Grain grain,
+        Map<String, List<String>> where,
+        @Nullable String splitBy,
+        Condition condition,
+        LocalTime time,
+        List<String> recipients,
+        Set<Channel> channels,
+        Readiness readiness) {
+      this(
+          metric,
+          grain,
+          where,
+          splitBy,
+          ConditionGroup.of(condition),
+          time,
+          recipients,
+          channels,
+          readiness);
+    }
+
+    /** A rule with one condition that does not wait for its data. */
     public AlertSpec(
         String metric,
         Grain grain,

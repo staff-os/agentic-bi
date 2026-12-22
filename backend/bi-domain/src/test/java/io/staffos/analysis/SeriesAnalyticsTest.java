@@ -64,6 +64,34 @@ class SeriesAnalyticsTest {
   }
 
   @Test
+  void latestPointAgreesWithTheAnomalyList() {
+    for (int season : List.of(4, 7, 12)) {
+      for (int n = 8; n <= 60; n++) {
+        for (double last : List.of(-40d, 0d, 9d, 60d)) {
+          var values = new java.util.ArrayList<Double>();
+          for (int i = 0; i < n; i++) {
+            values.add(100 + i % season * 3 + (i * 13 + 7) % 5 + (i == n - 1 ? last : 0));
+          }
+          var latest = SeriesAnalytics.latest(values, season);
+          int end = n - 1;
+          var listed =
+              SeriesAnalytics.analyze(values, 1, season).anomalies().stream()
+                  .filter(a -> a.index() == end)
+                  .findFirst();
+          assertThat(latest.anomalous()).isEqualTo(listed.isPresent());
+          listed.ifPresent(a -> {
+            assertThat(latest.score()).isEqualTo(a.score());
+            assertThat(latest.baseline()).isEqualTo(a.baseline());
+            assertThat(latest.actual() < latest.low() || latest.actual() > latest.high()).isTrue();
+          });
+        }
+      }
+    }
+    assertThatThrownBy(() -> SeriesAnalytics.latest(Collections.nCopies(7, 1d), 7))
+        .isInstanceOf(BiException.class);
+  }
+
+  @Test
   void inputLimits() {
     for (int n : List.of(7, 181)) {
       assertThatThrownBy(() -> SeriesAnalytics.analyze(Collections.nCopies(n, 1.0), 1, 7))
