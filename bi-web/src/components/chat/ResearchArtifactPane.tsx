@@ -25,6 +25,7 @@ import { defaultView, sourceNames, type Turn } from '../../lib/workspace'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { ResultTable } from '../ResultTable'
+import { DownloadReport } from './DownloadReport'
 
 type ArtifactTab = 'report' | 'table' | 'lineage'
 
@@ -33,6 +34,7 @@ export interface ArtifactSnapshot {
   question: string
   at: string
   report: Report | null
+  reportEvent: SessionEvent | null
   review: Review | null
   planSkill: string | null
   planDescription: string | null
@@ -110,6 +112,7 @@ export function extractArtifact(
     question: turn.user ? bubbleText(turn.user.payload) : (report?.title ?? '分析研报'),
     at: turn.at,
     report,
+    reportEvent: reportEv ?? null,
     review,
     planSkill: typeof planEv?.payload.skill === 'string' ? planEv.payload.skill : null,
     planDescription:
@@ -346,6 +349,14 @@ export function ResearchArtifactPane({
                   {datasetSummary && <span>数据源：{datasetSummary}</span>}
                   {calibers.length > 0 && <span>· 口径：{calibers.join('、')}</span>}
                 </p>
+              )}
+              {snapshot.report && snapshot.reportEvent && (
+                <div className="mt-2.5">
+                  <DownloadReport
+                    sessionId={snapshot.reportEvent.sessionId}
+                    seq={snapshot.reportEvent.seq}
+                  />
+                </div>
               )}
             </div>
 

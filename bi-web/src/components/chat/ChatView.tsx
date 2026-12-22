@@ -42,11 +42,13 @@ export function ChatView({
   autoAsk = false,
   initialPinned = [],
   canBuildDashboards = false,
+  canCreateAlerts = false,
   onCreated,
   onChanged,
   onDeleted,
   onOpenDashboard,
   onOpenAnalysis,
+  onOpenAlert,
 }: {
   /** The open conversation, or null for a new task. */
   session: SessionInfo | null
@@ -58,12 +60,16 @@ export function ChatView({
   initialPinned?: PinnedDataset[]
   /** Show 加入看板 on answers (analysts, data stewards, admins). */
   canBuildDashboards?: boolean
+  /** Show 设为告警 on answers about one metric. */
+  canCreateAlerts?: boolean
   onCreated: (s: SessionInfo) => void
   onChanged: (s: SessionInfo) => void
   onDeleted: (id: string) => void
   onOpenDashboard?: (id: string) => void
   /** Opens an answer's query in 分析. */
   onOpenAnalysis?: (query: SemanticQuery) => void
+  /** Shows a saved alert in 我的订阅. */
+  onOpenAlert?: (id: string) => void
 }) {
   const current = session?.id ?? null
   // Events are kept with the session they belong to, so switching sessions shows nothing stale.
@@ -237,6 +243,8 @@ export function ChatView({
     canBuildDashboards,
     onOpenDashboard,
     onOpenAnalysis,
+    alertsAs: canCreateAlerts ? userName : undefined,
+    onOpenAlert,
   }
 
   const composer = (large: boolean) => (

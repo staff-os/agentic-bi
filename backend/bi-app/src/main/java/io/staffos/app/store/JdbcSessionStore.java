@@ -74,7 +74,7 @@ public class JdbcSessionStore implements SessionStore {
         .list();
   }
 
-  private static Session row(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
+  static Session row(java.sql.ResultSet rs, int n) throws java.sql.SQLException {
     return new Session(
         rs.getString("id"),
         rs.getString("tenant"),

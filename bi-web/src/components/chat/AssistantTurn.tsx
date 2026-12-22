@@ -57,6 +57,9 @@ export interface TurnContext {
   canBuildDashboards: boolean
   onOpenDashboard?: (id: string) => void
   onOpenAnalysis?: (query: SemanticQuery) => void
+  /** Who new alerts are for; missing when the user may not create any. */
+  alertsAs?: string
+  onOpenAlert?: (id: string) => void
   onFocusArtifact?: () => void
   artifactActive?: boolean
 }
@@ -204,6 +207,8 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
             canBuildDashboards={ctx.canBuildDashboards}
             onOpenDashboard={ctx.onOpenDashboard}
             onOpenAnalysis={ctx.onOpenAnalysis}
+            alertsAs={ctx.alertsAs}
+            onOpenAlert={ctx.onOpenAlert}
           />
         ))}
         {running && replies.length === 0 && (
