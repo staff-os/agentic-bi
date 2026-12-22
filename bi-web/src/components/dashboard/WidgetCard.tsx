@@ -51,6 +51,7 @@ export function WidgetCard({
   reload = 0,
   stagger = 0,
   draft,
+  version,
   unsaved = false,
   catalog,
   onPick,
@@ -71,6 +72,8 @@ export function WidgetCard({
   stagger?: number
   /** Read the draft version (editors in edit mode). */
   draft: boolean
+  /** Read this published version from the history instead of the current one. */
+  version?: number
   /** Edited but not saved yet: shown through the preview, without dashboard filters. */
   unsaved?: boolean
   catalog: Catalog | null
@@ -134,7 +137,9 @@ export function WidgetCard({
     const fetchData = () => {
       const load = unsaved
         ? api.dashboards.preview(w)
-        : api.dashboards.data(dashboardId, w.id, body)
+        : version === undefined
+          ? api.dashboards.data(dashboardId, w.id, body)
+          : api.dashboards.versionData(dashboardId, version, w.id, body)
       load.then(
         (d) => {
           if (live) setLoaded({ key, data: d, error: null, at: new Date() })
@@ -150,7 +155,19 @@ export function WidgetCard({
       live = false
       if (timer !== null) window.clearTimeout(timer)
     }
-  }, [dashboardId, widget.kind, key, request, widgetJson, refresh, own, unsaved, reload, stagger])
+  }, [
+    dashboardId,
+    widget.kind,
+    key,
+    request,
+    widgetJson,
+    refresh,
+    own,
+    unsaved,
+    reload,
+    stagger,
+    version,
+  ])
 
   // Tell the page how current this widget's data is, for the dashboard's 数据截至 line.
   useEffect(() => {
@@ -388,6 +405,7 @@ export function WidgetCard({
             widget={widget}
             data={data}
             picked={linked}
+            compact={version !== undefined}
             clickable={canLink || (!!onDrill && path.length < 3)}
             onPick={(column, value) => {
               const dim = dimensionOf(data.result.columns.find((c) => c.name === column))
@@ -515,6 +533,7 @@ function WidgetContent({
   data,
   picked,
   clickable,
+  compact,
   onPick,
 }: {
   widget: Widget
@@ -522,6 +541,8 @@ function WidgetContent({
   picked: string[]
   /** Values can be clicked (to link or drill). */
   clickable: boolean
+  /** Shown in the narrower history preview: smaller figures, so they stay inside the card. */
+  compact: boolean
   onPick: (column: string, value: string) => void
 }) {
   const result = data.result
@@ -533,7 +554,11 @@ function WidgetContent({
     const change = typeof k.change === 'number' ? k.change : null
     return (
       <div className="kpi flex flex-col justify-center gap-2 py-3">
-        <p className="kpi-value bi-num m-0 text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+        <p
+          className={`kpi-value bi-num m-0 font-bold tracking-tight text-foreground ${
+            compact ? 'text-2xl' : 'text-3xl sm:text-4xl'
+          }`}
+        >
           {k.metric ? formatCell(k.value, k.metric) : '—'}
         </p>
         {k.changeColumn && (

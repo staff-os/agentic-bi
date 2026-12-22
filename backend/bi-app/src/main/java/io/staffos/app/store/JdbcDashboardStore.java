@@ -4,6 +4,7 @@ import io.staffos.dashboard.DashboardCodec;
 import io.staffos.dashboard.DashboardRecord;
 import io.staffos.dashboard.DashboardSpec;
 import io.staffos.dashboard.DashboardStore;
+import io.staffos.dashboard.DashboardVersion;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -13,8 +14,12 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
-/** Dashboards in the dashboard table; draft and published versions are JSON. */
+/**
+ * Dashboards in the dashboard table and what each publish showed in dashboard_version; content is
+ * JSON.
+ */
 @Component
 public class JdbcDashboardStore implements DashboardStore {
   private static final String COLUMNS =
@@ -97,6 +102,58 @@ public class JdbcDashboardStore implements DashboardStore {
         == 1;
   }
 
+  @Override
+  @Transactional
+  public boolean publish(DashboardRecord r, DashboardVersion v, int keep) {
+    // The row lock taken by the update keeps concurrent publishes of one dashboard in order.
+    if (!update(r)) {
+      return false;
+    }
+    jdbc.sql(
+            "INSERT INTO dashboard_version (dashboard_id, version_no, content, published_by,"
+                + " published_at) VALUES (?, ?, ?, ?, ?)")
+        .params(
+            r.id(),
+            v.number(),
+            codec.write(v.content()),
+            v.publishedBy(),
+            Timestamp.from(v.publishedAt()))
+        .update();
+    jdbc.sql("DELETE FROM dashboard_version WHERE dashboard_id = ? AND version_no <= ?")
+        .params(r.id(), v.number() - keep)
+        .update();
+    return true;
+  }
+
+  @Override
+  public List<DashboardVersion> versions(String id) {
+    return jdbc.sql(
+            "SELECT version_no, content, published_by, published_at FROM dashboard_version"
+                + " WHERE dashboard_id = ? ORDER BY version_no DESC")
+        .param(id)
+        .query(this::version)
+        .list();
+  }
+
+  @Override
+  public Optional<DashboardVersion> version(String id, int number) {
+    return jdbc.sql(
+            "SELECT version_no, content, published_by, published_at FROM dashboard_version"
+                + " WHERE dashboard_id = ? AND version_no = ?")
+        .params(id, number)
+        .query(this::version)
+        .optional();
+  }
+
+  private DashboardVersion version(ResultSet rs, int n) throws SQLException {
+    return new DashboardVersion(
+        rs.getInt("version_no"),
+        codec.read(rs.getString("content")),
+        rs.getString("published_by"),
+        rs.getTimestamp("published_at").toInstant());
+  }
+
+  /** The history goes with the dashboard (ON DELETE CASCADE). */
   @Override
   public void delete(String id) {
     jdbc.sql("DELETE FROM dashboard WHERE id = ?").param(id).update();

@@ -34,6 +34,9 @@ public final class DashboardRules {
   public static final int BAR_DEFAULT_ROWS = 20;
   public static final int MAX_CHART_ROWS = 500;
 
+  /** Published versions kept per dashboard, the current one included. */
+  public static final int MAX_VERSIONS = 30;
+
   static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, TEXT);
   static final Set<Integer> WIDTHS = Set.of(3, 4, 6, 8, 12);
   static final Set<String> HEIGHTS = Set.of("S", "M", "L");

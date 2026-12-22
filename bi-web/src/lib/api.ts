@@ -84,6 +84,8 @@ import type {
   DashboardSpec,
   DashboardSummary,
   DashboardView,
+  VersionSummary,
+  VersionView,
   DataView,
   QuestionWidget,
   SemanticQuery,
@@ -802,6 +804,16 @@ function dashboardApi() {
     addWidget: (id: string, widget: Widget) => post<DashboardView>(`${one(id)}/widgets`, widget),
     data: (id: string, widget: string, state: Record<string, unknown>) =>
       post<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, state),
+    versions: (id: string) => call<VersionSummary[]>(`${one(id)}/versions`),
+    version: (id: string, number: number) => call<VersionView>(`${one(id)}/versions/${number}`),
+    versionData: (id: string, number: number, widget: string, state: Record<string, unknown>) =>
+      post<DataView>(
+        `${one(id)}/versions/${number}/widgets/${encodeURIComponent(widget)}/data`,
+        state,
+      ),
+    /** Copies a published version into the draft; `version` is the dashboard's lock version. */
+    restore: (id: string, number: number, version: number) =>
+      post<DashboardView>(`${one(id)}/versions/${number}/restore?version=${version}`),
     filterValues: (id: string, dimension: string) =>
       call<string[]>(`${one(id)}/filters/${encodeURIComponent(dimension)}/values`),
     preview: (widget: Widget) => post<DataView>(`${base}/widgets/preview`, widget),

@@ -8,6 +8,7 @@ import {
   defaultLayout,
   dimensionOf,
   emptyForm,
+  firstToPreview,
   followUpQuestion,
   formError,
   formToWidget,
@@ -19,6 +20,7 @@ import {
   newWidgetId,
   rangeLabel,
   replaceWidget,
+  restoredNotice,
   stateFor,
   timeKey,
   toggleLinkage,
@@ -28,6 +30,8 @@ import {
   type DashboardSpec,
   type DashboardView,
   type SemanticQuery,
+  type VersionSummary,
+  type VersionView,
   type Widget,
   type WidgetForm,
 } from './dashboard'
@@ -417,5 +421,30 @@ describe('calculated fields from an analysis', () => {
     expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})
+
+describe('version history', () => {
+  const summary = (number: number, current = false) => ({ number, current }) as VersionSummary
+  const from = (problems: string[]) => ({ number: 2, problems }) as unknown as VersionView
+
+  it('opens with the version before the current one', () => {
+    expect(firstToPreview([summary(3, true), summary(2), summary(1)])).toBe(2)
+    expect(firstToPreview([summary(1, true)])).toBe(1)
+    expect(firstToPreview([])).toBeNull()
+  })
+
+  it('says that restoring did not publish, and what to repair first', () => {
+    expect(restoredNotice(from([]))).toEqual({
+      ok: true,
+      text: '已把第 2 版写入草稿，其他人看到的内容没有变化。核对后点击「发布」生效。',
+    })
+    const broken = restoredNotice(
+      from(['组件「订单」：指标「订单数」已下线', '筛选器「x」：维度已不存在']),
+    )
+    expect(broken.ok).toBe(false)
+    expect(broken.text).toContain(
+      '请先处理以下内容再发布：组件「订单」：指标「订单数」已下线；筛选器「x」：维度已不存在',
+    )
   })
 })
