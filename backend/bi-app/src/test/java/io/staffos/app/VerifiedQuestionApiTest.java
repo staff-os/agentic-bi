@@ -22,9 +22,13 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
-/** From a down-rated answer to a verified question, through HTTP and across instances. */
+/** 在独立元数据库中验证跨实例发布，避免口径变更影响其他测试的指标顺序。 */
+@TestPropertySource(
+    properties =
+        "spring.datasource.url=jdbc:h2:mem:verifiedQuestion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
 class VerifiedQuestionApiTest extends ApiTestSupport {
   private static final String ASKED = "上周订单数分布";
   private static final String CORRECTED = "上周各省份的订单数";
@@ -128,7 +132,6 @@ class VerifiedQuestionApiTest extends ApiTestSupport {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("DISABLED"));
       }
-      restoreOrders(original);
     }
     assertThat(source(alice, ASKED)).isEqualTo("rule");
     assertThat(body(as(get("/api/v1/semantic/catalog"), sam))).doesNotContain(ASKED);
@@ -192,14 +195,5 @@ class VerifiedQuestionApiTest extends ApiTestSupport {
     assertThat(source(alice, ASKED)).isEqualTo("verified:" + id);
     restarted.refresh();
     assertThat(state(restarted, id)).isEqualTo(VerifiedQueryStatus.ACTIVE);
-  }
-
-  /** Other tests share this application; give them the metric back as it was. */
-  private void restoreOrders(io.staffos.semantic.model.SemanticModel original) {
-    semantics.update(b -> {
-      b.removeMetric("order_cnt").putMetric(original.metric("order_cnt").orElseThrow());
-      original.calibersOf("order_cnt").forEach(b::putCaliber);
-      return b;
-    });
   }
 }
