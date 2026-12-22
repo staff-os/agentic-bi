@@ -44,6 +44,11 @@ public class VectorIndex {
     return calculate(graph, query, null);
   }
 
+  Scores preview(CatalogGraph graph, String query) {
+    var index = build(graph, null);
+    return local(index, index.local().encode(query), "ngram", false);
+  }
+
   private Scores calculate(CatalogGraph graph, String query, @Nullable EmbeddingClient client) {
     String ns =
         Hashing.sha256(

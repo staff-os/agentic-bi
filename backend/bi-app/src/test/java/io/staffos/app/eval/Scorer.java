@@ -137,7 +137,7 @@ final class Scorer {
     }
   }
 
-  private static List<String> labels(JsonNode reply) {
+  static List<String> labels(JsonNode reply) {
     List<String> out = new ArrayList<>();
     reply.path("options").forEach(o -> out.add(o.path("label").asString("")));
     return out;

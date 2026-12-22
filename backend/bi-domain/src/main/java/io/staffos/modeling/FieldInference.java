@@ -302,6 +302,7 @@ public final class FieldInference {
   private static boolean numeric(String t) {
     return t.contains("INT")
         || t.startsWith("DECIMAL")
+        || t.startsWith("DECFLOAT")
         || t.startsWith("NUMERIC")
         || t.startsWith("NUMBER")
         || t.startsWith("DOUBLE")

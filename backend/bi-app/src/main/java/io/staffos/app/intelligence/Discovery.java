@@ -1,9 +1,14 @@
 package io.staffos.app.intelligence;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.staffos.agent.nlq.HintResolver;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.app.config.HintSettings;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.query.QueryService;
+import io.staffos.semantic.model.Hint;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.ArrayList;
@@ -13,6 +18,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -20,8 +27,113 @@ public class Discovery {
   private final SemanticRepository models;
   private final VectorIndex vectors;
   private final GraphIndex graphIndex;
+  private final @Nullable Hints hints;
+  private final @Nullable HintStore published;
+  private final List<Hint> configured;
+
+  private record Hints(
+      HintSettings.Mode mode,
+      HintResolver resolver,
+      MeterRegistry meters,
+      @Nullable SemanticHintIndex index) {
+    ParseOutcome.Clarify apply(
+        ParseOutcome.Clarify baseline,
+        String q,
+        SemanticModel model,
+        Scope scope,
+        boolean remote,
+        CatalogGraph graph) {
+      try {
+        var decision = resolver.resolve(baseline, q, model, scope);
+        if (remote
+            && index != null
+            && decision.status() != HintResolver.Status.COMPOSED
+            && decision.status() != HintResolver.Status.AMBIGUOUS) {
+          // 仅向量阶段失败时保留原有的组合判断，不能重新放出已经被排除的候选。
+          try {
+            var recall = index.recall(scope.tenant(), graph.namespace());
+            if (recall != null) {
+              decision = resolver.vectorFallback(decision, q, model, scope, recall);
+            }
+          } catch (RuntimeException ex) {
+            meters.counter("bi.hints.vector.failures", "mode", mode.name()).increment();
+          }
+        }
+        meters
+            .counter(
+                "bi.hints.decisions",
+                "mode",
+                mode.name(),
+                "status",
+                decision.status().name(),
+                "changed",
+                Boolean.toString(!baseline.options().equals(decision.reply().options())))
+            .increment();
+        return mode == HintSettings.Mode.ACTIVE ? decision.reply() : baseline;
+      } catch (RuntimeException ex) {
+        meters.counter("bi.hints.failures", "mode", mode.name()).increment();
+        return baseline;
+      }
+    }
+  }
 
   public Discovery(SemanticRepository models, VectorIndex vectors, GraphIndex graphIndex) {
+    this(models, vectors, graphIndex, null, null, List.of());
+  }
+
+  public Discovery(
+      SemanticRepository models,
+      VectorIndex vectors,
+      GraphIndex graphIndex,
+      HintSettings settings,
+      QueryService queries,
+      MeterRegistry meters) {
+    this(models, vectors, graphIndex, settings, queries, meters, null);
+  }
+
+  public Discovery(
+      SemanticRepository models,
+      VectorIndex vectors,
+      GraphIndex graphIndex,
+      HintSettings settings,
+      QueryService queries,
+      MeterRegistry meters,
+      @Nullable SemanticHintIndex index) {
+    this(models, vectors, graphIndex, settings, queries, meters, index, null);
+  }
+
+  @Autowired
+  public Discovery(
+      SemanticRepository models,
+      VectorIndex vectors,
+      GraphIndex graphIndex,
+      HintSettings settings,
+      QueryService queries,
+      MeterRegistry meters,
+      @Nullable SemanticHintIndex index,
+      @Nullable HintStore published) {
+    this(
+        models,
+        vectors,
+        graphIndex,
+        settings.mode() == HintSettings.Mode.OFF
+            ? null
+            : new Hints(
+                settings.mode(), new HintResolver(settings.entries(), queries), meters, index),
+        published,
+        settings.entries());
+  }
+
+  private Discovery(
+      SemanticRepository models,
+      VectorIndex vectors,
+      GraphIndex graphIndex,
+      @Nullable Hints hints,
+      @Nullable HintStore published,
+      List<Hint> configured) {
+    this.published = published;
+    this.configured = configured;
+    this.hints = hints;
     this.models = models;
     this.vectors = vectors;
     this.graphIndex = graphIndex;
@@ -69,11 +181,17 @@ public class Discovery {
   }
 
   private Matches rank(CatalogGraph graph, String text, boolean allowRemote, String tenant) {
+    return rank(graph, text, allowRemote, tenant, false);
+  }
+
+  private Matches rank(
+      CatalogGraph graph, String text, boolean allowRemote, String tenant, boolean replay) {
     String q = text.toLowerCase(Locale.ROOT).strip();
     if (TermVectors.clean(q).isBlank()) {
       return new Matches(List.of(), "local", false);
     }
-    var scores = vectors.scores(graph, text, allowRemote, tenant);
+    var scores =
+        replay ? vectors.preview(graph, text) : vectors.scores(graph, text, allowRemote, tenant);
     // 维度或数据集命中时，优先召回与之相连的指标，而不是只检索指标自身文本。
     var root =
         graph.nodes().values().stream()
@@ -82,7 +200,10 @@ public class Discovery {
                 n -> q.equalsIgnoreCase(n.key()) || q.contains(n.name().toLowerCase(Locale.ROOT)))
             .max(Comparator.comparingInt(n -> n.name().length()));
     var links =
-        root.map(n -> graphIndex.links(graph, n.id(), 1))
+        root.map(n ->
+                replay
+                    ? new GraphIndex.Links(graph.neighborhood(n.id(), 1), "local", false)
+                    : graphIndex.links(graph, n.id(), 1))
             .orElse(new GraphIndex.Links(List.of(), "", false));
     var related = new HashSet<String>();
     links.edges().forEach(e -> related.add(e.source()));
@@ -125,17 +246,67 @@ public class Discovery {
   /** 缺少指标时提供候选，不自动替换用户已明确选择的口径。 */
   public ParseOutcome suggest(
       ParseOutcome result, String q, SemanticModel model, Scope scope, boolean allowRemote) {
+    return suggest(result, q, model, scope, allowRemote, true);
+  }
+
+  public ParseOutcome suggest(
+      ParseOutcome result,
+      String q,
+      SemanticModel model,
+      Scope scope,
+      boolean allowRemote,
+      boolean freshQuestion) {
     if (!(result instanceof ParseOutcome.Clarify c) || !"append".equals(c.kind())) {
       return result;
     }
-    var matches = rank(new CatalogGraph(model, scope), q, allowRemote, scope.tenant());
+    var graph = new CatalogGraph(model, scope);
+    var matches = rank(graph, q, allowRemote, scope.tenant());
+    var baseline = options(c, matches);
+    if (hints == null || !freshQuestion || c.modelMayAnswer()) {
+      return baseline;
+    }
+    var current = hints;
+    if (published != null) {
+      try {
+        var entries = published.current(scope.tenant());
+        if (!entries.isEmpty()) {
+          current =
+              new Hints(
+                  hints.mode(),
+                  hints.resolver().withAdditional(entries),
+                  hints.meters(),
+                  hints.index());
+        } else if (configured.isEmpty()) {
+          return baseline;
+        }
+      } catch (RuntimeException ex) {
+        hints.meters().counter("bi.hints.read.failures").increment();
+        return baseline;
+      }
+    }
+    return current.apply(baseline, q, model, scope, allowRemote && !matches.degraded(), graph);
+  }
+
+  /** 回放仅使用内存目录和本地词向量，不写外部索引，不调用模型。 */
+  ParseOutcome replay(
+      ParseOutcome parsed, String text, SemanticModel model, Scope scope, HintResolver resolver) {
+    if (!(parsed instanceof ParseOutcome.Clarify c)
+        || !"append".equals(c.kind())
+        || c.modelMayAnswer()) {
+      return parsed;
+    }
+    var matches = rank(new CatalogGraph(model, scope), text, false, scope.tenant(), true);
+    return resolver.resolve(options(c, matches), text, model, scope).reply();
+  }
+
+  private static ParseOutcome.Clarify options(ParseOutcome.Clarify c, Matches matches) {
     var options =
         matches.items().stream()
             .limit(4)
             .map(x -> new ParseOutcome.Clarify.Option(x.name(), x.name()))
             .toList();
     return options.isEmpty()
-        ? result
+        ? c
         : new ParseOutcome.Clarify(c.question(), c.kind(), c.text(), options);
   }
 

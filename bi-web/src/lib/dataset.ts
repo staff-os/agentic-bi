@@ -38,6 +38,7 @@ export interface KeyPair {
 }
 
 export interface JoinSpec {
+  evidence?: string | null
   table: string
   alias: string
   type: JoinType
@@ -283,6 +284,8 @@ const ACTION_LABEL: Record<string, string> = {
   'dataset.save': '保存草稿',
   'dataset.publish': '发布',
   'dataset.delete': '删除',
+  'dataset.discover': '分析建模建议',
+  'dataset.adopt': '核验建模建议',
   'dataset.check-join': '关联检查',
   'dataset.collect-values': '采集取值',
   'dataset.preview': '预览数据',
@@ -548,6 +551,8 @@ export function validateMetric(
 
 export function matchRateText(c: JoinCheck): string {
   if (!c.completed) return `未完成检查：${c.error ?? '未知原因'}`
+  if (!c.lookupUnique && !c.duplicates.length) return '目标键不唯一'
+  if (!c.sampledRows) return '无主表样本，无法判断匹配率'
   const parts = [c.lookupUnique ? '键唯一' : `键不唯一（如 ${c.duplicates.join('、')}）`]
   parts.push(
     `匹配率 ${(c.matchRate * 100).toFixed(1)}%（抽样 ${c.sampledRows.toLocaleString('zh-CN')} 行）`,

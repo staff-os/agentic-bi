@@ -12,6 +12,7 @@ import io.staffos.datasource.TablePreview;
 import io.staffos.governance.audit.AuditRecord;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.modeling.AutoModeler;
 import io.staffos.modeling.CalcFieldService;
 import io.staffos.modeling.DatasetSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
@@ -292,6 +293,25 @@ public class DatasetController {
           Map.of("assets", users));
     }
     service.delete(scope.tenant(), key);
+  }
+
+  @PostMapping("/{key}/model-suggestions")
+  @Audited("dataset.discover")
+  public AutoModeler.Advice discoverModel(
+      @PathVariable String key, @RequestParam long version, @RequestBody DatasetSpec draft) {
+    var scope = steward();
+    return service.automatic(scope, key, draft, version).preview(scope, version);
+  }
+
+  @PostMapping("/{key}/model-suggestions/apply")
+  @Audited("dataset.adopt")
+  public DatasetSpec adoptModel(
+      @PathVariable String key, @RequestBody AutoModeler.Adoption request) {
+    var scope = steward();
+    if (request.draft() == null || request.choices() == null) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "缺少草稿或所选建议");
+    }
+    return service.automatic(scope, key, request.draft(), request.version()).apply(scope, request);
   }
 
   @PostMapping("/{key}/joins/suggest")

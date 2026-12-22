@@ -1,0 +1,279 @@
+package io.staffos.modeling;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import io.staffos.common.BiException;
+import io.staffos.datasource.JoinCheck;
+import io.staffos.modeling.AutoModeler.Adoption;
+import io.staffos.modeling.AutoModeler.Advice;
+import io.staffos.modeling.AutoModeler.Relation;
+import io.staffos.modeling.DatasetSpec.KeyPair;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec;
+import io.staffos.semantic.model.Enums.Additivity;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+class AutoModelerTest {
+  private final ModelingFixture fx = new ModelingFixture();
+  private final JdbcTemplate db = new JdbcTemplate(fx.h2);
+
+  @AfterEach
+  void close() {
+    fx.close();
+  }
+
+  private DatasetRecord create(String table) {
+    fx.dataSources.sync("*", "warehouse");
+    return fx.service.create(
+        "acme",
+        "sam",
+        new ModelingService.CreateRequest(
+            "demo_" + table, "测试表", null, "trade", "warehouse", table));
+  }
+
+  private AutoModeler model(DatasetRecord r) {
+    return fx.service.automatic(ModelingFixture.SAM, r.key(), r.draft(), r.version());
+  }
+
+  private Advice plan(DatasetRecord r) {
+    return model(r).preview(ModelingFixture.SAM, r.version());
+  }
+
+  private DatasetSpec apply(DatasetRecord r, Advice a, String... choices) {
+    return model(r)
+        .apply(
+            ModelingFixture.SAM,
+            new Adoption(r.version(), r.draft(), a.signature(), List.of(choices)));
+  }
+
+  private static Relation relation(Advice a, String table) {
+    return a.relations().stream()
+        .filter(x -> x.table().equals(table))
+        .findFirst()
+        .orElseThrow(() -> new AssertionError(a));
+  }
+
+  @Test
+  void draftOnlyThenPublishAndVerifyRealRows() {
+    var r = create("fct_traffic_di");
+    long version = fx.semantics.current().version();
+    var a = plan(r);
+    assertThat(a.kind()).isEqualTo("日汇总事实表");
+    assertThat(a.grain()).contains("渠道", "统计日期").doesNotContain("手机");
+    assertThat(a.fields()).anyMatch(f -> f.key().equals("visitor_phone") && f.protectedField());
+    assertThat(a.metrics()).hasSize(1);
+    assertThat(a.metrics().getFirst().name()).isEqualTo("浏览量");
+    var region = relation(a, "dim_region");
+    assertThat(region.status()).as(region.toString()).isEqualTo("READY");
+    assertThat(region.sampled()).isPositive().isEqualTo(region.matched());
+    var duplicate = relation(a, "dim_channel_group");
+    assertThat(duplicate.reason()).contains("不唯一").doesNotContain("直播");
+    assertThatThrownBy(() -> apply(r, a, "join:" + duplicate.id())).isInstanceOf(BiException.class);
+    var draft =
+        apply(r, a, "grain", "metric:" + a.metrics().getFirst().key(), "join:" + region.id());
+    assertThat(fx.service.get("acme", r.key()).draft()).isEqualTo(r.draft());
+    assertThat(fx.semantics.current().version()).isEqualTo(version);
+    assertThat(draft.joins().getFirst().evidence()).isNotBlank();
+    var saved = fx.service.save("acme", "sam", r.key(), draft, r.version());
+    assertThatThrownBy(() -> model(r)).isInstanceOf(BiException.class);
+    fx.service.publish("acme", "sam", r.key(), saved.version());
+    var query =
+        new SemanticQuery(
+            "sq/1",
+            null,
+            List.of(SemanticQuery.MetricRef.of(draft.metrics().getFirst().key())),
+            List.of(),
+            List.of(SemanticQuery.DimensionRef.of("area")),
+            null,
+            null,
+            new TimeSpec(
+                null, null, TimeSpec.TimeRange.relative("last_week", null), List.of(), null, null),
+            List.of(),
+            100,
+            null);
+    assertThat(fx.queries.execute(query, ModelingFixture.ADMIN).rows()).hasSize(3);
+    assertThat(fx.queries.execute(query, ModelingFixture.SAM).rows())
+        .singleElement()
+        .satisfies(row -> assertThat(row).containsValue("华东"));
+  }
+
+  @Test
+  void discoversOrderedForeignKeysAndKeepsCustomerRolesSeparate() {
+    db.execute(
+        "CREATE TABLE dim_customer (code INT, org INT, label VARCHAR(30), PRIMARY KEY(org,code))");
+    db.execute(
+        "CREATE TABLE fct_orders (line_id INT PRIMARY KEY, tenant_no INT, buyer INT, receiver INT, amount DECIMAL, dt DATE, "
+            + "CONSTRAINT fk_buy FOREIGN KEY(tenant_no,buyer) REFERENCES dim_customer(org,code),"
+            + "CONSTRAINT fk_ship FOREIGN KEY(tenant_no,receiver) REFERENCES dim_customer(org,code))");
+    db.execute("INSERT INTO dim_customer VALUES (1,1,'a'),(1,2,'b'),(2,1,'c')");
+    db.execute(
+        "INSERT INTO fct_orders VALUES (1,1,1,2,100,CURRENT_DATE),(2,1,2,1,50,CURRENT_DATE)");
+    var r = create("fct_orders");
+    var a = plan(r);
+    var edges = a.relations().stream().filter(x -> x.table().equals("dim_customer")).toList();
+    assertThat(edges)
+        .hasSize(2)
+        .allMatch(e -> e.status().equals("READY") && e.basis().equals("数据库外键"));
+    assertThat(edges)
+        .anyMatch(e ->
+            e.keys()
+                .equals(List.of(new KeyPair("tenant_no", "org"), new KeyPair("buyer", "code"))));
+    var d = apply(r, a, "join:" + edges.get(0).id(), "join:" + edges.get(1).id());
+    assertThat(d.joins()).hasSize(2);
+    assertThat(d.aliases()).doesNotHaveDuplicates();
+    assertThat(d.fields().size()).isEqualTo(r.draft().fields().size() + 2);
+  }
+
+  @Test
+  void unusualKeysPartialKeysAndSchemaFamilies() {
+    db.execute("CREATE TABLE dim_customer(id INT PRIMARY KEY, label VARCHAR)");
+    db.execute(
+        "CREATE TABLE dim_product(org_id INT,product_id INT, label VARCHAR, PRIMARY KEY(org_id,product_id))");
+    db.execute("CREATE TABLE dim_shop(shop_id VARCHAR PRIMARY KEY,label VARCHAR)");
+    db.execute("CREATE TABLE new_dim_city(city_id INT PRIMARY KEY,label VARCHAR)");
+    db.execute("CREATE TABLE dim_status(status INT PRIMARY KEY,label VARCHAR)");
+    db.execute(
+        "CREATE TABLE old_sales(customer_id INT,product_id INT,shop_id INT,city_id INT,status INT,amount DECIMAL,dt DATE)");
+    db.execute("INSERT INTO dim_customer VALUES(1234,'customer')");
+    db.execute("INSERT INTO old_sales VALUES(1234,2,3,4,1,10,CURRENT_DATE)");
+    var r = create("old_sales");
+    var a = plan(r);
+    var customer = relation(a, "dim_customer");
+    assertThat(customer.keys()).containsExactly(new KeyPair("customer_id", "id"));
+    assertThat(customer.status()).isEqualTo("READY");
+    assertThat(relation(a, "dim_product").reason()).contains("完整主键");
+    assertThat(relation(a, "dim_shop").reason()).contains("类型不兼容");
+    assertThat(relation(a, "dim_status").status()).isEqualTo("REVIEW");
+    assertThat(a.relations()).noneMatch(x -> x.table().startsWith("new_"));
+    db.execute("COMMENT ON COLUMN dim_customer.label IS '修改备注'");
+    assertThatThrownBy(() -> apply(r, a, "join:" + customer.id())).isInstanceOf(BiException.class);
+  }
+
+  @Test
+  void publishRechecksMissingKeysAndNulls() {
+    var r = create("fct_traffic_di");
+    var p = plan(r);
+    var d =
+        apply(
+            r,
+            p,
+            "join:" + relation(p, "dim_region").id(),
+            "metric:" + p.metrics().getFirst().key());
+    var saved = fx.service.save("acme", "sam", r.key(), d, r.version());
+    db.execute("UPDATE fct_traffic_di SET region_code=NULL WHERE channel='直播'");
+    var incomplete =
+        relation(
+            fx.service
+                .automatic(ModelingFixture.SAM, r.key(), r.draft(), saved.version())
+                .preview(ModelingFixture.SAM, saved.version()),
+            "dim_region");
+    assertThat(incomplete.nullRows()).isPositive();
+    assertThat(incomplete.status()).isEqualTo("REVIEW");
+    assertThatThrownBy(() -> fx.service.publish("acme", "sam", r.key(), saved.version()))
+        .isInstanceOf(BiException.class);
+    db.execute("UPDATE fct_traffic_di SET region_code='unknown'");
+    assertThat(fx.service.validate("acme", r.key(), null).publishable()).isFalse();
+  }
+
+  @Test
+  void emptyBaseAndTimeoutAreNeverProof() {
+    db.execute("DELETE FROM fct_traffic_di");
+    var r = create("fct_traffic_di");
+    var a = plan(r);
+    var region = relation(a, "dim_region");
+    assertThat(region.status()).isEqualTo("REVIEW");
+    assertThat(region.sampled()).isZero();
+    assertThat(RelationFinder.quality(new JoinCheck(false, true, List.of(), 1, 1, "timeout")))
+        .contains("未完成");
+    assertThatThrownBy(() -> apply(r, a, "join:" + region.id())).isInstanceOf(BiException.class);
+  }
+
+  @Test
+  void inventoryOnlyOffersPeriodEnd() {
+    var r = create("fct_inventory_di");
+    var a = plan(r);
+    assertThat(a.kind()).isEqualTo("快照表");
+    assertThat(a.metrics())
+        .singleElement()
+        .satisfies(m -> assertThat(m.additivity()).isEqualTo(Additivity.SEMI_ADDITIVE));
+  }
+
+  @Test
+  void translatedTermsDoNotOverrideManualDecisions() {
+    db.execute(
+        "CREATE TABLE fct_sample(dt DATE, online_sales_amount DECIMAL, shop_code VARCHAR, user_cnt INT, unit_price DECIMAL, contact_phone VARCHAR)");
+    var r = create("fct_sample");
+    var a = plan(r);
+    assertThat(a.metrics())
+        .singleElement()
+        .satisfies(m -> {
+          assertThat(m.name()).isEqualTo("线上销售金额");
+          assertThat(m.unit()).isBlank();
+        });
+    var named =
+        ModelConcepts.rename(r.draft().field("online_sales_amount").orElseThrow(), "已核准销售汇总");
+    var manual = r.draft().withField(named);
+    var auto = fx.service.automatic(ModelingFixture.SAM, r.key(), manual, r.version());
+    var again = auto.preview(ModelingFixture.SAM, r.version());
+    assertThat(again.fields()).anyMatch(f -> f.name().equals("已核准销售汇总") && !f.rename());
+    assertThatThrownBy(() ->
+            auto.apply(
+                ModelingFixture.SAM, new Adoption(0, manual, a.signature(), List.of("grain"))))
+        .isInstanceOf(BiException.class);
+    assertThatThrownBy(() -> apply(r, a, "field:contact_phone")).isInstanceOf(BiException.class);
+  }
+
+  @Test
+  void historicalAndBridgeTablesAreNotSelectable() {
+    db.execute("CREATE TABLE dim_city_history(city_id INT PRIMARY KEY,valid_to DATE)");
+    db.execute("CREATE TABLE dim_shop_map(shop_id INT,product_id INT)");
+    db.execute("CREATE TABLE fct_lines(city_id INT,shop_id INT,amount DECIMAL,dt DATE)");
+    var r = create("fct_lines");
+    var a = plan(r);
+    assertThat(relation(a, "dim_city_history").reason()).contains("有效期");
+    assertThat(relation(a, "dim_shop_map").reason()).contains("桥表");
+    assertThat(a.relations()).noneMatch(x -> x.status().equals("READY"));
+  }
+
+  @Test
+  void reusablePublishedRelationIsCheckedAgain() {
+    var r = create("fct_traffic_di");
+    var p = plan(r);
+    var d =
+        apply(
+            r,
+            p,
+            "join:" + relation(p, "dim_region").id(),
+            "metric:" + p.metrics().getFirst().key());
+    var saved = fx.service.save("acme", "sam", r.key(), d, r.version());
+    fx.service.publish("acme", "sam", r.key(), saved.version());
+    var other =
+        fx.service.create(
+            "acme",
+            "sam",
+            new ModelingService.CreateRequest(
+                "next_flow", "另一个流量模型", null, "trade", "warehouse", "fct_traffic_di"));
+    assertThat(relation(plan(other), "dim_region").basis()).isEqualTo("同域已发布模型");
+    db.execute("UPDATE fct_traffic_di SET region_code='missing'");
+    assertThat(relation(plan(other), "dim_region").status()).isEqualTo("REVIEW");
+  }
+
+  @Test
+  void changesAndUnauthorizedDraftAreBlocked() {
+    var r = create("fct_traffic_di");
+    assertThatThrownBy(() ->
+            fx.service.automatic(
+                io.staffos.query.demo.DemoModel.admin("ada"), r.key(), r.draft(), 0))
+        .isInstanceOf(BiException.class);
+    db.execute("ALTER TABLE fct_traffic_di RENAME COLUMN page_view TO online_click_count");
+    assertThatThrownBy(() -> plan(r)).isInstanceOf(BiException.class);
+    fx.dataSources.sync("*", "warehouse");
+    var refreshed = plan(r);
+    assertThat(refreshed.warnings()).anyMatch(x -> x.contains("可能有列改名"));
+    assertThat(refreshed.metrics()).isEmpty();
+  }
+}

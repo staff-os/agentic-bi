@@ -1,3 +1,5 @@
+import { hintApi } from './hints'
+import { learningApi } from './learning'
 import type {
   EmbeddingView,
   EmbeddingDraft,
@@ -185,6 +187,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const modelPath = '/api/v1/models'
 export const api = {
+  hints: hintApi(call),
+  learning: learningApi(call),
   impact: {
     preview: (target: import('./impact').ImpactTarget) =>
       call<import('./impact').ImpactPreview>('/api/v1/semantic/impact/preview', {
@@ -725,6 +729,24 @@ function datasetApi() {
         body: JSON.stringify(draft),
       }),
     remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
+    discover: (key: string, version: number, draft: DatasetSpec) =>
+      post<import('./modelAdvice').Advice>(
+        one(key) + '/model-suggestions?version=' + version,
+        draft,
+      ),
+    adopt: (
+      key: string,
+      version: number,
+      draft: DatasetSpec,
+      signature: string,
+      choices: string[],
+    ) =>
+      post<DatasetSpec>(one(key) + '/model-suggestions/apply', {
+        version,
+        draft,
+        signature,
+        choices,
+      }),
     suggestJoin: (key: string, draft: DatasetSpec, table: string) =>
       post<JoinSuggestion>(`${one(key)}/joins/suggest${query({ table })}`, draft),
     checkJoin: (key: string, draft: DatasetSpec, join: JoinSpec) =>

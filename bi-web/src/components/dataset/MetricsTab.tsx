@@ -206,7 +206,10 @@ function MetricForm({
   const update = (patch: Partial<MetricSpec>) =>
     setM((cur) => {
       const next = { ...cur, ...patch }
-      return additivityTouched ? next : { ...next, additivity: inferAdditivity(next) }
+      // 本次明确选择优先，避免首次选择半可加时被旧状态重新推断为可加。
+      return additivityTouched || patch.additivity !== undefined
+        ? next
+        : { ...next, additivity: inferAdditivity(next) }
     })
   const current = (): MetricSpec =>
     ratio

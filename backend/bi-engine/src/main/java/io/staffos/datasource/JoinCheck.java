@@ -20,7 +20,18 @@ public record JoinCheck(
     List<String> duplicates,
     long sampledRows,
     long matchedRows,
-    @Nullable String error) {
+    @Nullable String error,
+    long nullRows) {
+
+  public JoinCheck(
+      boolean completed,
+      boolean lookupUnique,
+      List<String> duplicates,
+      long sampledRows,
+      long matchedRows,
+      @Nullable String error) {
+    this(completed, lookupUnique, duplicates, sampledRows, matchedRows, error, 0);
+  }
 
   public JoinCheck {
     duplicates = List.copyOf(duplicates);

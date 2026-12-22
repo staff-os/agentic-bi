@@ -170,6 +170,60 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         a.today());
   }
 
+  /** 只取去掉已识别时间、维度和过滤条件后唯一且连续的中文业务片段。 */
+  @Nullable String vectorSpan(
+      String question, SemanticModel model, Scope scope, boolean conversion) {
+    if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)
+        || !m.metrics().isEmpty()
+        || m.top() != null
+        || m.said().compare() != null
+        || m.said().calc().calc() != null
+            && !(conversion && QuestionFrame.SHARE.equals(m.said().calc().calc()))
+        || !m.said().conditions().excluded().isEmpty()
+        || m.said().conditions().limit() != null) {
+      return null;
+    }
+    String unread = m.said().unread();
+    if (conversion && question.endsWith("比例") && unread.endsWith("  ")) {
+      unread = unread.substring(0, unread.length() - 2) + "比例";
+    }
+    Matcher matcher = VECTOR_WORDS.matcher(unread);
+    if (!matcher.find()) {
+      return null;
+    }
+    String span = matcher.group();
+    if (matcher.find()
+        || span.length() > 32
+        || !question.contains(span)
+        || question.indexOf(span) != question.lastIndexOf(span)) {
+      return null;
+    }
+    return canReplaceHint(question, span, model, scope, conversion) ? span : null;
+  }
+
+  private static final Pattern VECTOR_WORDS = Pattern.compile("[\\p{IsHan}]{3,}");
+
+  /** 业务词仅可替换尚未识别的片段，不能覆盖时间、维度或筛选，也不能丢掉词后的限制。 */
+  boolean canReplaceHint(
+      String question, String span, SemanticModel model, Scope scope, boolean conversion) {
+    if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)
+        || !m.metrics().isEmpty()) {
+      return false;
+    }
+    int start = question.indexOf(span);
+    String unread = m.said().unread();
+    // 访客与付款动作都明确时，比例属于转化指标本身。只允许恢复计算解析器遮掉的比率词。
+    String expected = conversion ? Calculations.read(span, span).rest() : span;
+    if (start < 0
+        || !unread.regionMatches(true, start, expected, 0, span.length())
+        || conversion && m.said().hits().stream().anyMatch(h -> span.contains(h.matchedText()))) {
+      return false;
+    }
+    StringBuilder rest = new StringBuilder(unread);
+    Conditions.blank(rest, start, start + span.length());
+    return Leftover.words(rest.toString(), rest.length()).isEmpty();
+  }
+
   /** Whether a model's query takes in everything the question says that the rules recognized. */
   boolean stated(String question, SemanticModel model, Scope scope, SemanticQuery query) {
     return !(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)

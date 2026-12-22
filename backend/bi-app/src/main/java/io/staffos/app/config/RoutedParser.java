@@ -52,7 +52,9 @@ final class RoutedParser implements QuestionParser {
     catalog.requireActive(settings, primary);
     if (primary.equals(ModelCatalog.RULES) || turn.choice() != null) {
       var parsed = label(rules.parse(q, model, scope, turn), "规则引擎");
-      return turn.choice() != null ? parsed : discovery.suggest(parsed, q, model, scope, false);
+      return turn.choice() != null
+          ? parsed
+          : discovery.suggest(parsed, q, model, scope, false, turn.previous() == null && !analysis);
     }
     var outcome = parser(settings, primary, scope).parse(q, model, scope, turn);
     if (accepted(outcome)) {
@@ -68,7 +70,8 @@ final class RoutedParser implements QuestionParser {
         return label(outcome, name(settings, backup) + "（备用）");
       }
     }
-    return discovery.suggest(label(outcome, "规则引擎"), q, model, scope, true);
+    return discovery.suggest(
+        label(outcome, "规则引擎"), q, model, scope, true, turn.previous() == null && !analysis);
   }
 
   @Override

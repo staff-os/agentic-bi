@@ -82,6 +82,16 @@ class DatasetApiTest extends ApiTestSupport {
     var draft = draft(created);
     assertThat(draft.timeField()).isEqualTo("field_1");
     assertThat(draft.fields().get(1).name()).isEqualTo("设备");
+    mvc.perform(
+            json(
+                post("/api/v1/datasets/network_model/model-suggestions?version=0"),
+                token,
+                mapper.writeValueAsString(draft)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.timeField").value("field_1"))
+        .andExpect(jsonPath("$.metrics").isEmpty())
+        .andExpect(jsonPath("$.relations").isEmpty())
+        .andExpect(jsonPath("$.warnings[0]").value(org.hamcrest.Matchers.containsString("不推断表关联")));
     var spec =
         new DatasetSpec(
             draft.key(),
