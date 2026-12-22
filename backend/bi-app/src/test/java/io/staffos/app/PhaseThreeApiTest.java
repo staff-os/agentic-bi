@@ -57,6 +57,49 @@ class PhaseThreeApiTest extends ApiTestSupport {
   }
 
   @Test
+  void denseMatchesDoNotRecommendInventoryForSales() throws Exception {
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/embed",
+        exchange -> {
+          try (exchange) {
+            var input = json.readTree(exchange.getRequestBody()).path("input");
+            var rows =
+                java.util.stream.IntStream.range(0, input.size())
+                    .mapToObj(i -> Map.of("index", i, "embedding", List.of(1, 0)))
+                    .toList();
+            var data = json.writeValueAsBytes(Map.of("data", rows));
+            exchange.sendResponseHeaders(200, data.length);
+            exchange.getResponseBody().write(data);
+          }
+        });
+    server.start();
+    try {
+      String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/embed";
+      var service =
+          new Discovery(
+              semantics,
+              new VectorIndex(
+                  jdbc,
+                  false,
+                  new io.staffos.app.intelligence.EmbeddingSettings(
+                      jdbc, dataSourceProperties, url, "demo", "")),
+              new GraphIndex("", "", ""));
+      var scope = new Scope("t1", "w1", "sam", Set.of("admin"), Map.of(), 3);
+      var all = service.search(scope, "销售额");
+      assertThat(all.engine()).contains("embedding");
+      assertThat(all.items()).extracting(Discovery.MetricMatch::key).contains("stock_qty");
+      assertThat(service.recommend(semantics.current(), scope, "销售额", true))
+          .contains("gmv", "order_cnt")
+          .doesNotContain("stock_qty");
+      assertThat(service.recommend(semantics.current(), scope, "期末库存", true))
+          .containsExactly("stock_qty");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  @Test
   void embeddingUsesAuthorizedDocumentsAndFallsBackOnFailure() throws Exception {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     AtomicInteger calls = new AtomicInteger();

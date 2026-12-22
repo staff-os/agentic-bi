@@ -40,9 +40,19 @@ public final class LlmQuestionParser implements QuestionParser {
     return Intent.valueOf(category);
   }
 
+  /** 宽泛的经营评价没有指定计量方式。让用户选指标，避免模型擅自替换成金额或笔数。 */
+  private static boolean needsMeasure(String question, ParseOutcome ruled) {
+    return ruled instanceof ParseOutcome.Clarify c
+        && "append".equals(c.kind())
+        && question.matches("(?s).*(怎么样|怎样了|表现如何|情况如何|好不好|卖得如何|好不好卖|卖得好吗)[呢呀啊吗？?。！!\\s]*");
+  }
+
   @Override
   public ParseOutcome parse(String question, SemanticModel model, Scope scope) {
     ParseOutcome ruled = rules.parse(question, model, scope);
+    if (needsMeasure(question, ruled)) {
+      return ruled;
+    }
     if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
       return ruled;
     }
@@ -138,6 +148,9 @@ public final class LlmQuestionParser implements QuestionParser {
     if (ruled instanceof ParseOutcome.Understood u && u.followUp() == null) {
       return parse(question, model, scope);
     }
+    if (needsMeasure(question, ruled) || explicitRemoval(ruled, prev)) {
+      return ruled;
+    }
     // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
     try {
       queries.compile(prev.toQuery(), model, scope);
@@ -181,6 +194,18 @@ public final class LlmQuestionParser implements QuestionParser {
 
   private static final tools.jackson.databind.json.JsonMapper JSON =
       tools.jackson.databind.json.JsonMapper.builder().build();
+
+  /** 已经明确移除的条件不能通过模型改写重新引入，排除一个取值也不代表要新增分组。 */
+  private static boolean explicitRemoval(ParseOutcome ruled, QuestionFrame previous) {
+    if (!(ruled instanceof ParseOutcome.Understood known) || known.followUp() == null) {
+      return false;
+    }
+    var next = known.frame();
+    return !known.followUp().removed().isEmpty()
+        || !previous.excluded().equals(next.excluded())
+        || !next.dimensions().containsAll(previous.dimensions())
+        || previous.compare() != null && next.compare() == null;
+  }
 
   private static boolean safeChange(
       String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {

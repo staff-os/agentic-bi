@@ -96,6 +96,11 @@ final class Unsupported {
   static boolean stated(Asked a, SemanticQuery q) {
     QuestionFrame f = QuestionFrame.fromQuery(q, List.of());
     Conditions c = a.conditions();
+    // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
+    if (c.unclear() != null
+        || (a.compare() == null && c.thresholds().stream().anyMatch(Threshold::ofChange))) {
+      return false;
+    }
     boolean timed = time(a) == null || f.dates() != null;
     boolean compared = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null;
     boolean limited =

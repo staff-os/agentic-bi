@@ -221,6 +221,37 @@ class QuestionParserTest {
         .doesNotContain("{{");
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "上周各大区GMV, 不按大区拆分, 按大区拆分",
+    "上周GMV环比, 不对比, 看环比",
+    "上周GMV, 除了直播呢, 按渠道拆开",
+    "上周按渠道的订单数, 取消渠道拆分, 按渠道拆开"
+  })
+  void modelCannotRestoreRemovedConditions(String before, String q, String change) {
+    var model = F.semantics.current();
+    var turn = new Turn(frame(before), null);
+    var llm = new LlmQuestionParser((s, u) -> "{\"change\":\"" + change + "\"}", F.queries, parser);
+    var expected = (ParseOutcome.Understood) parser.parse(q, model, alice, turn);
+    var actual = (ParseOutcome.Understood) llm.parse(q, model, alice, turn);
+    assertThat(actual.frame()).isEqualTo(expected.frame());
+  }
+
+  @Test
+  void modelCannotGuessMeasureOrComparisonPeriod() {
+    var llm =
+        new LlmQuestionParser(
+            (s, u) ->
+                "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"province\"],\"time\":{\"range\":\"last_week\",\"compare\":\"wow\"},\"having\":{\"field\":\"gmv_wow\",\"op\":\"lt\",\"value\":-0.1}}",
+            F.queries,
+            parser);
+    for (String q : List.of("上周销售表现如何", "上周卖得怎么样", "上周GMV下降超过10%的省份", "上周GMV波动超过10%的省份")) {
+      assertThat(llm.parse(q, F.semantics.current(), alice))
+          .as(q)
+          .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+  }
+
   @Test
   void contextualChangeKeepsFiltersAndTime() {
     var model = F.semantics.current();
