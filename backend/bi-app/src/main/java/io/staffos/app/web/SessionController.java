@@ -5,6 +5,7 @@ import io.staffos.agent.Session;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.app.store.SessionSearch;
 import io.staffos.common.Scope;
 import io.staffos.evolution.EvolutionService;
 import io.staffos.evolution.SettlementCard;
@@ -15,11 +16,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicLong;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -47,14 +51,20 @@ public class SessionController {
   private final EvolutionService evolution;
   private final ExecutorService executor;
   private final io.staffos.app.config.ModelCatalog models;
+  private final SessionSearch search;
+  private final SessionReports reports;
 
   public SessionController(
       AgentService agent,
       SessionEventStore events,
       EvolutionService evolution,
       ExecutorService agentExecutor,
-      io.staffos.app.config.ModelCatalog models) {
+      io.staffos.app.config.ModelCatalog models,
+      SessionSearch search,
+      SessionReports reports) {
     this.models = models;
+    this.search = search;
+    this.reports = reports;
     this.agent = agent;
     this.events = events;
     this.evolution = evolution;
@@ -117,6 +127,12 @@ public class SessionController {
     return agent.sessions(CurrentScope.get());
   }
 
+  /** The caller's conversations whose title or questions contain the text, at most 50. */
+  @GetMapping("/search")
+  public List<SessionSearch.SessionHit> searchSessions(@RequestParam String q) {
+    return search.search(CurrentScope.get(), q);
+  }
+
   @Audited("session.update")
   @PatchMapping("/{id}")
   public Session updateSession(@PathVariable String id, @RequestBody @Valid SessionChange change) {
@@ -160,6 +176,24 @@ public class SessionController {
       @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
     agent.session(id, CurrentScope.get());
     return events.after(id, after);
+  }
+
+  /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
+  @Audited("report.download")
+  @GetMapping(path = "/{id}/reports/{seq}/markdown", produces = "text/markdown;charset=UTF-8")
+  public ResponseEntity<String> downloadSessionReport(
+      @PathVariable String id, @PathVariable long seq) {
+    Scope scope = CurrentScope.get();
+    agent.session(id, scope);
+    SessionReports.ReportFile file = reports.markdown(id, seq, scope);
+    return ResponseEntity.ok()
+        .header(
+            HttpHeaders.CONTENT_DISPOSITION,
+            ContentDisposition.attachment()
+                .filename(file.name(), StandardCharsets.UTF_8)
+                .build()
+                .toString())
+        .body(file.text());
   }
 
   @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

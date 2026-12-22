@@ -4808,6 +4808,17 @@
         },
         "type" : "object"
       },
+      "SessionHit" : {
+        "properties" : {
+          "question" : {
+            "type" : "string"
+          },
+          "session" : {
+            "$ref" : "#/components/schemas/Session"
+          }
+        },
+        "type" : "object"
+      },
       "SettlementCard" : {
         "properties" : {
           "caliber" : {
@@ -11327,6 +11338,35 @@
         "tags" : [ "session-controller" ]
       }
     },
+    "/api/v1/sessions/search" : {
+      "get" : {
+        "operationId" : "searchSessions",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "q",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SessionHit"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "session-controller" ]
+      }
+    },
     "/api/v1/sessions/{id}" : {
       "delete" : {
         "operationId" : "deleteSession",
@@ -11532,6 +11572,40 @@
                 "schema" : {
                   "additionalProperties" : { },
                   "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "session-controller" ]
+      }
+    },
+    "/api/v1/sessions/{id}/reports/{seq}/markdown" : {
+      "get" : {
+        "operationId" : "downloadSessionReport",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "seq",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/markdown;charset=UTF-8" : {
+                "schema" : {
+                  "type" : "string"
                 }
               }
             },

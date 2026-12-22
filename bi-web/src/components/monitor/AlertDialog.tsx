@@ -26,6 +26,7 @@ export function AlertDialog({
   catalog,
   initial,
   editing,
+  dropped = [],
   onSaved,
   onClose,
 }: {
@@ -33,6 +34,8 @@ export function AlertDialog({
   catalog: Catalog
   initial: AlertForm
   editing?: MonitorItemView
+  /** What the answer this alert starts from asked for and an alert cannot hold. */
+  dropped?: string[]
   onSaved: (item: MonitorItemView) => void
   onClose: () => void
 }) {
@@ -117,6 +120,18 @@ export function AlertDialog({
           void submit()
         }}
       >
+        {dropped.length > 0 && (
+          <div className="bi-callout-stripe mb-4 text-xs" role="note" aria-label="没有带入的条件">
+            <p className="m-0 font-semibold text-foreground">
+              这条回答里有 {dropped.length} 项告警无法表达，没有带入：
+            </p>
+            <ul className="mt-1.5 mb-0 list-disc pl-4 leading-relaxed text-muted">
+              {dropped.map((d) => (
+                <li key={d}>{d}</li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="field">
           <label htmlFor="al-name">名称</label>
           <input
@@ -187,7 +202,13 @@ export function AlertDialog({
                   })
                 }
               >
-                {(dims.find((d) => d.key === k)?.values ?? form.where[k] ?? []).map((v) => (
+                {[
+                  // Values an answer or a saved rule uses may be missing from the catalog's list.
+                  ...new Set([
+                    ...(dims.find((d) => d.key === k)?.values ?? []),
+                    ...(form.where[k] ?? []),
+                  ]),
+                ].map((v) => (
                   <option key={v} value={v}>
                     {v}
                   </option>

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '../lib/api'
+import { canAlertOn } from '../lib/alertFromAnswer'
 import {
   answerExtras,
   bubbleText,
@@ -42,6 +43,8 @@ import {
 } from '../lib/workspace'
 import { Chart } from './Chart'
 import { ResultTable } from './ResultTable'
+import { AnswerAlert } from './chat/AnswerAlert'
+import { DownloadReport } from './chat/DownloadReport'
 import { AddToDashboardDialog } from './dashboard/AddToDashboardDialog'
 
 const STATUS: Record<string, string> = {
@@ -167,7 +170,8 @@ function PlanCard({
   )
 }
 
-function ReportCard({ report }: { report: Report }) {
+function ReportCard({ event }: { event: SessionEvent }) {
+  const report = event.payload.report as Report
   return (
     <section
       className="card report flex flex-col gap-3 rounded-xl border border-separator bg-surface p-4"
@@ -191,6 +195,7 @@ function ReportCard({ report }: { report: Report }) {
           </li>
         ))}
       </ul>
+      <DownloadReport sessionId={event.sessionId} seq={event.seq} />
     </section>
   )
 }
@@ -347,6 +352,8 @@ function AnswerCard({
   canBuildDashboards,
   onOpenDashboard,
   onOpenAnalysis,
+  alertsAs,
+  onOpenAlert,
   datasetNames,
 }: {
   event: SessionEvent
@@ -359,6 +366,8 @@ function AnswerCard({
   onOpenDashboard?: (id: string) => void
   /** Opens the answer's query in the analysis workbench. */
   onOpenAnalysis?: (query: SemanticQuery) => void
+  alertsAs?: string
+  onOpenAlert?: (id: string) => void
 }) {
   const p = event.payload
   const [adding, setAdding] = useState(false)
@@ -558,6 +567,10 @@ function AnswerCard({
             </button>
           )}
 
+          {alertsAs && canAlertOn(query) && (
+            <AnswerAlert me={alertsAs} query={query} conditions={conditions} onOpen={onOpenAlert} />
+          )}
+
           {query && onOpenAnalysis && (
             <button
               type="button"
@@ -647,6 +660,8 @@ export function EventCard({
   canBuildDashboards = false,
   onOpenDashboard,
   onOpenAnalysis,
+  alertsAs,
+  onOpenAlert,
   datasetNames = new Map(),
 }: {
   event: SessionEvent
@@ -662,6 +677,9 @@ export function EventCard({
   canBuildDashboards?: boolean
   onOpenDashboard?: (id: string) => void
   onOpenAnalysis?: (query: SemanticQuery) => void
+  /** Who new alerts are for; missing when the user may not create any. */
+  alertsAs?: string
+  onOpenAlert?: (id: string) => void
 }) {
   const p = event.payload
   switch (event.type) {
@@ -682,6 +700,8 @@ export function EventCard({
           canBuildDashboards={canBuildDashboards}
           onOpenDashboard={onOpenDashboard}
           onOpenAnalysis={onOpenAnalysis}
+          alertsAs={alertsAs}
+          onOpenAlert={onOpenAlert}
           datasetNames={datasetNames}
         />
       )
@@ -755,7 +775,7 @@ export function EventCard({
       )
     }
     case 'report':
-      return <ReportCard report={p.report as Report} />
+      return <ReportCard event={event} />
     case 'review':
       return <ReviewCard review={p.review as Review} />
     case 'settlement_proposed':

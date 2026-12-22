@@ -292,6 +292,7 @@ export function App() {
   // A dashboard to open (e.g. after adding an answer to it).
   const [board, setBoard] = useState<string | null>(link?.dashboard ?? null)
   const [canBuild, setCanBuild] = useState(false)
+  const [canAlert, setCanAlert] = useState(false)
   // An answer's query to open in 分析.
   const [analysisQuery, setAnalysisQuery] = useState<SemanticQuery | null>(null)
   const [canManage, setCanManage] = useState(false)
@@ -360,6 +361,10 @@ export function App() {
     api.dashboards.capabilities().then(
       (c) => setCanBuild(c.canCreate),
       () => setCanBuild(false),
+    )
+    api.monitor.capabilities().then(
+      (c) => setCanAlert(c.canCreate),
+      () => setCanAlert(false),
     )
     api.permissions.capabilities().then(
       (c) => setCanManage(c.canManage),
@@ -594,6 +599,7 @@ export function App() {
           autoAsk={autoAsk}
           initialPinned={pinned}
           canBuildDashboards={canBuild}
+          canCreateAlerts={canAlert}
           onCreated={(s) => {
             setSessions((list) => [s, ...list])
             setCurrent(s.id)
@@ -604,6 +610,10 @@ export function App() {
           onOpenAnalysis={(q) => {
             go('analysis')
             setAnalysisQuery(q)
+          }}
+          onOpenAlert={(id) => {
+            go('monitor')
+            setItem(id)
           }}
         />
       )}

@@ -12,6 +12,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
+  Search,
   ShieldCheck,
   SquarePen,
   type LucideIcon,
@@ -20,7 +21,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { shortTime } from '../../lib/conversation'
 import type { InboxMessage } from '../../lib/monitor'
-import type { SessionInfo } from '../../lib/types'
+import type { SessionHit, SessionInfo } from '../../lib/types'
 import { SessionMenu } from './SessionMenu'
 
 /** Pages of the personal space. */
@@ -46,6 +47,12 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
 
 /** Recent pushes listed under 历史记录. */
 const RECENT_MESSAGES = 20
+
+/** Most conversations a search returns; the server stops there. */
+const MAX_HITS = 50
+
+/** How long typing has to pause before searching. */
+const SEARCH_DELAY_MS = 250
 
 /**
  * Workspace sidebar: compact, low-contrast rail shared by both personal ("我的") and enterprise
@@ -95,6 +102,46 @@ export function Sidebar({
       () => setMessages([]),
     )
   }, [history, unread])
+
+  const [searching, setSearching] = useState('')
+  const wanted = searching.trim()
+  // Results keep the text they answer, so an older answer is never shown for newer text.
+  const [found, setFound] = useState<{ text: string; hits: SessionHit[]; error?: string } | null>(
+    null,
+  )
+  useEffect(() => {
+    if (!wanted) return
+    let active = true
+    // Renaming, pinning or deleting a conversation changes `sessions` and searches again.
+    const timer = window.setTimeout(() => {
+      api.searchSessions(wanted).then(
+        (hits) => {
+          if (active) setFound({ text: wanted, hits })
+        },
+        (e: Error) => {
+          if (active) setFound({ text: wanted, hits: [], error: e.message })
+        },
+      )
+    }, SEARCH_DELAY_MS)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [wanted, sessions])
+  const results = wanted && found?.text === wanted ? found : null
+  const listed: SessionHit[] = wanted
+    ? (results?.hits ?? [])
+    : sessions.map((session) => ({ session }))
+  const searchState = !wanted
+    ? null
+    : !results
+      ? '正在搜索…'
+      : (results.error ??
+        (results.hits.length === 0
+          ? '没有找到相关会话'
+          : results.hits.length >= MAX_HITS
+            ? `只显示前 ${MAX_HITS} 个会话，请输入更具体的内容`
+            : `找到 ${results.hits.length} 个会话`))
 
   const isNewTask = page === 'chat' && current === null
 
@@ -333,12 +380,45 @@ export function Sidebar({
               </div>
 
               {history === 'tasks' && (
+                <div className="mb-2 flex flex-col gap-1">
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      aria-label="搜索会话"
+                      placeholder="搜索标题或问句"
+                      maxLength={100}
+                      value={searching}
+                      onChange={(e) => setSearching(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Escape' || !searching) return
+                        // Clears the text first; a second Escape may close the drawer around it.
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setSearching('')
+                      }}
+                      className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface pr-2 pl-8 text-xs text-foreground outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    />
+                  </div>
+                  <p
+                    role="status"
+                    className={`m-0 px-1 text-[11px] text-muted ${searchState ? '' : 'sr-only'}`}
+                  >
+                    {searchState}
+                  </p>
+                </div>
+              )}
+
+              {history === 'tasks' && (
                 <nav aria-label="会话列表" className="min-h-0 flex-1 overflow-y-auto pr-0.5">
-                  {sessions.length === 0 && (
+                  {!wanted && sessions.length === 0 && (
                     <p className="muted px-2 py-6 text-center text-xs text-muted">还没有对话</p>
                   )}
                   <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-                    {sessions.map((s) => {
+                    {listed.map(({ session: s, question }) => {
                       const active = s.id === current && page === 'chat'
                       return (
                         <li
@@ -355,7 +435,11 @@ export function Sidebar({
                               active ? 'font-semibold text-accent' : 'text-foreground/90'
                             }`}
                             aria-current={active ? 'true' : undefined}
-                            onClick={() => onOpenSession(s.id)}
+                            onClick={() => {
+                              // A conversation started elsewhere is not in the loaded history yet.
+                              if (!sessions.some((x) => x.id === s.id)) onSessionChanged(s)
+                              onOpenSession(s.id)
+                            }}
                           >
                             {s.pinned ? (
                               <span
@@ -370,7 +454,17 @@ export function Sidebar({
                                 aria-hidden="true"
                               />
                             )}
-                            <span className="truncate">{s.title}</span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">{s.title}</span>
+                              {question && question !== s.title && (
+                                <span
+                                  className="block truncate text-[11px] font-normal text-muted"
+                                  title={question}
+                                >
+                                  {question}
+                                </span>
+                              )}
+                            </span>
                           </button>
                           <SessionMenu
                             session={s}
