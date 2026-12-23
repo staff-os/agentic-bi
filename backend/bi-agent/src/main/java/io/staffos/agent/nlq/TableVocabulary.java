@@ -3,6 +3,7 @@ package io.staffos.agent.nlq;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Enums.Cardinality;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
@@ -63,7 +64,7 @@ final class TableVocabulary {
   static @Nullable TableVocabulary build(
       SemanticModel model, Dataset ds, Scope scope, boolean allowCounts) {
     if (ds.customSql()
-        || !ds.joins().isEmpty()
+        || ds.joins().stream().anyMatch(j -> j.cardinality() == Cardinality.ONE_TO_MANY)
         || !SemanticSearch.visible(model, ds.domain(), scope)) {
       return null;
     }
@@ -97,7 +98,9 @@ final class TableVocabulary {
           dict.add(col, entry.value(), entry.value());
           entry.aliases().forEach(a -> dict.add(col, a, entry.value()));
         }
-      } else if (field.semanticType() == SemanticType.MEASURE && !metrics.isEmpty()) {
+      } else if (field.semanticType() == SemanticType.MEASURE
+          && field.alias().equals(ds.baseAlias())
+          && !metrics.isEmpty()) {
         var sum = metrics.get(AggFunction.SUM);
         String name = sum == null ? field.description().split("：", 2)[0] : sum.name();
         var col = new Column(field.key(), name, "", metrics);

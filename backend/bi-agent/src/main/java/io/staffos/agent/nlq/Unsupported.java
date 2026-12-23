@@ -386,7 +386,10 @@ final class Unsupported {
     for (Pattern p : List.of(BY, each)) {
       Matcher m = p.matcher(question);
       while (m.find()) {
-        words.add(m.group(1));
+        // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。
+        if (!insideName(question, hits, m.start(1)) && !insideName(question, hits, m.end(1))) {
+          words.add(m.group(1));
+        }
       }
     }
     return words.stream()
@@ -401,6 +404,22 @@ final class Unsupported {
                         && !(h.kind() == Kind.DIMENSION_VALUE && w.equals(h.matchedText()))))
         .min(Comparator.comparingInt(question::indexOf))
         .orElse(null);
+  }
+
+  /** 这个位置是否落在一个已识别的维度或取值中间。 */
+  private static boolean insideName(String question, List<Hit> hits, int at) {
+    String q = question.toLowerCase(java.util.Locale.ROOT);
+    return hits.stream()
+        .filter(h -> h.kind() != Kind.METRIC)
+        .map(h -> h.matchedText().toLowerCase(java.util.Locale.ROOT))
+        .anyMatch(name -> {
+          for (int i = q.indexOf(name); i >= 0; i = q.indexOf(name, i + 1)) {
+            if (i < at && at < i + name.length()) {
+              return true;
+            }
+          }
+          return false;
+        });
   }
 
   private static ParseOutcome.Clarify replace(

@@ -25,6 +25,16 @@ final class ExtraRules {
     return previous.extra().detail() != null && TOTAL.matcher(question).find();
   }
 
+  /** 看过明细后说「按配件汇总数量」，没有另说时间和筛选，要汇总的就是刚列出的那些记录。 */
+  static boolean summed(
+      String question, RuleBasedQuestionParser.Mentions m, QuestionFrame previous) {
+    return previous.extra().detail() != null
+        && question.contains("汇总")
+        && !m.metrics().isEmpty()
+        && m.filters().isEmpty()
+        && m.range() == null;
+  }
+
   /** 补全组合条件需要的时间和对比，返回可以执行的问题；不能计算时返回追问。 */
   static ParseOutcome settle(
       String question,

@@ -141,7 +141,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     QuestionFrame previous = turn.previous();
     if (previous != null
         && (isFollowUp(question, m)
-            || m.metrics().isEmpty() && ExtraRules.totals(question, previous))) {
+            || m.metrics().isEmpty() && ExtraRules.totals(question, previous)
+            || ExtraRules.summed(question, m, previous))) {
       ParseOutcome.Clarify unsupported = unsupported(m, previous, model, scope);
       return unsupported != null
           ? unsupported
@@ -707,9 +708,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     boolean asc = m.ascending();
     // 「排名前10%」已经当作条件，不再另外排名。
     String q = said.conditions().rest().toLowerCase(Locale.ROOT);
-    if (top == null && !m.dims().isEmpty() && q.matches(".*(最高|最多|最大|最好|排名|排行).*")) {
+    if (top == null && !m.dims().isEmpty() && q.matches(".*(最[高多大好长]|排名|排行).*")) {
       top = Ranking.DEFAULT;
-    } else if (top == null && !m.dims().isEmpty() && q.matches(".*(最低|最少|最小|最差).*")) {
+    } else if (top == null && !m.dims().isEmpty() && q.matches(".*最[低少小差短].*")) {
       top = Ranking.DEFAULT;
       asc = true;
     }

@@ -32,7 +32,8 @@ public final class LlmQuestionParser implements QuestionParser {
   @Override
   public java.util.Optional<ParseOutcome> table(
       String text, SemanticModel model, Scope scope, String dataset, String modelId) {
-    return TableReasoner.resolve(text, model, scope, dataset, llm, queries);
+    return TableReasoner.resolve(
+        text, model, scope, dataset, llm, queries, rules.parse(text, model, scope, Turn.NEW));
   }
 
   @Override

@@ -2,7 +2,9 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.agent.nlq.Unclear;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
@@ -45,6 +47,9 @@ public final class DatasetPicker {
   /** 「没有退货的」「退货以外的」说的是另一批记录，不能当作数据来源去掉。 */
   private static final Pattern NEGATED =
       Pattern.compile("(?:没有?|未|不|非|无|别|除了?|去掉|剔除|排除)\\p{IsHan}?$");
+
+  /** 直接修饰数据名称的单字。 */
+  private static final Pattern QUALIFIER = Pattern.compile("[新老旧大小男女首高低好坏真假总分]$");
 
   private static final Pattern EXCEPT = Pattern.compile("(?:的|数据|部分)?(?:以外|之外|除外|不算|不要)");
 
@@ -152,11 +157,60 @@ public final class DatasetPicker {
         && !HOW_MANY.matcher(question.substring(0, at)).find();
   }
 
+  /** 「新读者」不等于读者。去掉「读者」后只剩一个「新」字，容易被当作没有意义的字漏掉。 */
+  private static boolean qualified(String question, String word, boolean[] known) {
+    int at = question.toLowerCase(Locale.ROOT).indexOf(word.toLowerCase(Locale.ROOT));
+    return at > 0 && !known[at - 1] && QUALIFIER.matcher(question.substring(0, at)).find();
+  }
+
   private static boolean negated(String question, String word) {
     int at = question.toLowerCase(Locale.ROOT).indexOf(word.toLowerCase(Locale.ROOT));
     return at >= 0
         && (NEGATED.matcher(question.substring(0, at)).find()
             || EXCEPT.matcher(question.substring(at + word.length())).lookingAt());
+  }
+
+  /**
+   * 只限定了一份数据时，「上月退货的数量」里的「退货」说的就是这份数据，不是没读懂的条件。
+   *
+   * @param outcome 按限定范围直接解析的结果
+   */
+  ParseOutcome pinned(
+      String message,
+      ParseOutcome outcome,
+      SemanticModel model,
+      Scope scope,
+      Turn turn,
+      List<String> datasets) {
+    if (datasets.size() != 1 || turn.previous() != null || turn.choice() != null) {
+      return outcome;
+    }
+    SemanticModel limited = DatasetLimits.limitTo(model, datasets);
+    if (outcome instanceof ParseOutcome.Understood && !names(message, outcome, limited, scope)) {
+      return outcome;
+    }
+    ParseOutcome.Understood within = within(message, datasets.getFirst(), model, scope);
+    return within != null
+            && TableIntent.check(message, limited, scope, turn, datasets, within)
+                instanceof ParseOutcome.Understood u
+        ? u
+        : outcome;
+  }
+
+  /** 单表识别自己为什么答不了，供评测归类。能回答，或这份数据不走单表识别时返回 null。 */
+  public static @Nullable Unclear why(
+      String question, String dataset, SemanticModel model, Scope scope) {
+    var ruled = new ParseOutcome.Clarify("", "append", question, List.of());
+    return TableIntent.check(
+                question,
+                DatasetLimits.limitTo(model, List.of(dataset)),
+                scope,
+                Turn.NEW,
+                List.of(dataset),
+                ruled)
+            instanceof ParseOutcome.Clarify c
+        ? c.reason()
+        : null;
   }
 
   /** 用指定的数据回答；回答不了时返回 null。 */
@@ -217,9 +271,10 @@ public final class DatasetPicker {
       }
     }
     boolean negated = named >= 0 && negated(question, ds.name());
+    boolean[] before = known.clone();
     for (String own : words.own(ds.key(), lower, covered)) {
       score += own.length();
-      negated |= negated(question, own);
+      negated |= negated(question, own) || qualified(question, own, before);
       text = without(text, own);
     }
     return new Trial(ds, base, text, limited, score, negated);

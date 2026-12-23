@@ -6,6 +6,7 @@ import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.Suggestions;
+import io.staffos.agent.nlq.TableFollowUp;
 import io.staffos.agent.tool.Baseline;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
@@ -58,9 +59,13 @@ final class Answers {
     payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r, u.query()));
     QuestionFrame frame = u.frame();
-    // 单表识别的明细没有完整的追问条件，不保存，避免下一轮丢失限制。
-    if (!table && (!u.query().detailRows() || frame.extra().detail() != null)) {
-      payload.put("frame", frame.toMap());
+    // 不能由问数帧完整还原的结果不保存，避免下一轮丢失限制。
+    QuestionFrame next =
+        table
+            ? TableFollowUp.of(u, model, scope)
+            : !u.query().detailRows() || frame.extra().detail() != null ? frame : null;
+    if (next != null) {
+      payload.put("frame", next.toMap());
     }
     payload.put("standalone", table ? message : FrameText.standalone(frame, model));
     payload.put("conditions", FrameText.conditions(frame, model));

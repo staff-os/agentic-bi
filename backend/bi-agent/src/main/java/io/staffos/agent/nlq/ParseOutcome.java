@@ -62,6 +62,7 @@ public sealed interface ParseOutcome {
    * @param options the choices
    * @param modelMayAnswer the rules understood the condition but cannot express it; a model's query
    *     that does may be used instead
+   * @param reason why a question limited to one dataset was not answered; for evaluation only
    */
   record Clarify(
       String question,
@@ -69,15 +70,20 @@ public sealed interface ParseOutcome {
       String text,
       List<Option> options,
       boolean modelMayAnswer,
-      @com.fasterxml.jackson.annotation.JsonIgnore @Nullable Recall recall)
+      @com.fasterxml.jackson.annotation.JsonIgnore @Nullable Recall recall,
+      @com.fasterxml.jackson.annotation.JsonIgnore @Nullable Unclear reason)
       implements ParseOutcome {
     public Clarify(
         String question, String kind, String text, List<Option> options, boolean modelMayAnswer) {
-      this(question, kind, text, options, modelMayAnswer, null);
+      this(question, kind, text, options, modelMayAnswer, null, null);
     }
 
     public Clarify observed(Recall decision) {
-      return new Clarify(question, kind, text, options, modelMayAnswer, decision);
+      return new Clarify(question, kind, text, options, modelMayAnswer, decision, reason);
+    }
+
+    public Clarify because(Unclear why) {
+      return new Clarify(question, kind, text, options, modelMayAnswer, recall, why);
     }
 
     public Clarify(String question, String kind, String text, List<Option> options) {

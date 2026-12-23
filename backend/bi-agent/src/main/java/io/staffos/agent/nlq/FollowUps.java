@@ -20,7 +20,7 @@ final class FollowUps {
   private static final Pattern MORE_LIMITS = Pattern.compile("(再|也|同时|并且)");
   private static final Pattern TAKE_AWAY = Pattern.compile("去掉|去除|不看|不要");
 
-  private static final Pattern OTHER_END = Pattern.compile("最[高多大好低少小差]");
+  private static final Pattern OTHER_END = Pattern.compile("最[高多大好长低少小差短]");
 
   private FollowUps() {}
 
@@ -186,7 +186,7 @@ final class FollowUps {
     }
     Integer top = rank.top();
     return new ChangeRank(
-        top == null ? Integer.valueOf(Ranking.DEFAULT) : top, end.matches("最[低少小差]"), null);
+        top == null ? Integer.valueOf(Ranking.DEFAULT) : top, end.matches("最[低少小差短]"), null);
   }
 
   /** The calculation of a follow-up. 换了指标后，原来的比例不再适用。 */

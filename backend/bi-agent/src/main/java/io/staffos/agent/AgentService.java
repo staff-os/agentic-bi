@@ -94,6 +94,7 @@ public final class AgentService {
   /** The intent router is built from the skill registry's meta skill. */
   private volatile RelationAdvice relations = (scope, datasets, question) -> "";
 
+  private final DatasetPicker picker;
   private volatile @Nullable DatasetChoices choices;
 
   public AgentService(
@@ -110,6 +111,7 @@ public final class AgentService {
     this.queries = queries;
     this.planning = new ReportPlanning(queries);
     this.rules = new RuleBasedQuestionParser(queries);
+    this.picker = new DatasetPicker(queries);
     this.lookup = new EntityLookup(queries);
     this.answers = new Answers(queries, planning, new Suggestions(rules));
     this.alternatives = new Alternatives(rules);
@@ -131,7 +133,7 @@ public final class AgentService {
 
   /** 接入自动选数据集。没有接入时保持原来的反问。 */
   public void choosing(DatasetChoices.Control control) {
-    this.choices = new DatasetChoices(new DatasetPicker(queries), control);
+    this.choices = new DatasetChoices(picker, control);
   }
 
   public boolean isAttribution(String text) {
@@ -326,7 +328,13 @@ public final class AgentService {
       }
     }
     ParseOutcome outcome =
-        TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local);
+        picker.pinned(
+            message,
+            TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local),
+            model,
+            scope,
+            turn,
+            datasets);
     DatasetChoices.Reply picked =
         choices == null || !datasets.isEmpty() || turn.choice() != null
             ? null

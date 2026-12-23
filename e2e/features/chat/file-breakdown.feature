@@ -22,3 +22,13 @@ Feature: Resolve repeated business dimensions against the selected data
     When I start a new conversation
     And I ask "上周设备采集量，按设备拆开"
     Then the newest breakdown should show "设备" with "甲" 70 and "乙" 30
+
+  Scenario: A question limited to one flat dataset can use time and ranking and be followed up
+    Given I am signed in as "sam"
+    And three files with overlapping dimension names have been modeled
+    When I open the "我的数据" tab
+    And I choose to ask about "验收设备浏览"
+    And I ask "近两周哪些设备的设备浏览量最高，列出前2个"
+    Then the newest breakdown should show "设备" with "甲" 35 and "乙" 15
+    When I ask "按工单号拆开"
+    Then the newest breakdown should show "工单号" with "002" 35 and "003" 15
