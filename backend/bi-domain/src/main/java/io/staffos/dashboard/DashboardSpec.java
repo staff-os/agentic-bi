@@ -113,6 +113,7 @@ public record DashboardSpec(
    * @param linkage whether clicking its dimension values filters the other widgets
    * @param calculations fields computed over a table's rows, brought in from an analysis
    * @param pivot how a crosstab is laid out; null for other kinds
+   * @param jump the dashboard this widget leads to, or null
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Widget(
@@ -125,7 +126,8 @@ public record DashboardSpec(
       boolean followTime,
       boolean linkage,
       @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations,
-      @Nullable Pivot pivot) {
+      @Nullable Pivot pivot,
+      @Nullable Jump jump) {
     public Widget {
       calculations = Copies.list(calculations);
       title = title == null ? "" : title;
@@ -143,7 +145,7 @@ public record DashboardSpec(
         boolean followTime,
         boolean linkage,
         List<Calculation> calculations) {
-      this(id, kind, title, query, text, layout, followTime, linkage, calculations, null);
+      this(id, kind, title, query, text, layout, followTime, linkage, calculations, null, null);
     }
 
     /** A widget without calculated fields. */
@@ -167,7 +169,7 @@ public record DashboardSpec(
     /** The same widget with another id. */
     public Widget withId(String newId) {
       return new Widget(
-          newId, kind, title, query, text, layout, followTime, linkage, calculations, pivot);
+          newId, kind, title, query, text, layout, followTime, linkage, calculations, pivot, jump);
     }
   }
 
@@ -179,6 +181,13 @@ public record DashboardSpec(
    * @param flipped whether rows and columns are swapped
    */
   public record Pivot(String column, boolean total, boolean flipped) {}
+
+  /**
+   * Another dashboard a widget leads to; the viewer's filters and the clicked value go along.
+   *
+   * @param dashboard id of the dashboard to open
+   */
+  public record Jump(String dashboard) {}
 
   /**
    * Grid size.

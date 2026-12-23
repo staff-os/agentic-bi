@@ -3,6 +3,7 @@ import { LayoutDashboard, Plus, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { STATUS_LABEL, VISIBILITY_LABEL, type DashboardSummary } from '../../lib/dashboard'
+import type { Arrival } from '../../lib/dashboardJump'
 import { formatTime } from '../../lib/datasource'
 import type { Catalog } from '../../lib/types'
 import { BiDialog, BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
@@ -25,8 +26,12 @@ export function DashboardsView({
   onAsk: (question: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(openId ?? null)
-  // The link's view applies to the first opening only.
+  // The view of the link or jump the dashboard was opened with.
   const [view, setView] = useState<string | null>(openView)
+  const [notice, setNotice] = useState<Arrival['notice'] | null>(null)
+  // Dashboards the viewer jumped from, the latest last.
+  const [trail, setTrail] = useState<{ id: string; title: string; view: string }[]>([])
+  const last = trail.at(-1)
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [canCreate, setCanCreate] = useState(false)
 
@@ -42,6 +47,7 @@ export function DashboardsView({
     <PageShell className="datasources dashboards">
       {open ? (
         <DashboardPage
+          key={`${open}:${trail.length}`}
           id={open}
           me={user}
           canSubscribe={canCreate}
@@ -49,9 +55,31 @@ export function DashboardsView({
           onBack={() => {
             setOpen(null)
             setView(null)
+            setNotice(null)
+            setTrail([])
           }}
           onAsk={onAsk}
-          initialView={open === openId ? view : null}
+          initialView={view}
+          initialNotice={notice}
+          onJump={(to, from) => {
+            setTrail([...trail, { id: open, ...from }])
+            setView(to.view)
+            setNotice(to.notice)
+            setOpen(to.dashboard)
+          }}
+          cameFrom={
+            last
+              ? {
+                  title: last.title,
+                  back: () => {
+                    setTrail(trail.slice(0, -1))
+                    setView(last.view)
+                    setNotice(null)
+                    setOpen(last.id)
+                  },
+                }
+              : null
+          }
         />
       ) : (
         <DashboardList user={user} canCreate={canCreate} onOpen={setOpen} />

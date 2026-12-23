@@ -15,6 +15,8 @@ import {
   formError,
   formToWidget,
   widgetToForm,
+  type DashboardSummary,
+  type DashboardView,
   type DataView,
   type Height,
   pivotColumnOf,
@@ -22,6 +24,7 @@ import {
   type WidgetForm,
   type WidgetKind,
 } from '../../lib/dashboard'
+import { targetNote } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
 import { PivotTable } from '../PivotTable'
@@ -33,12 +36,14 @@ const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'pivot', 'text']
 /** Adds or edits a widget: a form on the left, live data on the right. */
 export function WidgetDialog({
   catalog,
+  dashboardId,
   initial,
   id,
   onSave,
   onClose,
 }: {
   catalog: Catalog
+  dashboardId: string
   initial: Widget | null
   id: string
   onSave: (w: Widget) => void
@@ -467,6 +472,14 @@ export function WidgetDialog({
               />
             </div>
           )}
+          {isData && (
+            <JumpField
+              form={form}
+              dashboardId={dashboardId}
+              name={(k) => dimension(k)?.name ?? k}
+              onChange={(jump) => set({ jump })}
+            />
+          )}
           <div className="row">
             <div className="field grow">
               <label htmlFor="wd-title">标题</label>
@@ -622,6 +635,79 @@ function PickList({
           ))}
         </select>
       </div>
+    </div>
+  )
+}
+
+/** Which published dashboard the widget leads to, and what will not go along. */
+function JumpField({
+  form,
+  dashboardId,
+  name,
+  onChange,
+}: {
+  form: WidgetForm
+  dashboardId: string
+  name: (dimension: string) => string
+  onChange: (dashboard: string) => void
+}) {
+  const [list, setList] = useState<DashboardSummary[] | null>(null)
+  const [opened, setOpened] = useState<DashboardView | null>(null)
+  const target = form.jump
+
+  useEffect(() => {
+    let live = true
+    api.dashboards.list().then(
+      (l) => live && setList(l.filter((d) => d.id !== dashboardId && d.status !== 'DRAFT')),
+      () => live && setList([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [dashboardId])
+
+  useEffect(() => {
+    if (!target) return
+    let live = true
+    api.dashboards.get(target).then(
+      (v) => live && setOpened(v),
+      () => live && setOpened(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [target])
+
+  if (!list || (list.length === 0 && !target)) return null
+  const gone = target !== '' && !list.some((d) => d.id === target)
+  const filters = opened?.id === target ? opened.published?.filters : undefined
+  const note = gone
+    ? '原来的目标看板已删除、未发布或你没有查看权限，请重新选择。'
+    : filters &&
+      targetNote(
+        { dimensions: form.dimensions, hasTime: true },
+        {
+          time: !!filters.time,
+          dimensions: filters.dimensions.map((d) => d.dimension),
+          everyone: opened?.visibility === 'TENANT',
+        },
+        name,
+      )
+  return (
+    <div className="field">
+      <label htmlFor="wd-jump">点击后可打开的看板</label>
+      <select id="wd-jump" value={target} onChange={(e) => onChange(e.target.value)}>
+        <option value="">不跳转</option>
+        {gone && <option value={target}>（无法打开的看板）</option>}
+        {list.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.title}
+          </option>
+        ))}
+      </select>
+      <span className="muted small" role={note ? 'note' : undefined}>
+        {note ?? '打开时会带上当前的时间、筛选和点击的取值。'}
+      </span>
     </div>
   )
 }

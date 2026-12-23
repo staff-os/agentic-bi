@@ -104,7 +104,7 @@ class MonitorServiceTest {
     var pivot = new DashboardSpec.Pivot("area", true, false);
     var widget =
         new DashboardSpec.Widget(
-            "w1", "pivot", "大区交叉表", query, null, null, true, true, List.of(), pivot);
+            "w1", "pivot", "大区交叉表", query, null, null, true, true, List.of(), pivot, null);
     var saved =
         fx.dashboards.save(
             SAM,

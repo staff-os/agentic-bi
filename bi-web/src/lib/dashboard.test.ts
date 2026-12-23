@@ -124,7 +124,7 @@ describe('filter state', () => {
       drill: { w1: [{ dimension: 'area', value: '华东', to: 'province' }], w2: [] },
     }
     expect(dataRequest(drilled, { widget: 'w1' }).drill).toEqual([
-      { dimension: 'area', value: '华东' },
+      { dimension: 'area', value: '华东', to: 'province' },
     ])
     expect(dataRequest(drilled, { widget: 'w2' }).drill).toBeUndefined()
     expect(dataRequest(drilled).drill).toBeUndefined()

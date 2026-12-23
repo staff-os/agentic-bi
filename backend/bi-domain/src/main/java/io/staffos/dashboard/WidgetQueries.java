@@ -2,6 +2,7 @@ package io.staffos.dashboard;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
 import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.protocol.FilterNode;
@@ -10,8 +11,10 @@ import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -136,7 +139,7 @@ public final class WidgetQueries {
 
   /**
    * Rewrites the widget's dimensions for a drill-down: the clicked dimension is replaced by the
-   * finest child on the path and every step becomes an {@code in} filter.
+   * last one on the path and every step becomes an {@code in} filter.
    */
   private static @Nullable Drilled drill(
       SemanticQuery base, List<DrillStep> path, SemanticModel model, Collection<String> datasets) {
@@ -160,16 +163,23 @@ public final class WidgetQueries {
     }
     List<DrillStep> resolved = new ArrayList<>();
     List<FilterNode> leaves = new ArrayList<>();
+    // 其余维度仍在展示，走过的维度已固定为一个取值，再按它们展示没有意义。
+    Set<String> used = new HashSet<>();
+    base.dimensions()
+        .forEach(d -> used.add(dimensionKey(model, d.dimension()).orElse(d.dimension())));
     String current = first;
     for (DrillStep step : path) {
       String key = dimensionKey(model, step.dimension()).orElse(step.dimension());
       if (!key.equals(current)) {
-        throw DashboardRules.invalid("drill", "下钻路径不连续：「" + label(model, key) + "」不是上一层的下级维度");
+        throw DashboardRules.invalid("drill", "下钻路径不连续：「" + label(model, key) + "」不是上一层展示的维度");
       }
       if (step.value().isBlank()) {
         throw DashboardRules.invalid("drill", "下钻的取值不能为空");
       }
-      String child = child(model, key, step.to(), datasets);
+      String child = next(model, key, step.to(), datasets);
+      if (!used.add(child)) {
+        throw DashboardRules.invalid("drill", "「" + label(model, child) + "」已在展示或已经下钻过，请选择其他维度");
+      }
       resolved.add(new DrillStep(key, step.value(), child));
       leaves.add(FilterNode.leaf(key, "in", List.of(step.value())));
       current = child;
@@ -198,14 +208,14 @@ public final class WidgetQueries {
         .toList();
   }
 
-  private static String child(
+  /** The dimension a step leads to: the one asked for, or the only child. */
+  private static String next(
       SemanticModel model, String key, @Nullable String to, Collection<String> datasets) {
     List<String> options = children(model, key, datasets);
     if (to != null) {
       String target = dimensionKey(model, to).orElse(to);
-      if (!options.contains(target)) {
-        throw DashboardRules.invalid(
-            "drill", "「" + label(model, target) + "」不是「" + label(model, key) + "」可下钻的下级维度");
+      if (!carries(model, datasets, target)) {
+        throw DashboardRules.invalid("drill", "这个组件的数据没有「" + label(model, target) + "」，不能按它下钻");
       }
       return target;
     }
@@ -216,6 +226,55 @@ public final class WidgetQueries {
       throw DashboardRules.invalid("drill", "「" + label(model, key) + "」有多个下级维度，请指定下钻到哪一个");
     }
     return options.get(0);
+  }
+
+  /**
+   * Where the viewer can drill from a widget's current query, or null when the path is full. A
+   * dimension the viewer may not read, or only masked, can neither be clicked nor drilled to: a
+   * masked value cannot be filtered on.
+   */
+  static DrillStep.@Nullable DrillOptions options(
+      Composed composed, SemanticModel model, Collection<String> datasets, Scope scope) {
+    DrillStep.Drill drill = composed.drill();
+    List<DrillStep> path = drill == null ? List.of() : drill.path();
+    if (path.size() >= DrillStep.MAX_DEPTH) {
+      return null;
+    }
+    List<String> shown =
+        composed.query().dimensions().stream()
+            .map(d -> dimensionKey(model, d.dimension()).orElse(d.dimension()))
+            .toList();
+    // 只能沿同一条路径继续下钻。
+    List<String> from =
+        shown.stream()
+            .filter(k -> drill == null || k.equals(drill.at()))
+            .filter(k -> readable(model, datasets, k, scope))
+            .toList();
+    if (from.isEmpty()) {
+      return null;
+    }
+    Set<String> used = new HashSet<>(shown);
+    path.forEach(s -> used.add(s.dimension()));
+    List<String> to =
+        model.dimensions().stream()
+            .filter(d -> !used.contains(d.key()) && readable(model, datasets, d.key(), scope))
+            .sorted(Comparator.comparing(d -> !from.contains(d.parent())))
+            .map(d -> d.key())
+            .toList();
+    return new DrillStep.DrillOptions(from, to);
+  }
+
+  private static boolean readable(
+      SemanticModel model, Collection<String> datasets, String key, Scope scope) {
+    return carries(model, datasets, key)
+        && model
+            .dimension(key)
+            .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+            .isPresent()
+        && datasets.stream()
+            .flatMap(ds -> model.dataset(ds).stream())
+            .flatMap(ds -> ds.fieldForDimension(key).stream())
+            .allMatch(f -> f.sensitivity() <= scope.clearance());
   }
 
   private static String label(SemanticModel model, String key) {

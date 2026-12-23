@@ -71,7 +71,7 @@ final class WidgetPivots {
       queries.replaceRows(result, PivotTable.of(result, pivot).records(), s);
     }
     return new WidgetData(
-        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), notices, pivot);
+        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), notices, pivot, null);
   }
 
   private static @Nullable PivotData layout(

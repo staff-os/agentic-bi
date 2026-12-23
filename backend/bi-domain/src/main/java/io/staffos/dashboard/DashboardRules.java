@@ -139,6 +139,11 @@ public final class DashboardRules {
     validateLayout(w.layout(), field);
     WidgetCalculations.validate(w, field);
     WidgetPivots.validate(w, field);
+    DashboardSpec.Jump jump = w.jump();
+    if (jump != null) {
+      require(!w.textual(), field, "文本组件不能设置跳转");
+      require(!jump.dashboard().isBlank(), field, "请选择要跳转的看板");
+    }
     if (w.textual()) {
       String text = w.text();
       if (text == null || text.isBlank() || text.length() > MAX_TEXT) {
@@ -257,7 +262,8 @@ public final class DashboardRules {
         w.followTime(),
         w.linkage(),
         w.calculations(),
-        w.pivot());
+        w.pivot(),
+        w.jump());
   }
 
   /** "近8周各渠道GMV": time phrase, "各" + dimension names, metric names. */

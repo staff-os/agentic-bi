@@ -1,6 +1,5 @@
 package io.staffos.dashboard;
 
-import io.staffos.analysis.AnalysisCalculations;
 import io.staffos.analysis.AnalysisCalculations.PivotSummary;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -99,6 +98,7 @@ public class DashboardService implements DependentAssetProvider {
    * @param updatedAt last edit
    * @param version optimistic lock version
    * @param rowFiltered dimensions whose values the caller sees only partly (row policies)
+   * @param jumps dashboards its widgets lead to, by id; those the caller cannot open are left out
    */
   public record DashboardView(
       String id,
@@ -114,7 +114,8 @@ public class DashboardService implements DependentAssetProvider {
       String updatedBy,
       Instant updatedAt,
       long version,
-      Map<String, List<String>> rowFiltered) {}
+      Map<String, List<String>> rowFiltered,
+      Map<String, DashboardJumps.JumpTarget> jumps) {}
 
   /**
    * A published version in the history.
@@ -164,6 +165,7 @@ public class DashboardService implements DependentAssetProvider {
    * @param drill the drill-down the data was computed with, or null
    * @param notices calculated fields and subtotals left out of this result, and why
    * @param pivot how to lay the rows out as a crosstab, or null to show them as they are
+   * @param options where the caller can drill next, or null when nowhere
    */
   public record WidgetData(
       QueryResult result,
@@ -172,15 +174,20 @@ public class DashboardService implements DependentAssetProvider {
       boolean timeFollowed,
       DrillStep.@Nullable Drill drill,
       List<String> notices,
-      @Nullable PivotData pivot) {
+      @Nullable PivotData pivot,
+      DrillStep.@Nullable DrillOptions options) {
     public WidgetData {
       notices = List.copyOf(notices);
+    }
+
+    WidgetData withOptions(DrillStep.@Nullable DrillOptions next) {
+      return new WidgetData(result, applied, ignored, timeFollowed, drill, notices, pivot, next);
     }
 
     /** Data without a drill-down. */
     public WidgetData(
         QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {
-      this(result, applied, ignored, timeFollowed, null, List.of(), null);
+      this(result, applied, ignored, timeFollowed, null, List.of(), null, null);
     }
   }
 
@@ -281,7 +288,8 @@ public class DashboardService implements DependentAssetProvider {
         r.updatedBy(),
         r.updatedAt(),
         r.version(),
-        rowFiltered(r.visible(), s));
+        rowFiltered(r.visible(), s),
+        DashboardJumps.targets(store, r, s));
   }
 
   private Map<String, List<String>> rowFiltered(DashboardSpec spec, Scope s) {
@@ -319,7 +327,7 @@ public class DashboardService implements DependentAssetProvider {
         v.publishedBy(),
         v.publishedAt(),
         v.number() == r.publishedVersion(),
-        problems(s, v.content()),
+        problems(s, id, v.content()),
         rowFiltered(v.content(), s));
   }
 
@@ -361,7 +369,7 @@ public class DashboardService implements DependentAssetProvider {
   }
 
   /** What stops this content from being published as it is, in the caller's words. */
-  private List<String> problems(Scope s, DashboardSpec spec) {
+  private List<String> problems(Scope s, String id, DashboardSpec spec) {
     SemanticModel model = semantics.current(s);
     List<String> out = new ArrayList<>();
     for (DimensionFilter f : spec.filters().dimensions()) {
@@ -370,6 +378,10 @@ public class DashboardService implements DependentAssetProvider {
       }
     }
     for (Widget w : spec.widgets()) {
+      String jump = DashboardJumps.problem(store, w, id, s);
+      if (jump != null) {
+        out.add("组件「" + name(w) + "」：" + jump);
+      }
       if (w.query() != null) {
         try {
           compile(w, model, s);
@@ -415,7 +427,7 @@ public class DashboardService implements DependentAssetProvider {
     requireCreate(s);
     DashboardRecord r = editable(s, id);
     checkVersion(r, version);
-    DashboardSpec checked = check(s, draft, r.draft());
+    DashboardSpec checked = check(s, id, draft, r.draft());
     return write(r.withDraft(checked, s.userId(), clock.instant()));
   }
 
@@ -427,7 +439,7 @@ public class DashboardService implements DependentAssetProvider {
       throw new BiException(ErrorCode.INVALID_REQUEST, "看板还没有组件，不能发布");
     }
     // The model may have changed since the draft was saved: compile every widget again.
-    check(s, r.draft(), null);
+    check(s, id, r.draft(), null);
     Instant now = clock.instant();
     DashboardRecord next = r.withPublished(s.userId(), now);
     DashboardVersion v =
@@ -452,7 +464,7 @@ public class DashboardService implements DependentAssetProvider {
     Set<String> taken = new HashSet<>();
     r.draft().widgets().forEach(w -> taken.add(w.id()));
     Widget w = widget.withId(newWidgetId(taken));
-    DashboardSpec next = check(s, r.draft().withWidget(w), r.draft());
+    DashboardSpec next = check(s, id, r.draft().withWidget(w), r.draft());
     return write(r.withDraft(next, s.userId(), clock.instant()));
   }
 
@@ -478,9 +490,10 @@ public class DashboardService implements DependentAssetProvider {
 
   /**
    * Validates, fills in defaults and compiles every widget whose query changed (all of them when
-   * {@code previous} is null) with the editor's permissions.
+   * {@code previous} is null) with the editor's permissions. Jumps are checked the same way.
    */
-  private DashboardSpec check(Scope s, DashboardSpec spec, @Nullable DashboardSpec previous) {
+  private DashboardSpec check(
+      Scope s, String id, DashboardSpec spec, @Nullable DashboardSpec previous) {
     SemanticModel model = semantics.current(s);
     DashboardRules.validate(spec, model);
     List<Widget> widgets = new ArrayList<>();
@@ -491,6 +504,12 @@ public class DashboardService implements DependentAssetProvider {
           before.isPresent() && java.util.Objects.equals(before.get().query(), n.query());
       if (n.query() != null && !unchanged) {
         compile(n, model, s);
+      }
+      boolean sameJump =
+          before.isPresent() && java.util.Objects.equals(before.get().jump(), n.jump());
+      String jump = sameJump ? null : DashboardJumps.problem(store, n, id, s);
+      if (jump != null) {
+        throw DashboardRules.invalid("widgets." + n.id(), "组件「" + name(n) + "」：" + jump);
       }
       widgets.add(n);
     }
@@ -652,22 +671,8 @@ public class DashboardService implements DependentAssetProvider {
       throw DashboardReferences.explain(e, w.query(), model);
     }
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
-    if (w.pivot() != null) {
-      return WidgetPivots.data(queries, s, w, c, model);
-    }
-    if (w.calculations().isEmpty()) {
-      // The cached path: dashboards are opened often with the same filters. Every row up to the
-      // widget's own limit, not the short preview 问数 shows.
-      QueryResult result = queries.page(c.query(), s);
-      return new WidgetData(
-          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of(), null);
-    }
-    // 计算字段每次按查看人的权限取整页重新计算。
-    var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
-    QueryResult result =
-        new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();
-    return new WidgetData(
-        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), usable.notices(), null);
+    return WidgetExecution.run(queries, w, c, base, model, s)
+        .withOptions(WidgetQueries.options(c, model, base.datasets(), s));
   }
 
   /** Values to offer in a dimension filter, limited to the rows the caller may see. */

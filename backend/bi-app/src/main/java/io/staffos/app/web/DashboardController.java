@@ -119,6 +119,7 @@ public class DashboardController {
    * @param drill the drill-down the data was computed with, or null
    * @param notices calculated fields and subtotals left out of this result, and why
    * @param pivot how to lay the rows out as a crosstab, or null to show them as they are
+   * @param options where the caller can drill next, or null when nowhere
    */
   public record DataView(
       QueryResult result,
@@ -127,7 +128,8 @@ public class DashboardController {
       boolean timeFollowed,
       DrillStep.@Nullable Drill drill,
       List<String> notices,
-      DashboardService.@Nullable PivotData pivot) {}
+      DashboardService.@Nullable PivotData pivot,
+      DrillStep.@Nullable DrillOptions options) {}
 
   /**
    * What the caller may do, so the UI can hide actions instead of failing them.
@@ -328,6 +330,13 @@ public class DashboardController {
   private static DataView view(WidgetData d, Scope scope) {
     QueryResult r = Access.canSeeSql(scope) ? d.result() : QueryController.masked(d.result());
     return new DataView(
-        r, d.applied(), d.ignored(), d.timeFollowed(), d.drill(), d.notices(), d.pivot());
+        r,
+        d.applied(),
+        d.ignored(),
+        d.timeFollowed(),
+        d.drill(),
+        d.notices(),
+        d.pivot(),
+        d.options());
   }
 }

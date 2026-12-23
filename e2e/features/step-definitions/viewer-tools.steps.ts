@@ -12,6 +12,28 @@ When('I choose {string}', async function (this: BiWorld, label: string) {
   await this.page.getByRole('button', { name: label, exact: true }).click()
 })
 
+When(
+  'I let the widget {string} open the dashboard {string}',
+  async function (this: BiWorld, title: string, target: string) {
+    await this.page
+      .getByRole('group', { name: `${title}的布局` })
+      .getByRole('button', { name: '编辑', exact: true })
+      .click()
+    const dialog = this.page.getByRole('dialog', { name: '编辑组件' })
+    const field = dialog.getByLabel('点击后可打开的看板')
+    await field.selectOption({ label: target }, { timeout: DATA_TIMEOUT })
+    await expect(dialog.getByText('打开时会带上当前的时间、筛选和点击的取值。')).toBeVisible()
+    await dialog.locator('button[type=submit]').click()
+    await expect(dialog).toBeHidden()
+  },
+)
+
+Then('the jump should say {string}', async function (this: BiWorld, text: string) {
+  await expect(this.page.getByRole('status').filter({ hasText: text })).toBeVisible({
+    timeout: DATA_TIMEOUT,
+  })
+})
+
 Then('the dashboard should say {string}', async function (this: BiWorld, text: string) {
   await expect(this.page.locator('.db-status')).toContainText(text, { timeout: DATA_TIMEOUT })
 })

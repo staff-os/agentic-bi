@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { stateFor, type DashboardSpec, type FilterState, type Widget } from './dashboard'
+import {
+  dataRequest,
+  stateFor,
+  type DashboardSpec,
+  type FilterState,
+  type Widget,
+} from './dashboard'
 import {
   AUTO_REFRESH,
   MAX_VIEW,
   autoRefreshLabel,
   breadcrumb,
-  childrenOf,
   dashboardLink,
   decodeView,
   drillDown,
@@ -84,23 +89,32 @@ describe('automatic reload', () => {
 })
 
 describe('drill-down', () => {
-  it('finds child dimensions from the semantic layer', () => {
-    expect(childrenOf(catalog, 'area')).toEqual([{ key: 'province', name: '省份' }])
-    expect(childrenOf(catalog, 'channel')).toEqual([])
-    expect(childrenOf(null, 'area')).toEqual([])
+  it('offers finer dimensions first, then any other the server allows', () => {
+    const options = { from: ['area'], to: ['province', 'channel', 'unknown'] }
+    expect(drillTargets(catalog, options, 'area')).toEqual({
+      finer: [{ key: 'province', name: '省份' }],
+      other: [{ key: 'channel', name: '渠道' }],
+    })
+    // 城市不是大区的直接下级，仍可以直接展开。
+    expect(drillTargets(catalog, { from: ['area'], to: ['city'] }, 'area').other).toEqual([
+      { key: 'city', name: '城市' },
+    ])
+    const none = { finer: [], other: [] }
+    expect(drillTargets(catalog, options, 'channel')).toEqual(none)
+    expect(drillTargets(catalog, null, 'area')).toEqual(none)
+    expect(drillTargets(null, options, 'area')).toEqual(none)
+    expect(drillDown([], 'area', '华东', 'province')).toEqual([
+      { dimension: 'area', value: '华东', to: 'province' },
+    ])
   })
 
-  it('offers a drill only on the dimension the widget shows now', () => {
-    const bar = widget('w1', 'bar', 'area')
-    expect(drillTargets(catalog, bar, [], 'area')).toEqual([{ key: 'province', name: '省份' }])
-    expect(drillTargets(catalog, bar, [], 'province')).toEqual([])
-    expect(drillTargets(catalog, widget('w2', 'kpi'), [], 'area')).toEqual([])
-    const one = drillDown([], 'area', '华东', 'province')
-    expect(one).toEqual([{ dimension: 'area', value: '华东', to: 'province' }])
-    expect(drillTargets(catalog, bar, one, 'province')).toEqual([{ key: 'city', name: '城市' }])
-    expect(drillTargets(catalog, bar, one, 'area')).toEqual([])
-    const three = drillDown(drillDown(one, 'province', '浙江', 'city'), 'city', '杭州', 'x')
-    expect(drillTargets(catalog, bar, three, 'x')).toEqual([])
+  it('sends the chosen dimension with requests, exports and links', () => {
+    const path = drillDown([], 'area', '华东', 'channel')
+    const state = { ...base, drill: { w1: path } }
+    expect(dataRequest(state, { widget: 'w1' }).drill).toEqual(path)
+    expect(exportRequest(state, false).drill).toEqual({ w1: path })
+    const link = encodeView(state, spec) ?? ''
+    expect(decodeView(link, spec, base).state.drill).toEqual({ w1: path })
   })
 
   it('keeps one path per widget and shows a breadcrumb', () => {
@@ -178,7 +192,7 @@ describe('links', () => {
       time: { relative: 'last_n_days', n: 7 },
       dimensions: { area: ['华东'] },
       linkage: { area: ['华南'] },
-      drill: { w1: [{ dimension: 'area', value: '华东' }] },
+      drill: { w1: [{ dimension: 'area', value: '华东', to: 'province' }] },
     })
   })
 
@@ -233,7 +247,7 @@ describe('export', () => {
       time: { relative: 'last_week' },
       dimensions: { area: [] },
       linkage: { area: ['华东'] },
-      drill: { w1: [{ dimension: 'area', value: '华东' }] },
+      drill: { w1: [{ dimension: 'area', value: '华东', to: 'province' }] },
     })
     expect(exportRequest({ dimensions: {}, linkage: {} }, true)).toEqual({
       dimensions: {},

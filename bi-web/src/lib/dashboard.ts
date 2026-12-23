@@ -73,6 +73,15 @@ export interface Widget {
   calculations?: Calculation[]
   /** Only for crosstabs. */
   pivot?: PivotSetting
+  /** The dashboard this widget leads to. */
+  jump?: { dashboard: string }
+}
+
+/** A dashboard to jump to, with the filters that can take over what the viewer looks at. */
+export interface JumpTarget {
+  title: string
+  time: boolean
+  dimensions: string[]
 }
 
 export interface DashboardSpec {
@@ -117,6 +126,8 @@ export interface DashboardView {
   updatedAt: string
   version: number
   rowFiltered: Record<string, string[]>
+  /** Dashboards the widgets lead to, by id; only those the caller can open. */
+  jumps?: Record<string, JumpTarget>
 }
 
 /** One publish in a dashboard's history. */
@@ -141,7 +152,7 @@ export interface VersionView {
   rowFiltered: Record<string, string[]>
 }
 
-/** One drill-down step: the value clicked and, once resolved, the finer dimension shown next. */
+/** One drill-down step: the value clicked and, once resolved, the dimension shown next. */
 export interface DrillStep {
   dimension: string
   value: string
@@ -159,6 +170,8 @@ export interface DataView {
   notices?: string[]
   /** The crosstab layout of this result; absent when it is shown as plain rows. */
   pivot?: { column: string; rows: string[]; flipped: boolean; summaries: Summary[] } | null
+  /** Where the viewer can drill next: values of `from`, shown by any of `to`. */
+  options?: { from: string[]; to: string[] } | null
 }
 
 export interface QuestionWidget {
@@ -299,9 +312,13 @@ export function dataRequest(
   if (options.refresh) body.refresh = true
   if (options.draft) body.draft = true
   const path = options.widget ? state.drill?.[options.widget] : undefined
-  if (path && path.length > 0)
-    body.drill = path.map((s) => ({ dimension: s.dimension, value: s.value }))
+  if (path && path.length > 0) body.drill = path.map(plainStep)
   return body
+}
+
+/** A drill-down step as requests and links carry it. */
+export function plainStep(s: DrillStep): DrillStep {
+  return { dimension: s.dimension, value: s.value, ...(s.to ? { to: s.to } : {}) }
 }
 
 /**
@@ -473,6 +490,8 @@ export interface WidgetForm {
   pivotColumn: string
   pivotTotal: boolean
   pivotFlipped: boolean
+  /** The dashboard to jump to; empty for none. */
+  jump: string
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
   keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & {
     rawFilters?: FilterNode
@@ -509,6 +528,7 @@ export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
     pivotColumn: '',
     pivotTotal: true,
     pivotFlipped: false,
+    jump: '',
   }
 }
 
@@ -526,7 +546,8 @@ function pivotOf(f: WidgetForm): Pick<Widget, 'pivot'> {
 
 const RANGE_BY_KEY = new Map(TIME_OPTIONS.map((o) => [o.key, o.range]))
 
-function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
+/** The conditions of a filter that all must hold; null when some are alternatives. */
+export function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
   if (!n) return []
   if (n.field) return [{ field: n.field, op: n.op ?? '', value: n.value }]
   if (n.or) return null
@@ -573,6 +594,7 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.layout = w.layout
   f.followTime = w.followTime
   f.linkage = w.linkage
+  f.jump = w.jump?.dashboard ?? ''
   if (w.pivot) {
     f.pivotColumn = w.pivot.column
     f.pivotTotal = w.pivot.total
@@ -644,7 +666,7 @@ function withoutFields(node: FilterNode, fields: Set<string>): FilterNode | null
 
 /** The widget for a valid form. */
 export function formToWidget(f: WidgetForm, id: string): Widget {
-  const base = {
+  const base: Pick<Widget, 'id' | 'kind' | 'title' | 'layout' | 'pivot' | 'jump'> = {
     id,
     kind: f.kind,
     title: f.title.trim(),
@@ -654,6 +676,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   if (f.kind === 'text') {
     return { ...base, text: f.text, followTime: false, linkage: false }
   }
+  if (f.jump) base.jump = { dashboard: f.jump }
   if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
   const query: SemanticQuery = {
     version: 'semq/v1',

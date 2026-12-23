@@ -1390,6 +1390,12 @@
           "id" : {
             "type" : "string"
           },
+          "jumps" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/JumpTarget"
+            },
+            "type" : "object"
+          },
           "owner" : {
             "type" : "string"
           },
@@ -1581,6 +1587,9 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "options" : {
+            "$ref" : "#/components/schemas/DrillOptions"
           },
           "pivot" : {
             "$ref" : "#/components/schemas/PivotData"
@@ -2081,6 +2090,23 @@
           "path" : {
             "items" : {
               "$ref" : "#/components/schemas/DrillStep"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DrillOptions" : {
+        "properties" : {
+          "from" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "to" : {
+            "items" : {
+              "type" : "string"
             },
             "type" : "array"
           }
@@ -3339,6 +3365,31 @@
         "type" : "object"
       },
       "JsonNode" : { },
+      "Jump" : {
+        "properties" : {
+          "dashboard" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JumpTarget" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "time" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "KeyName" : {
         "properties" : {
           "key" : {
@@ -7634,6 +7685,9 @@
           },
           "id" : {
             "type" : "string"
+          },
+          "jump" : {
+            "$ref" : "#/components/schemas/Jump"
           },
           "kind" : {
             "type" : "string"

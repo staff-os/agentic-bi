@@ -19,6 +19,7 @@ import {
   Send,
   SlidersHorizontal,
   Trash2,
+  Undo2,
 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
@@ -43,6 +44,7 @@ import {
   type Height,
   type Visibility,
   type Widget,
+  type DataView,
 } from '../../lib/dashboard'
 import {
   AUTO_REFRESH,
@@ -57,6 +59,7 @@ import {
 import { formatTime } from '../../lib/datasource'
 import type { DataFreshness } from '../../lib/freshness'
 import { alertFromWidget, newSubscription } from '../../lib/monitor'
+import { arrivalAt, contextOf, type Arrival } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
 import { SubscribeDialog } from '../monitor/SubscribeDialog'
@@ -81,6 +84,9 @@ export function DashboardPage({
   onBack,
   onAsk,
   initialView = null,
+  initialNotice = null,
+  cameFrom = null,
+  onJump,
 }: {
   id: string
   me: string
@@ -91,10 +97,16 @@ export function DashboardPage({
   onAsk: (question: string) => void
   /** The view parameter of the link the page was opened with, applied once on load. */
   initialView?: string | null
+  /** What a jump from another dashboard brought along. */
+  initialNotice?: { ok: boolean; text: string } | null
+  /** The dashboard the viewer jumped from, and how to go back to it. */
+  cameFrom?: { title: string; back: () => void } | null
+  /** Opens another dashboard, remembering this one's title and view. */
+  onJump: (to: Arrival, from: { title: string; view: string }) => void
 }) {
   const [view, setView] = useState<DashboardView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
+  const [notice, setNotice] = useState(initialNotice)
   const [page, setPage] = useState('首页')
   const [preview, setPreview] = useState<Widget[] | null>(null)
   const [editing, setEditing] = useState(false)
@@ -379,6 +391,23 @@ export function DashboardPage({
   // What the server holds for the version being shown; requests may only use its filters.
   const stored = editing ? (view.draft ?? null) : visibleSpec(view)
 
+  /** The dashboard a widget leads to, for viewers who can open it. */
+  const jumpOf = (w: Widget) => {
+    const to = w.jump?.dashboard
+    const target = to ? view.jumps?.[to] : undefined
+    if (editing || !viewed || !to || !target) return undefined
+    return {
+      title: target.title,
+      open: (data: DataView, picked: { dimension: string; value: string } | null) => {
+        const context = contextOf(w, viewed, stateFor(state, viewed), data, picked)
+        onJump(arrivalAt(to, target, viewed.title, context, catalog), {
+          title: viewed.title,
+          view: viewParam ?? '',
+        })
+      },
+    }
+  }
+
   const toolbar = (w: Widget, i: number) => {
     if (!editing || !draft) return undefined
     const idx = draft.widgets.findIndex((x) => x.id === w.id)
@@ -517,6 +546,19 @@ export function DashboardPage({
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           <span>看板</span>
+        </Button>
+      )}
+
+      {cameFrom && !editing && !presenting && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="w-fit gap-1.5"
+          onPress={cameFrom.back}
+        >
+          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>返回「{cameFrom.title}」</span>
         </Button>
       )}
 
@@ -999,6 +1041,7 @@ export function DashboardPage({
                 ? undefined
                 : (path) => setState((s) => ({ ...s, drill: withDrill(s.drill, w.id, path) }))
             }
+            jump={jumpOf(w)}
             onFreshness={onFreshness}
             onAlert={
               !editing && canSubscribe && catalog && w.kind === 'kpi'
@@ -1082,6 +1125,7 @@ export function DashboardPage({
       {(dialog?.kind === 'new' || dialog?.kind === 'edit') && draft && catalog && (
         <WidgetDialog
           catalog={catalog}
+          dashboardId={id}
           initial={dialog.kind === 'edit' ? dialog.widget : null}
           id={dialog.kind === 'edit' ? dialog.widget.id : newWidgetId(draft.widgets)}
           onSave={(w) => {

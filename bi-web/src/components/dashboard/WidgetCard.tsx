@@ -3,6 +3,7 @@ import {
   BellPlus,
   ChevronRight,
   Code2,
+  ExternalLink,
   Download,
   MessageSquarePlus,
   MoreHorizontal,
@@ -26,7 +27,7 @@ import {
   type FilterState,
   type Widget,
 } from '../../lib/dashboard'
-import { breadcrumb, drillDown, drillTargets } from '../../lib/dashboardView'
+import { breadcrumb, drillDown, drillTargets, type DrillTargets } from '../../lib/dashboardView'
 import type { DataFreshness } from '../../lib/freshness'
 import { formatCell } from '../../lib/format'
 import type { Catalog } from '../../lib/types'
@@ -34,6 +35,7 @@ import { Chart } from '../Chart'
 import { FreshnessNote } from '../FreshnessNote'
 import { PivotTable } from '../PivotTable'
 import { ResultTable } from '../ResultTable'
+import { BiSelect } from '../ui'
 
 interface Loaded {
   key: string
@@ -63,6 +65,7 @@ export function WidgetCard({
   onAsk,
   onAlert,
   onDrill,
+  jump,
   onFreshness,
   toolbar,
 }: {
@@ -88,6 +91,11 @@ export function WidgetCard({
   onAlert?: () => void
   /** Sets this widget's drill-down path; absent where drilling is not offered (editing). */
   onDrill?: (path: DrillStep[]) => void
+  /** The dashboard this widget leads to; absent when there is none the viewer can open. */
+  jump?: {
+    title: string
+    open: (data: DataView, picked: { dimension: string; value: string } | null) => void
+  }
   /** Reports the datasets' freshness of the loaded data (empty on error). */
   onFreshness?: (widget: string, list: DataFreshness[]) => void
   toolbar?: React.ReactNode
@@ -100,7 +108,9 @@ export function WidgetCard({
   const [pick, setPick] = useState<{
     dimension: string
     value: string
-    targets: { key: string; name: string }[]
+    targets: DrillTargets
+    /** The click already filtered the dashboard; the menu only adds what else it can do. */
+    linked: boolean
   } | null>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   // Only a click on 刷新 skips the cache, not every later filter change.
@@ -191,14 +201,23 @@ export function WidgetCard({
   // A drilled widget shows a finer dimension than the dashboard links on: it only drills further.
   const canLink = widget.linkage && path.length === 0
 
-  /** A click on a value: offer the drill-down when there is one, otherwise link. */
+  /**
+   * A click on a value: link at once, unless a finer level or another dashboard is at hand, which
+   * the viewer chooses between. Other dimensions to drill to are offered either way.
+   */
   const choose = (dimension: string, value: string) => {
-    const targets = onDrill ? drillTargets(catalog, widget, path, dimension) : []
-    if (targets.length === 0) {
-      if (canLink) onPick(dimension, value)
-      return
+    const targets = drillTargets(catalog, onDrill ? data?.options : null, dimension)
+    const ask = targets.finer.length > 0 || jump !== undefined
+    if (canLink && !ask) {
+      onPick(dimension, value)
+      // 再次点击已选的值是取消筛选。
+      if (targets.other.length === 0 || state.linkage[dimension]?.includes(value)) {
+        setPick(null)
+        return
+      }
     }
-    setPick({ dimension, value, targets })
+    if (ask || targets.other.length > 0)
+      setPick({ dimension, value, targets, linked: canLink && !ask })
   }
 
   const exportCsv = async () => {
@@ -290,6 +309,23 @@ export function WidgetCard({
                     <span>在问数中追问</span>
                   </button>
                 </li>
+                {jump && (
+                  <li role="none">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!data}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary disabled:cursor-not-allowed disabled:opacity-45"
+                      onClick={() => {
+                        setMenu(false)
+                        if (data) jump.open(data, null)
+                      }}
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      <span>打开「{jump.title}」</span>
+                    </button>
+                  </li>
+                )}
                 {onAlert && (
                   <li role="none">
                     <button
@@ -365,7 +401,14 @@ export function WidgetCard({
         <DrillMenu
           value={pick.value}
           targets={pick.targets}
-          canLink={canLink}
+          canLink={canLink && !pick.linked}
+          passive={pick.linked}
+          jump={jump?.title}
+          onJump={() => {
+            const { dimension, value } = pick
+            setPick(null)
+            if (data) jump?.open(data, { dimension, value })
+          }}
           onDrill={(to) => {
             setPick(null)
             onDrill?.(drillDown(path, pick.dimension, pick.value, to))
@@ -411,7 +454,7 @@ export function WidgetCard({
             data={data}
             picked={linked}
             compact={version !== undefined}
-            clickable={canLink || (!!onDrill && path.length < 3)}
+            clickable={canLink || (!!onDrill && !!data.options) || !!jump}
             onPick={(column, value) => {
               const dim = dimensionOf(data.result.columns.find((c) => c.name === column))
               if (dim) choose(dim, value)
@@ -471,24 +514,41 @@ export function WidgetCard({
   )
 }
 
-/** What a clicked value can do: drill into a finer dimension, or filter the dashboard. */
+/** Other dimensions offered as buttons; more than that go into a list. */
+const MAX_BUTTONS = 4
+
+const MENU_BUTTON =
+  'cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground'
+
+/** What a clicked value can do: drill, open another dashboard, or filter this one. */
 function DrillMenu({
   value,
   targets,
   canLink,
+  passive,
+  jump,
   onDrill,
   onLink,
+  onJump,
   onClose,
 }: {
   value: string
-  targets: { key: string; name: string }[]
+  targets: DrillTargets
   canLink: boolean
+  /** Shown beside a click that already did its work: leave the focus where it is. */
+  passive: boolean
+  /** Title of the dashboard to jump to. */
+  jump?: string
+  onJump: () => void
   onDrill: (to: string) => void
   onLink: () => void
   onClose: () => void
 }) {
-  const first = useRef<HTMLButtonElement>(null)
-  useEffect(() => first.current?.focus(), [])
+  const group = useRef<HTMLDivElement>(null)
+  const [to, setTo] = useState(targets.other[0]?.key ?? '')
+  useEffect(() => {
+    if (!passive) group.current?.querySelector('button')?.focus()
+  }, [passive])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -498,28 +558,49 @@ function DrillMenu({
   }, [onClose])
   return (
     <div
+      ref={group}
       className="drill-menu mb-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-accent/25 bg-accent-soft/50 px-3 py-2 text-xs"
       role="group"
       aria-label={`对「${value}」的操作`}
     >
       <strong className="mr-1 text-foreground">{value}</strong>
-      {targets.map((t, i) => (
-        <button
-          type="button"
-          key={t.key}
-          ref={i === 0 ? first : undefined}
-          onClick={() => onDrill(t.key)}
-          className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
-        >
+      {targets.finer.map((t) => (
+        <button type="button" key={t.key} onClick={() => onDrill(t.key)} className={MENU_BUTTON}>
           下钻到 {t.name}
         </button>
       ))}
+      {targets.other.length <= MAX_BUTTONS ? (
+        targets.other.map((t) => (
+          <button type="button" key={t.key} onClick={() => onDrill(t.key)} className={MENU_BUTTON}>
+            按 {t.name} 展开
+          </button>
+        ))
+      ) : (
+        <>
+          <BiSelect
+            size="sm"
+            aria-label="其他维度"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          >
+            {targets.other.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.name}
+              </option>
+            ))}
+          </BiSelect>
+          <button type="button" onClick={() => onDrill(to)} className={MENU_BUTTON}>
+            按此维度展开
+          </button>
+        </>
+      )}
+      {jump && (
+        <button type="button" onClick={onJump} className={MENU_BUTTON}>
+          打开「{jump}」
+        </button>
+      )}
       {canLink && (
-        <button
-          type="button"
-          onClick={onLink}
-          className="cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:border-accent/40 hover:bg-accent-soft hover:text-accent-soft-foreground"
-        >
+        <button type="button" onClick={onLink} className={MENU_BUTTON}>
           按「{value}」筛选看板
         </button>
       )}
@@ -528,7 +609,7 @@ function DrillMenu({
         className="link ml-auto cursor-pointer border-0 bg-transparent px-1.5 py-0.5 text-xs text-muted hover:text-foreground"
         onClick={onClose}
       >
-        取消
+        {passive ? '关闭' : '取消'}
       </button>
     </div>
   )

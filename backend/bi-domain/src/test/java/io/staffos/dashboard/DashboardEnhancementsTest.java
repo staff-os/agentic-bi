@@ -128,8 +128,10 @@ class DashboardEnhancementsTest {
                     "{\"drill\":[{\"dimension\":\"a\",\"value\":\"1\"},"
                         + "{\"dimension\":\"b\",\"value\":\"2\"},"
                         + "{\"dimension\":\"c\",\"value\":\"3\"},"
-                        + "{\"dimension\":\"d\",\"value\":\"4\"}]}")))
-        .hasMessage("最多下钻 3 层");
+                        + "{\"dimension\":\"d\",\"value\":\"4\"},"
+                        + "{\"dimension\":\"e\",\"value\":\"5\"},"
+                        + "{\"dimension\":\"f\",\"value\":\"6\"}]}")))
+        .hasMessage("最多下钻 5 层");
     assertThatThrownBy(
             () -> codec.state(codec.tree("{\"drill\":[{\"dimension\":\"a\",\"level\":\"1\"}]}")))
         .hasMessageContaining("不支持字段 level");
@@ -211,7 +213,7 @@ class DashboardEnhancementsTest {
     assertThat(
             message(() ->
                 service.data(ADMIN, id, "w1", drill(step("area", "华东"), step("channel", "直播")))))
-        .isEqualTo("下钻路径不连续：「渠道」不是上一层的下级维度");
+        .isEqualTo("下钻路径不连续：「渠道」不是上一层展示的维度");
     assertThat(
             message(() ->
                 service.data(ADMIN, id, "w1", drill(step("area", "华东"), step("province", "上海")))))
@@ -220,19 +222,130 @@ class DashboardEnhancementsTest {
         .isEqualTo("下钻的取值不能为空");
     assertThat(
             message(
-                () -> service.data(ADMIN, id, "w1", drill(new DrillStep("area", "华东", "channel")))))
-        .isEqualTo("「渠道」不是「大区」可下钻的下级维度");
+                () -> service.data(ADMIN, id, "w1", drill(new DrillStep("area", "华东", "area")))))
+        .isEqualTo("「大区」已在展示或已经下钻过，请选择其他维度");
+    assertThat(
+            message(
+                () -> service.data(ADMIN, id, "w1", drill(new DrillStep("area", "华东", "missing")))))
+        .isEqualTo("这个组件的数据没有「missing」，不能按它下钻");
     assertThat(
             message(() ->
                 service.data(
                     ADMIN,
                     id,
                     "w1",
-                    drill(step("a", "1"), step("b", "2"), step("c", "3"), step("d", "4")))))
-        .isEqualTo("最多下钻 3 层");
+                    drill(
+                        step("a", "1"),
+                        step("b", "2"),
+                        step("c", "3"),
+                        step("d", "4"),
+                        step("e", "5"),
+                        step("f", "6")))))
+        .isEqualTo("最多下钻 5 层");
     // Naming the child explicitly works the same as leaving it out.
     assertThat(service.data(ADMIN, id, "w1", drill(new DrillStep("大区", "华东", "省份"))).drill().at())
         .isEqualTo("province");
+  }
+
+  @Test
+  void anyOtherDimensionOfTheDataCanBeDrilledTo() {
+    String id = published(ADMIN, weekly(0, fx.widget("w1", "bar", GMV_BY_AREA)));
+    WidgetData all = service.data(ADMIN, id, "w1", FilterState.NONE);
+    assertThat(all.options()).isNotNull();
+    assertThat(all.options().from()).containsExactly("area");
+    assertThat(all.options().to())
+        .startsWith("province")
+        .contains("channel")
+        .doesNotContain("area");
+
+    WidgetData channels =
+        service.data(ADMIN, id, "w1", drill(new DrillStep("area", "华东", "channel")));
+    assertThat(channels.drill().at()).isEqualTo("channel");
+    assertThat(values(channels, "channel")).contains("直播").doesNotContain("华东");
+    assertThat(channels.options().from()).containsExactly("channel");
+    assertThat(channels.options().to()).contains("province").doesNotContain("area", "channel");
+
+    // 继续下钻时，之前点过的取值都保留。
+    WidgetData provinces =
+        service.data(
+            ADMIN,
+            id,
+            "w1",
+            drill(
+                new DrillStep("area", "华东", "channel"),
+                new DrillStep("channel", "直播", "province")));
+    assertThat(values(provinces, "province")).isNotEmpty().allMatch(EAST::contains);
+    assertThat(
+            message(() ->
+                service.data(
+                    ADMIN,
+                    id,
+                    "w1",
+                    drill(
+                        new DrillStep("area", "华东", "channel"),
+                        new DrillStep("channel", "直播", "area")))))
+        .isEqualTo("「大区」已在展示或已经下钻过，请选择其他维度");
+    // 指标卡没有可以点击的取值。
+    String kpi = published(ADMIN, weekly(0, fx.widget("w1", "kpi", GMV_LAST_WEEK)));
+    assertThat(service.data(ADMIN, kpi, "w1", FilterState.NONE).options()).isNull();
+  }
+
+  // ------------------------------------------------------------------ jumps
+
+  private static Widget leading(Widget w, String to) {
+    return new Widget(
+        w.id(),
+        w.kind(),
+        w.title(),
+        w.query(),
+        w.text(),
+        w.layout(),
+        w.followTime(),
+        w.linkage(),
+        w.calculations(),
+        w.pivot(),
+        new DashboardSpec.Jump(to));
+  }
+
+  @Test
+  void aWidgetLeadsOnlyToDashboardsTheViewerCanOpen() {
+    String target = published(ADMIN, weekly(0, fx.widget("w1", "bar", GMV_BY_CHANNEL)));
+    String id = published(ADMIN, weekly(0, leading(fx.widget("w1", "bar", GMV_BY_AREA), target)));
+    assertThat(service.get(ALICE, id).jumps()).containsOnlyKeys(target);
+    var jump = service.get(ALICE, id).jumps().get(target);
+    assertThat(jump.time()).isTrue();
+    assertThat(jump.dimensions()).contains("area");
+    // 内容往返不丢失跳转设置。
+    DashboardSpec spec = service.get(ADMIN, id).published();
+    DashboardCodec codec = new DashboardCodec(fx.queries.parser());
+    assertThat(codec.read(codec.write(spec))).isEqualTo(spec);
+
+    service.setVisibility(ADMIN, target, DashboardRecord.Visibility.PRIVATE);
+    assertThat(service.get(ALICE, id).jumps()).isEmpty();
+    assertThat(service.get(ADMIN, id).jumps()).containsOnlyKeys(target);
+
+    // 目标删除后，看板照常打开和修改，重新发布时才要求处理。
+    service.delete(ADMIN, target);
+    assertThat(service.get(ADMIN, id).jumps()).isEmpty();
+    var record = service.get(ADMIN, id);
+    long version = service.save(ADMIN, id, record.version(), record.draft()).version();
+    assertThat(message(() -> service.publish(ADMIN, id, version))).endsWith("要跳转的看板不存在或你没有查看权限");
+  }
+
+  @Test
+  void jumpsAreCheckedWhenTheyAreSet() {
+    String id = published(ADMIN, weekly(0, fx.widget("w1", "bar", GMV_BY_AREA)));
+    long version = service.get(ADMIN, id).version();
+    Widget w = fx.widget("w1", "bar", GMV_BY_AREA);
+    assertThat(message(() -> service.save(ADMIN, id, version, weekly(0, leading(w, id)))))
+        .endsWith("不能跳转到当前看板");
+    assertThat(message(() -> service.save(ADMIN, id, version, weekly(0, leading(w, "db_none")))))
+        .endsWith("要跳转的看板不存在或你没有查看权限");
+    String draft = service.create(ADMIN, "只有草稿", null).id();
+    assertThat(message(() -> service.save(ADMIN, id, version, weekly(0, leading(w, draft)))))
+        .endsWith("要跳转的看板还没有发布");
+    Widget text = leading(DashboardFixture.text("t1", "说明"), draft);
+    assertThat(message(() -> DashboardRules.validateWidget(text))).isEqualTo("文本组件不能设置跳转");
   }
 
   @Test

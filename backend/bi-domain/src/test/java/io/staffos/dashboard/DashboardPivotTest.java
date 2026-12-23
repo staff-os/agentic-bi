@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.within;
 
 import io.staffos.analysis.AnalysisCalculations.PivotSummary;
 import io.staffos.analysis.AnalysisLayout.Calculation;
+import io.staffos.common.BiException;
 import io.staffos.common.mask.MaskPattern;
 import io.staffos.dashboard.DashboardRecord.Visibility;
 import io.staffos.dashboard.DashboardService.PivotData;
@@ -47,7 +48,7 @@ class DashboardPivotTest {
   private static Widget pivot(DashboardFixture fx, String query, Pivot p, Calculation... calcs) {
     Widget w = fx.widget("w1", "pivot", query);
     return new Widget(
-        "w1", "pivot", "渠道交叉表", w.query(), null, w.layout(), true, true, List.of(calcs), p);
+        "w1", "pivot", "渠道交叉表", w.query(), null, w.layout(), true, true, List.of(calcs), p, null);
   }
 
   private static String published(DashboardFixture fx, Widget... widgets) {
@@ -265,6 +266,25 @@ class DashboardPivotTest {
     assertThat(masked.service.data(ADMIN, id, "w1", FilterState.NONE).pivot()).isNotNull();
   }
 
+  @Test
+  void restrictedDimensionsAreNotOfferedForDrilling() {
+    // 既不能从脱敏的取值下钻，也不列出看不到的维度。
+    DashboardFixture restricted =
+        new DashboardFixture(DatasetPolicies.NONE, DashboardPivotTest::sensitiveChannel);
+    String byArea =
+        "{'metrics':['gmv'],'dimensions':['area'],'time':{'range':{'relative':'last_week'}}}";
+    String id = published(restricted, restricted.widget("w1", "bar", byArea));
+    var alice = restricted.service.data(ALICE, id, "w1", FilterState.NONE).options();
+    assertThat(alice.from()).containsExactly("area");
+    assertThat(alice.to()).contains("province").doesNotContain("channel");
+    assertThat(restricted.service.data(ADMIN, id, "w1", FilterState.NONE).options().to())
+        .contains("channel");
+    var step = new DrillStep("area", "华东", "channel");
+    FilterState forced = FilterState.NONE.withDrill(List.of(step));
+    assertThatThrownBy(() -> restricted.service.data(ALICE, id, "w1", forced))
+        .isInstanceOf(BiException.class);
+  }
+
   private static SemanticModel sensitiveChannel(SemanticModel m) {
     Dataset ds = m.dataset("ds_trade").orElseThrow();
     List<DatasetField> fields =
@@ -319,7 +339,8 @@ class DashboardPivotTest {
         "不能使用别名或层级");
     Widget table = fx.widget("w1", "table", QUERY);
     refused(
-        new Widget("w1", "table", "", table.query(), null, null, true, true, List.of(), BY_CHANNEL),
+        new Widget(
+            "w1", "table", "", table.query(), null, null, true, true, List.of(), BY_CHANNEL, null),
         "只有交叉表组件");
   }
 

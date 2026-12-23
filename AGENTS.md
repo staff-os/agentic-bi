@@ -72,7 +72,7 @@
 
 修改看板取数、行数上限或结果缓存时，回归 DashboardRowsTest、DashboardApiTest、MonitorServiceTest、dashboard.test.ts 和 @dashboard-rows。看板按组件上限取整页数据，问数预览行数保持不变。
 
-第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，修改交叉表另跑 DashboardPivotTest 和 MonitorServiceTest：页面 `pivotMatrix` 与后端 `PivotTable` 的行列必须一致，脱敏维度不得排成交叉表。修改计算字段的图表时另跑 calculationCharts.test.ts，前端 `calculationProblem` 与后端 `WidgetCalculations` 的条件必须一致。定时发布使用隔离元数据库和测试时钟。
+第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，修改交叉表另跑 DashboardPivotTest 和 MonitorServiceTest：页面 `pivotMatrix` 与后端 `PivotTable` 的行列必须一致，脱敏维度不得排成交叉表。修改计算字段的图表时另跑 calculationCharts.test.ts，前端 `calculationProblem` 与后端 `WidgetCalculations` 的条件必须一致。修改下钻或看板跳转时另跑 DashboardEnhancementsTest、dashboardView.test.ts、dashboardJump.test.ts 和 `viewer-tools.feature`：可下钻的维度只能由服务端按查看人权限给出，查看人打不开的目标看板不得透露名称，没有带入的筛选必须说明。定时发布使用隔离元数据库和测试时钟。
 
 看板发布、草稿或版本历史相关改动回归 DashboardVersionsTest、DashboardVersionApiTest、DashboardVersionMigrationTest 和 @dashboard-versions。历史内容须原样保存（含计算字段），恢复只能写入草稿，不得直接改变已发布内容。`QueryParser` 须继续接受旧协议名 `sq/1`，否则升级前保存的看板无法打开。
 
