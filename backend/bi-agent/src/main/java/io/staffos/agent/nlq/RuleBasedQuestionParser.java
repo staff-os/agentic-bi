@@ -2,7 +2,6 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.QueryParser;
-import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.VerifiedQuery;
@@ -146,7 +145,11 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
   private static ParseOutcome.@Nullable Clarify unsupported(
       Mentions m, @Nullable QuestionFrame previous, SemanticModel model, Scope scope) {
-    return m.said().metrics().isEmpty() ? null : Unsupported.find(asked(m, previous), model, scope);
+    // 新话题未提及指标时，不能拿上一轮的指标判断计量要求。
+    if ((previous == null && m.metrics().isEmpty()) || m.said().metrics().isEmpty()) {
+      return null;
+    }
+    return Unsupported.find(asked(m, previous), model, scope);
   }
 
   /** The message with what the answer would take over from the previous one. */
@@ -221,13 +224,21 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     }
     StringBuilder rest = new StringBuilder(unread);
     Conditions.blank(rest, start, start + span.length());
-    return Leftover.words(rest.toString(), rest.length()).isEmpty();
+    return Leftover.words(rest.toString()).isEmpty();
   }
 
   /** Whether a model's query takes in everything the question says that the rules recognized. */
-  boolean stated(String question, SemanticModel model, Scope scope, SemanticQuery query) {
-    return !(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)
-        || Unsupported.stated(m.said(), query);
+  boolean stated(String question, SemanticModel model, Scope scope, QuestionFrame actual) {
+    if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)) {
+      return false;
+    }
+    return (m.metrics().isEmpty() || m.metrics().equals(actual.metrics()))
+        && actual.dimensions().equals(m.dims())
+        && actual.filters().equals(m.filters())
+        && actual.thresholds().equals(m.said().conditions().thresholds())
+        && java.util.Objects.equals(TimePhrases.grain(m.said().plain(), m.range()), actual.grain())
+        && (m.top() == null || m.top().equals(actual.top()) && m.ascending() == actual.ascending())
+        && Unsupported.stated(m.said(), actual, model, scope);
   }
 
   /** Recognizes the parts of a question without the verified-query shortcut or any context. */
@@ -303,6 +314,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     if (several != null) {
       return several;
     }
+    found = MetricRequirements.resolveAmounts(question, found, model, scope, search);
     var resolved = DimensionResolver.resolve(found, model, scope, turn);
     if (resolved.clarification() != null) {
       return resolved.clarification();

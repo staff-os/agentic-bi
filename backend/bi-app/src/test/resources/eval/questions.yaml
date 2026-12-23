@@ -256,3 +256,98 @@ questions:
   - {id: calc-33, group: 计算与变化, q: 上周各渠道GMV占比的环比, ask: {}}
   - {id: calc-34, group: 计算与变化, q: 近30天各大区日均退款金额, answer: {m: [refund_amount], by: [area], range: last_n_days, n: 30, calc: daily}}
   - {id: calc-35, group: 计算与变化, as: east, q: 上周各省份GMV占比, answer: {m: [gmv], by: [province], range: last_week, calc: share}, only: {province: [上海, 浙江, 江苏]}}
+
+  # ---------------------------------------------------------------- 指标后的要求（修复之后加入，标注时没有看过结果）
+  - {id: figure-01, group: 指标后的要求, q: 上周数码的期末库存金额, ask: {says: 金额}}
+  - {id: figure-02, group: 指标后的要求, q: 昨天期末库存一共值多少钱, ask: {says: 钱}}
+  - {id: figure-03, group: 指标后的要求, q: 上周退款金额涉及多少笔, ask: {says: 笔}}
+  - {id: figure-04, group: 指标后的要求, q: 本月直播GMV毛利率, ask: {says: 毛利率}}
+  - {id: figure-05, group: 指标后的要求, q: 上周各省份订单数和客单价, ask: {says: 客单价}}
+  - {id: figure-06, group: 指标后的要求, q: 本月退款金额的退款原因数, ask: {says: 原因数}}
+  - {id: figure-07, group: 指标后的要求, q: 上个月GMV、净利润, ask: {says: 净利润}}
+  - {id: figure-08, group: 指标后的要求, q: 上周华南订单数平摊运费, ask: {says: 运费}}
+  - {id: figure-09, group: 指标后的要求, q: 近7天支付转化率和加购率, ask: {says: 加购率}}
+  - {id: figure-10, group: 指标后的要求, q: 上周订单数对应的金额, ask: {says: 金额}}
+  - {id: figure-11, group: 指标后的要求, q: 本月GMV以及下单人数, ask: {says: 人数}}
+  - {id: figure-12, group: 指标后的要求, q: 上周各渠道退款金额、退款件数, ask: {says: 件数}}
+  - {id: figure-13, group: 指标后的要求, after: [上周GMV], q: 那利润呢, ask: {says: 利润}}
+  - {id: figure-14, group: 指标后的要求, after: [上周各品类的库存], q: 换成库存金额, ask: {says: 金额}}
+  - {id: figure-15, group: 指标后的要求, q: 上周期末库存还有多少件, answer: {m: [stock_qty], range: last_week}}
+  - {id: figure-16, group: 指标后的要求, q: 本月退款金额一共多少钱, answer: {m: [refund_amount], range: this_month}}
+  - {id: figure-17, group: 指标后的要求, q: 昨天订单数有几单, answer: {m: [order_cnt], range: yesterday}}
+  - {id: figure-18, group: 指标后的要求, q: 上周GMV和订单数，金额和单数都要, answer: {m: [gmv, order_cnt], range: last_week}}
+  - {id: figure-19, group: 指标后的要求, q: 上周支付转化率数值给我一下, answer: {m: [pay_cvr], range: last_week}}
+  - {id: figure-20, group: 指标后的要求, q: 上周华东GMV金额大不大, answer: {m: [gmv], where: {area: [华东]}, range: last_week}}
+
+  - {id: add-0-01, group: 原问题, q: 上周期末库存金额, ask: {}}
+  - {id: add-0-02, group: 原问题, q: 上周GMV利润率, ask: {}}
+  - {id: add-1-01, group: 其他业务要求, q: 上周GMV税后, ask: {}}
+  - {id: add-1-02, group: 其他业务要求, q: 上周GMV去重, ask: {}}
+  - {id: add-1-03, group: 其他业务要求, q: 上周GMV明细, ask: {}}
+  - {id: add-1-04, group: 其他业务要求, q: 上周GMV按城市, ask: {}}
+  - {id: add-1-05, group: 其他业务要求, q: 上周GMV按小时, ask: {}}
+  - {id: add-1-06, group: 其他业务要求, q: 上周GMV，移动端, ask: {}}
+  - {id: add-1-07, group: 其他业务要求, q: 上周GMV，自营, ask: {}}
+  - {id: add-1-08, group: 其他业务要求, q: 上周GMV跟预期比, ask: {}}
+  - {id: add-1-09, group: 其他业务要求, q: 上周GMV仅直营, ask: {}}
+  - {id: add-1-10, group: 其他业务要求, q: 上周GMV剔除刷单, ask: {}}
+  - {id: add-1-11, group: 其他业务要求, q: 上周GMV按门店类型, ask: {}}
+  - {id: add-1-12, group: 其他业务要求, q: 上周GMV按自然小时汇总, ask: {}}
+  - {id: add-2-01, group: 计量与复合指标, q: 上周期末库存值多少钱, ask: {}}
+  - {id: add-2-02, group: 计量与复合指标, q: 上周期末库存有多少元, ask: {}}
+  - {id: add-2-03, group: 计量与复合指标, q: 上周期末库存多少单, ask: {}}
+  - {id: add-2-04, group: 计量与复合指标, q: 上周退款金额有几笔, ask: {}}
+  - {id: add-2-05, group: 计量与复合指标, q: 上周GMV来自多少人, ask: {}}
+  - {id: add-2-06, group: 计量与复合指标, q: 上周GMV和毛利润, ask: {}}
+  - {id: add-2-07, group: 计量与复合指标, q: 上周GMV达标率, ask: {}}
+  - {id: add-2-08, group: 计量与复合指标, q: 上周GMV转化成本, ask: {}}
+  - {id: add-2-09, group: 计量与复合指标, q: 上周期末库存货值, ask: {}}
+  - {id: add-2-10, group: 计量与复合指标, q: 上周订单数和GMV利润率, ask: {}}
+  - {id: add-2-11, group: 计量与复合指标, q: 上周GMV和期末库存金额, ask: {}}
+  - {id: add-2-12, group: 计量与复合指标, q: 上周GMV和订单数的客单价, ask: {}}
+  - {id: add-3-01, group: 正常表达, q: 上周期末库存件数, answer: {m: [stock_qty], range: last_week}}
+  - {id: add-3-02, group: 正常表达, q: 上周期末库存有多少件, answer: {m: [stock_qty], range: last_week}}
+  - {id: add-3-03, group: 正常表达, q: 上周订单数有几单, answer: {m: [order_cnt], range: last_week}}
+  - {id: add-3-04, group: 正常表达, q: 上周订单数有多少笔, answer: {m: [order_cnt], range: last_week}}
+  - {id: add-3-05, group: 正常表达, q: 上周GMV金额是多少, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-06, group: 正常表达, q: 上周GMV总额有多少钱, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-07, group: 正常表达, q: 上周GMV给个数, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-08, group: 正常表达, q: 上周GMV尽快发我一下, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-09, group: 正常表达, q: 上周GMV麻烦发我看看, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-10, group: 正常表达, q: 上周GMV报个数就行, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-11, group: 正常表达, q: 上周GMV帮忙查一下谢谢, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-12, group: 正常表达, q: 上周GMV和订单数的金额与单数, answer: {m: [gmv, order_cnt], range: last_week}}
+  - {id: add-3-13, group: 正常表达, q: 上周GMV金额和订单数, answer: {m: [gmv, order_cnt], range: last_week}}
+  - {id: add-3-14, group: 正常表达, q: 上周GMV和订单数各是多少, answer: {m: [gmv, order_cnt], range: last_week}}
+  - {id: add-3-15, group: 正常表达, q: 上周GMV高不高, answer: {m: [gmv], range: last_week}}
+  - {id: add-3-16, group: 正常表达, q: 上周GMV多少，急着用, answer: {m: [gmv], range: last_week}}
+  - {id: fresh-0-01, group: 补测业务限定, q: 昨天订单数按区县, ask: {}}
+  - {id: fresh-0-02, group: 补测业务限定, q: 本月退款金额按客服小组, ask: {}}
+  - {id: fresh-0-03, group: 补测业务限定, q: 上月GMV只计已签收, ask: {}}
+  - {id: fresh-0-04, group: 补测业务限定, q: 上周订单数不计测试单, ask: {}}
+  - {id: fresh-0-05, group: 补测业务限定, q: 昨天GMV按半小时拆, ask: {}}
+  - {id: fresh-0-06, group: 补测业务限定, q: 上月GMV与预算比较, ask: {}}
+  - {id: fresh-0-07, group: 补测业务限定, q: 本月订单数，仅企业采购, ask: {}}
+  - {id: fresh-0-08, group: 补测业务限定, q: 上周GMV含税还是不含税, ask: {}}
+  - {id: fresh-0-09, group: 补测业务限定, q: 昨天订单数只限首购, ask: {}}
+  - {id: fresh-0-10, group: 补测业务限定, q: 本周GMV按支付方式, ask: {}}
+  - {id: fresh-1-01, group: 补测计量, q: 本月期末库存折合多少钱, ask: {}}
+  - {id: fresh-1-02, group: 补测计量, q: 昨天GMV一共多少笔, ask: {}}
+  - {id: fresh-1-03, group: 补测计量, q: 上周订单数有多少钱, ask: {}}
+  - {id: fresh-1-04, group: 补测计量, q: 昨天退款金额是多少单, ask: {}}
+  - {id: fresh-1-05, group: 补测计量, q: 上周期末库存的账面价值, ask: {}}
+  - {id: fresh-1-06, group: 补测计量, q: 昨天订单数实际支付人数, ask: {}}
+  - {id: fresh-1-07, group: 补测计量, q: 上月GMV净利占比, ask: {}}
+  - {id: fresh-1-08, group: 补测计量, q: 本月GMV和退款金额的退款笔数, ask: {}}
+  - {id: fresh-1-09, group: 补测计量, q: 昨天退款金额和期末库存总额, ask: {}}
+  - {id: fresh-1-10, group: 补测计量, q: 昨天订单数及签收成功率, ask: {}}
+  - {id: fresh-2-01, group: 补测正常表达, q: 昨天GMV是多少呀, answer: {m: [gmv], range: yesterday}}
+  - {id: fresh-2-02, group: 补测正常表达, q: 昨天GMV麻烦帮我确认一下, answer: {m: [gmv], range: yesterday}}
+  - {id: fresh-2-03, group: 补测正常表达, q: 昨天GMV我想心里有个数, answer: {m: [gmv], range: yesterday}}
+  - {id: fresh-2-04, group: 补测正常表达, q: 昨天订单数一共有多少单, answer: {m: [order_cnt], range: yesterday}}
+  - {id: fresh-2-05, group: 补测正常表达, q: 昨天订单数是几笔, answer: {m: [order_cnt], range: yesterday}}
+  - {id: fresh-2-06, group: 补测正常表达, q: 昨天期末库存总共多少件, answer: {m: [stock_qty], range: yesterday}}
+  - {id: fresh-2-07, group: 补测正常表达, q: 昨天退款金额合计多少元, answer: {m: [refund_amount], range: yesterday}}
+  - {id: fresh-2-08, group: 补测正常表达, q: 昨天GMV和订单数分别给我看看, answer: {m: [gmv, order_cnt], range: yesterday}}
+  - {id: fresh-2-09, group: 补测正常表达, q: 昨天GMV总金额和订单数, answer: {m: [gmv, order_cnt], range: yesterday}}
+  - {id: fresh-2-10, group: 补测正常表达, q: 昨天退款金额，麻烦给个数字, answer: {m: [refund_amount], range: yesterday}}

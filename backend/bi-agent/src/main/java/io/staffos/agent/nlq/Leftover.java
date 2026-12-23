@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.semantic.model.Metric;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -16,7 +17,11 @@ final class Leftover {
    *
    * @param at where it starts
    */
-  record Word(int at, String text) {}
+  record Word(int at, String text, @Nullable Metric target) {
+    Word(int at, String text) {
+      this(at, text, null);
+    }
+  }
 
   /** Calculations over a metric that cannot be asked for yet. */
   private static final Pattern COMPUTED =
@@ -26,18 +31,23 @@ final class Leftover {
   /** Everyday words, longest first within the alternation. */
   private static final Pattern EVERYDAY =
       Pattern.compile(
-          Everyday.WORDS.stream()
-              .sorted(java.util.Comparator.comparingInt(String::length).reversed())
-              .map(Pattern::quote)
-              .collect(java.util.stream.Collectors.joining("|")),
+          "(?:"
+              + Everyday.WORDS.stream()
+                  .sorted(java.util.Comparator.comparingInt(String::length).reversed())
+                  .map(word -> word.equals("原因") ? "原因(?!个?数)" : Pattern.quote(word))
+                  .collect(java.util.stream.Collectors.joining("|"))
+              + ")(?!率)",
           Pattern.CASE_INSENSITIVE);
+
+  /** 「高不高」一类评价不改变统计范围。 */
+  static final Pattern EVAL_QUESTION = Pattern.compile("([高低多少大小好行稳])不\\1");
 
   private static final Pattern TOKEN =
       Pattern.compile("(?:[\\p{IsHan}A-Za-z0-9_%％]|(?<=[0-9])[./:](?=[0-9]))+");
   private static final String EDGES = "的地得在里内有和与及按各每个是为看从到给把将都还再也只那这了吗呢吧啊呀哦嘛我你请让用以之且但并或又名位";
 
-  /** Short words that change which records count, e.g. 未支付订单数. */
-  private static final Pattern NARROWING = Pattern.compile("[未非无净毛](?=\\s)|[有无]效");
+  /** 不能忽略的单字限定或计量词，例如「未支付订单数」「GMV率」。 */
+  private static final Pattern NARROWING = Pattern.compile("[未非无净毛](?=\\s)|[率额费价税量]|[退卖]了?|[有无]效");
 
   /** An exclusion of something that is not a known value, e.g. 不含周末. */
   private static final Pattern LEFT_OUT =
@@ -46,10 +56,7 @@ final class Leftover {
   private static final Pattern LEFT_OUT_SPAN =
       Pattern.compile("除(?:(?!以外|之外|外).)*(?:以外|之外|外)|[^，,的\\s）)]*?(?=的|[，,\\s）)]|$)");
 
-  private static final Pattern ONLY =
-      Pattern.compile("(?:只|仅|限|单独?|就)(?:算|看|统计|计算|包括|包含|含|要|查|限)?\\s*$");
-  private static final Pattern GROUP_OF_RECORDS =
-      Pattern.compile("(?:客户|用户|会员|客群|人群|群体|新客|老客|订单|门店|品类|类目|品牌|部分|类型)$");
+  private static final Pattern WHOLE = Pattern.compile("到[账货店期]|有效|用户");
 
   private Leftover() {}
 
@@ -85,43 +92,28 @@ final class Leftover {
   }
 
   /**
-   * Words after the metric that still narrow the records: 只算新客, 企业客户的. Other words there mostly are
-   * small talk.
-   *
-   * @param from where the metric and groups end
-   */
-  static List<Word> narrowingAfter(String question, String unread, int from) {
-    return words(unread, unread.length()).stream()
-        .filter(w -> w.at() >= from)
-        .filter(w ->
-            ONLY.matcher(question.substring(0, w.at())).find()
-                || GROUP_OF_RECORDS.matcher(w.text()).find()
-                || question
-                    .substring(w.at() + w.text().length())
-                    .matches("(?:业务|商品|产品).*|的(?:[\\s，,。？?！!].*)?"))
-        .toList();
-  }
-
-  /**
    * @param unread the question with everything recognized blanked out
-   * @param end only words starting before this position count
    */
-  static List<Word> words(String unread, int end) {
+  static List<Word> words(String unread) {
     String s = EVERYDAY.matcher(unread).replaceAll(m -> " ".repeat(m.group().length()));
+    s = EVAL_QUESTION.matcher(s).replaceAll(m -> " ".repeat(m.group().length()));
     List<Word> out = new ArrayList<>();
     Matcher m = TOKEN.matcher(s);
-    while (m.find() && m.start() < end) {
+    while (m.find()) {
       int from = m.start();
       int to = m.end();
-      while (from < to && EDGES.indexOf(s.charAt(from)) >= 0) {
+      while (from < to
+          && EDGES.indexOf(s.charAt(from)) >= 0
+          && !WHOLE.matcher(s).region(from, to).lookingAt()) {
         from++;
       }
       while (to > from && EDGES.indexOf(s.charAt(to - 1)) >= 0) {
         to--;
       }
-      Matcher narrowing = NARROWING.matcher(unread).region(m.start(), unread.length());
+      Matcher narrowing =
+          NARROWING.matcher(unread).region(from, m.end()).useTransparentBounds(true);
       if (to - from < 2 && narrowing.lookingAt()) {
-        out.add(new Word(m.start(), narrowing.group()));
+        out.add(new Word(from, narrowing.group()));
       } else if (to - from >= 2) {
         out.add(new Word(from, s.substring(from, to)));
       }
@@ -133,17 +125,18 @@ final class Leftover {
     static final List<String> WORDS =
         List.of(
             """
-            帮我 帮忙 麻烦 老板 领导 要看 我想 想要 想看 想知道 想了解 了解 知道 需要 可以 能否 能不能 是否 有没有 有无 告诉 给我 看看 看一下 看下
+            帮我 帮忙 麻烦 麻烦了 老板 领导 要看 我想 想要 想看 想知道 想了解 了解 知道 需要 可以 能否 能不能 是否 有没有 有无 告诉 给我 看看 看一下 看下
             查看 查询 查一下 查下 查查 一下 显示 展示 列出 列一下 统计 汇总 计算 算一下 算算 输出 拉一下 拉取 导出 获取 生成 出一份
-            整体 总体 总计 总共 总数 总量 总额 全部 所有 合计 累计 全公司 公司 我们 咱们 我司 目前 当前 现在 截至 截止 为止 以来 至今 期间
+            整体 总体 总计 总共 全部 所有 合计 累计 全公司 公司 我们 咱们 我司 目前 当前 现在 截至 截止 为止 以来 至今 期间
             当天 那天 当日 当月 当周 同期 全年 全月 整月 整周 整年 一共 共计 分别 各自 各项 各类 每天 每日 每周 每月 每个 每一个 逐日 逐周 逐月 按天 按日 按周 按月 时间
             哪个 哪些 哪家 哪几个 哪几天 哪天 哪一天 哪周 哪月 什么 多少 几个 如何 怎么样 怎样 怎么 咋样 情况 数据 指标 数值 数字 结果 表现 水平 规模 走势 趋势 曲线 变化
             日趋势 周趋势 月趋势 环比 同比 对比 比较 相比 相较 比一比 不对比 不排名 不排序 取消 去掉 去除 筛选 限制 条件 数值条件 大小 不限 不按 不看 不分 不拆 不要 拆分 拆开 拆解 拆成 细分
-            分布 构成 明细 排名 排行 排行榜 排序 排列 从高到低 从低到高 降序 升序 最高 最低 最多 最少 最大 最小 最好 最差 较高 较低 倒数 名列 前几 TOP
+            分布 构成 排名 排行 排行榜 排序 排列 从高到低 从低到高 降序 升序 最高 最低 最多 最少 最大 最小 最好 最差 较高 较低 偏高 偏低 倒数 名列 前几 TOP
             换成 改成 改为 换为 只看 仅看 只要 单看 单独 同时 以及 还有 另外 然后 接着 继续 那么 那个 这个 这些 那些 其中 刚才 上面 前者 后者 前一个 后一个 第一个 第二个 最后一个 首个
             实际 大概 大约 具体 详细 最新 最近 近期 真实 准确 简单 直接 一起 一下子 维度 口径 角度 方面 粒度 层面 级别 范围 之内 以内 里面 当中 全国 各地
             为什么 为何 为啥 原因 归因 诊断 分析 解释 异常 突然 怎么回事 下滑 下降 下跌 减少 上涨 上升 增长 增加 波动 涨了 跌了 降了 多了 少了 变多 变少
-            经营 周报 日报 月报 报告 报表 图表 图 表格 看板 业务 数量 金额 件数 单数 商品 产品 符合 满足 达标 只算 只统计 仅算 仅统计 仅限 只限 只含 升高 走高 走低 季度 分季度 哪个季度 哪几个季度 哪一季度 哪一个季度 每季度 各季度 按季度 每个季度 各个季度 季度趋势 季度走势 逐季 增速 增幅 降幅 涨幅 跌幅 增长率 变化率 的话 时候 就是 使用
+            经营 周报 日报 月报 报告 报表 图表 图 表格 看板 业务 商品 产品 符合 满足 达标 只算 只统计 仅算 仅统计 仅限 只限 只含 升高 走高 走低 季度 分季度 哪个季度 哪几个季度 哪一季度 哪一个季度 每季度 各季度 按季度 每个季度 各个季度 季度趋势 季度走势 逐季 增速 增幅 降幅 涨幅 跌幅 增长率 变化率 的话 时候 就是 使用
+            谢谢 感谢 多谢 辛苦了 辛苦 拜托 开会 汇报 要用 急用 着急 请问 您好 你好 问一下 问下 问问 顺便 尽快 发我 给个数 给个数字 报个数 就行 确认一下 心里有个数 急着用 都要 怎么评价
             """
                 .strip()
                 .split("\\s+"));

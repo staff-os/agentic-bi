@@ -3,7 +3,6 @@ package io.staffos.agent.nlq;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
-import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -12,9 +11,9 @@ import io.staffos.semantic.service.SemanticSearch.Kind;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -27,18 +26,19 @@ import org.jspecify.annotations.Nullable;
  */
 final class Unsupported {
   private static final Pattern BY =
-      Pattern.compile("按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|拆|分|统计|汇总|展示|对比|查看)");
+      Pattern.compile("按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|拆|分|统计|汇总|展示|对比|查看|[，,。？?！!\\s]|$)");
 
   /** Words after 按 or 各 that do not name a dimension. */
   private static final Pattern NOT_A_GROUP =
-      Pattern.compile("^[项种类自位方级]|天|日|周|星期|月|季|年|时间|顺序|排名|趋势|口径|情况|数据|结果|维度|指标");
+      Pattern.compile(
+          "^[项种类自位方级]|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标");
 
   /** A limit in a yes-or-no question needs no filter: the figure answers it. */
   private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
 
   /** What taking a condition out leaves behind. */
   private static final String DANGLING =
-      "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:只|仅)(?:算|看|统计|要|限)?$|[，,、的]+$|[（(]\\s*[）)]";
+      "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
 
   private static final int MAX_OPTIONS = 4;
 
@@ -93,39 +93,58 @@ final class Unsupported {
   }
 
   /** Whether a model's query states what the rules could not, so its answer may be shown. */
-  static boolean stated(Asked a, SemanticQuery q) {
-    QuestionFrame f = QuestionFrame.fromQuery(q, List.of());
+  static boolean stated(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
     Conditions c = a.conditions();
     // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
     if (c.unclear() != null
         || (a.compare() == null && c.thresholds().stream().anyMatch(Threshold::ofChange))) {
       return false;
     }
-    boolean timed = time(a) == null || f.dates() != null;
-    boolean compared = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null;
-    boolean limited =
-        c.limit() == null || !a.lists() && !f.filtered().isEmpty() || q.having() != null;
-    String group = unknownGroup(a.question(), a.hits());
-    boolean grouped = group == null || !f.dimensions().isEmpty();
-    // 没读懂的词只有变成了新的筛选才算考虑到。
-    Set<String> known =
-        a.hits().stream()
-            .filter(h -> h.kind() == Kind.DIMENSION_VALUE)
-            .map(Hit::key)
-            .collect(Collectors.toSet());
-    boolean read =
-        words(a).stream().allMatch(w -> group != null && group.contains(w.text()))
-            || !known.containsAll(f.filtered());
+    var range = TimePhrases.Range.of(f);
+    boolean timed =
+        time(a) != null
+            ? f.dates() != null
+            : a.range() == null || range != null && a.range().samePeriod(range);
+    boolean compared =
+        TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null
+            && Objects.equals(a.compare(), f.compare());
     return timed
         && compared
-        && limited
-        && grouped
-        && read
+        && (c.limit() == null || !f.thresholds().isEmpty())
+        && unknownGroup(a.question(), a.hits()) == null
+        && explained(a, f, model, scope)
         && Leftover.computed(a.unread(), a.compare() != null) == null
-        && (a.calc().calc() == null || a.calc().calc().equals(f.calc()))
-        && c.excluded().entrySet().stream()
-            .allMatch(
-                e -> f.excluded().getOrDefault(e.getKey(), List.of()).containsAll(e.getValue()));
+        && Objects.equals(a.calc().calc(), f.calc());
+  }
+
+  /** 计量冲突和未知词不能靠增加指标或任意筛选消除。 */
+  private static boolean explained(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
+    List<Leftover.Word> unmet = MetricRequirements.unmet(a, model, f.metrics());
+    var excluded = new LinkedHashMap<>(a.conditions().excluded());
+    for (Leftover.Word word : unmet) {
+      if (word.target() != null) {
+        return false;
+      }
+      if (word.text().equals("线上")) {
+        // 只接受目录中实际存在的反向取值，不能用新增的大区等筛选替代。
+        var channels =
+            model.dimensions().stream()
+                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .filter(d ->
+                    d.name().equals("渠道")
+                        && d.values().stream().anyMatch(v -> v.value().equals("线下")))
+                .map(Dimension::key)
+                .toList();
+        if (channels.size() != 1
+            || excluded.putIfAbsent(channels.getFirst(), List.of("线下")) != null) {
+          return false;
+        }
+      } else if (!a.metrics().isEmpty()
+          || !MetricRequirements.describes(word, model, f.metrics())) {
+        return false;
+      }
+    }
+    return f.excluded().equals(excluded);
   }
 
   // ------------------------------------------------------------------ analysis plans
@@ -249,49 +268,26 @@ final class Unsupported {
     return questions("还不能直接计算「" + word + "」，可以先看原始数值：", a, List.of(a.question().replace(word, "")));
   }
 
-  private static List<Leftover.Word> words(Asked a) {
-    Leftover.Word leftOut = Leftover.leftOut(a.question(), a.unread());
-    if (leftOut != null) {
-      return List.of(leftOut);
-    }
-    if (a.followUp()) {
-      return Leftover.words(a.unread(), a.unread().length());
-    }
-    // 限定词多在指标和分组之前。之后多是「怎么样」一类的话，只留意明显的限定。
-    String s = a.question().toLowerCase(Locale.ROOT);
-    int end =
-        a.hits().stream()
-            .filter(h -> h.kind() != Kind.DIMENSION_VALUE)
-            .mapToInt(h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT)))
-            .max()
-            .orElse(0);
-    List<Leftover.Word> words = new ArrayList<>(Leftover.words(a.unread(), end));
-    words.addAll(Leftover.narrowingAfter(a.question(), a.unread(), end));
-    return words;
-  }
-
   private static ParseOutcome.@Nullable Clarify unread(Asked a, SemanticModel model, Scope scope) {
-    List<Leftover.Word> words = words(a);
+    List<Leftover.Word> words = MetricRequirements.unmet(a, model, a.metrics());
     if (words.isEmpty()) {
       return null;
     }
     String names =
         words.stream().map(w -> "「" + w.text() + "」").distinct().collect(Collectors.joining());
+    String problem = MetricRequirements.explain(words, names, model, scope);
     if (a.followUp()) {
       List<ParseOutcome.Clarify.Option> splits =
           splits(a.metrics(), model, scope).stream()
               .map(x -> new ParseOutcome.Clarify.Option("按" + x + "拆开", "按" + x + "拆开"))
               .toList();
       if (splits.isEmpty()) {
-        throw new BiException(ErrorCode.INVALID_QUERY, "没有识别到" + names + "，请换个说法后重新提问");
+        throw new BiException(ErrorCode.INVALID_QUERY, problem + "，请换个说法后重新提问");
       }
-      return replace("没有识别到" + names + "，请换个说法，或者改为：", a.question(), splits);
+      return replace(problem + "，请换个说法，或者改为：", a.question(), splits);
     }
-    StringBuilder rest = new StringBuilder(a.question());
-    for (Leftover.Word w : words.reversed()) {
-      rest.delete(w.at(), w.at() + w.text().length());
-    }
-    return questions("没有识别到" + names + "，忽略它会影响结果。可以不加这个条件：", a, List.of(rest.toString()));
+    String rest = MetricRequirements.without(a.question(), words);
+    return questions(problem + "。可以改问：", a, List.of(rest));
   }
 
   private static ParseOutcome.Clarify questions(String ask, Asked a, List<String> questions) {

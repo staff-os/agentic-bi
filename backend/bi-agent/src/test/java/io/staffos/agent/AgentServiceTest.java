@@ -77,6 +77,23 @@ class AgentServiceTest {
   }
 
   @Test
+  void unresolvedRequirementsEndTheTurnWithoutFigures() {
+    for (String question : List.of("上周期末库存金额", "上周GMV利润率", "上周退款金额的退款原因数")) {
+      String sid = F.agent.createSession(alice, "指标后的要求").id();
+      var events = turn(sid, question, alice);
+      assertThat(types(events))
+          .containsExactly(
+              EventType.USER_MESSAGE,
+              EventType.INTENT,
+              EventType.CLARIFICATION,
+              EventType.TURN_DONE);
+      assertThat(last(events, EventType.CLARIFICATION).payload().get("options"))
+          .asList()
+          .isNotEmpty();
+    }
+  }
+
+  @Test
   void attributionProposesAPlanRunsItAndPassesReview() {
     String sid = F.agent.createSession(alice, "归因").id();
     List<SessionEvent> proposed = turn(sid, "为什么上周华东GMV下滑了", alice);

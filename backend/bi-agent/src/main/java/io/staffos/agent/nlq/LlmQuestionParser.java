@@ -62,27 +62,15 @@ public final class LlmQuestionParser implements QuestionParser {
     if (ruled instanceof ParseOutcome.Understood u && u.source().startsWith("verified:")) {
       return ruled;
     }
-    if (ruled instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
-      return c.modelMayAnswer() ? expressed(question, model, scope, c) : c;
+    if (ruled instanceof ParseOutcome.Clarify c
+        && !"append".equals(c.kind())
+        && !c.modelMayAnswer()) {
+      return c;
     }
     try {
       return translate(question, model, scope, ruled);
     } catch (RuntimeException ex) {
       return ruled;
-    }
-  }
-
-  /** The model's query for a condition the rules cannot express, only if it states it. */
-  private ParseOutcome expressed(
-      String question, SemanticModel model, Scope scope, ParseOutcome.Clarify asked) {
-    try {
-      ParseOutcome answer = translate(question, model, scope, asked);
-      return answer instanceof ParseOutcome.Understood u
-              && rules.stated(question, model, scope, u.query())
-          ? answer
-          : asked;
-    } catch (RuntimeException ex) {
-      return asked;
     }
   }
 
@@ -95,13 +83,17 @@ public final class LlmQuestionParser implements QuestionParser {
         SemanticQuery q = queries.parser().parse(extractJson(answer));
         queries.compile(q, model, scope);
         QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
-        // 模型不得把已解析的显式拆分静默降级成合计。
+        // 追问帧无法还原的筛选（如额外的 OR 条件）不能参与逐项比对。
+        if (!java.util.Objects.equals(frame.toQuery().filters(), q.filters()) || !frame.limits(q)) {
+          return ruled;
+        }
+        // 已经解析完整时，模型不能增删指标或条件。
         if (ruled instanceof ParseOutcome.Understood expected
             && !preserves(expected.frame(), frame)) {
           return ruled;
         }
         // 没识别到指标时模型可以补充，但不能丢掉问题里的其他条件。
-        if (ruled instanceof ParseOutcome.Clarify && !rules.stated(question, model, scope, q)) {
+        if (ruled instanceof ParseOutcome.Clarify && !rules.stated(question, model, scope, frame)) {
           return ruled;
         }
         List<String> understood = new java.util.ArrayList<>(FrameText.understood(frame, model));
@@ -120,11 +112,11 @@ public final class LlmQuestionParser implements QuestionParser {
   }
 
   private static boolean preserves(QuestionFrame expected, QuestionFrame actual) {
-    return actual.metrics().containsAll(expected.metrics())
+    return actual.metrics().equals(expected.metrics())
         && actual.dimensions().equals(expected.dimensions())
-        && actual.filters().entrySet().containsAll(expected.filters().entrySet())
-        && actual.excluded().entrySet().containsAll(expected.excluded().entrySet())
-        && actual.thresholds().containsAll(expected.thresholds())
+        && actual.filters().equals(expected.filters())
+        && actual.excluded().equals(expected.excluded())
+        && actual.thresholds().equals(expected.thresholds())
         && (expected.dates() == null || java.util.Objects.equals(expected.dates(), actual.dates()))
         && (expected.range() == null
             || java.util.Objects.equals(expected.range(), actual.range())

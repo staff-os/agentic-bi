@@ -82,6 +82,21 @@ Feature: Multi-turn question answering
     When I pick "上周各渠道的GMV"
     Then the answer should be understood as "按渠道拆分"
 
+  @metric-requirements
+  Scenario Outline: A different measure requires a choice before showing figures
+    Given I am signed in as "sam"
+    When I ask "<question>"
+    Then I should be told "<reason>" and offered:
+      | <alternative> |
+    When I pick "<alternative>"
+    Then I should get an answer table with the column "<metric>"
+    And the answer should be understood as "上周"
+
+    Examples:
+      | question | reason            | alternative | metric |
+      | 上周期末库存金额 | 「期末库存」的单位是「件」 | 上周期末库存 | 期末库存 |
+      | 上周GMV利润率 | 无法回答「利润率」 | 上周GMV | GMV |
+
   Scenario: Suggested follow-ups and removable conditions
     Given I am signed in as "sam"
     When I ask "上周各大区GMV"

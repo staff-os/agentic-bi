@@ -136,7 +136,9 @@ public final class IntentRouter {
     if (report.stream().anyMatch(m::contains)) {
       return Intent.REPORT;
     }
-    if (analysis.stream().anyMatch(m::contains) && !picksByChange(m)) {
+    // 「退款原因数」是在数有几种，不是在问原因。
+    String asked = m.replaceAll("原因个?数", "");
+    if (analysis.stream().anyMatch(asked::contains) && !picksByChange(m)) {
       return Intent.ANALYSIS;
     }
     return Intent.QUERY;
