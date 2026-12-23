@@ -1,5 +1,7 @@
 package io.staffos.app.config;
 
+import io.staffos.app.store.JdbcAuditSink;
+import io.staffos.app.store.SourceAlerts;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.freshness.FreshnessNotifier;
 import io.staffos.freshness.FreshnessService;
@@ -13,14 +15,17 @@ import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneId;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
  * Data freshness: probes of each published dataset's latest date, data versions for the result
- * cache, readiness of scheduled sends, and daily metadata sync of data sources.
+ * cache, readiness of scheduled sends, and metadata sync of data sources.
  */
 @Configuration(proxyBeanMethods = false)
 public class FreshnessConfig {
@@ -39,8 +44,19 @@ public class FreshnessConfig {
 
   @Bean
   FreshnessNotifier freshnessNotifier(
-      InboxStore inbox, DataSourceService sources, DatasetStore datasets, Clock clock) {
-    return new InboxFreshnessNotifier(inbox, sources, datasets, clock);
+      InboxStore inbox,
+      DataSourceService sources,
+      DatasetStore datasets,
+      SourceAlerts alerts,
+      JdbcAuditSink audit,
+      Clock clock) {
+    return new InboxFreshnessNotifier(inbox, sources, datasets, alerts, audit, clock);
+  }
+
+  /** Runs syncs started by hand; a few at a time, since each holds a source's whole table list. */
+  @Bean(destroyMethod = "close")
+  ExecutorService syncExecutor() {
+    return Executors.newFixedThreadPool(4, Thread.ofPlatform().name("ds-sync-", 0).factory());
   }
 
   @Bean
@@ -50,8 +66,9 @@ public class FreshnessConfig {
       FreshnessStore store,
       FreshnessNotifier notifier,
       Clock clock,
-      ZoneId zone) {
-    return new SyncService(sources, semantics, store, notifier, clock, zone);
+      ZoneId zone,
+      @Qualifier("syncExecutor") ExecutorService syncExecutor) {
+    return new SyncService(sources, semantics, store, notifier, clock, zone, syncExecutor);
   }
 
   /** Subscriptions and alerts wait for the datasets behind their metrics. */

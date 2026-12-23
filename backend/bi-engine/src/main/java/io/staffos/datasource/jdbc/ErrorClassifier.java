@@ -8,6 +8,7 @@ import java.net.UnknownHostException;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import javax.net.ssl.SSLException;
 
@@ -21,6 +22,9 @@ public final class ErrorClassifier {
   private static final int MYSQL_UNKNOWN_DB = 1049;
   private static final int H2_DATABASE_NOT_FOUND = 90146;
   private static final int H2_WRONG_USER_OR_PASSWORD = 28000;
+
+  /** Unknown column, analysis error, unknown table. */
+  private static final Set<Integer> MYSQL_BAD_STATEMENT = Set.of(1054, 1064, 1146);
 
   private ErrorClassifier() {}
 
@@ -43,6 +47,18 @@ public final class ErrorClassifier {
       }
     }
     return ErrorKind.UNKNOWN;
+  }
+
+  /**
+   * Whether the database refused the statement itself (unknown column or table, no privilege),
+   * rather than failing to answer. StarRocks and Doris do not always set the SQLSTATE class.
+   */
+  public static boolean brokenStatement(SQLException e) {
+    if (e instanceof SQLTimeoutException) {
+      return false;
+    }
+    String state = e.getSQLState() == null ? "" : e.getSQLState();
+    return state.startsWith("42") || MYSQL_BAD_STATEMENT.contains(e.getErrorCode());
   }
 
   private static ErrorKind byCause(Throwable failure) {

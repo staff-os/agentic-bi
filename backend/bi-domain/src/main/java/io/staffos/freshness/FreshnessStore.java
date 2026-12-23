@@ -26,6 +26,20 @@ public interface FreshnessStore {
 
   void saveSchedule(SyncSchedule schedule);
 
+  /** The latest metadata sync of a data source, running or finished. */
+  Optional<SyncRun> syncRun(String dataSource);
+
+  /**
+   * Records that a sync starts, unless another one is running.
+   *
+   * @param staleBefore a run started before this died with its server and may be replaced
+   * @return false when a sync is already running
+   */
+  boolean claimSync(SyncRun run, Instant staleBefore);
+
+  /** Records how a run ended, unless a newer run replaced it. */
+  void finishSync(SyncRun run);
+
   /**
    * Records that a notice about a dataset went out on a day; false when one already did.
    *

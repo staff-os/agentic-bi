@@ -105,8 +105,11 @@ class DataSourceApiTest extends ApiTestSupport {
     assertThat(JsonPath.<Boolean>read(draftWithStoredPassword, "$.ok")).isTrue();
     mvc.perform(as(post("/api/v1/datasources/copy/test"), sam))
         .andExpect(jsonPath("$.ok").value(true));
-    mvc.perform(as(post("/api/v1/datasources/copy/sync"), sam))
-        .andExpect(jsonPath("$.added").value(0));
+    mvc.perform(as(post("/api/v1/datasources/copy/sync"), sam)).andExpect(status().isAccepted());
+    for (int i = 0; i < 200 && syncing(sam); i++) {
+      Thread.sleep(50);
+    }
+    assertThat(syncing(sam)).isFalse();
 
     String activity = body(as(get("/api/v1/datasources/copy/activity"), sam));
     List<String> actions = JsonPath.read(activity, "$[*].action");
@@ -120,6 +123,11 @@ class DataSourceApiTest extends ApiTestSupport {
 
     mvc.perform(as(delete("/api/v1/datasources/copy"), sam)).andExpect(status().isNoContent());
     mvc.perform(as(get("/api/v1/datasources/copy"), sam)).andExpect(status().isNotFound());
+  }
+
+  private boolean syncing(String token) throws Exception {
+    String run = body(as(get("/api/v1/datasources/copy/sync"), token));
+    return "RUNNING".equals(JsonPath.<String>read(run, "$.state"));
   }
 
   @Test

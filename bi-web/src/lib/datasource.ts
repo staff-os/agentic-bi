@@ -65,6 +65,48 @@ export interface SyncSummary {
   changed: number
   truncated: boolean
   millis: number
+  /** When a sync last found a difference. */
+  changedAt?: string | null
+  /** What that sync found; lists leave it empty. */
+  changes?: TableChange[]
+}
+
+export type ChangeKind = 'ADDED' | 'REMOVED' | 'CHANGED'
+
+export interface TableChange {
+  table: string
+  kind: ChangeKind
+  columns: { name: string; kind: ChangeKind; from?: string | null; to?: string | null }[]
+}
+
+/** The latest metadata sync, running or finished. */
+export interface SyncRunView {
+  state: 'IDLE' | 'RUNNING' | 'OK' | 'FAILED'
+  automatic: boolean
+  startedBy?: string | null
+  startedAt?: string | null
+  finishedAt?: string | null
+  message?: string | null
+  /** Published datasets whose tables or columns are gone or have another type. */
+  affected: { dataset: string; name: string; problems: string[] }[]
+}
+
+export interface SheetOption {
+  name: string
+  rows: number
+}
+
+/** An uploaded file source's current file and the earlier contents it can go back to. */
+export interface FileView {
+  sheet?: string | null
+  fileName?: string | null
+  versions: {
+    revision: number
+    fileName?: string | null
+    rows: number
+    savedBy: string
+    savedAt: string
+  }[]
 }
 
 /** Schedule and latest result of an external snapshot's refresh. */
@@ -195,11 +237,13 @@ const ACTION_LABEL: Record<string, string> = {
   'datasource.create': '新建',
   'datasource.update': '修改',
   'datasource.file-update': '更新文件',
+  'datasource.file-restore': '恢复历史文件',
   'datasource.upload': '导入文件',
   'datasource.delete': '删除',
   'datasource.test': '测试连接',
   'datasource.test-draft': '测试连接（表单）',
   'datasource.sync': '同步元数据',
+  'datasource.sync-schedule.update': '修改定时同步',
   'datasource.snapshot': '刷新外部快照',
   'datasource.preview': '预览数据',
 }
@@ -356,6 +400,18 @@ export function syncText(s: SyncSummary | null | undefined): string {
   parts.push(changes.length ? changes.join(' / ') : '无变化')
   if (s.truncated) parts.push('表数量超过上限，仅同步了前一部分')
   return `${formatTime(s.at)} · ${parts.join(' · ')}`
+}
+
+/** One changed table in words: 新增表 refunds, or 表 orders：字段 amount 由 INT 变为 BIGINT. */
+export function changeText(c: TableChange): string {
+  if (c.kind === 'ADDED') return `新增表 ${c.table}`
+  if (c.kind === 'REMOVED') return `删除表 ${c.table}`
+  const columns = c.columns.map((f) => {
+    if (f.kind === 'ADDED') return `新增字段 ${f.name}（${f.to}）`
+    if (f.kind === 'REMOVED') return `删除字段 ${f.name}`
+    return `字段 ${f.name} 由 ${f.from} 变为 ${f.to}`
+  })
+  return `表 ${c.table}：${columns.join('；') || '字段顺序或主键有变化'}`
 }
 
 /** A refresh interval in the largest unit that divides it: 每 6 小时, 每 90 分钟. */

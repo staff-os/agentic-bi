@@ -10,6 +10,7 @@ import {
   shortDay,
   statusTone,
   type DataFreshness,
+  timingText,
 } from './freshness'
 
 const f = (over: Partial<DataFreshness>): DataFreshness => ({
@@ -76,5 +77,14 @@ describe('freshness', () => {
     expect(notifyCommand('https://bi.example.com', 'ds_trade')).toBe(
       'curl -X POST -H "Authorization: Bearer <令牌>" https://bi.example.com/api/v1/freshness/datasets/ds_trade/updated',
     )
+  })
+})
+
+describe('sync timing', () => {
+  it('reads as a sentence', () => {
+    const base = { enabled: true, time: '03:30', everyHours: 6, weekday: 5 }
+    expect(timingText({ ...base, frequency: 'HOURLY' })).toBe('每 6 小时（从 03:30 起算）')
+    expect(timingText({ ...base, frequency: 'DAILY' })).toBe('每天 03:30 ')
+    expect(timingText({ ...base, frequency: 'WEEKLY' })).toBe('每周五 03:30 ')
   })
 })

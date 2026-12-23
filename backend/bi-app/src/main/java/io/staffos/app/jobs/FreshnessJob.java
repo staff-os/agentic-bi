@@ -26,7 +26,8 @@ public class FreshnessJob {
     freshness.tick();
   }
 
-  @Scheduled(fixedDelayString = "${bi.platform.scheduler-tick:PT1M}")
+  /** At a fixed rate, which runs on its own thread: a slow source must not hold up other jobs. */
+  @Scheduled(fixedRateString = "${bi.platform.scheduler-tick:PT1M}")
   @SchedulerLock(name = "datasource-sync", lockAtMostFor = "PT30M")
   public void sync() {
     sync.tick();

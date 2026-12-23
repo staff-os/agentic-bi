@@ -300,7 +300,13 @@ describe('api', () => {
     await api.freshness.check('ds_trade')
     await api.freshness.updated('ds_trade')
     await api.dataSources.syncSchedule('sales')
-    await api.dataSources.saveSyncSchedule('sales', true, '03:00')
+    await api.dataSources.saveSyncSchedule('sales', {
+      enabled: true,
+      time: '03:00',
+      frequency: 'WEEKLY',
+      everyHours: 6,
+      weekday: 5,
+    })
     const calls = fetchMock.mock.calls.map((c) => `${c[1]?.method ?? 'GET'} ${String(c[0])}`)
     expect(calls).toEqual([
       'GET /api/v1/freshness/datasets',
@@ -313,6 +319,9 @@ describe('api', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[5]?.[1]?.body))).toEqual({
       enabled: true,
       time: '03:00',
+      frequency: 'WEEKLY',
+      everyHours: 6,
+      weekday: 5,
     })
   })
 })
@@ -394,6 +403,18 @@ describe('data source api', () => {
       ],
       [() => api.dataSources.test('s'), '/api/v1/datasources/s/test', 'POST'],
       [() => api.dataSources.sync('s'), '/api/v1/datasources/s/sync', 'POST'],
+      [() => api.dataSources.syncRun('s'), '/api/v1/datasources/s/sync', 'GET'],
+      [() => api.dataSources.file('s'), '/api/v1/datasources/s/file', 'GET'],
+      [
+        () => api.dataSources.restoreFile('s', 4, 2),
+        '/api/v1/datasources/s/file/restore?version=4&revision=2',
+        'POST',
+      ],
+      [
+        () => api.dataSources.sheets(new File(['x'], 'a.xlsx')),
+        '/api/v1/datasources/upload/sheets',
+        'POST',
+      ],
       [() => api.dataSources.tables('s', 'ord'), '/api/v1/datasources/s/tables?q=ord', 'GET'],
       [
         () => api.dataSources.table('s', 'public', 't'),

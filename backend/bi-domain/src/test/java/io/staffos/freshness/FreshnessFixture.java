@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
 
 /** A sales database with daily data up to the day before the anchor, as a non-built-in source. */
 final class FreshnessFixture implements AutoCloseable {
@@ -73,6 +74,11 @@ final class FreshnessFixture implements AutoCloseable {
   final MemoryFreshnessStore store = new MemoryFreshnessStore();
   final FreshnessService service;
   final List<String> notices = new ArrayList<>();
+  final List<SyncRun> finished = new ArrayList<>();
+
+  /** Runs background syncs at once; tests replace it to look at one that is still running. */
+  Executor background = Runnable::run;
+
   final SyncService sync;
 
   FreshnessFixture() throws SQLException {
@@ -119,10 +125,25 @@ final class FreshnessFixture implements AutoCloseable {
             dataSources,
             semantics,
             store,
-            (tenant, source, sourceName, ds, problems) ->
-                notices.add(sourceName + "/" + ds.key() + ": " + String.join("；", problems)),
+            new FreshnessNotifier() {
+              @Override
+              public void structureChanged(
+                  String tenant,
+                  String source,
+                  String sourceName,
+                  Dataset ds,
+                  List<String> problems) {
+                notices.add(sourceName + "/" + ds.key() + ": " + String.join("；", problems));
+              }
+
+              @Override
+              public void syncFinished(String tenant, SyncRun run) {
+                finished.add(run);
+              }
+            },
             clock,
-            ZONE);
+            ZONE,
+            task -> background.execute(task));
   }
 
   static Dataset dataset(String sla) {
@@ -148,13 +169,18 @@ final class FreshnessFixture implements AutoCloseable {
 
   /** Publishes the sales dataset with the given update time, next to the demo datasets. */
   void declare(String sla) {
+    publish(dataset(sla));
+  }
+
+  /** Publishes a dataset in place of the sales dataset. */
+  void publish(Dataset sales) {
     List<Dataset> all = new ArrayList<>();
     for (Dataset d : semantics.current().datasets()) {
       if (!d.key().equals("ds_sales")) {
         all.add(d);
       }
     }
-    all.add(dataset(sla));
+    all.add(sales);
     semantics.update(b -> {
       if (!b.hasDataSource("sales")) {
         b.putDataSource(new io.staffos.semantic.model.DataSource("sales", "h2", ""));

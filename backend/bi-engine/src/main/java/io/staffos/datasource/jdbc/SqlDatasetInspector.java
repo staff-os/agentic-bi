@@ -175,6 +175,22 @@ public final class SqlDatasetInspector {
     }
   }
 
+  /** The lower-case result columns of an already validated query, asking for no rows. */
+  public static Set<String> columns(Connection connection, String sql) throws SQLException {
+    String wrapped = "SELECT * FROM (" + sql.strip() + ") bi_sql_q WHERE 1 = 0";
+    try (PreparedStatement ps = connection.prepareStatement(wrapped)) {
+      ps.setQueryTimeout((int) Math.max(1, CHECK_TIMEOUT.toSeconds()));
+      try (ResultSet rs = ps.executeQuery()) {
+        ResultSetMetaData md = rs.getMetaData();
+        Set<String> out = new LinkedHashSet<>();
+        for (int i = 1; i <= md.getColumnCount(); i++) {
+          out.add(md.getColumnLabel(i).toLowerCase(Locale.ROOT));
+        }
+        return out;
+      }
+    }
+  }
+
   private static SqlNode parseSingleQuery(String sql) {
     SqlNodeList list;
     try {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import { Field } from '../Field'
+import { FileInput } from './FileInput'
 import {
   SSL_LABEL,
   connectionFingerprint,
@@ -150,24 +151,13 @@ function FileForm({ onCancel, onSaved }: Pick<Props, 'onCancel' | 'onSaved'>) {
                 )}
               </Field>
             </div>
-            <Field
+            <FileInput
               label="选择文件"
-              hint="支持 UTF-8 CSV、XLSX 和 XLS，读取首个工作表。首行为唯一列名，日期用 YYYY-MM-DD。"
-            >
-              {(id, h) => (
-                <input
-                  id={id}
-                  aria-describedby={h}
-                  type="file"
-                  name="file"
-                  required
-                  accept=".xlsx,.xls,.csv"
-                />
-              )}
-            </Field>
+              hint="支持 CSV（UTF-8 或 GBK 编码）、XLSX 和 XLS。首行为唯一列名，日期用 YYYY-MM-DD。"
+            />
             <p className="text-xs text-muted">
               上限为 5 MB、1 万行数据、100 列和 25
-              万个单元格。请先将公式转为值。导入后可以预览表并创建数据集。
+              万个单元格。公式按文件中保存的计算结果导入。导入后可以预览表并创建数据集。
             </p>
           </fieldset>
           {error && (

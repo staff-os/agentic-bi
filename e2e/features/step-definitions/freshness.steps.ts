@@ -58,7 +58,7 @@ Then(
 
 When('I turn on the daily sync at {string}', async function (this: BiWorld, time: string) {
   const box = this.page.getByRole('group', { name: '定时同步' })
-  await box.getByLabel('每天自动同步元数据').check()
+  await box.getByLabel('自动同步元数据').check()
   await box.getByLabel('同步时间').fill(time)
   await box.getByRole('button', { name: '保存' }).click()
 })
@@ -69,6 +69,19 @@ Then('the daily sync should be on at {string}', async function (this: BiWorld, t
   await expect(box).toContainText(`下次：`)
   await expect(box.getByLabel('同步时间')).toHaveValue(time)
 })
+
+When(
+  'I schedule the sync for {string} at {string}',
+  async function (this: BiWorld, day: string, time: string) {
+    const box = this.page.getByRole('group', { name: '定时同步' })
+    await box.getByLabel('自动同步元数据').check()
+    await box.getByLabel('同步周期').selectOption('WEEKLY')
+    await box.getByLabel('星期').selectOption(day)
+    await box.getByLabel('同步时间').fill(time)
+    await box.getByRole('button', { name: '保存' }).click()
+    await expect(box.getByRole('status')).toHaveText(`已开启，每${day} ${time} 同步。`)
+  },
+)
 
 When('I open the new alert dialog', async function (this: BiWorld) {
   await this.page.getByRole('button', { name: '新建告警' }).click()

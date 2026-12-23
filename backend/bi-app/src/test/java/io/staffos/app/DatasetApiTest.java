@@ -621,7 +621,7 @@ class DatasetApiTest extends ApiTestSupport {
     long v = target.version();
     var other =
         new io.staffos.app.store.FileSources(
-            jdbc, mapper, new io.staffos.app.store.JdbcFreshnessStore(jdbc));
+            jdbc, mapper, new io.staffos.app.store.JdbcFreshnessStore(jdbc, mapper));
     var pool = other.pool(target.token());
     try {
       mvc.perform(uploadChange(token("alice"), v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))
@@ -649,9 +649,43 @@ class DatasetApiTest extends ApiTestSupport {
       java.nio.file.Files.writeString(path, "错误表头\n123");
       job.tick();
       assertThat(total(token)).isEqualTo(72);
+      checkRestore(token);
     } finally {
       other.close();
     }
+  }
+
+  /** 恢复到覆盖前的内容，再撤销恢复。历史按从新到旧排列，只保留最近 5 份。 */
+  private void checkRestore(String token) throws Exception {
+    String url = "/api/v1/datasources/network_csv";
+    String view = body(as(get(url + "/file"), token));
+    assertThat(JsonPath.<List<Integer>>read(view, "$.versions[*].rows")).containsExactly(1, 3, 2);
+    assertThat(JsonPath.<String>read(view, "$.versions[0].fileName")).isEqualTo("new.csv");
+    assertThat(JsonPath.<String>read(view, "$.versions[0].savedBy")).isEqualTo("sam");
+    long before = JsonPath.<Number>read(view, "$.versions[1].revision").longValue();
+    long v = JsonPath.<Number>read(body(as(get(url), token)), "$.version").longValue();
+    String restore = url + "/file/restore?revision=" + before + "&version=";
+    mvc.perform(as(post(restore + v), token("alice"))).andExpect(status().isForbidden());
+    mvc.perform(as(post(restore + (v - 1)), token)).andExpect(status().isConflict());
+    mvc.perform(as(post(restore + v), token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rows").value(3));
+    assertThat(total(token)).isEqualTo(40);
+    mvc.perform(as(post(url + "/file/restore?revision=999&version=" + (v + 1)), token))
+        .andExpect(status().isNotFound());
+
+    view = body(as(get(url + "/file"), token));
+    long undo = JsonPath.<Number>read(view, "$.versions[0].revision").longValue();
+    assertThat(JsonPath.<String>read(view, "$.versions[0].savedBy")).isEqualTo("file-refresh");
+    mvc.perform(as(post(url + "/file/restore?revision=" + undo + "&version=" + (v + 1)), token))
+        .andExpect(status().isOk());
+    assertThat(total(token)).isEqualTo(72);
+    for (int i = 0; i < 3; i++) {
+      mvc.perform(uploadChange(token, v + 2 + i, "APPEND", "日期,设备,流量\n2026-12-09,路由器," + i))
+          .andExpect(status().isOk());
+    }
+    view = body(as(get(url + "/file"), token));
+    assertThat(JsonPath.<List<Object>>read(view, "$.versions")).hasSize(5);
   }
 
   private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder

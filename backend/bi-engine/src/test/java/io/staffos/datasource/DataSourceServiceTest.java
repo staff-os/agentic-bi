@@ -196,6 +196,30 @@ class DataSourceServiceTest {
     assertThat(service.tables("t1", "sales"))
         .extracting(TableMeta::name)
         .containsExactly("orders", "refunds", "weird\"name");
+    assertThat(sum.changes())
+        .extracting(c -> c.kind() + " " + c.table().replaceFirst("^.*[.]", ""))
+        .containsExactlyInAnyOrder("CHANGED orders", "ADDED refunds", "REMOVED big_orders");
+    assertThat(sum.changes())
+        .filteredOn(c -> c.kind() == TableChange.Kind.CHANGED)
+        .flatExtracting(TableChange::columns)
+        .singleElement()
+        .returns("channel", TableChange.ColumnChange::name)
+        .returns(null, TableChange.ColumnChange::from);
+
+    // A later sync that finds nothing keeps the last differences.
+    SyncSummary again = service.sync("t1", "sales");
+    assertThat(again.changed()).isZero();
+    assertThat(again.changedAt()).isEqualTo(sum.at());
+    assertThat(again.changes()).isEqualTo(sum.changes());
+    assertThat(again.brief().changes()).isEmpty();
+  }
+
+  @Test
+  void theFirstSyncListsNoChanges() {
+    var first = service.create("t1", "sam", draft("sales", db, "pw")).lastSync();
+    assertThat(first.added()).isEqualTo(3);
+    assertThat(first.changes()).isEmpty();
+    assertThat(first.changedAt()).isNull();
   }
 
   @Test

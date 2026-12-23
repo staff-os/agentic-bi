@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   actionLabel,
+  changeText,
   connectionFingerprint,
   emptyForm,
   everyText,
@@ -221,5 +222,29 @@ describe('外部快照刷新', () => {
     expect(refreshResultText(manual)).toContain('手动刷新成功')
     expect(refreshResultText({ ...manual, ok: false, automatic: true })).toContain('自动刷新失败')
     expect(actionLabel('datasource.snapshot')).toBe('刷新外部快照')
+  })
+})
+
+describe('structure changes', () => {
+  it('names the table and column that changed', () => {
+    expect(changeText({ table: 'refunds', kind: 'ADDED', columns: [] })).toBe('新增表 refunds')
+    expect(changeText({ table: 'old', kind: 'REMOVED', columns: [] })).toBe('删除表 old')
+    expect(
+      changeText({
+        table: 'orders',
+        kind: 'CHANGED',
+        columns: [
+          { name: 'amount', kind: 'CHANGED', from: 'INT', to: 'VARCHAR' },
+          { name: 'channel', kind: 'ADDED', from: null, to: 'VARCHAR' },
+          { name: 'area', kind: 'REMOVED', from: 'VARCHAR', to: null },
+        ],
+      }),
+    ).toBe('表 orders：字段 amount 由 INT 变为 VARCHAR；新增字段 channel（VARCHAR）；删除字段 area')
+    expect(changeText({ table: 'orders', kind: 'CHANGED', columns: [] })).toContain('顺序或主键')
+  })
+
+  it('names every data source action in Chinese', () => {
+    expect(actionLabel('datasource.sync-schedule.update')).toBe('修改定时同步')
+    expect(actionLabel('datasource.file-restore')).toBe('恢复历史文件')
   })
 })

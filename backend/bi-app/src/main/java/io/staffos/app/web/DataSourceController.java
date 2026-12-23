@@ -1,5 +1,7 @@
 package io.staffos.app.web;
 
+import io.staffos.app.store.FileParser;
+import io.staffos.app.store.FileSources;
 import io.staffos.app.store.JdbcAuditSink;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
@@ -198,21 +200,48 @@ public class DataSourceController {
                 || r.key().contains(needle)
                 || r.name().toLowerCase(Locale.ROOT).contains(needle)
                 || r.address().toLowerCase(Locale.ROOT).contains(needle))
-        .map(r -> view(scope, r, connectors.get(r.key())))
+        .map(r -> view(scope, brief(r), connectors.get(r.key())))
         .toList();
   }
 
-  /** Tests settings from the create or edit form; {@code key} names the source being edited. */
+  /** The worksheets of a workbook, to choose from before importing it; none for a CSV file. */
+  @PostMapping(value = "/upload/sheets", consumes = "multipart/form-data")
+  public List<FileParser.SheetOption> listSheets(
+      @RequestParam org.springframework.web.multipart.MultipartFile file) {
+    Access.requireSteward(CurrentScope.get());
+    return FileParser.sheets(file);
+  }
+
   @PostMapping(value = "/upload", consumes = "multipart/form-data")
   @Audited("datasource.upload")
   @ResponseStatus(HttpStatus.CREATED)
   public DataSourceView upload(
       @RequestParam String key,
       @RequestParam String name,
-      @RequestParam org.springframework.web.multipart.MultipartFile file) {
+      @RequestParam org.springframework.web.multipart.MultipartFile file,
+      @RequestParam(required = false) @Nullable String sheet) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
-    return view(scope, files.upload(service, scope, key.strip(), name, file));
+    return view(scope, files.upload(service, scope, key.strip(), name, file, sheet));
+  }
+
+  /** What an uploaded file source holds now and the earlier contents it can go back to. */
+  @GetMapping("/{key}/file")
+  public FileSources.FileView getFile(@PathVariable String key) {
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return files.describe(service.get(scope.tenant(), key));
+  }
+
+  /** Puts an earlier content back; the current one is kept as an earlier content in turn. */
+  @PostMapping("/{key}/file/restore")
+  @Audited("datasource.file-restore")
+  public Map<String, Integer> restoreFile(
+      @PathVariable String key, @RequestParam long version, @RequestParam long revision) {
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    var source = service.get(scope.tenant(), key);
+    return Map.of("rows", files.restore(source, scope.userId(), version, revision));
   }
 
   @PostMapping(value = "/{key}/file", consumes = "multipart/form-data")
@@ -220,14 +249,16 @@ public class DataSourceController {
   public Map<String, Integer> updateFile(
       @PathVariable String key,
       @RequestParam long version,
-      @RequestParam io.staffos.app.store.FileSources.Mode mode,
-      @RequestParam org.springframework.web.multipart.MultipartFile file) {
+      @RequestParam FileSources.Mode mode,
+      @RequestParam org.springframework.web.multipart.MultipartFile file,
+      @RequestParam(required = false) @Nullable String sheet) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
     var source = service.get(scope.tenant(), key);
-    return Map.of("rows", files.update(source, scope.userId(), version, mode, file));
+    return Map.of("rows", files.update(source, scope.userId(), version, mode, file, sheet));
   }
 
+  /** Tests settings from the create or edit form; {@code key} names the source being edited. */
   @PostMapping("/test")
   @Audited("datasource.test-draft")
   public TestResult testConnection(
@@ -297,14 +328,6 @@ public class DataSourceController {
     return service.test(scope.tenant(), key);
   }
 
-  @PostMapping("/{key}/sync")
-  @Audited("datasource.sync")
-  public SyncSummary syncDataSource(@PathVariable String key) {
-    Scope scope = CurrentScope.get();
-    Access.requireSteward(scope);
-    return service.sync(scope.tenant(), key);
-  }
-
   @GetMapping("/{key}/tables")
   public List<TableSummary> listTables(
       @PathVariable String key, @RequestParam(required = false) @Nullable String q) {
@@ -370,6 +393,12 @@ public class DataSourceController {
     Access.requireSteward(scope);
     service.get(scope.tenant(), key);
     return audit.forTarget(scope.tenant(), "datasource.", key, limit);
+  }
+
+  /** Lists show counts only, not every changed column of every source. */
+  private static DataSourceRecord brief(DataSourceRecord r) {
+    SyncSummary last = r.lastSync();
+    return last == null ? r : r.withSync(last.brief());
   }
 
   private DataSourceView view(Scope scope, DataSourceRecord r) {
