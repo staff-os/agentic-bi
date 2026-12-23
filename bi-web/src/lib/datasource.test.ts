@@ -8,6 +8,7 @@ import {
   formFrom,
   formatTime,
   parseParams,
+  mergeText,
   refreshResultText,
   refreshScheduleText,
   schemaHint,
@@ -261,6 +262,14 @@ describe('外部快照刷新', () => {
     expect(refreshResultText(manual)).toContain('手动刷新成功')
     expect(refreshResultText({ ...manual, ok: false, automatic: true })).toContain('自动刷新失败')
     expect(actionLabel('datasource.snapshot')).toBe('刷新外部快照')
+  })
+
+  it('says whether a full check found rows the increments missed', () => {
+    const at = '2026-12-14T01:00:00Z'
+    const merge = { rows: 45001, changed: 2, fullAt: at, nextFullAt: at, corrected: 0 }
+    expect(mergeText(merge)).toContain('共 45,001 行，最近一次变化 2 行')
+    expect(mergeText(merge)).toContain('没有遗漏')
+    expect(mergeText({ ...merge, corrected: 3 })).toContain('修正了增量漏掉的 3 行')
   })
 })
 

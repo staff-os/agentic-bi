@@ -46,6 +46,11 @@ public class FileSources {
   /** 每个文件源保留的历史内容数量，单份最大约 5 MB。 */
   private static final int KEPT_VERSIONS = 5;
 
+  /** 每个节点在内存中保留的文件表，按数量和单元格总数限制。 */
+  private static final int CACHED_POOLS = 8;
+
+  private static final long CACHED_CELLS = 5_000_000;
+
   private static final String TEXT = "VARCHAR(4096)";
   private static final String NUMBER = "DECIMAL(38,12)";
   private static final String DATE = "DATE";
@@ -59,12 +64,22 @@ public class FileSources {
   private final JdbcClient jdbc;
   private final io.staffos.freshness.FreshnessStore freshness;
   private final JsonMapper json;
-  private final LinkedHashMap<String, HikariDataSource> cache =
-      new LinkedHashMap<>(16, 0.75f, true);
+  private final LinkedHashMap<String, Loaded> cache = new LinkedHashMap<>(16, 0.75f, true);
   private final PoolRetirer retirer = new PoolRetirer();
+  private final SnapshotParts parts;
+
+  /** 一次读取的数据上限。 */
+  record Limits(int rows, int cells, String text) {
+    static final Limits FILE = new Limits(10_000, 250_000, "文件最多 100 列、1 万行数据、25 万个单元格");
+    static final Limits MERGED = new Limits(100_000, 2_500_000, "快照最多 100 列、10 万行数据、250 万个单元格");
+  }
 
   public FileSources(
-      JdbcClient jdbc, JsonMapper json, io.staffos.freshness.FreshnessStore freshness) {
+      JdbcClient jdbc,
+      JsonMapper json,
+      io.staffos.freshness.FreshnessStore freshness,
+      SnapshotParts parts) {
+    this.parts = parts;
     this.freshness = freshness;
     this.jdbc = jdbc;
     this.json = json;
@@ -79,22 +94,24 @@ public class FileSources {
       MultipartFile file,
       @Nullable String tab) {
     var content = read(file, tab);
-    create(sources, scope, key, name, content.sheet(), null);
+    create(sources, scope, key, name, content.sheet(), null, null);
     describe(key, content);
     return sources.get(scope.tenant(), key);
   }
 
+  /** 保存一次外部快照。merged 不为空时按块保存，并记录合并进度。 */
   @Transactional
-  public DataSourceRecord snapshot(
+  DataSourceRecord snapshot(
       DataSourceService sources,
       Scope scope,
       String key,
       String name,
       String connector,
       Sheet sheet,
-      long version) {
+      long version,
+      SnapshotParts.@Nullable State merged) {
     if (version == 0) {
-      return create(sources, scope, key, name, sheet, connector);
+      return create(sources, scope, key, name, sheet, connector, merged);
     }
     var source = sources.get(scope.tenant(), key);
     if (source.version() != version
@@ -112,8 +129,36 @@ public class FileSources {
         scope.userId(),
         version,
         Mode.REPLACE,
-        new Content(sheet));
+        new Content(sheet, merged != null));
+    if (merged != null) {
+      parts.state(key, merged);
+    }
     return sources.get(scope.tenant(), key);
+  }
+
+  /** 增量合并快照的当前内容。尚未按块保存时为空，需要先取全量。 */
+  @Nullable Sheet merged(DataSourceRecord source) {
+    if (parts.state(source.key()).isEmpty()) {
+      return null;
+    }
+    String payload =
+        jdbc.sql("SELECT payload FROM file_source WHERE ds_key=?")
+            .param(source.key())
+            .query(String.class)
+            .single();
+    return whole(source.key(), json.readValue(payload, Sheet.class));
+  }
+
+  /** 按块保存的快照在 payload 中只有表头和列类型。 */
+  private Sheet whole(String key, Sheet sheet) {
+    return sheet.rows().isEmpty()
+        ? new Sheet(sheet.labels(), parts.rows(key), sheet.types())
+        : sheet;
+  }
+
+  private String payload(Sheet sheet, boolean parted) {
+    return json.writeValueAsString(
+        parted ? new Sheet(sheet.labels(), List.of(), sheet.types()) : sheet);
   }
 
   private DataSourceRecord create(
@@ -122,7 +167,8 @@ public class FileSources {
       String key,
       String name,
       Sheet sheet,
-      String connector) {
+      @Nullable String connector,
+      SnapshotParts.@Nullable State merged) {
 
     String token = UUID.randomUUID().toString();
     sources.registerFile(
@@ -135,8 +181,12 @@ public class FileSources {
             ? "上传文件快照"
             : io.staffos.datasource.DataSourceType.valueOf(connector).label() + " 外部快照");
     jdbc.sql("INSERT INTO file_source(ds_key,token,payload,connector) VALUES(?,?,?,?)")
-        .params(key, token, json.writeValueAsString(sheet), connector)
+        .params(key, token, payload(sheet, merged != null), connector)
         .update();
+    if (merged != null) {
+      parts.save(key, List.of(), sheet.rows());
+      parts.state(key, merged);
+    }
     freshness.bump(key);
     sources.sync(scope.tenant(), key);
     return sources.get(scope.tenant(), key);
@@ -243,7 +293,8 @@ public class FileSources {
         jdbc.sql("SELECT payload,file_name FROM file_source_version WHERE ds_key=? AND revision=?")
             .params(source.key(), revision)
             .query((rs, i) ->
-                new Content(json.readValue(rs.getString(1), Sheet.class), null, rs.getString(2)))
+                new Content(
+                    json.readValue(rs.getString(1), Sheet.class), null, rs.getString(2), false))
             .optional()
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "该历史版本已被清理，请刷新后重试"));
     return replace(
@@ -286,7 +337,8 @@ public class FileSources {
                     rs.getTimestamp(6)))
             .optional()
             .orElseThrow(() -> invalid("文件源已不存在"));
-    Sheet old = json.readValue(current.payload(), Sheet.class);
+    Sheet stored = json.readValue(current.payload(), Sheet.class);
+    Sheet old = whole(key, stored);
     if (!old.labels().equals(next.labels())) {
       throw invalid("请保持原表头名称、列数与顺序");
     }
@@ -298,7 +350,7 @@ public class FileSources {
       }
       next = new Sheet(old.labels(), rows, null);
     }
-    next = conform(old, next);
+    next = conform(old, next, content.parted());
     if (old.equals(next)) {
       return old.rows().size();
     }
@@ -310,12 +362,16 @@ public class FileSources {
     if (n != 1
         || jdbc.sql(
                     "UPDATE file_source SET payload=?,revision=revision+1 WHERE ds_key=? AND token=?")
-                .params(json.writeValueAsString(next), key, token)
+                .params(payload(next, content.parted()), key, token)
                 .update()
             != 1) {
       throw new BiException(ErrorCode.CONFLICT, "文件已被其他人更新，请刷新后重试");
     }
-    if (!current.external()) {
+    if (content.parted()) {
+      parts.save(key, stored.rows().isEmpty() ? old.rows() : List.of(), next.rows());
+    } else if (current.external()) {
+      parts.clear(key);
+    } else {
       keep(key, current, old.rows().size());
       describe(key, content);
     }
@@ -360,15 +416,16 @@ public class FileSources {
    */
   record Sheet(List<String> labels, List<List<String>> rows, @Nullable List<String> types) {}
 
-  /** 检查新数据能否放入原有的列，并沿用原列类型。 */
-  private static Sheet conform(Sheet old, Sheet next) {
+  /** 检查新数据能否放入原有的列，并沿用原列类型。合并的数据中，全空的列和文本列里的数字不算类型变化。 */
+  private static Sheet conform(Sheet old, Sheet next, boolean merged) {
     var rows = next.rows();
     for (int i = 0; i < old.labels().size(); i++) {
       String want = type(old, i);
       String got = infer(next.rows(), i);
       if (want.equals(got)
           || want.equals(TIMESTAMP) && got.equals(DATE)
-          || want.equals(TEXT) && got.equals(TIMESTAMP)) {
+          || want.equals(TEXT) && (merged || got.equals(TIMESTAMP))
+          || merged && blank(next.rows(), i)) {
         continue;
       }
       if (want.equals(DATE) && got.equals(TIMESTAMP)) {
@@ -384,6 +441,12 @@ public class FileSources {
     return new Sheet(old.labels(), rows, old.types());
   }
 
+  private static boolean blank(List<List<String>> rows, int index) {
+    return rows.stream().allMatch(row -> row.get(index).isEmpty());
+  }
+
+  static final Sheet EMPTY = new Sheet(List.of(), List.of(), null);
+
   private static List<List<String>> datesOnly(List<List<String>> rows, int index) {
     var result = new ArrayList<List<String>>(rows.size());
     for (var row : rows) {
@@ -396,9 +459,10 @@ public class FileSources {
   }
 
   /** 解析后的内容及其来源。 */
-  private record Content(Sheet sheet, @Nullable String tab, @Nullable String fileName) {
-    Content(Sheet sheet) {
-      this(sheet, null, null);
+  private record Content(
+      Sheet sheet, @Nullable String tab, @Nullable String fileName, boolean parted) {
+    Content(Sheet sheet, boolean parted) {
+      this(sheet, null, null, parted);
     }
   }
 
@@ -407,11 +471,17 @@ public class FileSources {
   }
 
   static void append(List<List<String>> rows, List<String> row) {
+    append(rows, row, Limits.FILE);
+  }
+
+  static void append(List<List<String>> rows, List<String> row, Limits limits) {
     if (row.stream().allMatch(String::isBlank)) {
       return;
     }
-    if (row.size() > 100 || rows.size() > 10000 || (rows.size() + 1) * row.size() > 250000) {
-      throw invalid("文件最多 100 列、1 万行数据、25 万个单元格");
+    if (row.size() > 100
+        || rows.size() > limits.rows()
+        || (rows.size() + 1) * row.size() > limits.cells()) {
+      throw invalid(limits.text());
     }
     if (row.stream().anyMatch(v -> v.length() > 4096 || v.indexOf(0) >= 0)) {
       throw invalid("单元格含非法字符或超过 4096 个字符");
@@ -464,7 +534,7 @@ public class FileSources {
     } catch (IOException | RuntimeException ex) {
       throw invalid("文件读取失败，请检查文件格式、编码和密码保护");
     }
-    return new Content(validated(rows), used, shortName(filename));
+    return new Content(validated(rows), used, shortName(filename), false);
   }
 
   /** 只保留文件名，去掉浏览器或刷新目录带来的路径。 */
@@ -604,7 +674,11 @@ public class FileSources {
     return type.equals(DATE) || type.equals(TIMESTAMP);
   }
 
-  private static LocalDateTime parseTime(String s) {
+  static boolean isTime(Sheet sheet, int index) {
+    return time(type(sheet, index));
+  }
+
+  static LocalDateTime parseTime(String s) {
     return s.length() == 10
         ? LocalDate.parse(s).atStartOfDay()
         : LocalDateTime.parse(s.replace(' ', 'T'));
@@ -656,12 +730,12 @@ public class FileSources {
             .single();
     String cacheKey = token + ":" + revision;
     if (cache.containsKey(cacheKey)) {
-      return cache.get(cacheKey);
+      return cache.get(cacheKey).pool();
     }
-    String payload =
-        jdbc.sql("SELECT payload FROM file_source WHERE token=?")
+    Sheet sheet =
+        jdbc.sql("SELECT ds_key,payload FROM file_source WHERE token=?")
             .param(token)
-            .query(String.class)
+            .query((rs, i) -> whole(rs.getString(1), json.readValue(rs.getString(2), Sheet.class)))
             .single();
     HikariConfig config = new HikariConfig();
     config.setJdbcUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";DATABASE_TO_LOWER=TRUE");
@@ -670,14 +744,18 @@ public class FileSources {
     config.setMaxLifetime(0);
     HikariDataSource pool = new HikariDataSource(config);
     try {
-      load(pool, json.readValue(payload, Sheet.class));
+      load(pool, sheet);
     } catch (RuntimeException ex) {
       pool.close();
       throw new BiException(ErrorCode.INVALID_REQUEST, "文件建表失败，请检查数据类型", ex);
     }
-    cache.put(cacheKey, pool);
-    if (cache.size() > 8) {
-      retirer.retire(cache.pollFirstEntry().getValue());
+    // 旧版本不会再被读取
+    evict(token);
+    cache.put(cacheKey, new Loaded(pool, (long) sheet.rows().size() * sheet.labels().size()));
+    while (cache.size() > 1
+        && (cache.size() > CACHED_POOLS
+            || cache.values().stream().mapToLong(Loaded::cells).sum() > CACHED_CELLS)) {
+      retirer.retire(cache.pollFirstEntry().getValue().pool());
     }
     return pool;
   }
@@ -689,14 +767,17 @@ public class FileSources {
           if (!entry.getKey().startsWith(token + ":")) {
             return false;
           }
-          retirer.retire(entry.getValue());
+          retirer.retire(entry.getValue().pool());
           return true;
         });
   }
 
+  /** 已建好的内存表。 */
+  private record Loaded(HikariDataSource pool, long cells) {}
+
   @PreDestroy
   public synchronized void close() {
-    cache.values().forEach(HikariDataSource::close);
+    cache.values().forEach(loaded -> loaded.pool().close());
     cache.clear();
     retirer.close();
   }

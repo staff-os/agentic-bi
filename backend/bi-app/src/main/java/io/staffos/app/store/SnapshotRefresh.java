@@ -81,6 +81,7 @@ public class SnapshotRefresh {
    * @param message 失败原因，成功时为空
    * @param failures 连续失败次数
    * @param lastSuccessAt 最近一次成功的时间
+   * @param merge 增量合并的进度，未设置增量合并或尚未合并时为空
    */
   public record RefreshView(
       long everySeconds,
@@ -90,7 +91,33 @@ public class SnapshotRefresh {
       boolean automatic,
       @Nullable String message,
       int failures,
-      @Nullable Instant lastSuccessAt) {}
+      @Nullable Instant lastSuccessAt,
+      @Nullable MergeView merge) {}
+
+  /**
+   * 增量合并的进度。
+   *
+   * @param rows 当前行数
+   * @param changed 最近一次成功刷新时新增、更新和删除的行数
+   * @param fullAt 最近一次全量核对的时间
+   * @param nextFullAt 此后的首次刷新会再次全量核对
+   * @param corrected 最近一次全量核对修正的行数，即增量没有取到的删除和修改
+   */
+  public record MergeView(
+      int rows, int changed, Instant fullAt, Instant nextFullAt, int corrected) {}
+
+  private @Nullable MergeView merge(String tenant, String key) {
+    var merge = snapshots.find(tenant, key).map(Source::merge).orElse(null);
+    var state = merge == null ? null : snapshots.progress(key).orElse(null);
+    return state == null
+        ? null
+        : new MergeView(
+            state.rows(),
+            state.changed(),
+            state.fullAt(),
+            state.fullAt().plus(merge.full()),
+            state.corrected());
+  }
 
   public RefreshView view(String tenant, DataSourceRecord source) {
     Duration every =
@@ -104,7 +131,8 @@ public class SnapshotRefresh {
     Instant next = every == null ? null : last.plus(every);
     long seconds = every == null ? 0 : Math.max(1, every.toSeconds());
     if (run == null) {
-      return new RefreshView(seconds, next, null, false, false, null, 0, null);
+      return new RefreshView(
+          seconds, next, null, false, false, null, 0, null, merge(tenant, source.key()));
     }
     Reason reason = run.reason();
     return new RefreshView(
@@ -115,13 +143,14 @@ public class SnapshotRefresh {
         run.automatic(),
         reason == null ? null : reason.text(),
         run.failures(),
-        run.succeededAt());
+        run.succeededAt(),
+        merge(tenant, source.key()));
   }
 
   /** 管理员手动导入（版本为 0）或刷新。失败直接返回给操作人，同时更新详情中的结果。 */
-  public DataSourceRecord pull(Scope scope, String key, long version) {
+  public DataSourceRecord pull(Scope scope, String key, long version, boolean full) {
     try {
-      var record = snapshots.pull(sources, scope, key, version);
+      var record = snapshots.pull(sources, scope, key, version, full);
       succeeded(record, version, false);
       return record;
     } catch (PullException ex) {
@@ -185,7 +214,7 @@ public class SnapshotRefresh {
       if (due.connector() != s.type()) {
         throw new PullException(Reason.CONFIG, Reason.CONFIG.text());
       }
-      var record = snapshots.pull(sources, scope, s.key(), source.version());
+      var record = snapshots.pull(sources, scope, s.key(), source.version(), false);
       succeeded(record, source.version(), true);
     } catch (PullException ex) {
       outcome = ex.code().name();

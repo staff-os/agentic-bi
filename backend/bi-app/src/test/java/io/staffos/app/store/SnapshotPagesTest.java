@@ -140,7 +140,8 @@ class SnapshotPagesTest {
         .hasMessageContaining("size");
     var paging = new Paging(PageMode.PAGE, null, null, null, null, null, null);
     assertThatThrownBy(() ->
-            new Source("t", "k", "仓库", DataSourceType.HIVE, "", null, null, null, null, paging))
+            new Source(
+                "t", "k", "仓库", DataSourceType.HIVE, "", null, null, null, null, paging, null))
         .hasMessageContaining("API");
   }
 
@@ -151,7 +152,7 @@ class SnapshotPagesTest {
   private FileSources.Sheet read(String query, @Nullable Paging paging, int limit)
       throws IOException {
     String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/rows" + query;
-    return new SnapshotPages(JsonMapper.builder().build(), Map.of(), limit)
-        .read(url, new byte[0], paging);
+    return new SnapshotPages(JsonMapper.builder().build(), Map.of(), limit, FileSources.Limits.FILE)
+        .read(url, new byte[0], paging, false);
   }
 }

@@ -33,6 +33,20 @@ Feature: Enterprise integration and mobile use
     And the snapshot preview should show "38"
     And I should have one message about "门店库存快照" that opens the data source
 
+  @snapshot-refresh
+  Scenario: A merged snapshot takes only the changes and can be checked in full
+    Given I am signed in as "sam"
+    And a local service provides the external snapshot "仓库订单快照" with the amount "17"
+    When I import the external snapshot "仓库订单快照" of type "REST API"
+    Then the snapshot progress should say "共 2 行"
+    When the external service provides the amount "38"
+    And I press "刷新外部快照" for the snapshot
+    Then the snapshot progress should say "最近一次变化 1 行"
+    And the snapshot preview should show "38"
+    When I press "全量核对" for the snapshot
+    Then the snapshot progress should say "没有遗漏"
+    And the page should have no "AA" accessibility violations
+
   @permissions
   Scenario: A different administrator approves a user's department membership
     Given I am signed in as "ada"

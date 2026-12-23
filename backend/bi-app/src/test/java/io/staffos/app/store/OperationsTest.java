@@ -438,7 +438,9 @@ class OperationsTest {
 
   @Test
   void updatesFollowTheColumnTypesOfTheFirstImport() throws Exception {
-    var files = new FileSources(jdbc, json, new JdbcFreshnessStore(jdbc, json));
+    var files =
+        new FileSources(
+            jdbc, json, new JdbcFreshnessStore(jdbc, json), new SnapshotParts(jdbc, json));
     try {
       store("timed", csv("时间,数量\n2026-12-09 10:30:00,1"));
       update(files, "timed", 1, "时间,数量\n2026-12-10 08:15:30,2\n2026-12-11,3");

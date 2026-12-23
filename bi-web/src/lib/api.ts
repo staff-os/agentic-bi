@@ -703,8 +703,10 @@ function dataSourceApi() {
   const base = '/api/v1/datasources'
   const one = (key: string) => `${base}/${encodeURIComponent(key)}`
   return {
-    pull: (key: string, version: number) =>
-      call<DataSourceView>(one(key) + '/snapshot?version=' + version, { method: 'POST' }),
+    pull: (key: string, version: number, full = false) =>
+      call<DataSourceView>(`${one(key)}/snapshot?version=${version}&full=${full}`, {
+        method: 'POST',
+      }),
     types: () => call<TypeView[]>(`${base}/types`),
     list: (filter: { q?: string; type?: SourceType | ''; status?: SourceStatus | '' } = {}) =>
       call<DataSourceView[]>(

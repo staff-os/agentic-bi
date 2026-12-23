@@ -24,6 +24,16 @@ bi:
         url: http://127.0.0.1:${E2E_SNAPSHOT_PORT:18089}/stocks
         password: fixture-only
         refresh: PT2S
+      - tenant: t1
+        key: e2e_orders
+        name: 仓库订单快照
+        type: API
+        url: http://127.0.0.1:${E2E_SNAPSHOT_PORT:18089}/orders
+        password: fixture-only
+        merge:
+          key: id
+          updated: updated
+          param: since
     # 企业推送场景：机器人是浏览器测试在回环地址上启动的替身，不启动时消息只会等待重试。
     public-url: http://localhost:${server.port:18080}/
     routes:

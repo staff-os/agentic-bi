@@ -125,6 +125,15 @@ export interface SnapshotRefreshView {
   message?: string | null
   failures: number
   lastSuccessAt?: string | null
+  /** Only for snapshots that merge changes instead of being replaced. */
+  merge?: {
+    rows: number
+    changed: number
+    fullAt: string
+    nextFullAt: string
+    /** Rows the last full check had to fix. */
+    corrected: number
+  } | null
 }
 
 export interface DataSourceView {
@@ -454,6 +463,17 @@ export function refreshScheduleText(r: SnapshotRefreshView): string {
   if (r.everySeconds <= 0) return '未开启定时刷新，由部署配置管理'
   return (
     `${everyText(r.everySeconds)}自动刷新` + (r.nextAt ? ` · 下次 ${formatTime(r.nextAt)}` : '')
+  )
+}
+
+/** What incremental merging did, and how far it can be trusted. */
+export function mergeText(m: NonNullable<SnapshotRefreshView['merge']>): string {
+  const n = (value: number) => value.toLocaleString('zh-CN')
+  return (
+    `增量合并 · 共 ${n(m.rows)} 行，最近一次变化 ${n(m.changed)} 行 · ` +
+    `${formatTime(m.fullAt)} 全量核对，` +
+    (m.corrected > 0 ? `修正了增量漏掉的 ${n(m.corrected)} 行` : '没有遗漏') +
+    ` · ${formatTime(m.nextFullAt)} 后再次核对`
   )
 }
 

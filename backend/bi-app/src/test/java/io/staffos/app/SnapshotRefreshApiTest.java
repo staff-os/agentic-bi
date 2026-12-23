@@ -329,7 +329,7 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
   @Test
   void eachTenantOnlyRefreshesAndHearsAboutItsOwnSnapshots() throws Exception {
     String sam = token("sam");
-    refresh.pull(TINA, "other", 0);
+    refresh.pull(TINA, "other", 0, false);
     pull(sam, "stock", 0);
     CALLS.clear();
     respond("other", 38);

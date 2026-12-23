@@ -620,7 +620,10 @@ class DatasetApiTest extends ApiTestSupport {
     long v = target.version();
     var other =
         new io.staffos.app.store.FileSources(
-            jdbc, mapper, new io.staffos.app.store.JdbcFreshnessStore(jdbc, mapper));
+            jdbc,
+            mapper,
+            new io.staffos.app.store.JdbcFreshnessStore(jdbc, mapper),
+            new io.staffos.app.store.SnapshotParts(jdbc, mapper));
     var pool = other.pool(target.token());
     try {
       mvc.perform(uploadChange(token("alice"), v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))

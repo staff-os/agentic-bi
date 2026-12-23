@@ -3598,6 +3598,31 @@
         },
         "type" : "object"
       },
+      "MergeView" : {
+        "properties" : {
+          "changed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "corrected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "fullAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "nextFullAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Message" : {
         "properties" : {
           "choice" : {
@@ -5393,6 +5418,9 @@
           "lastSuccessAt" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "merge" : {
+            "$ref" : "#/components/schemas/MergeView"
           },
           "message" : {
             "type" : "string"
@@ -9946,6 +9974,14 @@
           "schema" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "full",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
           }
         } ],
         "responses" : {

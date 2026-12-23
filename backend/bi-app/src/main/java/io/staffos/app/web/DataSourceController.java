@@ -162,10 +162,13 @@ public class DataSourceController {
 
   @PostMapping("/{key}/snapshot")
   @Audited("datasource.snapshot")
-  public DataSourceView pullSnapshot(@PathVariable String key, @RequestParam long version) {
+  public DataSourceView pullSnapshot(
+      @PathVariable String key,
+      @RequestParam long version,
+      @RequestParam(defaultValue = "false") boolean full) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
-    return view(scope, refresh.pull(scope, key, version));
+    return view(scope, refresh.pull(scope, key, version, full));
   }
 
   @GetMapping("/types")

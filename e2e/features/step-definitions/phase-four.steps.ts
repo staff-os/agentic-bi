@@ -162,6 +162,12 @@ Given(
         return
       }
       res.setHeader('Content-Type', 'application/json')
+      if (req.url?.startsWith('/orders')) {
+        const changed = { id: 1, amount: Number(external.amount), updated: '2026-12-14 08:00:00' }
+        const rest = { id: 2, amount: 5, updated: '2026-12-01 08:00:00' }
+        res.end(JSON.stringify(req.url.includes('since=') ? [changed] : [changed, rest]))
+        return
+      }
       res.end(JSON.stringify([{ shop: '一号店', amount: Number(external.amount) }]))
     })
     external.server = server
@@ -180,9 +186,16 @@ When(
     await page.getByRole('button', { name: new RegExp(`^${type}`) }).click()
     await page.getByRole('button', { name: new RegExp(`^${name}`) }).click()
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
-    await expect(refreshPanel(page)).toContainText('每 2 秒自动刷新')
+    await expect(refreshPanel(page)).toContainText(/每 2 秒自动刷新|未开启定时刷新/)
   },
 )
+When('I press {string} for the snapshot', async function (this: BiWorld, name: string) {
+  await this.page.getByRole('button', { name, exact: true }).click()
+  await expect(this.page.getByRole('status').filter({ hasText: /已刷新|已完成/ })).toBeVisible()
+})
+Then('the snapshot progress should say {string}', async function (this: BiWorld, text: string) {
+  await expect(refreshPanel(this.page)).toContainText(text)
+})
 When('the external service provides the amount {string}', function (amount: string) {
   external.amount = amount
 })

@@ -56,7 +56,8 @@ class EnterpriseTest {
 
   @Test
   void snapshots() throws Exception {
-    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null, null);
+    var api =
+        new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null, null, null);
     var click =
         new Source(
             "t",
@@ -68,13 +69,16 @@ class EnterpriseTest {
             "",
             "SELECT * FROM orders",
             null,
+            null,
             null);
     var reader =
         new ExternalSnapshots(
             new EnterpriseProperties(List.of(api, click), List.of(), null),
             null,
             json,
-            new SnapshotDrivers("."));
+            new SnapshotDrivers("."),
+            null,
+            java.time.Clock.systemUTC());
     response.set("[{\"name\":\"华东\",\"value\":1},{\"value\":2,\"name\":\"华南\"}]");
     assertThat(reader.load(api).rows().getLast()).containsExactly("华南", "2");
     response.set("{\"data\":[{\"amount\":123.50}]}");
@@ -103,7 +107,7 @@ class EnterpriseTest {
   }
 
   private static Source refreshing(Duration every) {
-    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every, null);
+    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every, null, null);
   }
 
   @Test

@@ -4,7 +4,10 @@ import io.staffos.app.config.EnterpriseProperties.PageMode;
 import io.staffos.app.config.EnterpriseProperties.Paging;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -19,31 +22,58 @@ import tools.jackson.databind.json.JsonMapper;
 final class SnapshotPages {
   private static final int MAX_PAGES = 200;
   private static final int MAX_CURSOR = 2048;
+  private static final int MAX_RESPONSE = 5242880;
   private static final Duration BUDGET = Duration.ofMinutes(2);
 
   private final JsonMapper mapper;
   private final Map<String, String> headers;
   private final List<List<String>> rows = new ArrayList<>();
+  private final FileSources.Limits limits;
   private int left;
   private long items;
   private @Nullable List<String> keys;
 
-  SnapshotPages(JsonMapper mapper, Map<String, String> headers, int limit) {
+  SnapshotPages(
+      JsonMapper mapper, Map<String, String> headers, int limit, FileSources.Limits limits) {
     this.mapper = mapper;
     this.headers = headers;
     this.left = limit;
+    this.limits = limits;
   }
 
-  FileSources.Sheet read(String url, byte[] body, @Nullable Paging paging) throws IOException {
+  /** 每行一个 JSON 对象的响应，逐行解析。 */
+  FileSources.Sheet lines(String url, byte[] body, boolean emptyAllowed) throws IOException {
+    byte[] data = EnterpriseHttp.request(url, headers, body, left);
+    try (var lines =
+        new BufferedReader(
+            new InputStreamReader(new ByteArrayInputStream(data), StandardCharsets.UTF_8))) {
+      for (String line = lines.readLine(); line != null; line = lines.readLine()) {
+        if (!line.isBlank()) {
+          append(mapper.createArrayNode().add(mapper.readTree(line)));
+        }
+      }
+    }
+    return result(emptyAllowed);
+  }
+
+  FileSources.Sheet read(String url, byte[] body, @Nullable Paging paging, boolean emptyAllowed)
+      throws IOException {
     if (paging == null) {
       append(data(fetch(url, body)));
     } else {
       all(url, paging);
     }
-    if (keys == null) {
-      throw invalid("请返回非空对象数组或 data 数组");
+    return result(emptyAllowed);
+  }
+
+  private FileSources.Sheet result(boolean emptyAllowed) {
+    if (keys != null) {
+      return FileSources.validated(rows);
     }
-    return FileSources.validated(rows);
+    if (emptyAllowed) {
+      return FileSources.EMPTY;
+    }
+    throw invalid("请返回非空对象数组或 data 数组");
   }
 
   private void all(String url, Paging paging) throws IOException {
@@ -79,7 +109,7 @@ final class SnapshotPages {
   }
 
   private JsonNode fetch(String url, byte[] body) throws IOException {
-    byte[] data = EnterpriseHttp.request(url, headers, body, left);
+    byte[] data = EnterpriseHttp.request(url, headers, body, Math.min(left, MAX_RESPONSE));
     left -= data.length;
     return mapper.readTree(data);
   }
@@ -99,7 +129,7 @@ final class SnapshotPages {
       }
       if (keys == null) {
         keys = List.copyOf(item.propertyNames());
-        FileSources.append(rows, keys);
+        FileSources.append(rows, keys, limits);
       }
       if (item.size() != keys.size()) {
         throw invalid("各行字段必须一致");
@@ -112,7 +142,7 @@ final class SnapshotPages {
         }
         row.add(value.isNull() ? "" : value.asString());
       }
-      FileSources.append(rows, row);
+      FileSources.append(rows, row, limits);
       items++;
     }
   }
@@ -168,7 +198,7 @@ final class SnapshotPages {
     return result.toString();
   }
 
-  private static void parameter(StringBuilder url, String name, String value) {
+  static void parameter(StringBuilder url, String name, String value) {
     url.append(url.indexOf("?") < 0 ? '?' : '&')
         .append(URLEncoder.encode(name, StandardCharsets.UTF_8))
         .append('=')
