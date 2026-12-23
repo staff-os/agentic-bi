@@ -232,12 +232,13 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)) {
       return false;
     }
+    Integer top = m.top();
     return (m.metrics().isEmpty() || m.metrics().equals(actual.metrics()))
         && actual.dimensions().equals(m.dims())
         && actual.filters().equals(m.filters())
         && actual.thresholds().equals(m.said().conditions().thresholds())
         && java.util.Objects.equals(TimePhrases.grain(m.said().plain(), m.range()), actual.grain())
-        && (m.top() == null || m.top().equals(actual.top()) && m.ascending() == actual.ascending())
+        && (top == null || top.equals(actual.top()) && m.ascending() == actual.ascending())
         && Unsupported.stated(m.said(), actual, model, scope);
   }
 
