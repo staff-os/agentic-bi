@@ -11,12 +11,14 @@ import {
   pivotRows,
   type Summary,
   recommend,
+  timeOrdered,
   withShares,
   type AnalysisLayout,
   type ChartKind,
   type FieldPanel,
   type PickAction,
 } from '../../lib/analysis'
+import { withCalculations } from '../../lib/calculationCharts'
 import { formatCell } from '../../lib/format'
 import type { ChartSpec, QueryResult } from '../../lib/types'
 import { CaliberLineageView } from '../CaliberLineageView'
@@ -57,7 +59,13 @@ export function AnalysisResult({
   const { kind, problem } = effectiveChart(layout, result, fields)
   const auto = recommend(layout, result, fields)
   // A stable spec, so the chart is only redrawn when it changes.
-  const specKey = JSON.stringify(chartSpec(kind, layout))
+  const drawn = withCalculations(
+    chartSpec(kind, layout),
+    result,
+    layout.calculations,
+    timeOrdered(layout),
+  )
+  const specKey = JSON.stringify(drawn.spec)
   const spec = useMemo(() => JSON.parse(specKey) as ChartSpec, [specKey])
   const actions = menu ? pickActions(fields, menu.dimension, menu.value) : []
   const table = kind === 'pivot' || (view === 'pivot' && layout.column) ? 'pivot' : 'detail'
@@ -125,6 +133,11 @@ export function AnalysisResult({
             }
             picked={menu ? [menu.value] : []}
           />
+          {drawn.note && (
+            <p className="m-0 mt-2 text-xs text-muted" role="note">
+              {drawn.note}
+            </p>
+          )}
         </div>
       )}
 

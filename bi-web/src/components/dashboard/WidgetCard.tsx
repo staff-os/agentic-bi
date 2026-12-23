@@ -10,11 +10,11 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { describeCalculation, PERIOD } from '../../lib/analysis'
 import { api } from '../../lib/api'
 import {
-  chartFor,
+  chartView,
   clock,
   dataRequest,
   dimensionOf,
@@ -552,6 +552,8 @@ function WidgetContent({
   onPick: (column: string, value: string) => void
 }) {
   const result = data.result
+  // 图表随配置对象重绘，结果不变时保持同一个对象。
+  const chart = useMemo(() => chartView(widget, result), [widget, result])
   if (result.rows.length === 0) {
     return <p className="empty m-0 py-8 text-center text-xs text-muted">所选范围内没有数据</p>
   }
@@ -612,10 +614,21 @@ function WidgetContent({
       </>
     )
   }
-  const spec = chartFor(widget, result)
-  if (spec) {
+  if (chart) {
     return (
-      <Chart spec={spec} result={result} picked={picked} onPick={clickable ? onPick : undefined} />
+      <>
+        <Chart
+          spec={chart.spec}
+          result={result}
+          picked={picked}
+          onPick={clickable ? onPick : undefined}
+        />
+        {chart.note && (
+          <p className="m-0 mt-2 text-xs text-muted" role="note">
+            {chart.note}
+          </p>
+        )}
+      </>
     )
   }
   return (

@@ -80,6 +80,31 @@ Feature: Flexible dashboards, pivot totals and metric governance
     Then the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华南"
     And the ranked rows of the widget "渠道占比" should differ from the noted ones
 
+  Scenario: Running totals become a line and rankings become ordered bars
+    Given I am signed in as "sam"
+    When I open the "分析" tab
+    And I start a new analysis
+    And I add the metric "GMV"
+    And I set the analysis time range to "上周"
+    And I set the analysis grain to "日"
+    And I add the calculated field "累计GMV" as "累计求和"
+    And I run the analysis
+    Then the analysis chart should draw "累计GMV"
+    When I add the calculated chart to the new dashboard "E2E 累计" as the widget "累计走势"
+    And I open the dashboard from the answer
+    Then the widget "累计走势" should draw "累计GMV"
+    When I open the "分析" tab
+    And I start a new analysis
+    And I add the metric "GMV"
+    And I add the row dimension "渠道"
+    And I set the analysis time range to "上周"
+    And I add the calculated field "渠道排名" as "降序排名"
+    And I run the analysis
+    And I add the calculated chart to the new dashboard "E2E 排名" as the widget "渠道名次"
+    And I open the dashboard from the answer
+    Then the bars of the widget "渠道名次" should be numbered from the top
+    And the page should have no "AA" accessibility violations
+
   Scenario: A crosstab on a dashboard recomputes its totals for each viewer
     Given I am signed in as "sam"
     When I open the "分析" tab

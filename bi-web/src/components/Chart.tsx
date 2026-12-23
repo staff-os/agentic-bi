@@ -3,6 +3,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
+import { chartRows, rankLabel } from '../lib/calculationCharts'
 import { barBorderRadius, chartTokens, currentTheme } from '../lib/chartTheme'
 import type { PortalTheme } from '../lib/portal'
 import type { ChartSpec, QueryResult } from '../lib/types'
@@ -58,10 +59,11 @@ export function Chart({
     const x = spec.x
     const t = chartTokens(theme)
     const chart = echarts.init(ref.current, undefined, { renderer: 'svg' })
+    const rows = chartRows(spec, result)
     const label = (name: string) => result.columns.find((c) => c.name === name)?.label ?? name
-    const categories = [...new Set(result.rows.map((r) => String(r[x])))]
+    const categories = [...new Set(rows.map((r) => String(r[x])))]
     const seriesKeys = spec.series
-      ? [...new Set(result.rows.map((r) => String(r[spec.series as string])))]
+      ? [...new Set(rows.map((r) => String(r[spec.series as string])))]
       : spec.y
     const metricOf = (key: string) => (spec.series ? spec.y[0] : key)
 
@@ -119,14 +121,16 @@ export function Chart({
               smooth: 0.25,
               symbol: 'circle',
               symbolSize: 6,
-              lineStyle: { width: 2.5 },
+              lineStyle: spec.faint?.includes(key)
+                ? { width: 1.25, opacity: 0.55 }
+                : { width: 2.5 },
             }
           : {
               barMaxWidth: 36,
               itemStyle: { borderRadius },
             }),
         data: categories.map((cat) => {
-          const row = result.rows.find(
+          const row = rows.find(
             (r) => String(r[x]) === cat && (!spec.series || String(r[spec.series]) === key),
           )
           const metric = metricOf(key)
@@ -139,13 +143,19 @@ export function Chart({
         data: categories,
         axisLine: { lineStyle: { color: t.axisLine } },
         axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 12, margin: 10 },
+        axisLabel: {
+          color: t.muted,
+          fontSize: 12,
+          margin: 10,
+          ...(spec.rank ? { formatter: (v: string) => rankLabel(spec, rows, v) } : {}),
+        },
       }
       const valueAxis = {
         type: 'value' as const,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: t.muted, fontSize: 12 },
+        // 横向条形图的大数值容易相互重叠。
+        axisLabel: { color: t.muted, fontSize: 12, hideOverlap: true },
         splitLine: { lineStyle: { color: t.splitLine, type: 'dashed' as const } },
       }
 
@@ -198,14 +208,20 @@ export function Chart({
 
   if (!spec.x || spec.type === 'kpi' || spec.type === 'table') return null
   const pickColumn = spec.type === 'line' ? spec.series : spec.x
-  const choices = pickColumn ? [...new Set(result.rows.map((r) => String(r[pickColumn])))] : []
+  const choices = pickColumn
+    ? [...new Set(chartRows(spec, result).map((r) => String(r[pickColumn])))]
+    : []
+  // 计算字段的列键没有含义，读屏时使用字段名称。
+  const named = spec.y.map(
+    (y) => result.columns.find((c) => c.name === y && c.ref?.startsWith('analysis:'))?.label ?? y,
+  )
   return (
     <>
       <div
         ref={ref}
         className="chart h-[280px] w-full"
         role="img"
-        aria-label={`图表：${spec.y.join('、')}`}
+        aria-label={`图表：${named.join('、')}`}
       />
       {onPick && pickColumn && choices.length > 0 && (
         <div

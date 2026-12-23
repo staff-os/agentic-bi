@@ -9,7 +9,7 @@ import {
   KIND_LABEL,
   TIME_OPTIONS,
   WIDTHS,
-  chartFor,
+  chartView,
   defaultLayout,
   emptyForm,
   formError,
@@ -560,10 +560,15 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
       </>
     )
   }
-  const spec = chartFor(widget, data.result)
+  const chart = chartView(widget, data.result)
   return (
     <>
-      {spec && <Chart spec={spec} result={data.result} />}
+      {chart && <Chart spec={chart.spec} result={data.result} />}
+      {chart?.note && (
+        <p className="muted small" role="note">
+          {chart.note}
+        </p>
+      )}
       <ResultTable result={data.result} scroll={data.result.rows.length > 20} limitNote={false} />
       <RowLimit widget={widget} result={data.result} />
     </>

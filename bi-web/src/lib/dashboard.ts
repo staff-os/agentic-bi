@@ -1,4 +1,5 @@
 import type { Calculation, Summary } from './analysis'
+import { lineFields, rankField, withCalculations } from './calculationCharts'
 import { DAY_LABEL } from './holidays'
 import type { ChartSpec, Column, QueryResult } from './types'
 
@@ -363,6 +364,35 @@ export function defaultLayout(kind: WidgetKind): Widget['layout'] {
   return { w: 12, h: kind === 'text' ? 'S' : 'M' }
 }
 
+/** Whether a query's rows come in time order. */
+function timeOrdered(query: SemanticQuery | undefined): boolean {
+  const first = query?.order_by?.at(0)
+  return !!query?.time?.grain && first?.field === 'period' && !first.desc
+}
+
+/**
+ * Why a widget kind cannot show calculated fields, or null: lines draw running totals and moving
+ * averages, bars a ranking; tables and crosstabs show any. The server checks the same.
+ */
+export function calculationProblem(
+  kind: WidgetKind,
+  calculations: Calculation[],
+  query: SemanticQuery,
+): string | null {
+  if (calculations.length === 0 || kind === 'table' || kind === 'pivot') return null
+  if (kind === 'line') {
+    const series = query.dimensions.at(0)?.dimension ?? null
+    return timeOrdered(query) && lineFields(calculations, series).length
+      ? null
+      : '折线图中的计算字段需要包含按时间升序计算的累计或移动平均，拆分维度时按同一维度分组'
+  }
+  if (kind === 'bar')
+    return query.dimensions.length === 1 && !query.time?.grain && rankField(calculations)
+      ? null
+      : '柱状图中的计算字段需要包含不分组的降序排名，并且只有 1 个维度'
+  return '计算字段不能在指标卡或文本组件中展示'
+}
+
 /** A widget from a 问数 answer. The server assigns the id and generates a blank title. */
 export function widgetFromAnswer(
   query: SemanticQuery,
@@ -371,7 +401,8 @@ export function widgetFromAnswer(
   calculations: Calculation[] = [],
   pivot?: PivotSetting,
 ): Widget {
-  const plain = calculations.length > 0 ? 'table' : kindForChart(chart, query)
+  const wanted = kindForChart(chart, query)
+  const plain = calculationProblem(wanted, calculations, query) ? 'table' : wanted
   const kind = pivot ? 'pivot' : plain
   return {
     ...(pivot ? { pivot } : {}),
@@ -584,8 +615,7 @@ export function formError(f: WidgetForm): string | null {
   }
   if (f.kind === 'pivot' && f.pivotTotal && f.keep?.having)
     return '按指标条件筛选后无法重新计算小计，请取消「显示小计和合计」'
-  if (f.source)
-    return f.kind === 'table' || f.kind === 'pivot' ? null : '计算字段只能在表格或交叉表组件中展示'
+  if (f.source) return calculationProblem(f.kind, f.source.calculations, f.source.query)
   const m = f.metrics.length
   const d = f.dimensions.length
   if (m === 0) return '请选择指标'
@@ -705,7 +735,25 @@ export function askedChanges(columns: Column[]): Column[] {
   return own.length ? own : changes
 }
 
-/** The chart drawn for a widget's result. */
+/** The chart drawn for a widget's result, with its calculated fields, and what is not drawn. */
+export function chartView(
+  w: Widget,
+  result: QueryResult,
+): { spec: ChartSpec; note: string | null } | null {
+  const spec = chartFor(w, result)
+  if (!spec) return null
+  const calculations = w.calculations ?? []
+  // 排名用横向条形图按名次展示，其余柱状图不变。
+  const ranked = spec.type === 'bar' && !spec.series && rankField(calculations)
+  return withCalculations(
+    ranked ? { ...spec, type: 'hbar' } : spec,
+    result,
+    calculations,
+    timeOrdered(w.query),
+  )
+}
+
+/** The chart of a widget's own metrics. */
 export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
   if (w.kind !== 'line' && w.kind !== 'bar') return null
   const dims = result.columns.filter((c) => c.role === 'dimension').map((c) => c.name)

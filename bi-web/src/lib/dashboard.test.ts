@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryResult } from './types'
 import {
+  calculationProblem,
   chartFor,
+  chartView,
   clock,
   copyWidget,
   dataRequest,
@@ -518,7 +520,47 @@ describe('calculated fields from an analysis', () => {
     limit: 1000,
   })
 
-  it('always lands in a table and keeps the fields', () => {
+  it('goes to a line or bar chart when the chart can draw it', () => {
+    const daily = q({
+      dimensions: [],
+      time: { grain: 'day' },
+      order_by: [{ field: 'period', desc: false }],
+    })
+    const running = [{ label: '累计', metric: 'gmv', op: 'running', by: [] }]
+    const spec = { type: 'line', x: 'period', y: ['gmv'], series: null, percent: false }
+    const w = widgetFromAnswer(daily, spec, '', running)
+    expect(w).toMatchObject({ kind: 'line', calculations: running })
+    const r = result(
+      [
+        { name: 'period', role: 'time', label: '时间' },
+        { name: 'gmv', role: 'metric', label: 'GMV' },
+        { name: 'calc_2', role: 'derived', label: '累计', ref: 'analysis:running' },
+      ],
+      [{ period: '2026-12-14', gmv: 1, calc_2: 1 }],
+    )
+    expect(chartView(w, r)?.spec.y).toEqual(['calc_2'])
+    // 按指标排序时，累计的先后不是时间先后。
+    const bySize = { ...daily, order_by: [{ field: 'gmv', desc: true }] }
+    expect(widgetFromAnswer(bySize, spec, '', running).kind).toBe('table')
+
+    const rank = [{ label: '排名', metric: 'gmv', op: 'rank', by: [] }]
+    const bar = { ...spec, type: 'bar', x: 'area' }
+    const ranked = widgetFromAnswer(query, bar, '', rank)
+    expect(ranked.kind).toBe('bar')
+    const areas = result(
+      [
+        { name: 'area', role: 'dimension', label: '大区', ref: 'dim:area' },
+        { name: 'gmv', role: 'metric', label: 'GMV' },
+        { name: 'calc_2', role: 'derived', label: '排名', ref: 'analysis:rank' },
+      ],
+      [{ area: '华东', gmv: 1, calc_2: 1 }],
+    )
+    expect(chartView(ranked, areas)?.spec).toMatchObject({ type: 'hbar', rank: 'calc_2' })
+    expect(calculationProblem('kpi', rank, query)).toContain('指标卡')
+    expect(calculationProblem('table', rank, query)).toBeNull()
+  })
+
+  it('lands in a table otherwise and keeps the fields', () => {
     const w = widgetFromAnswer(
       query,
       { type: 'bar', x: 'area', y: ['gmv'], series: null, percent: false },
@@ -537,7 +579,7 @@ describe('calculated fields from an analysis', () => {
     expect(formToWidget(form, 'w1')).toEqual(w)
     const renamed = formToWidget({ ...form, title: '新标题', followTime: false }, 'w1')
     expect(renamed).toEqual({ ...w, title: '新标题', followTime: false })
-    expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格或交叉表组件中展示')
+    expect(formError({ ...form, kind: 'bar' })).toContain('不分组的降序排名')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
   })

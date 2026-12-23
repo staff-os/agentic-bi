@@ -133,6 +133,10 @@ export interface ChartSpec {
   y: string[]
   series: string | null
   percent: boolean
+  /** The result column that ranks the bars; drawn in rank order when set. */
+  rank?: string
+  /** Metrics drawn thinner, behind the moving average computed from them. */
+  faint?: string[]
 }
 
 export interface TaskNode {

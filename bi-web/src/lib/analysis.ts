@@ -1,4 +1,5 @@
 import { TIME_OPTIONS, type SemanticQuery, type TimeRange } from './dashboard'
+import { lineFields, rankField } from './calculationCharts'
 import type { ChartSpec, Column, QueryResult } from './types'
 
 // ------------------------------------------------------------------ types (mirror the backend)
@@ -487,6 +488,7 @@ export function recommend(l: AnalysisLayout, result: QueryResult | null, f: Fiel
   if (l.time.grain && !chartProblem('line', l, result, f)) return 'line'
   if (l.column) return chartProblem('stacked', l, result, f) ? 'pivot' : 'stacked'
   if (axes === 1 && !chartProblem('bar', l, result, f)) {
+    if (!l.time.grain && rankField(l.calculations ?? [])) return 'hbar'
     return (result?.rows.length ?? 0) > 20 ? 'hbar' : 'bar'
   }
   return 'table'
@@ -512,6 +514,11 @@ export function chartSpec(kind: ChartKind, l: AnalysisLayout): ChartSpec {
   return { type: kind, x, y, series, percent: false }
 }
 
+/** Whether rows come in time order, which running totals and moving averages need as lines. */
+export function timeOrdered(l: AnalysisLayout): boolean {
+  return !!l.time.grain && (!l.sort || (l.sort.by === PERIOD && !l.sort.desc))
+}
+
 /**
  * The chart a dashboard widget can show for this kind, and a note when it differs: dashboards
  * draw indicator cards, lines, bars, tables and crosstabs.
@@ -521,10 +528,16 @@ export function widgetChart(
   l: AnalysisLayout,
 ): { spec: ChartSpec; note: string | null } {
   if (kind === 'pivot') return { spec: chartSpec(kind, l), note: null }
-  if (l.calculations?.length) {
+  const calculations = l.calculations ?? []
+  if (calculations.length) {
+    const spec = chartSpec(kind, l)
+    if (kind === 'line' && timeOrdered(l) && lineFields(calculations, spec.series).length)
+      return { spec, note: null }
+    if (kind === 'hbar' && l.rows.length === 1 && !l.column && rankField(calculations))
+      return { spec: { ...spec, type: 'bar' }, note: null }
     return {
       spec: { ...chartSpec('table', l), type: 'table' },
-      note: '含计算字段的分析在看板中以表格显示，计算字段只能在分析台修改',
+      note: '含计算字段的分析在看板中以表格显示。累计和移动平均可以选择折线图、排名可以选择条形图后再添加',
     }
   }
   const mapped: Record<Exclude<ChartKind, 'auto' | 'pivot'>, string> = {

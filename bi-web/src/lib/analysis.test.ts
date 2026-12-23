@@ -464,6 +464,15 @@ describe('charts', () => {
     const calculated = widgetChart('bar', layout({ rows: ['area'], calculations: [share] }))
     expect(calculated.spec.type).toBe('table')
     expect(calculated.note).toContain('以表格显示')
+    const running = { label: '累计', metric: 'gmv', op: 'running', by: [] }
+    const daily = layout({ time: { grain: 'day' }, calculations: [running] })
+    expect(widgetChart('line', daily)).toMatchObject({ spec: { type: 'line' }, note: null })
+    expect(widgetChart('line', { ...daily, sort: { by: 'gmv', desc: true } }).spec.type).toBe(
+      'table',
+    )
+    const rank = layout({ rows: ['area'], calculations: [{ ...running, op: 'rank' }] })
+    expect(widgetChart('hbar', rank)).toMatchObject({ spec: { type: 'bar' }, note: null })
+    expect(recommend(rank, null, fields)).toBe('hbar')
     const name = (k: string) => (k === 'gmv' ? 'GMV' : '大区')
     expect(describeCalculation(share, name)).toBe('GMV · 组内占比 · 大区 / 时间')
     expect(describeCalculation({ ...share, op: 'other', by: [] }, name)).toBe('GMV · other · 全部')

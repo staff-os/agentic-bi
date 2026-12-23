@@ -228,8 +228,8 @@ class DashboardCalculationsTest {
 
   @Test
   void invalidCalculationsAreRefusedWithAReason() {
-    refused(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("占比", "share")), "只能在表格或交叉表组件中展示");
-    refused(with(DashboardFixture.text("w1", "说明"), "text", calc("占比", "share")), "只能在表格或交叉表组件中展示");
+    refused(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("占比", "share")), "不分组的降序排名");
+    refused(with(DashboardFixture.text("w1", "说明"), "text", calc("占比", "share")), "不能在指标卡或文本组件");
     refused(table("w1", BY_AREA, calc("占比", "share", "channel")), "分组只能使用");
     refused(table("w1", BY_AREA, calc("占比", "share", "period")), "分组只能使用");
     refused(table("w1", BY_AREA, new Calculation("占比", "uv", "share", List.of(), null)), "未选择的指标");
@@ -245,6 +245,49 @@ class DashboardCalculationsTest {
             BY_AREA.replace("'limit'", "'having':{'field':'gmv','op':'gt','value':1},'limit'"),
             calc("总额", "fixed")),
         "不能同时设置指标条件");
+  }
+
+  private static final String DAILY =
+      "{'metrics':['gmv'],'time':{'range':{'relative':'last_week'},'grain':'day'},"
+          + "'order_by':[{'field':'period','desc':false}],'limit':1000}";
+
+  @Test
+  void linesDrawRunningTotalsOfTheViewersRows() {
+    Widget line = with(fx.widget("w1", "line", DAILY), "line", calc("累计", "running"));
+    String id = published(line);
+    WidgetData all = service.data(ADMIN, id, "w1", FilterState.NONE);
+    WidgetData east = service.data(ALICE, id, "w1", FilterState.NONE);
+    for (WidgetData d : List.of(all, east)) {
+      String column = column(d, "累计");
+      assertThat(d.result().rows()).hasSize(7);
+      assertThat(number(d.result().rows().getLast(), column))
+          .isCloseTo(sum(d, "gmv"), within(0.05));
+    }
+    assertThat(sum(east, "gmv")).isLessThan(sum(all, "gmv"));
+    // 图表也沿用分析的行数，否则累计会缺少后面的日期。
+    Widget kept = DashboardRules.normalize(line, fx.semantics.current());
+    assertThat(java.util.Objects.requireNonNull(kept.query()).limit()).isEqualTo(1000);
+  }
+
+  @Test
+  void lineFieldsAreDroppedWhenTheirDimensionIsDrilled() {
+    String byArea = DAILY.replace("'time'", "'dimensions':['area'],'time'");
+    String id =
+        published(with(fx.widget("w1", "line", byArea), "line", calc("累计", "running", "area")));
+    WidgetData d = service.data(ADMIN, id, "w1", drill("华东"));
+    assertThat(d.result().columns()).noneMatch(c -> c.label().equals("累计"));
+    assertThat(d.notices()).singleElement().asString().contains("「累计」暂不显示");
+  }
+
+  @Test
+  void chartsOnlyTakeFieldsTheyCanDraw() {
+    DashboardRules.validateWidget(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("排名", "rank")));
+    refused(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("排名", "rank", "area")), "不分组的降序排名");
+    refused(with(fx.widget("w1", "line", DAILY), "line", calc("占比", "share")), "累计或移动平均");
+    refused(
+        with(fx.widget("w1", "line", DAILY), "line", calc("累计", "running", "period")), "累计或移动平均");
+    String bySize = DAILY.replace("'field':'period','desc':false", "'field':'gmv','desc':true");
+    refused(with(fx.widget("w1", "line", bySize), "line", calc("累计", "running")), "按时间升序");
   }
 
   private static void refused(Widget w, String reason) {

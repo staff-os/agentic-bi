@@ -245,6 +245,55 @@ Then(
   },
 )
 
+// ------------------------------------------------------------------ 画成图的计算字段
+
+const drawing = (scope: Locator, name: string): Locator =>
+  scope.getByRole('img', { name: `图表：${name}`, exact: true })
+
+Then('the analysis chart should draw {string}', async function (this: BiWorld, name: string) {
+  const region = this.page.getByRole('region', { name: '分析结果' })
+  await expect(drawing(region, name)).toBeVisible({ timeout: DATA_TIMEOUT })
+})
+
+When(
+  'I add the calculated chart to the new dashboard {string} as the widget {string}',
+  async function (this: BiWorld, dashboard: string, title: string) {
+    await addWithoutNote(this, dashboard, title)
+  },
+)
+
+Then(
+  'the widget {string} should draw {string}',
+  async function (this: BiWorld, title: string, name: string) {
+    await expect(drawing(widget(this, title), name)).toBeVisible({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the bars of the widget {string} should be numbered from the top',
+  async function (this: BiWorld, title: string) {
+    const labels = drawing(widget(this, title), 'gmv').locator('svg text')
+    await expect(async () => {
+      const ranks = (await labels.allTextContents())
+        .map((t) => /^(\d+)\. /.exec(t)?.[1])
+        .filter((r) => r !== undefined)
+        .map(Number)
+      expect(ranks.length).toBeGreaterThan(2)
+      expect(ranks).toEqual(ranks.map((_, i) => i + 1))
+    }).toPass({ timeout: DATA_TIMEOUT })
+    // 等条形展开后再截图。
+    const bars = drawing(widget(this, title), 'gmv').locator('svg path')
+    await expect
+      .poll(async () =>
+        Math.max(
+          ...(await bars.evaluateAll((ps) => ps.map((p) => p.getBoundingClientRect().width))),
+        ),
+      )
+      .toBeGreaterThan(250)
+    await widget(this, title).screenshot({ path: 'cucumber-report/ranked-bars.png' })
+  },
+)
+
 // ------------------------------------------------------------------ 看板中的交叉表
 
 const crosstab = (w: BiWorld, title: string): Locator =>
@@ -257,16 +306,21 @@ When('I ask the analysis for totals', async function (this: BiWorld) {
 When(
   'I add the crosstab to the new dashboard {string} as the widget {string}',
   async function (this: BiWorld, dashboard: string, title: string) {
-    await this.page.getByRole('button', { name: '添加到看板', exact: true }).click()
-    const dialog = this.page.getByRole('dialog', { name: '添加到看板' })
-    await expect(dialog.getByRole('note')).toHaveCount(0)
-    await dialog.getByRole('radio', { name: '新建看板' }).check()
-    await dialog.getByLabel('新看板名称').fill(dashboard)
-    await dialog.getByLabel('组件标题').fill(title)
-    await dialog.getByRole('button', { name: '添加', exact: true }).click()
-    await expect(dialog).toBeHidden({ timeout: DATA_TIMEOUT })
+    await addWithoutNote(this, dashboard, title)
   },
 )
+
+/** 图表类型原样保留时，对话框中没有换用其他图表的说明。 */
+async function addWithoutNote(w: BiWorld, dashboard: string, title: string): Promise<void> {
+  await w.page.getByRole('button', { name: '添加到看板', exact: true }).click()
+  const dialog = w.page.getByRole('dialog', { name: '添加到看板' })
+  await expect(dialog.getByRole('note')).toHaveCount(0)
+  await dialog.getByRole('radio', { name: '新建看板' }).check()
+  await dialog.getByLabel('新看板名称').fill(dashboard)
+  await dialog.getByLabel('组件标题').fill(title)
+  await dialog.getByRole('button', { name: '添加', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: DATA_TIMEOUT })
+}
 
 Then(
   'the crosstab {string} should have the lines {string}',

@@ -104,7 +104,7 @@ class PhaseTwoApiTest extends ApiTestSupport {
             + "}";
     mvc.perform(json(post(path + "/widgets"), sam, widget.replace("\"table\"", "\"bar\"")))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message").value("计算字段只能在表格或交叉表组件中展示"));
+        .andExpect(jsonPath("$.message").value("柱状图中的计算字段需要包含不分组的降序排名，并且只有 1 个维度"));
     String view = body(json(post(path + "/widgets"), sam, widget));
     String id = JsonPath.read(view, "$.draft.widgets[0].id");
     assertThat((Integer) JsonPath.read(view, "$.draft.widgets[0].query.limit")).isEqualTo(500);
