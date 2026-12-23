@@ -33,7 +33,7 @@ class AuthLoginApiTest extends ApiTestSupport {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.userId").value("admin"))
         .andExpect(jsonPath("$.displayName").value("系统管理员"))
-        .andExpect(jsonPath("$.authMode").value("jwt"));
+        .andExpect(jsonPath("$.authMode").value("local"));
 
     mvc.perform(
             post("/api/v1/auth/login")
@@ -68,14 +68,21 @@ class AuthLoginApiTest extends ApiTestSupport {
                 post("/api/v1/auth/password"),
                 tok,
                 q("{'currentPassword':'wrong-old','newPassword':'NewPass@2026'}")))
-        .andExpect(status().isUnauthorized());
+        .andExpect(status().isBadRequest());
 
-    mvc.perform(
-            json(
-                post("/api/v1/auth/password"),
-                tok,
-                q("{'currentPassword':'Admin@123456','newPassword':'NewPass@2026'}")))
-        .andExpect(status().isNoContent());
+    String changed =
+        mvc.perform(
+                json(
+                    post("/api/v1/auth/password"),
+                    tok,
+                    q("{'currentPassword':'Admin@123456','newPassword':'NewPass@2026'}")))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String next = JsonPath.read(changed, "$.token");
+    mvc.perform(as(get("/api/v1/auth/me"), tok)).andExpect(status().isUnauthorized());
+    mvc.perform(as(get("/api/v1/auth/me"), next)).andExpect(status().isOk());
 
     mvc.perform(
             post("/api/v1/auth/login")
@@ -88,8 +95,8 @@ class AuthLoginApiTest extends ApiTestSupport {
     mvc.perform(
             json(
                 post("/api/v1/auth/password"),
-                tok,
+                next,
                 q("{'currentPassword':'NewPass@2026','newPassword':'Admin@123456'}")))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
   }
 }

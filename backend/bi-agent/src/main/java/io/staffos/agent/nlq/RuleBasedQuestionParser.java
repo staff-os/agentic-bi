@@ -204,6 +204,30 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return canReplaceHint(question, span, model, scope, conversion) ? span : null;
   }
 
+  /**
+   * 缺少指标的问题里已经说清的条件。
+   *
+   * @param dimensions 分组、筛选和排除用到的维度，不含要求去掉的维度
+   * @param unread 是否还有没读懂的话，可能在描述指标
+   */
+  public record Needs(Set<String> dimensions, boolean unread) {
+    public Needs {
+      dimensions = java.util.Collections.unmodifiableSet(new LinkedHashSet<>(dimensions));
+    }
+  }
+
+  /** 问题已经说了指标，或维度有歧义需要先澄清时返回 null。 */
+  public @Nullable Needs needs(String question, SemanticModel model, Scope scope) {
+    if (!(recognize(question, model, scope, Turn.NEW) instanceof Mentions m)
+        || !m.metrics().isEmpty()) {
+      return null;
+    }
+    Set<String> dimensions = new LinkedHashSet<>(m.dims());
+    dimensions.addAll(m.filters().keySet());
+    dimensions.addAll(m.said().conditions().excluded().keySet());
+    return new Needs(dimensions, Leftover.anything(m.said().unread()));
+  }
+
   private static final Pattern VECTOR_WORDS = Pattern.compile("[\\p{IsHan}]{3,}");
 
   /** 业务词仅可替换尚未识别的片段，不能覆盖时间、维度或筛选，也不能丢掉词后的限制。 */

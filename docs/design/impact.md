@@ -24,7 +24,7 @@ FOR (n:BiRef) REQUIRE (n.ns, n.id) IS UNIQUE
 | `BI_NEO4J_URL` | 专用 Query API v2 地址，例如 `http://neo4j:7474/db/neo4j/query/v2`。5.26 隔离联调时保留实例内部 Bolt 连接 |
 | `BI_NEO4J_USER`、`BI_NEO4J_PASSWORD` | 复用已有连接，密钥由部署环境注入 |
 | `BI_GRAPH_TENANTS` | 逗号分隔的租户白名单，默认 `t1`，不接受通配符 |
-| `BI_GRAPH_MODE` | `shadow` 后台建图校验，本地返回。核验通过后改为 `impact` 读取已就绪批次。预留的 `assist` 目前与 `impact` 相同，不改变问数路线 |
+| `BI_GRAPH_MODE` | `shadow` 后台建图校验，本地返回。核验通过后改为 `impact` 读取已就绪批次。预留的 `assist` 目前与 `impact` 相同，不改变问数路线。[图谱辅助问数](graph-assist.md)由 `BI_GRAPH_ASSIST` 单独控制 |
 
 修改环境后重新创建 API 实例。Flyway V20 增加 `bi_graph_build` 和 `bi_graph_batch`。管理员通过 `GET /api/v1/admin/graph/status` 核对本租户模式、连接配置、批次、边数、未解析引用、上次核验毫秒时间和累计故障数。若需停止新图读写，改回 `legacy`。同时停用旧目录图时再清空 URL。回退无需删除数据或反向执行迁移。
 

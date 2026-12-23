@@ -1,3 +1,4 @@
+import { accountsApi } from './accounts'
 import { hintApi } from './hints'
 import { learningApi } from './learning'
 import type {
@@ -17,6 +18,7 @@ import {
 } from './conversation'
 import { apiUrl, isPortalContext, postSessionExpired } from './portal'
 import { SseParser } from './sse'
+import type { SsoStart } from './sso'
 import type { PublishVerified, VerifiedQuestion, VerifiedTrial } from './verified'
 import type {
   AnalysisLayout,
@@ -27,7 +29,7 @@ import type {
   SaveAnalysis,
 } from './analysis'
 import { fileNameOf } from './dashboardView'
-import type { DatasetFreshness, SyncScheduleView } from './freshness'
+import type { DatasetFreshness, SyncScheduleView, SyncTiming } from './freshness'
 import type {
   AtomicDatasetOption,
   CaliberChange,
@@ -46,7 +48,9 @@ import type {
   DataSourceView,
   SourceStatus,
   SourceType,
-  SyncSummary,
+  FileView,
+  SheetOption,
+  SyncRunView,
   TableMeta,
   TablePreview,
   TableSummary,
@@ -131,10 +135,26 @@ export class ApiError extends Error {
 
 const TOKEN_KEY = 'bi.token'
 
+let onEnded: (() => void) | null = null
+
 export const auth = {
   token: (): string | null => sessionStorage.getItem(TOKEN_KEY),
   set: (token: string) => sessionStorage.setItem(TOKEN_KEY, token),
   clear: () => sessionStorage.removeItem(TOKEN_KEY),
+  /** Calls back when the server no longer accepts the session; returns how to stop listening. */
+  whenEnded: (listener: () => void): (() => void) => {
+    onEnded = listener
+    return () => {
+      if (onEnded === listener) onEnded = null
+    }
+  },
+}
+
+/** Ends the session its token no longer opens, unless a newer one has taken its place. */
+function refused(token: string): void {
+  if (token !== auth.token()) return
+  auth.clear()
+  onEnded?.()
 }
 
 /** Current signed-in user summary from {@code /api/v1/auth/me}. */
@@ -145,10 +165,18 @@ export interface AuthMe {
   tenant: string
   roles: string[]
   clearance: number
-  authMode: 'staffos' | 'jwt' | string
+  /** `local` is a built-in account, `oidc` single sign-on, `jwt` a token issued elsewhere. */
+  authMode: 'staffos' | 'local' | 'oidc' | 'jwt' | string
+  mustChangePassword: boolean
 }
 
-/** Response from {@code POST /api/v1/auth/login}. */
+/** What the sign-in page offers: built-in accounts, and the name of the single sign-on, if any. */
+export interface SignInOptions {
+  password: boolean
+  sso: string | null
+}
+
+/** A new session, from signing in or from changing the password. */
 export interface LoginResult {
   token: string
   userId: string
@@ -156,16 +184,27 @@ export interface LoginResult {
   email: string | null
   roles: string[]
   clearance: number
+  /** Whether nothing works until the temporary password is replaced. */
+  mustChangePassword: boolean
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return send<T>(path, init, auth.token())
+}
+
+/** Signing in must not depend on whatever token is still around. */
+function anonymous<T>(path: string, body?: unknown): Promise<T> {
+  return send<T>(path, body ? { method: 'POST', body: JSON.stringify(body) } : {}, null)
+}
+
+async function send<T>(path: string, init: RequestInit, token: string | null): Promise<T> {
   const headers = new Headers(init.headers)
-  const token = auth.token()
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type'))
     headers.set('Content-Type', 'application/json')
   const res = await fetch(apiUrl(path), { ...init, headers })
   if (!res.ok) {
+    if (res.status === 401 && token) refused(token)
     if (res.status === 401 && !token && isPortalContext() && path !== '/api/v1/auth/me') {
       postSessionExpired('unauthorized')
     }
@@ -187,6 +226,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 const modelPath = '/api/v1/models'
 export const api = {
+  accounts: accountsApi(call),
   hints: hintApi(call),
   learning: learningApi(call),
   impact: {
@@ -256,18 +296,28 @@ export const api = {
   },
   me: () => call<AuthMe>('/api/v1/auth/me'),
   login: async (username: string, password: string): Promise<LoginResult> => {
-    const r = await call<LoginResult>('/api/v1/auth/login', {
+    const r = await anonymous<LoginResult>('/api/v1/auth/login', { username, password })
+    auth.set(r.token)
+    return r
+  },
+  /** Changes the own password; every other session of the account ends. */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<LoginResult> => {
+    const r = await call<LoginResult>('/api/v1/auth/password', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ currentPassword, newPassword }),
     })
     auth.set(r.token)
     return r
   },
-  changePassword: (currentPassword: string, newPassword: string) =>
-    call<undefined>('/api/v1/auth/password', {
-      method: 'POST',
-      body: JSON.stringify({ currentPassword, newPassword }),
-    }),
+  signInOptions: () => anonymous<SignInOptions>('/api/v1/auth/options'),
+  sso: {
+    start: (redirectUri: string) => anonymous<SsoStart>('/api/v1/auth/sso/start', { redirectUri }),
+    finish: async (code: string, state: string, transaction: string): Promise<LoginResult> => {
+      const r = await anonymous<LoginResult>('/api/v1/auth/sso/token', { code, state, transaction })
+      auth.set(r.token)
+      return r
+    },
+  },
   demoUsers: () => call<Record<string, DemoUser>>('/api/v1/dev/users'),
   signIn: async (user: string) => {
     const r = await call<{ token: string }>(`/api/v1/dev/token/${encodeURIComponent(user)}`, {
@@ -289,6 +339,7 @@ export const api = {
     const path = `/api/v1/sessions/${encodeURIComponent(sessionId)}/reports/${seq}/markdown`
     const res = await fetch(apiUrl(path), { headers })
     if (!res.ok) {
+      if (res.status === 401 && token) refused(token)
       const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
       throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '下载失败')
     }
@@ -393,6 +444,7 @@ export const api = {
     const res = await fetch(apiUrl(`/api/v1/results/${encodeURIComponent(resultId)}/csv`), {
       headers,
     })
+    if (res.status === 401 && token) refused(token)
     if (!res.ok) throw new ApiError(res.status, 'HTTP_' + res.status, '导出失败')
     return res.blob()
   },
@@ -600,6 +652,16 @@ function dataSourceApi() {
         method: 'POST',
         body: JSON.stringify(draft),
       }),
+    sheets: (file: File) => {
+      const body = new FormData()
+      body.set('file', file)
+      return call<SheetOption[]>(`${base}/upload/sheets`, { method: 'POST', body })
+    },
+    file: (key: string) => call<FileView>(one(key) + '/file'),
+    restoreFile: (key: string, version: number, revision: number) =>
+      call<{ rows: number }>(`${one(key)}/file/restore?version=${version}&revision=${revision}`, {
+        method: 'POST',
+      }),
     updateFile: (key: string, body: FormData) =>
       call<{ rows: number }>(one(key) + '/file', { method: 'POST', body }),
     upload: (body: FormData) => call<DataSourceView>(`${base}/upload`, { method: 'POST', body }),
@@ -612,7 +674,8 @@ function dataSourceApi() {
       }),
     remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
     test: (key: string) => call<TestResult>(`${one(key)}/test`, { method: 'POST' }),
-    sync: (key: string) => call<SyncSummary>(`${one(key)}/sync`, { method: 'POST' }),
+    sync: (key: string) => call<SyncRunView>(`${one(key)}/sync`, { method: 'POST' }),
+    syncRun: (key: string) => call<SyncRunView>(`${one(key)}/sync`),
     tables: (key: string, q?: string) => call<TableSummary[]>(`${one(key)}/tables${query({ q })}`),
     table: (key: string, schema: string, name: string) =>
       call<TableMeta>(`${one(key)}/table${query({ schema, name })}`),
@@ -621,10 +684,10 @@ function dataSourceApi() {
     usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
     activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
     syncSchedule: (key: string) => call<SyncScheduleView>(`${one(key)}/sync-schedule`),
-    saveSyncSchedule: (key: string, enabled: boolean, time: string) =>
+    saveSyncSchedule: (key: string, timing: SyncTiming) =>
       call<SyncScheduleView>(`${one(key)}/sync-schedule`, {
         method: 'PUT',
-        body: JSON.stringify({ enabled, time }),
+        body: JSON.stringify(timing),
       }),
   }
 }
@@ -802,6 +865,7 @@ export function followSession(
           headers,
           signal: controller.signal,
         })
+        if (res.status === 401 && token) refused(token)
         if (!res.ok || !res.body) throw new ApiError(res.status, 'STREAM', 'stream failed')
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
         const parser = new SseParser()
@@ -887,6 +951,7 @@ function dashboardApi() {
         body: JSON.stringify(body),
       })
       if (!res.ok) {
+        if (res.status === 401 && token) refused(token)
         const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
         throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '导出失败')
       }
@@ -939,6 +1004,7 @@ function analysisApi() {
         body: JSON.stringify(layout),
       })
       if (!res.ok) {
+        if (res.status === 401 && token) refused(token)
         const err = (await res.json().catch(() => ({}))) as { code?: string; message?: string }
         throw new ApiError(res.status, err.code ?? 'HTTP_' + res.status, err.message ?? '导出失败')
       }

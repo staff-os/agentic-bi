@@ -78,4 +78,24 @@ public record DataSourceRecord(
         updatedAt,
         version);
   }
+
+  public DataSourceRecord withSync(SyncSummary s) {
+    return new DataSourceRecord(
+        key,
+        tenant,
+        name,
+        description,
+        type,
+        settings,
+        secret,
+        builtIn,
+        status,
+        lastTest,
+        s,
+        createdBy,
+        createdAt,
+        updatedBy,
+        updatedAt,
+        version);
+  }
 }

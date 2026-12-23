@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   actionLabel,
+  changeText,
   connectionFingerprint,
   emptyForm,
   everyText,
@@ -9,8 +10,11 @@ import {
   parseParams,
   refreshResultText,
   refreshScheduleText,
+  schemaHint,
+  storedPasswordFits,
   syncText,
   toDraft,
+  typeNote,
   validateForm,
   type DataSourceView,
   type SnapshotRefreshView,
@@ -24,20 +28,52 @@ const mysql: TypeView = {
   groupLabel: '关系型数据库',
   defaultPort: 3306,
   available: true,
+  direct: true,
   versions: '5.7 / 8.x',
   needsHost: true,
   supportsSchema: false,
+  sslModes: ['PREFERRED', 'REQUIRED', 'DISABLED'],
   params: ['serverTimezone'],
   grantExample: 'GRANT SELECT',
 }
-const postgres: TypeView = { ...mysql, type: 'POSTGRESQL', defaultPort: 5432, supportsSchema: true }
-const h2: TypeView = { ...mysql, type: 'H2', defaultPort: 0, needsHost: false, params: [] }
+const postgres: TypeView = {
+  ...mysql,
+  type: 'POSTGRESQL',
+  defaultPort: 5432,
+  supportsSchema: true,
+  defaultSchema: 'public',
+}
+const sqlserver: TypeView = {
+  ...postgres,
+  type: 'SQLSERVER',
+  defaultPort: 1433,
+  defaultSchema: 'dbo',
+  sslModes: ['REQUIRED', 'DISABLED'],
+}
+const h2: TypeView = {
+  ...mysql,
+  type: 'H2',
+  defaultPort: 0,
+  needsHost: false,
+  sslModes: [],
+  params: [],
+}
 
 describe('datasource forms', () => {
   it('starts from the type defaults', () => {
     expect(emptyForm(mysql)).toMatchObject({ port: '3306', schema: '', sslMode: 'PREFERRED' })
     expect(emptyForm(postgres).schema).toBe('public')
     expect(emptyForm(h2).port).toBe('')
+    expect(emptyForm(sqlserver)).toMatchObject({ port: '1433', schema: 'dbo', sslMode: 'REQUIRED' })
+  })
+
+  it('says how a type is reached', () => {
+    const snapshots = [{ key: 'stock', name: '库存' }]
+    expect(typeNote({ ...sqlserver, versions: '2016+', snapshots })).toBe('2016+')
+    expect(typeNote({ ...mysql, type: 'ORACLE', direct: false, snapshots })).toBe('导入快照')
+    expect(typeNote({ ...mysql, type: 'ORACLE', direct: false })).toBe('待管理员配置快照')
+    expect(schemaHint(postgres)).toBe('默认 public')
+    expect(schemaHint(sqlserver)).toContain('默认 dbo，须与账号的默认 Schema 一致')
   })
 
   it('builds the request body and leaves an empty password out', () => {
@@ -157,6 +193,10 @@ describe('datasource forms', () => {
     const form = formFrom(view)
     expect(form).toMatchObject({ password: '', sslMode: 'REQUIRED', params: 'serverTimezone=UTC' })
     expect(form.connectTimeoutSeconds).toBe('10')
+    expect(storedPasswordFits({ ...form, database: 'other', host: ' h ' }, view)).toBe(true)
+    expect(storedPasswordFits({ ...form, host: 'elsewhere' }, view)).toBe(false)
+    expect(storedPasswordFits({ ...form, port: '3307' }, view)).toBe(false)
+    expect(storedPasswordFits({ ...form, username: 'root' }, view)).toBe(false)
     expect(formFrom({ ...view, settings: { params: {} } })).toMatchObject({
       host: '',
       port: '',
@@ -221,5 +261,29 @@ describe('外部快照刷新', () => {
     expect(refreshResultText(manual)).toContain('手动刷新成功')
     expect(refreshResultText({ ...manual, ok: false, automatic: true })).toContain('自动刷新失败')
     expect(actionLabel('datasource.snapshot')).toBe('刷新外部快照')
+  })
+})
+
+describe('structure changes', () => {
+  it('names the table and column that changed', () => {
+    expect(changeText({ table: 'refunds', kind: 'ADDED', columns: [] })).toBe('新增表 refunds')
+    expect(changeText({ table: 'old', kind: 'REMOVED', columns: [] })).toBe('删除表 old')
+    expect(
+      changeText({
+        table: 'orders',
+        kind: 'CHANGED',
+        columns: [
+          { name: 'amount', kind: 'CHANGED', from: 'INT', to: 'VARCHAR' },
+          { name: 'channel', kind: 'ADDED', from: null, to: 'VARCHAR' },
+          { name: 'area', kind: 'REMOVED', from: 'VARCHAR', to: null },
+        ],
+      }),
+    ).toBe('表 orders：字段 amount 由 INT 变为 VARCHAR；新增字段 channel（VARCHAR）；删除字段 area')
+    expect(changeText({ table: 'orders', kind: 'CHANGED', columns: [] })).toContain('顺序或主键')
+  })
+
+  it('names every data source action in Chinese', () => {
+    expect(actionLabel('datasource.sync-schedule.update')).toBe('修改定时同步')
+    expect(actionLabel('datasource.file-restore')).toBe('恢复历史文件')
   })
 })

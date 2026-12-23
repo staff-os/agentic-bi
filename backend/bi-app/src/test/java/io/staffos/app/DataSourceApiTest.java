@@ -9,11 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import io.staffos.datasource.DataSourceService;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class DataSourceApiTest extends ApiTestSupport {
+  @Autowired DataSourceService sources;
 
   private static String h2(String key, String database, String password) {
     return q(
@@ -53,11 +56,37 @@ class DataSourceApiTest extends ApiTestSupport {
   }
 
   @Test
+  void columnsNobodyModeledAreMaskedByName() throws Exception {
+    String sam = token("sam");
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("unmodeled", "warehouse", "")))
+        .andExpect(status().isCreated());
+    try {
+      String preview =
+          body(
+              as(
+                  get("/api/v1/datasources/unmodeled/preview?schema=public&name=fct_trade_di"),
+                  sam));
+      assertThat(JsonPath.<List<String>>read(preview, "$.masked"))
+          .containsExactly("top_buyer_phone");
+      // The saved settings read back equal, so requests share one pool.
+      assertThat(sources.pool("unmodeled").orElseThrow())
+          .isSameAs(sources.pool("unmodeled").orElseThrow());
+    } finally {
+      mvc.perform(as(delete("/api/v1/datasources/unmodeled"), sam))
+          .andExpect(status().isNoContent());
+    }
+  }
+
+  @Test
   void stewardsCreateTestBrowseEditAndDeleteASource() throws Exception {
     String sam = token("sam");
     String types = body(as(get("/api/v1/datasources/types"), sam));
     assertThat(list(types, "$[?(@.type=='MYSQL' && @.available==true)]")).hasSize(1);
     assertThat(list(types, "$[?(@.type=='ORACLE' && @.available==false)]")).hasSize(1);
+    assertThat(list(types, "$[?(@.type=='CLICKHOUSE' && @.direct==true)]")).hasSize(1);
+    assertThat(list(types, "$[?(@.type=='SQLSERVER' && @.direct==true)].defaultSchema"))
+        .isEqualTo(List.of("dbo"));
+    assertThat(list(types, "$[?(@.type=='SQLSERVER')].sslModes[0]")).isEqualTo(List.of("REQUIRED"));
 
     String failed = body(json(post("/api/v1/datasources/test"), sam, h2("copy", "nosuchdb", "")));
     assertThat(JsonPath.<Boolean>read(failed, "$.ok")).isFalse();
@@ -105,8 +134,11 @@ class DataSourceApiTest extends ApiTestSupport {
     assertThat(JsonPath.<Boolean>read(draftWithStoredPassword, "$.ok")).isTrue();
     mvc.perform(as(post("/api/v1/datasources/copy/test"), sam))
         .andExpect(jsonPath("$.ok").value(true));
-    mvc.perform(as(post("/api/v1/datasources/copy/sync"), sam))
-        .andExpect(jsonPath("$.added").value(0));
+    mvc.perform(as(post("/api/v1/datasources/copy/sync"), sam)).andExpect(status().isAccepted());
+    for (int i = 0; i < 200 && syncing(sam); i++) {
+      Thread.sleep(50);
+    }
+    assertThat(syncing(sam)).isFalse();
 
     String activity = body(as(get("/api/v1/datasources/copy/activity"), sam));
     List<String> actions = JsonPath.read(activity, "$[*].action");
@@ -120,6 +152,11 @@ class DataSourceApiTest extends ApiTestSupport {
 
     mvc.perform(as(delete("/api/v1/datasources/copy"), sam)).andExpect(status().isNoContent());
     mvc.perform(as(get("/api/v1/datasources/copy"), sam)).andExpect(status().isNotFound());
+  }
+
+  private boolean syncing(String token) throws Exception {
+    String run = body(as(get("/api/v1/datasources/copy/sync"), token));
+    return "RUNNING".equals(JsonPath.<String>read(run, "$.state"));
   }
 
   @Test

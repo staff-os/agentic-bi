@@ -124,6 +124,10 @@ public class JdbcDataSourceStore implements DataSourceStore {
     Runnable remove =
         () -> {
           jdbc.sql("DELETE FROM data_source_table WHERE ds_key = ?").param(key).update();
+          // Or a source created later under the same key would inherit the schedule.
+          jdbc.sql("DELETE FROM datasource_sync_schedule WHERE data_source = ?")
+              .param(key)
+              .update();
           jdbc.sql("DELETE FROM data_source WHERE ds_key = ?").param(key).update();
         };
     if (token.isPresent()) {

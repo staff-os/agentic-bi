@@ -78,6 +78,8 @@ public final class SpecCompiler {
       case MYSQL -> "mysql";
       case POSTGRESQL -> "postgres";
       case STARROCKS, DORIS -> "starrocks";
+      case SQLSERVER -> "sqlserver";
+      case CLICKHOUSE -> "clickhouse";
       case H2, FILE -> "h2";
       default -> throw new IllegalArgumentException("Unsupported type for modeling: " + type);
     };

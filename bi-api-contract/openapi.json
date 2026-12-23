@@ -10,6 +10,91 @@
         },
         "type" : "object"
       },
+      "AccountCapabilities" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AccountDraft" : {
+        "properties" : {
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AccountState" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "AccountView" : {
+        "properties" : {
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "lastLoginAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "lockedUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "self" : {
+            "type" : "boolean"
+          },
+          "temporaryPassword" : {
+            "type" : "boolean"
+          },
+          "username" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Adoption" : {
         "properties" : {
           "choices" : {
@@ -71,6 +156,23 @@
             "type" : "string"
           },
           "warnings" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Affected" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "problems" : {
             "items" : {
               "type" : "string"
             },
@@ -751,6 +853,19 @@
         },
         "type" : "object"
       },
+      "Change" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -758,8 +873,7 @@
             "type" : "string"
           },
           "newPassword" : {
-            "maxLength" : 128,
-            "minLength" : 8,
+            "minLength" : 1,
             "type" : "string"
           }
         },
@@ -832,6 +946,24 @@
             "type" : "boolean"
           },
           "remarks" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ColumnChange" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "ADDED", "REMOVED", "CHANGED" ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "to" : {
             "type" : "string"
           }
         },
@@ -951,6 +1083,10 @@
           },
           "source" : {
             "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1040,6 +1176,43 @@
           }
         },
         "required" : [ "question" ],
+        "type" : "object"
+      },
+      "Counts" : {
+        "properties" : {
+          "adopted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "changed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "checks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "composed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "disputed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "hits" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "rated" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "CreateDashboardRequest" : {
@@ -1820,6 +1993,10 @@
           },
           "source" : {
             "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2065,6 +2242,46 @@
           },
           "table" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FileVersion" : {
+        "properties" : {
+          "fileName" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "savedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "savedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FileView" : {
+        "properties" : {
+          "fileName" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "versions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileVersion"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -2641,6 +2858,17 @@
         },
         "type" : "object"
       },
+      "IssuedPassword" : {
+        "properties" : {
+          "account" : {
+            "$ref" : "#/components/schemas/AccountView"
+          },
+          "password" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Item" : {
         "properties" : {
           "body" : {
@@ -2980,6 +3208,9 @@
           "email" : {
             "type" : "string"
           },
+          "mustChangePassword" : {
+            "type" : "boolean"
+          },
           "roles" : {
             "items" : {
               "type" : "string"
@@ -3011,6 +3242,24 @@
             "type" : "string"
           },
           "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Mapping" : {
+        "properties" : {
+          "metric" : {
+            "type" : "string"
+          },
+          "phrases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
             "type" : "string"
           }
         },
@@ -3056,6 +3305,9 @@
           },
           "email" : {
             "type" : "string"
+          },
+          "mustChangePassword" : {
+            "type" : "boolean"
           },
           "roles" : {
             "items" : {
@@ -3923,6 +4175,32 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "NewAccount" : {
+        "properties" : {
+          "clearance" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "roles" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "username" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "username" ],
         "type" : "object"
       },
       "NewAtomic" : {
@@ -5169,6 +5447,32 @@
         },
         "type" : "object"
       },
+      "RuntimeView" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "configured" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Mapping"
+            },
+            "type" : "array"
+          },
+          "counts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Counts"
+            },
+            "type" : "array"
+          },
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
+          },
+          "tenant" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Sample" : {
         "properties" : {
           "after" : {
@@ -5440,6 +5744,30 @@
         },
         "type" : "object"
       },
+      "Setting" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "previous" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "SettlementCard" : {
         "properties" : {
           "caliber" : {
@@ -5477,6 +5805,29 @@
           },
           "type" : {
             "enum" : [ "METRIC_CALIBER", "DIMENSION_VALUE_ALIAS" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SheetOption" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SignInOptions" : {
+        "properties" : {
+          "password" : {
+            "type" : "boolean"
+          },
+          "sso" : {
             "type" : "string"
           }
         },
@@ -5578,6 +5929,52 @@
           "timeout" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "SsoStartRequest" : {
+        "properties" : {
+          "redirectUri" : {
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "redirectUri" ],
+        "type" : "object"
+      },
+      "SsoTokenRequest" : {
+        "properties" : {
+          "code" : {
+            "maxLength" : 4096,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "state" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "transaction" : {
+            "maxLength" : 4096,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "code", "state", "transaction" ],
+        "type" : "object"
+      },
+      "Start" : {
+        "properties" : {
+          "authorizationUrl" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "transaction" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -5704,13 +6101,56 @@
         },
         "type" : "object"
       },
+      "SyncRunView" : {
+        "properties" : {
+          "affected" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "automatic" : {
+            "type" : "boolean"
+          },
+          "finishedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startedBy" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SyncScheduleRequest" : {
         "properties" : {
           "enabled" : {
             "type" : "boolean"
           },
+          "everyHours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "frequency" : {
+            "enum" : [ "HOURLY", "DAILY", "WEEKLY" ],
+            "type" : "string"
+          },
           "time" : {
             "type" : "string"
+          },
+          "weekday" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5725,6 +6165,14 @@
           },
           "enabled" : {
             "type" : "boolean"
+          },
+          "everyHours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "frequency" : {
+            "enum" : [ "HOURLY", "DAILY", "WEEKLY" ],
+            "type" : "string"
           },
           "lastOk" : {
             "type" : "boolean"
@@ -5742,6 +6190,10 @@
           },
           "time" : {
             "type" : "string"
+          },
+          "weekday" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5759,6 +6211,16 @@
           "changed" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TableChange"
+            },
+            "type" : "array"
           },
           "columns" : {
             "format" : "int32",
@@ -5778,6 +6240,24 @@
           },
           "truncated" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "TableChange" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnChange"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "enum" : [ "ADDED", "REMOVED", "CHANGED" ],
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -5867,6 +6347,12 @@
       "Target" : {
         "properties" : {
           "caliber" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "domainName" : {
             "type" : "string"
           },
           "key" : {
@@ -6067,6 +6553,12 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "defaultSchema" : {
+            "type" : "string"
+          },
+          "direct" : {
+            "type" : "boolean"
+          },
           "grantExample" : {
             "type" : "string"
           },
@@ -6091,6 +6583,13 @@
           "snapshots" : {
             "items" : {
               "$ref" : "#/components/schemas/SnapshotOption"
+            },
+            "type" : "array"
+          },
+          "sslModes" : {
+            "items" : {
+              "enum" : [ "DISABLED", "PREFERRED", "REQUIRED" ],
+              "type" : "string"
             },
             "type" : "array"
           },
@@ -6541,6 +7040,9 @@
             },
             "type" : "array"
           },
+          "runtime" : {
+            "$ref" : "#/components/schemas/RuntimeView"
+          },
           "user" : {
             "type" : "string"
           },
@@ -6559,6 +7061,195 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/accounts" : {
+      "get" : {
+        "operationId" : "list_3",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/AccountView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      },
+      "post" : {
+        "operationId" : "create_3",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewAccount"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IssuedPassword"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/accounts/capabilities" : {
+      "get" : {
+        "operationId" : "capabilities_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountCapabilities"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/accounts/{username}" : {
+      "put" : {
+        "operationId" : "update_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "username",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AccountDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/accounts/{username}/lock" : {
+      "delete" : {
+        "operationId" : "unlock",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "username",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/accounts/{username}/password" : {
+      "post" : {
+        "operationId" : "resetPassword",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "username",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IssuedPassword"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
+    "/api/v1/accounts/{username}/state" : {
+      "put" : {
+        "operationId" : "state",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "username",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AccountState"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AccountView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "account-controller" ]
+      }
+    },
     "/api/v1/admin/graph/status" : {
       "get" : {
         "operationId" : "graphStatus",
@@ -7019,6 +7710,24 @@
         "tags" : [ "auth-controller" ]
       }
     },
+    "/api/v1/auth/options" : {
+      "get" : {
+        "operationId" : "options_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignInOptions"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "sso-controller" ]
+      }
+    },
     "/api/v1/auth/password" : {
       "post" : {
         "operationId" : "changePassword",
@@ -7033,11 +7742,74 @@
           "required" : true
         },
         "responses" : {
-          "204" : {
-            "description" : "No Content"
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/sso/start" : {
+      "post" : {
+        "operationId" : "start",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SsoStartRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Start"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "sso-controller" ]
+      }
+    },
+    "/api/v1/auth/sso/token" : {
+      "post" : {
+        "operationId" : "token_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SsoTokenRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "sso-controller" ]
       }
     },
     "/api/v1/dashboards" : {
@@ -8409,6 +9181,13 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -8436,6 +9215,43 @@
               }
             },
             "description" : "Created"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/upload/sheets" : {
+      "post" : {
+        "operationId" : "listSheets",
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SheetOption"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "data-source-controller" ]
@@ -8565,6 +9381,30 @@
       }
     },
     "/api/v1/datasources/{key}/file" : {
+      "get" : {
+        "operationId" : "getFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      },
       "post" : {
         "operationId" : "updateFile",
         "parameters" : [ {
@@ -8590,6 +9430,13 @@
             "enum" : [ "APPEND", "REPLACE" ],
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -8607,6 +9454,52 @@
             }
           }
         },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "format" : "int32",
+                    "type" : "integer"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/file/restore" : {
+      "post" : {
+        "operationId" : "restoreFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -8701,8 +9594,8 @@
       }
     },
     "/api/v1/datasources/{key}/sync" : {
-      "post" : {
-        "operationId" : "syncDataSource",
+      "get" : {
+        "operationId" : "getSync",
         "parameters" : [ {
           "in" : "path",
           "name" : "key",
@@ -8716,14 +9609,38 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SyncSummary"
+                  "$ref" : "#/components/schemas/SyncRunView"
                 }
               }
             },
             "description" : "OK"
           }
         },
-        "tags" : [ "data-source-controller" ]
+        "tags" : [ "freshness-controller" ]
+      },
+      "post" : {
+        "operationId" : "syncDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncRunView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
       }
     },
     "/api/v1/datasources/{key}/sync-schedule" : {
@@ -12196,6 +13113,61 @@
           }
         },
         "tags" : [ "discovery-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-mode" : {
+      "put" : {
+        "operationId" : "changeHintMode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Change"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Setting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-mode/rollback" : {
+      "post" : {
+        "operationId" : "rollbackHintMode",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Setting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
       }
     },
     "/api/v1/semantic/hint-proposals" : {

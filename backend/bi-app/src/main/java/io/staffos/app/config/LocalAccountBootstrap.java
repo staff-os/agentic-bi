@@ -6,11 +6,10 @@ import io.staffos.common.directory.UserProfile;
 import io.staffos.governance.security.DevTokenController;
 import io.staffos.governance.security.LocalAccount;
 import io.staffos.governance.security.LocalAccountStore;
+import io.staffos.governance.security.PasswordRules;
 import io.staffos.governance.security.SecurityProperties;
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Base64;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
@@ -31,8 +30,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class LocalAccountBootstrap implements ApplicationRunner {
   private static final Logger LOG = LoggerFactory.getLogger(LocalAccountBootstrap.class);
-  private static final SecureRandom RANDOM = new SecureRandom();
-  private static final String DEFAULT_TENANT = "t1";
+  private static final String DEFAULT_TENANT = LocalAccountStore.TENANT;
   private static final String DEFAULT_DEMO_PASSWORD = "Admin@123456";
 
   private final LocalAccountStore accounts;
@@ -79,9 +77,7 @@ public class LocalAccountBootstrap implements ApplicationRunner {
     } else if (demoMode) {
       rawPassword = DEFAULT_DEMO_PASSWORD;
     } else if (accounts.count(DEFAULT_TENANT) == 0) {
-      byte[] bytes = new byte[12];
-      RANDOM.nextBytes(bytes);
-      rawPassword = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+      rawPassword = PasswordRules.temporary();
       generated = true;
     } else {
       return;
@@ -103,18 +99,19 @@ public class LocalAccountBootstrap implements ApplicationRunner {
             Map.of(),
             3);
     boolean adminCreated =
-        seed(new LocalAccount(adminScope, hash, "系统管理员", "admin@example.com", true), now);
+        seed(
+            new LocalAccount(adminScope, hash, "系统管理员", "admin@example.com", true, generated), now);
 
     if (demoMode) {
       for (UserProfile p : DevTokenController.profiles(now)) {
-        seed(new LocalAccount(p.scope(), hash, p.name(), p.email(), true), now);
+        seed(new LocalAccount(p.scope(), hash, p.name(), p.email(), true, false), now);
       }
     }
 
     if (adminCreated && generated) {
       LOG.warn(
-          "Initialized default local admin account 'admin' with generated one-time password: {} "
-              + "(please change it after signing in or set BI_AUTH_BOOTSTRAP_PASSWORD)",
+          "Initialized default local admin account 'admin' with generated temporary password: {} "
+              + "(it must be changed at the first sign-in)",
           rawPassword);
     } else if (adminCreated) {
       LOG.info(

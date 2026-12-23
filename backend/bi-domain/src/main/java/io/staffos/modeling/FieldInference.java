@@ -54,6 +54,32 @@ public final class FieldInference {
   private static final List<String> TABLE_PREFIXES =
       List.of("dim", "dwd", "dws", "ads", "ods", "fct", "fact", "tbl", "t");
 
+  /** Keywords of SQL Server that cannot be used as a name without quotes. */
+  private static final Set<String> SQLSERVER_RESERVED =
+      Set.of(
+          """
+          add all alter and any as asc authorization backup begin between break browse
+          bulk by cascade case check checkpoint close clustered coalesce collate column
+          commit compute constraint contains containstable continue convert create cross
+          current current_date current_time current_timestamp current_user cursor
+          database dbcc deallocate declare default delete deny desc disk distinct
+          distributed double drop dump else end errlvl escape except exec execute exists
+          exit external fetch file fillfactor for foreign freetext freetexttable from
+          full function goto grant group having holdlock identity identity_insert
+          identitycol if in index inner insert intersect into is join key kill left like
+          lineno load merge national nocheck nonclustered not null nullif of off offsets
+          on open opendatasource openquery openrowset openxml option or order outer over
+          percent pivot plan precision primary print proc procedure public raiserror
+          read readtext reconfigure references replication restore restrict return
+          revert revoke right rollback rowcount rowguidcol rule save schema
+          securityaudit select semantickeyphrasetable semanticsimilaritydetailstable
+          semanticsimilaritytable session_user set setuser shutdown some statistics
+          system_user table tablesample textsize then to top tran transaction trigger
+          truncate try_convert tsequal union unique unpivot update updatetext use user
+          values varying view waitfor when where while with within writetext
+          """
+              .split("\\s+"));
+
   private FieldInference() {}
 
   /**
@@ -247,19 +273,26 @@ public final class FieldInference {
   /** The lower-case column name the compiler will use, if the column is usable. */
   static Optional<String> usableColumn(String name, DataSourceType type) {
     String lower = name.toLowerCase(Locale.ROOT);
-    if (!SAFE_COLUMN.matcher(lower).matches()) {
+    if (!SAFE_COLUMN.matcher(lower).matches() || reserved(lower, type)) {
       return Optional.empty();
     }
-    boolean caseInsensitive = type.protocol() == DataSourceType.Protocol.MYSQL;
-    if (!caseInsensitive && !lower.equals(name) && type != DataSourceType.H2) {
+    if (!type.ignoresCase() && !lower.equals(name) && type != DataSourceType.H2) {
       return Optional.empty();
     }
     return Optional.of(lower);
   }
 
+  /**
+   * SQL Server reads these words as keywords unless they are quoted, which the compiler never does.
+   */
+  static boolean reserved(String name, DataSourceType type) {
+    return type.protocol() == DataSourceType.Protocol.SQLSERVER
+        && SQLSERVER_RESERVED.contains(name.toLowerCase(Locale.ROOT));
+  }
+
   static SemanticType role(TableMeta.Column c, String col, boolean joinKey) {
     String t = c.dataType().toUpperCase(Locale.ROOT);
-    if (t.startsWith("DATE") || t.startsWith("TIMESTAMP")) {
+    if (t.startsWith("DATE") || t.startsWith("TIMESTAMP") || t.equals("SMALLDATETIME")) {
       return SemanticType.TIME;
     }
     if (joinKey || c.primaryKey() || CODE_SUFFIXES.stream().anyMatch(col::endsWith)) {
@@ -307,7 +340,8 @@ public final class FieldInference {
         || t.startsWith("NUMBER")
         || t.startsWith("DOUBLE")
         || t.startsWith("FLOAT")
-        || t.startsWith("REAL");
+        || t.startsWith("REAL")
+        || t.endsWith("MONEY");
   }
 
   private static String displayName(@Nullable String remarks, String col) {

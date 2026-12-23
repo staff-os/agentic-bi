@@ -1,6 +1,9 @@
 package io.staffos.datasource;
 
+import io.staffos.datasource.ConnectionSettings.SslMode;
+import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Connector types the platform knows. Types that are not {@link #available()} are listed in the UI
@@ -9,11 +12,11 @@ import java.util.Set;
 public enum DataSourceType {
   MYSQL("MySQL", TypeGroup.RELATIONAL, 3306, Protocol.MYSQL, true, "5.7 / 8.x"),
   POSTGRESQL("PostgreSQL", TypeGroup.RELATIONAL, 5432, Protocol.POSTGRESQL, true, "12+"),
-  SQLSERVER("SQL Server", TypeGroup.RELATIONAL, 1433, Protocol.NONE, false, "2016+"),
+  SQLSERVER("SQL Server", TypeGroup.RELATIONAL, 1433, Protocol.SQLSERVER, true, "2016+"),
   ORACLE("Oracle", TypeGroup.RELATIONAL, 1521, Protocol.NONE, false, "11g+"),
   STARROCKS("StarRocks", TypeGroup.OLAP, 9030, Protocol.MYSQL, true, "2.5+"),
   DORIS("Apache Doris", TypeGroup.OLAP, 9030, Protocol.MYSQL, true, "1.2+"),
-  CLICKHOUSE("ClickHouse", TypeGroup.OLAP, 8123, Protocol.NONE, false, "22+"),
+  CLICKHOUSE("ClickHouse", TypeGroup.OLAP, 8123, Protocol.CLICKHOUSE, true, "23.8+"),
   HIVE("Hive", TypeGroup.BIG_DATA, 10000, Protocol.NONE, false, "2.x / 3.x"),
   MAXCOMPUTE("MaxCompute", TypeGroup.BIG_DATA, 0, Protocol.NONE, false, ""),
   FILE("Excel / CSV 上传", TypeGroup.FILE_API, 0, Protocol.NONE, true, "XLSX / XLS / CSV"),
@@ -24,6 +27,8 @@ public enum DataSourceType {
   public enum Protocol {
     MYSQL,
     POSTGRESQL,
+    SQLSERVER,
+    CLICKHOUSE,
     H2,
     NONE
   }
@@ -66,6 +71,18 @@ public enum DataSourceType {
           "defaultRowFetchSize",
           "tcpKeepAlive",
           "targetServerType");
+
+  /** Nothing here can change how the driver signs in or which certificates it trusts. */
+  private static final Set<String> SQLSERVER_PARAMS =
+      Set.of(
+          "applicationName",
+          "applicationIntent",
+          "multiSubnetFailover",
+          "packetSize",
+          "sendStringParametersAsUnicode");
+
+  private static final Set<String> CLICKHOUSE_PARAMS =
+      Set.of("compress", "socket_timeout", "use_server_time_zone", "use_time_zone");
 
   private final String label;
   private final TypeGroup group;
@@ -116,12 +133,42 @@ public enum DataSourceType {
 
   /** Reached over the network: host and port are required. */
   public boolean needsHost() {
-    return protocol == Protocol.MYSQL || protocol == Protocol.POSTGRESQL;
+    return protocol != Protocol.H2 && protocol != Protocol.NONE;
   }
 
-  /** Has schemas inside a database (PostgreSQL); MySQL-family databases are the schema. */
+  /**
+   * Has schemas inside a database (PostgreSQL, SQL Server); in the MySQL family and ClickHouse the
+   * database is the schema.
+   */
   public boolean supportsSchema() {
-    return protocol == Protocol.POSTGRESQL;
+    return defaultSchema() != null;
+  }
+
+  /** The schema used when none is given; null for types without schemas. */
+  public @Nullable String defaultSchema() {
+    return switch (protocol) {
+      case POSTGRESQL -> "public";
+      case SQLSERVER -> "dbo";
+      default -> null;
+    };
+  }
+
+  /**
+   * Transport security the type offers, the default first. SQL Server and ClickHouse cannot fall
+   * back to plain text on their own, so "preferred" would promise something that does not happen.
+   */
+  public List<SslMode> sslModes() {
+    return switch (protocol) {
+      case MYSQL, POSTGRESQL -> List.of(SslMode.PREFERRED, SslMode.REQUIRED, SslMode.DISABLED);
+      case SQLSERVER -> List.of(SslMode.REQUIRED, SslMode.DISABLED);
+      case CLICKHOUSE -> List.of(SslMode.DISABLED, SslMode.REQUIRED);
+      case H2, NONE -> List.of();
+    };
+  }
+
+  /** Table and column names match whatever their case. */
+  public boolean ignoresCase() {
+    return protocol == Protocol.MYSQL || protocol == Protocol.SQLSERVER;
   }
 
   /** Extra connection parameters users may set; everything else is refused. */
@@ -129,6 +176,8 @@ public enum DataSourceType {
     return switch (protocol) {
       case MYSQL -> MYSQL_PARAMS;
       case POSTGRESQL -> POSTGRES_PARAMS;
+      case SQLSERVER -> SQLSERVER_PARAMS;
+      case CLICKHOUSE -> CLICKHOUSE_PARAMS;
       default -> Set.of();
     };
   }
@@ -147,6 +196,13 @@ public enum DataSourceType {
               + "GRANT CONNECT ON DATABASE <数据库> TO bi_reader;\n"
               + "GRANT USAGE ON SCHEMA <schema> TO bi_reader;\n"
               + "GRANT SELECT ON ALL TABLES IN SCHEMA <schema> TO bi_reader;";
+      case SQLSERVER ->
+          "CREATE LOGIN bi_reader WITH PASSWORD = '<密码>';\n"
+              + "USE <数据库>;\n"
+              + "CREATE USER bi_reader FOR LOGIN bi_reader WITH DEFAULT_SCHEMA = <schema>;\n"
+              + "GRANT SELECT ON SCHEMA::<schema> TO bi_reader;";
+      case CLICKHOUSE ->
+          "CREATE USER bi_reader IDENTIFIED BY '<密码>';\n" + "GRANT SELECT ON <数据库>.* TO bi_reader;";
       default -> "";
     };
   }

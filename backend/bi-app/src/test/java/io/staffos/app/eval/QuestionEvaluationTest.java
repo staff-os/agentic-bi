@@ -12,13 +12,16 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.app.config.DataSourceProperties;
 import io.staffos.app.config.EvaluationParsers;
+import io.staffos.app.config.GraphAssistSettings;
 import io.staffos.app.config.HintSettings;
 import io.staffos.app.config.ModelCatalog;
 import io.staffos.app.config.VectorHintSettings;
 import io.staffos.app.intelligence.Discovery;
 import io.staffos.app.intelligence.EmbeddingSettings;
+import io.staffos.app.intelligence.GraphAssist;
 import io.staffos.app.intelligence.GraphIndex;
 import io.staffos.app.intelligence.HintGovernance;
+import io.staffos.app.intelligence.HintRuntime;
 import io.staffos.app.intelligence.HintStore;
 import io.staffos.app.intelligence.LearningService;
 import io.staffos.app.intelligence.SemanticHintIndex;
@@ -94,6 +97,7 @@ class QuestionEvaluationTest {
   @Autowired LearningService learning;
   @Autowired HintGovernance governance;
   @Autowired HintStore hintStore;
+  @Autowired HintRuntime runtime;
 
   /** 固定同一批业务题，只改变租户已发布词义，逐题核对两轮学习没有损伤既有能力。 */
   @Test
@@ -192,6 +196,31 @@ class QuestionEvaluationTest {
         .as("已经修好的题目，请删掉题集里的 known")
         .extracting(r -> r.q().id())
         .isEmpty();
+  }
+
+  /** 在同一个应用里在线切换并回退，逐题核对后台开关真正影响的问数结果。 */
+  @Test
+  void tenantModeChangesTheLiveParser() throws Exception {
+    var admin = DemoModel.admin("eval-admin");
+    var before = governance.workspace(admin).runtime().setting();
+    assertThat(before.mode()).isEqualTo(HintSettings.Mode.SHADOW);
+    var enabled =
+        runtime.update(admin, new HintRuntime.Change(before.revision(), HintSettings.Mode.ACTIVE));
+    try {
+      List<Row> rows = run("rules", "租户在线启用", agent, parser, "tenant-active");
+      assertThat(rows).hasSizeGreaterThanOrEqualTo(307);
+      assertThat(rows.stream().filter(row -> !row.correct()).map(row -> row.q().id())).isEmpty();
+    } finally {
+      runtime.rollback(admin, enabled.revision());
+    }
+    var restored = run("rules", "回退到影子模式", agent, parser, "tenant-restored");
+    assertThat(restored.stream().filter(row -> !row.correct()).map(row -> row.q().id()))
+        .containsExactlyElementsOf(
+            restored.stream()
+                .filter(row -> row.q().known() != null)
+                .map(row -> row.q().id())
+                .toList());
+    assertThat(restored).noneMatch(row -> row.verdict().outcome() == Scorer.Outcome.WRONG_ANSWER);
   }
 
   /** Measures the deployment model; set BI_PLATFORM_LLM_ENABLED and the BI_LLM_* variables too. */
@@ -551,6 +580,164 @@ class QuestionEvaluationTest {
     } finally {
       meters.close();
     }
+  }
+
+  /** 图谱辅助单独开启、与业务词义同时开启，各自和未开启时逐题对照。 */
+  @Test
+  void compareGraphAssist() throws Exception {
+    var meters = new SimpleMeterRegistry();
+    try {
+      Map<String, Discovery> variants = new LinkedHashMap<>();
+      for (var hints : List.of(HintSettings.Mode.OFF, HintSettings.Mode.ACTIVE)) {
+        String name = hints == HintSettings.Mode.OFF ? "原版" : "业务词义";
+        variants.put(name, graphDiscovery(hints, GraphAssistSettings.Mode.OFF, meters));
+        variants.put(name + "+图谱", graphDiscovery(hints, GraphAssistSettings.Mode.ACTIVE, meters));
+      }
+      Map<String, AgentService> services = new LinkedHashMap<>();
+      variants.forEach((name, d) -> services.put(name, service(d)));
+      Map<String, List<GraphCases.Score>> scores = new LinkedHashMap<>();
+      for (var entry : services.entrySet()) {
+        List<GraphCases.Score> rows = new ArrayList<>();
+        for (var q : GraphCases.load()) {
+          rows.add(exercise(q, entry.getValue()));
+        }
+        scores.put(entry.getKey(), rows);
+      }
+      GraphCases.write(scores, graphCost(variants));
+      assertThat(meters.find("bi.graph.assist.failures").counters()).isEmpty();
+      for (String name : List.of("原版", "业务词义")) {
+        assertNoRegression(name, variants, services);
+        var before = scores.get(name);
+        var after = scores.get(name + "+图谱");
+        assertThat(after).noneMatch(GraphCases.Score::unusable);
+        for (int i = 0; i < before.size(); i++) {
+          if (before.get(i).passed()) {
+            assertThat(after.get(i).passed()).as(name + before.get(i)).isTrue();
+          }
+        }
+        assertThat(after.stream().filter(GraphCases.Score::passed).count())
+            .isGreaterThan(before.stream().filter(GraphCases.Score::passed).count());
+      }
+    } finally {
+      meters.close();
+    }
+  }
+
+  private void assertNoRegression(
+      String name, Map<String, Discovery> variants, Map<String, AgentService> services)
+      throws Exception {
+    String with = name + "+图谱";
+    String id = name.equals("原版") ? "graph-rules" : "graph-hints";
+    var old =
+        run(
+            "rules",
+            name,
+            services.get(name),
+            EvaluationParsers.rules(catalog, queries, variants.get(name)),
+            id + "-base");
+    var now =
+        run(
+            "rules",
+            with,
+            services.get(with),
+            EvaluationParsers.rules(catalog, queries, variants.get(with)),
+            id);
+    for (int i = 0; i < old.size(); i++) {
+      String at = with + " " + old.get(i).q().id();
+      assertThat(now.get(i).type()).as(at).isEqualTo(old.get(i).type());
+      assertThat(now.get(i).correct() || !old.get(i).correct()).as(at).isTrue();
+      assertThat(now.get(i).verdict().outcome()).as(at).isNotEqualTo(Scorer.Outcome.WRONG_ANSWER);
+    }
+    List<String> worse = new ArrayList<>();
+    for (var g : HintCases.load()) {
+      var before = exercise(g, services.get(name));
+      var after = exercise(g, services.get(with));
+      if (regresses(after, before)) {
+        worse.add(g.id() + "：" + before.detail() + " → " + after.detail());
+      }
+    }
+    assertThat(worse).as(with).isEmpty();
+  }
+
+  private Discovery graphDiscovery(
+      HintSettings.Mode hints, GraphAssistSettings.Mode assist, SimpleMeterRegistry meters) {
+    var discovery =
+        new Discovery(
+            semantics,
+            vectors,
+            new GraphIndex("", "", ""),
+            new HintSettings(hints, settings.entries()),
+            queries,
+            meters);
+    discovery.setGraphAssist(new GraphAssist(new GraphAssistSettings(assist), queries, meters));
+    return discovery;
+  }
+
+  private AgentService service(Discovery discovery) {
+    return new AgentService(
+        semantics,
+        queries,
+        EvaluationParsers.rules(catalog, queries, discovery),
+        skills,
+        executor,
+        new ReviewAgent(),
+        events,
+        sessions,
+        clock);
+  }
+
+  private GraphCases.Score exercise(GraphCases g, AgentService service) {
+    Scope scope = g.scope();
+    String session = service.createSession(scope, g.id()).id();
+    service.ask(
+        session, g.question(), scope, new AgentService.Ask(false, null, g.limits(), "rules"));
+    var event = reply(session);
+    JsonNode payload = json.valueToTree(event.payload());
+    service.deleteSession(session, scope);
+    var first = new HintCases.Reply(event.type(), payload);
+    int answered = 0;
+    for (int i = 0; g.answerable() && i < first.options().size(); i++) {
+      String picked = service.createSession(scope, g.id()).id();
+      service.ask(
+          picked,
+          g.question(),
+          scope,
+          new AgentService.Ask(false, first.choice(i), g.limits(), "rules"));
+      if (reply(picked).type().equals("answer")) {
+        answered++;
+      }
+      service.deleteSession(picked, scope);
+    }
+    return new GraphCases.Score(
+        g, event.type(), first.options(), Scorer.shown(event.type(), payload), answered);
+  }
+
+  /** 先预热，再轮换顺序，只量建议分支。 */
+  private Map<String, Long> graphCost(Map<String, Discovery> variants) throws Exception {
+    var questions = GraphCases.load();
+    var names = List.copyOf(variants.keySet());
+    Map<String, List<Long>> samples = new LinkedHashMap<>();
+    names.forEach(n -> samples.put(n, new ArrayList<>()));
+    var model = semantics.current();
+    var user = DemoModel.steward("eval-cost");
+    for (int i = 0; i < questions.size() * 4; i++) {
+      String text = questions.get(i % questions.size()).question();
+      var request = new ParseOutcome.Clarify("选择指标", "append", text, List.of());
+      for (int k = 0; k < names.size(); k++) {
+        String name = names.get((k + i) % names.size());
+        long start = System.nanoTime();
+        Objects.requireNonNull(variants.get(name)).suggest(request, text, model, user, false);
+        if (i >= questions.size() * 2) {
+          samples.get(name).add((System.nanoTime() - start) / 1000);
+        }
+      }
+    }
+    Map<String, Long> out = new LinkedHashMap<>();
+    samples.forEach((name, all) -> {
+      all.sort(Long::compare);
+      out.put(name, all.get((int) Math.ceil(0.95 * all.size()) - 1));
+    });
+    return out;
   }
 
   /** 汇总成绩之外，还要拦截每个旧版本能完成但新版本做错的案例。 */

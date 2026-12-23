@@ -22,8 +22,8 @@
 **agentic-bi（智析 BI）** 基于 Spring Boot 4.2（Java 21）模块化单体与 React 19 + TypeScript + HeroUI v3 + ECharts 6 构建，将「自然语言问数、对话分流与目录发现、深度异动归因、自助分析与时序预测、交互看板、按人算权订阅告警与经营周报、指标口径治理、业务概念持续进化、自动建模与行列级安全」统一在**确定性语义层**之上：
 
 - **绝不让 LLM 裸写 SQL**：大模型只产出受约束的语义查询协议（`sq/1`），由 Apache Calcite 语义编译器统一生成多方言 SQL 并强制注入行级权限、列级脱敏与密级控制。
-- **快慢双路径 + 隔离审查**：普通对话与元数据咨询走对话分流，不触发查询；日常取数走多轮对话快路径（上下文追问、计量与业务要求澄清、单表明细与实体消歧、口径溯源）；复杂异常归因走 **「计划生成 → 自动并发执行（支持中途停止、调整维度与独立重跑）→ 隔离审查 Agent（`bi-review`）逐数核验」** 慢路径，审查不通过不直接放行。
-- **确定性边界与可控演进**：问数执行前逐项核对指标单位、筛选与排除条件，避免丢弃条件直接出数；业务词义概念、已验证问句与知识缺口均须回放验证与双人审批后生效。
+- **快慢双路径 + 隔离审查**：普通对话与元数据咨询走对话分流，不触发查询；日常取数走多轮对话快路径（上下文追问、计量与业务要求澄清、图谱辅助条件筛选、单表明细与实体消歧、口径溯源）；复杂异常归因走 **「计划生成 → 自动并发执行（支持中途停止、调整维度与独立重跑）→ 隔离审查 Agent（`bi-review`）逐数核验」** 慢路径，审查不通过不直接放行。
+- **确定性边界与可控演进**：问数执行前逐项核对指标单位、筛选与排除条件，避免丢弃条件直接出数；业务词义概念、在线召回切换、已验证问句与知识缺口均须回放验证与双人审批后生效。
 - **零门槛本地开箱体验**：内置演示数仓与 6 个角色账号，**不配置任何大模型 API Key 也能完整体验**全部问数、归因、看板与治理闭环。
 
 <p align="center">
@@ -75,7 +75,7 @@ docker compose -f docker-compose.quickstart.yml up --build
 
 启动完成后打开 **http://localhost:8080** 即可体验（如需更换端口，可设置 `AGENTIC_BI_PORT=3000`）。
 
-### 内置账号（账号密码登录）
+### 内置账号、账号管理与 OIDC 单点登录
 
 系统提供正式的账号密码登录入口（`POST /api/v1/auth/login`，BCrypt 加密存储于 `local_account` 表，支持 `POST /api/v1/auth/password` 修改本人密码）。本地 / 演示环境默认初始密码为 **`Admin@123456`**（可通过环境变量 `BI_AUTH_BOOTSTRAP_PASSWORD` 自定义）：
 
@@ -85,14 +85,16 @@ docker compose -f docker-compose.quickstart.yml up --build
 | **`sam`** | 数据管理员 | 华东 / 华南 / 华北、供应链域、SQL 查看、建模与口径治理（密级 2） | **默认推荐**：归因分析、多轮问数、指标评审、数据源与星型建模 |
 | **`alice`** | 华东分析师 | 行级权限限定 `area = 华东`（密级 1） | 对比行级权限隔离、看板下钻、自助分析 |
 | **`bob`** | 华南分析师 | 行级权限限定 `area = 华南`（密级 1） | 与 `alice` 对比同一看板/订阅下看到的区域数据差异 |
-| **`ada`** | 平台管理员 | 无行限制，拥有「数据权限」与「大模型管理」（密级 3） | 配置行规则与列脱敏、**以任意用户身份模拟预览数据**、配置租户模型 |
+| **`ada`** | 平台管理员 | 无行限制，拥有「数据权限」「账号管理」与「大模型管理」（密级 3） | 配置行规则与列脱敏、**以任意用户身份模拟预览数据**、管理账号与租户模型 |
 | **`guest`** | 访客 | 只读角色 `viewer`，仅华东公开字段（密级 0） | 体验只读权限与敏感列屏蔽 |
+
+平台管理员可在「企业 → 系统管理 → 账号管理」新增/停用账号、调整角色与密级、重置密码或解除锁定（新账号下发只显示一次的临时密码且首次登录须修改，连续输错密码自动暂时锁定）；企业身份系统可通过 OIDC 接入并在登录页展示单点登录按钮。详见 [账号与登录](docs/design/accounts-and-sign-in.md)。
 
 ### 3 分钟体验 4 个高光场景
 
 1. **深度异动归因 + 隔离审查**：用 `sam` 登录，提问 **「为什么上周华东GMV下滑了」** → 观察自动并发执行的 5 步 DAG 定位华东直播渠道下滑、关联运维事故单 `INC-2041`，并通过底部 `bi-review` 隔离审查核验；执行中可点「停止分析」，完成后可「调整计划」或「下载报告」。
 2. **找数据 → 多轮问数 → 自助分析 / 看板**：新建任务提问 **「有哪些可用的数据集」** 或 **「近8周GMV趋势」** → 点击推荐追问 **「按大区拆开」** → 点击 **「在分析中打开」** 或 **「添加到看板」**。
-3. **对话沉淀业务别名 & 概念治理**：提问 **「华东一区就是华东」** 生成别名沉淀卡片；或在「企业 → 口径治理 → 业务概念」体验正反例回放与双人审批。
+3. **对话沉淀业务别名 & 概念治理**：提问 **「华东一区就是华东」** 生成别名沉淀卡片；或在「企业 → 口径治理 → 业务概念」体验正反例回放、双人审批与在线召回切换。
 4. **行列级权限模拟预览**：切换账号 `ada`（可点击右上角切换深色主题）→ 进入 **「企业 → 数据权限 → 权限预览」** → 选择 `alice` 与数据集 `交易渠道日汇总`，直观查看行策略、敏感手机号列脱敏/禁止查看与真实取数结果。
 
 ### 接入自己的大模型与向量模型（可选）
@@ -130,29 +132,29 @@ export BI_LLM_TIMEOUT_SECONDS=25
 
 ### 模块一览
 
-Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模块（元数据库使用 Flyway `V1`–`V26` 渐进迁移）：
+Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模块（元数据库使用 Flyway `V1`–`V29` 渐进迁移）：
 
 | 模块 | 内部包 | 职责 |
 | --- | --- | --- |
 | `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、关系图 |
-| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
 | `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐数核对研报中的数值与证据（0.5% 容差），编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
-| `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
+| `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、图谱辅助问数、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.graph`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（自动建模、星型关联、计算/分组字段、SQL 视图）、指标分级会签与定时生效、自助分析（11 种计算函数、交叉表小计/转置、Java 内置时序预测与异常检测）、交互看板（自由画布/页签/轮播/版本历史）、订阅告警与经营周报、行列权限与部门树、新鲜度与影响分析 |
-| `backend/bi-app` | `io.staffos.app`, `io.staffos.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / 本地账号 / StaffOS BFF 认证、审计切面、限流与配额、Flyway（V1–V26）、JDBC 存储、30 个 REST 控制器、可重放 SSE、MCP Streamable HTTP、ShedLock 定时任务 |
+| `backend/bi-app` | `io.staffos.app`, `io.staffos.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / 本地账号管理 / OIDC / StaffOS BFF 认证、审计切面、限流与配额、Flyway（V1–V29）、JDBC 存储、REST API、可重放 SSE、MCP Streamable HTTP、ShedLock 定时任务 |
 | `bi-web` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（浅色石墨极简 / 深海曜石 / StaffOS `blue-nssa` 三主题，支持移动端阅读） |
-| `e2e` | — | Cucumber + Playwright 端到端回归（35 个特性文件）与 axe WCAG 2.1 AA 无障碍 + 几何布局不变量扫描 |
-| `bi-api-contract` | — | 已评审的 OpenAPI 3.1 契约快照（187 路径） |
+| `e2e` | — | Cucumber + Playwright 端到端回归与 axe WCAG 2.1 AA 无障碍 + 几何布局不变量扫描 |
+| `bi-api-contract` | — | 已评审的 OpenAPI 3.1 契约快照 |
 
 ---
 
 ## 核心功能详解
 
 <details>
-<summary><strong>1. 对话式问数工作台、对话分流与连续归因</strong>（见 <a href="docs/design/conversation-workspace.md">conversation-workspace.md</a>、<a href="docs/design/dialogue-routing.md">dialogue-routing.md</a>、<a href="docs/design/multi-turn-qa.md">multi-turn-qa.md</a>、<a href="docs/design/single-table-qa.md">single-table-qa.md</a>）</summary>
+<summary><strong>1. 对话式问数工作台、对话分流与连续归因</strong>（见 <a href="docs/design/conversation-workspace.md">conversation-workspace.md</a>、<a href="docs/design/dialogue-routing.md">dialogue-routing.md</a>、<a href="docs/design/multi-turn-qa.md">multi-turn-qa.md</a>、<a href="docs/design/single-table-qa.md">single-table-qa.md</a>、<a href="docs/design/graph-assist.md">graph-assist.md</a>）</summary>
 
 - **双栏研报工作台**：左侧安静对话流 + 零遮挡停靠式输入栏（支持 `@` 限定最多 3 份有可用指标的数据集、按会话切换问数模型）；右侧可收起研报画布（`归因研报` / `明细数据` / `口径溯源`），集成三层渐进式 `CaliberLineageView`（指标口径与权限时间边界 → 字段级物理表列溯源 → 分步链路与折叠编译 SQL）。移动端（`≤ 760px` / `≤ 1120px`）自动适配抽屉导航与对话/研报切换。
-- **对话分流与权限目录推荐**：寒暄、帮助、数据发现（「有哪些可用的数据集」）与口径咨询（「GMV 怎么计算」）直接返回对话与目录卡片，不执行查询；混合请求（「先解释口径再看近一月趋势」）单轮完成并只结束一次。
+- **对话分流与图谱辅助问数**：寒暄、帮助、数据发现与口径咨询直接返回对话与目录卡片，不执行查询；混合请求单轮完成并只结束一次。未说清指标时，[图谱辅助问数](docs/design/graph-assist.md)（`BI_GRAPH_ASSIST=ACTIVE`，无需 Neo4j）只推荐能同时满足已知渠道、大区、品类等条件的指标并说明理由。
 - **多轮追问、计量校验与单表问数**：自动继承上文并标明变更，支持具体日期、排除、数值条件、占比、日均、变化幅度、均值对比、前 N% 与按季度汇总；单位冲突或未识别业务词先澄清不瞎猜；单数据集支持明细读取（`rollup=detail`）、实体简称消歧与执行前逐项核对。
 - **连续归因与工作台动作**：问题明确时自动并发执行归因 DAG，支持中途「停止分析」、结束后「调整计划」（增删最多 5 个拆解维度）或「重新分析」（独立新轮次，保留原结果）；支持单指标回答一键「设为告警」（显式列出无法带入的条件）、按下载人权限导出 Markdown 归因报告、侧栏会话搜索与常用问题收藏（每人 50 条）。
 
@@ -181,14 +183,14 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 
 - **指标全生命周期治理**：支持新建原子与复合指标、双版本结构与近 8 周试算对比、**1–5 级顺序会签**（提交人不得自批）与**定时生效**（`BI_METRIC_TICK`）、负责人转交与上下线、一键回滚、语义检索（本地/向量模型/pgvector）与两层关系图谱（本地/Neo4j），目录底部提供 **MCP Streamable HTTP**（`/api/v1/mcp`）接入。
 - **发布前影响分析**：数据集发布检查与指标口径评审集成「影响范围」，按资产分组展开引用路径，支持当前权限下的只读试编译（默认本地关系，支持按租户接入 Neo4j）。
-- **业务概念治理与持续进化**：管理员在「企业 → 口径治理」维护租户业务概念（正反例同步回放、双人审批、版本历史与回滚提案）、将差评修正为租户隔离的已验证问句，并在「知识缺口」审阅经用户显式脱敏授权提交的业务词纠正候选；支持受控开启 `BI_HINTS_MODE=ACTIVE`（默认 `SHADOW`）与向量语义召回（见 [ontology-evaluation.md](docs/design/ontology-evaluation.md)、[vector-hints.md](docs/design/vector-hints.md)）。
+- **业务概念治理与持续进化**：管理员在「企业 → 口径治理 → 业务概念」维护租户业务概念（正反例同步回放、双人审批、版本历史与回滚提案）、在「召回设置与效果」在线切换/回退租户词义模式并查看近 30 天推荐与采纳、将差评修正为租户隔离的已验证问句，并在「知识缺口」审阅经用户显式脱敏授权提交的业务词纠正候选；另见 [ontology-evaluation.md](docs/design/ontology-evaluation.md)、[vector-hints.md](docs/design/vector-hints.md)。
 
 </details>
 
 <details>
-<summary><strong>5. 数据源、自动建模、计算/分组字段与外部快照</strong>（见 <a href="docs/design/dataset-modeling.md">dataset-modeling.md</a>、<a href="docs/design/calculated-fields.md">calculated-fields.md</a>、<a href="docs/design/auto-modeling.md">auto-modeling.md</a>、<a href="docs/design/phase-four.md">phase-four.md</a>）</summary>
+<summary><strong>5. 数据源直连、自动建模、计算/分组字段与外部快照</strong>（见 <a href="docs/design/direct-sources.md">direct-sources.md</a>、<a href="docs/design/dataset-modeling.md">dataset-modeling.md</a>、<a href="docs/design/calculated-fields.md">calculated-fields.md</a>、<a href="docs/design/auto-modeling.md">auto-modeling.md</a>、<a href="docs/design/phase-four.md">phase-four.md</a>）</summary>
 
-- **多源接入**：直连 MySQL、PostgreSQL、StarRocks、Doris 及开发态 H2；支持 UTF-8 CSV / Excel 上传、追加/覆盖更新与目录定时刷新；支持部署配置 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 与 REST API 外部快照导入及定时刷新（失败保留原数据并通知管理员）。
+- **多源直连与文件/快照**：界面直连 MySQL、PostgreSQL、StarRocks、Doris、**SQL Server（2016+）与 ClickHouse（23.8+）**（实时查询，无快照行数上限）；支持 CSV（UTF-8 / GBK）与多工作表 Excel 上传、追加/覆盖更新、历史版本恢复与目录定时刷新；Oracle、Hive、MaxCompute 与 REST API 支持部署配置外部快照与定时刷新（失败保留原数据并通知管理员）。
 - **语义建模与自动建模**：支持物理主表（Schema / 分层折叠树 + 字段速览）与自定义只读 SQL 主表（Calcite 校验与 20 行抽样）；支持星型 N:1 / 1:1 关联与键唯一性/匹配率检查；「自动分析」识别行粒度、字段业务名、聚合口径与候选维表，复核后采用到草稿并可撤销。
 - **行级计算字段与分组字段**：支持 22 个跨方言白名单函数与方括号引用、5 行实时试算，以及离散归组/数值分档预览（敏感级别自动继承）。
 
@@ -200,7 +202,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 - **按人算权订阅与组合告警**：看板订阅与指标告警一律按收件人权限分别计算；告警支持最多 5 个条件（阈值、同环比、基于 `SeriesAnalytics` 的异常波动）的「全部满足 / 任一满足」、试运行、数据未就绪等待及「分析原因」直达归因；支持消息中心、邮件、企业微信、钉钉、飞书与 Webhook。
 - **经营周报**：支持按创建者权限定时生成摘要或维度拆解周报，经隔离审查通过后多渠道投递（企业消息仅发摘要与需登录查看的站内全文链接），未通过审查自动进入管理员「人工复核」队列。
 - **行列级权限与部门树**：支持部门层级树继承、批量添加成员、用户入组申请审批、同数据集行规则复用、列级 3 种脱敏模式与管理员身份模拟预览（多节点 5 秒同步）。
-- **数据新鲜度**：支持 `T+N HH:MM` 时效声明、定时探测、ETL 回调 `POST /api/v1/freshness/datasets/{key}/updated` 失效缓存与唤醒等待中的订阅，以及数据源每日表结构同步变更告警。
+- **数据新鲜度与数据源巡检**：支持 `T+N HH:MM` 时效声明、定时探测、ETL 回调 `POST /api/v1/freshness/datasets/{key}/updated` 失效缓存与唤醒等待中的订阅；数据源支持后台同步与按小时/天/周定时同步、自动检查表结构变更影响，并定期检查连接健康在持续失败时通知管理员。
 
 </details>
 
@@ -228,10 +230,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`） |
 | `BI_DATASOURCE_SECRET_KEY` | AES-256-GCM 密钥（Base64，32 字节），统一加密数据源密码、对话模型与向量模型密钥，生产必须设置 |
 | `BI_SMTP_HOST` / `BI_SMTP_FROM` | 启用内置 SMTP 发信（默认仅写入 `report_outbox`；启用前检查历史待发记录并停用外部中继） |
-| `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析（默认 `legacy`）与 MCP CORS 白名单 |
-| `BI_HINTS_MODE` | 业务词义建议开关：`OFF` / `SHADOW`（默认）/ `ACTIVE` |
+| `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_GRAPH_ASSIST` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析、图谱辅助问数与 MCP CORS 白名单 |
+| `BI_HINTS_MODE` | 业务词义建议部署级默认开关：`OFF` / `SHADOW`（通用默认）/ `ACTIVE`（开发环境默认，租户可在线覆盖） |
 
-数据源仅对数据管理员与平台管理员开放：连接参数按类型白名单校验，强制禁用 MySQL 本地文件读取、自动反序列化与多语句执行，默认拦截链路本地地址（`169.254.0.0/16`）与云元数据主机；预览按密级脱敏，所有操作写入审计日志。
+数据源仅对数据管理员与平台管理员开放：连接参数按类型白名单校验，强制禁用 MySQL 本地文件读取、自动反序列化与多语句执行，默认拦截链路本地地址（`169.254.0.0/16`）与云元数据主机；预览按密级脱敏（未建模列按列名与注释推断密级）；已保存密码绑定原主机/端口/用户名，修改任一项须重填密码，连接变更后多节点从下一次查询生效（运行中查询最长保留 10 分钟）；所有操作写入审计日志。
 
 ---
 
@@ -239,12 +241,12 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 | 领域 | 文档 |
 | --- | --- |
-| **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [大模型管理与切换](docs/design/model-management.md) |
+| **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [图谱辅助问数](docs/design/graph-assist.md) · [大模型管理与切换](docs/design/model-management.md) |
 | **分析与看板** | [自助分析](docs/design/self-service-analysis.md) · [交互式看板](docs/design/dashboards.md) · [智能检索、时序预测与 MCP](docs/design/intelligence.md) |
-| **建模与数据治理** | [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
-| **本体与持续进化** | [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
+| **数据源与建模治理** | [直连数据源（SQL Server / ClickHouse）](docs/design/direct-sources.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
+| **本体与持续进化** | [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
 | **评测与盲测** | [统一问数评测集（307 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) |
-| **企业运维与安全** | [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
+| **企业运维与安全** | [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与连接巡检](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
 | **前端设计系统** | [UI 设计系统与工程防线](docs/design/ui-design-system.md) · [根目录 DESIGN.md](DESIGN.md) |
 
 ---
@@ -255,10 +257,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | --- | --- | --- |
 | 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd bi-web && npm run format` | google-java-format；Prettier |
 | 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
-| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
+| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（五种方言，`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个后端模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、函数 ≥ 80%、分支 ≥ 70% |
-| 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL 数据源） |
+| 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL / SQL Server / ClickHouse 数据源） |
 | 禁止新增违规 | `node scripts/no-new-violations.mjs origin/main` | `@SuppressWarnings`、`@Disabled`、`eslint-disable`、`: any`、`@ts-*`、`@skip` 等只减不增 |
 | 端到端 | `cd e2e && npm run e2e` | Cucumber + Playwright（`@smoke` + `@core`；选中 0 个场景即失败） |
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA（含 8 项运行时几何布局不变量校验），夜间运行 |
@@ -272,8 +274,8 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 - [x] **核心闭环（v1）**：统一语义层与 `sq/1` 编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
-- [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
-- [x] **企业集成与演进（第四阶段 & 本体闭环）**：6 类外部快照与定时刷新、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
+- [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、图谱辅助问数、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
+- [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
 - [ ] **陌生业务数据问数与泛化增强**：多数据集自动选择、跨表与多轮明细追问、复杂业务计算（跨指标比例、占比环比、连续涨跌、节假日/工作日等自然语言时间与嵌套筛选）、跨表业务实体消歧，以及企业真实业务 300+ 题独立盲测闭环
 - [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多表/多事实表与历史拉链关联识别，打通图谱辅助选表/选指标与运行时字段级血缘
 - [ ] **企业级权限与安全闭环**：经营周报按收件人算权与历史全文权限复核、多租户语义模型隔离、带有效期的临时授权与自动回收、复杂行权限表达式（规则内 OR / 排除条件）以及敏感导出审批与水印管控

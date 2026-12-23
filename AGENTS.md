@@ -34,9 +34,17 @@
 - 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
+## 数据源连接
+
+修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。
+
+修改 SQL Server 或 ClickHouse 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。限制和原因见[直连说明](docs/design/direct-sources.md)。
+
 ## 文件导入与经营周报
 
 涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。
+
+修改元数据同步、连接检查或文件导入与版本恢复时，回归 SyncServiceTest、SourceUpkeepApiTest、DataSourceServiceTest、DataSourceApiTest、FileParserTest、DatasetApiTest、SnapshotRefreshApiTest 和 @datasource-upkeep。手动与定时同步共用 `SyncService`，不得绕过影响检查；通知按连续失败去重，不转述数据库原始报错。
 
 修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。MCP 的 plan_attribution 仍只生成待确认计划。
 
@@ -51,6 +59,8 @@
 修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 307 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
+
+修改业务词义后台时另跑 HintRuntimeTest、HintGovernanceApiTest、ApiContractTest、`@hint-runtime` 和 `@hint-governance`，核对在线切换、版本冲突、跨租户隔离、反馈改评、会话删除及 `tenant-active.md`、`tenant-restored.md`。模式回退只切换租户设置，恢复映射仍须新提案和双人审批。
 
 修改业务词义建议时回归 HintResolverTest、QuestionEvaluationTest、`@hints` 和 `@metric-access`。同时核对 `rules.md`、`literal.md`、`ontology.md`、`changes.txt` 和 `hints.md`。组合召回另查 `transfer-oov`、`novel` 与 `holdout`，核对词表未命中、真实点选、反例和逐题回退。影子模式须保留原回复。冻结题集及摘要禁止按结果修改，新增问法独立标注。运行方法见[业务词义评测](docs/design/ontology-evaluation.md)。
 
@@ -68,6 +78,8 @@
 
 自动建模回归 AutoModelerTest、AutoModelApiTest、ModelingServiceTest、DataSourceServiceTest、DatasetApiTest、ApiContractTest、modelAdvice.test.ts、@auto-model 和数据集发布场景。建议只进草稿，自动关联在采用和发布时都要复核；不得返回重复键原值。真实 PostgreSQL 仅在独立测试库运行，复现说明见[自动建模](docs/design/auto-modeling.md)。
 
+修改图谱辅助问数、`CatalogGraph` 或 `Discovery` 的候选时，回归 GraphAssistTest、QuestionEvaluationTest（核对 `graph.md`）、PhaseThreeApiTest、@graph-assist、@hints 和 @metric-access。问句还有没读懂的话时，图谱只能删减原选项，不得新增或提前。影子模式须保留原回复，`graph-questions.txt` 不得按结果修改。见[图谱辅助问数](docs/design/graph-assist.md)。
+
 修改向量语义建议时回归 SemanticHintIndexTest、HintResolverTest、QuestionEvaluationTest 和 @hints。真实向量对照只用隔离 H2 与本机回环服务，按[向量联合评测](docs/design/vector-hints.md)运行 @vector-hints 和核对 dense.md。
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。
@@ -83,3 +95,5 @@
 从回答设为告警、报告下载或会话搜索相关改动回归 ReportMarkdownTest、ReportDownloadApiTest、SessionSearchApiTest、alertFromAnswer.test.ts 和 @chat-actions。告警表达不了的条件必须列给用户，不得静默丢弃。报告文件由服务端按下载人当前权限生成，没有 SQL 查看权限时不得出现 SQL 和物理表名。会话搜索只返回本人、本租户的会话。
 
 问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。
+
+账号、登录或单点登录相关改动回归 AuthLoginApiTest、AccountApiTest、LoginGuardTest、LoginAddressTest、SsoApiTest、StaffosAuthenticationFilterTest、accounts.test.ts、sso.test.ts、api.test.ts 与 @accounts。登录失败提示不得透露账号是否存在。停用账号、重置密码须立即使已有会话失效。临时密码只返回一次，不得写入审计或日志（首次启动自动生成的 admin 密码除外）。身份系统只用回环地址上的替身。详见[账号与登录](docs/design/accounts-and-sign-in.md)。

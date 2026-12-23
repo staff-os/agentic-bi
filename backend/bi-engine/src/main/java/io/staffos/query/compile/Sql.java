@@ -1,5 +1,6 @@
 package io.staffos.query.compile;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,6 +19,13 @@ final class Sql {
 
   Sql param(Object value) {
     text.append('?');
+    params.add(value);
+    return this;
+  }
+
+  /** As {@link #param(Object)}, written the way the dialect needs dates to be. */
+  Sql param(Object value, Dialect dialect) {
+    text.append(value instanceof LocalDate ? dialect.dateParam() : "?");
     params.add(value);
     return this;
   }

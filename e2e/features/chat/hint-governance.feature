@@ -26,3 +26,25 @@ Feature: Two-person business concept governance
     When I open the "问数" tab
     And I ask "昨天各大区压仓量"
     Then the retired warehouse suggestion is gone
+
+  @hint-runtime
+  Scenario: A tenant admin changes recall live and restores the previous mode
+    Given I am signed in as "ada"
+    When I open the "口径治理" tab
+    And I verify domain and topic choices for a business concept
+    And I apply the shadow mode for the current tenant
+    Given I am signed in as "sam"
+    When I ask "昨天各渠道退给顾客多少钱"
+    Then the word suggestion is only compared in the background
+    Given I am signed in as "ada"
+    When I open the "口径治理" tab
+    And I roll back the tenant recall mode
+    Given I am signed in as "sam"
+    When I open the "问数" tab
+    And I start a new conversation
+    And I ask "上周各渠道退给买家多少元"
+    Then I can confirm the refund amount with its date definition
+    And I should get an answer table with the column "退款金额"
+    And I should get an answer table with the column "渠道"
+    When I open the "口径治理" tab
+    Then I see recall statistics without admin controls

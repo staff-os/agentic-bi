@@ -38,13 +38,14 @@ record OutputExpressions(Map<String, String> columns, String source) {
       List<BoundMetric> metrics,
       List<BoundDim> dims,
       @Nullable String grain,
-      boolean detail) {
+      boolean detail,
+      Dialect dialect) {
     Map<String, String> exprs = new LinkedHashMap<>();
     for (BoundDim d : dims) {
-      exprs.put(d.column(), detail ? m + "." + d.column() : "CAST(NULL AS VARCHAR(255))");
+      exprs.put(d.column(), detail ? m + "." + d.column() : dialect.nullText());
     }
     if (grain != null) {
-      exprs.put("period", detail ? m + ".period" : "CAST(NULL AS DATE)");
+      exprs.put("period", detail ? m + ".period" : dialect.nullDate());
     }
     Double fill = q.effectiveOptions().nullFill();
     for (BoundMetric bm : metrics) {

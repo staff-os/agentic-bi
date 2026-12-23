@@ -2,7 +2,10 @@ package io.staffos.app.store;
 
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.Turn;
 import io.staffos.app.intelligence.GapLedger;
+import io.staffos.app.intelligence.HintRuntime;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
@@ -26,17 +29,23 @@ public class JdbcSessionEventStore implements SessionEventStore {
   private final JsonMapper json;
   private final Clock clock;
   private final @Nullable GapLedger gaps;
+  private final @Nullable HintRuntime runtime;
   private static final System.Logger LOG = System.getLogger(JdbcSessionEventStore.class.getName());
   private final Map<String, Feed> listeners = new ConcurrentHashMap<>();
   private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
   public JdbcSessionEventStore(JdbcClient jdbc, JsonMapper json, Clock clock) {
-    this(jdbc, json, clock, null);
+    this(jdbc, json, clock, null, null);
   }
 
   @Autowired
   public JdbcSessionEventStore(
-      JdbcClient jdbc, JsonMapper json, Clock clock, @Nullable GapLedger gaps) {
+      JdbcClient jdbc,
+      JsonMapper json,
+      Clock clock,
+      @Nullable GapLedger gaps,
+      @Nullable HintRuntime runtime) {
+    this.runtime = runtime;
     this.gaps = gaps;
     this.jdbc = jdbc;
     this.json = json;
@@ -62,6 +71,28 @@ public class JdbcSessionEventStore implements SessionEventStore {
       feed.notifyLocal(event);
     }
     return event;
+  }
+
+  @Override
+  public void recordRecall(SessionEvent event, ParseOutcome.Recall recall) {
+    if (runtime != null) {
+      try {
+        runtime.observe(event, recall);
+      } catch (RuntimeException ex) {
+        LOG.log(System.Logger.Level.WARNING, "词义召回统计写入失败，保留澄清");
+      }
+    }
+  }
+
+  @Override
+  public void recordSelection(SessionEvent user, SessionEvent answer, Turn.Choice choice) {
+    if (runtime != null) {
+      try {
+        runtime.selected(user, answer, choice);
+      } catch (RuntimeException ex) {
+        LOG.log(System.Logger.Level.WARNING, "词义采纳统计写入失败，保留回答");
+      }
+    }
   }
 
   private SessionEvent insert(

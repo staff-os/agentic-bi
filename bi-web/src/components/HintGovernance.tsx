@@ -5,6 +5,10 @@ import { api } from '../lib/api'
 import { formatTime } from '../lib/datasource'
 import {
   canApprove,
+  availableTopics,
+  topics,
+  modes,
+  type Topic,
   lines,
   problem,
   type Concept,
@@ -15,6 +19,7 @@ import {
   type Book,
 } from '../lib/hints'
 import { Field } from './Field'
+import { RecallSettings } from './RecallSettings'
 import { KnowledgeGaps } from './KnowledgeGaps'
 import { BiDialog, BiSelect } from './ui'
 
@@ -48,6 +53,28 @@ type Panel =
 const metric = (w: Workspace, key: string) => w.metrics.find((m) => m.key === key)?.name ?? key
 const requestId = () => Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
 
+function Domains({
+  w,
+  value,
+  onChange,
+}: {
+  w: Workspace
+  value: string
+  onChange: (value: string) => void
+}) {
+  const visible = new Map(w.metrics.map((m) => [m.domain, m.domainName]))
+  return (
+    <BiSelect aria-label="业务域" value={value} onChange={(e) => onChange(e.target.value)}>
+      <option value="">全部业务域</option>
+      {Array.from(visible, ([key, name]) => (
+        <option value={key} key={key}>
+          {name}
+        </option>
+      ))}
+    </BiSelect>
+  )
+}
+
 function Editor({
   w,
   c,
@@ -65,6 +92,8 @@ function Editor({
     positive: c.positive.join('\n'),
     negative: c.negative.join('\n'),
   })
+  const [domain, setDomain] = useState(w.metrics.find((m) => m.key === c.metric)?.domain ?? '')
+  const selected = w.metrics.find((m) => m.key === form.metric)
   const [message, invalid] = useState('')
   const field = (
     label: string,
@@ -102,6 +131,7 @@ function Editor({
           source: form.source.trim(),
           definition: form.definition.trim(),
           metric: form.metric,
+          topic: form.topic ?? null,
           enabled: form.enabled,
           phrases: lines(form.phrases),
           positive: lines(form.positive),
@@ -117,26 +147,66 @@ function Editor({
     >
       <div className="bi-form-grid-2">
         {field('概念名称', 'name', '例如 仓储结余', 40)}
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-sm">业务域</span>
+          <Domains
+            w={w}
+            value={domain}
+            onChange={(value) => {
+              setDomain(value)
+              if (value && selected?.domain !== value) set({ ...form, metric: '', topic: null })
+              invalid('')
+            }}
+          />
+        </div>
         <Field label="目标指标">
           {(id) => (
             <BiSelect
               id={id}
               value={form.metric}
               onChange={(e) => {
-                set({ ...form, metric: e.target.value })
+                set({ ...form, metric: e.target.value, topic: null })
                 invalid('')
               }}
             >
               <option value="">选择可查询指标</option>
-              {w.metrics.map((m) => (
-                <option key={m.key} value={m.key}>
-                  {m.name} · {m.unit} · {m.caliber}
+              {w.metrics
+                .filter((m) => !domain || m.domain === domain)
+                .map((m) => (
+                  <option key={m.key} value={m.key}>
+                    {m.name} · {m.unit} · {m.caliber}
+                  </option>
+                ))}
+            </BiSelect>
+          )}
+        </Field>
+        <Field
+          label="组合主题"
+          hint={selected ? '归属业务域为' + selected.domainName : '先选择目标指标'}
+        >
+          {(id, desc) => (
+            <BiSelect
+              id={id}
+              aria-describedby={desc}
+              disabled={!selected}
+              value={form.topic ?? ''}
+              onChange={(e) => set({ ...form, topic: (e.target.value as Topic) || null })}
+            >
+              <option value="">仅匹配触发短语</option>
+              {availableTopics(selected?.unit).map((k) => (
+                <option key={k} value={k}>
+                  {topics[k]}
                 </option>
               ))}
             </BiSelect>
           )}
         </Field>
       </div>
+      {form.topic && (
+        <p className="m-0 text-xs text-muted">
+          组合主题还会匹配词表外的问法。请在正反例中加入未收录的说法，核对推荐范围。
+        </p>
+      )}
       {field('业务定义', 'definition', '将展示给问数用户，请说明统计范围和计量单位', 80)}
       {field('口径依据', 'source', '例如 仓储部月末盘点规范', 80)}
       {field('触发短语（每行一个）', 'phrases', '压仓量\n尾仓量', 660, true)}
@@ -186,7 +256,8 @@ function Concepts({ book, w }: { book: Book; w: Workspace }) {
             {c.name} · {metric(w, c.metric)}
           </strong>{' '}
           <span className="text-xs text-muted">
-            {c.caliber} {c.enabled ? '' : ' · 已停用'}
+            {w.metrics.find((m) => m.key === c.metric)?.domainName} ·{' '}
+            {c.topic ? topics[c.topic] : '仅短语'} · {c.caliber} {c.enabled ? '' : ' · 已停用'}
           </span>
           <p className="my-1">{c.definition}</p>
           <div>短语 · {c.phrases.join('、')}</div>
@@ -255,6 +326,7 @@ export function HintGovernance() {
   const [notice, notify] = useState('')
   const [comment, note] = useState('')
   const [ack, confirmLoss] = useState(false)
+  const [domain, setDomain] = useState('')
   const [search, filter] = useState('')
   const key = useRef('')
   const seq = useRef(0)
@@ -314,10 +386,15 @@ export function HintGovernance() {
       </section>
     )
   const proposals = w.proposals
-  const concepts = w.active.concepts.filter((c) =>
-    [c.name, metric(w, c.metric), ...c.phrases].some((x) =>
-      x.toLowerCase().includes(search.trim().toLowerCase()),
-    ),
+  const concepts = w.active.concepts.filter(
+    (c) =>
+      (!domain || c.domain === domain) &&
+      [c.name, metric(w, c.metric), ...c.phrases].some((x) =>
+        x.toLowerCase().includes(search.trim().toLowerCase()),
+      ),
+  )
+  const configured = w.runtime.configured.filter(
+    (item) => !domain || w.metrics.some((m) => m.key === item.metric && m.domain === domain),
   )
   const review = panel?.kind === 'proposal' ? panel : undefined
   const p = review?.p
@@ -356,7 +433,7 @@ export function HintGovernance() {
         </div>
       </div>
       <div className="flex flex-wrap gap-1 border-b border-separator pb-2">
-        {['概念目录', '知识缺口', '提案审批', '版本历史'].map((label) => (
+        {['概念目录', '知识缺口', '提案审批', '版本历史', '召回设置与效果'].map((label) => (
           <Button
             type="button"
             key={label}
@@ -379,6 +456,24 @@ export function HintGovernance() {
           {notice}
         </p>
       )}
+      {tab === '召回设置与效果' && (
+        <RecallSettings
+          key={w.runtime.setting.revision}
+          w={w}
+          busy={busy}
+          apply={(mode) =>
+            void action(async () => {
+              const revision = w.runtime.setting.revision
+              const result = mode
+                ? await api.hints.changeMode(revision, mode)
+                : await api.hints.rollback(revision)
+              await finish(
+                '租户 ' + w.runtime.tenant + ' 的召回模式已更新为「' + modes[result.mode] + '」',
+              )
+            })
+          }
+        />
+      )}
       {tab === '知识缺口' && (
         <KnowledgeGaps
           onOpen={async (row) => {
@@ -390,15 +485,36 @@ export function HintGovernance() {
       )}
       {tab === '概念目录' && (
         <>
-          {w.active.concepts.length > 0 && (
-            <input
-              type="search"
-              aria-label="筛选业务概念"
-              placeholder="搜索名称、短语或指标"
-              className="bi-input w-full max-w-sm"
-              value={search}
-              onChange={(e) => filter(e.target.value)}
-            />
+          <div className="bi-inline-row">
+            <Domains w={w} value={domain} onChange={setDomain} />
+            {w.active.concepts.length > 0 && (
+              <input
+                type="search"
+                aria-label="筛选业务概念"
+                placeholder="搜索名称、短语或指标"
+                className="bi-input w-full max-w-sm"
+                value={search}
+                onChange={(e) => filter(e.target.value)}
+              />
+            )}
+          </div>
+          {configured.length > 0 && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">
+                部署词表 · {configured.length} 条映射
+              </summary>
+              {configured.map((mapping, index) => {
+                const target = w.metrics.find((m) => m.key === mapping.metric)
+                if (!target) return null
+                return (
+                  <div key={index} className="border-b border-separator py-2 break-words">
+                    {target.domainName} · {target.name} ·{' '}
+                    {mapping.topic ? topics[mapping.topic] : '仅短语'}
+                    <p className="my-1 text-xs text-muted">{mapping.phrases.join('、')}</p>
+                  </div>
+                )
+              })}
+            </details>
           )}
           {!concepts.length && (
             <p className="m-0 rounded-xl bg-surface-secondary px-4 py-3 text-sm text-muted">
@@ -415,6 +531,9 @@ export function HintGovernance() {
             >
               <div className="min-w-0 flex-1 break-words">
                 <strong>{c.name}</strong> · {metric(w, c.metric)}
+                {' · '}
+                {w.metrics.find((m) => m.key === c.metric)?.domainName} ·{' '}
+                {c.topic ? topics[c.topic] : '仅短语'}
                 {!c.enabled && ' · 已停用'}
                 <p className="my-1">{c.definition}</p>
                 <span className="text-xs text-muted">
@@ -640,6 +759,7 @@ export function HintGovernance() {
                         await api.hints.review(p, true, comment, ack)
                         select('概念目录')
                         filter('')
+                        setDomain('')
                         await finish('已发布版本 v' + (p.base + 1))
                       })
                     }

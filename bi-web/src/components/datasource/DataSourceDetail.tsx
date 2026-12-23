@@ -10,7 +10,9 @@ import {
   syncText,
   type AuditEntry,
   type DataSourceView,
+  type FileView,
   type SnapshotRefreshView,
+  type SyncRunView,
   type TableMeta,
   type TablePreview,
   type TableSummary,
@@ -28,12 +30,18 @@ import { HighlightText } from '../dataset/TableTreePicker'
 import { StatusBadge } from './DataSourcesView'
 import { Field } from '../Field'
 import { BiSelect } from '../ui'
+import { FileHistory } from './FileHistory'
+import { FileInput } from './FileInput'
+import { SyncResult } from './SyncResult'
 import { SyncSchedule } from './SyncSchedule'
 
-type Tab = 'tables' | 'connection' | 'usage' | 'activity'
+const SYNC_POLL_MS = 1500
+
+type Tab = 'tables' | 'connection' | 'files' | 'usage' | 'activity'
 const TABS: [Tab, string][] = [
   ['tables', '表与字段'],
   ['connection', '连接信息'],
+  ['files', '历史版本'],
   ['usage', '引用'],
   ['activity', '操作记录'],
 ]
@@ -56,6 +64,9 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
   const [updateOpen, setUpdateOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [sync, setSync] = useState<SyncRunView | null>(null)
+  const [file, setFile] = useState<FileView | null>(null)
+  const syncing = sync?.state === 'RUNNING'
 
   const load = useCallback(() => {
     api.dataSources
@@ -63,6 +74,37 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
       .then(setSource, (e: Error) => setNotice({ ok: false, text: e.message }))
   }, [sourceKey])
   useEffect(load, [load, revision])
+  useEffect(() => {
+    // The sync result is secondary to the page and shows once it is known.
+    api.dataSources.syncRun(sourceKey).then(setSync, () => undefined)
+  }, [sourceKey])
+
+  // A sync goes on when the page is left, so one found running is followed to its end too.
+  useEffect(() => {
+    if (!syncing) return
+    const timer = setInterval(() => {
+      api.dataSources.syncRun(sourceKey).then(
+        (r) => {
+          if (r.state === 'RUNNING') return
+          setSync(r)
+          setNotice(
+            r.state === 'OK'
+              ? { ok: true, text: `同步完成：${r.message ?? ''}` }
+              : { ok: false, text: '同步失败', hint: r.message ?? undefined },
+          )
+          setRevision((n) => n + 1)
+        },
+        // Try again on the next turn.
+        () => undefined,
+      )
+    }, SYNC_POLL_MS)
+    return () => clearInterval(timer)
+  }, [syncing, sourceKey])
+
+  const uploaded = source?.type === 'FILE' && !source.connector && !source.builtIn
+  useEffect(() => {
+    if (uploaded) api.dataSources.file(sourceKey).then(setFile, () => undefined)
+  }, [uploaded, sourceKey, revision])
 
   const run = async (kind: 'test' | 'sync' | 'file') => {
     setBusy(kind)
@@ -79,14 +121,30 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             : { ok: false, text: r.title, hint: r.hint },
         )
       } else {
-        const s = await api.dataSources.sync(sourceKey)
-        setNotice({ ok: true, text: `同步完成：${syncText(s)}` })
+        setSync(await api.dataSources.sync(sourceKey))
+        return
       }
       setRevision((n) => n + 1)
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message })
       // A failed refresh is recorded too; show it.
       if (kind === 'file') load()
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  /** Changes a file source's content and reloads what shows it. */
+  const changeFile = async (change: () => Promise<{ rows: number }>, done: string) => {
+    setBusy('file')
+    setNotice(null)
+    try {
+      const result = await change()
+      setNotice({ ok: true, text: `${done}，共 ${result.rows} 行数据` })
+      setUpdateOpen(false)
+      setRevision((n) => n + 1)
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message })
     } finally {
       setBusy(null)
     }
@@ -135,8 +193,12 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               <button type="button" disabled={busy !== null} onClick={() => void run('test')}>
                 {busy === 'test' ? '测试中…' : '测试连接'}
               </button>
-              <button type="button" disabled={busy !== null} onClick={() => void run('sync')}>
-                {busy === 'sync' ? '同步中…' : '同步元数据'}
+              <button
+                type="button"
+                disabled={busy !== null || syncing}
+                onClick={() => void run('sync')}
+              >
+                {syncing || busy === 'sync' ? '同步中…' : '同步元数据'}
               </button>
               {!source.builtIn && (
                 <>
@@ -208,34 +270,32 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               {notice.hint && <span>{notice.hint}</span>}
             </div>
           )}
+          {syncing && (
+            <p role="status" className="note">
+              正在后台同步元数据，可以离开此页面，完成后结果会保留在这里。
+            </p>
+          )}
           <p className="muted">
             上次同步：{syncText(source.lastSync)}
-            {source.lastTest && ` · 上次测试：${formatTime(source.lastTest.testedAt)}`}
+            {source.lastTest && ` · 上次连接检查：${formatTime(source.lastTest.testedAt)}`}
           </p>
+          {!syncing && <SyncResult run={sync} summary={source.lastSync} />}
           {source.refresh && <SnapshotRefresh refresh={source.refresh} />}
           {source.type === 'FILE' && updateOpen && (
             <FileUpdate
               busy={busy !== null}
-              save={async (data) => {
-                setBusy('file')
-                setNotice(null)
+              sheet={file?.sheet}
+              save={(data) => {
                 data.set('version', String(source.version))
-                try {
-                  const result = await api.dataSources.updateFile(source.key, data)
-                  setNotice({ ok: true, text: '文件已更新，共 ' + result.rows + ' 行数据' })
-                  setUpdateOpen(false)
-                  setRevision((n) => n + 1)
-                } catch (e) {
-                  setNotice({ ok: false, text: (e as Error).message })
-                } finally {
-                  setBusy(null)
-                }
+                return changeFile(() => api.dataSources.updateFile(source.key, data), '文件已更新')
               }}
             />
           )}
-          {!source.builtIn && source.type !== 'FILE' && <SyncSchedule sourceKey={sourceKey} />}
+          {!source.builtIn && source.type !== 'FILE' && (
+            <SyncSchedule sourceKey={sourceKey} revision={revision} />
+          )}
           <div role="tablist" aria-label="数据源详情" className="tabs">
-            {TABS.map(([k, label]) => (
+            {TABS.filter(([k]) => k !== 'files' || uploaded).map(([k, label]) => (
               <button
                 type="button"
                 role="tab"
@@ -261,7 +321,19 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
                 }
               />
             )}
-            {tab === 'connection' && <ConnectionTab source={source} />}
+            {tab === 'connection' && <ConnectionTab source={source} file={file} />}
+            {tab === 'files' && file && (
+              <FileHistory
+                file={file}
+                busy={busy !== null}
+                onRestore={(target) =>
+                  changeFile(
+                    () => api.dataSources.restoreFile(source.key, source.version, target),
+                    '已恢复历史版本',
+                  )
+                }
+              />
+            )}
             {tab === 'usage' && <UsageTab sourceKey={sourceKey} />}
             {tab === 'activity' && <ActivityTab sourceKey={sourceKey} revision={revision} />}
           </section>
@@ -598,12 +670,14 @@ function TablesTab({
   )
 }
 
-function ConnectionTab({ source }: { source: DataSourceView }) {
+function ConnectionTab({ source, file }: { source: DataSourceView; file: FileView | null }) {
   const s = source.settings
   const rows: [string, string][] =
     source.type === 'FILE'
       ? [
-          ['导入方式', '文件快照 · 首个工作表'],
+          ['导入方式', source.connector ? '外部快照' : '文件快照'],
+          ['当前文件', file?.fileName ?? '—'],
+          ['工作表', file?.sheet ?? '—'],
           ['定时刷新文件名', (s.database ?? '—') + '.csv / .xlsx / .xls'],
         ]
       : source.builtIn
@@ -694,7 +768,15 @@ function ActivityTab({ sourceKey, revision }: { sourceKey: string; revision: num
   )
 }
 
-function FileUpdate({ busy, save }: { busy: boolean; save: (data: FormData) => Promise<void> }) {
+function FileUpdate({
+  busy,
+  sheet,
+  save,
+}: {
+  busy: boolean
+  sheet?: string | null
+  save: (data: FormData) => Promise<void>
+}) {
   const [replace, setReplace] = useState(false)
   return (
     <div className="form-layout">
@@ -714,7 +796,9 @@ function FileUpdate({ busy, save }: { busy: boolean; save: (data: FormData) => P
             <Field
               label="更新方式"
               hint={
-                replace ? '原数据将被替换，请事先保留备份。' : '将所有新行加到末尾，不自动去重。'
+                replace
+                  ? '原数据将被替换，可以在「历史版本」中恢复。'
+                  : '将所有新行加到末尾，不自动去重。'
               }
             >
               {(id, h) => (
@@ -730,18 +814,11 @@ function FileUpdate({ busy, save }: { busy: boolean; save: (data: FormData) => P
                 </BiSelect>
               )}
             </Field>
-            <Field label="选择更新文件" hint="支持 CSV、XLSX、XLS，最大 5 MB。">
-              {(id, h) => (
-                <input
-                  id={id}
-                  aria-describedby={h}
-                  required
-                  type="file"
-                  name="file"
-                  accept=".csv,.xlsx,.xls"
-                />
-              )}
-            </Field>
+            <FileInput
+              label="选择更新文件"
+              hint="支持 CSV（UTF-8 或 GBK 编码）、XLSX、XLS，最大 5 MB。"
+              preferred={sheet}
+            />
           </div>
           {replace && (
             <div className="bi-choice-group">

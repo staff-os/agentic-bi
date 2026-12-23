@@ -11,6 +11,8 @@ BI_SNAPSHOT_REFRESH_TICK: PT1S
 bi:
   hints:
     mode: ACTIVE
+  graph-assist:
+    mode: ACTIVE
   enterprise:
     sources:
       - tenant: t1
@@ -43,6 +45,11 @@ bi:
     interval: PT1S
   security:
     jwt-secret: e2e-only-secret-change-me-0123456789abcdef
+    # 单点登录场景：身份系统是浏览器测试在回环地址上启动的替身，不启动时不影响内置账号登录。
+    issuer-uri: http://127.0.0.1:${E2E_OIDC_PORT:18091}/realms/e2e
+    oidc:
+      client-id: bi-e2e
+      name: 企业账号
   limits:
     requests-per-minute: 10000
   datasource:

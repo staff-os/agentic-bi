@@ -20,7 +20,6 @@ import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.Additivity;
-import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.FieldFilter;
@@ -139,7 +138,7 @@ public final class SemanticCompiler {
     boolean total =
         "total".equals(q.effectiveOptions().rollup()) && (!dims.isEmpty() || grain != null);
     if (q.detailRows()) {
-      validateDetail(q, branches, metrics, masks);
+      DetailQueries.validate(q, branches, metrics, masks);
     }
     Sql sql = assemble(ctx, branches, cols, metrics, dims, limit, total, out);
     for (BoundMetric m : metrics) {
@@ -352,43 +351,6 @@ public final class SemanticCompiler {
       SemanticQuery query,
       Set<String> masked) {}
 
-  /** 只投影已授权的、单表可加指标的原字段。口径内筛选、脱敏和复合计算不能被展开。 */
-  private static void validateDetail(
-      SemanticQuery q,
-      List<Branch> branches,
-      List<BoundMetric> metrics,
-      Map<String, MaskPattern> masks) {
-    var detailTime = q.time();
-    if (branches.size() != 1
-        || metrics.size() != 1
-        || !masks.isEmpty()
-        || q.having() != null
-        || !q.derived().isEmpty()
-        || detailTime != null && (detailTime.grain() != null || !detailTime.compare().isEmpty())
-        || q.effectiveOptions().nullFill() != null) {
-      throw invalidDetail();
-    }
-    var m = metrics.getFirst();
-    var c = m.caliber();
-    var a = c.aggregation();
-    if (a == null
-        || a.fn() != AggFunction.SUM
-        || c.additivity() != Additivity.ADDITIVE
-        || !c.filters().isEmpty()
-        || !m.dataset().joins().isEmpty()
-        || m.dataset().customSql()) {
-      throw invalidDetail();
-    }
-    var f = m.dataset().field(a.field()).orElseThrow(SemanticCompiler::invalidDetail);
-    if (f.calculated() || f.semanticType() != SemanticType.MEASURE || f.sensitivity() > 0) {
-      throw invalidDetail();
-    }
-  }
-
-  private static BiException invalidDetail() {
-    return new BiException(ErrorCode.INVALID_QUERY, "明细只支持单表、无内置筛选且可直接展示的原子度量");
-  }
-
   private Sql assemble(
       Ctx ctx,
       List<Branch> branches,
@@ -417,7 +379,7 @@ public final class SemanticCompiler {
         .add(") d UNION ALL SELECT t.*, 1 AS " + TOTAL_FLAG + " FROM (")
         .add(totals)
         .add(") t) u ORDER BY " + TOTAL_FLAG);
-    String order = orderBy(ctx, out, dims);
+    String order = orderBy(ctx, out, dims, Map.of());
     if (!order.isEmpty()) {
       sql.add(", " + order);
     }
@@ -472,7 +434,12 @@ public final class SemanticCompiler {
       items.add(new Sql().add(f.expr() + " AS " + d.column()));
     }
     if (grain != null) {
-      String bucket = ctx.dialect().bucket(timeField.expr(), grain);
+      // Detail rows keep the exact time; grouped rows are per calendar day or longer.
+      String day =
+          ctx.query().detailRows()
+              ? timeField.expr()
+              : TimeColumn.day(timeField, timeField.expr(), ctx.dialect());
+      String bucket = ctx.dialect().bucket(day, grain);
       groupBy.add(bucket);
       items.add(new Sql().add(bucket + " AS period"));
     }
@@ -500,16 +467,14 @@ public final class SemanticCompiler {
     }
     Sql where =
         new Sql()
-            .add(" WHERE " + timeField.expr() + " BETWEEN ")
-            .param(br.period().start())
-            .add(" AND ")
-            .param(br.period().end());
+            .add(" WHERE ")
+            .add(TimeColumn.inPeriod(timeField, timeField.expr(), br.period(), ctx.dialect()));
     FilterNode filters = ctx.query().filters();
     if (filters != null) {
       where.add(" AND ").add(filter(ctx, filters, ds, aliases));
     }
     for (RowFilter rf : permissions.rowFilters(ctx.model(), ds, ctx.scope())) {
-      where.add(" AND ").add(rowFilter(rf, aliases));
+      where.add(" AND ").add(rowFilter(ctx, rf, aliases));
     }
     if (br.lastValue()) {
       where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), grain));
@@ -521,10 +486,10 @@ public final class SemanticCompiler {
     return sql;
   }
 
-  private static Sql rowFilter(RowFilter rf, Set<String> aliases) {
+  private static Sql rowFilter(Ctx ctx, RowFilter rf, Set<String> aliases) {
     if (rf instanceof RowFilter.In in) {
       aliases.addAll(in.field().uses());
-      return Predicates.inList(in.field().expr(), in.values());
+      return Predicates.inList(in.field().expr(), in.values(), ctx.dialect());
     }
     RowFilter.AnyOf any = (RowFilter.AnyOf) rf;
     if (any.branches().isEmpty()) {
@@ -537,7 +502,8 @@ public final class SemanticCompiler {
       for (int j = 0; j < branch.size(); j++) {
         RowFilter.In in = branch.get(j);
         aliases.addAll(in.field().uses());
-        or.add(j == 0 ? "" : " AND ").add(Predicates.inList(in.field().expr(), in.values()));
+        or.add(j == 0 ? "" : " AND ")
+            .add(Predicates.inList(in.field().expr(), in.values(), ctx.dialect()));
       }
       or.add(")");
     }
@@ -584,36 +550,34 @@ public final class SemanticCompiler {
     Sql sql =
         new Sql()
             .add(
-                timeField.expr()
-                    + " IN (SELECT MAX(x."
-                    + col
+                TimeColumn.day(timeField, timeField.expr(), ctx.dialect())
+                    + " IN (SELECT MAX("
+                    + TimeColumn.day(timeField, "x." + col, ctx.dialect())
                     + ") FROM "
                     + ds.fromSource()
-                    + " x WHERE x."
-                    + col
-                    + " BETWEEN ")
-            .param(p.start())
-            .add(" AND ")
-            .param(p.end());
+                    + " x WHERE ")
+            .add(TimeColumn.inPeriod(timeField, "x." + col, p, ctx.dialect()));
     if (grain != null) {
-      sql.add(" GROUP BY " + ctx.dialect().bucket("x." + col, grain));
+      sql.add(
+          " GROUP BY "
+              + ctx.dialect().bucket(TimeColumn.day(timeField, "x." + col, ctx.dialect()), grain));
     }
     return sql.add(")");
   }
 
-  private Sql measure(Ctx ctx, Dataset ds, MetricCaliber c, Set<String> aliases) {
+  private static Sql measure(Ctx ctx, Dataset ds, MetricCaliber c, Set<String> aliases) {
     if (c.isRatio()) {
       return new Sql()
           .add("CAST(")
-          .add(agg(ds, java.util.Objects.requireNonNull(c.numerator()), c, aliases))
+          .add(agg(ctx, ds, java.util.Objects.requireNonNull(c.numerator()), c, aliases))
           .add(" AS " + ctx.dialect().doubleType() + ") / NULLIF(CAST(")
-          .add(agg(ds, java.util.Objects.requireNonNull(c.denominator()), c, aliases))
+          .add(agg(ctx, ds, java.util.Objects.requireNonNull(c.denominator()), c, aliases))
           .add(" AS " + ctx.dialect().doubleType() + "), 0)");
     }
-    return agg(ds, java.util.Objects.requireNonNull(c.aggregation()), c, aliases);
+    return agg(ctx, ds, java.util.Objects.requireNonNull(c.aggregation()), c, aliases);
   }
 
-  private Sql agg(Dataset ds, Aggregation a, MetricCaliber c, Set<String> aliases) {
+  private static Sql agg(Ctx ctx, Dataset ds, Aggregation a, MetricCaliber c, Set<String> aliases) {
     DatasetField f = ds.field(a.field()).orElseThrow();
     aliases.addAll(f.uses());
     Sql value = new Sql();
@@ -625,12 +589,17 @@ public final class SemanticCompiler {
         FieldFilter ff = c.filters().get(i);
         DatasetField cf = ds.field(ff.field()).orElseThrow();
         aliases.addAll(cf.uses());
-        value.add(i == 0 ? "" : " AND ").add(Predicates.predicate(cf.expr(), ff.op(), ff.values()));
+        value
+            .add(i == 0 ? "" : " AND ")
+            .add(Predicates.predicate(cf.expr(), ff.op(), ff.values(), ctx.dialect()));
       }
       value.add(" THEN " + f.expr() + " END");
     }
-    String fn = a.fn() == AggFunction.COUNT_DISTINCT ? "COUNT(DISTINCT " : a.fn().name() + "(";
-    return new Sql().add(fn).add(value).add(")");
+    String type = ctx.dialect().widen(a.fn(), f);
+    return new Sql()
+        .add(ctx.dialect().aggregate(a.fn()) + (type.isEmpty() ? "" : "CAST("))
+        .add(value)
+        .add(type.isEmpty() ? ")" : " AS " + type + "))");
   }
 
   // ---------------------------------------------------------------- filters
@@ -671,7 +640,8 @@ public final class SemanticCompiler {
     permissions.requireField(ds, f, ctx.scope());
     aliases.addAll(f.uses());
     List<Object> values = Predicates.values(n.value(), dim, f);
-    return Predicates.predicate(f.expr(), java.util.Objects.requireNonNull(n.op()), values);
+    return Predicates.predicate(
+        f.expr(), java.util.Objects.requireNonNull(n.op()), values, ctx.dialect());
   }
 
   // ---------------------------------------------------------------- final select
@@ -686,7 +656,8 @@ public final class SemanticCompiler {
       boolean detail,
       int limit) {
     OutputExpressions expressions =
-        OutputExpressions.of(ctx.query(), ctx.spec(), ctx.time(), m, metrics, dims, grain, detail);
+        OutputExpressions.of(
+            ctx.query(), ctx.spec(), ctx.time(), m, metrics, dims, grain, detail, ctx.dialect());
     Map<String, String> exprs = expressions.columns();
     List<String> items = new ArrayList<>();
     for (OutputColumn c : out) {
@@ -698,11 +669,8 @@ public final class SemanticCompiler {
       sql.add(" WHERE ").add(having(ctx, having, exprs, metrics));
     }
     if (detail) {
-      String order = orderBy(ctx, out, dims);
-      if (!order.isEmpty()) {
-        sql.add(" ORDER BY " + order);
-      }
-      sql.add(" LIMIT " + limit);
+      boolean repeat = ctx.dialect().ordersByExpression();
+      sql.add(ctx.dialect().page(orderBy(ctx, out, dims, repeat ? exprs : Map.of()), limit));
     }
     return sql;
   }
@@ -734,10 +702,15 @@ public final class SemanticCompiler {
     } else if (n.value() != null) {
       values.add(n.value());
     }
-    return Predicates.predicate(expr, java.util.Objects.requireNonNull(n.op()), values);
+    return Predicates.predicate(
+        expr, java.util.Objects.requireNonNull(n.op()), values, ctx.dialect());
   }
 
-  private static String orderBy(Ctx ctx, List<OutputColumn> out, List<BoundDim> dims) {
+  /**
+   * @param exprs what to sort by for a column, when its name alone would not do
+   */
+  private static String orderBy(
+      Ctx ctx, List<OutputColumn> out, List<BoundDim> dims, Map<String, String> exprs) {
     Map<String, String> byName = new LinkedHashMap<>();
     for (OutputColumn c : out) {
       byName.put(c.name(), c.name());
@@ -756,15 +729,15 @@ public final class SemanticCompiler {
         throw new BiException(
             ErrorCode.PERMISSION_DENIED, "该字段已脱敏，不能用于排序。", Map.of("masked", true));
       }
-      parts.add(col + (o.desc() ? " DESC" : " ASC"));
+      parts.add(exprs.getOrDefault(col, col) + (o.desc() ? " DESC" : " ASC"));
     }
     if (parts.isEmpty()) {
       if (ctx.grain() != null) {
-        parts.add("period ASC");
+        parts.add(exprs.getOrDefault("period", "period") + " ASC");
       }
       dims.stream()
           .filter(d -> !ctx.masked().contains(d.column()))
-          .forEach(d -> parts.add(d.column() + " ASC"));
+          .forEach(d -> parts.add(exprs.getOrDefault(d.column(), d.column()) + " ASC"));
     }
     return String.join(", ", parts);
   }

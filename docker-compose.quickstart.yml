@@ -14,6 +14,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: dev
       SERVER_PORT: 8080
+      # The bundled Nginx is the only proxy in front; it appends the visitor's address.
+      BI_AUTH_TRUSTED_PROXIES: ${BI_AUTH_TRUSTED_PROXIES:-1}
+      BI_AUTH_BOOTSTRAP_PASSWORD: ${BI_AUTH_BOOTSTRAP_PASSWORD:-}
       BI_MCP_ORIGINS: ${BI_MCP_ORIGINS:-}
       BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
       BI_LLM_BASE_URL: ${BI_LLM_BASE_URL:-}
@@ -24,6 +27,7 @@ services:
       BI_METRIC_TICK: ${BI_METRIC_TICK:-PT30S}
       BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
       BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
+      BI_DATASOURCE_CHECK_INTERVAL: ${BI_DATASOURCE_CHECK_INTERVAL:-PT15M}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 5s

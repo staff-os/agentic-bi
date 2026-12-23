@@ -16,6 +16,7 @@ final class MemoryFreshnessStore implements FreshnessStore {
   final Map<String, Long> versions = new HashMap<>();
   final Map<String, SyncSchedule> schedules = new LinkedHashMap<>();
   final Set<String> notices = new HashSet<>();
+  final Map<String, SyncRun> runs = new HashMap<>();
 
   @Override
   public Optional<FreshnessState> find(String dataset) {
@@ -55,6 +56,29 @@ final class MemoryFreshnessStore implements FreshnessStore {
   @Override
   public void saveSchedule(SyncSchedule schedule) {
     schedules.put(schedule.tenant() + "/" + schedule.dataSource(), schedule);
+  }
+
+  @Override
+  public Optional<SyncRun> syncRun(String dataSource) {
+    return Optional.ofNullable(runs.get(dataSource));
+  }
+
+  @Override
+  public boolean claimSync(SyncRun run, Instant staleBefore) {
+    SyncRun old = runs.get(run.dataSource());
+    if (old != null
+        && old.state() == SyncRun.State.RUNNING
+        && !old.startedAt().isBefore(staleBefore)) {
+      return false;
+    }
+    runs.put(run.dataSource(), run);
+    return true;
+  }
+
+  @Override
+  public void finishSync(SyncRun run) {
+    runs.computeIfPresent(
+        run.dataSource(), (k, old) -> old.startedAt().equals(run.startedAt()) ? run : old);
   }
 
   @Override

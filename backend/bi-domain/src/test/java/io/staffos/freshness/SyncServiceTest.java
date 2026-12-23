@@ -7,8 +7,16 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
+import io.staffos.datasource.TableChange;
 import io.staffos.freshness.SyncService.SyncScheduleView;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.Enums.DatasetType;
+import io.staffos.semantic.model.Enums.SemanticType;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -32,7 +40,7 @@ class SyncServiceTest {
         .returns(true, SyncScheduleView::available)
         .returns(false, SyncScheduleView::enabled)
         .returns("03:00", SyncScheduleView::time);
-    SyncScheduleView on = f.sync.save(T, "sam", "sales", true, "03:00");
+    SyncScheduleView on = f.sync.save(T, "sam", "sales", true, "03:00", SyncFrequency.DAILY);
     assertThat(on.next())
         .isEqualTo(
             LocalDate.of(2026, 12, 16).atTime(3, 0).atZone(FreshnessFixture.ZONE).toInstant());
@@ -65,7 +73,7 @@ class SyncServiceTest {
 
   @Test
   void aFailedOrRemovedSourceIsRecorded() throws Exception {
-    f.sync.save(T, "sam", "sales", true, "04:30");
+    f.sync.save(T, "sam", "sales", true, "04:30", SyncFrequency.DAILY);
     f.sql("DROP ALL OBJECTS");
     f.clock.at(LocalDate.of(2026, 12, 16), 5, 0);
     f.sync.tick();
@@ -88,14 +96,174 @@ class SyncServiceTest {
     f.dataSources.registerBuiltIn(
         new DataSourceService.BuiltIn("wh", "内置", "", DataSourceType.H2, h2));
     assertThat(f.sync.schedule("*", "wh").available()).isFalse();
-    assertThatThrownBy(() -> f.sync.save("*", "sam", "wh", true, "03:00"))
+    assertThatThrownBy(() -> f.sync.save("*", "sam", "wh", true, "03:00", SyncFrequency.DAILY))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
-    assertThatThrownBy(() -> f.sync.save(T, "sam", "sales", true, "3 点"))
+    assertThatThrownBy(() -> f.sync.save(T, "sam", "sales", true, "3 点", SyncFrequency.DAILY))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_REQUEST));
-    assertThat(f.sync.save(T, "sam", "sales", false, null))
+    assertThat(f.sync.save(T, "sam", "sales", false, null, SyncFrequency.DAILY))
         .returns("03:00", SyncScheduleView::time)
         .returns(null, SyncScheduleView::next);
+  }
+
+  private static Instant at(int day, int hour, int minute) {
+    return LocalDate.of(2026, 12, day)
+        .atTime(hour, minute)
+        .atZone(FreshnessFixture.ZONE)
+        .toInstant();
+  }
+
+  @Test
+  void schedulesRunEveryFewHoursOrOnAWeekday() {
+    // The clock stands at Tuesday 2026-12-15 10:00.
+    var everySix = SyncFrequency.of(SyncFrequency.Unit.HOURLY, 6, null);
+    assertThat(f.sync.save(T, "sam", "sales", true, "03:30", everySix))
+        .returns(SyncFrequency.Unit.HOURLY, SyncScheduleView::frequency)
+        .returns(at(15, 15, 30), SyncScheduleView::next);
+    f.clock.at(LocalDate.of(2026, 12, 15), 15, 31);
+    assertThat(f.sync.tick()).isEqualTo(1);
+    assertThat(f.sync.tick()).isZero();
+    assertThat(f.sync.schedule(T, "sales").next()).isEqualTo(at(15, 21, 30));
+
+    var fridays = SyncFrequency.of(SyncFrequency.Unit.WEEKLY, null, 5);
+    assertThat(f.sync.save(T, "sam", "sales", true, "03:30", fridays).next())
+        .isEqualTo(at(18, 3, 30));
+    f.clock.at(LocalDate.of(2026, 12, 18), 3, 30);
+    assertThat(f.sync.tick()).isEqualTo(1);
+    assertThat(f.sync.schedule(T, "sales").next()).isEqualTo(at(25, 3, 30));
+
+    assertThatThrownBy(() -> SyncFrequency.of(SyncFrequency.Unit.HOURLY, 5, null))
+        .isInstanceOf(BiException.class);
+    assertThatThrownBy(() -> SyncFrequency.of(SyncFrequency.Unit.WEEKLY, null, 8))
+        .isInstanceOf(BiException.class);
+  }
+
+  @Test
+  void aSyncStartedByHandReportsWhatItBreaks() throws Exception {
+    assertThat(f.sync.latest(T, "sales").state()).isEqualTo("IDLE");
+    f.sql("ALTER TABLE dim DROP COLUMN area");
+    var run = f.sync.start(T, "sam", "sales");
+    assertThat(run.state()).isEqualTo("OK");
+    assertThat(run.startedBy()).isEqualTo("sam");
+    assertThat(run.message()).contains("变更 1 张", "影响 1 个已发布数据集");
+    assertThat(run.affected())
+        .singleElement()
+        .returns("ds_sales", SyncRun.Affected::dataset)
+        .returns(List.of("表 dim 缺少列 area（字段 大区）"), SyncRun.Affected::problems);
+    assertThat(f.notices).hasSize(1);
+    // Still broken: shown again, but the owner was already told today.
+    assertThat(f.sync.start(T, "sam", "sales").affected()).hasSize(1);
+    assertThat(f.notices).hasSize(1);
+  }
+
+  @Test
+  void onlyOneSyncRunsAtATimeAndALostOneIsReplaced() {
+    List<Runnable> waiting = new ArrayList<>();
+    f.background = waiting::add;
+    assertThat(f.sync.start(T, "sam", "sales").state()).isEqualTo("RUNNING");
+    assertThat(f.sync.start(T, "ada", "sales").startedBy()).isEqualTo("sam");
+    assertThat(waiting).hasSize(1);
+    f.sync.save(T, "sam", "sales", true, "10:05", SyncFrequency.DAILY);
+    f.clock.at(FreshnessFixture.ANCHOR, 10, 6);
+    // The schedule waits for the running sync instead of being skipped for the day.
+    assertThat(f.sync.tick()).isZero();
+    assertThat(f.sync.schedule(T, "sales").lastRun()).isNull();
+
+    f.clock.at(FreshnessFixture.ANCHOR, 10, 31);
+    assertThat(f.sync.latest(T, "sales"))
+        .returns("FAILED", SyncService.SyncRunView::state)
+        .returns("同步中断，请重新同步", SyncService.SyncRunView::message);
+    assertThat(f.sync.tick()).isEqualTo(1);
+    // The lost run comes back late and must not overwrite the newer outcome.
+    waiting.getFirst().run();
+    assertThat(f.sync.latest(T, "sales"))
+        .returns("OK", SyncService.SyncRunView::state)
+        .returns(true, SyncService.SyncRunView::automatic);
+  }
+
+  @Test
+  void aChangedTypeIsReportedOnceButALongerTextIsNot() throws Exception {
+    f.sql("ALTER TABLE dim ALTER COLUMN area SET DATA TYPE VARCHAR(40)");
+    assertThat(f.sync.start(T, "sam", "sales").affected()).isEmpty();
+    f.sql("ALTER TABLE fct ALTER COLUMN amount SET DATA TYPE VARCHAR(40)");
+    var run = f.sync.start(T, "sam", "sales");
+    assertThat(run.affected())
+        .singleElement()
+        .satisfies(a ->
+            assertThat(a.problems())
+                .singleElement()
+                .asString()
+                .startsWith("表 fct 列 amount 的类型由 ")
+                .contains(" 变为 ")
+                .endsWith("（字段 amount）"));
+    assertThat(f.notices).hasSize(1);
+    var change = f.dataSources.get(T, "sales").lastSync().changes().getFirst();
+    assertThat(change.table()).endsWith("fct");
+    assertThat(change.columns())
+        .singleElement()
+        .returns("amount", TableChange.ColumnChange::name)
+        .returns(TableChange.Kind.CHANGED, TableChange.ColumnChange::kind);
+    assertThat(f.sync.start(T, "sam", "sales").affected()).isEmpty();
+  }
+
+  @Test
+  void theQueryOfASqlDatasetIsChecked() throws Exception {
+    f.publish(sqlDataset("SELECT dt, region_code AS region, amount FROM fct"));
+    assertThat(f.sync.start(T, "sam", "sales").affected()).isEmpty();
+
+    f.sql("ALTER TABLE fct ALTER COLUMN amount SET DATA TYPE VARCHAR(40)");
+    assertThat(problems()).singleElement().asString().startsWith("自定义 SQL 引用的表 fct 列 amount");
+    f.sql("ALTER TABLE fct DROP COLUMN region_code");
+    assertThat(problems()).singleElement().asString().contains("自定义 SQL：SQL 无法执行，引用的列可能已删除或改名");
+    f.sql("DROP TABLE fct");
+    assertThat(problems()).singleElement().asString().contains("自定义 SQL：", "fct");
+
+    f.sql("CREATE TABLE fct (dt DATE, amount VARCHAR(40))");
+    f.publish(sqlDataset("SELECT * FROM fct"));
+    assertThat(problems()).containsExactly("自定义 SQL 的结果缺少列 region（字段 大区）");
+  }
+
+  private List<String> problems() {
+    return f.sync.start(T, "sam", "sales").affected().getFirst().problems();
+  }
+
+  private static Dataset sqlDataset(String sql) {
+    return new Dataset(
+        "ds_sales",
+        "销售日汇总",
+        "trade",
+        DatasetType.STAR,
+        "日",
+        "sales",
+        "",
+        "f",
+        List.of(),
+        "dt",
+        "",
+        List.of(
+            new DatasetField("dt", "f.dt", "date", SemanticType.TIME, 0, null, "统计日期"),
+            new DatasetField("area", "f.region", "varchar", SemanticType.DIMENSION, 0, null, "大区"),
+            new DatasetField("amount", "f.amount", "decimal", SemanticType.MEASURE, 0, null, "")),
+        sql);
+  }
+
+  @Test
+  void failuresAreCountedUntilASyncSucceeds() throws Exception {
+    f.sync.save(T, "sam", "sales", true, "03:00", SyncFrequency.DAILY);
+    f.sql("ALTER USER sa SET PASSWORD 'other'");
+    f.dataSources
+        .pool("sales")
+        .orElseThrow()
+        .unwrap(com.zaxxer.hikari.HikariDataSource.class)
+        .close();
+    f.clock.at(LocalDate.of(2026, 12, 16), 3, 0);
+    assertThat(f.sync.tick()).isEqualTo(1);
+    f.clock.at(LocalDate.of(2026, 12, 17), 3, 0);
+    assertThat(f.sync.tick()).isEqualTo(1);
+    assertThat(f.finished).extracting(SyncRun::failures).containsExactly(1, 2);
+    assertThat(f.finished).extracting(SyncRun::failingSince).containsOnly(at(16, 3, 0));
+    assertThat(f.sync.schedule(T, "sales").lastOk()).isFalse();
+    assertThat(f.dataSources.tables(T, "sales")).isNotEmpty();
   }
 }

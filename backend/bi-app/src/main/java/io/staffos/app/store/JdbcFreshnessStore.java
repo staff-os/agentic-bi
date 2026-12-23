@@ -2,24 +2,31 @@ package io.staffos.app.store;
 
 import io.staffos.freshness.FreshnessState;
 import io.staffos.freshness.FreshnessStore;
+import io.staffos.freshness.SyncFrequency;
+import io.staffos.freshness.SyncRun;
 import io.staffos.freshness.SyncSchedule;
 import java.sql.Date;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Probe results in dataset_freshness, data versions in data_version, sync schedules in
- * datasource_sync_schedule and sent notices in freshness_notice.
+ * datasource_sync_schedule, the latest sync in data_source_sync and sent notices in
+ * freshness_notice.
  */
 @Component
 public class JdbcFreshnessStore implements FreshnessStore {
@@ -27,13 +34,19 @@ public class JdbcFreshnessStore implements FreshnessStore {
       "dataset, data_source, latest, checked_at, changed_at, notified_at, failures, error,"
           + " attempted_at";
   private static final String SCHEDULE =
-      "tenant, data_source, enabled, at_time, last_run, last_result, last_ok, updated_by,"
-          + " updated_at";
+      "tenant, data_source, enabled, at_time, frequency, every_hours, weekday, last_run,"
+          + " last_result, last_ok, updated_by, updated_at";
+  private static final String RUN =
+      "ds_key, state, automatic, started_by, started_at, finished_at, message, failures,"
+          + " failing_since, affected";
+  private static final int MAX_MESSAGE = 500;
 
   private final JdbcClient jdbc;
+  private final JsonMapper json;
 
-  public JdbcFreshnessStore(JdbcClient jdbc) {
+  public JdbcFreshnessStore(JdbcClient jdbc, JsonMapper json) {
     this.jdbc = jdbc;
+    this.json = json;
   }
 
   @Override
@@ -137,6 +150,9 @@ public class JdbcFreshnessStore implements FreshnessStore {
     Object[] values = {
       s.enabled(),
       s.at().toString(),
+      s.frequency().unit().name(),
+      s.frequency().everyHours(),
+      s.frequency().weekday().getValue(),
       timestamp(s.lastRun()),
       s.lastResult(),
       s.lastOk(),
@@ -147,19 +163,85 @@ public class JdbcFreshnessStore implements FreshnessStore {
     };
     int n =
         jdbc.sql(
-                "UPDATE datasource_sync_schedule SET enabled = ?, at_time = ?, last_run = ?,"
-                    + " last_result = ?, last_ok = ?, updated_by = ?, updated_at = ?"
+                "UPDATE datasource_sync_schedule SET enabled = ?, at_time = ?, frequency = ?,"
+                    + " every_hours = ?, weekday = ?, last_run = ?, last_result = ?, last_ok = ?, updated_by = ?, updated_at = ?"
                     + " WHERE tenant = ? AND data_source = ?")
             .params(values)
             .update();
     if (n == 0) {
       jdbc.sql(
-              "INSERT INTO datasource_sync_schedule (enabled, at_time, last_run, last_result,"
-                  + " last_ok, updated_by, updated_at, tenant, data_source)"
-                  + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+              "INSERT INTO datasource_sync_schedule (enabled, at_time, frequency, every_hours,"
+                  + " weekday, last_run, last_result, last_ok, updated_by, updated_at, tenant,"
+                  + " data_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .params(values)
           .update();
     }
+  }
+
+  @Override
+  public Optional<SyncRun> syncRun(String dataSource) {
+    return jdbc.sql("SELECT " + RUN + " FROM data_source_sync WHERE ds_key = ?")
+        .param(dataSource)
+        .query(this::run)
+        .optional();
+  }
+
+  @Override
+  public boolean claimSync(SyncRun r, Instant staleBefore) {
+    int n =
+        jdbc.sql(
+                "UPDATE data_source_sync SET state = ?, automatic = ?, started_by = ?,"
+                    + " started_at = ?, finished_at = NULL, message = NULL, affected = '[]'"
+                    + " WHERE ds_key = ? AND (state <> ? OR started_at < ?)")
+            .params(
+                r.state().name(),
+                r.automatic(),
+                r.startedBy(),
+                Timestamp.from(r.startedAt()),
+                r.dataSource(),
+                SyncRun.State.RUNNING.name(),
+                Timestamp.from(staleBefore))
+            .update();
+    if (n > 0) {
+      return true;
+    }
+    try {
+      jdbc.sql(
+              "INSERT INTO data_source_sync ("
+                  + RUN
+                  + ") VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, NULL, '[]')")
+          .params(
+              r.dataSource(),
+              r.state().name(),
+              r.automatic(),
+              r.startedBy(),
+              Timestamp.from(r.startedAt()))
+          .update();
+      return true;
+    } catch (DataIntegrityViolationException e) {
+      // Running already, or the data source was just deleted.
+      return false;
+    }
+  }
+
+  @Override
+  public void finishSync(SyncRun r) {
+    String message = r.message();
+    jdbc.sql(
+            "UPDATE data_source_sync SET state = ?, finished_at = ?, message = ?, failures = ?,"
+                + " failing_since = ?, affected = ? WHERE ds_key = ? AND started_at = ?")
+        .params(
+            r.state().name(),
+            timestamp(r.finishedAt()),
+            message == null || message.length() <= MAX_MESSAGE
+                ? message
+                : message.substring(0, MAX_MESSAGE),
+            r.failures(),
+            timestamp(r.failingSince()),
+            json.writeValueAsString(r.affected()),
+            r.dataSource(),
+            Timestamp.from(r.startedAt()))
+        .update();
   }
 
   @Override
@@ -190,12 +272,30 @@ public class JdbcFreshnessStore implements FreshnessStore {
         instant(rs.getTimestamp("attempted_at")));
   }
 
+  private SyncRun run(ResultSet rs, int row) throws SQLException {
+    return new SyncRun(
+        rs.getString("ds_key"),
+        SyncRun.State.valueOf(rs.getString("state")),
+        rs.getBoolean("automatic"),
+        rs.getString("started_by"),
+        rs.getTimestamp("started_at").toInstant(),
+        instant(rs.getTimestamp("finished_at")),
+        rs.getString("message"),
+        rs.getInt("failures"),
+        instant(rs.getTimestamp("failing_since")),
+        json.readValue(rs.getString("affected"), new TypeReference<List<SyncRun.Affected>>() {}));
+  }
+
   private static SyncSchedule schedule(ResultSet rs, int row) throws SQLException {
     return new SyncSchedule(
         rs.getString("tenant"),
         rs.getString("data_source"),
         rs.getBoolean("enabled"),
         LocalTime.parse(rs.getString("at_time")),
+        new SyncFrequency(
+            SyncFrequency.Unit.valueOf(rs.getString("frequency")),
+            rs.getInt("every_hours"),
+            DayOfWeek.of(rs.getInt("weekday"))),
         instant(rs.getTimestamp("last_run")),
         rs.getString("last_result"),
         rs.getBoolean("last_ok"),

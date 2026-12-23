@@ -4,6 +4,7 @@ import type { DataTable } from '@cucumber/cucumber'
 import { expect, request, type APIRequestContext, type Locator } from '@playwright/test'
 import { baseURL } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
+import { E2E_PASSWORD } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -16,7 +17,9 @@ const figure = (w: BiWorld, title: string): Locator => widget(w, title).locator(
 
 export async function signedIn(user: string): Promise<{ api: APIRequestContext; token: string }> {
   const api = await request.newContext({ baseURL })
-  const res = await api.post(`/api/v1/dev/token/${encodeURIComponent(user)}`)
+  const res = await api.post('/api/v1/auth/login', {
+    data: { username: user, password: E2E_PASSWORD },
+  })
   expect(res.ok()).toBe(true)
   const { token } = (await res.json()) as { token: string }
   return { api, token }

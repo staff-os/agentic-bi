@@ -21,9 +21,9 @@
 
 It is engineered around one strict architectural boundary: **LLMs handle understanding, planning, and reasoning; the deterministic engine enforces SQL compilation, metric governance, and row/column-level security.**
 
-- **No Raw LLM-Generated SQL**: Models only emit constrained semantic queries (`sq/1`). An Apache Calcite-backed compiler generates dialect-specific SQL (PostgreSQL, MySQL, StarRocks, Doris, H2) and forcefully injects row-level policies, column masking, and security clearance checks.
-- **Dialogue Routing + Fast Path + Verified Attribution**: Conversational turns and metadata discovery return permission-scoped catalog cards without executing queries; everyday questions run on a multi-turn NLQ fast path with context carryover, unit/requirement clarification, single-table detail & entity disambiguation, and 3-layer caliber lineage. Complex root-cause questions run on an **Auto-Executed Virtual-Thread DAG (with mid-run Stop, Dimension Adjustment & Independent Re-analysis) → Isolated Verification Agent (`bi-review`)** slow path that checks every figure before delivery (while MCP `plan_attribution` retains explicit human confirmation).
-- **Governed Knowledge Evolution**: Tenant business concepts, verified questions from down-rated answers, and desensitized user term corrections ("Knowledge Gaps") all go through compile-only replay and two-person steward approval before activation.
+- **No Raw LLM-Generated SQL**: Models only emit constrained semantic queries (`sq/1`). An Apache Calcite-backed compiler generates dialect-specific SQL (PostgreSQL, MySQL, StarRocks, Doris, SQL Server, ClickHouse, H2) and forcefully injects row-level policies, column masking, and security clearance checks.
+- **Dialogue Routing + Fast Path + Verified Attribution**: Conversational turns and metadata discovery return permission-scoped catalog cards without executing queries; everyday questions run on a multi-turn NLQ fast path with context carryover, unit/requirement clarification, graph-assisted candidate filtering, single-table detail & entity disambiguation, and 3-layer caliber lineage. Complex root-cause questions run on an **Auto-Executed Virtual-Thread DAG (with mid-run Stop, Dimension Adjustment & Independent Re-analysis) → Isolated Verification Agent (`bi-review`)** slow path that checks every figure before delivery (while MCP `plan_attribution` retains explicit human confirmation).
+- **Governed Knowledge Evolution**: Tenant business concepts, online recall mode switching, verified questions from down-rated answers, and desensitized user term corrections ("Knowledge Gaps") all go through compile-only replay and two-person steward approval before activation.
 - **Zero-Friction Local Demo**: Ships with a built-in H2 demo warehouse and 6 role accounts — **no external database or LLM API key required** to explore the full BI, attribution, and governance loop.
 
 <p align="center">
@@ -73,7 +73,7 @@ docker compose -f docker-compose.quickstart.yml up --build
 
 Then open **http://localhost:8080** (override port via `AGENTIC_BI_PORT=3000`).
 
-### Built-In Accounts (Username / Password Sign-In)
+### Built-In Accounts, Account Management & OIDC SSO
 
 Standalone deployments sign in with username and password (`POST /api/v1/auth/login`, BCrypt hashes in `local_account`, with self-service password change at `POST /api/v1/auth/password`). In local/demo mode, the default initial password is **`Admin@123456`** (override via `BI_AUTH_BOOTSTRAP_PASSWORD`):
 
@@ -83,14 +83,16 @@ Standalone deployments sign in with username and password (`POST /api/v1/auth/lo
 | **`sam`** | Data Steward | All regions, supply-chain domain, SQL viewer, modeling & governance (L2) | **Recommended first**: root-cause attribution, multi-turn NLQ, metric reviews, modeling |
 | **`alice`** | East China Analyst | Row policy `area = 华东` (L1) | Row-level security isolation, dashboard drill-down, self-service BI |
 | **`bob`** | South China Analyst | Row policy `area = 华南` (L1) | Comparing the exact same dashboard/subscription against `alice` |
-| **`ada`** | Platform Admin | Unrestricted + Data Permissions & Model Management (L3) | Row rules, column masking, **impersonated preview** & tenant LLM/Embedding setup |
+| **`ada`** | Platform Admin | Unrestricted + Data Permissions, Accounts & Model Management (L3) | Row rules, column masking, **impersonated preview**, account admin & tenant LLM setup |
 | **`guest`** | Viewer | Read-only, East China public fields only (L0) | Read-only viewer experience and sensitive column hiding |
+
+Platform administrators manage local accounts under **Enterprise → System → Accounts** (`企业 → 系统管理 → 账号管理`): create, disable, adjust roles/clearance, reset passwords (one-time temporary password replaced on first sign-in), and lift failed-login locks. Enterprise identity providers can also be integrated via OIDC SSO. See [accounts-and-sign-in.md](docs/design/accounts-and-sign-in.md) (Chinese).
 
 ### 3-Minute Demo Playbook
 
 1. **Deep Attribution + Isolated Verification**: Sign in as `sam`, ask `为什么上周华东GMV下滑了` — watch the auto-executed 5-step DAG correlate the livestreaming outage (`INC-2041`) and pass `bi-review` verification. You can stop mid-run, adjust drilldown dimensions, re-analyze independently, or download the Markdown report.
 2. **Discovery → Multi-Turn NLQ → Self-Service BI / Dashboard**: Ask `有哪些可用的数据集` or `近8周GMV趋势` → click the follow-up pill `按大区拆开` → click `在分析中打开` or `添加到看板`.
-3. **Knowledge Evolution & Concept Governance**: Ask `华东一区就是华东` to generate an alias card awaiting steward confirmation, or explore **Enterprise → Caliber Governance → Business Concepts** for replay and two-person approval.
+3. **Knowledge Evolution & Concept Governance**: Ask `华东一区就是华东` to generate an alias card awaiting steward confirmation, or explore **Enterprise → Caliber Governance → Business Concepts** for replay, two-person approval, and online recall controls.
 4. **Row/Column Security Impersonation (Dark Mode)**: Sign in as `ada`, toggle Dark Mode (top-right icon), open **Enterprise → Data Permissions → Preview**, select `alice` + dataset `交易渠道日汇总`, and verify masked/blocked PII columns and row-filtered query output.
 
 ### Connecting Your Own LLM & Embedding Models (Optional)
@@ -132,14 +134,14 @@ Architectural boundaries are enforced in CI via Maven module dependencies and Ar
 
 ### Core Modules
 
-The Java backend lives under `backend/` as 6 cohesive Maven modules (with Flyway `V1`–`V26` schema migrations):
+The Java backend lives under `backend/` as 6 cohesive Maven modules (with Flyway `V1`–`V29` schema migrations):
 
 - **`backend/bi-core`**: Shared primitives (`io.staffos.common`) and the semantic layer (`io.staffos.semantic`)
-- **`backend/bi-engine`**: `sq/1` semantic query compiler, SQL gateway (`io.staffos.query`), and data source connectors (`io.staffos.datasource`)
+- **`backend/bi-engine`**: `sq/1` semantic query compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse), SQL gateway (`io.staffos.query`), and data source connectors (`io.staffos.datasource`)
 - **`backend/bi-review`**: Isolated report verification agent (`io.staffos.review`)
-- **`backend/bi-agent`**: Dialogue routing, multi-turn NLQ, single-table entity disambiguation, business hints, attribution planner/DAG, four-tier skills, and knowledge evolution (`io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution`)
+- **`backend/bi-agent`**: Dialogue routing, multi-turn NLQ, graph-assisted querying, single-table entity disambiguation, business hints, attribution planner/DAG, four-tier skills, and knowledge evolution (`io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution`)
 - **`backend/bi-domain`**: Modeling (including auto-modeling & calculated/group fields), metric governance, self-service analysis & embedded Java time-series engine, interactive dashboards, subscriptions/alerts/weekly reports, data permissions & department hierarchy, freshness, impact graph, and scheduler
-- **`backend/bi-app`**: Spring Boot entry point, security/audit/rate-limit governance, JDBC stores, Flyway migrations, 30 REST controllers, replayable SSE, and MCP Streamable HTTP
+- **`backend/bi-app`**: Spring Boot entry point, security/account/OIDC/audit/rate-limit governance, JDBC stores, Flyway migrations, REST APIs, replayable SSE, and MCP Streamable HTTP
 - **Frontend & Quality**: `bi-web` (React 19), `bi-api-contract` (OpenAPI 3.1 snapshot), `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
 
 ---
@@ -162,7 +164,7 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 ## Quality Gates
 
 - **Formatting & Static Analysis**: Spotless (`google-java-format` / Prettier), Checkstyle (0 violations), SpotBugs (0 defects), JSpecify null-safety, `no-new-violations.mjs` ratchet.
-- **Testing & Contracts**: Golden SQL snapshots across dialects, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line / ≥ 80% function / ≥ 70% branch coverage on `bi-web/src/lib`, Testcontainers integration tests (`-Pci`), and 35 Cucumber/Playwright E2E feature suites + axe WCAG 2.1 AA & geometric layout invariants.
+- **Testing & Contracts**: Golden SQL snapshots across 5 dialects, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line / ≥ 80% function / ≥ 70% branch coverage on `bi-web/src/lib`, Testcontainers integration tests (`-Pci` covering PostgreSQL, MySQL, SQL Server, and ClickHouse), and Cucumber/Playwright E2E suites + axe WCAG 2.1 AA & geometric layout invariants.
 - **Secret Scanning**: Gitleaks (`.gitleaks.toml`) enforced in CI.
 
 ---
@@ -171,8 +173,8 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
 - [x] **Phase Two**: Draggable 12-col free-layout grids, multi-page tabs & fullscreen carousel, 11 analysis calculation functions & LOD (also recalculated per viewer in dashboard tables), pivot subtotals & transpose, version comparison, ownership transfer, and scheduled multi-stage metric approvals.
-- [x] **Phase Three**: Local & pgvector semantic retrieval, Neo4j metric relationship & pre-publish impact analysis, embedded Java engine for forecasts, MAD anomaly detection & permutation tests, and authenticated MCP Streamable HTTP tools.
-- [x] **Phase Four & Ontology Loop**: Refreshable external snapshots (ClickHouse, Hive, MaxCompute, Oracle, SQL Server, REST APIs), WeCom / DingTalk / Feishu / Webhook notifications & weekly report human review, department hierarchy & access approval, mobile navigation/reading, compositional & vector business hints, two-person concept governance, auto-modeling, continuous learning knowledge gaps, and single-table detail & entity disambiguation.
+- [x] **Phase Three**: Local & pgvector semantic retrieval, Neo4j metric relationship & pre-publish impact analysis, graph-assisted querying, embedded Java engine for forecasts, MAD anomaly detection & permutation tests, and authenticated MCP Streamable HTTP tools.
+- [x] **Phase Four & Ontology Loop**: Live SQL Server & ClickHouse direct connect, refreshable external snapshots (Oracle, Hive, MaxCompute, REST APIs), local account management & OIDC SSO, WeCom / DingTalk / Feishu / Webhook notifications & weekly report human review, department hierarchy & access approval, mobile navigation/reading, compositional & vector business hints with online tenant controls, two-person concept governance, auto-modeling, continuous learning knowledge gaps, and single-table detail & entity disambiguation.
 - [ ] **Unfamiliar-Data NLQ & Generalization**: Automatic multi-dataset selection, cross-table & multi-turn detail follow-ups, complex business calculations (cross-metric ratios, share MoM, consecutive trends, holiday/workday time expressions & nested filters), cross-table entity disambiguation, and formal 300+ question enterprise blind validation.
 - [ ] **Smart Business Modeling & Graph Assist**: Metadata/sample-driven business definitions, formula drafts & concept suggestions, multi-fact/SCD historical join discovery, graph-assisted table/metric selection, and runtime field-level lineage.
 - [ ] **Enterprise Permission & Security Closure**: Per-recipient weekly report generation & controlled history access, tenant-level semantic model isolation, time-bound temporary grants with auto-revocation, complex row-policy expressions (intra-rule OR / exclusions), and sensitive export approvals & watermarking.
