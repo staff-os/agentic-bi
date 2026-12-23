@@ -85,6 +85,7 @@ class SsoApiTest extends ApiTestSupport {
     registry.add("bi.security.oidc.client-id", () -> CLIENT);
     registry.add("bi.security.oidc.client-secret", () -> "fixture-only");
     registry.add("bi.security.oidc.name", () -> "企业账号");
+    registry.add("bi.security.oidc.groups-claim", () -> "groups");
     registry.add(
         "spring.datasource.url",
         () ->
@@ -240,6 +241,61 @@ class SsoApiTest extends ApiTestSupport {
                 token,
                 q("{'currentPassword':'x','newPassword':'Another-2026'}")))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void companyGroupsApplyFromTheSignInThatNamesThem() throws Exception {
+    String admin =
+        JsonPath.read(
+            body(
+                post("/api/v1/auth/login")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(q("{'username':'admin','password':'Admin@123456'}"))),
+            "$.token");
+    String group =
+        JsonPath.read(
+            body(
+                json(
+                    post("/api/v1/permissions/groups"),
+                    admin,
+                    q(
+                        "{'name':'华南同步','members':[],'attrs':{'area':['华南']},"
+                            + "'externalGroups':['/销售/华南']}"))),
+            "$.id");
+    CLAIMS.put("groups", List.of("/全员", "/销售/华南", 7));
+    String token = signedIn();
+    assertThat(areas(token)).containsExactlyInAnyOrder("华东", "华南");
+    String users = body(as(get("/api/v1/permissions/users"), admin));
+    assertThat(JsonPath.<List<List<String>>>read(users, "$[?(@.userId == 'li.na')].synced").get(0))
+        .containsExactly(group);
+
+    // 只有一个用户组时有的身份系统给出文本；令牌里没有该声明时按不在任何组处理
+    CLAIMS.remove("nonce");
+    CLAIMS.put("groups", "/销售/华南");
+    assertThat(areas(signedIn())).contains("华南");
+    CLAIMS.remove("nonce");
+    CLAIMS.remove("groups");
+    signedIn();
+    assertThat(areas(token)).containsExactly("华东");
+  }
+
+  private String signedIn() throws Exception {
+    return JsonPath.read(
+        signIn().andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),
+        "$.token");
+  }
+
+  /** 用同一个会话实际取数看到的大区。 */
+  private List<String> areas(String token) throws Exception {
+    return JsonPath.read(
+        body(
+            json(
+                post("/api/v1/query"),
+                token,
+                q(
+                    "{'version':'semq/v1','metrics':['order_cnt'],'dimensions':['area'],"
+                        + "'time':{'range':{'relative':'last_week'}},'options':{'cache':'bypass'}}"))),
+        "$.rows[*].area");
   }
 
   @Test

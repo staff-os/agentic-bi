@@ -120,9 +120,12 @@ export interface UserGroup {
   version: number
   updatedBy: string
   updatedAt: string
+  /** 对应的企业用户组，单点登录时在其中任一组的人自动成为成员 */
+  externalGroups?: string[]
 }
 
 export interface GroupInput {
+  externalGroups?: string[]
   parentId?: string | null
   name: string
   description: string
@@ -145,6 +148,8 @@ export interface PermissionUser {
   seenAt: string
   /** 尚未到期的临时用户组 */
   temporary: TimedMembership[]
+  /** 由企业用户组同步得到的用户组 */
+  synced?: string[]
 }
 
 export interface TimedMembership {
@@ -421,6 +426,8 @@ export interface GroupForm {
   members: string[]
   attrs: AttrRow[]
   clearance: number | null
+  /** 企业用户组，每行一个 */
+  external: string
 }
 
 export function newGroup(): GroupForm {
@@ -430,6 +437,7 @@ export function newGroup(): GroupForm {
     members: [],
     attrs: [{ name: '', values: '' }],
     clearance: null,
+    external: '',
   }
 }
 
@@ -442,7 +450,13 @@ export function groupForm(g: UserGroup): GroupForm {
     members: [...g.members],
     attrs: rows.length ? rows : [{ name: '', values: '' }],
     clearance: g.clearance,
+    external: (g.externalGroups ?? []).join('\n'),
   }
+}
+
+/** 名称里可能有逗号和斜杠，因此只按换行拆分。 */
+export function externalNames(text: string): string[] {
+  return [...new Set(text.split('\n').map((s) => s.trim()))].filter(Boolean)
 }
 
 export function groupProblem(f: GroupForm): string | null {
@@ -459,6 +473,7 @@ export function groupInput(f: GroupForm): GroupInput {
     members: f.members,
     attrs: attrsFromRows(f.attrs),
     clearance: f.clearance,
+    externalGroups: externalNames(f.external),
   }
 }
 

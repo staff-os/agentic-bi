@@ -2,7 +2,9 @@ package io.staffos.permission;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /** Where groups, grants and dataset permissions are kept. */
 public interface PermissionStore {
@@ -33,6 +35,12 @@ public interface PermissionStore {
 
   /** 删除临时成员记录，返回是否存在。 */
   boolean deleteMembership(String tenant, String groupId, String userId);
+
+  /** 每个用户最近一次单点登录时所在的企业用户组。 */
+  Map<String, Set<String>> external(String tenant);
+
+  /** 替换一个用户的企业用户组。 */
+  void saveExternal(String tenant, String userId, Set<String> names, Instant at);
 
   /** The tenant's personal grants. */
   List<UserGrant> grants(String tenant);

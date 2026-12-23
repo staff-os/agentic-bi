@@ -404,6 +404,46 @@ class PermissionServiceTest {
     fails(() -> fx.service.dataset(ROOT, "nope"), ErrorCode.NOT_FOUND, "nope");
   }
 
+  private static GroupInput synced(String name, List<String> external) {
+    return new GroupInput(
+        name, null, List.of(), Map.of("area", List.of("华南")), null, null, external);
+  }
+
+  @Test
+  void companyGroupsMakeMembersUntilTheNextSignInSaysOtherwise() {
+    UserGroup g = fx.service.createGroup(ROOT, synced("华南区", List.of(" /销售/华南 ", "/销售/华南")));
+    assertThat(g.externalGroups()).containsExactly("/销售/华南");
+    String tenant = PermissionFixture.TENANT;
+    long before = fx.directory.revision(tenant);
+    // 没有对应关系的企业用户组不影响权限，也不推进版本
+    fx.directory.record(tenant, "alice", List.of("/其他"));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    assertThat(fx.directory.revision(tenant)).isEqualTo(before);
+
+    fx.directory.record(tenant, "alice", List.of("/其他", "/销售/华南"));
+    assertThat(fx.directory.resolve(ALICE).groups()).containsExactly(g.id());
+    assertThat(fx.directory.resolve(ALICE).attribute("area")).contains("华南");
+    assertThat(fx.directory.revision(tenant)).isGreaterThan(before);
+    assertThat(fx.service.user(ROOT, "alice").synced()).containsExactly(g.id());
+    assertThat(fx.service.user(ROOT, "bob").synced()).isEmpty();
+
+    // 未提交对应关系的修改保留原值，提交空列表才会清除
+    UserGroup renamed =
+        fx.service.updateGroup(
+            ROOT, g.id(), g.version(), new GroupInput("华南", null, List.of(), g.attrs(), null));
+    assertThat(renamed.externalGroups()).containsExactly("/销售/华南");
+
+    fx.directory.record(tenant, "alice", List.of("/其他"));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    // 之后才建立的对应关系，按最近一次登录的记录立即生效
+    UserGroup other = fx.service.createGroup(ROOT, synced("其他组", List.of("/其他")));
+    assertThat(fx.directory.resolve(ALICE).groups()).containsExactly(other.id());
+    fx.service.updateGroup(ROOT, other.id(), other.version(), synced("其他组", List.of()));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    assertThatThrownBy(() -> fx.service.createGroup(ROOT, synced("长", List.of("x".repeat(257)))))
+        .hasMessageContaining("企业用户组名称");
+  }
+
   @Test
   void otherInstancesChangesShowAfterTheRecheckDelay() {
     assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
@@ -419,7 +459,8 @@ class PermissionServiceTest {
             1,
             "root",
             fx.clock.instant(),
-            null));
+            null,
+            List.of()));
     fx.store.bump(PermissionFixture.TENANT);
     assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
     int reads = fx.store.revisionReads;

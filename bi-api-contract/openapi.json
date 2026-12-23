@@ -2645,6 +2645,12 @@
           "description" : {
             "type" : "string"
           },
+          "externalGroups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "members" : {
             "items" : {
               "type" : "string"
@@ -4867,6 +4873,12 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "synced" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "temporary" : {
             "items" : {
               "$ref" : "#/components/schemas/TimedMembership"
@@ -6929,6 +6941,12 @@
           },
           "description" : {
             "type" : "string"
+          },
+          "externalGroups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "id" : {
             "type" : "string"

@@ -52,6 +52,7 @@ bi:
     oidc:
       client-id: bi-e2e
       name: 企业账号
+      groups-claim: groups
   limits:
     requests-per-minute: 10000
   datasource:

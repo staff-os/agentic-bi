@@ -111,7 +111,14 @@ export function PeopleTab({
                     </span>
                     {g.description && <div className="muted small">{g.description}</div>}
                   </td>
-                  <td>{g.members.length ? g.members.map(userName).join('、') : '—'}</td>
+                  <td>
+                    {g.members.length ? g.members.map(userName).join('、') : '—'}
+                    {(g.externalGroups ?? []).length > 0 && (
+                      <div className="muted small">
+                        企业用户组：{(g.externalGroups ?? []).join('、')}
+                      </div>
+                    )}
+                  </td>
                   <td>{attrsLabel(g.attrs)}</td>
                   <td>{g.clearance === null ? '—' : clearanceLabel(g.clearance)}</td>
                   <td className="nowrap">
@@ -182,6 +189,11 @@ export function PeopleTab({
                 </td>
                 <td>
                   {u.groups.length ? u.groups.map(groupName).join('、') : '—'}
+                  {(u.synced ?? []).length > 0 && (
+                    <div className="muted small">
+                      企业同步：{(u.synced ?? []).map(groupName).join('、')}
+                    </div>
+                  )}
                   {u.temporary.map((t) => (
                     <div key={t.groupId} className="muted small">
                       {groupName(t.groupId)}：临时，到 {new Date(t.endsAt).toLocaleString()}{' '}

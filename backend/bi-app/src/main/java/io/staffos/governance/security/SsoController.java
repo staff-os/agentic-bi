@@ -3,6 +3,7 @@ package io.staffos.governance.security;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.common.directory.ExternalGroups;
 import io.staffos.common.directory.UserDirectory;
 import io.staffos.common.directory.UserProfile;
 import io.staffos.governance.audit.AuditRecord;
@@ -13,7 +14,13 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Clock;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +33,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class SsoController {
+  private static final Logger LOG = LoggerFactory.getLogger(SsoController.class);
   private static final int MAX_USER_ID = 128;
+  private static final int MAX_GROUPS = 1000;
 
   private final SecurityProperties props;
   private final OidcClient oidc;
@@ -34,6 +43,7 @@ public class SsoController {
   private final LoginGuard guard;
   private final ObjectProvider<LocalAccountStore> accounts;
   private final ObjectProvider<UserDirectory> directory;
+  private final ObjectProvider<ExternalGroups> groups;
   private final ObjectProvider<AuditSink> audit;
   private final Clock clock;
 
@@ -44,6 +54,7 @@ public class SsoController {
       LoginGuard guard,
       ObjectProvider<LocalAccountStore> accounts,
       ObjectProvider<UserDirectory> directory,
+      ObjectProvider<ExternalGroups> groups,
       ObjectProvider<AuditSink> audit,
       ObjectProvider<Clock> clock) {
     this.props = props;
@@ -52,6 +63,7 @@ public class SsoController {
     this.guard = guard;
     this.accounts = accounts;
     this.directory = directory;
+    this.groups = groups;
     this.audit = audit;
     this.clock = clock.getIfAvailable(Clock::systemUTC);
   }
@@ -110,6 +122,7 @@ public class SsoController {
             : id.getClaimAsString("email");
     String shown = name == null ? scope.userId() : name;
     directory.ifAvailable(d -> d.record(new UserProfile(scope, shown, email, clock.instant())));
+    groups.ifAvailable(g -> g.record(scope.tenant(), scope.userId(), companyGroups(id, client)));
     record(scope, "ok", start);
     return new LoginResponse(
         tokens.oidc(scope, shown, email),
@@ -119,6 +132,30 @@ public class SsoController {
         scope.roles(),
         scope.clearance(),
         false);
+  }
+
+  /** 没有配置或令牌里没有该声明时为空，此前同步的用户组随之失效。 */
+  private static Set<String> companyGroups(Jwt id, SecurityProperties.@Nullable Oidc client) {
+    String claim = client == null ? null : client.groupsClaim();
+    if (claim == null || claim.isBlank()) {
+      return Set.of();
+    }
+    Object raw = id.getClaims().get(claim.strip());
+    if (raw == null) {
+      LOG.warn("The ID token has no {} claim; the user is treated as being in no group", claim);
+      return Set.of();
+    }
+    Collection<?> listed = raw instanceof Collection<?> c ? c : List.of(raw);
+    Set<String> out = new LinkedHashSet<>();
+    for (Object name : listed) {
+      if (name instanceof String s && !s.isBlank() && out.size() < MAX_GROUPS) {
+        out.add(s.strip());
+      }
+    }
+    if (listed.size() > MAX_GROUPS) {
+      LOG.warn("The ID token lists {} groups; only {} are used", listed.size(), MAX_GROUPS);
+    }
+    return out;
   }
 
   private static @Nullable String first(@Nullable String a, @Nullable String b) {

@@ -2,6 +2,7 @@ package io.staffos.permission;
 
 import io.staffos.common.Scope;
 import io.staffos.common.ScopeResolver;
+import io.staffos.common.directory.ExternalGroups;
 import io.staffos.query.acl.DatasetPolicies;
 import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.ExportAccess;
@@ -9,6 +10,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  * reloaded when its revision changes; the revision is checked at most once per {@code recheck}, so
  * a change made on another instance applies within that delay.
  */
-public final class PermissionDirectory implements ScopeResolver, DatasetPolicies {
+public final class PermissionDirectory implements ScopeResolver, DatasetPolicies, ExternalGroups {
 
   /** The highest clearance level. */
   public static final int MAX_CLEARANCE = 3;
@@ -41,6 +43,7 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
    * @param checked when the revision was last compared with the store
    * @param groups groups by name
    * @param timed 有期限的成员，使用前须按当前时间判断
+   * @param external 每个用户所在的企业用户组
    * @param grants personal grants by user id
    * @param policies dataset policies by dataset key
    * @param exports 导出限制
@@ -50,6 +53,7 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
       Instant checked,
       List<UserGroup> groups,
       List<TimedMembership> timed,
+      Map<String, Set<String>> external,
       Map<String, UserGrant> grants,
       Map<String, PolicyRecord> policies,
       ExportAccess exports) {
@@ -61,7 +65,13 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
       timed.stream()
           .filter(m -> m.userId().equals(user) && m.activeAt(now))
           .forEach(m -> direct.add(m.groupId()));
+      direct.addAll(synced(user));
       return withAncestors(groups, direct);
+    }
+
+    /** 由企业用户组带来的本地用户组。 */
+    List<String> synced(String user) {
+      return mapped(groups, external.getOrDefault(user, Set.of()));
     }
   }
 
@@ -86,7 +96,15 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
     Snapshot fresh;
     if (s != null && s.revision() == revision) {
       fresh =
-          new Snapshot(revision, now, s.groups(), s.timed(), s.grants(), s.policies(), s.exports());
+          new Snapshot(
+              revision,
+              now,
+              s.groups(),
+              s.timed(),
+              s.external(),
+              s.grants(),
+              s.policies(),
+              s.exports());
     } else {
       Map<String, UserGrant> grants = new LinkedHashMap<>();
       store.grants(tenant).forEach(g -> grants.put(g.userId(), g));
@@ -98,12 +116,36 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
               now,
               store.groups(tenant),
               store.memberships(tenant, now),
+              store.external(tenant),
               grants,
               policies,
               exports(store.export(tenant).orElse(ExportSetting.NONE), policies));
     }
     cache.put(tenant, fresh);
     return fresh;
+  }
+
+  private static List<String> mapped(List<UserGroup> groups, Set<String> names) {
+    return groups.stream()
+        .filter(g -> g.externalGroups().stream().anyMatch(names::contains))
+        .map(UserGroup::id)
+        .toList();
+  }
+
+  /** 只有对应的本地用户组变化时才推进权限版本，避免每次登录都让全租户的缓存失效。 */
+  @Override
+  public void record(String tenant, String userId, Collection<String> names) {
+    Set<String> before = store.external(tenant).getOrDefault(userId, Set.of());
+    Set<String> after = new LinkedHashSet<>(names);
+    if (before.equals(after)) {
+      return;
+    }
+    store.saveExternal(tenant, userId, after, clock.instant());
+    List<UserGroup> groups = store.groups(tenant);
+    if (!mapped(groups, before).equals(mapped(groups, after))) {
+      store.bump(tenant);
+    }
+    invalidate(tenant);
   }
 
   /** 祖先节点也参与规则匹配，多个路径命中同一组时只合并一次。 */

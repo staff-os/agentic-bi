@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Checks of what an administrator submits, with the limits of the design. */
 final class PermissionRules {
+  static final int MAX_EXTERNAL = 50;
+  static final int MAX_EXTERNAL_NAME = 256;
   static final int MAX_GROUPS = 200;
   static final int MAX_MEMBERS = 1000;
   static final int MAX_RULES = 50;
@@ -106,6 +108,24 @@ final class PermissionRules {
       throw invalid(field, "最多授予 " + MAX_ATTRIBUTES + " 个属性");
     }
     return out;
+  }
+
+  /** 对应的企业用户组名称，须与身份系统给出的完全一致。 */
+  static List<String> external(List<String> names) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String n : names) {
+      String s = n == null ? "" : n.strip();
+      if (s.length() > MAX_EXTERNAL_NAME) {
+        throw invalid("externalGroups", "企业用户组名称不能超过 " + MAX_EXTERNAL_NAME + " 个字符");
+      }
+      if (!s.isEmpty()) {
+        out.add(s);
+      }
+    }
+    if (out.size() > MAX_EXTERNAL) {
+      throw invalid("externalGroups", "每个用户组最多对应 " + MAX_EXTERNAL + " 个企业用户组");
+    }
+    return List.copyOf(out);
   }
 
   /** Members or targeted users must be known users. */

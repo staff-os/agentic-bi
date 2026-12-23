@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Permissions in memory. */
@@ -15,6 +16,7 @@ final class MemoryPermissionStore implements PermissionStore {
   private final Map<String, PolicyRecord> policies = new ConcurrentHashMap<>();
   private final Map<String, TimedMembership> timed = new ConcurrentHashMap<>();
   private final Map<String, ExportSetting> exports = new ConcurrentHashMap<>();
+  private final Map<String, Map<String, Set<String>>> external = new ConcurrentHashMap<>();
   private final Map<String, Long> revisions = new ConcurrentHashMap<>();
   int revisionReads;
 
@@ -70,6 +72,16 @@ final class MemoryPermissionStore implements PermissionStore {
   @Override
   public boolean deleteMembership(String tenant, String groupId, String userId) {
     return timed.remove(key(tenant, groupId + "/" + userId)) != null;
+  }
+
+  @Override
+  public Map<String, Set<String>> external(String tenant) {
+    return Map.copyOf(external.getOrDefault(tenant, Map.of()));
+  }
+
+  @Override
+  public void saveExternal(String tenant, String userId, Set<String> names, Instant at) {
+    external.computeIfAbsent(tenant, t -> new ConcurrentHashMap<>()).put(userId, names);
   }
 
   @Override

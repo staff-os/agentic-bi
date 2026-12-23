@@ -207,7 +207,14 @@ describe('group forms', () => {
       members: ['alice'],
       attrs: { area: ['华南'] },
       clearance: 2,
+      externalGroups: [],
     })
+    const mapped = groupForm({ ...g, externalGroups: ['cn=数据,ou=研发', '/销售'] })
+    expect(mapped.external).toBe('cn=数据,ou=研发\n/销售')
+    expect(groupInput({ ...mapped, external: ' /销售 \n\n/销售\n/研发' }).externalGroups).toEqual([
+      '/销售',
+      '/研发',
+    ])
     expect(groupForm({ ...g, attrs: {} }).attrs).toEqual([{ name: '', values: '' }])
     expect(
       attrsFromRows([

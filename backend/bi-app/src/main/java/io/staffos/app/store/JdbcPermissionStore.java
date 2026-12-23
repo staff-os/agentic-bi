@@ -12,11 +12,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
@@ -28,7 +32,8 @@ public class JdbcPermissionStore implements PermissionStore {
   private static final TypeReference<List<String>> LIST = new TypeReference<>() {};
   private static final TypeReference<Map<String, List<String>>> ATTRS = new TypeReference<>() {};
   private static final String GROUP_COLUMNS =
-      "tenant, id, name, description, members, attrs, clearance, version, updated_by, updated_at,parent_id";
+      "tenant, id, name, description, members, attrs, clearance, version, updated_by, updated_at,parent_id,"
+          + " external_groups";
 
   private final JdbcClient jdbc;
   private final JsonMapper json = JsonMapper.builder().build();
@@ -58,7 +63,7 @@ public class JdbcPermissionStore implements PermissionStore {
     jdbc.sql(
             "INSERT INTO perm_group ("
                 + GROUP_COLUMNS
-                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .params(
             g.tenant(),
             g.id(),
@@ -70,7 +75,8 @@ public class JdbcPermissionStore implements PermissionStore {
             g.version(),
             g.updatedBy(),
             Timestamp.from(g.updatedAt()),
-            g.parentId())
+            g.parentId(),
+            json.writeValueAsString(g.externalGroups()))
         .update();
   }
 
@@ -78,7 +84,7 @@ public class JdbcPermissionStore implements PermissionStore {
   public boolean updateGroup(UserGroup g, long expected) {
     return jdbc.sql(
                 "UPDATE perm_group SET name = ?, description = ?, members = ?, attrs = ?,"
-                    + " clearance = ?, version = ?, updated_by = ?, updated_at = ?,parent_id=?"
+                    + " clearance = ?, version = ?, updated_by = ?, updated_at = ?,parent_id=?, external_groups = ?"
                     + " WHERE tenant = ? AND id = ? AND version = ?")
             .params(
                 g.name(),
@@ -90,6 +96,7 @@ public class JdbcPermissionStore implements PermissionStore {
                 g.updatedBy(),
                 Timestamp.from(g.updatedAt()),
                 g.parentId(),
+                json.writeValueAsString(g.externalGroups()),
                 g.tenant(),
                 g.id(),
                 expected)
@@ -100,6 +107,39 @@ public class JdbcPermissionStore implements PermissionStore {
   @Override
   public void deleteGroup(String tenant, String id) {
     jdbc.sql("DELETE FROM perm_group WHERE tenant = ? AND id = ?").params(tenant, id).update();
+  }
+
+  @Override
+  public Map<String, Set<String>> external(String tenant) {
+    Map<String, Set<String>> out = new HashMap<>();
+    jdbc.sql("SELECT user_id, names FROM perm_external WHERE tenant = ?")
+        .param(tenant)
+        .query(
+            (RowCallbackHandler)
+                rs ->
+                    out.put(
+                        rs.getString("user_id"),
+                        new LinkedHashSet<>(json.readValue(rs.getString("names"), LIST))));
+    return out;
+  }
+
+  @Override
+  public void saveExternal(String tenant, String userId, Set<String> names, Instant at) {
+    String text = json.writeValueAsString(names);
+    String update =
+        "UPDATE perm_external SET names = ?, updated_at = ? WHERE tenant = ? AND user_id = ?";
+    Timestamp when = Timestamp.from(at);
+    if (jdbc.sql(update).params(text, when, tenant, userId).update() > 0) {
+      return;
+    }
+    try {
+      jdbc.sql("INSERT INTO perm_external (tenant, user_id, names, updated_at) VALUES (?, ?, ?, ?)")
+          .params(tenant, userId, text, when)
+          .update();
+    } catch (DuplicateKeyException e) {
+      // 同一个人同时在两处首次登录，以后一次为准
+      jdbc.sql(update).params(text, when, tenant, userId).update();
+    }
   }
 
   @Override
@@ -322,6 +362,7 @@ public class JdbcPermissionStore implements PermissionStore {
   }
 
   private UserGroup group(ResultSet rs, int n) throws SQLException {
+    String external = rs.getString("external_groups");
     return new UserGroup(
         rs.getString("tenant"),
         rs.getString("id"),
@@ -333,7 +374,8 @@ public class JdbcPermissionStore implements PermissionStore {
         rs.getLong("version"),
         rs.getString("updated_by"),
         rs.getTimestamp("updated_at").toInstant(),
-        rs.getString("parent_id"));
+        rs.getString("parent_id"),
+        external == null ? List.of() : json.readValue(external, LIST));
   }
 
   private static Integer clearance(ResultSet rs) throws SQLException {

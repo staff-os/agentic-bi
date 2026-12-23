@@ -232,6 +232,7 @@ perm_user_grant(tenant, user_id, attrs JSON, clearance NULL, updated_by, updated
                                                             -- PK (tenant, user_id)
 perm_dataset_policy(tenant, dataset, body JSON, version, updated_by, updated_at)
                                                             -- PK (tenant, dataset)
+perm_external(tenant, user_id, names JSON, updated_at)        -- PK (tenant, user_id)，V36，单点登录时更新
 perm_export(tenant, restricted, allowed JSON, version, updated_by, updated_at)  -- PK tenant，V35
 perm_revision(tenant, revision)                             -- PK tenant
 perm_membership(tenant, group_id, user_id, starts_at, ends_at, granted_by, notified_at)
@@ -310,7 +311,7 @@ POST   /api/v1/permissions/requests/{id}?approve=      审批通过或驳回
 
 ## 能力边界
 
-- 不支持从外部数据源自动同步用户标签表；
+- 企业用户组按单点登录的声明同步，见[账号与登录](accounts-and-sign-in.md)；不支持读取企业通讯录，也不支持从外部数据源自动同步用户标签表；
 - 不支持规则内 OR；
 - 不支持按人单独设置列权限、表级权限或报表级「不区分数据权限」；
 - 不支持跨数据集批量复制规则及批量导入导出（同一数据集内行规则复用及部门入组申请审批已支持，见 [第四阶段](phase-four.md)）。

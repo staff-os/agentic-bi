@@ -141,6 +141,31 @@ Then(
   },
 )
 
+When(
+  'I create the user group {string} for the company group {string} with the attribute {string} = {string}',
+  async function (this: BiWorld, name: string, company: string, attr: string, value: string) {
+    await this.page.getByRole('button', { name: '新建用户组' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建用户组' })
+    await dialog.getByLabel('名称', { exact: true }).fill(name)
+    await dialog.getByLabel('对应的企业用户组').fill(company)
+    await dialog.getByLabel('属性 1 名称').fill(attr)
+    await dialog.getByLabel('属性 1 取值').fill(value)
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toBeHidden()
+  },
+)
+
+Then(
+  'the user {string} should be synced into {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    const row = this.page
+      .getByRole('table', { name: '用户', exact: true })
+      .getByRole('row')
+      .filter({ hasText: user })
+    await expect(row.getByText(`企业同步：${group}`)).toBeVisible()
+  },
+)
+
 // ------------------------------------------------------------------ dataset rules
 
 When('I open the dataset permissions of {string}', async function (this: BiWorld, dataset: string) {

@@ -277,6 +277,7 @@ public final class PermissionService {
    * @param members user ids
    * @param attrs attribute values granted
    * @param clearance clearance granted, or null for none
+   * @param externalGroups 对应的企业用户组，修改时为空表示不变
    */
   public record GroupInput(
       @Nullable String name,
@@ -284,14 +285,25 @@ public final class PermissionService {
       @Nullable List<String> members,
       @Nullable Map<String, List<String>> attrs,
       @Nullable Integer clearance,
-      @Nullable String parentId) {
+      @Nullable String parentId,
+      @Nullable List<String> externalGroups) {
+    public GroupInput(
+        String name,
+        String description,
+        List<String> members,
+        Map<String, List<String>> attrs,
+        Integer clearance,
+        String parentId) {
+      this(name, description, members, attrs, clearance, parentId, null);
+    }
+
     public GroupInput(
         String name,
         String description,
         List<String> members,
         Map<String, List<String>> attrs,
         Integer clearance) {
-      this(name, description, members, attrs, clearance, null);
+      this(name, description, members, attrs, clearance, null, null);
     }
   }
 
@@ -367,6 +379,13 @@ public final class PermissionService {
           "description", "说明不能超过 " + PermissionRules.MAX_DESCRIPTION + " 个字符");
     }
     checkParent(all, id, in.parentId());
+    List<String> external = in.externalGroups();
+    List<String> kept =
+        all.stream()
+            .filter(g -> g.id().equals(id))
+            .findFirst()
+            .map(UserGroup::externalGroups)
+            .orElse(List.of());
     return new UserGroup(
         s.tenant(),
         id,
@@ -379,7 +398,8 @@ public final class PermissionService {
         version,
         s.userId(),
         clock.instant(),
-        in.parentId());
+        in.parentId(),
+        external == null ? kept : PermissionRules.external(external));
   }
 
   private static void checkParent(List<UserGroup> groups, String id, String parent) {
@@ -423,6 +443,7 @@ public final class PermissionService {
    * @param clearance effective clearance
    * @param seenAt last sign-in
    * @param temporary 尚未到期的临时用户组
+   * @param synced 由企业用户组同步得到的用户组
    */
   public record PermissionUser(
       String userId,
@@ -436,7 +457,8 @@ public final class PermissionService {
       Map<String, List<String>> attrs,
       int clearance,
       Instant seenAt,
-      List<TimedMembership> temporary) {}
+      List<TimedMembership> temporary,
+      List<String> synced) {}
 
   /**
    * A personal grant, as submitted.
@@ -547,7 +569,8 @@ public final class PermissionService {
         p.seenAt(),
         snap.timed().stream()
             .filter(m -> m.userId().equals(id.userId()) && m.endsAt().isAfter(now))
-            .toList());
+            .toList(),
+        snap.synced(id.userId()));
   }
 
   // ---------------------------------------------------------------- helpers

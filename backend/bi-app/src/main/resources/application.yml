@@ -61,6 +61,7 @@ bi:
       scopes: ${BI_OIDC_SCOPES:}
       name: ${BI_OIDC_NAME:}
       default-tenant: ${BI_OIDC_DEFAULT_TENANT:}
+      groups-claim: ${BI_OIDC_GROUPS_CLAIM:}
     staffos:
       enabled: ${BI_SECURITY_STAFFOS_ENABLED:false}
       gateway-url: ${BI_SECURITY_STAFFOS_GATEWAY_URL:}
