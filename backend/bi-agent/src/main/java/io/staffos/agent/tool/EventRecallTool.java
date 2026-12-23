@@ -54,11 +54,7 @@ public final class EventRecallTool implements AnalysisTool {
   @Override
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
-    String range = call.param("range", "last_week");
-    ResolvedTime t =
-        time.resolve(
-            new TimeSpec(
-                null, null, TimeSpec.TimeRange.relative(range, null), List.of(), null, null));
+    ResolvedTime t = time.resolve(new TimeSpec(null, null, call.range(), List.of(), null, null));
     Map<String, List<String>> filters = new LinkedHashMap<>();
     Map<String, List<String>> excluded = new LinkedHashMap<>();
     FilterNode f = call.filters();

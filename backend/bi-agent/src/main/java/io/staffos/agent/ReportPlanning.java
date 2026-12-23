@@ -30,12 +30,7 @@ final class ReportPlanning {
       SemanticModel model,
       Scope scope,
       Map<String, Object> options) {
-    Map<String, Object> vars = new LinkedHashMap<>();
-    String range = f == null || f.range() == null ? "last_week" : f.range();
-    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
-    vars.put("range", range);
-    vars.put("compare", compare);
-    vars.put("compare_label", Fmt.compare(compare));
+    Map<String, Object> vars = period(f);
     boolean weekly = skill.name().equals("weekly-business-report");
     List<String> metrics =
         options.containsKey("metrics")
@@ -74,6 +69,18 @@ final class ReportPlanning {
       throw new BiException(ErrorCode.INVALID_REQUEST, "报告标题应为 1–100 个字符");
     }
     vars.put("title", title);
+    return vars;
+  }
+
+  /** 时间范围与对比方式。固定周期没有数量，Planner 会省略值为空的参数。 */
+  private static Map<String, Object> period(@Nullable QuestionFrame f) {
+    String range = f == null || f.range() == null ? "last_week" : f.range();
+    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
+    Map<String, Object> vars = new LinkedHashMap<>();
+    vars.put("range", range);
+    vars.put("n", f == null ? null : f.n());
+    vars.put("compare", compare);
+    vars.put("compare_label", Fmt.compare(compare));
     return vars;
   }
 

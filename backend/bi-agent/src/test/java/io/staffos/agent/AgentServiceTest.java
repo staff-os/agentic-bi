@@ -12,13 +12,18 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.AnalysisReport;
+import io.staffos.review.Evidence;
 import io.staffos.review.ReviewResult;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class AgentServiceTest {
   private static final AgentFixture F = new AgentFixture();
@@ -226,6 +231,70 @@ class AgentServiceTest {
         .extracting(TaskNode::id)
         .containsExactly("confirm", "drill:channel", "events", "report", "drill:province");
     assertThat(F.agent.plan(planId, alice).node("report").dependsOn()).contains("drill:province");
+  }
+
+  /** 归因的每一步都用问题里的完整时间范围，本期总量与直接问数一致。 */
+  @ParameterizedTest
+  @CsvSource({
+    "近3天, 2026-12-12, 2026-12-14",
+    "近30天, 2026-11-15, 2026-12-14",
+    "近两周, 2026-11-30, 2026-12-13",
+    "近3个月, 2026-09-01, 2026-11-30",
+    "上周, 2026-12-07, 2026-12-13",
+  })
+  void attributionCoversTheWholePeriodAsked(String period, LocalDate start, LocalDate end) {
+    String sid = F.agent.createSession(alice, "归因时间").id();
+    List<SessionEvent> run = turn(sid, "为什么" + period + "GMV下滑了", alice);
+    List<SessionEvent> done =
+        run.stream().filter(e -> e.type().equals(EventType.NODE_DONE)).toList();
+    assertThat(done)
+        .filteredOn(e -> e.payload().containsKey("lineage"))
+        .isNotEmpty()
+        .allSatisfy(e -> {
+          var time = ((Lineage) e.payload().get("lineage")).resolvedTime();
+          assertThat(time).isNotNull();
+          assertThat(time.start()).isEqualTo(start);
+          assertThat(time.end()).isEqualTo(end);
+        });
+    assertThat(done)
+        .filteredOn(e -> "event_recall".equals(e.payload().get("tool")))
+        .allSatisfy(e ->
+            assertThat(((Evidence) e.payload().get("evidence")).source())
+                .isEqualTo("events:" + start + ".." + end));
+
+    String asked = F.agent.createSession(alice, "直接问数").id();
+    QueryResult direct =
+        (QueryResult)
+            last(turn(asked, period + "GMV", alice), EventType.ANSWER).payload().get("result");
+    Evidence confirm = (Evidence) done.getFirst().payload().get("evidence");
+    assertThat(((Number) confirm.rows().getFirst().get("current")).doubleValue())
+        .isEqualTo(((Number) direct.rows().getFirst().get("gmv")).doubleValue());
+  }
+
+  @Test
+  void attributionStatesRollingPeriodsAsDates() {
+    String sid = F.agent.createSession(alice, "归因时间").id();
+    String text =
+        (String) last(turn(sid, "为什么近30天GMV下滑了", alice), EventType.ANSWER).payload().get("text");
+    assertThat(text)
+        .contains("近30天（2026-11-15 ~ 2026-12-14）", "对比期（2026-11-08 ~ 2026-12-07）")
+        .doesNotContain("近 N 天");
+  }
+
+  /** 修复前保存的计划没有天数，重新执行时必须报错，不能按 1 天计算。 */
+  @Test
+  void aRollingPeriodWithoutItsCountIsRejected() {
+    for (Object n : java.util.Arrays.asList(null, "${n}", 0, 3661)) {
+      Map<String, Object> params = new java.util.HashMap<>(Map.of("range", "last_n_days"));
+      if (n != null) {
+        params.put("n", n);
+      }
+      var call = new io.staffos.agent.tool.ToolCall("confirm", params, alice, null, Map.of());
+      assertThatThrownBy(call::range)
+          .as(String.valueOf(n))
+          .isInstanceOf(BiException.class)
+          .hasMessageContaining("时间范围");
+    }
   }
 
   @Test

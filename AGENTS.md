@@ -46,7 +46,7 @@
 
 修改元数据同步、连接检查或文件导入与版本恢复时，回归 SyncServiceTest、SourceUpkeepApiTest、DataSourceServiceTest、DataSourceApiTest、FileParserTest、DatasetApiTest、SnapshotRefreshApiTest 和 @datasource-upkeep。手动与定时同步共用 `SyncService`，不得绕过影响检查；通知按连续失败去重，不转述数据库原始报错。
 
-修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。MCP 的 plan_attribution 仍只生成待确认计划。
+修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。归因工具的时间范围统一由 `ToolCall.range` 还原，滚动周期缺少 N 时必须报错，不得按 1 计算。MCP 的 plan_attribution 仍只生成待确认计划。
 
 修改结果缓存、暂存结果或 CSV 导出时，回归 `SharedResultsTest` 和 `SharedResultsApiTest`。缓存命中后用 `ResultStore.share` 为当前用户登记结果，不得放宽 `ResultStore.get` 的所有者校验。
 
@@ -56,7 +56,7 @@
 
 修改模型接入、计划恢复、周报复核和文件更新时，回归 CompatibleLlmClientTest、QuestionParserTest、FollowUpTest、AgentServiceTest、OperationsTest、GovernanceApiTest、DatasetApiTest 和 @operations。模型与邮件使用本地替身，定时刷新使用测试临时目录。
 
-修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 307 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md)。
+修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 312 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md)。
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
 

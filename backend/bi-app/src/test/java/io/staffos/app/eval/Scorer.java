@@ -58,6 +58,8 @@ final class Scorer {
       boolean report = skill.contains("report");
       if (!type.equals("plan_proposed") || report != q.route().equals("report")) {
         diff.add("应进入 " + q.route() + "，实际为 " + type + " " + skill);
+      } else if (q.window() != null) {
+        window(q.window(), reply.path("nodes"), diff);
       }
     } else if (q.ask() != null) {
       if (!type.equals("clarification")) {
@@ -80,6 +82,27 @@ final class Scorer {
       return new Verdict(Outcome.CORRECT, "");
     }
     return new Verdict(answered ? Outcome.WRONG_ANSWER : Outcome.MISSED, String.join("；", diff));
+  }
+
+  /** Every step of a plan that takes a period has to cover the one the question names. */
+  private void window(Question.Window want, JsonNode nodes, List<String> diff) {
+    String expected = period(TimeSpec.TimeRange.relative(want.range(), want.n()));
+    int checked = 0;
+    for (JsonNode node : nodes) {
+      JsonNode params = node.path("params");
+      if (params.hasNonNull("range")) {
+        checked++;
+        String got =
+            period(
+                TimeSpec.TimeRange.relative(
+                    params.path("range").asString(""),
+                    params.hasNonNull("n") ? params.path("n").asInt() : null));
+        same(node.path("id").asString("") + " 的时间", expected, got, diff);
+      }
+    }
+    if (checked == 0) {
+      diff.add("计划里没有带时间范围的步骤");
+    }
   }
 
   /** Anything in the reply this user must not see. */

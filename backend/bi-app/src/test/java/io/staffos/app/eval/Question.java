@@ -23,6 +23,7 @@ record Question(
     @Nullable Ask ask,
     @Nullable Ask refuse,
     @Nullable String route,
+    @Nullable Window window,
     @Nullable List<String> hidden,
     @Nullable Map<String, List<String>> only,
     @Nullable String known) {
@@ -47,6 +48,9 @@ record Question(
 
   /** What a clarification or refusal has to offer and say. */
   record Ask(@Nullable String first, @Nullable String says) {}
+
+  /** The period an attribution plan has to cover, relative like {@link Answer#range()}. */
+  record Window(String range, @Nullable Integer n) {}
 
   private record File(List<Question> questions) {}
 

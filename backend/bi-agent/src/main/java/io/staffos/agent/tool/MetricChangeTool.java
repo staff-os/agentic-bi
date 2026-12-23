@@ -5,9 +5,12 @@ import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.query.protocol.TimeSpec;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
+import io.staffos.query.time.ResolvedTime;
 import io.staffos.review.Evidence;
 import io.staffos.skill.BuiltinTools;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +39,7 @@ public final class MetricChangeTool implements AnalysisTool {
   @Override
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
-    String range = call.param("range", "last_week");
+    TimeRange range = call.range();
     String compare = call.param("compare", "wow");
     SemanticQuery q =
         new SemanticQuery(
@@ -47,8 +50,7 @@ public final class MetricChangeTool implements AnalysisTool {
             List.of(),
             call.filters(),
             null,
-            new TimeSpec(
-                null, null, TimeSpec.TimeRange.relative(range, null), List.of(compare), null, null),
+            new TimeSpec(null, null, range, List.of(compare), null, null),
             List.of(),
             null,
             null);
@@ -64,12 +66,17 @@ public final class MetricChangeTool implements AnalysisTool {
     boolean significant = Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
     String changeText = points ? Fmt.points(change) : Fmt.change(change);
+    // 滚动周期没有约定俗成的起止日，写明实际比较的两段日期。
+    ResolvedTime time = r.lineage().resolvedTime();
+    ResolvedTime.Period base = time == null ? null : time.compare().get(compare);
+    boolean rolling = range.n() != null && time != null && base != null;
     String summary =
         String.format(
-            "%s%s为 %s，对比期 %s，%s %s%s",
-            Fmt.range(range),
+            "%s%s为 %s，对比期%s %s，%s %s%s",
+            Fmt.range(range) + (rolling ? dates(time.start(), time.end()) : ""),
             label,
             Fmt.number(current, format),
+            rolling ? dates(base.start(), base.end()) : "",
             Fmt.number(previous, format),
             Fmt.compare(compare),
             changeText,
@@ -100,6 +107,10 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("freshness", r.freshness());
     boolean halt = !significant && Boolean.parseBoolean(call.param("halt_if_flat", "false"));
     return new ToolOutput(summary, evidence, data, halt);
+  }
+
+  private static String dates(LocalDate start, LocalDate end) {
+    return "（" + start + " ~ " + end + "）";
   }
 
   static double num(Object v) {

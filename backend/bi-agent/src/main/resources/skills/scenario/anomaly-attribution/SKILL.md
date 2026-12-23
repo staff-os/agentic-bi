@@ -12,18 +12,18 @@ plan:
   - id: confirm
     title: 确认 ${metric_name} 的${compare_label}变化
     tool: metric_change
-    params: {metric: "${metric}", range: "${range}", compare: "${compare}", halt_if_flat: true}
+    params: {metric: "${metric}", range: "${range}", n: "${n}", compare: "${compare}", halt_if_flat: true}
   - id: drill
     title: 按 ${item} 拆解 ${metric_name} 的变化
     tool: dimension_drilldown
     dependsOn: [confirm]
     forEach: dimensions
-    params: {metric: "${metric}", dimension: "${item}", range: "${range}", compare: "${compare}"}
+    params: {metric: "${metric}", dimension: "${item}", range: "${range}", n: "${n}", compare: "${compare}"}
   - id: events
     title: 召回同期相关业务事件
     tool: event_recall
     dependsOn: [confirm]
-    params: {metric: "${metric}", range: "${range}"}
+    params: {metric: "${metric}", range: "${range}", n: "${n}"}
   - id: report
     title: 汇总证据，写出归因结论
     tool: write_report

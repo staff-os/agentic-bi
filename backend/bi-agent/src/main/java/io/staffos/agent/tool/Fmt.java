@@ -1,5 +1,7 @@
 package io.staffos.agent.tool;
 
+import io.staffos.agent.nlq.FrameText;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import java.util.Locale;
 import java.util.Map;
 
@@ -17,10 +19,7 @@ public final class Fmt {
           Map.entry("last_quarter", "上季度"),
           Map.entry("this_year", "今年"),
           Map.entry("ytd", "年初至今"),
-          Map.entry("last_year", "去年"),
-          Map.entry("last_n_days", "近 N 天"),
-          Map.entry("last_n_weeks", "近 N 周"),
-          Map.entry("last_n_months", "近 N 个月"));
+          Map.entry("last_year", "去年"));
   private static final Map<String, String> COMPARES =
       Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比");
 
@@ -54,8 +53,9 @@ public final class Fmt {
     return String.format(Locale.ROOT, "%+.2f 个百分点", v * 100);
   }
 
-  public static String range(String relative) {
-    return RANGES.getOrDefault(relative, relative);
+  public static String range(TimeRange range) {
+    String text = FrameText.range(range.relative(), range.n());
+    return RANGES.getOrDefault(range.relative(), String.valueOf(text));
   }
 
   public static String compare(String compare) {

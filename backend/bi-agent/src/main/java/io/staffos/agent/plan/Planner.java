@@ -11,12 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Expands a skill's plan template into a task graph. {@code ${var}} is filled from plan variables
  * (the skill's defaults overridden by the question); a parameter that is exactly one placeholder
- * keeps the variable's type. {@code forEach} creates one node per value, with ids {@code
- * step:value}; a dependency on a step means all of its nodes.
+ * keeps the variable's type, and is left out when the variable is null. {@code forEach} creates one
+ * node per value, with ids {@code step:value}; a dependency on a step means all of its nodes.
  */
 public final class Planner {
   private static final Pattern VAR = Pattern.compile("\\$\\{([a-z_]+)}");
@@ -64,7 +65,13 @@ public final class Planner {
   private static TaskNode node(
       PlanStep step, String id, List<String> deps, Map<String, Object> vars) {
     Map<String, Object> params = new LinkedHashMap<>();
-    step.params().forEach((k, v) -> params.put(k, fill(v, vars)));
+    step.params()
+        .forEach((k, v) -> {
+          Object value = fill(v, vars);
+          if (value != null) {
+            params.put(k, value);
+          }
+        });
     Map<String, Object> titleVars = vars;
     if ("dimensions".equals(step.forEach())
         && vars.get("dimension_names") instanceof Map<?, ?> names
@@ -84,14 +91,13 @@ public final class Planner {
         null);
   }
 
-  static Object fill(Object value, Map<String, Object> vars) {
+  static @Nullable Object fill(Object value, Map<String, Object> vars) {
     if (!(value instanceof String s)) {
       return value;
     }
     Matcher whole = VAR.matcher(s);
     if (whole.matches()) {
-      Object v = vars.get(whole.group(1));
-      return v == null ? s : v;
+      return vars.containsKey(whole.group(1)) ? vars.get(whole.group(1)) : s;
     }
     Matcher m = VAR.matcher(s);
     StringBuilder sb = new StringBuilder();

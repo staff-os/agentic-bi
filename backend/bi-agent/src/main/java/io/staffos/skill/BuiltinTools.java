@@ -18,6 +18,9 @@ public final class BuiltinTools implements ToolRegistry {
   public static final String WRITE_REPORT = "write_report";
   public static final String SQL_EXPLORE = "sql_explore";
 
+  private static final Map<String, Object> COUNT =
+      Map.of("type", "integer", "description", "count, required for last_n_* ranges");
+
   private final Map<String, ToolDefinition> tools = new LinkedHashMap<>();
 
   public BuiltinTools() {
@@ -32,6 +35,7 @@ public final class BuiltinTools implements ToolRegistry {
         Map.of(
             "metric", str("metric key"),
             "range", str("relative range, e.g. last_week"),
+            "n", COUNT,
             "compare", str("wow | mom | yoy | dod")),
         List.of("metric"));
     add(
@@ -41,12 +45,13 @@ public final class BuiltinTools implements ToolRegistry {
             "metric", str("metric key"),
             "dimension", str("dimension key"),
             "range", str("relative range"),
+            "n", COUNT,
             "compare", str("wow | mom | yoy | dod")),
         List.of("metric", "dimension"));
     add(
         EVENT_RECALL,
         "Find business events (campaigns, incidents, releases) that overlap a period and metric.",
-        Map.of("metric", str("metric key"), "range", str("relative range")),
+        Map.of("metric", str("metric key"), "range", str("relative range"), "n", COUNT),
         List.of("metric"));
     add(
         WRITE_REPORT,

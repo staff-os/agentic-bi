@@ -35,7 +35,6 @@ public final class DrilldownTool implements AnalysisTool {
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
     String dimension = call.required("dimension");
-    String range = call.param("range", "last_week");
     String compare = call.param("compare", "wow");
     SemanticQuery q =
         new SemanticQuery(
@@ -46,8 +45,7 @@ public final class DrilldownTool implements AnalysisTool {
             List.of(DimensionRef.of(dimension)),
             call.filters(),
             null,
-            new TimeSpec(
-                null, null, TimeSpec.TimeRange.relative(range, null), List.of(compare), null, null),
+            new TimeSpec(null, null, call.range(), List.of(compare), null, null),
             List.of(),
             200,
             null);
