@@ -13,6 +13,7 @@ public enum Dialect {
   /** MySQL 5.7 has no CAST AS DOUBLE and no DATE_TRUNC. */
   MYSQL("DECIMAL(38, 10)"),
   SQLSERVER("FLOAT"),
+  ORACLE("NUMBER"),
   /** Only a Nullable type can hold NULL, and a cast to any other type fails on one. */
   CLICKHOUSE("Nullable(Float64)");
 
@@ -32,6 +33,7 @@ public enum Dialect {
       case "starrocks", "doris" -> STARROCKS;
       case "mysql" -> MYSQL;
       case "sqlserver" -> SQLSERVER;
+      case "oracle" -> ORACLE;
       case "clickhouse" -> CLICKHOUSE;
       default -> throw new IllegalArgumentException("Unsupported dialect " + name);
     };
@@ -73,6 +75,16 @@ public enum Dialect {
         default -> throw new IllegalArgumentException("Unsupported grain " + grain);
       };
     }
+    if (this == ORACLE) {
+      return switch (grain) {
+        // IW starts on Monday, whatever the territory of the session.
+        case "week" -> "TRUNC(" + expr + ", 'IW')";
+        case "month" -> "TRUNC(" + expr + ", 'MM')";
+        case "quarter" -> "TRUNC(" + expr + ", 'Q')";
+        case "year" -> "TRUNC(" + expr + ", 'YYYY')";
+        default -> throw new IllegalArgumentException("Unsupported grain " + grain);
+      };
+    }
     if (this == CLICKHOUSE) {
       return switch (grain) {
         case "week" -> "toMonday(" + expr + ")";
@@ -92,8 +104,23 @@ public enum Dialect {
 
   /** The calendar day of a timestamp expression. */
   public String day(String expr) {
-    // ClickHouse's CAST fails on NULL unless the target is Nullable; toDate keeps it.
-    return this == CLICKHOUSE ? "toDate(" + expr + ")" : "CAST(" + expr + " AS DATE)";
+    return switch (this) {
+      // ClickHouse's CAST fails on NULL unless the target is Nullable; toDate keeps it.
+      case CLICKHOUSE -> "toDate(" + expr + ")";
+      // A DATE of Oracle has a time of day, which a cast keeps.
+      case ORACLE -> "TRUNC(" + expr + ")";
+      default -> "CAST(" + expr + " AS DATE)";
+    };
+  }
+
+  /** Whether a DATE column may hold a time of day. */
+  boolean datesHaveTime() {
+    return this == ORACLE;
+  }
+
+  /** The most values a list after IN may have. */
+  int listLimit() {
+    return this == ORACLE ? 1000 : Integer.MAX_VALUE;
   }
 
   /**
@@ -104,9 +131,18 @@ public enum Dialect {
     return this == CLICKHOUSE ? "CAST(? AS Date)" : "?";
   }
 
-  /** NULL standing in for a dimension on the total row. */
-  String nullText() {
-    return this == CLICKHOUSE ? "NULL" : "CAST(NULL AS VARCHAR(255))";
+  /**
+   * NULL standing in for a dimension on the total row.
+   *
+   * @param column the dimension's column in the rows named {@code m}
+   */
+  String nullText(String column) {
+    return switch (this) {
+      case CLICKHOUSE -> "NULL";
+      // UNION refuses a text above a number or a national text, so NULL needs the column's type.
+      case ORACLE -> "(SELECT MAX(m." + column + ") FROM m WHERE 1 = 0)";
+      default -> "CAST(NULL AS VARCHAR(255))";
+    };
   }
 
   /** NULL standing in for the period on the total row. */
@@ -128,7 +164,8 @@ public enum Dialect {
           + limit
           + " ROWS ONLY";
     }
-    return (order.isEmpty() ? "" : " ORDER BY " + order) + " LIMIT " + limit;
+    return (order.isEmpty() ? "" : " ORDER BY " + order)
+        + (this == ORACLE ? " FETCH FIRST " + limit + " ROWS ONLY" : " LIMIT " + limit);
   }
 
   /** The aggregate function's name with the opening parenthesis. */

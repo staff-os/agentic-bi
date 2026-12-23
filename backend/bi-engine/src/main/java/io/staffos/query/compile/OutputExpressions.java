@@ -43,7 +43,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
       Dialect dialect) {
     Map<String, String> exprs = new LinkedHashMap<>();
     for (BoundDim d : dims) {
-      exprs.put(d.column(), detail ? m + "." + d.column() : dialect.nullText());
+      exprs.put(d.column(), detail ? m + "." + d.column() : dialect.nullText(d.column()));
     }
     if (grain != null) {
       exprs.put("period", detail ? m + ".period" : dialect.nullDate());

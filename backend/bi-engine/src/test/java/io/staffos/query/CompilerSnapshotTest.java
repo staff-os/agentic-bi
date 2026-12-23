@@ -141,7 +141,7 @@ class CompilerSnapshotTest {
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"
             });
-    return Stream.of("h2", "postgres", "starrocks", "sqlserver", "clickhouse")
+    return Stream.of("h2", "postgres", "starrocks", "sqlserver", "clickhouse", "oracle")
         .flatMap(d -> queries.stream().map(q -> Arguments.of(d, q[0], q[1])));
   }
 

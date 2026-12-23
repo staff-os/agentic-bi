@@ -206,7 +206,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 
 ### 5.2 标识符与类型限制
 
-- 编译器直接拼接表名和列引用，所以只接受安全标识符：表名、Schema 名匹配 `[A-Za-z_][A-Za-z0-9_]*`；列名在 MySQL、StarRocks、Doris 中按小写引用（这些库列名不区分大小写），SQL Server 按不区分大小写处理，但与 T-SQL 保留字同名的表和列（如 `user`、`order`）不可用；在 PostgreSQL 和 ClickHouse 中必须本身是小写，ClickHouse 的表名同样如此。不符合的列在字段列表中标“暂不支持”，不能加入数据集。
+- 编译器直接拼接表名和列引用，所以只接受安全标识符：表名、Schema 名匹配 `[A-Za-z_][A-Za-z0-9_]*`；列名在 MySQL、StarRocks、Doris 中按小写引用（这些库列名不区分大小写），SQL Server 按不区分大小写处理，但与 T-SQL 保留字同名的表和列（如 `user`、`order`）不可用；Oracle 中必须全部大写且不是保留字；在 PostgreSQL 和 ClickHouse 中必须本身是小写，ClickHouse 的表名同样如此。不符合的列在字段列表中标“暂不支持”，不能加入数据集。
 - 表和列必须来自最近一次元数据同步；发布时再次核对，列已不存在则报“表结构已变化”。
 - 主时间字段必须是日期或时间戳类型（字符串日期如 `20261216` 后续支持）。时间戳按自然日处理：范围条件为「起始日零点起、截止日次日零点前」，按日、周、月分组和期末快照都先归到日期。
 
@@ -301,7 +301,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 未隐藏字段 | `Dataset.fields`（`expr` = 列引用，角色、敏感级别、绑定维度、描述 = 显示名） |
 | dimensions | `Dimension`（新建的） |
 | metrics | `Metric` + `MetricCaliber`（`metric@v1`，生效） |
-| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql，PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，H2 / CSV-Excel 文件快照 / 外部快照 → h2（运行于内存快照表 `uploaded_data`） |
+| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql，PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，Oracle → oracle，H2 / CSV-Excel 文件快照 / 外部快照 → h2（运行于内存快照表 `uploaded_data`） |
 
 ## 7. 接口
 

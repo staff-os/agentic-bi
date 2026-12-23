@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Whether a new connection reads what its settings say. Queries name tables without a schema, and
  * SQL Server looks those up in the account's own default schema, which a connection cannot change.
- * An account with another default would read same-named tables elsewhere, so it is refused.
+ * An account with another default would read same-named tables elsewhere, so it is refused. Oracle
+ * lets a connection choose, so every connection does.
  */
 final class SessionCheck {
   private static final int TIMEOUT_SECONDS = 5;
@@ -28,6 +29,16 @@ final class SessionCheck {
       if (actual == null || !actual.equalsIgnoreCase(s.schema())) {
         throw new SQLException(message(s), PRIVILEGE);
       }
+    } else if (type.protocol() == Protocol.ORACLE) {
+      try (Statement st = c.createStatement()) {
+        st.setQueryTimeout(TIMEOUT_SECONDS);
+        st.execute(oracleSchema(s));
+      } catch (SQLException e) {
+        if (e.getErrorCode() == ErrorClassifier.ORACLE_NO_SUCH_SCHEMA) {
+          throw new SQLException("Schema " + s.schema() + " 不存在", e.getSQLState(), e);
+        }
+        throw e;
+      }
     } else if (type.protocol() == Protocol.CLICKHOUSE) {
       // The driver's own check only pings; a query also proves the database and settings work.
       try (Statement st = c.createStatement()) {
@@ -37,8 +48,11 @@ final class SessionCheck {
     }
   }
 
-  /** The same check as SQL for every pooled connection; null when the type needs none. */
+  /** The same as SQL for every pooled connection; null when the type needs none. */
   static @Nullable String initSql(DataSourceType type, ConnectionSettings s) {
+    if (type.protocol() == Protocol.ORACLE) {
+      return oracleSchema(s);
+    }
     if (type.protocol() != Protocol.SQLSERVER) {
       return null;
     }
@@ -47,6 +61,11 @@ final class SessionCheck {
         + "' RAISERROR(N'"
         + message(s)
         + "', 16, 1)";
+  }
+
+  /** The schema passed the name check, so it cannot end the quotes. */
+  private static String oracleSchema(ConnectionSettings s) {
+    return "ALTER SESSION SET CURRENT_SCHEMA = \"" + s.schema() + "\"";
   }
 
   /** Holds no quotes: the schema passed the name check and the user name is left out. */

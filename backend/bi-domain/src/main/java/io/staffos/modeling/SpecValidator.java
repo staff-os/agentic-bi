@@ -19,7 +19,6 @@ import io.staffos.semantic.model.SemanticModel.Owned;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -93,9 +92,10 @@ public final class SpecValidator {
     List<Issue> out = new ArrayList<>();
     dataset(spec, model, out);
     Map<String, TableMeta> byAlias = tablesByAlias(spec, type, tables, sqlBaseMeta, out);
-    freshness(spec, byAlias.get(spec.base().alias()), out);
+    freshness(spec, byAlias.get(spec.base().alias()), type, out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
+    names(spec, type, out);
     CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
     dimensions(spec, previous, model, out);
     metrics(spec, previous, model, out);
@@ -103,6 +103,30 @@ public final class SpecValidator {
       out.addAll(removals(spec, previous, model));
     }
     return out;
+  }
+
+  /** Keys become column names of the results, which some databases refuse for their keywords. */
+  private static void names(DatasetSpec spec, DataSourceType type, List<Issue> out) {
+    for (FieldSpec f : spec.fields()) {
+      if (f.hidden()) {
+        continue;
+      }
+      for (String key : java.util.Arrays.asList(f.key(), f.dimension())) {
+        if (key != null && FieldInference.reserved(key, type)) {
+          out.add(Issue.error("field:" + f.key(), reservedText(key, type)));
+          break;
+        }
+      }
+    }
+    for (MetricSpec m : spec.metrics()) {
+      if (FieldInference.reserved(m.key(), type)) {
+        out.add(Issue.error("metric:" + m.key(), reservedText(m.key(), type)));
+      }
+    }
+  }
+
+  private static String reservedText(String key, DataSourceType type) {
+    return "标识 " + key + " 是 " + type.label() + " 的保留字，请换一个标识";
   }
 
   private static void dataset(DatasetSpec spec, SemanticModel model, List<Issue> out) {
@@ -142,7 +166,8 @@ public final class SpecValidator {
   }
 
   /** The column a rule looks at exists, and holds hours when the rule is hourly. */
-  private static void freshness(DatasetSpec spec, @Nullable TableMeta base, List<Issue> out) {
+  private static void freshness(
+      DatasetSpec spec, @Nullable TableMeta base, DataSourceType type, List<Issue> out) {
     if (FreshnessRule.problem(spec.freshnessSla()) != null) {
       return;
     }
@@ -161,12 +186,15 @@ public final class SpecValidator {
     if (rule.hours() != null
         && base != null
         && base.columns().stream()
-            .anyMatch(c -> c.name().equalsIgnoreCase(checked) && dateOnly(c.dataType()))) {
+            .anyMatch(c -> c.name().equalsIgnoreCase(checked) && dateOnly(c.dataType(), type))) {
       out.add(Issue.error("freshness", "列 " + checked + " 只到日期，不能按小时检查。请选择精确到小时的分区列"));
     }
   }
 
-  private static boolean dateOnly(String dataType) {
+  private static boolean dateOnly(String dataType, DataSourceType type) {
+    if (type.protocol() == DataSourceType.Protocol.ORACLE) {
+      return false;
+    }
     return "date".equalsIgnoreCase(dataType) || "date32".equalsIgnoreCase(dataType);
   }
 
@@ -518,9 +546,7 @@ public final class SpecValidator {
     if (FieldInference.reserved(table, type)) {
       return false;
     }
-    return type.ignoresCase()
-        || type == DataSourceType.H2
-        || table.equals(table.toLowerCase(Locale.ROOT));
+    return type.foundUnquoted(table);
   }
 
   private static boolean hasColumn(TableMeta t, String column) {

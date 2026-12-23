@@ -137,7 +137,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | 模块 | 内部包 | 职责 |
 | --- | --- | --- |
 | `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、关系图 |
-| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：语义查询协议（SemQ，`semq/v1`）编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：语义查询协议（SemQ，`semq/v1`）编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse / Oracle）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
 | `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐数核对研报中的数值与证据（0.5% 容差），编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
 | `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、图谱辅助问数、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.graph`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（自动建模、星型关联、计算/分组字段、SQL 视图）、指标分级会签与定时生效、自助分析（11 种计算函数、交叉表小计/转置、Java 内置时序预测与异常检测）、交互看板（自由画布/页签/轮播/版本历史）、订阅告警与经营周报、行列权限与部门树、新鲜度与影响分析 |
@@ -191,7 +191,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <details>
 <summary><strong>5. 数据源直连、自动建模、计算/分组字段与外部快照</strong>（见 <a href="docs/design/direct-sources.md">direct-sources.md</a>、<a href="docs/design/dataset-modeling.md">dataset-modeling.md</a>、<a href="docs/design/calculated-fields.md">calculated-fields.md</a>、<a href="docs/design/auto-modeling.md">auto-modeling.md</a>、<a href="docs/design/phase-four.md">phase-four.md</a>）</summary>
 
-- **多源直连与文件/快照**：界面直连 MySQL、PostgreSQL、StarRocks、Doris、**SQL Server（2016+）与 ClickHouse（23.8+）**（实时查询，无快照行数上限）；支持 CSV（UTF-8 / GBK）与多工作表 Excel 上传、追加/覆盖更新、历史版本恢复与目录定时刷新；Oracle、Hive、MaxCompute 与 REST API 支持部署配置外部快照与定时刷新（失败保留原数据并通知管理员）。
+- **多源直连与文件/快照**：界面直连 MySQL、PostgreSQL、StarRocks、Doris、**SQL Server（2016+）、ClickHouse（23.8+）与 Oracle（12.2+，驱动由部署方安装）**（实时查询，无快照行数上限）；支持 CSV（UTF-8 / GBK）与多工作表 Excel 上传、追加/覆盖更新、历史版本恢复与目录定时刷新；Oracle、Hive、MaxCompute 与 REST API 支持部署配置外部快照与定时刷新（失败保留原数据并通知管理员）。
 - **语义建模与自动建模**：支持物理主表（Schema / 分层折叠树 + 字段速览）与自定义只读 SQL 主表（Calcite 校验与 20 行抽样）；支持星型 N:1 / 1:1 关联与键唯一性/匹配率检查；「自动分析」识别行粒度、字段业务名、聚合口径与候选维表，复核后采用到草稿并可撤销。
 - **行级计算字段与分组字段**：支持 22 个跨方言白名单函数与方括号引用、5 行实时试算，以及离散归组/数值分档预览（敏感级别自动继承）。
 
@@ -279,7 +279,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 - [x] **核心闭环（v1）**：统一语义层与语义查询协议（SemQ，`semq/v1`）编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
 - [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、[图谱辅助问数](docs/design/graph-assist.md)与[归因](docs/design/graph-attribution.md)（默认影子模式）、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
-- [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
+- [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse / Oracle 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
 - [ ] **陌生业务数据问数与泛化增强**：多数据集自动选择、跨表与多轮明细追问、复杂业务计算（跨指标比例、占比环比、连续涨跌、节假日/工作日等自然语言时间与嵌套筛选）、跨表业务实体消歧，以及企业真实业务 300+ 题独立盲测闭环
 - [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多表/多事实表与历史拉链关联识别，打通图谱辅助选表/选指标与运行时字段级血缘
 - [ ] **企业级权限与安全闭环**：带有效期的临时授权与自动回收、复杂行权限表达式（规则内 OR / 排除条件）以及敏感导出审批与水印管控

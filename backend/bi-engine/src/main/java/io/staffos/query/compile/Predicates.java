@@ -48,7 +48,22 @@ final class Predicates {
         : value;
   }
 
+  /** A list split into several where the database limits its length. */
+  private static Sql parts(String expr, boolean in, List<Object> values, Dialect dialect) {
+    int max = dialect.listLimit();
+    Sql sql = new Sql().add("(");
+    for (int from = 0; from < values.size(); from += max) {
+      List<Object> part = values.subList(from, Math.min(from + max, values.size()));
+      sql.add(from == 0 ? "" : in ? " OR " : " AND ")
+          .add(predicate(expr, in ? "in" : "not_in", part, dialect));
+    }
+    return sql.add(")");
+  }
+
   static Sql predicate(String expr, String op, List<Object> values, Dialect dialect) {
+    if (values.size() > dialect.listLimit() && ("in".equals(op) || "not_in".equals(op))) {
+      return parts(expr, "in".equals(op), values, dialect);
+    }
     Sql sql = new Sql();
     switch (op) {
       case "eq" -> sql.add(expr + " = ").param(values.get(0), dialect);

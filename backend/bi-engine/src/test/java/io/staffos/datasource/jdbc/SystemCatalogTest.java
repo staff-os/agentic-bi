@@ -48,4 +48,26 @@ class SystemCatalogTest {
     assertThat(SessionCheck.initSql(DataSourceType.CLICKHOUSE, s)).isNull();
     assertThat(SessionCheck.initSql(DataSourceType.POSTGRESQL, s)).isNull();
   }
+
+  @ParameterizedTest
+  @CsvSource(
+      delimiter = '|',
+      value = {
+        "NUMBER|NUMBER",
+        "VARCHAR2|VARCHAR2",
+        "TIMESTAMP(6)|TIMESTAMP",
+        "TIMESTAMP(6) WITH TIME ZONE|TIMESTAMP WITH TIME ZONE",
+        "INTERVAL DAY(2) TO SECOND(6)|INTERVAL DAY TO SECOND"
+      })
+  void oracleTypesLoseTheirLengths(String raw, String type) {
+    assertThat(SystemCatalog.oracleType(raw)).isEqualTo(type);
+  }
+
+  @Test
+  void oraclePoolsReadTheChosenSchema() {
+    ConnectionSettings s =
+        new ConnectionSettings("h", null, "db", "MART", "u", null, null, null, Map.of());
+    assertThat(SessionCheck.initSql(DataSourceType.ORACLE, s))
+        .isEqualTo("ALTER SESSION SET CURRENT_SCHEMA = \"MART\"");
+  }
 }

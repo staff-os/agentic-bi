@@ -34,12 +34,26 @@ public final class ConnectionPools implements AutoCloseable {
   private final ConcurrentMap<String, Entry> pools = new ConcurrentHashMap<>();
   private final PoolRetirer retirer;
 
+  private final VendorDrivers drivers;
+
   public ConnectionPools() {
-    this(new PoolRetirer());
+    this(VendorDrivers.none());
+  }
+
+  /**
+   * @param drivers drivers the deployment provides
+   */
+  public ConnectionPools(VendorDrivers drivers) {
+    this(new PoolRetirer(), drivers);
   }
 
   ConnectionPools(PoolRetirer retirer) {
+    this(retirer, VendorDrivers.none());
+  }
+
+  private ConnectionPools(PoolRetirer retirer, VendorDrivers drivers) {
     this.retirer = retirer;
+    this.drivers = drivers;
   }
 
   /**
@@ -74,13 +88,17 @@ public final class ConnectionPools implements AutoCloseable {
     }
   }
 
-  private static HikariDataSource open(String key, Target target, String password) {
+  private HikariDataSource open(String key, Target target, String password) {
     ConnectionSettings s = target.settings();
     HikariConfig c = new HikariConfig();
     c.setPoolName("ds-" + key);
-    c.setJdbcUrl(JdbcUrls.url(target.type(), s));
-    c.setUsername(s.user());
-    c.setPassword(password);
+    if (target.type().needsDriver()) {
+      c.setDataSource(new VendorDataSource(drivers, target.type(), s, password));
+    } else {
+      c.setJdbcUrl(JdbcUrls.url(target.type(), s));
+      c.setUsername(s.user());
+      c.setPassword(password);
+    }
     c.setReadOnly(true);
     c.setMaximumPoolSize(s.poolSize());
     c.setMinimumIdle(0);

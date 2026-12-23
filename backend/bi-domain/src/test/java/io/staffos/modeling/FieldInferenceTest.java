@@ -126,4 +126,14 @@ class FieldInferenceTest {
     assertThat(SpecValidator.safeTable("Order", DataSourceType.SQLSERVER)).isFalse();
     assertThat(SpecValidator.safeTable("FactOrders", DataSourceType.CLICKHOUSE)).isFalse();
   }
+
+  @Test
+  void oracleNamesAreUpperCaseAndNotKeywords() {
+    assertThat(FieldInference.usableColumn("ORDER_ID", DataSourceType.ORACLE)).contains("order_id");
+    assertThat(FieldInference.usableColumn("OrderId", DataSourceType.ORACLE)).isEmpty();
+    assertThat(FieldInference.usableColumn("COMMENT", DataSourceType.ORACLE)).isEmpty();
+    assertThat(SpecValidator.safeTable("FCT_ORDERS", DataSourceType.ORACLE)).isTrue();
+    assertThat(SpecValidator.safeTable("fct_orders", DataSourceType.ORACLE)).isFalse();
+    assertThat(SpecCompiler.dialect(DataSourceType.ORACLE)).isEqualTo("oracle");
+  }
 }

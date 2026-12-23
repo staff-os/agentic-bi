@@ -10,9 +10,9 @@ import java.util.StringJoiner;
 /**
  * How calculated fields are written for each database.
  *
- * <p>SQL Server has no boolean values: a condition cannot be selected or compared, and a bit column
- * is not a condition. Conditions therefore stay conditions, and {@link #flag} turns one into a
- * number where a value is needed.
+ * <p>SQL Server and Oracle have no boolean values: a condition cannot be selected or compared, and
+ * a bit column is not a condition. Conditions therefore stay conditions, and {@link #flag} turns
+ * one into a number where a value is needed.
  *
  * <p>ClickHouse does not define arithmetic between Decimal and Float, and finds no common type for
  * them in CASE. Numbers therefore become Float64 before they are combined.
@@ -23,9 +23,15 @@ enum CalcDialect {
   MYSQL,
   STARROCKS,
   SQLSERVER,
+  ORACLE,
   CLICKHOUSE;
 
   private static final String DECIMAL = "DECIMAL(38, 10)";
+
+  /** Oracle leaves out the zero of 0.5 unless the format asks for it. */
+  private static final String ORACLE_NUMBER =
+      "'FM" + "9".repeat(27) + "0.9999999999', 'NLS_NUMERIC_CHARACTERS=''.,'''";
+
   private static final Set<String> SMALL_INTEGERS = Set.of("INT", "SMALLINT", "TINYINT");
   private static final Set<String> SQLSERVER_TEXT =
       Set.of("CHAR", "VARCHAR", "NCHAR", "NVARCHAR", "SYSNAME");
@@ -44,6 +50,11 @@ enum CalcDialect {
     return this == MYSQL || this == STARROCKS;
   }
 
+  /** Conditions are not values. */
+  private boolean withoutBooleans() {
+    return this == SQLSERVER || this == ORACLE;
+  }
+
   // ------------------------------------------------------------------ values
 
   String literal(String value) {
@@ -56,7 +67,7 @@ enum CalcDialect {
 
   /** A true or false condition. */
   String constant(boolean value) {
-    if (this == SQLSERVER) {
+    if (withoutBooleans()) {
       return value ? "(1 = 1)" : "(1 = 0)";
     }
     return value ? "TRUE" : "FALSE";
@@ -77,6 +88,10 @@ enum CalcDialect {
         return "CAST(" + sql + " AS NVARCHAR(4000))";
       }
     }
+    if (this == ORACLE && type == CalcSql.Type.TEXT && (t.startsWith("N") || "CLOB".equals(t))) {
+      // National texts and ordinary ones cannot meet in one CASE or list.
+      return "TO_CHAR(" + sql + ")";
+    }
     if (this == CLICKHOUSE && type == CalcSql.Type.TEXT && !"STRING".equals(t)) {
       // Enum, FixedString, UUID and the like are not accepted by text functions.
       return "toString(" + sql + ")";
@@ -86,24 +101,24 @@ enum CalcDialect {
 
   /** A condition where a value is needed. */
   String flag(String condition) {
-    return this == SQLSERVER
+    return withoutBooleans()
         ? "CASE WHEN " + condition + " THEN 1 WHEN NOT " + condition + " THEN 0 END"
         : condition;
   }
 
   /** A value made of {@link #flag}s where a condition is needed. */
   String condition(String flag) {
-    return this == SQLSERVER ? "(" + flag + " = 1)" : flag;
+    return withoutBooleans() ? "(" + flag + " = 1)" : flag;
   }
 
   /** An unknown condition. */
   String unknown() {
-    return this == SQLSERVER ? "(NULL = 1)" : "NULL";
+    return withoutBooleans() ? "(NULL = 1)" : "NULL";
   }
 
   /** A condition written as the text {@code true} or {@code false}, to be listed in groups. */
   String flagText(String condition) {
-    if (this != SQLSERVER && this != CLICKHOUSE) {
+    if (!withoutBooleans() && this != CLICKHOUSE) {
       return condition;
     }
     return "CASE WHEN "
@@ -127,6 +142,9 @@ enum CalcDialect {
     return switch (this) {
       // The order of day and month in a DATETIME text depends on the login's language.
       case SQLSERVER -> "TRY_CAST(" + sql + " AS DATETIME2)";
+      // A text without a time of day is read as midnight.
+      case ORACLE ->
+          "TO_DATE(" + sql + " DEFAULT NULL ON CONVERSION ERROR, 'YYYY-MM-DD HH24:MI:SS')";
       case CLICKHOUSE -> "parseDateTimeBestEffortOrNull(" + sql + ")";
       default -> sql;
     };
@@ -138,6 +156,12 @@ enum CalcDialect {
       case H2, POSTGRES -> "CAST(" + sql + " AS VARCHAR)";
       case MYSQL, STARROCKS -> "CAST(" + sql + " AS CHAR)";
       case CLICKHOUSE -> "toString(" + sql + ")";
+      case ORACLE ->
+          switch (type) {
+            case NUMBER -> "RTRIM(TO_CHAR(" + sql + ", " + ORACLE_NUMBER + "), '.')";
+            case DATE -> "TO_CHAR(" + sql + ", 'YYYY-MM-DD HH24:MI:SS')";
+            default -> "TO_CHAR(" + sql + ")";
+          };
       case SQLSERVER ->
           switch (type) {
             // A plain cast shortens FLOAT to six digits and names months in the login's language.
@@ -155,6 +179,7 @@ enum CalcDialect {
       case MYSQL -> "(CAST(" + l + " AS " + DECIMAL + ") / NULLIF(" + r + ", 0))";
       case STARROCKS -> "(CAST(" + l + " AS DOUBLE) / NULLIF(" + r + ", 0))";
       case SQLSERVER -> "(CAST(" + l + " AS FLOAT) / NULLIF(" + r + ", 0))";
+      case ORACLE -> "(" + l + " / NULLIF(" + r + ", 0))";
       case CLICKHOUSE -> "(" + number(l) + " / NULLIF(" + number(r) + ", 0))";
       default -> "(CAST(" + l + " AS DOUBLE PRECISION) / NULLIF(" + r + ", 0))";
     };
@@ -189,7 +214,7 @@ enum CalcDialect {
 
   /** GREATEST and LEAST. Older servers lack them or answer NULL when one value is NULL. */
   String extreme(String function, List<String> values) {
-    if (this != SQLSERVER && this != CLICKHOUSE) {
+    if (this != SQLSERVER && this != ORACLE && this != CLICKHOUSE) {
       return function + "(" + String.join(", ", values) + ")";
     }
     String op = "GREATEST".equals(function) ? " >= " : " <= ";
@@ -228,6 +253,13 @@ enum CalcDialect {
     return function + "(" + value + ")";
   }
 
+  /** Texts one after the other; Oracle's CONCAT takes only two. */
+  String concat(List<String> parts) {
+    return this == ORACLE
+        ? "(" + String.join(" || ", parts) + ")"
+        : "CONCAT(" + joined(parts) + ")";
+  }
+
   /** Length in characters. */
   String length(String value) {
     return switch (this) {
@@ -242,6 +274,13 @@ enum CalcDialect {
   /** SUBSTR, LEFT and RIGHT; {@code args} holds the text, then positions. */
   String slice(String function, List<String> args) {
     List<String> a = new ArrayList<>(args);
+    if (this == ORACLE && !"SUBSTR".equals(function)) {
+      String value = a.get(0);
+      String n = a.get(1);
+      return "LEFT".equals(function)
+          ? "SUBSTR(" + value + ", 1, " + n + ")"
+          : "SUBSTR(" + value + ", GREATEST(LENGTH(" + value + ") - " + n + ", 0) + 1)";
+    }
     if (this != SQLSERVER && this != CLICKHOUSE) {
       return function + "(" + String.join(", ", a) + ")";
     }
@@ -274,6 +313,10 @@ enum CalcDialect {
     return switch (this) {
       case MYSQL, STARROCKS -> part + "(" + expr + ")";
       case SQLSERVER -> "DATEPART(" + part + ", " + expr + ")";
+      case ORACLE ->
+          "QUARTER".equals(part)
+              ? "TO_NUMBER(TO_CHAR(" + expr + ", 'Q'))"
+              : "EXTRACT(" + part + " FROM " + expr + ")";
       case CLICKHOUSE ->
           switch (part) {
             case "YEAR" -> "toYear(" + expr + ")";
@@ -290,6 +333,7 @@ enum CalcDialect {
     return switch (this) {
       case MYSQL, STARROCKS -> "DATEDIFF(" + end + ", " + start + ")";
       case POSTGRES -> "(CAST(" + end + " AS DATE) - CAST(" + start + " AS DATE))";
+      case ORACLE -> "(TRUNC(" + end + ") - TRUNC(" + start + "))";
       case SQLSERVER -> "DATEDIFF(DAY, " + start + ", " + end + ")";
       case CLICKHOUSE -> "dateDiff('day', " + start + ", " + end + ")";
       case H2 -> "DATEDIFF('DAY', " + start + ", " + end + ")";
@@ -315,6 +359,10 @@ enum CalcDialect {
 
   /** The end of a statement that only needs its first rows; the caller caps the rows as well. */
   String limit(int rows) {
-    return this == SQLSERVER ? "" : " LIMIT " + rows;
+    return switch (this) {
+      case SQLSERVER -> "";
+      case ORACLE -> " FETCH FIRST " + rows + " ROWS ONLY";
+      default -> " LIMIT " + rows;
+    };
   }
 }

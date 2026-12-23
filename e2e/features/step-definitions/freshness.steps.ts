@@ -9,6 +9,8 @@ Then(
       has: this.page.getByRole('columnheader', { name: '数据截至' }),
     })
     const row = table.getByRole('row', { name: new RegExp(name) })
+    // Read too early, there are no headers, and column -1 would be the last one.
+    await expect(table).toBeVisible()
     const index = await table
       .getByRole('columnheader')
       .allTextContents()

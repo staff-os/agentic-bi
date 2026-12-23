@@ -121,7 +121,7 @@ class JdbcUrlsTest {
 
   @Test
   void typesWithoutAConnectorCannotBuildUrls() {
-    assertThatThrownBy(() -> JdbcUrls.url(DataSourceType.ORACLE, settings("h", "d", Map.of())))
+    assertThatThrownBy(() -> JdbcUrls.url(DataSourceType.HIVE, settings("h", "d", Map.of())))
         .isInstanceOf(BiException.class)
         .hasMessageContaining("暂不支持");
   }
@@ -190,5 +190,31 @@ class JdbcUrlsTest {
     assertThatThrownBy(() -> JdbcUrls.validate(type, s))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.details()).containsEntry("field", field));
+  }
+
+  @Test
+  void oracleReadsTheAccountsOwnSchemaUnlessToldOtherwise() {
+    var s = settings("ora.internal", "pdb1.example.com", Map.of());
+    var own = s.withDefaults(DataSourceType.ORACLE);
+    JdbcUrls.validate(DataSourceType.ORACLE, own);
+    assertThat(own.schema()).isEqualTo("READER");
+    assertThat(own.address(DataSourceType.ORACLE))
+        .isEqualTo("ora.internal:1521/pdb1.example.com · READER");
+    assertThat(JdbcUrls.url(DataSourceType.ORACLE, own))
+        .isEqualTo("jdbc:oracle:thin:@//ora.internal:1521/pdb1.example.com");
+    var mart =
+        new ConnectionSettings("h", null, "pdb", "mart", "reader", SslMode.REQUIRED, 5, 4, Map.of())
+            .withDefaults(DataSourceType.ORACLE);
+    assertThat(mart.schema()).isEqualTo("MART");
+    assertThat(JdbcUrls.properties(DataSourceType.ORACLE, mart, "pw"))
+        .containsEntry("user", "reader")
+        .containsEntry("password", "pw")
+        .containsEntry("oracle.net.encryption_client", "REQUIRED")
+        .containsEntry("oracle.net.CONNECT_TIMEOUT", "5000")
+        .containsEntry("oracle.jdbc.J2EE13Compliant", "true");
+    assertThat(JdbcUrls.properties(DataSourceType.MYSQL, mart, null)).hasSize(2);
+    assertInvalid(DataSourceType.ORACLE, null, Map.of("oracle.net.wallet_location", "x"), "params");
+    assertField(settings("h", "pdb?TNS_ADMIN=x", Map.of()), DataSourceType.ORACLE, "database");
+    assertField(settings("h", "pdb/x", Map.of()), DataSourceType.ORACLE, "database");
   }
 }

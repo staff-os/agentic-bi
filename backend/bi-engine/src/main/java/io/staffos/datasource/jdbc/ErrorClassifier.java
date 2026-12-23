@@ -10,7 +10,10 @@ import java.sql.SQLTimeoutException;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.net.ssl.SSLException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Maps driver failures to {@link ErrorKind}. Uses the cause chain first (socket and TLS errors are
@@ -44,6 +47,27 @@ public final class ErrorClassifier {
 
   /** Unknown column (by table, by name), unknown table, syntax error, unknown database. */
   private static final Set<Integer> CLICKHOUSE_BAD_STATEMENT = Set.of(16, 47, 60, 62, 81);
+
+  /** Wrong password, no password, locked or expired account. */
+  private static final Set<Integer> ORACLE_AUTH = Set.of(1005, 1017, 28_000, 28_001);
+
+  static final int ORACLE_NO_SUCH_SCHEMA = 1435;
+
+  /** Unknown SID, unknown service name, {@link #ORACLE_NO_SUCH_SCHEMA}. */
+  private static final Set<Integer> ORACLE_UNKNOWN_DATABASE =
+      Set.of(ORACLE_NO_SUCH_SCHEMA, 12_505, 12_514);
+
+  /** No right to log in, no right to do it. */
+  private static final Set<Integer> ORACLE_PRIVILEGE = Set.of(1031, 1045);
+
+  /** The query was cancelled, or connecting took too long. */
+  private static final Set<Integer> ORACLE_TIMEOUT = Set.of(1013, 12_170);
+
+  /** Bad expression, column, end of statement or grouping, unknown column or table. */
+  private static final Set<Integer> ORACLE_BAD_STATEMENT =
+      Set.of(900, 904, 907, 911, 923, 933, 936, 942, 979);
+
+  private static final Pattern ORACLE_CODE = Pattern.compile("ORA-(\\d{5})");
 
   private ErrorClassifier() {}
 
@@ -83,6 +107,9 @@ public final class ErrorClassifier {
     }
     if (from(e, "com.clickhouse.")) {
       return CLICKHOUSE_BAD_STATEMENT.contains(code) || CLICKHOUSE_PRIVILEGE.contains(code);
+    }
+    if (from(e, "oracle.")) {
+      return ORACLE_BAD_STATEMENT.contains(code) || ORACLE_PRIVILEGE.contains(code);
     }
     String state = e.getSQLState() == null ? "" : e.getSQLState();
     return state.startsWith("42") || MYSQL_BAD_STATEMENT.contains(code);
@@ -125,10 +152,31 @@ public final class ErrorClassifier {
                   ? ErrorKind.PRIVILEGE
                   : code == CLICKHOUSE_TIMEOUT ? ErrorKind.TIMEOUT : null;
     }
+    return from(e, "oracle.") ? oracle(e, code) : null;
+  }
+
+  /** A listener's refusal may only be named in the text of a general network error. */
+  private static @Nullable ErrorKind oracle(SQLException e, int code) {
+    Matcher m = ORACLE_CODE.matcher(String.valueOf(e.getMessage()));
+    int named = m.find() ? Integer.parseInt(m.group(1)) : code;
+    for (int c : new int[] {code, named}) {
+      if (ORACLE_AUTH.contains(c)) {
+        return ErrorKind.AUTH;
+      }
+      if (ORACLE_UNKNOWN_DATABASE.contains(c)) {
+        return ErrorKind.DATABASE_NOT_FOUND;
+      }
+      if (ORACLE_PRIVILEGE.contains(c)) {
+        return ErrorKind.PRIVILEGE;
+      }
+      if (ORACLE_TIMEOUT.contains(c)) {
+        return ErrorKind.TIMEOUT;
+      }
+    }
     return null;
   }
 
-  /** ClickHouse reports plain SQLExceptions around its own exception. */
+  /** ClickHouse and Oracle report plain SQLExceptions around their own exception. */
   private static boolean from(SQLException e, String driver) {
     Throwable cause = e.getCause();
     return e.getClass().getName().startsWith(driver)

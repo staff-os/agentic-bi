@@ -16,14 +16,16 @@ import java.util.Set;
 final class TimeColumn {
   private TimeColumn() {}
 
-  private static boolean hasTimeOfDay(DatasetField field) {
+  private static boolean hasTimeOfDay(DatasetField field, Dialect dialect) {
     String type = field.dataType().toUpperCase(Locale.ROOT);
-    return type.startsWith("TIMESTAMP") || type.contains("DATETIME");
+    return type.startsWith("TIMESTAMP")
+        || type.contains("DATETIME")
+        || type.startsWith("DATE") && dialect.datesHaveTime();
   }
 
   /** The calendar day of the field, read through {@code expr}. */
   static String day(DatasetField field, String expr, Dialect dialect) {
-    return hasTimeOfDay(field) ? dialect.day(expr) : expr;
+    return hasTimeOfDay(field, dialect) ? dialect.day(expr) : expr;
   }
 
   /**
@@ -63,7 +65,7 @@ final class TimeColumn {
   }
 
   private static Sql between(DatasetField field, String expr, Period p, Dialect dialect) {
-    if (hasTimeOfDay(field)) {
+    if (hasTimeOfDay(field, dialect)) {
       return new Sql()
           .add(expr + " >= ")
           .param(p.start(), dialect)

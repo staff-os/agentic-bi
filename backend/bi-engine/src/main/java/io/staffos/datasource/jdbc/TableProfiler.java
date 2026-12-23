@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.StringJoiner;
 
 /**
@@ -36,9 +37,9 @@ public final class TableProfiler {
       int sampleRows,
       Duration timeout)
       throws SQLException {
-    String q = quote(c);
+    Names q = Names.of(c);
     return checkJoinFrom(
-        c, quoted(base, q), lookup, baseColumns, lookupColumns, sampleRows, timeout, false);
+        c, q.quoted(base), lookup, baseColumns, lookupColumns, sampleRows, timeout, false);
   }
 
   /**
@@ -73,7 +74,7 @@ public final class TableProfiler {
       Connection c, String base, String lookup, List<String> left, List<String> right)
       throws SQLException {
     return checkJoinFrom(
-        c, quoted(base, quote(c)), lookup, left, right, 10000, Duration.ofSeconds(3), true);
+        c, Names.of(c).quoted(base), lookup, left, right, 10000, Duration.ofSeconds(3), true);
   }
 
   private static JoinCheck checkJoinFrom(
@@ -86,19 +87,19 @@ public final class TableProfiler {
       Duration timeout,
       boolean summary)
       throws SQLException {
-    String q = quote(c);
+    Names q = Names.of(c);
     StringJoiner keys = new StringJoiner(", ");
     StringJoiner notNull = new StringJoiner(" AND ");
     for (String col : lookupColumns) {
-      keys.add(quoted(col, q));
-      notNull.add(quoted(col, q) + " IS NOT NULL");
+      keys.add(q.quoted(col));
+      notNull.add(q.quoted(col) + " IS NOT NULL");
     }
     List<String> duplicates = new ArrayList<>();
     String dupSql =
         "SELECT "
             + (summary ? "1" : keys)
             + " FROM "
-            + quoted(lookup, q)
+            + q.quoted(lookup)
             + " WHERE "
             + notNull
             + " GROUP BY "
@@ -125,26 +126,25 @@ public final class TableProfiler {
     StringJoiner on = new StringJoiner(" AND ");
     for (int i = 0; i < baseColumns.size(); i++) {
       missing.add("b.k" + i + " IS NULL");
-      sampleCols.add(quoted(baseColumns.get(i), q) + " AS k" + i);
-      on.add("b.k" + i + " = l." + quoted(lookupColumns.get(i), q));
+      sampleCols.add(q.quoted(baseColumns.get(i)) + " AS k" + i);
+      on.add("b.k" + i + " = l." + q.quoted(lookupColumns.get(i)));
     }
-    boolean top = "Microsoft SQL Server".equals(c.getMetaData().getDatabaseProductName());
-    String probe = "l." + quoted(lookupColumns.get(0), q);
+    String probe = "l." + q.quoted(lookupColumns.get(0));
     String matchSql =
         "SELECT COUNT(*), COUNT("
             + probe
             + ")"
             + (summary ? ", COUNT(CASE WHEN " + missing + " THEN 1 END)" : "")
             + " FROM (SELECT "
-            + (top ? "TOP (" + sampleRows + ") " : "")
+            + (q.product() == Product.SQL_SERVER ? "TOP (" + sampleRows + ") " : "")
             + sampleCols
             + " FROM "
             + baseFrom
-            + (top ? "" : " LIMIT " + sampleRows)
+            + q.firstRows(sampleRows)
             + ") b LEFT JOIN (SELECT DISTINCT "
             + keys
             + " FROM "
-            + quoted(lookup, q)
+            + q.quoted(lookup)
             + ") l ON "
             + on;
     try (PreparedStatement ps = c.prepareStatement(matchSql)) {
@@ -166,13 +166,13 @@ public final class TableProfiler {
   /** The most frequent values of a column, most frequent first; nulls are left out. */
   public static List<ValueCount> distinctValues(
       Connection c, String table, String column, int limit, Duration timeout) throws SQLException {
-    String q = quote(c);
-    String col = quoted(column, q);
+    Names q = Names.of(c);
+    String col = q.quoted(column);
     String sql =
         "SELECT "
             + col
             + ", COUNT(*) FROM "
-            + quoted(table, q)
+            + q.quoted(table)
             + " WHERE "
             + col
             + " IS NOT NULL GROUP BY "
@@ -191,13 +191,45 @@ public final class TableProfiler {
     return out;
   }
 
-  private static String quote(Connection c) throws SQLException {
-    String quote = c.getMetaData().getIdentifierQuoteString();
-    return quote == null || quote.isBlank() ? "\"" : quote.strip();
+  private enum Product {
+    SQL_SERVER,
+    ORACLE,
+    OTHER
   }
 
-  private static String quoted(String identifier, String quote) {
-    return PreviewReader.quoted(identifier, quote);
+  /**
+   * How a server takes names and row limits.
+   *
+   * @param product the servers that differ
+   * @param quote the character around names
+   */
+  private record Names(Product product, String quote) {
+    static Names of(Connection c) throws SQLException {
+      var md = c.getMetaData();
+      String q = md.getIdentifierQuoteString();
+      Product p =
+          switch (String.valueOf(md.getDatabaseProductName())) {
+            case "Microsoft SQL Server" -> Product.SQL_SERVER;
+            case "Oracle" -> Product.ORACLE;
+            default -> Product.OTHER;
+          };
+      return new Names(p, q == null || q.isBlank() ? "\"" : q.strip());
+    }
+
+    /** Fields hold lower-case names, and between quotes Oracle finds only the exact one. */
+    String quoted(String identifier) {
+      return PreviewReader.quoted(
+          product == Product.ORACLE ? identifier.toUpperCase(Locale.ROOT) : identifier, quote);
+    }
+
+    /** The end of a select that needs its first rows; SQL Server says so at the start. */
+    String firstRows(int n) {
+      return switch (product) {
+        case SQL_SERVER -> "";
+        case ORACLE -> " FETCH FIRST " + n + " ROWS ONLY";
+        case OTHER -> " LIMIT " + n;
+      };
+    }
   }
 
   private static int seconds(Duration timeout) {

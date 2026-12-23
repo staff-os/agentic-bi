@@ -437,7 +437,7 @@ public final class CalcSql {
       boolean plain = x.type() == Type.TEXT || dialect == CalcDialect.POSTGRES;
       parts.add(plain ? x.sql() : text(x));
     }
-    return "CONCAT(" + CalcDialect.joined(parts) + ")";
+    return dialect.concat(parts);
   }
 
   private String text(Typed t) {

@@ -76,7 +76,7 @@ class EnterpriseTest {
             new EnterpriseProperties(List.of(api, click), List.of(), null),
             null,
             json,
-            new SnapshotDrivers("."),
+            new SnapshotDrivers(new io.staffos.datasource.jdbc.VendorDrivers(null)),
             null,
             java.time.Clock.systemUTC());
     response.set("[{\"name\":\"华东\",\"value\":1},{\"value\":2,\"name\":\"华南\"}]");

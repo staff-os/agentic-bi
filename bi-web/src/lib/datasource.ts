@@ -234,6 +234,8 @@ export type FormErrors = Partial<Record<keyof FormState, string>>
 
 const KEY = /^[a-z][a-z0-9_]{1,39}$/
 const NAME = /^[A-Za-z0-9_$-]{1,64}$/
+/** Oracle service names usually carry a domain. */
+const SERVICE = /^[A-Za-z0-9_$]([A-Za-z0-9_$.-]{0,126}[A-Za-z0-9_$])?$/
 
 export const STATUS_LABEL: Record<SourceStatus, string> = {
   OK: '可用',
@@ -269,10 +271,19 @@ export function actionLabel(action: string): string {
 /** What a type's card says below its name. */
 export function typeNote(t: TypeView): string {
   if (t.direct) return t.versions || '可用'
-  return t.snapshots?.length ? '导入快照' : '待管理员配置快照'
+  if (t.snapshots?.length) return '导入快照'
+  // The platform cannot ship Oracle's driver.
+  return t.type === 'ORACLE' ? '待管理员安装驱动' : '待管理员配置快照'
+}
+
+/** What the field naming the database asks for. */
+export function databaseLabel(t: TypeView): string {
+  if (t.type === 'ORACLE') return '服务名'
+  return t.needsHost ? '数据库' : '内存库名称'
 }
 
 export function schemaHint(t: TypeView): string {
+  if (t.type === 'ORACLE') return '表所在的 Schema，留空时使用账号同名的 Schema'
   const byDefault = `默认 ${t.defaultSchema ?? ''}`
   return t.type === 'SQLSERVER' ? `${byDefault}，须与账号的默认 Schema 一致` : byDefault
 }
@@ -371,7 +382,11 @@ export function validateForm(form: FormState, type: TypeView, editing: boolean):
     const port = Number(form.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) e.port = '端口必须在 1 到 65535 之间'
   }
-  if (!NAME.test(form.database.trim())) e.database = '请填写数据库名（字母、数字、_ $ -）'
+  if (type.type === 'ORACLE') {
+    if (!SERVICE.test(form.database.trim())) e.database = '请填写服务名（字母、数字、_ $ . -）'
+  } else if (!NAME.test(form.database.trim())) {
+    e.database = '请填写数据库名（字母、数字、_ $ -）'
+  }
   if (type.supportsSchema && form.schema.trim() && !NAME.test(form.schema.trim())) {
     e.schema = 'Schema 只能包含字母、数字、_ $ -'
   }

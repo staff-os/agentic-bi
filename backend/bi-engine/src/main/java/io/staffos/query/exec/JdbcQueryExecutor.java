@@ -28,6 +28,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * so results serialize the same everywhere.
  */
 public final class JdbcQueryExecutor implements QueryExecutor {
+  /** The most characters shown of a long text. */
+  private static final int MAX_TEXT = 4000;
+
+  private static final java.util.regex.Pattern DRIVER_CLASS =
+      java.util.regex.Pattern.compile("^(?:microsoft|oracle)\\.sql\\.");
+
   private final Function<String, Optional<DataSource>> dataSources;
 
   /** Fixed pools by data source key. */
@@ -95,7 +101,16 @@ public final class JdbcQueryExecutor implements QueryExecutor {
     }
     Map<String, Object> row = new LinkedHashMap<>();
     for (int i = 1; i <= md.getColumnCount(); i++) {
-      row.put(columns.get(i - 1), normalize(rs.getObject(i)));
+      Object v = rs.getObject(i);
+      // A DATE of Oracle comes as a timestamp; without a time of day it is a date after all.
+      if (v instanceof java.sql.Timestamp t
+          && "DATE".equals(md.getColumnTypeName(i))
+          && t.toLocalDateTime().toLocalTime().equals(java.time.LocalTime.MIDNIGHT)) {
+        v = t.toLocalDateTime().toLocalDate();
+      } else if (v instanceof java.sql.Clob c) {
+        v = c.getSubString(1, MAX_TEXT);
+      }
+      row.put(columns.get(i - 1), normalize(v));
     }
     return row;
   }
@@ -122,8 +137,8 @@ public final class JdbcQueryExecutor implements QueryExecutor {
     if (v instanceof ZonedDateTime t) {
       return t.toLocalDateTime().toString();
     }
-    // SQL Server's own datetimeoffset class has no place in a result either.
-    if (v instanceof UUID || v != null && v.getClass().getName().startsWith("microsoft.sql.")) {
+    // The drivers' own classes for times with a zone have no place in a result either.
+    if (v instanceof UUID || v != null && DRIVER_CLASS.matcher(v.getClass().getName()).find()) {
       return v.toString();
     }
     return v;

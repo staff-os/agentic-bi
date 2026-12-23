@@ -80,6 +80,22 @@ public final class FieldInference {
           """
               .split("\\s+"));
 
+  /** Words of Oracle that cannot be used as a name without quotes. */
+  private static final Set<String> ORACLE_RESERVED =
+      Set.of(
+          """
+          access add all alter and any as asc audit between by char check cluster column
+          column_value comment compress connect create current date decimal default delete
+          desc distinct drop else exclusive exists file float for from grant group having
+          identified immediate in increment index initial insert integer intersect into is
+          level like lock long maxextents minus mlslabel mode modify nested_table_id noaudit
+          nocompress not nowait null number of offline on online option or order pctfree
+          prior public raw rename resource revoke row rowid rownum rows select session set
+          share size smallint start successful synonym sysdate table then to trigger uid
+          union unique update user validate values varchar varchar2 view whenever where with
+          """
+              .split("\\s+"));
+
   private FieldInference() {}
 
   /**
@@ -314,18 +330,24 @@ public final class FieldInference {
     if (!SAFE_COLUMN.matcher(lower).matches() || reserved(lower, type)) {
       return Optional.empty();
     }
-    if (!type.ignoresCase() && !lower.equals(name) && type != DataSourceType.H2) {
+    if (!type.foundUnquoted(name)) {
       return Optional.empty();
     }
     return Optional.of(lower);
   }
 
   /**
-   * SQL Server reads these words as keywords unless they are quoted, which the compiler never does.
+   * SQL Server and Oracle read these words as keywords unless they are quoted, which the compiler
+   * never does.
    */
   static boolean reserved(String name, DataSourceType type) {
-    return type.protocol() == DataSourceType.Protocol.SQLSERVER
-        && SQLSERVER_RESERVED.contains(name.toLowerCase(Locale.ROOT));
+    Set<String> words =
+        switch (type.protocol()) {
+          case SQLSERVER -> SQLSERVER_RESERVED;
+          case ORACLE -> ORACLE_RESERVED;
+          default -> Set.of();
+        };
+    return words.contains(name.toLowerCase(Locale.ROOT));
   }
 
   /** 注释写明的状态码、计量单位和编码比列名更可靠。 */

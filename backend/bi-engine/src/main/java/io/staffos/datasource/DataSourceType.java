@@ -2,6 +2,7 @@ package io.staffos.datasource;
 
 import io.staffos.datasource.ConnectionSettings.SslMode;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -13,7 +14,7 @@ public enum DataSourceType {
   MYSQL("MySQL", TypeGroup.RELATIONAL, 3306, Protocol.MYSQL, true, "5.7 / 8.x"),
   POSTGRESQL("PostgreSQL", TypeGroup.RELATIONAL, 5432, Protocol.POSTGRESQL, true, "12+"),
   SQLSERVER("SQL Server", TypeGroup.RELATIONAL, 1433, Protocol.SQLSERVER, true, "2016+"),
-  ORACLE("Oracle", TypeGroup.RELATIONAL, 1521, Protocol.NONE, false, "11g+"),
+  ORACLE("Oracle", TypeGroup.RELATIONAL, 1521, Protocol.ORACLE, true, "12.2+"),
   STARROCKS("StarRocks", TypeGroup.OLAP, 9030, Protocol.MYSQL, true, "2.5+"),
   DORIS("Apache Doris", TypeGroup.OLAP, 9030, Protocol.MYSQL, true, "1.2+"),
   CLICKHOUSE("ClickHouse", TypeGroup.OLAP, 8123, Protocol.CLICKHOUSE, true, "23.8+"),
@@ -28,6 +29,7 @@ public enum DataSourceType {
     MYSQL,
     POSTGRESQL,
     SQLSERVER,
+    ORACLE,
     CLICKHOUSE,
     H2,
     NONE
@@ -81,6 +83,9 @@ public enum DataSourceType {
           "packetSize",
           "sendStringParametersAsUnicode");
 
+  private static final Set<String> ORACLE_PARAMS =
+      Set.of("defaultRowPrefetch", "defaultNChar", "oracle.net.keepAlive");
+
   private static final Set<String> CLICKHOUSE_PARAMS =
       Set.of("compress", "socket_timeout", "use_server_time_zone", "use_time_zone");
 
@@ -127,6 +132,11 @@ public enum DataSourceType {
     return available;
   }
 
+  /** The driver is not shipped: the deployment has to provide it. */
+  public boolean needsDriver() {
+    return protocol == Protocol.ORACLE;
+  }
+
   public String versions() {
     return versions;
   }
@@ -137,14 +147,17 @@ public enum DataSourceType {
   }
 
   /**
-   * Has schemas inside a database (PostgreSQL, SQL Server); in the MySQL family and ClickHouse the
-   * database is the schema.
+   * Has schemas inside a database (PostgreSQL, SQL Server, Oracle); in the MySQL family and
+   * ClickHouse the database is the schema.
    */
   public boolean supportsSchema() {
-    return defaultSchema() != null;
+    return defaultSchema() != null || protocol == Protocol.ORACLE;
   }
 
-  /** The schema used when none is given; null for types without schemas. */
+  /**
+   * The schema used when none is given; null for types without schemas and for Oracle, where it is
+   * the account's own.
+   */
   public @Nullable String defaultSchema() {
     return switch (protocol) {
       case POSTGRESQL -> "public";
@@ -159,16 +172,24 @@ public enum DataSourceType {
    */
   public List<SslMode> sslModes() {
     return switch (protocol) {
-      case MYSQL, POSTGRESQL -> List.of(SslMode.PREFERRED, SslMode.REQUIRED, SslMode.DISABLED);
+      case MYSQL, POSTGRESQL, ORACLE ->
+          List.of(SslMode.PREFERRED, SslMode.REQUIRED, SslMode.DISABLED);
       case SQLSERVER -> List.of(SslMode.REQUIRED, SslMode.DISABLED);
       case CLICKHOUSE -> List.of(SslMode.DISABLED, SslMode.REQUIRED);
       case H2, NONE -> List.of();
     };
   }
 
-  /** Table and column names match whatever their case. */
-  public boolean ignoresCase() {
-    return protocol == Protocol.MYSQL || protocol == Protocol.SQLSERVER;
+  /**
+   * Whether a table or column is found by its name written without quotes, in any case. PostgreSQL
+   * and ClickHouse only find lower-case names that way, Oracle only upper-case ones.
+   */
+  public boolean foundUnquoted(String name) {
+    return switch (protocol) {
+      case MYSQL, SQLSERVER, H2 -> true;
+      case ORACLE -> name.equals(name.toUpperCase(Locale.ROOT));
+      default -> name.equals(name.toLowerCase(Locale.ROOT));
+    };
   }
 
   /** Extra connection parameters users may set; everything else is refused. */
@@ -177,6 +198,7 @@ public enum DataSourceType {
       case MYSQL -> MYSQL_PARAMS;
       case POSTGRESQL -> POSTGRES_PARAMS;
       case SQLSERVER -> SQLSERVER_PARAMS;
+      case ORACLE -> ORACLE_PARAMS;
       case CLICKHOUSE -> CLICKHOUSE_PARAMS;
       default -> Set.of();
     };
@@ -201,6 +223,11 @@ public enum DataSourceType {
               + "USE <数据库>;\n"
               + "CREATE USER bi_reader FOR LOGIN bi_reader WITH DEFAULT_SCHEMA = <schema>;\n"
               + "GRANT SELECT ON SCHEMA::<schema> TO bi_reader;";
+      case ORACLE ->
+          "CREATE USER bi_reader IDENTIFIED BY \"<密码>\";\n"
+              + "GRANT CREATE SESSION TO bi_reader;\n"
+              + "-- 对需要分析的每张表或视图执行\n"
+              + "GRANT SELECT ON <schema>.<表名> TO bi_reader;";
       case CLICKHOUSE ->
           "CREATE USER bi_reader IDENTIFIED BY '<密码>';\n" + "GRANT SELECT ON <数据库>.* TO bi_reader;";
       default -> "";

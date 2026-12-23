@@ -13,6 +13,7 @@ import org.apache.calcite.sql.dialect.ClickHouseSqlDialect;
 import org.apache.calcite.sql.dialect.H2SqlDialect;
 import org.apache.calcite.sql.dialect.MssqlSqlDialect;
 import org.apache.calcite.sql.dialect.MysqlSqlDialect;
+import org.apache.calcite.sql.dialect.OracleSqlDialect;
 import org.apache.calcite.sql.dialect.PostgresqlSqlDialect;
 import org.apache.calcite.sql.dialect.StarRocksSqlDialect;
 import org.checkerframework.checker.nullness.qual.Nullable;
@@ -69,6 +70,21 @@ final class GatewayDialects {
         }
       };
 
+  private static final SqlDialect ORACLE =
+      new OracleSqlDialect(OracleSqlDialect.DEFAULT_CONTEXT) {
+        @Override
+        public void quoteStringLiteral(StringBuilder buf, @Nullable String charset, String val) {
+          // Calcite writes Chinese as U&'...', which Oracle does not read.
+          buf.append('\'').append(val.replace("'", "''")).append('\'');
+        }
+
+        @Override
+        public StringBuilder quoteIdentifier(StringBuilder buf, String val) {
+          // Between quotes only the exact name is found, and names are kept in upper case.
+          return super.quoteIdentifier(buf, val.toUpperCase(Locale.ROOT));
+        }
+      };
+
   private GatewayDialects() {}
 
   /** The dialect of a data source's semantic dialect name. */
@@ -78,6 +94,7 @@ final class GatewayDialects {
       case "starrocks", "doris" -> STARROCKS;
       case "mysql" -> MYSQL;
       case "sqlserver" -> SQLSERVER;
+      case "oracle" -> ORACLE;
       case "clickhouse" -> CLICKHOUSE;
       default -> H2SqlDialect.DEFAULT;
     };

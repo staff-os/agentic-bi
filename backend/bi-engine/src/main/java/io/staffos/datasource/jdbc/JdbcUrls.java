@@ -9,7 +9,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Validates connection settings and builds JDBC URLs from them. Users never type a JDBC URL: every
@@ -21,6 +23,11 @@ public final class JdbcUrls {
   private static final Pattern HOST =
       Pattern.compile("^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$");
   private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9_$-]{1,64}$");
+
+  /** Oracle service names usually carry a domain, e.g. {@code orclpdb1.example.com}. */
+  private static final Pattern SERVICE =
+      Pattern.compile("^[A-Za-z0-9_$](?:[A-Za-z0-9_$.-]{0,126}[A-Za-z0-9_$])?$");
+
   private static final Pattern PARAM_VALUE = Pattern.compile("^[A-Za-z0-9_./:+-]{0,128}$");
   private static final int MAX_USER = 128;
   private static final int MAX_TIMEOUT = 120;
@@ -65,7 +72,11 @@ public final class JdbcUrls {
       }
     }
     String database = s.database();
-    if (database == null || !NAME.matcher(database).matches()) {
+    if (type.protocol() == DataSourceType.Protocol.ORACLE) {
+      if (database == null || !SERVICE.matcher(database).matches()) {
+        throw invalid("database", "服务名只能包含字母、数字、下划线、$、点和 -，最长 128 位");
+      }
+    } else if (database == null || !NAME.matcher(database).matches()) {
       throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
     }
     String schema = s.schema();
@@ -102,9 +113,45 @@ public final class JdbcUrls {
       case MYSQL -> mysql(s);
       case POSTGRESQL -> postgres(s);
       case SQLSERVER -> sqlServer(s);
+      case ORACLE -> "jdbc:oracle:thin:@//" + s.host() + ":" + s.port() + "/" + s.database();
       case CLICKHOUSE -> clickHouse(s);
       case H2 -> "jdbc:h2:mem:" + s.database() + ";IFEXISTS=TRUE";
       case NONE -> throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 暂不支持，敬请期待");
+    };
+  }
+
+  /** What the driver takes beside the URL, the account included. */
+  public static Properties properties(
+      DataSourceType type, ConnectionSettings s, @Nullable String password) {
+    Properties p = new Properties();
+    if (type.protocol() == DataSourceType.Protocol.ORACLE) {
+      p.putAll(s.params());
+      // Ten rows a round trip by default.
+      p.putIfAbsent("defaultRowPrefetch", "200");
+      String encryption = oracleEncryption(s.sslMode());
+      p.setProperty("oracle.net.encryption_client", encryption);
+      p.setProperty("oracle.net.crypto_checksum_client", encryption);
+      p.setProperty("oracle.net.CONNECT_TIMEOUT", String.valueOf(s.timeoutSeconds() * 1000));
+      p.setProperty("v$session.program", "bi-platform");
+      // Times come back as java.sql.Timestamp instead of a class of the driver.
+      p.setProperty("oracle.jdbc.J2EE13Compliant", "true");
+      // A text is compared with a CHAR column without regard to the blanks it is filled up with.
+      p.setProperty("fixedString", "true");
+    }
+    p.setProperty("user", s.user());
+    p.setProperty("password", password == null ? "" : password);
+    return p;
+  }
+
+  /** Oracle's own network encryption, which needs no certificate on either side. */
+  private static String oracleEncryption(@Nullable SslMode mode) {
+    if (mode == null) {
+      return "REQUESTED";
+    }
+    return switch (mode) {
+      case DISABLED -> "REJECTED";
+      case PREFERRED -> "REQUESTED";
+      case REQUIRED -> "REQUIRED";
     };
   }
 
