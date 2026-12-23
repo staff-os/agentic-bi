@@ -41,15 +41,16 @@ final class ReportPlanning {
       SemanticModel model,
       Scope scope,
       Map<String, Object> options) {
-    Map<String, Object> vars = period(f);
-    boolean weekly = skill.name().equals("weekly-business-report");
+    boolean report = skill.name().equals("weekly-business-report");
+    ReportPeriod every = ReportPeriod.of(options);
+    Map<String, Object> vars = report ? period(every) : period(f);
     List<String> metrics =
         options.containsKey("metrics")
             ? keys(options, "metrics", 10)
             : f == null ? List.of() : f.metrics();
     var filters = f == null ? Map.<String, List<String>>of() : f.filters();
     var excluded = f == null ? Map.<String, List<String>>of() : f.excluded();
-    if (weekly && metrics.isEmpty() && !options.containsKey("metrics")) {
+    if (report && metrics.isEmpty() && !options.containsKey("metrics")) {
       metrics =
           model.metrics().stream()
               .filter(m -> SemanticSearch.queryable(model, m, scope))
@@ -75,7 +76,7 @@ final class ReportPlanning {
     vars.put("dimension_names", dimensionNames(model, dims));
     vars.put("template", template);
     vars.put("dimensions", template.equals("summary") ? List.of() : dims);
-    String title = String.valueOf(options.getOrDefault("title", "经营周报")).strip();
+    String title = String.valueOf(options.getOrDefault("title", every.title())).strip();
     if (title.isEmpty() || title.length() > 100 || title.contains("\r") || title.contains("\n")) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "报告标题应为 1–100 个字符");
     }
@@ -119,6 +120,14 @@ final class ReportPlanning {
     vars.put("end", dates == null ? null : dates.end().toString());
     vars.put("compare", compare);
     vars.put("compare_label", Fmt.compare(compare));
+    return vars;
+  }
+
+  private static Map<String, Object> period(ReportPeriod every) {
+    Map<String, Object> vars = new LinkedHashMap<>();
+    vars.put("range", every.range());
+    vars.put("compare", every.compare());
+    vars.put("compare_label", Fmt.compare(every.compare()));
     return vars;
   }
 

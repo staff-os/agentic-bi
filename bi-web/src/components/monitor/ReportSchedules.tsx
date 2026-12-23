@@ -3,13 +3,22 @@ import { Button } from '@heroui/react'
 import {
   api,
   type ReportBasis,
+  type ReportPeriod,
   type ReviewItem,
   type Schedule,
   type MailStatus,
   type ReportRun,
 } from '../../lib/api'
 import { shortTime, type ChannelKey, type Recipient } from '../../lib/monitor'
-import { DELIVERY_STATE, channelLabel, decisionText, targetProblem } from '../../lib/reports'
+import {
+  DELIVERY_STATE,
+  REPORT_PERIODS,
+  channelLabel,
+  decisionText,
+  reportCadence,
+  reportCron,
+  targetProblem,
+} from '../../lib/reports'
 import type { Catalog } from '../../lib/types'
 import { Field } from '../Field'
 import { BiSelect } from '../ui'
@@ -17,6 +26,7 @@ import { ChannelChoice, RecipientPicker } from './RecipientPicker'
 import { ReportRuns } from './ReportDelivery'
 
 const days = ['一', '二', '三', '四', '五', '六', '日']
+const dates = Array.from({ length: 28 }, (_, i) => String(i + 1))
 const codes = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
 type History = { id: string; runs: ReportRun[]; mail: MailStatus[] }
 
@@ -38,6 +48,8 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
   const [channels, setChannels] = useState<ChannelKey[]>(['email'])
   const [basis, setBasis] = useState<ReportBasis>('recipient')
   const [switching, setSwitching] = useState('')
+  const [period, setPeriod] = useState<ReportPeriod>('week')
+  const [hold, setHold] = useState(true)
   const own = basis === 'recipient'
   const mail = channels.includes('email')
   useEffect(() => {
@@ -72,10 +84,10 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
     catalog?.dimensions.find((d) => d.key === key)?.name ??
     key
   return (
-    <section aria-label="经营周报" className="flex min-w-0 flex-col gap-4 text-sm">
+    <section aria-label="经营报告" className="flex min-w-0 flex-col gap-4 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted">
-          生成上周报告，审查通过后按所选渠道投递。默认按每位接收人自己的数据权限生成。
+          按日、周或月生成报告，审查通过后按所选渠道投递。默认按每位接收人自己的数据权限生成。
         </p>
         <Button
           size="sm"
@@ -86,7 +98,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
             setError('')
           }}
         >
-          {create ? '取消新建' : '新建周报'}
+          {create ? '取消新建' : '新建报告'}
         </Button>
       </div>
       <details className="rounded-xl border border-separator bg-surface p-4">
@@ -129,12 +141,11 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
       {create && catalog && (
         <div className="form-layout">
           <form
-            aria-label="新建周报"
+            aria-label="新建报告"
             onSubmit={(e) => {
               e.preventDefault()
               const data = new FormData(e.currentTarget)
               const value = (key: string) => String(data.get(key) ?? '').trim()
-              const [h, m] = value('time').split(':')
               if (!metrics.length) {
                 setError('请至少选择一个指标')
                 return
@@ -156,12 +167,14 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
                       : [],
                   channels,
                   members: own || channels.some((c) => c !== 'email') ? members : [],
-                  cron: ['0', Number(m), Number(h), '*', '*', value('day')].join(' '),
+                  cron: reportCron(period, value('day'), value('time')),
                   variables: {
                     title: value('title'),
                     template: detail ? 'detail' : 'summary',
                     metrics,
                     dimensions: detail ? dims : [],
+                    period,
+                    hold,
                   },
                 })
                 setCreate(false)
@@ -171,21 +184,39 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
                 setMembers([])
                 setChannels(['email'])
                 setBasis('recipient')
+                setPeriod('week')
+                setHold(true)
               })
             }}
           >
             <fieldset disabled={busy}>
               <legend>报告内容</legend>
               <div className="bi-form-grid-2">
-                <Field label="周报标题">
+                <Field label="报告标题">
                   {(id) => (
                     <input
                       id={id}
                       required
                       maxLength={100}
                       name="title"
-                      placeholder="例如设备运行周报"
+                      placeholder="例如设备运行报告"
                     />
+                  )}
+                </Field>
+                <Field label="报告周期" hint={REPORT_PERIODS[period].covers}>
+                  {(id, h) => (
+                    <BiSelect
+                      id={id}
+                      aria-describedby={h}
+                      value={period}
+                      onChange={(e) => setPeriod(e.target.value as ReportPeriod)}
+                    >
+                      {Object.entries(REPORT_PERIODS).map(([key, p]) => (
+                        <option key={key} value={key}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </BiSelect>
                   )}
                 </Field>
                 <Field label="报告模板">
@@ -254,21 +285,33 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
             <fieldset disabled={busy}>
               <legend>发送安排</legend>
               <div className="bi-form-grid-2">
-                <Field label="发送日">
-                  {(id) => (
-                    <BiSelect id={id} name="day">
-                      {codes.map((day, i) => (
-                        <option key={day} value={day}>
-                          每周{days[i]}
-                        </option>
-                      ))}
-                    </BiSelect>
-                  )}
-                </Field>
+                {period !== 'day' && (
+                  <Field label="发送日">
+                    {(id) => (
+                      <BiSelect key={period} id={id} name="day">
+                        {period === 'week'
+                          ? codes.map((day, i) => (
+                              <option key={day} value={day}>
+                                每周{days[i]}
+                              </option>
+                            ))
+                          : dates.map((d) => (
+                              <option key={d} value={d}>
+                                每月 {d} 日
+                              </option>
+                            ))}
+                      </BiSelect>
+                    )}
+                  </Field>
+                )}
                 <Field label="发送时间（北京时间）">
                   {(id) => <input id={id} name="time" type="time" defaultValue="09:00" required />}
                 </Field>
               </div>
+              <label className="bi-choice">
+                <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+                数据未更新时最多等 4 小时，到时仍未更新则照发并注明
+              </label>
             </fieldset>
             <fieldset disabled={busy}>
               <legend>接收人与渠道</legend>
@@ -316,11 +359,11 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
                 />
                 {channels.some((c) => c !== 'email') && (
                   <p className="text-xs text-muted">
-                    企业消息只包含摘要和站内链接，完整周报需登录后查看。
+                    企业消息只包含摘要和站内链接，完整报告需登录后查看。
                   </p>
                 )}
                 {mail && !own && (
-                  <Field label="收件邮箱" hint="多个地址用逗号分隔，邮件包含完整周报。">
+                  <Field label="收件邮箱" hint="多个地址用逗号分隔，邮件包含完整报告。">
                     {(id, h) => (
                       <input
                         id={id}
@@ -335,7 +378,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
               </div>
             </fieldset>
             <Button type="submit" size="sm" variant="primary" isDisabled={busy}>
-              保存周报
+              保存报告
             </Button>
           </form>
         </div>
@@ -347,7 +390,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
       )}
       {!list.length && !create && !error && (
         <p className="py-8 text-center text-muted">
-          暂无经营周报。新建周报后，可在这里查看运行和投递记录。
+          暂无经营报告。新建报告后，可在这里查看运行和投递记录。
         </p>
       )}
       {list.map((s) => (
@@ -362,6 +405,10 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
             </span>
           </div>
           <p className="text-xs">
+            {[REPORT_PERIODS[s.variables.period ?? 'week'].name, reportCadence(s.cron)]
+              .filter(Boolean)
+              .join(' · ')}
+            {' · '}
             {s.variables.metrics.map(label).join('、')}
             {s.variables.dimensions.length
               ? ' · 按' + s.variables.dimensions.map(label).join('、') + '拆解'
@@ -453,7 +500,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
           </div>
           {confirm === s.id && (
             <div className="flex items-center gap-2">
-              <span>删除「{s.name}」？已入队的消息仍将投递，周报全文会一并删除。</span>
+              <span>删除「{s.name}」？已入队的消息仍将投递，报告全文会一并删除。</span>
               <Button
                 size="sm"
                 isDisabled={busy}
@@ -536,7 +583,7 @@ function ReviewRow({
             : '已批准重新生成'}
       </h4>
       <p className="bi-num text-xs text-muted">
-        {item.recipient ? `${item.recipient} 的周报 · ${item.owner} 创建` : item.owner} ·{' '}
+        {item.recipient ? `${item.recipient} 的报告 · ${item.owner} 创建` : item.owner} ·{' '}
         {shortTime(item.createdAt)}
       </p>
       {item.issues.length > 0 && <p>{item.issues.join('；')}</p>}

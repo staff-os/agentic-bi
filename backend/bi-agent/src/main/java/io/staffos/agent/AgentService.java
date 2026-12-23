@@ -490,7 +490,9 @@ public final class AgentService {
       clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
       return;
     }
-    Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
+    Map<String, Object> vars =
+        planning.variables(
+            skill, frame, model, scope, Map.of("period", ReportPeriod.asked(message).key()));
     TaskGraph graph = planner.plan(skill, vars);
     boolean manual = preview || skill.requiresConfirmation();
     boolean controlled = !manual && skill.name().equals("anomaly-attribution");

@@ -481,6 +481,7 @@ function query(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : ''
 }
 
+export type ReportPeriod = 'day' | 'week' | 'month'
 export type ReportBasis = 'recipient' | 'owner'
 export interface Schedule {
   id: string
@@ -499,7 +500,16 @@ export interface Schedule {
   /** Addresses without an account that an administrator still has to approve. */
   unapproved: string[]
   canApprove: boolean
-  variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
+  variables: {
+    metrics: string[]
+    dimensions: string[]
+    title: string
+    template: string
+    /** Absent for weekly reports. */
+    period?: ReportPeriod
+    /** Waits up to 4 hours for late data. */
+    hold?: boolean
+  }
 }
 export interface ReviewItem {
   id: string

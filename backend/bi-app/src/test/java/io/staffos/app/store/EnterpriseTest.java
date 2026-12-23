@@ -130,7 +130,7 @@ class EnterpriseTest {
     push.send("t", "alice", Channel.WEBHOOK, "周报", "增长 5%", 2, "rep_1");
     var hook = json.readTree(received.get("/hook"));
     assertThat(hook.path("link").asString()).isEqualTo("https://bi.example.com/?report=rep_1");
-    assertThat(received.get("/hook")).contains("经营周报").doesNotContain("alice", "5%");
+    assertThat(received.get("/hook")).contains("经营报告").doesNotContain("alice", "5%");
 
     // 没有访问地址时不发送缺少链接的周报
     received.clear();

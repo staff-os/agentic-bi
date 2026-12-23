@@ -39,6 +39,13 @@ Feature: File sources and weekly reports
       | light |
       | dark  |
 
+  @report-period
+  Scenario: A daily report covers yesterday
+    Given I am signed in as "alice"
+    When I schedule the daily report "E2E 日报" by "渠道"
+    And I run the weekly report "E2E 日报"
+    Then my copy of the report "E2E 日报" should be about "昨天"
+
   @report-recipient
   Scenario: Each recipient opens only their own weekly report
     Given I am signed in as "sam"

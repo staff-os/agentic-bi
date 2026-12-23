@@ -105,7 +105,7 @@ public class ReportRecipients {
   private List<String> usable(String tenant, List<Channel> selected, Set<String> users) {
     boolean external = selected.stream().anyMatch(Channel::external);
     if (external && !pushReady()) {
-      throw invalid("管理员尚未配置站内链接的访问地址，暂不能推送周报");
+      throw invalid("管理员尚未配置站内链接的访问地址，暂不能推送报告");
     }
     if (users.isEmpty() || users.size() > MAX_MEMBERS) {
       throw invalid(
@@ -231,7 +231,7 @@ public class ReportRecipients {
         }
       }
       if (c == null) {
-        throw invalid("周报不支持所选的投递渠道");
+        throw invalid("报告不支持所选的投递渠道");
       }
       out.add(c);
     }

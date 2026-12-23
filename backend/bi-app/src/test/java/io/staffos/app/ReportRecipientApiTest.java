@@ -86,7 +86,7 @@ class ReportRecipientApiTest extends ApiTestSupport {
     // alice 独用机器人，消息带结论。bob 的机器人还绑定了其他人，只发提醒
     String conclusion = east.lines().findFirst().orElseThrow();
     assertThat(pushed("alice")).startsWith(conclusion.substring(0, 20));
-    assertThat(pushed("bob")).isEqualTo("bob 的周报已生成，请登录智析 BI 查看。");
+    assertThat(pushed("bob")).isEqualTo("bob 的报告已生成，请登录智析 BI 查看。");
     drop(sam, plan);
   }
 
@@ -105,7 +105,7 @@ class ReportRecipientApiTest extends ApiTestSupport {
               .andReturn()
               .getResponse()
               .getContentAsString(StandardCharsets.UTF_8);
-      assertThat(refused).contains("数据权限在周报生成后有调整").doesNotContain("华东");
+      assertThat(refused).contains("数据权限在报告生成后有调整").doesNotContain("华东");
       Map<String, String> again = reports(body(as(post(BASE + "/" + plan + "/run"), ada)));
       assertThat((String) JsonPath.read(open("alice", again.get("alice")), "$.body"))
           .isNotEqualTo(before);
@@ -130,7 +130,7 @@ class ReportRecipientApiTest extends ApiTestSupport {
             "$.id");
     String run = body(as(post(BASE + "/" + plan + "/run"), sam));
     assertThat(states(run)).containsEntry("alice", "SKIPPED").containsEntry("sam", "DELIVERED");
-    assertThat(run).contains("无权查看周报所选的指标或维度");
+    assertThat(run).contains("无权查看报告所选的指标或维度");
     drop(sam, plan);
 
     plan = create(sam, "'channels':['email'],'members':['bob']");

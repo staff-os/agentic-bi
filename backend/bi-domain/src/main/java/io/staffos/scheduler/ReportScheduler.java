@@ -33,6 +33,16 @@ public final class ReportScheduler {
   /** A recipient's report that was started this long ago was interrupted. */
   private static final Duration ABANDONED = Duration.ofMinutes(15);
 
+  /** How long a report waits for late data before it goes out with a warning. */
+  private static final Duration HOLD = Duration.ofHours(4);
+
+  /** Tells whether the data a report reads is still to be updated. */
+  @FunctionalInterface
+  public interface Lateness {
+    /** Why the data is late, as people read it; null when it is there or cannot be told. */
+    @Nullable String reason(ReportSchedule s);
+  }
+
   public interface Store {
     void create(ReportSchedule s);
 
@@ -103,6 +113,7 @@ public final class ReportScheduler {
   private final DeliveryChannel channel;
   private final Map<String, ReportSchedule> schedules = new ConcurrentHashMap<>();
   private final Map<String, Instant> lastFired = new ConcurrentHashMap<>();
+  private volatile Lateness lateness = s -> null;
   private final List<Delivery> log = new CopyOnWriteArrayList<>();
 
   public ReportScheduler(Clock clock, ReportRunner runner, DeliveryChannel channel) {
@@ -115,6 +126,34 @@ public final class ReportScheduler {
     this.clock = clock;
     this.runner = runner;
     this.channel = channel;
+  }
+
+  public void useLateness(Lateness check) {
+    this.lateness = check;
+  }
+
+  private @Nullable String late(ReportSchedule s) {
+    try {
+      return lateness.reason(s);
+    } catch (RuntimeException e) {
+      // 查不到更新状态时照常运行，不因此漏发。
+      return null;
+    }
+  }
+
+  /** The report, headed by a warning when its data may not be updated yet. */
+  private ReportOutcome compute(ReportSchedule s, @Nullable String member) {
+    ReportOutcome o = runner.run(s, member);
+    String late = o.passed() ? late(s) : null;
+    return late == null
+        ? o
+        : new ReportOutcome(
+            true,
+            o.title(),
+            "数据可能未更新：" + late + "。\n" + o.body(),
+            o.credibility(),
+            o.issues(),
+            o.access());
   }
 
   public ReportSchedule register(ReportSchedule s) {
@@ -220,6 +259,9 @@ public final class ReportScheduler {
         latest = n;
         n = cron.next(latest);
       }
+      if (s.holds() && now.isBefore(latest.toInstant().plus(HOLD)) && late(s) != null) {
+        continue;
+      }
       if (s.perRecipient()) {
         if (stored().begin(s, previous, latest.toInstant())) {
           begun.put(s.id(), latest.toInstant());
@@ -274,7 +316,7 @@ public final class ReportScheduler {
             .findFirst()
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No schedule " + id));
     if (!stored().reopen(item, clock.instant())) {
-      throw new BiException(ErrorCode.CONFLICT, "这位收件人的周报已重新生成，请刷新记录");
+      throw new BiException(ErrorCode.CONFLICT, "这位收件人的报告已重新生成，请刷新记录");
     }
     compute(s, item);
     return stored().progress(id, firedAt).stream()
@@ -306,7 +348,7 @@ public final class ReportScheduler {
   private void compute(ReportSchedule s, Todo item) {
     String member = item.member();
     try {
-      ReportOutcome outcome = runner.run(s, member);
+      ReportOutcome outcome = compute(s, member);
       if (outcome.passed()) {
         channel.deliver(s, member, outcome, item.firedAt());
       } else {
@@ -329,7 +371,7 @@ public final class ReportScheduler {
   private Delivery run(ReportSchedule s, Instant firedAt) {
     Delivery d;
     try {
-      ReportOutcome outcome = runner.run(s, null);
+      ReportOutcome outcome = compute(s, (String) null);
       if (!outcome.passed()) {
         if (store != null) {
           store.withhold(s.id(), firedAt, null, outcome);

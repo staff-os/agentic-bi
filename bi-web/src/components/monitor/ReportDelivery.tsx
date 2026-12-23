@@ -73,7 +73,7 @@ export function ReportRuns({
                             variant="ghost"
                             onPress={() => setOpen(r.reportId ?? null)}
                           >
-                            查看我的周报
+                            查看我的报告
                           </Button>
                         )}
                       </div>
@@ -150,8 +150,8 @@ export function ReportDialog({ id, onClose }: { id: string; onClose: () => void 
   return (
     <BiDialog
       wide
-      title={report?.title ?? '经营周报'}
-      ariaLabel="周报全文"
+      title={report?.title ?? '经营报告'}
+      ariaLabel="报告全文"
       subtitle={
         report ? `${shortTime(report.firedAt)} 生成 · 按 ${report.owner} 的数据权限计算` : undefined
       }

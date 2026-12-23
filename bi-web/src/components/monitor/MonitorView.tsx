@@ -181,7 +181,7 @@ export function MonitorView({
             ['ALERT', '告警'],
             ['INCIDENT', '异常跟踪'],
             ['SUBSCRIPTION', '订阅'],
-            ['REPORT', '经营周报'],
+            ['REPORT', '经营报告'],
           ] as [MonitorTab, string][]
         ).map(([k, label]) => (
           <button

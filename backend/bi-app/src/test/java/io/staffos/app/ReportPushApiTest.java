@@ -173,7 +173,7 @@ class ReportPushApiTest extends ApiTestSupport {
     queue.dispatch();
     String link = "https://bi.example.com/app/?report=" + report;
     String wecom = text("wecom/sam", "/text/content");
-    assertThat(wecom).contains("推送周报", "GMV", "查看完整周报：" + link);
+    assertThat(wecom).contains("推送周报", "GMV", "查看完整报告：" + link);
     assertThat(text("feishu/sam", "/content/text")).isEqualTo(wecom);
     assertThat(MAILS).hasSize(1);
     assertThat(MAILS.getFirst()).contains("RCPT TO:<sam@example.com>").doesNotContain(link);
@@ -221,7 +221,7 @@ class ReportPushApiTest extends ApiTestSupport {
     queue.dispatch();
     // 未开启详情的机器人只收到提醒和链接
     assertThat(text("wecom/bob", "/text/content"))
-        .contains("有新的经营周报", "?report=" + report)
+        .contains("有新的经营报告", "?report=" + report)
         .doesNotContain("推送周报", "GMV", "%");
     assertThat(MAILS).isEmpty();
     String path = BASE + "/reports/" + report;

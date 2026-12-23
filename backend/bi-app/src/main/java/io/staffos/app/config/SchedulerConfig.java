@@ -1,15 +1,19 @@
 package io.staffos.app.config;
 
 import io.staffos.agent.AgentService;
+import io.staffos.agent.ReportPeriod;
 import io.staffos.agent.SkillRun;
 import io.staffos.app.store.ReportRecipients;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.common.ScopeResolver;
+import io.staffos.freshness.FreshnessService;
 import io.staffos.governance.security.LocalAccount;
 import io.staffos.governance.security.LocalAccountStore;
+import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.ReviewResult;
@@ -26,6 +30,7 @@ import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -60,12 +65,35 @@ public class SchedulerConfig {
           try {
             return report(agent, schedule, scope, access);
           } catch (RuntimeException e) {
-            LOG.warn("Weekly report {} failed for one identity", schedule.id(), e);
+            LOG.warn("Report {} failed for one identity", schedule.id(), e);
             throw e;
           }
         },
         channel,
         store);
+  }
+
+  /** Reports wait for the datasets behind their metrics, up to the end of the reported period. */
+  @Bean
+  SmartInitializingSingleton reportLateness(
+      ReportScheduler scheduler,
+      FreshnessService freshness,
+      SemanticRepository semantics,
+      QueryService queries) {
+    MetricReadiness readiness = new MetricReadiness(freshness, semantics);
+    return () ->
+        scheduler.useLateness(s -> {
+          if (!(s.variables().get("metrics") instanceof List<?> metrics)) {
+            return null;
+          }
+          String range = ReportPeriod.of(s.variables()).range();
+          var check =
+              readiness.check(
+                  s.owner().tenant(),
+                  metrics.stream().map(String::valueOf).toList(),
+                  queries.period(TimeRange.relative(range, null)).end());
+          return check.ready() ? null : check.reason();
+        });
   }
 
   /** The metrics were chosen by the creator, who may see more than this recipient. */
@@ -74,7 +102,7 @@ public class SchedulerConfig {
       agent.reportVariables(schedule.variables(), scope);
     } catch (BiException e) {
       if (e.code() == ErrorCode.INVALID_QUERY || e.code() == ErrorCode.PERMISSION_DENIED) {
-        throw new ReportSkipped("无权查看周报所选的指标或维度，或它们已下线");
+        throw new ReportSkipped("无权查看报告所选的指标或维度，或它们已下线");
       }
       throw e;
     }

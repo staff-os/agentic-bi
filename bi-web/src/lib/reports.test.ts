@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { MailStatus } from './api'
 import type { Recipient } from './monitor'
-import { byChannel, channelLabel, decisionText, reportTarget, targetProblem } from './reports'
+import {
+  byChannel,
+  channelLabel,
+  decisionText,
+  reportCadence,
+  reportCron,
+  reportTarget,
+  targetProblem,
+} from './reports'
 
 const message = (id: number, channel: string, state: string): MailStatus => ({
   id,
@@ -63,12 +71,29 @@ describe('weekly report delivery', () => {
 
   it('says what became of a review', () => {
     expect(decisionText('RUNNING')).toBe('已批准，正在重新生成')
-    expect(decisionText('REJECTED')).toBe('已驳回，周报未发送')
+    expect(decisionText('REJECTED')).toBe('已驳回，报告未发送')
   })
 
   it('reads the report a link asks for', () => {
     expect(reportTarget('?report=rep_1')).toBe('rep_1')
     expect(reportTarget('?report=')).toBeNull()
     expect(reportTarget('?dashboard=db_1')).toBeNull()
+  })
+})
+
+describe('how often a report is sent', () => {
+  it('writes and reads the schedule of each kind', () => {
+    expect(reportCron('day', '', '09:05')).toBe('0 5 9 * * *')
+    expect(reportCron('week', 'FRI', '18:30')).toBe('0 30 18 * * FRI')
+    expect(reportCron('month', '1', '08:00')).toBe('0 0 8 1 * *')
+    expect(reportCadence('0 5 9 * * *')).toBe('每天 09:05')
+    expect(reportCadence('0 30 18 * * FRI')).toBe('每周五 18:30')
+    expect(reportCadence('0 0 8 1 * *')).toBe('每月 1 日 08:00')
+  })
+
+  it('does not guess about schedules written elsewhere', () => {
+    expect(reportCadence('0 */5 9 * * *')).toBe('')
+    expect(reportCadence('0 0 9 * * MON-FRI')).toBe('')
+    expect(reportCadence('0 0 9 L * *')).toBe('')
   })
 })

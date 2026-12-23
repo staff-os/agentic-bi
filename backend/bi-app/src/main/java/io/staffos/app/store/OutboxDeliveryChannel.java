@@ -106,7 +106,7 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
               mail ? null : tenant,
               mail ? recipients.email(tenant, member) : member,
               outcome.title(),
-              mail ? outcome.body() : shared ? member + " 的周报已生成，请登录智析 BI 查看。" : summary(outcome),
+              mail ? outcome.body() : shared ? member + " 的报告已生成，请登录智析 BI 查看。" : summary(outcome),
               report));
       queued.add(shared ? c.label() + "（多人共用机器人，只发提醒）" : c.label());
     }

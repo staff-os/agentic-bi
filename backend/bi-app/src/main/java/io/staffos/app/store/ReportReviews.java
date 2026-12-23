@@ -94,7 +94,7 @@ public class ReportReviews {
   @Transactional
   public Map<String, String> decide(Scope scope, String id, boolean approve, String note) {
     if (!scope.isAdmin()) {
-      throw new BiException(ErrorCode.PERMISSION_DENIED, "仅管理员可复核周报");
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "仅管理员可复核报告");
     }
     if (note == null || note.isBlank() || note.length() > 500) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请填写 1–500 字的复核意见");
@@ -129,7 +129,7 @@ public class ReportReviews {
     }
     String state = recompute(item);
     if (!RETRIED.contains(state)) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "重新生成失败，请检查周报配置和收件人后再试");
+      throw new BiException(ErrorCode.INVALID_REQUEST, "重新生成失败，请检查报告配置和收件人后再试");
     }
     return Map.of("state", state);
   }

@@ -454,6 +454,65 @@ class AgentServiceTest {
     }
   }
 
+  /** 日报看昨天并与上周同一天比较，月报看上月并与再上一个月比较。 */
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({
+    "day, 经营日报, 2026-12-14, 2026-12-14, 2026-12-07",
+    "month, 经营月报, 2026-11-01, 2026-11-30, 2026-10-01"
+  })
+  void reportsCoverADayOrAMonth(
+      String period, String title, String start, String end, String before) {
+    SkillRun run =
+        F.agent.runSkill(
+            "weekly-business-report",
+            Map.of("period", period, "metrics", List.of("gmv"), "dimensions", List.of("channel")),
+            alice);
+    assertThat(run.nodes()).allMatch(n -> n.status() == NodeStatus.DONE);
+    assertThat(run.report().title()).isEqualTo(title);
+    assertThat(run.report().evidence())
+        .isNotEmpty()
+        .allSatisfy(e -> assertThat(e.period()).hasToString(start + " ~ " + end));
+    assertThat(run.review().passed()).isTrue();
+    var lineage =
+        (io.staffos.query.result.Lineage)
+            new io.staffos.agent.tool.MetricChangeTool(F.queries, 0.03, 0.002)
+                .run(
+                    new io.staffos.agent.tool.ToolCall(
+                        "kpi", run.nodes().getFirst().params(), alice, null, Map.of()))
+                .data()
+                .get("lineage");
+    var base = lineage.resolvedTime().compare().values().iterator().next();
+    assertThat(base.start()).hasToString(before);
+  }
+
+  @Test
+  void theQuestionSaysWhichReport() {
+    String sid = F.agent.createSession(alice, "日报").id();
+    assertThat(review(turn(sid, "昨天GMV按渠道生成日报", alice)).passed()).isTrue();
+    assertThat(review(turn(sid, "上月GMV按渠道生成经营月报", alice)).passed()).isTrue();
+    assertThat(ReportPeriod.asked("12月7日到12月13日报告")).isEqualTo(ReportPeriod.WEEK);
+    assertThat(ReportPeriod.asked("上月报废数量报告")).isEqualTo(ReportPeriod.WEEK);
+    assertThatThrownBy(
+            () -> F.agent.runSkill("weekly-business-report", Map.of("period", "year"), alice))
+        .hasMessageContaining("日报、周报和月报");
+  }
+
+  /** 数据还没到时不能写成 0 和下降 100%。 */
+  @Test
+  void aPeriodWithoutDataIsSaidNotCountedAsZero() {
+    AgentFixture f = new AgentFixture();
+    new org.springframework.jdbc.core.JdbcTemplate(f.warehouse)
+        .update("DELETE FROM fct_trade_di WHERE dt = DATE '2026-12-14'");
+    SkillRun run =
+        f.agent.runSkill(
+            "weekly-business-report",
+            Map.of("period", "day", "metrics", List.of("gmv"), "dimensions", List.of("channel")),
+            alice);
+    assertThat(run.report().conclusion()).contains("昨天GMV没有数据，无法判断变化").doesNotContain("100", "为 0");
+    assertThat(run.report().claims().toString()).doesNotContain("贡献了", "100.0%");
+    assertThat(run.review().passed()).isTrue();
+  }
+
   /** 周报固定统计上周。问题要求别的日期时，审查必须指出报告答非所问。 */
   @Test
   void aReportOverOtherDatesThanAskedFailsReview() {

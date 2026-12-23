@@ -1,6 +1,7 @@
 package io.staffos.app.web;
 
 import io.staffos.agent.AgentService;
+import io.staffos.agent.ReportPeriod;
 import io.staffos.app.store.JdbcReportStore;
 import io.staffos.app.store.MailQueue;
 import io.staffos.app.store.ReportRecipients;
@@ -85,7 +86,8 @@ public class ScheduleController {
    * @param skill scenario skill
    * @param cron cron expression (seconds first)
    * @param zone time zone
-   * @param variables plan variables
+   * @param variables plan variables: metrics, dimensions, template, title, period (day, week when
+   *     absent, or month) and hold (false to send on time even when the data is late)
    * @param recipients e-mail addresses, when e-mail is selected
    * @param channels email, wecom, dingtalk, feishu or webhook; e-mail when absent
    * @param members users who get the report; on the owner's permissions, only those who get the
@@ -200,10 +202,10 @@ public class ScheduleController {
     // the identity, not the effective scope: grants are added again at every run
     Scope scope = CurrentScope.identity();
     if (!io.staffos.monitor.MonitorService.canCreate(CurrentScope.get())) {
-      throw new BiException(ErrorCode.PERMISSION_DENIED, "查看者不能新建周报");
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "查看者不能新建报告");
     }
     if (!"weekly-business-report".equals(req.skill()) || req.name().length() > 100) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "请检查周报名称或类型");
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请检查报告名称或类型");
     }
     Basis basis = basis(req.basis());
     var to = targets.check(scope.tenant(), basis, req.channels(), req.recipients(), req.members());
@@ -211,16 +213,19 @@ public class ScheduleController {
     var requestOptions = new java.util.LinkedHashMap<>(options);
     requestOptions.putIfAbsent("title", req.name());
     var validated = agent.reportVariables(requestOptions, CurrentScope.get());
-    Map<String, Object> vars =
-        Map.of(
-            "metrics",
-            validated.get("metrics"),
-            "dimensions",
-            validated.get("dimensions"),
-            "template",
-            options.getOrDefault("template", "detail"),
-            "title",
-            validated.get("title"));
+    Map<String, Object> vars = new java.util.LinkedHashMap<>();
+    vars.put("metrics", validated.get("metrics"));
+    vars.put("dimensions", validated.get("dimensions"));
+    vars.put("template", options.getOrDefault("template", "detail"));
+    vars.put("title", validated.get("title"));
+    ReportPeriod period = ReportPeriod.of(options);
+    if (period != ReportPeriod.WEEK) {
+      vars.put("period", period.key());
+    }
+    // 数据没有更新时最多等 4 小时；接口可以传 false 关闭。
+    if (!Boolean.FALSE.equals(options.get("hold"))) {
+      vars.put("hold", true);
+    }
     ReportSchedule s =
         scheduler.register(
             new ReportSchedule(
@@ -248,7 +253,7 @@ public class ScheduleController {
     if (OWNER.equals(name)) {
       return Basis.OWNER;
     }
-    throw new BiException(ErrorCode.INVALID_REQUEST, "请选择按谁的数据权限生成周报");
+    throw new BiException(ErrorCode.INVALID_REQUEST, "请选择按谁的数据权限生成报告");
   }
 
   /** Switches a schedule to the recipients' own permissions. There is no way back. */
@@ -318,7 +323,7 @@ public class ScheduleController {
         && access != null
         && !access.equals(permissions.fingerprint(semantics.current(scope), scope))) {
       throw new BiException(
-          ErrorCode.PERMISSION_DENIED, "你的数据权限在周报生成后有调整，旧内容不再显示。下次运行会按当前权限生成，也可以请创建者立即运行。");
+          ErrorCode.PERMISSION_DENIED, "你的数据权限在报告生成后有调整，旧内容不再显示。下次运行会按当前权限生成，也可以请创建者立即运行。");
     }
     return new ReportView(
         report.id(),
@@ -330,7 +335,7 @@ public class ScheduleController {
   }
 
   private static BiException noReport() {
-    return new BiException(ErrorCode.NOT_FOUND, "周报不存在、已删除或无权查看");
+    return new BiException(ErrorCode.NOT_FOUND, "报告不存在、已删除或无权查看");
   }
 
   public record Decision(

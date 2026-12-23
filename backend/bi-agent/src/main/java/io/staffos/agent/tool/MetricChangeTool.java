@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Compares a metric with its comparison period. Metrics change by ratio, except percentages, which
@@ -62,6 +63,7 @@ public final class MetricChangeTool implements AnalysisTool {
     boolean diff = row.containsKey(metric + "_" + compare + "_diff");
     // 不可加的指标不都是百分比，客单价、去重人数仍按比例比较。
     boolean points = diff && "percent".equals(format);
+    boolean empty = row.get(metric) == null;
     double current = num(row.get(metric));
     double previous = num(row.get(metric + "_" + compare + "_prev"));
     String column = metric + "_" + compare;
@@ -69,40 +71,32 @@ public final class MetricChangeTool implements AnalysisTool {
         points
             ? num(row.get(column + "_diff"))
             : diff ? rate(current, previous) : num(row.get(column));
-    Baseline.Gap gap = Baseline.gap(queries, q, metric, compare, r, call.scope());
+    // 本期没有数据时不能按 0 计算，否则会写成下降 100%。
+    Baseline.Gap gap =
+        empty
+            ? new Baseline.Gap("没有数据", false)
+            : Baseline.gap(queries, q, metric, compare, r, call.scope());
     boolean significant =
         gap == null && Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
     String changeText = points ? Fmt.points(change) : Fmt.change(change);
-    // 滚动周期没有约定俗成的起止日，写明实际比较的两段日期。具体日期的名称已经写明本期。
     ResolvedTime time = r.lineage().resolvedTime();
-    ResolvedTime.Period base = time == null ? null : time.compare().get(compare);
-    boolean rolling = range.n() != null && time != null && base != null;
-    boolean stated = rolling || range.start() != null && base != null;
     String summary =
-        String.format(
-            "%s%s为 %s，对比期%s %s，%s %s%s",
-            Fmt.range(range) + (rolling ? dates(time.start(), time.end()) : ""),
-            label,
-            Fmt.number(current, format),
-            stated ? dates(base.start(), base.end()) : "",
-            Fmt.number(previous, format),
-            Fmt.compare(compare),
-            changeText,
-            significant ? "" : "（变化不显著）");
-    if (gap != null) {
-      summary =
-          String.format(
-              "%s%s%s为 %s，%s，无法判断变化",
-              Fmt.range(range),
-              rolling ? dates(time.start(), time.end()) : "",
-              label,
-              Fmt.number(current, format),
-              gap.text());
-    }
+        gap == null
+            ? compared(
+                range,
+                time,
+                compare,
+                label + "为 " + Fmt.number(current, format),
+                Fmt.number(previous, format),
+                changeText + (significant ? "" : "（变化不显著）"))
+            : unknown(
+                period(range, time, compare) + label,
+                empty ? null : Fmt.number(current, format),
+                gap);
     Map<String, Object> evidenceRow = new LinkedHashMap<>();
     evidenceRow.put("metric", metric);
-    evidenceRow.put("current", current);
+    evidenceRow.put("current", empty ? null : current);
     evidenceRow.put("previous", previous);
     evidenceRow.put("change", gap == null ? change : null);
     Evidence evidence =
@@ -115,6 +109,8 @@ public final class MetricChangeTool implements AnalysisTool {
             r.lineage().queryFingerprint(),
             Fmt.period(r.lineage().resolvedTime()));
     Map<String, Object> data = new LinkedHashMap<>(evidenceRow);
+    data.put("current", current);
+    data.put("empty", empty);
     data.put("change", change);
     data.put("label", label);
     data.put("format", format);
@@ -129,6 +125,38 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("freshness", r.freshness());
     boolean halt = !significant && Boolean.parseBoolean(call.param("halt_if_flat", "false"));
     return new ToolOutput(summary, evidence, data, halt);
+  }
+
+  /** 滚动周期没有约定俗成的起止日，写明实际统计的日期。具体日期的名称已经写明本期。 */
+  private static String period(TimeRange range, @Nullable ResolvedTime time, String compare) {
+    boolean rolling = range.n() != null && time != null && time.compare().get(compare) != null;
+    return Fmt.range(range) + (rolling ? dates(time.start(), time.end()) : "");
+  }
+
+  private static String compared(
+      TimeRange range,
+      @Nullable ResolvedTime time,
+      String compare,
+      String current,
+      String previous,
+      String change) {
+    ResolvedTime.Period base = time == null ? null : time.compare().get(compare);
+    boolean stated = base != null && (range.n() != null || range.start() != null);
+    return period(range, time, compare)
+        + current
+        + "，对比期"
+        + (stated ? dates(base.start(), base.end()) : "")
+        + " "
+        + previous
+        + "，"
+        + Fmt.compare(compare)
+        + " "
+        + change;
+  }
+
+  /** 缺少本期或对比期时只陈述有的那部分。 */
+  private static String unknown(String of, @Nullable String current, Baseline.Gap gap) {
+    return of + (current == null ? "没有数据" : "为 " + current + "，" + gap.text()) + "，无法判断变化";
   }
 
   private static double rate(double current, double previous) {

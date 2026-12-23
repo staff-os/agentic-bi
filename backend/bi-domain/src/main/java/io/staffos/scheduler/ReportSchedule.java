@@ -65,6 +65,11 @@ public record ReportSchedule(
     return basis == Basis.RECIPIENT;
   }
 
+  /** Whether it waits for late data; schedules stored before this existed never wait. */
+  public boolean holds() {
+    return Boolean.TRUE.equals(variables.get("hold"));
+  }
+
   public ReportSchedule withEnabled(boolean value) {
     return new ReportSchedule(
         id,

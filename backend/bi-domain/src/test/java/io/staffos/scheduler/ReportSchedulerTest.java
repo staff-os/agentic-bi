@@ -103,6 +103,74 @@ class ReportSchedulerTest {
     assertThat(scheduler.tick()).isEmpty();
   }
 
+  private ReportSchedule holding(String id) {
+    ReportSchedule s = weekly(id, at(14, 10, 0));
+    return new ReportSchedule(
+        s.id(),
+        s.name(),
+        s.owner(),
+        s.skill(),
+        s.cron(),
+        s.zone(),
+        Map.of("hold", true),
+        s.recipients(),
+        s.enabled(),
+        s.createdAt(),
+        s.channels(),
+        s.members(),
+        s.basis(),
+        s.unapproved());
+  }
+
+  @Test
+  void aReportWaitsForLateDataAndThenSaysSo() {
+    AtomicReference<String> late = new AtomicReference<>("交易数据只到 12-19");
+    List<String> bodies = new ArrayList<>();
+    ReportScheduler waiting =
+        new ReportScheduler(
+            clock,
+            (s, m) -> new ReportOutcome(true, "经营周报", "GMV 上升", "HIGH", List.of()),
+            (s, m, o, at) -> {
+              bodies.add(o.body());
+              return new DeliveryChannel.Receipt("rep_1", "已入队");
+            });
+    waiting.useLateness(s -> late.get());
+    waiting.register(holding("h1"));
+    now.set(at(21, 9, 1));
+    assertThat(waiting.tick()).isEmpty();
+    now.set(at(21, 11, 0));
+    assertThat(waiting.tick()).isEmpty();
+    // 数据到了就补发，仍算 9 点那一次。
+    late.set(null);
+    assertThat(waiting.tick())
+        .singleElement()
+        .satisfies(d -> assertThat(d.firedAt()).isEqualTo(at(21, 9, 0)));
+    assertThat(bodies).containsExactly("GMV 上升");
+    // 等满 4 小时仍没有更新，照发并写明。
+    late.set("交易数据只到 12-26");
+    now.set(at(28, 12, 59));
+    assertThat(waiting.tick()).isEmpty();
+    now.set(at(28, 13, 0));
+    assertThat(waiting.tick()).hasSize(1);
+    assertThat(bodies.getLast()).startsWith("数据可能未更新：交易数据只到 12-26。").endsWith("GMV 上升");
+  }
+
+  /** 升级前保存的任务从不等待，查不到更新状态时也照常发送。 */
+  @Test
+  void olderSchedulesAndUnknownFreshnessNeverHoldAReport() {
+    scheduler.useLateness(s -> "未更新");
+    scheduler.register(weekly("old", at(14, 10, 0)));
+    now.set(at(21, 9, 1));
+    assertThat(scheduler.tick()).hasSize(1);
+    scheduler.remove("old");
+    scheduler.useLateness(s -> {
+      throw new IllegalStateException("查询失败");
+    });
+    scheduler.register(holding("new"));
+    now.set(at(28, 9, 1));
+    assertThat(scheduler.tick()).hasSize(1);
+  }
+
   @Test
   void reportsThatFailReviewAreWithheld() {
     scheduler.register(weekly("s3", at(14, 10, 0)));

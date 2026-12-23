@@ -109,6 +109,9 @@ public final class WriteReportTool implements AnalysisTool {
     Map<String, Object> d = out.data();
     String metric = String.valueOf(d.get("metric"));
     Map<String, Object> row = Map.of("metric", metric);
+    if (Boolean.TRUE.equals(d.get("empty"))) {
+      return new Claim(out.summary(), Claim.Kind.FACT, List.of(), List.of(nodeId));
+    }
     Figure current = new Figure("本期", (double) d.get("current"), nodeId, row, "current");
     if (Boolean.FALSE.equals(d.get("comparable"))) {
       return new Claim(out.summary(), Claim.Kind.FACT, List.of(current), List.of());
