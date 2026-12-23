@@ -48,7 +48,6 @@ class UnsupportedConditionsTest {
     "本季度GMV环比, 本季度GMV同比",
     "本季度GMV比上季度, 本季度GMV同比",
     "本季度GMV涨了多少, 本季度GMV同比",
-    "11月1日到11月20日GMV环比, 11月1日到11月20日GMV同比",
     "上周工作日的GMV, 上周的GMV",
     "11月比9月GMV涨了多少, 11月GMV涨了多少",
     "上周其他渠道的GMV, 上周渠道的GMV",

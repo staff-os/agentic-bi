@@ -86,17 +86,25 @@ final class Scorer {
 
   /** Every step of a plan that takes a period has to cover the one the question names. */
   private void window(Question.Window want, JsonNode nodes, List<String> diff) {
-    String expected = period(TimeSpec.TimeRange.relative(want.range(), want.n()));
+    String expected =
+        period(
+            want.start() == null
+                ? TimeSpec.TimeRange.relative(want.range(), want.n())
+                : TimeSpec.TimeRange.absolute(want.start(), want.end()));
     int checked = 0;
     for (JsonNode node : nodes) {
       JsonNode params = node.path("params");
-      if (params.hasNonNull("range")) {
+      if (params.hasNonNull("range") || params.hasNonNull("start")) {
         checked++;
         String got =
             period(
-                TimeSpec.TimeRange.relative(
-                    params.path("range").asString(""),
-                    params.hasNonNull("n") ? params.path("n").asInt() : null));
+                params.hasNonNull("start")
+                    ? TimeSpec.TimeRange.absolute(
+                        LocalDate.parse(params.path("start").asString("")),
+                        LocalDate.parse(params.path("end").asString("")))
+                    : TimeSpec.TimeRange.relative(
+                        params.path("range").asString(""),
+                        params.hasNonNull("n") ? params.path("n").asInt() : null));
         same(node.path("id").asString("") + " 的时间", expected, got, diff);
         if (want.compare() != null && params.hasNonNull("compare")) {
           String compare = params.path("compare").asString("");

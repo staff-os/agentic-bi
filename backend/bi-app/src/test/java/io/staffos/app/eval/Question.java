@@ -51,7 +51,12 @@ record Question(
   record Ask(@Nullable String first, @Nullable String says) {}
 
   /** The period and comparison of an attribution plan, written like in {@link Answer}. */
-  record Window(String range, @Nullable Integer n, @Nullable String compare) {}
+  record Window(
+      @Nullable String range,
+      @Nullable Integer n,
+      @Nullable LocalDate start,
+      @Nullable LocalDate end,
+      @Nullable String compare) {}
 
   private record File(List<Question> questions) {}
 

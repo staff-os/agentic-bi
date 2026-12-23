@@ -1,9 +1,11 @@
 package io.staffos.agent.tool;
 
+import io.staffos.agent.nlq.Dates;
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.review.Period;
+import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -62,6 +64,11 @@ public final class Fmt {
   }
 
   public static String range(TimeRange range) {
+    LocalDate start = range.start();
+    LocalDate end = range.end();
+    if (start != null && end != null) {
+      return new Dates(start, end).label();
+    }
     String text = FrameText.range(range.relative(), range.n());
     return RANGES.getOrDefault(range.relative(), String.valueOf(text));
   }

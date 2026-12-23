@@ -68,17 +68,18 @@ public final class MetricChangeTool implements AnalysisTool {
         gap == null && Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
     String changeText = points ? Fmt.points(change) : Fmt.change(change);
-    // 滚动周期没有约定俗成的起止日，写明实际比较的两段日期。
+    // 滚动周期没有约定俗成的起止日，写明实际比较的两段日期。具体日期的名称已经写明本期。
     ResolvedTime time = r.lineage().resolvedTime();
     ResolvedTime.Period base = time == null ? null : time.compare().get(compare);
     boolean rolling = range.n() != null && time != null && base != null;
+    boolean stated = rolling || range.start() != null && base != null;
     String summary =
         String.format(
             "%s%s为 %s，对比期%s %s，%s %s%s",
             Fmt.range(range) + (rolling ? dates(time.start(), time.end()) : ""),
             label,
             Fmt.number(current, format),
-            rolling ? dates(base.start(), base.end()) : "",
+            stated ? dates(base.start(), base.end()) : "",
             Fmt.number(previous, format),
             Fmt.compare(compare),
             changeText,

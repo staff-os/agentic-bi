@@ -247,10 +247,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
   }
 
-  /** What an analysis plan cannot take over from a question, or null. */
-  public static ParseOutcome.@Nullable Clarify beyondPlans(
-      String question, QuestionFrame frame, LocalDate today) {
-    return Unsupported.inPlan(question, frame, today);
+  /** Refuses a frame that asks for more than an analysis plan can take over. */
+  public static void checkPlan(QuestionFrame frame) {
+    Unsupported.inPlan(frame);
   }
 
   /** Whether the words alone mark a follow-up; such a message never reaches a verified query. */

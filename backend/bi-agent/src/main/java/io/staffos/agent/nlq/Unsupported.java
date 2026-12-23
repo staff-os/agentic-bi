@@ -155,17 +155,9 @@ final class Unsupported {
   // ------------------------------------------------------------------ analysis plans
 
   /**
-   * What an analysis plan cannot take over from a question. Plans run over relative periods and
-   * whole groups.
+   * Refuses what an analysis plan cannot take over from a question: calculated figures and limits.
    */
-  static ParseOutcome.@Nullable Clarify inPlan(String question, QuestionFrame f, LocalDate today) {
-    if (f.dates() != null) {
-      TimePhrases.Range said = TimePhrases.range(question, today);
-      if (said == null || said.dates() == null) {
-        throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用具体日期，请改用“上周”“上个月”等时间范围");
-      }
-      return times("归因分析还不能使用具体日期（「" + said.label() + "」），请改选时间范围：", said.label());
-    }
+  static void inPlan(QuestionFrame f) {
     String calc = f.calc();
     if (calc != null) {
       throw new BiException(
@@ -174,7 +166,6 @@ final class Unsupported {
     if (!f.thresholds().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
     }
-    return null;
   }
 
   // ------------------------------------------------------------------ time
@@ -190,10 +181,8 @@ final class Unsupported {
     }
     String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
     if (compare != null) {
-      TimePhrases.Range range = a.range();
-      boolean dates = range != null && range.dates() != null;
       return replace(
-          (dates ? "这段时间" : "季度和年度") + "还不能和上一期比较（「" + compare + "」），可以改看同比：",
+          "季度和年度还不能和上一期比较（「" + compare + "」），可以改看同比：",
           compare,
           List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
     }

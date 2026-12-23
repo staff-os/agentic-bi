@@ -32,7 +32,7 @@
 | 陌生表问数偏弱 | [220 题追加盲测](model-and-entity-validation.md)最好成绩为答对 55 题、错查 12 题。本次未复跑 |
 | 周报按创建者算权，全员同文（W1-2 已修复） | 修复前 `SchedulerConfig` 只用创建者身份运行一次，`OutboxDeliveryChannel` 把同一正文发给所有人 |
 | `assist` 与 `impact` 行为相同 | [GraphSyncJob](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/GraphSyncJob.java) 中两者走同一分支 |
-| 归因不支持具体日期、计算指标和数值条件 | [Unsupported](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/Unsupported.java) 的 `inPlan` |
+| 归因不支持计算指标和数值条件（具体日期已由 W2-5 支持） | [Unsupported](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/Unsupported.java) 的 `inPlan` |
 | 计算字段只能以表格上看板，交叉表转为普通表格 | [DashboardSpec](../../backend/bi-domain/src/main/java/io/staffos/dashboard/DashboardSpec.java) 只有 kpi、line、bar、table、text |
 
 ### 2.2 需要修正
@@ -135,7 +135,7 @@ W0-2 改变了滚动周期环比和归因的数字，发布说明中需要写明
 | W2-2（已完成） | 按变化排序取前 N | 环比下降最多的十个渠道 | 按变化量新增 `change(m)` | S |
 | W2-3（已完成） | 两个指标的变化条件同时成立 | GMV 增长但订单量下降的渠道 | `having` 可引用对比列，需补编译快照 | S |
 | W2-4（已完成） | 后 N%、翻倍 | GMV 后 10% 的省份 | 新增 `rank_bottom(m)` | S |
-| W2-5 | 归因使用具体日期 | 为什么 12 月 1 日到 7 日下滑 | 已支持，W0-1 完成后放开限制 | S |
+| W2-5（已完成） | 归因使用具体日期 | 为什么 12 月 1 日到 7 日下滑 | 已支持 | S |
 | W2-6 | 节假日与工作日 | 国庆期间 GMV 比去年增长多少 | 需要日历表 | M |
 | W2-7 | 占比的变化 | 各渠道 GMV 占比环比 | 需新增对比期占比，以百分点表示 | M |
 | W2-8 | 连续变化 | 连续三个月下降的省份 | 需新增跨周期窗口计算 | L |

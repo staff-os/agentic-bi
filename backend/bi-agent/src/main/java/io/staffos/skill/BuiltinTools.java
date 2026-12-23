@@ -18,6 +18,8 @@ public final class BuiltinTools implements ToolRegistry {
   public static final String WRITE_REPORT = "write_report";
   public static final String SQL_EXPLORE = "sql_explore";
 
+  private static final Map<String, Object> DAY =
+      Map.of("type", "string", "description", "yyyy-MM-dd; start and end replace range");
   private static final Map<String, Object> COUNT =
       Map.of("type", "integer", "description", "count, required for last_n_* ranges");
 
@@ -34,10 +36,18 @@ public final class BuiltinTools implements ToolRegistry {
         "Compare a metric between a period and its comparison period (wow, mom, yoy, dod, or pop for"
             + " the period of equal length just before).",
         Map.of(
-            "metric", str("metric key"),
-            "range", str("relative range, e.g. last_week"),
-            "n", COUNT,
-            "compare", str("wow | mom | yoy | dod | pop")),
+            "metric",
+            str("metric key"),
+            "range",
+            str("relative range, e.g. last_week"),
+            "n",
+            COUNT,
+            "start",
+            DAY,
+            "end",
+            DAY,
+            "compare",
+            str("wow | mom | yoy | dod | pop")),
         List.of("metric"));
     add(
         DIMENSION_DRILLDOWN,
@@ -47,12 +57,24 @@ public final class BuiltinTools implements ToolRegistry {
             "dimension", str("dimension key"),
             "range", str("relative range"),
             "n", COUNT,
+            "start", DAY,
+            "end", DAY,
             "compare", str("wow | mom | yoy | dod | pop")),
         List.of("metric", "dimension"));
     add(
         EVENT_RECALL,
         "Find business events (campaigns, incidents, releases) that overlap a period and metric.",
-        Map.of("metric", str("metric key"), "range", str("relative range"), "n", COUNT),
+        Map.of(
+            "metric",
+            str("metric key"),
+            "range",
+            str("relative range"),
+            "n",
+            COUNT,
+            "start",
+            DAY,
+            "end",
+            DAY),
         List.of("metric"));
     add(
         WRITE_REPORT,

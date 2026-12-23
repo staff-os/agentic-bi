@@ -478,13 +478,8 @@ public final class AgentService {
         parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
-      ParseOutcome.Clarify beyond =
-          intent == Intent.ANALYSIS
-              ? RuleBasedQuestionParser.beyondPlans(message, frame, queries.today())
-              : null;
-      if (beyond != null) {
-        clarify(sessionId, message, beyond);
-        return;
+      if (intent == Intent.ANALYSIS) {
+        RuleBasedQuestionParser.checkPlan(frame);
       }
     } else if (intent == Intent.ANALYSIS
         || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
@@ -695,7 +690,7 @@ public final class AgentService {
     List<String> reset = st.graph().edit(nodeId, params);
     reset.forEach(st.outputs()::remove);
     st.outputs().remove(nodeId);
-    if (params.containsKey("range") || params.containsKey("n")) {
+    if (TaskGraph.PERIOD.stream().anyMatch(params::containsKey)) {
       // 用户主动改了日期，原问题的时间不再适用；各步之间仍须一致。
       st = st.askedFor(null);
       plans.put(planId, st);

@@ -269,7 +269,7 @@ class ConditionsTest {
   void aNewPeriodBringsItsOwnComparison() {
     QuestionFrame wow = ask("上周GMV环比");
     assertThat(then(wow, "那11月呢").compare()).isEqualTo("mom");
-    assertThat(then(wow, "那三季度呢").compare()).isNull();
+    assertThat(then(wow, "那三季度呢").compare()).isEqualTo("pop");
     assertThat(then(ask("上周GMV同比"), "那三季度呢").compare()).isEqualTo("yoy");
     assertThat(then(ask("11月GMV"), "看环比").compare()).isEqualTo("mom");
   }
@@ -281,9 +281,12 @@ class ConditionsTest {
   }
 
   @Test
-  void analysisPlansTakeExclusionsButAskAboutDates() {
-    Map<String, Object> ask = last("为什么11月华东GMV下滑了", EventType.CLARIFICATION);
-    assertThat((String) ask.get("question")).contains("归因分析", "「11月」");
+  void analysisPlansTakeExclusionsAndDatesButNotLimits() {
+    assertThat(last("为什么11月华东GMV下滑了", EventType.PLAN_PROPOSED).get("understood"))
+        .asString()
+        .contains("2026年11月");
+    assertThat((String) last("为什么国庆期间GMV下滑了", EventType.CLARIFICATION).get("question"))
+        .contains("国庆");
     assertThat(last("为什么上周除了华东以外GMV下滑了", EventType.PLAN_PROPOSED).get("understood"))
         .asString()
         .contains("大区：不含华东");

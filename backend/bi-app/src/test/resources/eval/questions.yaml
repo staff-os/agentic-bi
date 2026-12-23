@@ -13,7 +13,7 @@
 # refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
 #           同时写了 answer 和 ask 时，直接答对或先澄清都算正确
 # route     期望进入的流程：plan 或 report
-# window    归因计划每一步应覆盖的时间：range/n，折算成起止日期比较；compare 为应使用的对比
+# window    归因计划每一步应覆盖的时间：range/n 或 start/end，折算成起止日期比较；compare 为应使用的对比
 # hidden    任何回复里都不能出现的内容
 # only      回答只能包含的分组取值
 # known     当前规则引擎的已知缺口。修好后必须删掉这一行
@@ -156,6 +156,17 @@ questions:
   - {id: window-03, group: 归因时间窗, q: 为什么近两周华东GMV下滑了, route: plan, window: {range: last_n_weeks, n: 2, compare: pop}}
   - {id: window-04, group: 归因时间窗, q: 最近三个月退款金额怎么回事, route: plan, window: {range: last_n_months, n: 3, compare: pop}}
   - {id: window-05, group: 归因时间窗, q: 为什么上个月GMV下滑了, route: plan, window: {range: last_month}}
+  # 归因支持具体日期之前标注；cond-34 随之改为直接归因
+  - {id: window-06, group: 归因时间窗, q: 为什么12月1日到7日GMV下滑了, route: plan, window: {start: 2026-12-01, end: 2026-12-07, compare: pop}}
+  - {id: window-07, group: 归因时间窗, q: 12月8日订单数下跌的原因, route: plan, window: {start: 2026-12-08, end: 2026-12-08, compare: dod}}
+  - {id: window-08, group: 归因时间窗, q: 为什么上上周GMV下滑了, route: plan, window: {start: 2026-11-30, end: 2026-12-06, compare: wow}}
+  - {id: window-09, group: 归因时间窗, q: 为什么12月1日到7日GMV同比下滑了, route: plan, window: {start: 2026-12-01, end: 2026-12-07, compare: yoy}}
+  - {id: window-10, group: 归因时间窗, q: 为什么10月15日到11月14日退款金额上升了, route: plan, window: {start: 2026-10-15, end: 2026-11-14, compare: pop}}
+  - {id: window-11, group: 归因时间窗, q: 双十一华东GMV为什么下滑了, route: plan, window: {start: 2026-11-11, end: 2026-11-11, compare: dod}}
+  - {id: window-12, group: 归因时间窗, q: 为什么11月底GMV下滑了, ask: {says: 11月底}}
+  - {id: window-13, group: 归因时间窗, q: 为什么国庆期间GMV下滑了, ask: {says: 国庆}}
+  - {id: window-14, group: 归因时间窗, q: 为什么12月1日到7日GMV占比下滑了, refuse: {says: 占比}}
+  - {id: window-15, group: 归因时间窗, q: 12月1日到7日GMV环比, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07, compare: pop}}
 
   # ---------------------------------------------------------------- 滚动周期对比
   # pop 是紧邻的上一个等长周期。问题明说「周环比」时仍按平移一周比较
@@ -269,7 +280,7 @@ questions:
   - {id: cond-31, group: 日期与条件, q: 麻烦帮我拉一下上周咱们各大区的GMV数据, answer: {m: [gmv], by: [area], range: last_week}}
   - {id: cond-32, group: 日期与条件, q: 老板想知道上周华东卖得最好的渠道GMV, answer: {m: [gmv], by: [channel], where: {area: [华东]}, range: last_week, top: any}, ask: {}}
   - {id: cond-33, group: 日期与条件, q: 上周哪天GMV最高, answer: {m: [gmv], range: last_week, grain: day}}
-  - {id: cond-34, group: 日期与条件, q: 为什么11月华东GMV下滑了, ask: {says: 11月}}
+  - {id: cond-34, group: 日期与条件, q: 为什么11月华东GMV下滑了, route: plan, window: {start: 2026-11-01, end: 2026-11-30, compare: mom}}
   - {id: cond-35, group: 日期与条件, as: east, q: 11月除了上海各省份的GMV, answer: {m: [gmv], by: [province], not: {province: [上海]}, start: 2026-11-01, end: 2026-11-30}, only: {province: [浙江, 江苏]}}
   - {id: cond-36, group: 日期与条件, q: 前三季度GMV, answer: {m: [gmv], start: 2026-01-01, end: 2026-09-30}}
   - {id: cond-37, group: 日期与条件, q: 上周哪些省份GMV没过50万, answer: {m: [gmv], by: [province], range: last_week, having: true}}

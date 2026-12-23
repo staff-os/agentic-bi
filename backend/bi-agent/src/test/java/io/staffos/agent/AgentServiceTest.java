@@ -241,6 +241,9 @@ class AgentServiceTest {
     "近两周, 2026-11-30, 2026-12-13",
     "近3个月, 2026-09-01, 2026-11-30",
     "上周, 2026-12-07, 2026-12-13",
+    "12月1日到7日, 2026-12-01, 2026-12-07",
+    "11月, 2026-11-01, 2026-11-30",
+    "12月8日, 2026-12-08, 2026-12-08",
   })
   void attributionCoversTheWholePeriodAsked(String period, LocalDate start, LocalDate end) {
     String sid = F.agent.createSession(alice, "归因时间").id();
@@ -279,6 +282,48 @@ class AgentServiceTest {
     assertThat(text)
         .contains("近30天（2026-11-15 ~ 2026-12-14）", "对比期（2026-10-16 ~ 2026-11-14）", "环比上期")
         .doesNotContain("近 N 天");
+  }
+
+  @Test
+  void attributionOverCalendarDatesComparesWithTheDaysJustBefore() {
+    String sid = F.agent.createSession(alice, "归因日期").id();
+    List<SessionEvent> run = turn(sid, "为什么12月1日到7日GMV下滑了", alice);
+    assertThat((String) last(run, EventType.ANSWER).payload().get("text"))
+        .contains("2026年12月1日至2026年12月7日", "对比期（2026-11-24 ~ 2026-11-30）", "环比上期");
+    String month = F.agent.createSession(alice, "归因月份").id();
+    assertThat(
+            (String)
+                last(turn(month, "为什么11月GMV下滑了", alice), EventType.ANSWER).payload().get("text"))
+        .contains("2026年11月", "2026-10-01 ~ 2026-10-31", "月环比");
+  }
+
+  /** 改用相对时间后不能留下原来的起止日期，反过来也一样。 */
+  @Test
+  void aStepHasEitherDatesOrARelativePeriod() {
+    var step =
+        new TaskNode(
+            "confirm",
+            "confirm",
+            "确认变化",
+            "metric_change",
+            Map.of("metric", "gmv", "start", "2026-12-01", "end", "2026-12-07"),
+            List.of(),
+            io.staffos.agent.plan.NodeStatus.TODO,
+            null,
+            null);
+    var graph = new io.staffos.agent.plan.TaskGraph("p", "anomaly-attribution", List.of(step));
+    graph.edit("confirm", Map.of("range", "last_n_days", "n", 7));
+    assertThat(graph.node("confirm").params()).containsOnlyKeys("metric", "range", "n");
+    graph.edit("confirm", Map.of("start", "2026-12-02", "end", "2026-12-03"));
+    assertThat(graph.node("confirm").params()).containsOnlyKeys("metric", "start", "end");
+    for (var dates :
+        List.of(
+            Map.<String, Object>of("start", "2026-12-07"),
+            Map.<String, Object>of("start", "2026-12-07", "end", "2026-12-01"),
+            Map.<String, Object>of("start", "昨天", "end", "今天"))) {
+      var call = new io.staffos.agent.tool.ToolCall("confirm", dates, alice, null, Map.of());
+      assertThatThrownBy(call::range).isInstanceOf(BiException.class).hasMessageContaining("时间范围");
+    }
   }
 
   /** 演示数据从 2026-08-17 开始，近 3 个月的上一期只有半个月，不能当作大涨。 */

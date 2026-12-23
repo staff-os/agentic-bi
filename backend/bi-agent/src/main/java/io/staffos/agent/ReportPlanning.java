@@ -1,5 +1,6 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.Dates;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.tool.Fmt;
 import io.staffos.common.BiException;
@@ -73,13 +74,19 @@ final class ReportPlanning {
     return vars;
   }
 
-  /** 时间范围与对比方式。固定周期没有数量，Planner 会省略值为空的参数。 */
-  private static Map<String, Object> period(@Nullable QuestionFrame f) {
+  /** 时间范围与对比方式。相对时间和起止日期只给一种，Planner 会省略值为空的参数。 */
+  private Map<String, Object> period(@Nullable QuestionFrame f) {
+    Dates dates = f == null ? null : f.dates();
     String range = f == null || f.range() == null ? "last_week" : f.range();
-    String compare = f == null || f.compare() == null ? defaultCompare(f, range) : f.compare();
+    String compare =
+        f != null && f.compare() != null
+            ? f.compare()
+            : dates == null ? defaultCompare(f, range) : dates.previous(queries.today());
     Map<String, Object> vars = new LinkedHashMap<>();
-    vars.put("range", range);
+    vars.put("range", dates == null ? range : null);
     vars.put("n", f == null ? null : f.n());
+    vars.put("start", dates == null ? null : dates.start().toString());
+    vars.put("end", dates == null ? null : dates.end().toString());
     vars.put("compare", compare);
     vars.put("compare_label", Fmt.compare(compare));
     return vars;

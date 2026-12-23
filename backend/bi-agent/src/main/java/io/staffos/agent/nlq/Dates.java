@@ -1,11 +1,11 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.query.time.TimeResolver;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.temporal.TemporalAdjusters;
-import org.jspecify.annotations.Nullable;
 
 /**
  * A period given by its first and last day.
@@ -31,8 +31,8 @@ public record Dates(LocalDate start, LocalDate end) {
     return day(start) + "至" + day(end);
   }
 
-  /** The comparison that looks at the period just before; null when the engine has none. */
-  @Nullable String previous(LocalDate today) {
+  /** The comparison that looks at the period just before. */
+  public String previous(LocalDate today) {
     if (start.equals(end)) {
       return "dod";
     }
@@ -42,7 +42,7 @@ public record Dates(LocalDate start, LocalDate end) {
     }
     LocalDate sunday = start.plusDays(6);
     boolean week = end.equals(sunday) || open && end.isBefore(sunday);
-    return start.getDayOfWeek() == DayOfWeek.MONDAY && week ? "wow" : null;
+    return start.getDayOfWeek() == DayOfWeek.MONDAY && week ? "wow" : TimeSpec.POP;
   }
 
   /** The same period one day, week, month or year earlier. */
