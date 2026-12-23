@@ -9,11 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import io.staffos.datasource.DataSourceService;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class DataSourceApiTest extends ApiTestSupport {
+  @Autowired DataSourceService sources;
 
   private static String h2(String key, String database, String password) {
     return q(
@@ -50,6 +53,28 @@ class DataSourceApiTest extends ApiTestSupport {
     assertThat(phones).isNotEmpty().allMatch(v -> v == null || v.equals("******"));
     String usage = body(as(get("/api/v1/datasources/warehouse/usage"), sam));
     assertThat(list(usage, "$[*]")).isNotEmpty();
+  }
+
+  @Test
+  void columnsNobodyModeledAreMaskedByName() throws Exception {
+    String sam = token("sam");
+    mvc.perform(json(post("/api/v1/datasources"), sam, h2("unmodeled", "warehouse", "")))
+        .andExpect(status().isCreated());
+    try {
+      String preview =
+          body(
+              as(
+                  get("/api/v1/datasources/unmodeled/preview?schema=public&name=fct_trade_di"),
+                  sam));
+      assertThat(JsonPath.<List<String>>read(preview, "$.masked"))
+          .containsExactly("top_buyer_phone");
+      // The saved settings read back equal, so requests share one pool.
+      assertThat(sources.pool("unmodeled").orElseThrow())
+          .isSameAs(sources.pool("unmodeled").orElseThrow());
+    } finally {
+      mvc.perform(as(delete("/api/v1/datasources/unmodeled"), sam))
+          .andExpect(status().isNoContent());
+    }
   }
 
   @Test

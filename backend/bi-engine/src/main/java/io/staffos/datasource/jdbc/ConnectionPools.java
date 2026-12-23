@@ -5,51 +5,95 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.DataSourceType;
 import java.time.Duration;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Read-only connection pools of the data sources users created, by data source key. Pools start
- * empty and connect lazily, so an unreachable source never blocks startup; replacing a pool closes
- * the old one after the swap, so running queries finish on it.
+ * empty and connect lazily, so an unreachable source never blocks startup. Each pool remembers what
+ * it connects with; asking for a source whose saved connection has changed since, here or on
+ * another node, replaces the pool, and the old one closes after its running queries finish.
  */
 public final class ConnectionPools implements AutoCloseable {
-  private final ConcurrentMap<String, HikariDataSource> pools = new ConcurrentHashMap<>();
+  /**
+   * What a pool connects with. The password is compared in its encrypted form, which changes every
+   * time one is saved.
+   *
+   * @param type connector type
+   * @param settings connection settings
+   * @param secret the stored, encrypted password
+   */
+  public record Target(DataSourceType type, ConnectionSettings settings, @Nullable String secret) {}
 
-  public void register(String key, DataSourceType type, ConnectionSettings s, String password) {
+  private record Entry(Target target, HikariDataSource pool) {}
+
+  private final ConcurrentMap<String, Entry> pools = new ConcurrentHashMap<>();
+  private final PoolRetirer retirer;
+
+  public ConnectionPools() {
+    this(new PoolRetirer());
+  }
+
+  ConnectionPools(PoolRetirer retirer) {
+    this.retirer = retirer;
+  }
+
+  /**
+   * The pool connecting with exactly {@code target}, created if needed.
+   *
+   * @param password reads the plain password; only called when a pool is created
+   */
+  public DataSource get(String key, Target target, Supplier<String> password) {
+    AtomicReference<@Nullable Entry> replaced = new AtomicReference<>();
+    Entry current =
+        pools.compute(
+            key,
+            (k, old) -> {
+              if (old != null && old.target().equals(target)) {
+                return old;
+              }
+              Entry created = new Entry(target, open(k, target, password.get()));
+              replaced.set(old);
+              return created;
+            });
+    Entry old = replaced.get();
+    if (old != null) {
+      retirer.retire(old.pool());
+    }
+    return current.pool();
+  }
+
+  public void remove(String key) {
+    Entry old = pools.remove(key);
+    if (old != null) {
+      retirer.retire(old.pool());
+    }
+  }
+
+  private static HikariDataSource open(String key, Target target, String password) {
+    ConnectionSettings s = target.settings();
     HikariConfig c = new HikariConfig();
     c.setPoolName("ds-" + key);
-    c.setJdbcUrl(JdbcUrls.url(type, s));
+    c.setJdbcUrl(JdbcUrls.url(target.type(), s));
     c.setUsername(s.user());
-    c.setPassword(password == null ? "" : password);
+    c.setPassword(password);
     c.setReadOnly(true);
     c.setMaximumPoolSize(s.poolSize());
     c.setMinimumIdle(0);
     c.setIdleTimeout(Duration.ofMinutes(10).toMillis());
     c.setConnectionTimeout(Duration.ofSeconds(s.timeoutSeconds()).toMillis());
     c.setInitializationFailTimeout(-1);
-    HikariDataSource old = pools.put(key, new HikariDataSource(c));
-    if (old != null) {
-      old.close();
-    }
-  }
-
-  public Optional<DataSource> get(String key) {
-    return Optional.ofNullable(pools.get(key));
-  }
-
-  public void remove(String key) {
-    HikariDataSource old = pools.remove(key);
-    if (old != null) {
-      old.close();
-    }
+    return new HikariDataSource(c);
   }
 
   @Override
   public void close() {
-    pools.values().forEach(HikariDataSource::close);
+    pools.values().forEach(e -> e.pool().close());
     pools.clear();
+    retirer.close();
   }
 }

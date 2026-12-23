@@ -22,6 +22,7 @@ Feature: Connecting a data source
     Then I should see the column "pay_amount"
     When I preview the data
     Then I should see sample rows
+    And the column "top_buyer_phone" should be masked
 
   Scenario: A wrong database name is explained before anything is saved
     Given I am signed in as "sam"
@@ -58,6 +59,13 @@ Feature: Connecting a data source
     When I edit the data source and rename it to "已改名"
     Then I should see the data source "已改名" with status "可用"
     And the activity log should show "修改"
+
+  Scenario: Another account needs its password typed again
+    Given I am signed in as "sam"
+    And a data source "换账号" with key "demo_account" connected to "warehouse"
+    When I change the account of the data source to "other"
+    Then the form should ask for the password again
+    And saving should wait for a successful connection test
 
   Scenario: A source nothing uses can be deleted
     Given I am signed in as "sam"

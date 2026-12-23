@@ -7,12 +7,18 @@ import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceService;
+import io.staffos.datasource.jdbc.PoolRetirer;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.temporal.ChronoField;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +31,7 @@ import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -34,11 +41,22 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class FileSources {
+  private static final String TEXT = "VARCHAR(4096)";
+  private static final String NUMBER = "DECIMAL(38,12)";
+  private static final String DATE = "DATE";
+  private static final String TIMESTAMP = "TIMESTAMP";
+  private static final DateTimeFormatter DATE_TIME =
+      new DateTimeFormatterBuilder()
+          .appendPattern("yyyy-MM-dd HH:mm:ss")
+          .appendFraction(ChronoField.NANO_OF_SECOND, 0, 3, true)
+          .toFormatter(Locale.ROOT);
+
   private final JdbcClient jdbc;
   private final io.staffos.freshness.FreshnessStore freshness;
   private final JsonMapper json;
   private final LinkedHashMap<String, HikariDataSource> cache =
       new LinkedHashMap<>(16, 0.75f, true);
+  private final PoolRetirer retirer = new PoolRetirer();
 
   public FileSources(
       JdbcClient jdbc, JsonMapper json, io.staffos.freshness.FreshnessStore freshness) {
@@ -172,15 +190,11 @@ public class FileSources {
       if (rows.size() > 10000 || (rows.size() + 1) * old.labels().size() > 250000) {
         throw invalid("追加后超过 1 万行或 25 万个单元格");
       }
-      next = new Sheet(old.labels(), rows);
+      next = new Sheet(old.labels(), rows, null);
     }
+    next = conform(old, next);
     if (old.equals(next)) {
       return old.rows().size();
-    }
-    for (int i = 0; i < old.labels().size(); i++) {
-      if (!type(old, i).equals(type(next, i))) {
-        throw invalid("字段「" + old.labels().get(i) + "」的数据类型发生变化，请检查后重新上传");
-      }
     }
     int n =
         jdbc.sql(
@@ -199,7 +213,49 @@ public class FileSources {
     return next.rows().size();
   }
 
-  record Sheet(List<String> labels, List<List<String>> rows) {}
+  /**
+   * 解析后的文件内容。
+   *
+   * @param labels 表头
+   * @param rows 单元格文本
+   * @param types 首次导入时确定的列类型。识别时间之前导入的快照没有这一项，仍按原规则推断，已发布的字段类型不变
+   */
+  record Sheet(List<String> labels, List<List<String>> rows, @Nullable List<String> types) {}
+
+  /** 检查新数据能否放入原有的列，并沿用原列类型。 */
+  private static Sheet conform(Sheet old, Sheet next) {
+    var rows = next.rows();
+    for (int i = 0; i < old.labels().size(); i++) {
+      String want = type(old, i);
+      String got = infer(next.rows(), i);
+      if (want.equals(got)
+          || want.equals(TIMESTAMP) && got.equals(DATE)
+          || want.equals(TEXT) && got.equals(TIMESTAMP)) {
+        continue;
+      }
+      if (want.equals(DATE) && got.equals(TIMESTAMP)) {
+        if (old.types() != null) {
+          throw invalid("字段「" + old.labels().get(i) + "」原为日期，新数据包含时间。请去掉时间部分，或作为新的数据源重新导入");
+        }
+        // 旧快照导入时已按日期处理，继续只取日期，避免定时刷新在升级后失败
+        rows = datesOnly(rows, i);
+        continue;
+      }
+      throw invalid("字段「" + old.labels().get(i) + "」的数据类型发生变化，请检查后重新上传");
+    }
+    return new Sheet(old.labels(), rows, old.types());
+  }
+
+  private static List<List<String>> datesOnly(List<List<String>> rows, int index) {
+    var result = new ArrayList<List<String>>(rows.size());
+    for (var row : rows) {
+      var copy = new ArrayList<>(row);
+      String value = copy.get(index);
+      copy.set(index, value.isEmpty() ? value : value.substring(0, 10));
+      result.add(copy);
+    }
+    return result;
+  }
 
   private static BiException invalid(String text) {
     return new BiException(ErrorCode.INVALID_REQUEST, text);
@@ -263,7 +319,11 @@ public class FileSources {
             != labels.size()) {
       throw invalid("表头须非空、唯一且不超过 100 字");
     }
-    return new Sheet(labels, rows);
+    var types = new ArrayList<String>();
+    for (int i = 0; i < labels.size(); i++) {
+      types.add(infer(rows, i));
+    }
+    return new Sheet(labels, rows, types);
   }
 
   private static void readExcel(
@@ -293,7 +353,7 @@ public class FileSources {
           if (cell != null
               && cell.getCellType() == CellType.NUMERIC
               && DateUtil.isCellDateFormatted(cell)) {
-            cells.add(cell.getLocalDateTimeCellValue().toLocalDate().toString());
+            cells.add(dateText(cell.getLocalDateTimeCellValue()));
           } else if (cell != null && cell.getCellType() == CellType.NUMERIC) {
             cells.add(
                 BigDecimal.valueOf(cell.getNumericCellValue())
@@ -329,30 +389,60 @@ public class FileSources {
     }
   }
 
+  /** 零点按日期书写，其他时刻保留时间。 */
+  private static String dateText(LocalDateTime value) {
+    return value.toLocalTime().equals(LocalTime.MIDNIGHT)
+        ? value.toLocalDate().toString()
+        : DATE_TIME.format(value);
+  }
+
   private static String type(Sheet sheet, int index) {
+    var types = sheet.types();
+    if (types != null) {
+      return types.get(index);
+    }
+    String inferred = infer(sheet.rows(), index);
+    return inferred.equals(TIMESTAMP) ? TEXT : inferred;
+  }
+
+  private static String infer(List<List<String>> rows, int index) {
     String result = null;
-    for (var row : sheet.rows()) {
+    for (var row : rows) {
       String s = row.get(index);
       if (s.isEmpty()) {
         continue;
       }
-      String next = "VARCHAR(4096)";
+      String next = TEXT;
       if (s.matches("-?(0|[1-9][0-9]{0,25})([.][0-9]{1,12})?")) {
-        next = "DECIMAL(38,12)";
-      } else if (s.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
+        next = NUMBER;
+      } else if (s.matches(
+          "[0-9]{4}-[0-9]{2}-[0-9]{2}([ T][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?)?")) {
         try {
-          LocalDate.parse(s);
-          next = "DATE";
+          parseTime(s);
+          next = s.length() == 10 ? DATE : TIMESTAMP;
         } catch (java.time.DateTimeException ex) {
-          return "VARCHAR(4096)";
+          return TEXT;
         }
       }
-      if (result != null && !result.equals(next)) {
-        return "VARCHAR(4096)";
+      if (result == null || result.equals(next)) {
+        result = next;
+      } else if (time(result) && time(next)) {
+        result = TIMESTAMP;
+      } else {
+        return TEXT;
       }
-      result = next;
     }
-    return result == null ? "VARCHAR(4096)" : result;
+    return result == null ? TEXT : result;
+  }
+
+  private static boolean time(String type) {
+    return type.equals(DATE) || type.equals(TIMESTAMP);
+  }
+
+  private static LocalDateTime parseTime(String s) {
+    return s.length() == 10
+        ? LocalDate.parse(s).atStartOfDay()
+        : LocalDateTime.parse(s.replace(' ', 'T'));
   }
 
   // 仅用系统生成的标识符建表，用户表头保留为列注释。
@@ -380,9 +470,11 @@ public class FileSources {
             String v = row.get(i);
             if (v.isEmpty()) {
               ps.setObject(i + 1, null);
-            } else if (types.get(i).equals("DATE")) {
+            } else if (types.get(i).equals(DATE)) {
               ps.setObject(i + 1, LocalDate.parse(v));
-            } else if (types.get(i).startsWith("DECIMAL")) {
+            } else if (types.get(i).equals(TIMESTAMP)) {
+              ps.setObject(i + 1, parseTime(v));
+            } else if (types.get(i).equals(NUMBER)) {
               ps.setBigDecimal(i + 1, new BigDecimal(v));
             } else {
               ps.setString(i + 1, v);
@@ -420,7 +512,7 @@ public class FileSources {
     }
     cache.put(cacheKey, pool);
     if (cache.size() > 8) {
-      cache.pollFirstEntry().getValue().close();
+      retirer.retire(cache.pollFirstEntry().getValue());
     }
     return pool;
   }
@@ -432,7 +524,7 @@ public class FileSources {
           if (!entry.getKey().startsWith(token + ":")) {
             return false;
           }
-          entry.getValue().close();
+          retirer.retire(entry.getValue());
           return true;
         });
   }
@@ -441,5 +533,6 @@ public class FileSources {
   public synchronized void close() {
     cache.values().forEach(HikariDataSource::close);
     cache.clear();
+    retirer.close();
   }
 }
