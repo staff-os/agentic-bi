@@ -32,6 +32,7 @@ import {
   REASONS,
   type AskOptions,
 } from '../lib/conversation'
+import { datasetChoice, usedDataset } from '../lib/datasetChoice'
 import type { SemanticQuery } from '../lib/dashboard'
 import { credibilityLabel } from '../lib/format'
 import type { ChartSpec, QueryResult, Report, Review, SessionEvent, TaskNode } from '../lib/types'
@@ -422,6 +423,7 @@ function AnswerCard({
     }
   }
   const { conditions, followUp, suggestions, standalone } = answerExtras(p)
+  const used = usedDataset(p)
   const isSaved = saved || (standalone !== null && (savedQuestions?.has(standalone) ?? false))
   const understood = Array.isArray(p.understood) ? (p.understood as string[]) : []
   const source = understood.find((u) => u.startsWith('命中已验证查询') || u.startsWith('由模型'))
@@ -446,6 +448,23 @@ function AnswerCard({
           <Database className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span>数据来源：{sourceNames(result.lineage.datasets, datasetNames)}</span>
         </p>
+      )}
+
+      {used && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>问题没有指定数据，这次用的是「{used.name}」</span>
+          {asked &&
+            used.others.map((d) => (
+              <button
+                key={d.key}
+                type="button"
+                className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"
+                onClick={() => onAsk(asked, { choice: datasetChoice(asked, d) })}
+              >
+                换成「{d.name}」
+              </button>
+            ))}
+        </div>
       )}
 
       {followUp && (

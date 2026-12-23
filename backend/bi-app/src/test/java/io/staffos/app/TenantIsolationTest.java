@@ -232,6 +232,30 @@ class TenantIsolationTest extends ApiTestSupport {
     }
   }
 
+  /** 点选数据集时直接提交标识，也不能借此使用或确认另一租户的数据集。 */
+  @Test
+  void anotherTenantsDatasetCannotBeChosen() throws Exception {
+    for (var o : outsiders().entrySet()) {
+      String sid =
+          JsonPath.read(
+              body(json(post("/api/v1/sessions"), o.getValue(), q("{'title':'问数'}"))), "$.id");
+      String reply =
+          mvc.perform(
+                  json(
+                      post("/api/v1/sessions/" + sid + "/messages"),
+                      o.getValue(),
+                      q(
+                          "{'text':'上周的浏览量','choice':{'kind':'dataset','text':'上周的浏览量','value':'"
+                              + DATASET
+                              + "','label':'x'}}")))
+              .andExpect(status().isBadRequest())
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+      assertThat(reply).as(o.getKey()).doesNotContain(NAME, METRIC, "隔离流量");
+    }
+  }
+
   private String ask(String token, String question) throws Exception {
     String sid =
         JsonPath.read(body(json(post("/api/v1/sessions"), token, q("{'title':'问数'}"))), "$.id");

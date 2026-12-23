@@ -3,15 +3,12 @@ package io.staffos.agent;
 import io.staffos.agent.PlanRunner.PlanState;
 import io.staffos.agent.SessionStore.Analysis;
 import io.staffos.agent.SessionStore.RunState;
-import io.staffos.agent.chart.AnswerWriter;
-import io.staffos.agent.chart.ChartAdvisor;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EntityLookup;
-import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
@@ -26,7 +23,6 @@ import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
-import io.staffos.agent.tool.Baseline;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -68,11 +64,9 @@ public final class AgentService {
   private final SessionEventStore events;
   private final SessionStore sessions;
   private final Clock clock;
-  private final ChartAdvisor charts = new ChartAdvisor();
-  private final AnswerWriter answers = new AnswerWriter();
   private final RuleBasedQuestionParser rules;
   private final EntityLookup lookup;
-  private final Suggestions suggestions;
+  private final Answers answers;
   private final Alternatives alternatives;
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
@@ -100,6 +94,8 @@ public final class AgentService {
   /** The intent router is built from the skill registry's meta skill. */
   private volatile RelationAdvice relations = (scope, datasets, question) -> "";
 
+  private volatile @Nullable DatasetChoices choices;
+
   public AgentService(
       SemanticRepository semantics,
       QueryService queries,
@@ -115,7 +111,7 @@ public final class AgentService {
     this.planning = new ReportPlanning(queries);
     this.rules = new RuleBasedQuestionParser(queries);
     this.lookup = new EntityLookup(queries);
-    this.suggestions = new Suggestions(rules);
+    this.answers = new Answers(queries, planning, new Suggestions(rules));
     this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = new IntentRouter(skills);
@@ -131,6 +127,11 @@ public final class AgentService {
 
   public void useAttributionGraph(AttributionGraph graph) {
     planning.use(graph);
+  }
+
+  /** 接入自动选数据集。没有接入时保持原来的反问。 */
+  public void choosing(DatasetChoices.Control control) {
+    this.choices = new DatasetChoices(new DatasetPicker(queries), control);
   }
 
   public boolean isAttribution(String text) {
@@ -285,6 +286,11 @@ public final class AgentService {
               "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。", "replace", message, List.of()));
       return;
     }
+    Turn.Choice choice = turn.choice();
+    boolean chose = choice != null && DatasetChoices.KIND.equals(choice.kind());
+    if (chose) {
+      limitedTo(List.of(choice.value()), scope);
+    }
     var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
     ParseOutcome.Clarify which = entities.clarify();
     if (which != null) {
@@ -292,6 +298,16 @@ public final class AgentService {
       return;
     }
     SemanticModel model = entities.model();
+    if (chose) {
+      var picked = choices == null ? null : choices.chosen(message, choice.value(), model, scope);
+      ParseOutcome fits = picked == null ? null : picked.outcome();
+      if (fits == null) {
+        answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId);
+      } else {
+        respond(user, message, scope, turn, fits, picked, model, model);
+      }
+      return;
+    }
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
@@ -311,8 +327,31 @@ public final class AgentService {
     }
     ParseOutcome outcome =
         TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local);
+    DatasetChoices.Reply picked =
+        choices == null || !datasets.isEmpty() || turn.choice() != null
+            ? null
+            : choices.consider(message, turn.previous() != null, outcome, model, scope);
+    ParseOutcome settled = picked == null ? null : picked.outcome();
+    respond(
+        user, message, scope, turn, settled == null ? outcome : settled, picked, model, limited);
+  }
+
+  /** 反问，或取数并回答。 */
+  private void respond(
+      SessionEvent user,
+      String message,
+      Scope scope,
+      Turn turn,
+      ParseOutcome outcome,
+      DatasetChoices.@Nullable Reply picked,
+      SemanticModel model,
+      SemanticModel limited) {
+    String sessionId = user.sessionId();
     if (outcome instanceof ParseOutcome.Clarify c) {
-      clarify(sessionId, message, relations.added(c, message, model, scope));
+      var asked = clarify(sessionId, message, relations.added(c, message, model, scope));
+      if (picked != null) {
+        choices.observe(asked, picked);
+      }
       return;
     }
     ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
@@ -330,49 +369,16 @@ public final class AgentService {
       }
       throw e;
     }
-    var answer = events.append(sessionId, EventType.ANSWER, answered(message, u, r, model, scope));
+    var answer =
+        events.append(
+            sessionId, EventType.ANSWER, answers.answered(message, u, r, model, scope, picked));
+    if (picked != null) {
+      choices.observe(answer, picked);
+    }
     if (turn.choice() != null) {
       events.recordSelection(user, answer, turn.choice());
     }
     events.append(sessionId, EventType.TURN_DONE, Map.of());
-  }
-
-  private Map<String, Object> answered(
-      String message, ParseOutcome.Understood u, QueryResult r, SemanticModel model, Scope scope) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    boolean table = "table".equals(u.source()) || "table-model".equals(u.source());
-    payload.put(
-        "text",
-        u.query().detailRows()
-            ? "按原始记录返回 " + r.rowCount() + " 行明细，未合并相同值。"
-            : answers.write(r, u.query(), queries, scope, !u.frame().thresholds().isEmpty())
-                + Baseline.note(queries, u.query(), r, model, scope));
-    payload.put("understood", u.frame().understood());
-    payload.put("source", u.source());
-    if (u.engine() != null) {
-      payload.put("engine", u.engine());
-    }
-    payload.put("query", u.query());
-    payload.put("result", withSqlVisibility(r, scope));
-    payload.put("chart", charts.advise(r, u.query()));
-    QuestionFrame frame = u.frame();
-    // 单表识别的明细没有完整的追问条件，不保存，避免下一轮丢失限制。
-    if (!table && (!u.query().detailRows() || frame.extra().detail() != null)) {
-      payload.put("frame", frame.toMap());
-    }
-    payload.put("standalone", table ? message : FrameText.standalone(frame, model));
-    payload.put("conditions", FrameText.conditions(frame, model));
-    ParseOutcome.FollowUp followUp = u.followUp();
-    if (followUp != null) {
-      payload.put("followUp", followUp);
-    }
-    payload.put(
-        "suggestions",
-        table || u.query().detailRows()
-            ? List.of()
-            : suggestions.forAnswer(
-                frame, model, scope, f -> planning.answerable(f, model, scope)));
-    return payload;
   }
 
   /** 指标、分组和筛选不能组合时说明原因，并给出当前用户可以直接执行的完整改问。 */
@@ -399,7 +405,7 @@ public final class AgentService {
     this.relations = advice;
   }
 
-  private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+  private SessionEvent clarify(String sessionId, String original, ParseOutcome.Clarify c) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("question", c.question());
     payload.put("kind", c.kind());
@@ -411,6 +417,7 @@ public final class AgentService {
       events.recordRecall(event, c.recall());
     }
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
+    return event;
   }
 
   private void propose(
@@ -704,25 +711,6 @@ public final class AgentService {
     }
     session(st.sessionId(), scope);
     return st;
-  }
-
-  private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {
-    if (scope.hasRole("sql_explorer")) {
-      return r;
-    }
-    return new QueryResult(
-        r.status(),
-        r.columns(),
-        r.rows(),
-        r.total(),
-        r.rowCount(),
-        r.truncated(),
-        r.resultId(),
-        r.lineage().withoutSqlParams(),
-        r.warnings(),
-        r.cached(),
-        "",
-        r.freshness());
   }
 
   /**

@@ -2,6 +2,8 @@ package io.staffos.app.eval.unfamiliar;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.staffos.agent.AgentService;
+import io.staffos.agent.DatasetChoices;
+import io.staffos.agent.DatasetPicker;
 import io.staffos.agent.InMemorySessionStore;
 import io.staffos.agent.event.InMemorySessionEventStore;
 import io.staffos.agent.event.SessionEvent;
@@ -101,13 +103,17 @@ final class BusinessCase implements AutoCloseable {
   }
 
   BusinessCase(String name) {
+    this("unfamiliar", name);
+  }
+
+  BusinessCase(String folder, String name) {
     var clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
     h2.setURL(
         "jdbc:h2:mem:unfamiliar_"
             + name
             + System.identityHashCode(this)
             + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
-    load(name);
+    load(folder + "/" + name);
     sources =
         new DataSourceService(
             new MemoryStores.Sources(),
@@ -173,6 +179,26 @@ final class BusinessCase implements AutoCloseable {
             clock);
   }
 
+  /** 开启自动选数据集，并记下每次判断。 */
+  void choosing(DatasetChoices.Mode mode, List<DatasetPicker.Decision> seen) {
+    agent.choosing(
+        new DatasetChoices.Control() {
+          @Override
+          public DatasetChoices.Mode mode(String tenant) {
+            return mode;
+          }
+
+          @Override
+          public void observe(
+              SessionEvent reply,
+              DatasetChoices.Mode used,
+              DatasetPicker.Decision decision,
+              boolean chosen) {
+            seen.add(decision);
+          }
+        });
+  }
+
   /** 有业务日期的表各建一个数据集，名称取表注释，全部采用可直接采用的建议后发布。 */
   private void onboard() {
     for (TableMeta t : sources.tables(TENANT, "biz")) {
@@ -213,7 +239,7 @@ final class BusinessCase implements AutoCloseable {
   }
 
   private void load(String name) {
-    try (InputStream in = BusinessCase.class.getResourceAsStream("/unfamiliar/" + name + ".sql");
+    try (InputStream in = BusinessCase.class.getResourceAsStream("/" + name + ".sql");
         Connection c = h2.getConnection();
         Statement st = c.createStatement()) {
       st.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));

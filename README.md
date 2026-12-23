@@ -233,6 +233,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `BI_SMTP_HOST` / `BI_SMTP_FROM` | 启用内置 SMTP 发信（默认仅写入 `report_outbox`；启用前检查历史待发记录并停用外部中继） |
 | `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_GRAPH_ASSIST` / `BI_GRAPH_ATTRIBUTION` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析、图谱辅助问数与归因、MCP CORS 白名单 |
 | `BI_HINTS_MODE` | 业务词义建议部署级默认开关：`OFF` / `SHADOW`（通用默认）/ `ACTIVE`（开发环境默认，租户可在线覆盖） |
+| `BI_DATASET_CHOICE` | 几份数据有同名指标、问题又没有指定时，是否由系统选择：`OFF` / `SHADOW`（默认，只统计）/ `ACTIVE`。租户管理员可在「口径治理」中单独切换，见[自动选数据集](docs/design/unfamiliar-business.md#自动选数据集) |
 | `BI_REPORT_MAIL_DOMAINS` | 周报可以发往的站外邮箱域名，逗号分隔。只用于按创建者权限生成的周报，且须由管理员批准。不设置则只能发给有账号的用户 |
 | `BI_PLATFORM_SHARED_EDITOR` | 多租户共用部署时，唯一可以修改共用指标的租户。不设置则任一租户的数据管理员都能改，改动影响所有租户，见[租户归属](docs/design/tenant-ownership.md) |
 

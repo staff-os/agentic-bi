@@ -895,7 +895,7 @@
         "properties" : {
           "kind" : {
             "minLength" : 1,
-            "pattern" : "replace|append|value",
+            "pattern" : "replace|append|value|dataset",
             "type" : "string"
           },
           "label" : {
@@ -915,6 +915,73 @@
           }
         },
         "required" : [ "kind", "label", "text", "value" ],
+        "type" : "object"
+      },
+      "ChoiceChange" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChoiceCounts" : {
+        "properties" : {
+          "asked" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "checks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "picked" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "switched" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChoiceView" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "counts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChoiceCounts"
+            },
+            "type" : "array"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "CollectedValues" : {
@@ -13342,6 +13409,50 @@
           }
         },
         "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/dataset-choice" : {
+      "get" : {
+        "operationId" : "datasetChoice",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChoiceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-choice-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeDatasetChoice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChoiceChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChoiceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-choice-controller" ]
       }
     },
     "/api/v1/semantic/discover" : {

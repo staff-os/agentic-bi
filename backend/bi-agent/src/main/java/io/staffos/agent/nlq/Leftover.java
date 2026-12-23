@@ -104,6 +104,7 @@ final class Leftover {
       int to = m.end();
       while (from < to
           && EDGES.indexOf(s.charAt(from)) >= 0
+          && !(s.charAt(from) == '地' && named(s, from, to))
           && !WHOLE.matcher(s).region(from, to).lookingAt()) {
         from++;
       }
@@ -120,6 +121,11 @@ final class Leftover {
       }
     }
     return out;
+  }
+
+  /** 「地推」「地铁」里的地不是助词，去掉后只剩一个字，会被当作没有意义而漏掉条件。 */
+  private static boolean named(String s, int from, int to) {
+    return to - from >= 2 && EDGES.indexOf(s.charAt(from + 1)) < 0;
   }
 
   /** 「席位」里的位不是量词。 */

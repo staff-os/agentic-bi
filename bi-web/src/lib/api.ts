@@ -1,5 +1,7 @@
 import { accountsApi } from './accounts'
 import { hintApi } from './hints'
+import type { ChoiceView } from './datasetChoice'
+import type { Mode } from './hints'
 import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
 import type {
@@ -255,6 +257,14 @@ export const api = {
       call<import('./intelligence').SeriesResult>('/api/v1/analysis/series', {
         method: 'POST',
         body: JSON.stringify(data),
+      }),
+  },
+  datasetChoice: {
+    get: () => call<ChoiceView>('/api/v1/semantic/dataset-choice'),
+    change: (revision: number, mode: Mode) =>
+      call<ChoiceView>('/api/v1/semantic/dataset-choice', {
+        method: 'PUT',
+        body: JSON.stringify({ revision, mode }),
       }),
   },
   holidays: {
