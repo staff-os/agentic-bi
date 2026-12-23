@@ -217,7 +217,11 @@ final class ReportMarkdown {
       }
       for (JsonNode f : q.path("freshness")) {
         name(names, f.path("dataset"), f.path("name"));
-        String latest = f.path("latest").asString("");
+        String hour = f.path("latestAt").asString("");
+        String latest =
+            hour.length() < 16
+                ? f.path("latest").asString("")
+                : hour.substring(0, 16).replace('T', ' ');
         if (!latest.isEmpty()) {
           boolean late = "LATE".equals(f.path("status").asString(""));
           asOf.put(

@@ -90,6 +90,62 @@ class FreshnessServiceTest {
   }
 
   @Test
+  void hourlyDatasetsAreJudgedByTheHour() throws Exception {
+    f.sql(
+        "ALTER TABLE fct ADD COLUMN part_hour VARCHAR(10)",
+        "UPDATE fct SET part_hour = '2026121507' WHERE dt = DATE '2026-12-14'");
+    f.service.tick();
+    f.declare("H+2 @part_hour");
+    // 上次检查只记录了日期，重新检查前不判断是否延迟
+    assertThat(sales().status()).isEqualTo(FreshnessStatus.UNKNOWN);
+    assertThat(sales().note()).isEqualTo("尚未检查数据更新");
+    f.service.tick();
+    DatasetFreshness late = sales();
+    assertThat(late.status()).isEqualTo(FreshnessStatus.LATE);
+    assertThat(late.latestAt()).isEqualTo("2026-12-15T07:00");
+    assertThat(late.expectedAt()).isEqualTo("2026-12-15T08:00");
+    assertThat(late.latest()).isEqualTo(LocalDate.of(2026, 12, 15));
+    assertThat(late.note()).isEqualTo("销售日汇总应包含 12-15 08:00 的数据，目前截至 12-15 07:00");
+    assertThat(f.service.ready(List.of("ds_sales"), null).reason())
+        .isEqualTo("销售日汇总 截至 12-15 07:00，应为 12-15 08:00");
+
+    // 同一天内出现新的小时也会让缓存失效
+    String version = f.service.version("sales");
+    f.sql("UPDATE fct SET part_hour = '2026121508' WHERE dt = DATE '2026-12-14'");
+    f.clock.now = f.clock.now.plusSeconds(60);
+    f.service.tick();
+    assertThat(sales().status()).isEqualTo(FreshnessStatus.FRESH);
+    assertThat(f.service.version("sales")).isNotEqualTo(version);
+    assertThat(f.service.of("t1", List.of("ds_sales")).getFirst().latestAt())
+        .isEqualTo("2026-12-15T08:00");
+  }
+
+  @Test
+  void anHourlyAlertWaitsForTheWholeDay() throws Exception {
+    f.sql(
+        "ALTER TABLE fct ADD COLUMN part_hour VARCHAR(10)",
+        "UPDATE fct SET part_hour = '2026121422'");
+    f.clock.at(FreshnessFixture.ANCHOR, 0, 30);
+    f.declare("H+2 @part_hour");
+    f.service.tick();
+    assertThat(sales().status()).isEqualTo(FreshnessStatus.FRESH);
+    assertThat(f.service.ready(List.of("ds_sales"), DEC14).reason())
+        .isEqualTo("销售日汇总 截至 12-14 22:00，本次需要到 12-14 23:00");
+    f.declare("H+2 08:00-23:00 @part_hour");
+    assertThat(f.service.ready(List.of("ds_sales"), DEC14).ready()).isTrue();
+  }
+
+  @Test
+  void aDateOnlyValueCannotBeCheckedByTheHour() {
+    f.declare("H+2");
+    for (int i = 0; i < 3; i++) {
+      f.service.check("default", "ds_sales");
+    }
+    assertThat(sales().status()).isEqualTo(FreshnessStatus.UNKNOWN);
+    assertThat(sales().note()).contains("没有精确到小时");
+  }
+
+  @Test
   void anUpdateNotificationInvalidatesCachesOnceWithinTheWindow() {
     f.service.tick();
     f.service.updated("default", "ds_sales");

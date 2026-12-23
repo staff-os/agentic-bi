@@ -139,7 +139,7 @@ describe('data through', () => {
       [f('ds_inventory', '2026-12-13', 'LATE'), f('ds_trade', '2026-12-14')],
       [],
     ])
-    expect(s?.through).toBe('2026-12-13')
+    expect(s?.through).toBe('12-13')
     expect(s?.late.map((x) => x.dataset)).toEqual(['ds_inventory'])
     expect(s?.detail).toBe('交易：2026-12-14\n库存：2026-12-13')
   })

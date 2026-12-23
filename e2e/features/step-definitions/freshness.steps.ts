@@ -95,3 +95,21 @@ Then(
     await expect(box.getByLabel('最长等待').locator('option:checked')).toHaveText(hours)
   },
 )
+
+When(
+  'I declare an update every hour within {string} and {string}',
+  async function (this: BiWorld, from: string, to: string) {
+    const panel = this.page.getByRole('tabpanel')
+    await panel.getByLabel('声明更新时效').check()
+    await panel.getByLabel('更新频率').selectOption('HOUR')
+    await panel.getByLabel('开始产生数据').fill(from)
+    await panel.getByLabel('停止产生数据').fill(to)
+  },
+)
+
+When(
+  'I check freshness by the partition column {string}',
+  async function (this: BiWorld, column: string) {
+    await this.page.getByRole('tabpanel').getByLabel('检查的列').selectOption(column)
+  },
+)

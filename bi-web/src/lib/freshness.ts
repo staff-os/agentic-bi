@@ -9,6 +9,8 @@ export interface DataFreshness {
   latest: string | null
   status: FreshnessStatus | string
   note: string | null
+  /** The latest hour, for datasets updated by the hour. */
+  latestAt?: string | null
 }
 
 /** One dataset's freshness, as its page shows it. */
@@ -27,6 +29,8 @@ export interface DatasetFreshness {
   checkedAt: string | null
   changedAt: string | null
   notifiedAt: string | null
+  latestAt?: string | null
+  expectedAt?: string | null
 }
 
 export type SyncFrequency = 'HOURLY' | 'DAILY' | 'WEEKLY'
@@ -77,6 +81,21 @@ export function shortDay(day: string | null | undefined): string {
   return day ? day.slice(5, 10) : '无数据'
 }
 
+/** How far a dataset reaches: {@code 12-14}, or {@code 12-14 09:00} when it is updated hourly. */
+export function throughText(f: { latest: string | null; latestAt?: string | null }): string {
+  return f.latestAt ? `${shortDay(f.latest)} ${f.latestAt.slice(11, 16)}` : shortDay(f.latest)
+}
+
+/** The dataset that reaches least far; a date without an hour covers its whole day. */
+export function earliestOf<T extends { latest: string | null; latestAt?: string | null }>(
+  list: T[],
+): T | null {
+  const reach = (f: T) => f.latestAt ?? `${f.latest ?? ''}T24`
+  return list
+    .filter((f) => f.latest !== null)
+    .reduce<T | null>((a, b) => (a === null || reach(b) < reach(a) ? b : a), null)
+}
+
 /**
  * The line under a result: the earliest date among its datasets, whether any is late, and the
  * reasons for a tooltip. Null when nothing is known.
@@ -86,15 +105,13 @@ export function freshnessLine(
 ): { text: string; late: boolean; detail: string } | null {
   const known = (list ?? []).filter((f) => f.latest !== null || f.status === 'LATE')
   if (known.length === 0) return null
-  const days = known.map((f) => f.latest).filter((d): d is string => d !== null)
-  const earliest = days.length === 0 ? null : days.reduce((a, b) => (a < b ? a : b))
   const late = known.filter((f) => f.status === 'LATE')
   return {
-    text: `数据截至 ${shortDay(earliest)}`,
+    text: `数据截至 ${throughText(earliestOf(known) ?? { latest: null })}`,
     late: late.length > 0,
     detail: late
       .map((f) => f.note ?? `${f.name}数据延迟`)
-      .concat(late.length === 0 ? known.map((f) => `${f.name}：截至 ${shortDay(f.latest)}`) : [])
+      .concat(late.length === 0 ? known.map((f) => `${f.name}：截至 ${throughText(f)}`) : [])
       .join('\n'),
   }
 }
@@ -106,18 +123,55 @@ export function statusTone(status: string): 'ok' | 'bad' | 'muted' {
   return 'muted'
 }
 
-const RULE = /^T\+(\d) (\d{2}):(\d{2})$/
+const RULE =
+  /^(?:T\+(\d) (\d{2}:\d{2})|H\+(\d{1,2})(?: (\d{2}:\d{2})-(\d{2}:\d{2}))?)(?: @([A-Za-z_]\w{0,63}))?$/
 
-/** The parts of a declared rule; null when it is empty or malformed. */
-export function parseRule(text: string): { lag: number; time: string } | null {
-  const m = RULE.exec(text.trim())
-  if (!m) return null
-  return { lag: Number(m[1]), time: `${m[2]}:${m[3]}` }
+/** A declared update time: by the day, or by the hour within the hours that produce data. */
+export interface FreshnessRule {
+  unit: 'DAY' | 'HOUR'
+  /** Days or hours. */
+  lag: number
+  /** When a day's data is due. */
+  time: string
+  /** Hours that produce data; both 00:00 for the whole day. */
+  from: string
+  to: string
+  /** The partition column to look at; empty for the time field. */
+  column: string
 }
 
+export const DAILY: FreshnessRule = {
+  unit: 'DAY',
+  lag: 1,
+  time: '06:00',
+  from: '00:00',
+  to: '00:00',
+  column: '',
+}
+
+/** The parts of a declared rule; null when it is empty or malformed. */
+export function parseRule(text: string): FreshnessRule | null {
+  const m = RULE.exec(text.trim())
+  if (!m) return null
+  const column = m[6] ?? ''
+  if (m[3] === undefined) return { ...DAILY, lag: Number(m[1]), time: m[2] ?? '', column }
+  return {
+    ...DAILY,
+    unit: 'HOUR',
+    lag: Number(m[3]),
+    from: m[4] ?? '00:00',
+    to: m[5] ?? '00:00',
+    column,
+  }
+}
+
+const allDay = (r: FreshnessRule) => r.from === '00:00' && r.to === '00:00'
+
 /** The rule text for its parts. */
-export function ruleOf(lag: number, time: string): string {
-  return `T+${lag} ${time}`
+export function ruleOf(r: FreshnessRule): string {
+  const rule =
+    r.unit === 'DAY' ? `T+${r.lag} ${r.time}` : `H+${r.lag}${allDay(r) ? '' : ` ${r.from}-${r.to}`}`
+  return r.column ? `${rule} @${r.column}` : rule
 }
 
 /** Why a rule text is wrong, or null when it is empty or well formed. */
@@ -126,15 +180,22 @@ export function ruleProblem(text: string): string | null {
   if (t === '') return null
   const p = parseRule(t)
   if (!p) return '格式应为「T+N HH:MM」，例如 T+1 06:00'
-  if (p.lag > 7) return '最多延迟 7 天'
-  if (p.time > '23:59' || Number(p.time.slice(3)) > 59) return '时间应在 00:00 到 23:59 之间'
-  return null
+  const invalid = [p.time, p.from, p.to].some((t) => t > '23:59' || Number(t.slice(3)) > 59)
+  if (invalid) return '时间应在 00:00 到 23:59 之间'
+  if (p.unit === 'DAY') return p.lag > 7 ? '最多延迟 7 天' : null
+  if (p.lag < 1 || p.lag > 24) return '延迟应为 1 到 24 小时'
+  return p.to !== '00:00' && p.from >= p.to ? '结束时间应晚于开始时间' : null
 }
 
 /** A rule in words. */
-export function describeRule(lag: number, time: string): string {
-  const day = ['今天', '昨天', '前天'][lag] ?? `${lag} 天前`
-  return `每天 ${time} 后应包含${day}的数据`
+export function describeRule(r: FreshnessRule): string {
+  const by = r.column ? `（按分区列 ${r.column} 检查）` : ''
+  if (r.unit === 'HOUR') {
+    const hours = allDay(r) ? '' : `每天 ${r.from}-${r.to} 产生数据，`
+    return `${hours}应包含 ${r.lag} 小时前的数据${by}`
+  }
+  const day = ['今天', '昨天', '前天'][r.lag] ?? `${r.lag} 天前`
+  return `每天 ${r.time} 后应包含${day}的数据${by}`
 }
 
 /** How a readiness setting reads in a list. */

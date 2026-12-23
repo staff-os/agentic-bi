@@ -9,7 +9,7 @@ import {
   type Options,
 } from '../../lib/dataset'
 import { formatTime } from '../../lib/datasource'
-import { shortDay, statusTone, type DatasetFreshness } from '../../lib/freshness'
+import { throughText, statusTone, type DatasetFreshness } from '../../lib/freshness'
 import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { DatasetCreate } from './DatasetCreate'
 import { DatasetEditor } from './DatasetEditor'
@@ -265,7 +265,7 @@ function FreshnessCell({ f }: { f: DatasetFreshness | undefined }) {
       className="bi-num inline-flex items-center gap-1.5 text-xs"
       title={f.note ?? f.ruleText ?? undefined}
     >
-      <span>{shortDay(f.latest)}</span>
+      <span>{throughText(f)}</span>
       {(f.status === 'LATE' || f.status === 'UNKNOWN') && (
         <StatusChip
           color={f.status === 'LATE' ? 'warning' : 'default'}

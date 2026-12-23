@@ -1,4 +1,4 @@
-@core
+@core @freshness
 Feature: Data freshness
   Every published dataset is checked for the latest day its data reaches, against the update time
   it declares. Answers and widgets say how current their numbers are, pipelines report loads so
@@ -33,3 +33,14 @@ Feature: Data freshness
     When I open the "订阅与告警" tab
     And I open the new alert dialog
     Then the alert should wait up to "4 小时" for its data
+
+  Scenario: A steward declares an hourly update by partition column
+    Given I am signed in as "sam"
+    When I open the "数据集" tab
+    And I create a dataset "小时流量" with key "e2e_hour" from the table "fct_traffic_di"
+    And I open the editor tab "数据更新"
+    And I declare an update every hour within "08:00" and "22:00"
+    Then the update rule should read "每天 08:00-22:00 产生数据，应包含 1 小时前的数据"
+    When I check freshness by the partition column "dt"
+    Then the update rule should read "（按分区列 dt 检查）"
+    And the page should have no "AA" accessibility violations

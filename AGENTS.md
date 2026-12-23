@@ -46,6 +46,8 @@
 
 修改外部快照的分页或增量合并时回归 SnapshotPagesTest、SnapshotMergeTest、MergedSnapshotApiTest、SnapshotRefreshApiTest 和 @snapshot-refresh：不得保存部分数据，不得访问响应中给出的地址，主键为空或重复时必须失败。
 
+修改更新时效或就绪判断时回归 FreshnessRuleTest、FreshnessProbeTest、FreshnessServiceTest、MonitorReadinessTest、ModelingServiceTest、freshness.test.ts 和 @freshness。`T+N HH:MM` 的含义不得改变，缺少信息时视为就绪。
+
 修改元数据同步、连接检查或文件导入与版本恢复时，回归 SyncServiceTest、SourceUpkeepApiTest、DataSourceServiceTest、DataSourceApiTest、FileParserTest、DatasetApiTest、SnapshotRefreshApiTest 和 @datasource-upkeep。手动与定时同步共用 `SyncService`，不得绕过影响检查；通知按连续失败去重，不转述数据库原始报错。
 
 修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。归因工具的时间范围统一由 `ToolCall.range` 还原，相对时间和起止日期只能保留一种，滚动周期缺少 N 时必须报错，不得按 1 计算。新增带数字的分析工具时，证据须填写 `Evidence.period`，供审查核对日期，并回归 ReviewAgentTest。对比期检查统一使用 `Baseline`，缺数据时不得输出变化率结论，修改时回归 BaselineTest 和 @rolling-compare。修改逐层定位时另跑 LayeredDrillTest：只用于可加指标，最多三层，不得据此判定原因。MCP 的 plan_attribution 仍只生成待确认计划。

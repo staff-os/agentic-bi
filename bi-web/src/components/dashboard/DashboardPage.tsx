@@ -55,7 +55,7 @@ import {
   withDrill,
 } from '../../lib/dashboardView'
 import { formatTime } from '../../lib/datasource'
-import { shortDay, type DataFreshness } from '../../lib/freshness'
+import type { DataFreshness } from '../../lib/freshness'
 import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
@@ -730,7 +730,7 @@ export function DashboardPage({
                 }
                 title={summary.detail}
               >
-                数据截至 {shortDay(summary.through)} ·{' '}
+                数据截至 {summary.through} ·{' '}
               </span>
             )}
             已更新 {clock(auto.updatedAt)}

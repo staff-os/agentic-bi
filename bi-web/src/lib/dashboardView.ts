@@ -1,6 +1,6 @@
 import type { DashboardSpec, DrillStep, FilterState, TimeRange, Widget } from './dashboard'
 import { linkableDimensions } from './dashboard'
-import type { DataFreshness } from './freshness'
+import { earliestOf, throughText, type DataFreshness } from './freshness'
 import type { Catalog } from './types'
 
 // ------------------------------------------------------------------ automatic reload
@@ -102,7 +102,7 @@ export function breadcrumb(
 
 /** The dashboard's 数据截至 line from the widgets loaded so far. */
 export interface FreshnessSummary {
-  /** The earliest latest date over every dataset, yyyy-MM-dd. */
+  /** How far the dataset that reaches least far goes, e.g. 12-14 or 12-14 09:00. */
   through: string | null
   /** Datasets behind their rule, once each. */
   late: DataFreshness[]
@@ -115,12 +115,16 @@ export function freshnessSummary(lists: DataFreshness[][]): FreshnessSummary | n
   for (const list of lists) for (const f of list) byDataset.set(f.dataset, f)
   if (byDataset.size === 0) return null
   const all = [...byDataset.values()]
-  const dates = all.map((f) => f.latest).filter((d): d is string => !!d)
-  dates.sort()
+  const earliest = earliestOf(all)
   return {
-    through: dates[0] ?? null,
+    through: earliest && throughText(earliest),
     late: all.filter((f) => f.status === 'LATE'),
-    detail: all.map((f) => `${f.name}：${f.latest ?? '未知'}`).join('\n'),
+    detail: all
+      .map(
+        (f) =>
+          `${f.name}：${f.latest ? [f.latest, f.latestAt?.slice(11, 16)].filter(Boolean).join(' ') : '未知'}`,
+      )
+      .join('\n'),
   }
 }
 

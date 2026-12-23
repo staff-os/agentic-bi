@@ -1447,6 +1447,10 @@
             "format" : "date",
             "type" : "string"
           },
+          "latestAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "name" : {
             "type" : "string"
           },
@@ -1607,8 +1611,16 @@
             "format" : "date",
             "type" : "string"
           },
+          "expectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "latest" : {
             "format" : "date",
+            "type" : "string"
+          },
+          "latestAt" : {
+            "format" : "date-time",
             "type" : "string"
           },
           "name" : {

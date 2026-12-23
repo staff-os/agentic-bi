@@ -2,6 +2,7 @@ package io.staffos.modeling;
 
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
+import io.staffos.freshness.FreshnessRule;
 import io.staffos.modeling.DatasetSpec.AggSpec;
 import io.staffos.modeling.DatasetSpec.DimensionSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
@@ -31,7 +32,6 @@ import org.jspecify.annotations.Nullable;
  * issue names where it is so the editor can point at it.
  */
 public final class SpecValidator {
-  private static final Pattern FRESHNESS = Pattern.compile("T\\+[0-7] ([01]\\d|2[0-3]):[0-5]\\d");
   private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
   private static final Pattern DATASET_KEY = Pattern.compile("[a-z][a-z0-9_]{1,39}");
   private static final Pattern ALIAS = Pattern.compile("[a-z][a-z0-9_]{0,15}");
@@ -93,6 +93,7 @@ public final class SpecValidator {
     List<Issue> out = new ArrayList<>();
     dataset(spec, model, out);
     Map<String, TableMeta> byAlias = tablesByAlias(spec, type, tables, sqlBaseMeta, out);
+    freshness(spec, byAlias.get(spec.base().alias()), out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
     CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
@@ -127,12 +128,46 @@ public final class SpecValidator {
       out.add(Issue.error("dataset", "至少要有一个未隐藏的字段"));
     }
     String sla = spec.freshnessSla().strip();
-    if (!sla.isEmpty() && !FRESHNESS.matcher(sla).matches()) {
-      out.add(Issue.error("freshness", "更新时效的格式应为「T+N HH:MM」，N 为 0–7，例如 T+1 06:00"));
+    String problem = FreshnessRule.problem(sla);
+    if (problem != null) {
+      String text =
+          sla.startsWith("H+")
+              ? problem
+              : "更新时效的格式应为「T+N HH:MM」，N 为 0–7，例如 T+1 06:00；按小时更新时为「H+N」，例如 H+2";
+      out.add(Issue.error("freshness", text));
     }
     if (spec.metrics().isEmpty()) {
       out.add(Issue.warning("dataset", "还没有指标。发布后数据集可以预览，但无法在问数中提问"));
     }
+  }
+
+  /** The column a rule looks at exists, and holds hours when the rule is hourly. */
+  private static void freshness(DatasetSpec spec, @Nullable TableMeta base, List<Issue> out) {
+    if (FreshnessRule.problem(spec.freshnessSla()) != null) {
+      return;
+    }
+    FreshnessRule rule = FreshnessRule.parse(spec.freshnessSla()).orElse(null);
+    if (rule == null) {
+      return;
+    }
+    String column = rule.column();
+    if (column != null && base != null && !hasColumn(base, column)) {
+      out.add(Issue.error("freshness", "主表没有分区列 " + column));
+    }
+    String checked =
+        column != null
+            ? column
+            : spec.field(String.valueOf(spec.timeField())).map(FieldSpec::column).orElse(null);
+    if (rule.hours() != null
+        && base != null
+        && base.columns().stream()
+            .anyMatch(c -> c.name().equalsIgnoreCase(checked) && dateOnly(c.dataType()))) {
+      out.add(Issue.error("freshness", "列 " + checked + " 只到日期，不能按小时检查。请选择精确到小时的分区列"));
+    }
+  }
+
+  private static boolean dateOnly(String dataType) {
+    return "date".equalsIgnoreCase(dataType) || "date32".equalsIgnoreCase(dataType);
   }
 
   private static Map<String, TableMeta> tablesByAlias(

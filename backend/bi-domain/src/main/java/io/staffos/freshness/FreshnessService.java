@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -30,6 +31,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
   /** Repeated update notifications within this window are handled once. */
   static final Duration NOTIFY_WINDOW = Duration.ofSeconds(10);
 
+  private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("MM-dd HH:mm");
   private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MM-dd");
   private static final System.Logger LOG = System.getLogger(FreshnessService.class.getName());
 
@@ -75,6 +77,8 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
    * @param checkedAt last successful probe
    * @param changedAt when the data last changed (new latest date or update notification)
    * @param notifiedAt last update notification
+   * @param latestAt latest hour found; null unless the rule is hourly
+   * @param expectedAt latest hour the rule asks for now; null unless the rule is hourly
    */
   public record DatasetFreshness(
       String dataset,
@@ -90,7 +94,18 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
       @Nullable String note,
       @Nullable Instant checkedAt,
       @Nullable Instant changedAt,
-      @Nullable Instant notifiedAt) {}
+      @Nullable Instant notifiedAt,
+      @Nullable LocalDateTime latestAt,
+      @Nullable LocalDateTime expectedAt) {
+
+    private String latestText() {
+      return latestAt == null ? day(latest) : HOUR.format(latestAt);
+    }
+
+    private String expectedText() {
+      return expectedAt == null ? day(expected) : HOUR.format(expectedAt);
+    }
+  }
 
   /**
    * Whether the data a send needs is there.
@@ -156,7 +171,8 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
       boolean due =
           attempted == null
               || Duration.between(attempted, now).compareTo(interval) >= 0
-              || status(ds, s) == FreshnessStatus.LATE;
+              || status(ds, s) == FreshnessStatus.LATE
+              || hourMissing(ds, s);
       if (due) {
         probe(ds);
         probed++;
@@ -184,15 +200,26 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
         earliest = latest;
       }
       if (f.status() == FreshnessStatus.LATE) {
-        missing.add(f.name() + " 截至 " + day(latest) + "，应为 " + day(f.expected()));
-      } else if (f.status() == FreshnessStatus.FRESH
-          && through != null
-          && latest != null
-          && latest.isBefore(through)) {
-        missing.add(f.name() + " 截至 " + day(latest) + "，本次需要到 " + day(through));
+        missing.add(f.name() + " 截至 " + f.latestText() + "，应为 " + f.expectedText());
+      } else if (f.status() == FreshnessStatus.FRESH && through != null) {
+        String until = missingUntil(found.get(), f, through);
+        if (until != null) {
+          missing.add(f.name() + " 截至 " + f.latestText() + "，本次需要到 " + until);
+        }
       }
     }
     return new Readiness(missing.isEmpty(), String.join("；", missing), earliest);
+  }
+
+  /** What a send needs beyond the data there is; null when it reaches the end of the day. */
+  private static @Nullable String missingUntil(Dataset ds, DatasetFreshness f, LocalDate through) {
+    LocalDateTime end = FreshnessProbe.rule(ds).map(r -> r.endOf(through)).orElse(null);
+    LocalDateTime hour = f.latestAt();
+    if (end != null && hour != null) {
+      return hour.isBefore(end) ? HOUR.format(end) : null;
+    }
+    LocalDate latest = f.latest();
+    return latest != null && latest.isBefore(through) ? day(through) : null;
   }
 
   @Override
@@ -206,7 +233,12 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
           .ifPresent(f ->
               out.add(
                   new DataFreshness(
-                      f.dataset(), f.name(), f.latest(), f.status().name(), f.note())));
+                      f.dataset(),
+                      f.name(),
+                      f.latest(),
+                      f.status().name(),
+                      f.note(),
+                      f.latestAt())));
     }
     return out;
   }
@@ -244,9 +276,11 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
     }
     FreshnessState next;
     try {
-      LocalDate latest = FreshnessProbe.latest(executor, ds, sql.get(), zone);
-      next = s.probed(latest, now);
-      if (s.checkedAt() != null && !java.util.Objects.equals(s.latest(), latest)) {
+      Object value = FreshnessProbe.latest(executor, ds, sql.get());
+      LocalDateTime hour = hourly(ds) ? FreshnessProbe.toHour(value, zone) : null;
+      LocalDate latest = hour == null ? FreshnessProbe.toDate(value, zone) : hour.toLocalDate();
+      next = s.probed(latest, hour, now);
+      if (s.checkedAt() != null && s.differs(latest, hour)) {
         store.bump(ds.dataSource());
       }
     } catch (RuntimeException e) {
@@ -260,8 +294,9 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
   private DatasetFreshness view(Dataset ds) {
     FreshnessState s = state(ds);
     boolean probeable = FreshnessProbe.sql(ds).isPresent();
-    Optional<FreshnessRule> rule = rule(ds);
+    Optional<FreshnessRule> rule = FreshnessProbe.rule(ds);
     LocalDate expected = rule.map(r -> r.expected(now())).orElse(null);
+    boolean hourly = hourly(ds);
     FreshnessStatus status = status(ds, s);
     return new DatasetFreshness(
         ds.key(),
@@ -277,16 +312,23 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
         note(ds, s, status, rule.orElse(null), expected),
         s.checkedAt(),
         s.changedAt(),
-        s.notifiedAt());
+        s.notifiedAt(),
+        hourly ? s.latestAt() : null,
+        rule.map(r -> r.expectedAt(now())).orElse(null));
   }
 
   private FreshnessStatus status(Dataset ds, FreshnessState s) {
-    Optional<FreshnessRule> rule = rule(ds);
+    Optional<FreshnessRule> rule = FreshnessProbe.rule(ds);
     if (rule.isEmpty() || FreshnessProbe.sql(ds).isEmpty()) {
       return FreshnessStatus.UNDECLARED;
     }
-    if (s.unknown()) {
+    if (s.unknown() || hourMissing(ds, s)) {
       return FreshnessStatus.UNKNOWN;
+    }
+    LocalDateTime due = rule.get().expectedAt(now());
+    LocalDateTime hour = s.latestAt();
+    if (due != null) {
+      return hour == null || hour.isBefore(due) ? FreshnessStatus.LATE : FreshnessStatus.FRESH;
     }
     LocalDate latest = s.latest();
     LocalDate expected = rule.get().expected(now());
@@ -295,7 +337,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
         : FreshnessStatus.FRESH;
   }
 
-  private static @Nullable String note(
+  private @Nullable String note(
       Dataset ds,
       FreshnessState s,
       FreshnessStatus status,
@@ -305,6 +347,15 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
       case LATE -> {
         if (rule == null || expected == null) {
           yield null;
+        }
+        LocalDateTime hour = rule.expectedAt(now());
+        if (hour != null) {
+          LocalDateTime latest = s.latestAt();
+          yield ds.name()
+              + "应包含 "
+              + HOUR.format(hour)
+              + " 的数据，目前"
+              + (latest == null ? "没有数据" : "截至 " + HOUR.format(latest));
         }
         LocalDate dueDay = expected.plusDays(rule.lagDays());
         yield ds.name()
@@ -317,20 +368,18 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
             + "，目前"
             + (s.latest() == null ? "没有数据" : "截至 " + day(s.latest()));
       }
-      case UNKNOWN ->
-          s.checkedAt() == null && s.error() == null
-              ? "尚未检查数据更新"
-              : "最近 " + s.failures() + " 次检查失败：" + s.error();
+      case UNKNOWN -> s.failures() == 0 ? "尚未检查数据更新" : "最近 " + s.failures() + " 次检查失败：" + s.error();
       case FRESH, UNDECLARED -> null;
     };
   }
 
-  private static Optional<FreshnessRule> rule(Dataset ds) {
-    try {
-      return FreshnessRule.parse(ds.freshnessSla());
-    } catch (IllegalArgumentException e) {
-      return Optional.empty();
-    }
+  private static boolean hourly(Dataset ds) {
+    return FreshnessProbe.rule(ds).filter(r -> r.hours() != null).isPresent();
+  }
+
+  /** An hourly rule was published after the last probe, which only kept the date. */
+  private static boolean hourMissing(Dataset ds, FreshnessState s) {
+    return hourly(ds) && s.latest() != null && s.latestAt() == null;
   }
 
   private ZonedDateTime now() {
