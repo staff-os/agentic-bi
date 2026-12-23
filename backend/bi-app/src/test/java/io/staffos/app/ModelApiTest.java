@@ -69,7 +69,7 @@ class ModelApiTest extends ApiTestSupport {
                                         .contains("意图标签")
                                     ? "DISCOVERY"
                                     : q(
-                                        "{'version':'sq/1','metrics':['gmv'],'time':{'range':'last_week'}}")))),
+                                        "{'version':'semq/v1','metrics':['gmv'],'time':{'range':'last_week'}}")))),
                     "usage",
                     Map.of("total_tokens", 23));
             byte[] response = json.writeValueAsString(reply).getBytes(StandardCharsets.UTF_8);

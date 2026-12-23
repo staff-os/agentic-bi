@@ -752,7 +752,7 @@ describe('analysis api', () => {
 
   it('calls every analysis endpoint with the right method and body', async () => {
     const save = { title: '周报', description: '', layout, shared: false }
-    const query = { version: 'sq/1', metrics: [{ metric: 'gmv' }], dimensions: [] }
+    const query = { version: 'semq/v1', metrics: [{ metric: 'gmv' }], dimensions: [] }
     const calls: [() => Promise<unknown>, string, string, unknown][] = [
       [() => api.analysis.fields(), '/api/v1/analysis/fields', 'GET', undefined],
       [() => api.analysis.run(layout), '/api/v1/analysis/run', 'POST', layout],

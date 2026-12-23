@@ -316,7 +316,7 @@ class PublicTableQaTest {
       var agg = java.util.Objects.requireNonNull(m.aggregation());
       var q =
           new SemanticQuery(
-              "sq/1",
+              "semq/v1",
               null,
               List.of(SemanticQuery.MetricRef.of(m.key())),
               List.of(),

@@ -114,7 +114,7 @@ class SharedResultsApiTest extends ApiTestSupport {
   void anotherTenantNeverSharesResults() throws Exception {
     String query =
         q(
-            "{'version':'sq/1','metrics':['gmv'],'dimensions':['province'],'limit':37,"
+            "{'version':'semq/v1','metrics':['gmv'],'dimensions':['province'],'limit':37,"
                 + "'time':{'range':{'relative':'last_week'}}}");
     String first = analyst("t1", "tenant-first", "华东");
     String second = analyst("t1", "tenant-second", "华东");

@@ -69,13 +69,13 @@ Neo4j 使用参数化 Cypher 按需同步和查询两层关系。应用端只接
 |---|---|
 | metric_catalog | 可选 q，返回可查询指标或检索结果 |
 | metric_graph | metric，返回最多两层关系 |
-| semantic_query | query 为 sq/1 对象，metrics 使用 1 至 10 个目录标识，返回授权预览、列和行数 |
+| semantic_query | query 为语义查询协议（SemQ，`semq/v1`）对象，metrics 使用 1 至 10 个目录标识，返回授权预览、列和行数 |
 | series_insights | metric、grain、history、horizon，由内置 Java 引擎执行 |
 | plan_attribution | question 为明确的异动归因问题，返回会话和待确认计划标识 |
 | attribution_result | sessionId、planId。用户在原工作台确认后，可读取本人审查通过的结论。权限或语义版本变化需重新分析 |
 
 ~~~json
-{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"semantic_query","arguments":{"query":{"version":"sq/1","metrics":["gmv"],"dimensions":["area"],"time":{"range":"last_week"}}}}}
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"semantic_query","arguments":{"query":{"version":"semq/v1","metrics":["gmv"],"dimensions":["area"],"time":{"range":"last_week"}}}}}
 ~~~
 
 ## 回归

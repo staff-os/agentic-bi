@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Semantic queries (sq/1), explain, stored results and the SQL gateway. */
+/** Semantic queries (semq/v1), explain, stored results and the SQL gateway. */
 @RestController
 @RequestMapping("/api/v1")
 public class QueryController {

@@ -23,18 +23,19 @@ class ChartAdvisorTest {
     ChartAdvisor advisor = new ChartAdvisor();
     QueryResult kpi =
         run(
-            "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\",\"compare\":\"wow\"}}");
+            "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\",\"compare\":\"wow\"}}");
     assertThat(advisor.advise(kpi).type()).isEqualTo("kpi");
     assertThat(new AnswerWriter().write(kpi)).contains("GMV").contains("周环比");
     QueryResult line =
         run(
-            "{\"version\":\"sq/1\",\"metrics\":[\"pay_cvr\"],\"dimensions\":[\"area\"],"
+            "{\"version\":\"semq/v1\",\"metrics\":[\"pay_cvr\"],\"dimensions\":[\"area\"],"
                 + "\"time\":{\"grain\":\"week\",\"range\":{\"relative\":\"last_n_weeks\",\"n\":4}}}");
     assertThat(advisor.advise(line).type()).isEqualTo("line");
     assertThat(advisor.advise(line).series()).isEqualTo("area");
     assertThat(advisor.advise(line).percent()).isTrue();
     QueryResult table =
-        run("{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"area\",\"channel\"]}");
+        run(
+            "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"area\",\"channel\"]}");
     assertThat(advisor.advise(table).type()).isEqualTo("table");
   }
 
@@ -42,7 +43,7 @@ class ChartAdvisorTest {
   void weeklyChannelsAreCountedIndependently() {
     var result =
         run(
-            "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"channel\"],"
+            "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"channel\"],"
                 + "\"time\":{\"grain\":\"week\",\"range\":{\"relative\":\"last_n_weeks\",\"n\":8}}}");
     var answer = new AnswerWriter().write(result, F.queries, alice);
     assertThat(new AnswerWriter().write(result)).contains("当前展示", "4 个渠道", "20 条记录");

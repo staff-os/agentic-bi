@@ -265,7 +265,7 @@
       "AnalysisRun" : {
         "properties" : {
           "query" : {
-            "description" : "语义查询，格式见查询协议 sq/1（与 POST /api/v1/query 相同）",
+            "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
             "type" : "object"
           },
           "result" : {
@@ -7004,7 +7004,7 @@
             "type" : "boolean"
           },
           "query" : {
-            "description" : "语义查询，格式见查询协议 sq/1（与 POST /api/v1/query 相同）",
+            "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
             "type" : "object"
           },
           "text" : {

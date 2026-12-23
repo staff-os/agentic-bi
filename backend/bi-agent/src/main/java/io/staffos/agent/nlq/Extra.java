@@ -9,7 +9,7 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 基础条件之外的要求，全部由 sq/1 表达并交给编译器校验。
+ * 基础条件之外的要求，全部由 semq/v1 表达并交给编译器校验。
  *
  * @param either 两个维度的筛选满足其一即可（上海或者特来电）
  * @param rows 对单条记录的数值条件（充电量超过50度的订单）

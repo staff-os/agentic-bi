@@ -104,7 +104,7 @@ class VerifiedQuestionServiceTest {
       var query =
           f.queries
               .parser()
-              .parse("{\"version\":\"sq/1\",\"metrics\":[\"gmv\"]," + item.getValue() + "}");
+              .parse("{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"]," + item.getValue() + "}");
       QuestionParser model =
           (q, m, s) ->
               new ParseOutcome.Understood(
@@ -232,7 +232,7 @@ class VerifiedQuestionServiceTest {
                 c.seq(),
                 new VerifiedDraft(
                     t.question(),
-                    "{\"version\":\"sq/1\",\"metrics\":[\"nope\"]}",
+                    "{\"version\":\"semq/v1\",\"metrics\":[\"nope\"]}",
                     t.modelVersion(),
                     List.of("corrected"))));
     f.semantics.update(b -> b);
@@ -283,7 +283,7 @@ class VerifiedQuestionServiceTest {
                   .parser()
                   .parse(
                       """
-                      {"version":"sq/1","metrics":["成交额"],"dimensions":["大区"],
+                      {"version":"semq/v1","metrics":["成交额"],"dimensions":["大区"],
                        "filters":{"field":"channel","op":"ne","value":"线下"},
                        "having":{"field":"gmv","op":"between","value":[0,900000000]},
                        "time":{"range":{"start":"2026-12-07","end":"2026-12-13"}},

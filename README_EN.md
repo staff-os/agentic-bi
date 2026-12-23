@@ -21,7 +21,7 @@
 
 It is engineered around one strict architectural boundary: **LLMs handle understanding, planning, and reasoning; the deterministic engine enforces SQL compilation, metric governance, and row/column-level security.**
 
-- **No Raw LLM-Generated SQL**: Models only emit constrained semantic queries (`sq/1`). An Apache Calcite-backed compiler generates dialect-specific SQL (PostgreSQL, MySQL, StarRocks, Doris, SQL Server, ClickHouse, H2) and forcefully injects row-level policies, column masking, and security clearance checks.
+- **No Raw LLM-Generated SQL**: Models only emit constrained Semantic Query Protocol (SemQ, `semq/v1`) queries. An Apache Calcite-backed compiler generates dialect-specific SQL (PostgreSQL, MySQL, StarRocks, Doris, SQL Server, ClickHouse, H2) and forcefully injects row-level policies, column masking, and security clearance checks.
 - **Dialogue Routing + Fast Path + Verified Attribution**: Conversational turns and metadata discovery return permission-scoped catalog cards without executing queries; everyday questions run on a multi-turn NLQ fast path with context carryover, unit/requirement clarification, graph-assisted candidate filtering, single-table detail & entity disambiguation, and 3-layer caliber lineage. Complex root-cause questions run on an **Auto-Executed Virtual-Thread DAG (with mid-run Stop, Dimension Adjustment & Independent Re-analysis) → Isolated Verification Agent (`bi-review`)** slow path that checks every figure before delivery (while MCP `plan_attribution` retains explicit human confirmation).
 - **Governed Knowledge Evolution**: Tenant business concepts, online recall mode switching, verified questions from down-rated answers, and desensitized user term corrections ("Knowledge Gaps") all go through compile-only replay and two-person steward approval before activation.
 - **Zero-Friction Local Demo**: Ships with a built-in H2 demo warehouse and 6 role accounts — **no external database or LLM API key required** to explore the full BI, attribution, and governance loop.
@@ -38,7 +38,7 @@ It is engineered around one strict architectural boundary: **LLMs handle underst
 
 | Capability | Traditional BI | Typical Text-to-SQL Tools | **agentic-bi** |
 | --- | --- | --- | --- |
-| **SQL & Metric Accuracy** | Manual SQL per dashboard; definition drift | LLM writes raw SQL; prone to hallucinations | **LLM emits `sq/1` semantic queries**; deterministic compiler enforces versioned metric definitions |
+| **SQL & Metric Accuracy** | Manual SQL per dashboard; definition drift | LLM writes raw SQL; prone to hallucinations | **LLM emits SemQ (`semq/v1`) queries**; deterministic compiler enforces versioned metric definitions |
 | **Root-Cause Attribution** | Manual drill-down across multiple dashboards | Single-shot answers without cross-checking | **Auto-executed concurrent DAG (stop / adjust / re-analyze) → Isolated Review Agent (`bi-review`)** |
 | **Row & Column Security** | Fragmented across views and reports | Easy to bypass or forget via prompts | **Injected at compile time** across NLQ, dashboards, self-service BI, alerts, MCP & SQL gateway |
 | **Metric Governance** | Ad-hoc changes with unclear blast radius | No versioning or approval workflow | **Multi-stage approval + scheduled release + 8-week dry-run diff + impact trial-compile + rollback** |
@@ -137,7 +137,7 @@ Architectural boundaries are enforced in CI via Maven module dependencies and Ar
 The Java backend lives under `backend/` as 6 cohesive Maven modules (with Flyway `V1`–`V29` schema migrations):
 
 - **`backend/bi-core`**: Shared primitives (`io.staffos.common`) and the semantic layer (`io.staffos.semantic`)
-- **`backend/bi-engine`**: `sq/1` semantic query compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse), SQL gateway (`io.staffos.query`), and data source connectors (`io.staffos.datasource`)
+- **`backend/bi-engine`**: SemQ (`semq/v1`) semantic query compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse), SQL gateway (`io.staffos.query`), and data source connectors (`io.staffos.datasource`)
 - **`backend/bi-review`**: Isolated report verification agent (`io.staffos.review`)
 - **`backend/bi-agent`**: Dialogue routing, multi-turn NLQ, graph-assisted querying, single-table entity disambiguation, business hints, attribution planner/DAG, four-tier skills, and knowledge evolution (`io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution`)
 - **`backend/bi-domain`**: Modeling (including auto-modeling & calculated/group fields), metric governance, self-service analysis & embedded Java time-series engine, interactive dashboards, subscriptions/alerts/weekly reports, data permissions & department hierarchy, freshness, impact graph, and scheduler
@@ -171,7 +171,7 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 
 ## Roadmap
 
-- [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
+- [x] **v1 Core Platform**: Semantic layer + SemQ (`semq/v1`) compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
 - [x] **Phase Two**: Draggable 12-col free-layout grids, multi-page tabs & fullscreen carousel, 11 analysis calculation functions & LOD (also recalculated per viewer in dashboard tables), pivot subtotals & transpose, version comparison, ownership transfer, and scheduled multi-stage metric approvals.
 - [x] **Phase Three**: Local & pgvector semantic retrieval, Neo4j metric relationship & pre-publish impact analysis, graph-assisted querying and attribution (shadow mode by default), embedded Java engine for forecasts, MAD anomaly detection & permutation tests, and authenticated MCP Streamable HTTP tools.
 - [x] **Phase Four & Ontology Loop**: Live SQL Server & ClickHouse direct connect, refreshable external snapshots (Oracle, Hive, MaxCompute, REST APIs), local account management & OIDC SSO, WeCom / DingTalk / Feishu / Webhook notifications & weekly report human review, department hierarchy & access approval, mobile navigation/reading, compositional & vector business hints with online tenant controls, two-person concept governance, auto-modeling, continuous learning knowledge gaps, and single-table detail & entity disambiguation.

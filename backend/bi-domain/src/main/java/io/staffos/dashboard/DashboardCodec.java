@@ -58,7 +58,9 @@ public final class DashboardCodec {
     return mapper.writeValueAsString(tree(spec));
   }
 
-  /** The dashboard as a JSON tree, queries in the sq/1 format; the same shape the API returns. */
+  /**
+   * The dashboard as a JSON tree, queries in the semq/v1 format; the same shape the API returns.
+   */
   public JsonNode tree(DashboardSpec spec) {
     return mapper.valueToTree(spec);
   }
@@ -68,7 +70,7 @@ public final class DashboardCodec {
     return mapper.valueToTree(w);
   }
 
-  /** A query in the sq/1 format that {@link QueryParser} reads back. */
+  /** A query in the semq/v1 format that {@link QueryParser} reads back. */
   public JsonNode queryTree(SemanticQuery q) {
     return mapper.valueToTree(q);
   }

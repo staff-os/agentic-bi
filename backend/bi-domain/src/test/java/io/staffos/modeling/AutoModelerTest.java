@@ -83,7 +83,7 @@ class AutoModelerTest {
     fx.service.publish("acme", "sam", r.key(), saved.version());
     var query =
         new SemanticQuery(
-            "sq/1",
+            "semq/v1",
             null,
             List.of(SemanticQuery.MetricRef.of(draft.metrics().getFirst().key())),
             List.of(),

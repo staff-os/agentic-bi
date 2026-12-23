@@ -222,7 +222,7 @@ public record QuestionFrame(
         extra);
   }
 
-  /** The filters as an sq/1 filter tree, or null. */
+  /** The filters as an semq/v1 filter tree, or null. */
   public @Nullable FilterNode filterNode() {
     List<FilterNode> leaves = new ArrayList<>();
     filters.forEach((dim, values) ->
@@ -251,7 +251,7 @@ public record QuestionFrame(
     return leaves.size() == 1 ? leaves.get(0) : FilterNode.and(leaves);
   }
 
-  /** Builds the sq/1 query. */
+  /** Builds the semq/v1 query. */
   public SemanticQuery toQuery() {
     Extra.Detail detail = extra.detail();
     if (detail != null) {

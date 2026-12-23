@@ -292,7 +292,7 @@ verifiedQueries:
     question: 上周各渠道的GMV
     verifiedBy: trade-data-team
     query:
-      version: sq/1
+      version: semq/v1
       metrics: [gmv]
       dimensions: [channel]
       time: {field: dt, grain: week, range: {relative: last_n_weeks, n: 1}}
@@ -301,7 +301,7 @@ verifiedQueries:
     question: 本月各大区支付转化率
     verifiedBy: trade-data-team
     query:
-      version: sq/1
+      version: semq/v1
       metrics: [pay_cvr]
       dimensions: [area]
       time: {field: dt, grain: month, range: this_month}

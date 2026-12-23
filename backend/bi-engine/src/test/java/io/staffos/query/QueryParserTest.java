@@ -67,8 +67,8 @@ class QueryParserTest {
     assertThatThrownBy(() -> parser.parse("{\"metrics\":[\"gmv\"]}"))
         .isInstanceOf(BiException.class)
         .hasMessageContaining("version");
-    assertThatThrownBy(() -> parser.parse("{\"version\":\"sq/2\",\"metrics\":[\"gmv\"]}"))
-        .hasMessageContaining("sq/1");
+    assertThatThrownBy(() -> parser.parse("{\"version\":\"semq/v2\",\"metrics\":[\"gmv\"]}"))
+        .hasMessageContaining("semq/v1");
   }
 
   @Test

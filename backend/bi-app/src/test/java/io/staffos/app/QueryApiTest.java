@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 class QueryApiTest extends ApiTestSupport {
   static final String GMV_BY_AREA =
       q(
-          "{'version':'sq/1','metrics':['gmv'],'dimensions':['area'],"
+          "{'version':'semq/v1','metrics':['gmv'],'dimensions':['area'],"
               + "'time':{'range':{'relative':'last_n_days','n':7}}}");
 
   @Test
@@ -41,10 +41,11 @@ class QueryApiTest extends ApiTestSupport {
   @Test
   void protocolErrorsUseStableCodes() throws Exception {
     String alice = token("alice");
-    mvc.perform(json(post("/api/v1/query"), alice, q("{'version':'sq/1','metrics':['gmw']}")))
+    mvc.perform(json(post("/api/v1/query"), alice, q("{'version':'semq/v1','metrics':['gmw']}")))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("UNKNOWN_FIELD"));
-    mvc.perform(json(post("/api/v1/query"), alice, q("{'version':'sq/1','metrics':['stock_qty']}")))
+    mvc.perform(
+            json(post("/api/v1/query"), alice, q("{'version':'semq/v1','metrics':['stock_qty']}")))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"));
     mvc.perform(json(post("/api/v1/query"), alice, "{not json")).andExpect(status().isBadRequest());

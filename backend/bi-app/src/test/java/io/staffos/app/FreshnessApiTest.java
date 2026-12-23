@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class FreshnessApiTest extends ApiTestSupport {
   private static final String GMV =
-      "{'version':'sq/1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}";
+      "{'version':'semq/v1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}";
 
   @Test
   void stewardsCheckAndNotifyAndEveryoneSeesTheDates() throws Exception {

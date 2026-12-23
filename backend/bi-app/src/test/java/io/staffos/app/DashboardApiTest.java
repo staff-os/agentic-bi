@@ -146,7 +146,7 @@ class DashboardApiTest extends ApiTestSupport {
                 post("/api/v1/dashboards/" + id + "/widgets"),
                 alice,
                 q(
-                    "{'kind':'kpi','query':{'version':'sq/1','metrics':['stock_qty'],'time':{'range':{'relative':'last_week'}}}}")))
+                    "{'kind':'kpi','query':{'version':'semq/v1','metrics':['stock_qty'],'time':{'range':{'relative':'last_week'}}}}")))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("组件")));
     mvc.perform(
@@ -154,7 +154,7 @@ class DashboardApiTest extends ApiTestSupport {
                 post("/api/v1/dashboards/widgets/preview"),
                 alice,
                 q(
-                    "{'kind':'kpi','query':{'version':'sq/1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}}")))
+                    "{'kind':'kpi','query':{'version':'semq/v1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}}")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.result.rows.length()").value(1));
     String clarify =
@@ -192,7 +192,7 @@ class DashboardApiTest extends ApiTestSupport {
     String id =
         JsonPath.read(body(json(post("/api/v1/dashboards"), alice, q("{'title':'每日明细'}"))), "$.id");
     String table =
-        "{'id':'new','kind':'table','title':'%s','query':{'version':'sq/1',"
+        "{'id':'new','kind':'table','title':'%s','query':{'version':'semq/v1',"
             + "'metrics':[{'metric':'gmv'}],"
             + "'dimensions':[{'dimension':'province'},{'dimension':'channel'}],"
             + "'time':{'grain':'day','range':{'relative':'last_n_days','n':%d}}}}";

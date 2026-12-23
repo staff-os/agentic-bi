@@ -20,7 +20,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Parses and validates {@code sq/1} JSON. The shape is checked strictly (unknown keys, types and
+ * Parses and validates {@code semq/v1} JSON. The shape is checked strictly (unknown keys, types and
  * enums are errors) so a model's mistake becomes a precise {@code INVALID_QUERY} instead of a wrong
  * number. A {@code context} block is always dropped: identity comes from the server.
  */
@@ -83,7 +83,7 @@ public final class QueryParser {
     keys(root, TOP_KEYS, "query");
     String version = text(root, "version", true);
     if (!SemanticQuery.VERSION.equals(version)) {
-      throw invalid("Unsupported protocol version " + version + "; expected sq/1");
+      throw invalid("Unsupported protocol version " + version + "; expected semq/v1");
     }
     List<MetricRef> metrics = new ArrayList<>();
     for (JsonNode m : array(root, "metrics")) {

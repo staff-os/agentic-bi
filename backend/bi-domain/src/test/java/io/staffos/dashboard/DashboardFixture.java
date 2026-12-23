@@ -78,7 +78,7 @@ final class DashboardFixture {
   SemanticQuery query(String json) {
     return queries
         .parser()
-        .parse("{'version':'sq/1',".replace('\'', '"') + json.substring(1).replace('\'', '"'));
+        .parse("{'version':'semq/v1',".replace('\'', '"') + json.substring(1).replace('\'', '"'));
   }
 
   Widget widget(String id, String kind, String json) {

@@ -23,7 +23,7 @@ export interface FilterNode {
   value?: unknown
 }
 
-/** A semantic query (sq/1) as the API returns it. */
+/** A semantic query (semq/v1) as the API returns it. */
 export interface SemanticQuery {
   version: string
   metrics: { metric: string; caliber?: string; alias?: string }[]
@@ -525,7 +525,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   }
   if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
   const query: SemanticQuery = {
-    version: 'sq/1',
+    version: 'semq/v1',
     metrics: f.metrics.map((metric) => ({ metric })),
     dimensions: f.dimensions.map((dimension) => ({ dimension })),
   }

@@ -259,7 +259,7 @@ public class ImpactService {
           if (asset == null) {
             checks.add(
                 new SemanticQuery(
-                    "sq/1",
+                    "semq/v1",
                     null,
                     List.of(SemanticQuery.MetricRef.of(ref.key())),
                     List.of(),

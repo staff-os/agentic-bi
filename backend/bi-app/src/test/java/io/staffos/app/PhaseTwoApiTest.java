@@ -135,7 +135,7 @@ class PhaseTwoApiTest extends ApiTestSupport {
     }
     String areas =
         q(
-            "{'id':'x','kind':'table','title':'大区','query':{'version':'sq/1','metrics':['gmv'],"
+            "{'id':'x','kind':'table','title':'大区','query':{'version':'semq/v1','metrics':['gmv'],"
                 + "'dimensions':['area'],'time':{'range':{'relative':'last_week'}}},"
                 + "'calculations':[{'label':'大区总额','op':'fixed','metric':'gmv','by':['area']}]}");
     view = body(json(post(path + "/widgets"), sam, areas));
@@ -200,7 +200,7 @@ class PhaseTwoApiTest extends ApiTestSupport {
         .andExpect(jsonPath("$.offline").value(true))
         .andExpect(jsonPath("$.owner").value("ada"));
     mvc.perform(as(get(base + "/" + key), token("alice"))).andExpect(status().isNotFound());
-    String query = q("{'version':'sq/1','metrics':['phase_two_aov']}");
+    String query = q("{'version':'semq/v1','metrics':['phase_two_aov']}");
     mvc.perform(json(post("/api/v1/query"), ada, query)).andExpect(status().is4xxClientError());
     mvc.perform(
             json(

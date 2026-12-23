@@ -25,7 +25,7 @@ export interface VerifiedWording {
 
 export interface VerifiedTrial {
   question: string
-  /** The query as sq/1 JSON, sent back unchanged to publish it. */
+  /** The query as semq/v1 JSON, sent back unchanged to publish it. */
   query: string
   conditions: string[]
   notes: string[]

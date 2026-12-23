@@ -71,7 +71,7 @@ class EvolutionServiceTest {
     var q =
         new QueryParser()
             .parse(
-                "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"},\"options\":{\"cache\":\"bypass\"}}");
+                "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"},\"options\":{\"cache\":\"bypass\"}}");
     return ((Number) queries.execute(q, steward).rows().get(0).get("gmv")).doubleValue();
   }
 

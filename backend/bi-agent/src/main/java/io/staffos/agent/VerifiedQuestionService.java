@@ -121,7 +121,7 @@ public final class VerifiedQuestionService {
    * What a question computes for the steward.
    *
    * @param question the question
-   * @param query how it is understood, as sq/1 JSON; sent back unchanged to publish it
+   * @param query how it is understood, as semq/v1 JSON; sent back unchanged to publish it
    * @param conditions the understanding in words
    * @param notes parts of the query to look at because the conditions do not show them
    * @param engine what parsed it; null for an existing entry
@@ -455,7 +455,7 @@ public final class VerifiedQuestionService {
         .toList();
   }
 
-  /** The query as the sq/1 parser reads it back; cache and timeout are the asker's business. */
+  /** The query as the semq/v1 parser reads it back; cache and timeout are the asker's business. */
   private String write(SemanticQuery q) {
     SemanticQuery plain =
         new SemanticQuery(

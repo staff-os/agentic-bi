@@ -206,7 +206,7 @@ class UnsupportedConditionsTest {
 
   @Test
   void aModelMayAnswerOnlyWhenItsQueryStatesTheCondition() {
-    String head = "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"]";
+    String head = "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"]";
     String week = ",\"time\":{\"range\":\"last_week\"}}";
     String offline = ",\"filters\":{\"field\":\"channel\",\"op\":\"ne\",\"value\":\"线下\"}";
     String holiday = ",\"time\":{\"range\":{\"start\":\"2026-10-01\",\"end\":\"2026-10-07\"}}}";
@@ -311,7 +311,7 @@ class UnsupportedConditionsTest {
   void unrelatedModelFieldsNeverSatisfyAMissingRequirement() {
     String week = ",\"time\":{\"range\":\"last_week\"}}";
     String extra = ",\"filters\":{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"}";
-    String start = "{\"version\":\"sq/1\",\"metrics\":[\"";
+    String start = "{\"version\":\"semq/v1\",\"metrics\":[\"";
     for (String question : List.of("上周GMV利润率", "上周期末库存金额", "上周GMV税后", "上周GMV按城市", "上周GMV去重")) {
       boolean inventory = question.contains("库存");
       String metric = inventory ? "stock_qty" : "gmv";
