@@ -81,9 +81,13 @@ public final class WriteReportTool implements AnalysisTool {
     Map<String, Object> d = out.data();
     String metric = String.valueOf(d.get("metric"));
     Map<String, Object> row = Map.of("metric", metric);
+    Figure current = new Figure("本期", (double) d.get("current"), nodeId, row, "current");
+    if (Boolean.FALSE.equals(d.get("comparable"))) {
+      return new Claim(out.summary(), Claim.Kind.FACT, List.of(current), List.of());
+    }
     List<Figure> figures =
         List.of(
-            new Figure("本期", (double) d.get("current"), nodeId, row, "current"),
+            current,
             new Figure("对比期", (double) d.get("previous"), nodeId, row, "previous"),
             new Figure("变化", (double) d.get("change"), nodeId, row, "change"));
     return new Claim(out.summary(), Claim.Kind.FACT, figures, List.of());

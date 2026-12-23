@@ -63,7 +63,7 @@ public final class MetricChangeTool implements AnalysisTool {
     double current = num(row.get(metric));
     double previous = num(row.get(metric + "_" + compare + "_prev"));
     double change = num(row.get(metric + "_" + compare + (points ? "_diff" : "")));
-    String gap = Baseline.gap(queries, metric, r.lineage().resolvedTime(), call.scope());
+    Baseline.Gap gap = Baseline.gap(queries, q, metric, compare, r, call.scope());
     boolean significant =
         gap == null && Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
@@ -91,7 +91,7 @@ public final class MetricChangeTool implements AnalysisTool {
               rolling ? dates(time.start(), time.end()) : "",
               label,
               Fmt.number(current, format),
-              gap);
+              gap.text());
     }
     Map<String, Object> evidenceRow = new LinkedHashMap<>();
     evidenceRow.put("metric", metric);
@@ -113,6 +113,7 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("format", format);
     data.put("points", points);
     data.put("significant", significant);
+    data.put("comparable", gap == null);
     data.put("range", range);
     data.put("compare", compare);
     data.put("calibers", r.lineage().calibers());

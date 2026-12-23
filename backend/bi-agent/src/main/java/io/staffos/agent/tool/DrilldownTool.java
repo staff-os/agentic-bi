@@ -36,6 +36,13 @@ public final class DrilldownTool implements AnalysisTool {
     String metric = call.required("metric");
     String dimension = call.required("dimension");
     String compare = call.param("compare", "wow");
+    // 对比期缺数据时，每个取值都像是全部新增，拆解没有意义。
+    if (call.upstream().values().stream()
+        .map(ToolOutput::data)
+        .anyMatch(
+            d -> metric.equals(d.get("metric")) && Boolean.FALSE.equals(d.get("comparable")))) {
+      return new ToolOutput("对比期缺少数据，不拆解变化", null, Map.of(), false);
+    }
     SemanticQuery q =
         new SemanticQuery(
             SemanticQuery.VERSION,

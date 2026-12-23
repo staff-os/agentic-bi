@@ -12,13 +12,15 @@ import io.staffos.query.time.ResolvedTime;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Whether the data reaches back far enough for a comparison with the period before. A long rolling
- * range looks back twice its length, and a baseline that is only partly there reads as a sharp
- * rise.
+ * Whether the data reaches back far enough for a comparison. A baseline that is only partly there
+ * reads as a sharp rise, and one that is missing leaves the change blank without a reason.
  */
 public final class Baseline {
   /** Days before the baseline that may hold the data showing that history goes back that far. */
@@ -27,39 +29,92 @@ public final class Baseline {
   private Baseline() {}
 
   /**
-   * What is missing from the baseline, e.g. 对比期（2026-06-01 ~ 2026-08-31）从 2026-08-17 才有数据; null
-   * when the data covers it. The question's filters are left out: a value that sold nothing for a
-   * while is not missing data.
+   * What is missing from a baseline.
+   *
+   * @param text e.g. 对比期（2026-08-01 ~ 2026-08-31）从 2026-08-17 才有数据
+   * @param partial whether some of the baseline is there, so that a change was still calculated
    */
-  public static @Nullable String gap(
-      QueryService queries, String metric, @Nullable ResolvedTime time, Scope scope) {
-    ResolvedTime.Period base = time == null ? null : time.compare().get(TimeSpec.POP);
+  public record Gap(String text, boolean partial) {}
+
+  /**
+   * What is missing from the baseline of a comparison; null when the data covers it. The start of
+   * the data is looked up without the question's filters: a value that sold nothing for a while is
+   * not missing data.
+   *
+   * @param r the result of the query, which holds the compared values
+   */
+  public static @Nullable Gap gap(
+      QueryService queries,
+      SemanticQuery query,
+      String metric,
+      String compare,
+      QueryResult r,
+      Scope scope) {
+    ResolvedTime time = r.lineage().resolvedTime();
+    ResolvedTime.Period base = time == null ? null : time.compare().get(compare);
     if (base == null) {
       return null;
     }
     LocalDate start = base.start();
+    String period = "对比期（" + (start.equals(base.end()) ? "" : start + " ~ ") + base.end() + "）";
     if (hasData(run(queries, metric, null, start.minusDays(LOOKBACK), start, scope), metric)) {
-      return null;
+      return !cut(query, r) && blank(r, metric, compare)
+          ? new Gap(period + (query.filters() == null ? "没有数据" : "没有符合条件的数据"), false)
+          : null;
     }
     QueryResult first = run(queries, metric, "day", start, base.end(), scope);
-    String period = "对比期（" + start + " ~ " + base.end() + "）";
     return hasData(first, metric)
-        ? period + "从 " + first.rows().getFirst().get("period") + " 才有数据"
-        : period + "没有数据";
+        ? new Gap(period + "从 " + first.rows().getFirst().get("period") + " 才有数据", true)
+        : new Gap(period + "没有数据", false);
   }
 
-  /** 对比期早于数据起点时，变化率没有意义，必须和数字一起说明。对比期完整时为空文本。 */
+  /** 对比期缺数据时，变化率没有意义或算不出来，必须和数字一起说明。对比期完整时为空文本。 */
   public static String note(
       QueryService queries, SemanticQuery query, QueryResult r, SemanticModel model, Scope scope) {
+    ResolvedTime time = r.lineage().resolvedTime();
+    if (time == null) {
+      return "";
+    }
     StringBuilder note = new StringBuilder();
-    for (MetricRef m : query.metrics()) {
-      String gap = gap(queries, m.metric(), r.lineage().resolvedTime(), scope);
-      if (gap != null) {
-        String name = model.metric(m.metric()).map(Metric::name).orElse(m.metric());
-        note.append(name).append("的").append(gap).append("，环比仅供参考。");
+    for (String compare : time.compare().keySet()) {
+      Map<Gap, List<String>> gaps = new LinkedHashMap<>();
+      for (MetricRef m : query.metrics()) {
+        // 本期也没有数据时，回答已经说明。
+        Gap gap =
+            !r.rows().isEmpty() && empty(r, m.metric())
+                ? null
+                : gap(queries, query, m.metric(), compare, r, scope);
+        if (gap != null) {
+          gaps.computeIfAbsent(gap, g -> new ArrayList<>())
+              .add(model.metric(m.metric()).map(Metric::name).orElse(m.metric()));
+        }
       }
+      String label = TimeSpec.POP.equals(compare) ? "环比" : Fmt.compare(compare);
+      gaps.forEach((gap, names) ->
+          note.append(String.join("、", names))
+              .append("的")
+              .append(gap.text())
+              .append(gap.partial() ? "，" + label + "仅供参考。" : "，无法计算" + label + "。"));
     }
     return note.toString();
+  }
+
+  /** 只看到部分分组时，没列出的分组可能有对比期数值，不下结论。 */
+  private static boolean cut(SemanticQuery query, QueryResult r) {
+    Integer limit = query.limit();
+    return r.rowCount() > r.rows().size() || limit != null && r.rowCount() >= limit;
+  }
+
+  /** 每一行都没有对比期数值。 */
+  private static boolean blank(QueryResult r, String metric, String compare) {
+    String previous = metric + "_" + compare + "_prev";
+    return !r.rows().isEmpty()
+        && r.columns().stream().anyMatch(c -> c.name().equals(previous))
+        && empty(r, previous);
+  }
+
+  private static boolean empty(QueryResult r, String column) {
+    return r.rows().stream().allMatch(row -> row.get(column) == null);
   }
 
   private static boolean hasData(QueryResult r, String metric) {

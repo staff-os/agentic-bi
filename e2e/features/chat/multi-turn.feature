@@ -58,7 +58,21 @@ Feature: Multi-turn question answering
     When I ask "上周呢"
     Then I should get an answer table with the column "GMV 周环比"
     When I ask "近4个月订单数环比"
-    Then the answer should mention "对比期（2026-04-01 ~ 2026-07-31）没有数据，环比仅供参考"
+    Then the answer should mention "对比期（2026-04-01 ~ 2026-07-31）没有数据，无法计算环比"
+
+  @rolling-compare
+  Scenario: A comparison without earlier data says which dates are missing
+    Given I am signed in as "sam"
+    When I ask "10月1日到10月7日GMV同比增长多少"
+    Then the answer should mention "对比期（2025-10-01 ~ 2025-10-07）没有数据，无法计算同比"
+    When I ask "9月GMV环比"
+    Then the answer should mention "从 2026-08-17 才有数据，月环比仅供参考"
+
+  @question-calculations
+  Scenario: Asking for the lowest value names the lowest one
+    Given I am signed in as "sam"
+    When I ask "昨天订单数最少的省份是什么"
+    Then the answer should mention "订单数最低的是"
 
   @question-calculations
   Scenario: Shares, daily averages and quarters are calculated

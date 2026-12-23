@@ -49,7 +49,7 @@
 
 ### 2.3 本次新发现的缺陷
 
-> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，滚动周期的环比已由 W0-2 修复，「是什么」和「除以」已由 W0-4、W0-5 修复，其余仍待处理。
+> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，滚动周期的环比已由 W0-2 修复，「是什么」和「除以」已由 W0-4、W0-5 修复，同比缺数据已由 W0-6 修复。用具体日期做归因仍不支持，见 W2。
 
 以下问法在演示库上用规则引擎实际运行，演示时钟的「今天」为 2026-12-15。
 
@@ -82,7 +82,7 @@
 | W0-3（已完成） | 审查核对日期：问题要求的起止日期必须等于证据血缘中的 `resolvedTime`，不一致则不通过；问题没说时间时各项证据必须一致 | `bi-review`、`PlanRunner`、归因工具 | S |
 | W0-4（已完成） | 句尾「是什么」与时间、排名或涨跌原因同时出现时按取数或归因处理 | `IntentRouter`、`DialogueTest` | S |
 | W0-5（已完成） | 两个指标的加减乘除（含「/」「÷」「之比」「之和」）先说明不能计算，再给出分别查看的问法 | `Arithmetic`、`Unsupported` | S |
-| W0-6 | 对比期没有数据时，回答写明哪段日期没有数据 | `AnswerWriter`、`MetricChangeTool` | S |
+| W0-6（已完成） | 所有对比方式的对比期缺数据时，回答写明缺哪段日期：只有一部分时变化率仅供参考，完全没有时说明无法计算。归因停止拆解，周报只写本期数值 | `Baseline`、`MetricChangeTool`、`DrilldownTool`、`WriteReportTool` | S |
 
 **验收**
 
@@ -91,7 +91,7 @@
 - 原有题目成绩不下降，错误执行保持 0。
 - 回归 AgentServiceTest、AgentApiTest、QuestionEvaluationTest、DialogueTest、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@dialogue`。
 
-W0-2 改变了滚动周期环比和归因的数字，发布说明中需要写明。`pop` 的数据起点检查只覆盖问数和归因，W0-6 将它扩展到其他对比方式。
+W0-2 改变了滚动周期环比和归因的数字，发布说明中需要写明。W0-6 的对比期检查覆盖问数、归因和周报，看板与自助分析还不提示。
 
 已保存的看板、告警和分析继续使用原来的对比取值，不自动改写。另回归 CompilerSnapshotTest、ApiContractTest、DashboardCodecTest、MonitorCodecTest。
 

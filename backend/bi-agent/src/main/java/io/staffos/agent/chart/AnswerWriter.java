@@ -2,51 +2,77 @@ package io.staffos.agent.chart;
 
 import io.staffos.agent.tool.Fmt;
 import io.staffos.query.compile.OutputColumn;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** One-sentence answer from a query result, written from the numbers only. */
 public final class AnswerWriter {
 
   public String write(QueryResult r) {
-    return write(r, r.rows());
+    return write(r, r.rows(), false);
   }
 
   /**
    * As {@link #write(QueryResult, io.staffos.query.QueryService, io.staffos.common.Scope)}.
    *
+   * @param query what was asked; a question about the lowest values is answered with the lowest
    * @param limited whether groups were left out by a limit on a metric
    */
   public String write(
       QueryResult r,
+      SemanticQuery query,
       io.staffos.query.QueryService queries,
       io.staffos.common.Scope scope,
       boolean limited) {
     return limited && r.rows().isEmpty()
         ? "没有符合数值条件的数据（也可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。"
-        : write(r, queries, scope);
+        : write(r, queries, scope, lowest(r, query));
+  }
+
+  /** 从低到高排列第一个指标，说明问的是最低的一端。 */
+  private static boolean lowest(QueryResult r, SemanticQuery query) {
+    if (query.orderBy().isEmpty() || query.orderBy().getFirst().desc()) {
+      return false;
+    }
+    String by = query.orderBy().getFirst().field();
+    return r.columns().stream()
+        .filter(c -> "metric".equals(c.role()))
+        .findFirst()
+        .filter(c -> c.name().equals(by))
+        .isPresent();
   }
 
   /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
   public String write(
       QueryResult r, io.staffos.query.QueryService queries, io.staffos.common.Scope scope) {
+    return write(r, queries, scope, false);
+  }
+
+  private String write(
+      QueryResult r,
+      io.staffos.query.QueryService queries,
+      io.staffos.common.Scope scope,
+      boolean lowest) {
     if (r.rowCount() > r.rows().size()
         && r.columns().stream()
                 .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
                 .count()
             > 1) {
       try {
-        return write(r, queries.result(r.resultId(), scope).rows());
+        return write(r, queries.result(r.resultId(), scope).rows(), lowest);
       } catch (io.staffos.common.BiException ex) {
         // 缓存中的结果可能已被淘汰，只描述当前预览。
-        return write(r);
+        return write(r, r.rows(), lowest);
       }
     }
-    return write(r);
+    return write(r, r.rows(), lowest);
   }
 
-  private String write(QueryResult r, List<Map<String, Object>> details) {
+  private String write(QueryResult r, List<Map<String, Object>> details, boolean lowest) {
     // 只有合计时，没有数据也会返回一行空值。
     if (r.columns().stream()
         .filter(c -> "metric".equals(c.role()))
@@ -61,7 +87,6 @@ public final class AnswerWriter {
             .toList();
     List<OutputColumn> asked = ChartAdvisor.asked(r);
     OutputColumn m = asked.get(0);
-    String format = m.format() == null ? "number" : m.format();
     if (dims.isEmpty()) {
       Map<String, Object> row = r.rows().get(0);
       StringBuilder sb = new StringBuilder();
@@ -90,7 +115,7 @@ public final class AnswerWriter {
       return sb.append("。").toString();
     }
     if (dims.size() > 1) {
-      return grouped(r, dims, m, details);
+      return grouped(r, dims, m, details, lowest);
     }
     OutputColumn d = dims.get(0);
     if ("time".equals(d.role())) {
@@ -99,19 +124,26 @@ public final class AnswerWriter {
           "共 %d 个%s，最近一期（%s）%s %s。",
           r.rowCount(), d.label(), last.get(d.name()), m.label(), value(last.get(m.name()), m));
     }
-    Map<String, Object> best = r.rows().get(0);
-    for (Map<String, Object> row : r.rows()) {
-      if (num(row.get(m.name())) > num(best.get(m.name()))) {
-        best = row;
-      }
-    }
+    Map<String, Object> best = end(r.rows(), m, lowest).orElse(r.rows().get(0));
     return String.format(
-        "共 %d 个%s，%s最高的是「%s」（%s）。",
+        "共 %d 个%s，%s%s的是「%s」（%s）。",
         r.rowCount(),
         d.label(),
         m.label(),
+        lowest ? "最低" : "最高",
         best.get(d.name()),
-        Fmt.number(num(best.get(m.name())), format));
+        value(best.get(m.name()), m));
+  }
+
+  /** 数值最高或最低的一行，没有数值的行不参与。 */
+  private static Optional<Map<String, Object>> end(
+      List<Map<String, Object>> rows, OutputColumn metric, boolean lowest) {
+    Comparator<Map<String, Object>> byValue =
+        Comparator.comparingDouble(row -> ((Number) row.get(metric.name())).doubleValue());
+    // 并列时取排在前面的一行。
+    return rows.stream()
+        .filter(row -> row.get(metric.name()) instanceof Number)
+        .min(lowest ? byValue : byValue.reversed());
   }
 
   /** 多维结果的行数是组合数，各维度分别去重，峰值保留整组坐标。 */
@@ -119,7 +151,8 @@ public final class AnswerWriter {
       QueryResult result,
       List<OutputColumn> dimensions,
       OutputColumn metric,
-      List<Map<String, Object>> rows) {
+      List<Map<String, Object>> rows,
+      boolean lowest) {
     var counts = new java.util.StringJoiner("、");
     for (var dim : dimensions) {
       long count = rows.stream().map(row -> row.get(dim.name())).distinct().count();
@@ -132,10 +165,7 @@ public final class AnswerWriter {
             + rows.size()
             + " 条记录"
             + (rows.size() > result.rows().size() ? "（预览前 " + result.rows().size() + " 条）" : "");
-    var peak =
-        rows.stream()
-            .filter(row -> row.get(metric.name()) instanceof Number)
-            .max(java.util.Comparator.comparingDouble(row -> num(row.get(metric.name()))));
+    var peak = end(rows, metric, lowest);
     if (peak.isEmpty()) {
       return summary + "。";
     }
@@ -147,7 +177,7 @@ public final class AnswerWriter {
     return summary
         + "。"
         + metric.label()
-        + "最高的是「"
+        + (lowest ? "最低的是「" : "最高的是「")
         + location
         + "」（"
         + value(best.get(metric.name()), metric)
@@ -158,9 +188,5 @@ public final class AnswerWriter {
     return v instanceof Number n
         ? Fmt.number(n.doubleValue(), c.format() == null ? "number" : c.format())
         : "—";
-  }
-
-  private static double num(Object v) {
-    return v instanceof Number n ? n.doubleValue() : Double.NEGATIVE_INFINITY;
   }
 }
