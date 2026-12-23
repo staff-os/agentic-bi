@@ -44,7 +44,7 @@
 
 修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。
 
-修改 SQL Server 或 ClickHouse 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。限制和原因见[直连说明](docs/design/direct-sources.md)。
+修改 SQL Server 或 ClickHouse 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。另跑 `DialectContractTest`、`GatewayDialectsTest`、`CompilerSnapshotTest` 和 `RealDatabaseTest`（需要 Docker）。方言名和别名统一经 `DialectId` 解析，未知名称不得默认使用 H2。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。限制和原因见[直连说明](docs/design/direct-sources.md)。
 
 ## 文件导入与经营周报
 
