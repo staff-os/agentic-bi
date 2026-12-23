@@ -462,7 +462,10 @@ public final class SpecValidator {
     if (!FieldInference.SAFE_TABLE.matcher(table).matches()) {
       return false;
     }
-    return type.protocol() == DataSourceType.Protocol.MYSQL
+    if (FieldInference.reserved(table, type)) {
+      return false;
+    }
+    return type.ignoresCase()
         || type == DataSourceType.H2
         || table.equals(table.toLowerCase(Locale.ROOT));
   }

@@ -35,6 +35,7 @@
     <springdoc.version>3.3.0</springdoc.version>
     <spring-ai.version>2.1.0</spring-ai.version>
     <shedlock.version>7.12.0</shedlock.version>
+    <clickhouse-jdbc.version>0.11.3</clickhouse-jdbc.version>
     <resilience4j.version>2.4.0</resilience4j.version>
     <spotless.version>3.12.0</spotless.version>
     <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
@@ -86,6 +87,16 @@
         <groupId>net.javacrumbs.shedlock</groupId>
         <artifactId>shedlock-provider-jdbc-template</artifactId>
         <version>${shedlock.version}</version>
+      </dependency>
+      <!-- The "all" jar carries its own HTTP client, so it cannot clash with the application's. -->
+      <dependency>
+        <groupId>com.clickhouse</groupId>
+        <artifactId>clickhouse-jdbc</artifactId>
+        <version>${clickhouse-jdbc.version}</version>
+        <classifier>all</classifier>
+        <exclusions>
+          <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+        </exclusions>
       </dependency>
       <dependency>
         <groupId>io.github.resilience4j</groupId>

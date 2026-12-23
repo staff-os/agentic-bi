@@ -453,7 +453,7 @@ public final class DataSourceService implements AutoCloseable {
       throw new BiException(ErrorCode.INVALID_REQUEST, "关联键需要成对给出");
     }
     DataSourceRecord source = get(tenant, key);
-    SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()));
+    SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()), source.type());
     requireColumns(tenant, key, lookup, lookupColumns);
     try (Connection c = connection(source)) {
       return TableProfiler.checkJoinSql(
@@ -483,7 +483,7 @@ public final class DataSourceService implements AutoCloseable {
     DataSourceRecord source = get(tenant, key);
     List<TableMeta> synced = store.tables(source.key());
     try (Connection c = connection(source)) {
-      return SqlDatasetInspector.inspect(c, sql, synced);
+      return SqlDatasetInspector.inspect(c, sql, synced, source.type());
     } catch (SQLException e) {
       throw new BiException(
           ErrorCode.INVALID_REQUEST,

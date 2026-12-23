@@ -23,12 +23,33 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
   public static KeyMetadata read(Connection c, DataSourceType type, TableMeta t)
       throws SQLException {
     boolean mysql = type.protocol() == DataSourceType.Protocol.MYSQL;
-    String catalog = mysql ? t.schema() : null;
-    String schema = mysql ? null : t.schema();
     var actual = mysql ? c.getCatalog() : c.getSchema();
     if (actual == null || !actual.equals(t.schema())) {
       return unknown();
     }
+    if (SystemCatalog.covers(type)) {
+      return fromCatalog(c, type, t);
+    }
+    return fromDriver(c, mysql, true, t);
+  }
+
+  private static KeyMetadata fromCatalog(Connection c, DataSourceType type, TableMeta t)
+      throws SQLException {
+    var live = SystemCatalog.table(c, type, t.schema(), t.name());
+    if (live == null || !live.columns().equals(t.columns())) {
+      return unknown();
+    }
+    // ClickHouse 的主键只决定排序，允许重复，也没有外键，不能作为关联依据。
+    return type.protocol() == DataSourceType.Protocol.CLICKHOUSE
+        ? new KeyMetadata(true, List.of(), List.of())
+        : fromDriver(c, false, false, t);
+  }
+
+  /** 从驱动读取主键和外键。{@code compare} 表示还要核对字段是否与同步记录一致。 */
+  private static KeyMetadata fromDriver(Connection c, boolean mysql, boolean compare, TableMeta t)
+      throws SQLException {
+    String catalog = mysql ? t.schema() : null;
+    String schema = mysql ? null : t.schema();
     var md = c.getMetaData();
     var pk = new TreeMap<Integer, String>();
     try (var rs = md.getPrimaryKeys(catalog, schema, t.name())) {
@@ -38,7 +59,7 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
         }
       }
     }
-    if (!unchanged(md, mysql, catalog, schema, t, pk)) {
+    if (compare && !unchanged(md, mysql, catalog, schema, t, pk)) {
       return unknown();
     }
     Map<String, TreeMap<Integer, Pair>> keys = new TreeMap<>();

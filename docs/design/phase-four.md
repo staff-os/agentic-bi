@@ -40,6 +40,8 @@ bi:
         include-details: false
 ~~~
 
+ClickHouse 和 SQL Server 也可以在界面上[直接连接](direct-sources.md)，实时查询且不受快照行数限制。只有平台不能直接访问数据库，或只想开放一条固定查询的结果时，才需要在这里配置快照。
+
 按需保留条目。上例的占位符由 Spring 读取，使用部署环境的密钥管理或 Compose 覆盖文件将对应变量传入 bi-api 容器。不要把驱动、访问令牌或机器人地址提交到仓库。
 
 | type | 连接方式 | integrations/drivers 下的目录 |
@@ -53,7 +55,7 @@ bi:
 
 JDBC 驱动和依赖由管理员按授权自行提供，放在各自目录第一层。每个目录使用独立类加载器，避免厂商包互相覆盖。可参考 [HiveServer2](https://hive.apache.org/docs/latest/user/hiveserver2-clients/)、[MaxCompute JDBC](https://www.alibabacloud.com/help/en/maxcompute/usage-notes-2) 和 [SQL Server JDBC](https://learn.microsoft.com/en-us/sql/connect/jdbc/building-the-connection-url)。配置驱动连接与读取超时。查询仅接受部署配置中以 SELECT 开头且不含分号的一条语句，必须使用数据库端限定权限的只读账号。HTTP 禁止跳转，仅回环 127.0.0.1 可以使用明文测试。
 
-1. 在「企业 → 数据源 → 新建数据源」选择已配置的类型，点击条目导入。未绑定的来源不可点击。浏览器只获取当前租户的标识与名称，不接收连接地址、密钥或 SQL。
+1. 在「企业 → 数据源 → 新建数据源」选择已配置的类型，点击条目导入。ClickHouse 和 SQL Server 先打开连接表单，配置过快照时点「改为导入快照」。其他未绑定的来源不可点击。浏览器只获取当前租户的标识与名称，不接收连接地址、密钥或 SQL。
 2. 在详情页预览 uploaded_data 并建模。外部快照复用文件快照存储、字段敏感度识别和数据权限，connector 标明实际来源。取数使用最近一次成功导入的数据，不在每次问数时访问外部服务。
 3. 通过「刷新外部快照」手动覆盖。快照标识在实例内唯一，设定后保持稳定。版本过期、类型或列结构变化、读取失败时保留原快照。外部快照不接受普通文件覆盖或本地目录定时刷新。需要自动更新时设置 refresh，见下文。
 4. 一次导入上限为 1 万行、100 列、含表头 25 万个单元格，单值最多 4096 个字符。HTTP 响应和 JDBC 数据值总量分别限制为 5 MiB，最多两个并发拉取。空结果和嵌套对象会被拒绝。首版只取一次响应，不自动翻页或增量合并。

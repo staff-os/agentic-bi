@@ -206,7 +206,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 
 ### 5.2 标识符与类型限制
 
-- 编译器直接拼接表名和列引用，所以只接受安全标识符：表名、Schema 名匹配 `[A-Za-z_][A-Za-z0-9_]*`；列名在 MySQL、StarRocks、Doris 中按小写引用（这些库列名不区分大小写），在 PostgreSQL 中必须本身是小写。不符合的列在字段列表中标“暂不支持”，不能加入数据集。
+- 编译器直接拼接表名和列引用，所以只接受安全标识符：表名、Schema 名匹配 `[A-Za-z_][A-Za-z0-9_]*`；列名在 MySQL、StarRocks、Doris 中按小写引用（这些库列名不区分大小写），SQL Server 按不区分大小写处理，但与 T-SQL 保留字同名的表和列（如 `user`、`order`）不可用；在 PostgreSQL 和 ClickHouse 中必须本身是小写，ClickHouse 的表名同样如此。不符合的列在字段列表中标“暂不支持”，不能加入数据集。
 - 表和列必须来自最近一次元数据同步；发布时再次核对，列已不存在则报“表结构已变化”。
 - 主时间字段必须是日期或时间戳类型（字符串日期如 `20261216` 后续支持）。时间戳按自然日处理：范围条件为「起始日零点起、截止日次日零点前」，按日、周、月分组和期末快照都先归到日期。
 
@@ -299,7 +299,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 未隐藏字段 | `Dataset.fields`（`expr` = 列引用，角色、敏感级别、绑定维度、描述 = 显示名） |
 | dimensions | `Dimension`（新建的） |
 | metrics | `Metric` + `MetricCaliber`（`metric@v1`，生效） |
-| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql（新增方言），PostgreSQL → postgres，StarRocks / Doris → starrocks，H2 → h2 |
+| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql（新增方言），PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，H2 → h2 |
 
 ## 7. 接口
 
@@ -327,7 +327,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 层 | 内容 |
 | --- | --- |
 | 单元 | 字段推断规则；草稿 → 语义层编译；标识符校验；变更与影响分析；MySQL 方言的时间截断 |
-| 数据源模块 | 关联检查（唯一 / 不唯一 / 匹配率）、取值采集，在 H2 上跑；MySQL / PostgreSQL 容器测试（CI） |
+| 数据源模块 | 关联检查（唯一 / 不唯一 / 匹配率）、取值采集，在 H2 上跑；MySQL / PostgreSQL / SQL Server / ClickHouse 容器测试（CI） |
 | 接口 | 新建 → 保存 → 关联 → 检查 → 试算 → 发布 → 用语义查询问出数；乐观锁冲突；不唯一关联阻止发布；无权限 403；删除被引用的指标被阻止；重启后已发布数据集仍在（重新加载） |
 | E2E | ① 从零建模“流量渠道日汇总”并发布，然后在问数里问“近7天各渠道的浏览量”拿到结果；② 关联到不唯一的维表，发布被阻止并给出原因；③ 疑似敏感字段被推断为机密，预览中脱敏；④ 代码管理的数据集只读；⑤ 分析师无权访问 |
 | 无障碍 | 数据集列表、编辑器各页签、发布对话框做 WCAG AA 扫描 |

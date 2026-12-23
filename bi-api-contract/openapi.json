@@ -6067,6 +6067,12 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "defaultSchema" : {
+            "type" : "string"
+          },
+          "direct" : {
+            "type" : "boolean"
+          },
           "grantExample" : {
             "type" : "string"
           },
@@ -6091,6 +6097,13 @@
           "snapshots" : {
             "items" : {
               "$ref" : "#/components/schemas/SnapshotOption"
+            },
+            "type" : "array"
+          },
+          "sslModes" : {
+            "items" : {
+              "enum" : [ "DISABLED", "PREFERRED", "REQUIRED" ],
+              "type" : "string"
             },
             "type" : "array"
           },

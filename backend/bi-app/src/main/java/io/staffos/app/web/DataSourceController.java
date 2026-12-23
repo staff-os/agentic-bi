@@ -74,10 +74,13 @@ public class DataSourceController {
    * @param group group id
    * @param groupLabel group display name
    * @param defaultPort default port; 0 when the type has none
-   * @param available a connector exists; otherwise shown as coming soon
+   * @param available a source can be created, by connecting or by importing a snapshot
+   * @param direct the platform connects to it and queries it live
    * @param versions supported versions
    * @param needsHost host and port are asked for
    * @param supportsSchema a schema is asked for
+   * @param defaultSchema the schema used when none is given
+   * @param sslModes transport security to choose from, the default first
    * @param params extra connection parameters users may set
    * @param grantExample least-privilege grant for a read-only account
    */
@@ -88,9 +91,12 @@ public class DataSourceController {
       String groupLabel,
       int defaultPort,
       boolean available,
+      boolean direct,
       String versions,
       boolean needsHost,
       boolean supportsSchema,
+      @Nullable String defaultSchema,
+      List<ConnectionSettings.SslMode> sslModes,
       List<String> params,
       String grantExample,
       List<io.staffos.app.store.ExternalSnapshots.SnapshotOption> snapshots) {}
@@ -172,9 +178,12 @@ public class DataSourceController {
                 t.group().label(),
                 t.defaultPort(),
                 t.available() || !snapshots.options(CurrentScope.get(), t).isEmpty(),
+                t.available(),
                 t.versions(),
                 t.needsHost(),
                 t.supportsSchema(),
+                t.defaultSchema(),
+                t.sslModes(),
                 t.allowedParams().stream().sorted().toList(),
                 t.grantExample(),
                 snapshots.options(CurrentScope.get(), t)))

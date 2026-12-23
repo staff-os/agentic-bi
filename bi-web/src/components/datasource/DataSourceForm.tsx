@@ -6,8 +6,10 @@ import {
   connectionFingerprint,
   emptyForm,
   formFrom,
+  schemaHint,
   storedPasswordFits,
   toDraft,
+  typeNote,
   validateForm,
   type DataSourceView,
   type FormErrors,
@@ -29,11 +31,22 @@ export function DataSourceForm({ types, editing, onCancel, onSaved }: Props) {
   const [type, setType] = useState<TypeView | null>(
     () => (editing && types.find((t) => t.type === editing.type)) || null,
   )
+  const [importing, setImporting] = useState(false)
   if (!type) {
     return <TypePicker types={types} onPick={setType} onCancel={onCancel} />
   }
-  if (type.snapshots?.length)
-    return <SnapshotForm type={type} onCancel={() => setType(null)} onSaved={onSaved} />
+  const canImport = !editing && Boolean(type.snapshots?.length)
+  if (canImport && (importing || !type.direct))
+    return (
+      <SnapshotForm
+        type={type}
+        onCancel={() => {
+          setImporting(false)
+          setType(null)
+        }}
+        onSaved={onSaved}
+      />
+    )
   if (type.type === 'FILE') return <FileForm onCancel={() => setType(null)} onSaved={onSaved} />
   return (
     <ConnectionForm
@@ -41,6 +54,7 @@ export function DataSourceForm({ types, editing, onCancel, onSaved }: Props) {
       type={type}
       editing={editing}
       onBack={editing ? onCancel : () => setType(null)}
+      onImport={canImport ? () => setImporting(true) : undefined}
       onSaved={onSaved}
     />
   )
@@ -228,13 +242,7 @@ function TypePicker({
                 onClick={() => onPick(t)}
               >
                 <strong>{t.label}</strong>
-                <span className="muted">
-                  {t.snapshots?.length
-                    ? '导入快照'
-                    : t.available
-                      ? t.versions || '可用'
-                      : '待管理员配置快照'}
-                </span>
+                <span className="muted">{typeNote(t)}</span>
               </button>
             ))}
           </div>
@@ -248,11 +256,13 @@ function ConnectionForm({
   type,
   editing,
   onBack,
+  onImport,
   onSaved,
 }: {
   type: TypeView
   editing?: DataSourceView
   onBack: () => void
+  onImport?: () => void
   onSaved: (s: DataSourceView) => void
 }) {
   const [form, setForm] = useState<FormState>(() => (editing ? formFrom(editing) : emptyForm(type)))
@@ -353,6 +363,14 @@ function ConnectionForm({
           <li aria-current="step">填写连接信息</li>
         </ol>
       )}
+      {onImport && (
+        <div className="bi-inline-row">
+          <span className="muted">管理员为该类型配置了快照，不直连也可以使用。</span>
+          <button type="button" onClick={onImport}>
+            改为导入快照
+          </button>
+        </div>
+      )}
       <div className="form-layout">
         <form
           aria-label="连接信息"
@@ -380,7 +398,7 @@ function ConnectionForm({
               </div>
             )}
             {text('database', type.needsHost ? '数据库' : '内存库名称')}
-            {type.supportsSchema && text('schema', 'Schema', { hint: '默认 public' })}
+            {type.supportsSchema && text('schema', 'Schema', { hint: schemaHint(type) })}
             <div className="row">
               {text('username', '用户名', { hint: '建议使用只读账号' })}
               {text('password', '密码', {
@@ -403,7 +421,7 @@ function ConnectionForm({
                     value={form.sslMode}
                     onChange={(e) => set('sslMode', e.target.value as SslMode)}
                   >
-                    {(Object.keys(SSL_LABEL) as SslMode[]).map((m) => (
+                    {type.sslModes.map((m) => (
                       <option key={m} value={m}>
                         {SSL_LABEL[m]}
                       </option>

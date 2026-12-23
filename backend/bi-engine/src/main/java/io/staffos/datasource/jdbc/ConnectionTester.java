@@ -60,7 +60,19 @@ public final class ConnectionTester implements AutoCloseable {
     props.setProperty("user", s.user());
     props.setProperty("password", password == null ? "" : password);
     Duration limit = Duration.ofSeconds(s.timeoutSeconds()).plus(MARGIN);
-    return run(() -> DriverManager.getConnection(url, props), limit, start);
+    return run(
+        () -> {
+          Connection c = DriverManager.getConnection(url, props);
+          try {
+            SessionCheck.verify(c, type, s);
+            return c;
+          } catch (SQLException e) {
+            c.close();
+            throw e;
+          }
+        },
+        limit,
+        start);
   }
 
   /** Tests an existing pool (built-in sources configured in the deployment). */

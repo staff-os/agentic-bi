@@ -339,4 +339,116 @@ class CalcSqlTest {
     assertThat(ds.field("broken")).isEmpty();
     assertThatThrownBy(() -> CalcExpression.parse(" ")).isInstanceOf(CalcError.class);
   }
+
+  private static final FieldSpec FLAG =
+      column("paid", "f", "paid", "BIT", SemanticType.DIMENSION, "已支付");
+  private static final FieldSpec QTY = column("qty", "f", "qty", "INT", SemanticType.MEASURE, "数量");
+
+  private static String sql(String dialect, String expression, FieldSpec... others) {
+    return render(dialect, expr("x", SemanticType.DIMENSION, expression), others).sql();
+  }
+
+  @Test
+  void sqlServerKeepsConditionsAndValuesApart() {
+    assertThat(sql("sqlserver", "IF([已支付] AND NOT [渠道] IS NULL, '是''的', '否')", FLAG))
+        .isEqualTo(
+            "CASE WHEN ((f.paid = 1) AND (NOT (f.channel IS NULL))) THEN N'是''的' ELSE N'否' END");
+    assertThat(sql("sqlserver", "[已支付] = TRUE", FLAG))
+        .startsWith(
+            "CASE WHEN (CASE WHEN (f.paid = 1) THEN 1 WHEN NOT (f.paid = 1) THEN 0 END"
+                + " = CASE WHEN (1 = 1) THEN 1 WHEN NOT (1 = 1) THEN 0 END) THEN N'是'");
+    assertThat(sql("sqlserver", "IF(IF([渠道] = '直播', [已支付], NULL), 1, 2)", FLAG))
+        .contains("THEN CASE WHEN (f.paid = 1) THEN 1 WHEN NOT (f.paid = 1) THEN 0 END ELSE NULL")
+        .contains("END = 1) THEN 1 ELSE 2 END");
+    assertThat(sql("sqlserver", "IF(NULL, 1, 2)"))
+        .isEqualTo("CASE WHEN (NULL = 1) THEN 1 ELSE 2 END");
+  }
+
+  @Test
+  void sqlServerFunctions() {
+    assertThat(sql("sqlserver", "[数量] * [数量]", QTY))
+        .isEqualTo("(CAST(f.qty AS BIGINT) * CAST(f.qty AS BIGINT))");
+    assertThat(sql("sqlserver", "[退款金额] / [支付金额]"))
+        .isEqualTo("(CAST(f.refund_amount AS FLOAT) / NULLIF(f.pay_amount, 0))");
+    assertThat(sql("sqlserver", "[支付金额] % 3"))
+        .isEqualTo(
+            "(CAST(f.pay_amount AS DECIMAL(38, 10)) % NULLIF(CAST(3 AS DECIMAL(38, 10)), 0))");
+    assertThat(sql("sqlserver", "CEIL([支付金额])")).isEqualTo("CEILING(f.pay_amount)");
+    assertThat(sql("sqlserver", "GREATEST([支付金额], 0)"))
+        .isEqualTo(
+            "CASE WHEN f.pay_amount IS NOT NULL AND (0 IS NULL OR f.pay_amount >= 0)"
+                + " THEN f.pay_amount WHEN 0 IS NOT NULL AND (f.pay_amount IS NULL OR"
+                + " 0 >= f.pay_amount) THEN 0 END");
+    assertThat(sql("sqlserver", "TRIM([渠道])")).isEqualTo("LTRIM(RTRIM(f.channel))");
+    assertThat(sql("sqlserver", "LENGTH([渠道])")).isEqualTo("(LEN(f.channel + N'_') - 1)");
+    assertThat(sql("sqlserver", "SUBSTR([渠道], 2)")).isEqualTo("SUBSTRING(f.channel, 2, 4000)");
+    assertThat(sql("sqlserver", "LEFT([渠道], 1 + 1)"))
+        .isEqualTo("LEFT(f.channel, CAST((1 + 1) AS INT))");
+    assertThat(sql("sqlserver", "MONTH([统计日期])")).isEqualTo("DATEPART(MONTH, f.dt)");
+    assertThat(sql("sqlserver", "DATEDIFF([统计日期], [统计日期])")).isEqualTo("DATEDIFF(DAY, f.dt, f.dt)");
+    assertThat(sql("sqlserver", "CONCAT([支付金额], [统计日期])"))
+        .isEqualTo("CONCAT(FORMAT(f.pay_amount, 'G', 'en-US'), CONVERT(NVARCHAR(30), f.dt, 120))");
+    assertThat(sql("sqlserver", "IF([统计日期] >= '2026-01-01', 1, 0)"))
+        .contains("(f.dt >= TRY_CAST(N'2026-01-01' AS DATETIME2))");
+  }
+
+  @Test
+  void clickHouseNeverMixesDecimalAndFloat() {
+    assertThat(sql("clickhouse", "[支付金额] - [退款金额] * 0.5"))
+        .isEqualTo(
+            "(toFloat64(f.pay_amount) - toFloat64((toFloat64(f.refund_amount) * toFloat64(0.5))))");
+    assertThat(sql("clickhouse", "[退款金额] / [支付金额]"))
+        .isEqualTo("(toFloat64(f.refund_amount) / NULLIF(toFloat64(f.pay_amount), 0))");
+    assertThat(sql("clickhouse", "IF([支付金额] > 100, [支付金额], 0)"))
+        .isEqualTo(
+            "CASE WHEN (f.pay_amount > 100) THEN toFloat64(f.pay_amount) ELSE toFloat64(0) END");
+    assertThat(sql("clickhouse", "IF([支付金额] IN (1.5, 2), 'a', 'b')"))
+        .contains("(toFloat64(f.pay_amount) IN (toFloat64(1.5), toFloat64(2)))");
+    assertThat(sql("clickhouse", "ROUND([支付金额], 1)"))
+        .isEqualTo("toFloat64(round(toDecimal128(f.pay_amount, 10), 1))");
+    assertThat(sql("clickhouse", "[支付金额] % 3")).contains(" * trunc(");
+  }
+
+  @Test
+  void clickHouseTextIsCountedInCharactersAndEscaped() {
+    // A VARCHAR column here stands for a type that is not String, such as an Enum.
+    assertThat(sql("clickhouse", "LENGTH([渠道])")).isEqualTo("lengthUTF8(toString(f.channel))");
+    FieldSpec plain = column("note", "f", "note", "String", SemanticType.DIMENSION, "备注");
+    assertThat(sql("clickhouse", "UPPER(TRIM([备注]))", plain))
+        .isEqualTo("upperUTF8(trimBoth(f.note))");
+    assertThat(sql("clickhouse", "SUBSTR([备注], 2, 1 + 1)", plain))
+        .isEqualTo("substringUTF8(f.note, 2, toInt64((toFloat64(1) + toFloat64(1))))");
+    assertThat(sql("clickhouse", "RIGHT([备注], 4)", plain)).isEqualTo("rightUTF8(f.note, 4)");
+    assertThat(sql("clickhouse", "CONCAT('a\\', [支付金额])"))
+        .isEqualTo("CONCAT('a\\\\', toString(f.pay_amount))");
+    assertThat(sql("clickhouse", "YEAR([统计日期]) * 100 + DAY([统计日期])"))
+        .contains("toYear(f.dt)", "toDayOfMonth(f.dt)");
+    assertThat(sql("clickhouse", "DATEDIFF([统计日期], [统计日期])"))
+        .isEqualTo("dateDiff('day', f.dt, f.dt)");
+    assertThat(sql("clickhouse", "IF([统计日期] = '2026-01-01', 1, 0)"))
+        .contains("(f.dt = parseDateTimeBestEffortOrNull('2026-01-01'))");
+  }
+
+  @Test
+  void groupsOfFlagsMatchTheirSamples() {
+    FieldSpec g =
+        calc(
+            "g",
+            SemanticType.DIMENSION,
+            "支付状态",
+            new Calc(
+                Calc.GROUP,
+                null,
+                "paid",
+                "values",
+                List.of(new Group("已付", List.of("true"))),
+                List.of(),
+                "未付"));
+    assertThat(render("sqlserver", g, FLAG).sql())
+        .isEqualTo(
+            "CASE WHEN CASE WHEN (f.paid = 1) THEN N'true' WHEN NOT (f.paid = 1) THEN N'false' END"
+                + " IN (N'true') THEN N'已付' ELSE N'未付' END");
+    assertThat(render("h2", g, FLAG).sql())
+        .isEqualTo("CASE WHEN f.paid IN ('true') THEN '已付' ELSE '未付' END");
+  }
 }

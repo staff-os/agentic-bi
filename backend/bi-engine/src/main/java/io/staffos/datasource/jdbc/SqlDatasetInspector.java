@@ -2,6 +2,8 @@ package io.staffos.datasource.jdbc;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.datasource.DataSourceType;
+import io.staffos.datasource.DataSourceType.Protocol;
 import io.staffos.datasource.SqlDatasetCheck;
 import io.staffos.datasource.TableMeta;
 import java.sql.Connection;
@@ -32,7 +34,9 @@ import org.apache.calcite.sql.SqlWith;
 import org.apache.calcite.sql.SqlWithItem;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
+import org.apache.calcite.sql.util.SqlBasicVisitor;
 import org.apache.calcite.sql.validate.SqlConformanceEnum;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Validates and inspects a user-authored read-only SQL query for a custom SQL dataset.
@@ -56,6 +60,7 @@ public final class SqlDatasetInspector {
   /** Timeout for probing a SQL dataset query. */
   public static final Duration CHECK_TIMEOUT = Duration.ofSeconds(30);
 
+  private static final String FILE_FUNCTION = "file";
   private static final Pattern SAFE_COLUMN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern FOR_UPDATE =
       Pattern.compile("(?i)\\bFOR\\s+(UPDATE|SHARE|NO\\s+KEY\\s+UPDATE|KEY\\s+SHARE)\\b");
@@ -70,6 +75,43 @@ public final class SqlDatasetInspector {
           .withConformance(SqlConformanceEnum.LENIENT);
 
   private SqlDatasetInspector() {}
+
+  /**
+   * As {@link #validateSyntaxAndTables(String, List)}, plus the limits of the source's own dialect.
+   */
+  public static List<String> validateSyntaxAndTables(
+      String rawSql, List<TableMeta> syncedTables, DataSourceType type) {
+    List<String> refs = validateSyntaxAndTables(rawSql, syncedTables);
+    if (type.protocol() == Protocol.SQLSERVER || type.protocol() == Protocol.CLICKHOUSE) {
+      checkDialect(parseSingleQuery(rawSql.strip()), type);
+    }
+    return refs;
+  }
+
+  private static void checkDialect(SqlNode root, DataSourceType type) {
+    boolean sqlServer = type.protocol() == Protocol.SQLSERVER;
+    if (sqlServer && root instanceof SqlOrderBy o && o.fetch == null && o.offset == null) {
+      throw sqlError("SQL Server 不允许子查询只带 ORDER BY，请去掉最外层的 ORDER BY");
+    }
+    root.accept(
+        new SqlBasicVisitor<Void>() {
+          @Override
+          public Void visit(SqlCall call) {
+            if (sqlServer && call instanceof SqlWith) {
+              throw sqlError("SQL Server 不允许在子查询中使用 WITH，请把它改写为 FROM 中的子查询");
+            }
+            // Table functions such as url(), remote() and OPENQUERY read data that was never
+            // synced.
+            if (call.getKind() == SqlKind.COLLECTION_TABLE) {
+              throw sqlError("SQL 只能读取已同步的数据表，不能使用表函数");
+            }
+            if (FILE_FUNCTION.equalsIgnoreCase(call.getOperator().getName())) {
+              throw sqlError("SQL 不能使用读取服务器文件的函数 file()");
+            }
+            return super.visit(call);
+          }
+        });
+  }
 
   /**
    * Parses and validates {@code rawSql} against {@code syncedTables}, returning referenced physical
@@ -124,9 +166,10 @@ public final class SqlDatasetInspector {
 
   /** Validates {@code rawSql} and runs a 20-row read-only probe over {@code connection}. */
   public static SqlDatasetCheck inspect(
-      Connection connection, String rawSql, List<TableMeta> syncedTables) throws SQLException {
+      Connection connection, String rawSql, List<TableMeta> syncedTables, DataSourceType type)
+      throws SQLException {
     String sql = rawSql == null ? "" : rawSql.strip();
-    List<String> refs = validateSyntaxAndTables(sql, syncedTables);
+    List<String> refs = validateSyntaxAndTables(sql, syncedTables, type);
     String wrapped = "SELECT * FROM (" + sql + ") bi_sql_q";
     try (PreparedStatement ps = connection.prepareStatement(wrapped)) {
       ps.setMaxRows(SAMPLE_ROWS);
@@ -152,7 +195,7 @@ public final class SqlDatasetInspector {
           if (!seen.add(lower)) {
             throw sqlError("结果中存在重复列名「" + label + "」，请使用 AS 指定唯一别名");
           }
-          String typeName = md.getColumnTypeName(i);
+          String typeName = typeName(md.getColumnTypeName(i), type);
           boolean nullable = md.isNullable(i) != ResultSetMetaData.columnNoNulls;
           columns.add(
               new TableMeta.Column(
@@ -173,6 +216,17 @@ public final class SqlDatasetInspector {
         return new SqlDatasetCheck(sql, columns, rows, refs);
       }
     }
+  }
+
+  private static @Nullable String typeName(@Nullable String raw, DataSourceType type) {
+    if (raw == null) {
+      return null;
+    }
+    return switch (type.protocol()) {
+      case SQLSERVER -> SystemCatalog.sqlServerType(raw);
+      case CLICKHOUSE -> SystemCatalog.clickHouseType(raw);
+      default -> raw;
+    };
   }
 
   private static SqlNode parseSingleQuery(String sql) {
@@ -237,7 +291,7 @@ public final class SqlDatasetInspector {
     }
   }
 
-  private static @org.jspecify.annotations.Nullable SqlSelect topSelect(SqlNode node) {
+  private static @Nullable SqlSelect topSelect(SqlNode node) {
     if (node instanceof SqlSelect s) {
       return s;
     }
@@ -257,7 +311,7 @@ public final class SqlDatasetInspector {
     return null;
   }
 
-  private static @org.jspecify.annotations.Nullable String explicitOrColumnAlias(SqlNode item) {
+  private static @Nullable String explicitOrColumnAlias(SqlNode item) {
     if (item instanceof SqlBasicCall call
         && call.getKind() == SqlKind.AS
         && call.operandCount() >= 2
