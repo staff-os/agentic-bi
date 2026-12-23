@@ -13,6 +13,7 @@ import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.VerifiedQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -140,6 +141,31 @@ class QuestionParserTest {
     ParseOutcome o = parser.parse("上周各渠道的 GMV？", F.semantics.current(), alice);
     assertThat(((ParseOutcome.Understood) o).source())
         .isEqualTo("verified:vq_channel_gmv_last_week");
+  }
+
+  @Test
+  void verifiedQuestionsSavedUnderTheFormerProtocolNameStillMatch() {
+    var model = F.semantics.current();
+    var now = model.verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
+    var saved =
+        new VerifiedQuery(
+            now.id(),
+            now.question(),
+            now.questionHash(),
+            now.query().replace("semq/v1", "sq/1"),
+            now.metrics(),
+            now.dimensions(),
+            now.verifiedBy(),
+            now.hitCount(),
+            now.lastVerified(),
+            now.status(),
+            now.tenant());
+    assertThat(saved.query()).contains("sq/1");
+    var former = model.toBuilder().putVerifiedQuery(saved).build();
+    var hit = (ParseOutcome.Understood) parser.parse("上周各渠道的 GMV？", former, alice);
+    var usual = (ParseOutcome.Understood) parser.parse("上周各渠道的 GMV？", model, alice);
+    assertThat(hit.source()).isEqualTo("verified:vq_channel_gmv_last_week");
+    assertThat(hit.query()).isEqualTo(usual.query());
   }
 
   @Test

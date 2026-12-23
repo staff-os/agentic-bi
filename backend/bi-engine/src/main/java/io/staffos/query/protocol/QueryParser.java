@@ -25,6 +25,9 @@ import tools.jackson.databind.json.JsonMapper;
  * number. A {@code context} block is always dropped: identity comes from the server.
  */
 public final class QueryParser {
+  /** 改名前的协议名，结构与现行版本相同。已保存的看板、历史版本和已验证问句仍可能带着它，读入后一律换成现行名称。 */
+  private static final String FORMER_VERSION = "sq/1";
+
   static final Set<String> TOP_KEYS =
       Set.of(
           "version",
@@ -82,7 +85,7 @@ public final class QueryParser {
     }
     keys(root, TOP_KEYS, "query");
     String version = text(root, "version", true);
-    if (!SemanticQuery.VERSION.equals(version)) {
+    if (!SemanticQuery.VERSION.equals(version) && !FORMER_VERSION.equals(version)) {
       throw invalid("Unsupported protocol version " + version + "; expected semq/v1");
     }
     List<MetricRef> metrics = new ArrayList<>();
@@ -115,7 +118,7 @@ public final class QueryParser {
       limit = l.asInt();
     }
     return new SemanticQuery(
-        version,
+        SemanticQuery.VERSION,
         text(root, "dataset", false),
         metrics,
         derived,
