@@ -38,6 +38,7 @@
     <clickhouse-jdbc.version>0.11.3</clickhouse-jdbc.version>
     <resilience4j.version>2.4.0</resilience4j.version>
     <spotless.version>3.12.0</spotless.version>
+    <enforcer-plugin.version>3.6.2</enforcer-plugin.version>
     <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
     <checkstyle.version>14.5.0</checkstyle.version>
     <spotbugs-plugin.version>4.10.5.0</spotbugs-plugin.version>
@@ -129,6 +130,11 @@
           </configuration>
         </plugin>
         <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>${enforcer-plugin.version}</version>
+        </plugin>
+        <plugin>
           <groupId>com.diffplug.spotless</groupId>
           <artifactId>spotless-maven-plugin</artifactId>
           <version>${spotless.version}</version>
@@ -159,6 +165,31 @@
     </pluginManagement>
 
     <plugins>
+      <!-- Build environment and POM hygiene: JDK 21+, Maven 3.9.6+, no duplicate dependencies. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-build-and-deps</id>
+            <phase>validate</phase>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <configuration>
+              <rules>
+                <requireJavaVersion>
+                  <version>[21,)</version>
+                </requireJavaVersion>
+                <requireMavenVersion>
+                  <version>[3.9.6,)</version>
+                </requireMavenVersion>
+                <banDuplicatePomDependencyVersions/>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <!-- Formatting: google-java-format. `mvnw spotless:apply` fixes, `verify` fails on drift. -->
       <plugin>
         <groupId>com.diffplug.spotless</groupId>

@@ -38,12 +38,21 @@ jobs:
               - '**'
 
   guards:
-    name: no new violations and secrets
+    name: hygiene, lint, violations, and secrets
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Text hygiene (LF and EOF newline)
+        run: node scripts/check-text-hygiene.mjs
+      - name: YAML lint and spelling check
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint-venv"
+          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet yamllint==1.35.1 codespell==2.4.1
+          "$RUNNER_TEMP/lint-venv/bin/yamllint" -c config/lint/.yamllint.yml .
+          CODESPELL_SKIP=$(grep -vE '^\s*(#|$)' config/lint/.codespell.skip | paste -sd ',' -)
+          "$RUNNER_TEMP/lint-venv/bin/codespell" --skip "$CODESPELL_SKIP" --ignore-words config/lint/.codespell.ignorewords
       - name: No new escape hatches compared with the base commit
         if: github.event_name == 'pull_request'
         run: node scripts/no-new-violations.mjs "origin/${{ github.base_ref }}"
@@ -65,6 +74,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Fast gate (enforcer, format, checkstyle)
+        working-directory: backend
+        run: ./mvnw -B -ntp validate spotless:check checkstyle:check
       # The ci profile also runs the @Tag("docker") tests on Testcontainers PostgreSQL.
       - working-directory: backend
         run: ./mvnw -B -ntp verify -Pci
