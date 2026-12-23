@@ -78,7 +78,7 @@ public final class CalcFieldService {
             + " AS v FROM "
             + SpecCompiler.from(c.dataset())
             + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
-            + CalcDialect.of(c.dialect()).limit(SAMPLES);
+            + CalcRenderer.of(c.dialect()).limit(SAMPLES);
     TablePreview p = dataSources.select(tenant, c.source().key(), sql, params, Map.of(), SAMPLES);
     List<String> samples = p.rows().stream().map(row -> text(row.get(0))).toList();
     return new CalcCheck(r.type().label(), sensitivity, samples, false, own);
@@ -148,7 +148,7 @@ public final class CalcFieldService {
             + " IS NOT NULL GROUP BY "
             + expr
             + " ORDER BY n DESC"
-            + CalcDialect.of(dialect).limit(limit);
+            + CalcRenderer.of(dialect).limit(limit);
     TablePreview p = dataSources.select(tenant, source.key(), sql, List.of(), Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
@@ -169,7 +169,7 @@ public final class CalcFieldService {
             + ") IS NOT NULL GROUP BY "
             + r.sql()
             + " ORDER BY n DESC"
-            + CalcDialect.of(c.dialect()).limit(limit);
+            + CalcRenderer.of(c.dialect()).limit(limit);
     TablePreview p = dataSources.select(tenant, c.source().key(), sql, List.of(), Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))

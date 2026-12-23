@@ -478,8 +478,8 @@ class CalcSqlTest {
     // One missing value would make Oracle's own GREATEST answer NULL.
     assertThat(render("oracle", expr("g", SemanticType.MEASURE, "GREATEST([退款金额], 1)")).sql())
         .startsWith("CASE WHEN f.refund_amount IS NOT NULL");
-    assertThat(CalcDialect.of("oracle").limit(5)).isEqualTo(" FETCH FIRST 5 ROWS ONLY");
-    assertThat(CalcDialect.ORACLE.column("f.x", "NVARCHAR2", CalcSql.Type.TEXT))
+    assertThat(CalcRenderer.of("oracle").limit(5)).isEqualTo(" FETCH FIRST 5 ROWS ONLY");
+    assertThat(CalcRenderer.of("oracle").column("f.x", "NVARCHAR2", CalcSql.Type.TEXT))
         .isEqualTo("TO_CHAR(f.x)");
   }
 

@@ -24,9 +24,8 @@ import java.util.Set;
 import java.util.StringJoiner;
 
 /**
- * Type-checks a calculated field and translates it to SQL for one {@link CalcDialect}. Literals are
- * written as escaped constants, fields as {@code alias.column}; other calculated fields are
- * inlined, at most {@link #MAX_INLINE} deep.
+ * 对计算字段做类型检查，按 {@link CalcRenderer} 的规则生成 SQL。常量按目标库转义，字段写为 {@code alias.column}，嵌套计算字段最多展开 {@link
+ * #MAX_INLINE} 层。
  */
 public final class CalcSql {
   /** How deep calculated fields may refer to each other. */
@@ -69,7 +68,7 @@ public final class CalcSql {
   private record Typed(String sql, Type type) {}
 
   private final DatasetSpec spec;
-  private final CalcDialect dialect;
+  private final CalcRenderer dialect;
   private final Deque<String> stack = new ArrayDeque<>();
   private final Set<String> uses = new LinkedHashSet<>();
   private final Set<String> refs = new LinkedHashSet<>();
@@ -78,7 +77,7 @@ public final class CalcSql {
 
   private CalcSql(DatasetSpec spec, String dialect) {
     this.spec = spec;
-    this.dialect = CalcDialect.of(dialect);
+    this.dialect = CalcRenderer.of(dialect);
   }
 
   /** Translates a field of the spec (calculated or not) or throws {@link CalcError}. */
@@ -284,7 +283,7 @@ public final class CalcSql {
         "("
             + compared(operand, other, exact)
             + (in.negated() ? " NOT IN (" : " IN (")
-            + CalcDialect.joined(list)
+            + CalcRenderer.joined(list)
             + "))",
         Type.BOOL);
   }
@@ -384,7 +383,7 @@ public final class CalcSql {
         List<String> values = a.stream().map(this::value).toList();
         yield chosen(
             name.equals("COALESCE")
-                ? "COALESCE(" + CalcDialect.joined(values) + ")"
+                ? "COALESCE(" + CalcRenderer.joined(values) + ")"
                 : dialect.extreme(name, values),
             t);
       }
@@ -434,8 +433,7 @@ public final class CalcSql {
   private String concat(List<Typed> a) {
     List<String> parts = new ArrayList<>();
     for (Typed x : a) {
-      boolean plain = x.type() == Type.TEXT || dialect == CalcDialect.POSTGRES;
-      parts.add(plain ? x.sql() : text(x));
+      parts.add(dialect.concatArgument(x.sql(), x.type()));
     }
     return dialect.concat(parts);
   }
@@ -466,7 +464,7 @@ public final class CalcSql {
     if (s.type() == Type.NUMBER
         && calc.groups().stream()
             .flatMap(g -> g.values().stream())
-            .anyMatch(CalcDialect::fractional)) {
+            .anyMatch(CalcRenderer::fractional)) {
       source = dialect.number(source);
     }
     StringBuilder sb = new StringBuilder("CASE");

@@ -247,9 +247,9 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | --- | --- |
 | **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [陌生业务库问数](docs/design/unfamiliar-business.md) · [图谱辅助问数](docs/design/graph-assist.md) · [图谱辅助归因](docs/design/graph-attribution.md) · [大模型管理与切换](docs/design/model-management.md) |
 | **分析与看板** | [自助分析](docs/design/self-service-analysis.md) · [交互式看板](docs/design/dashboards.md) · [智能检索、时序预测与 MCP](docs/design/intelligence.md) |
-| **数据源与建模治理** | [直连数据源（SQL Server / ClickHouse）](docs/design/direct-sources.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
+| **数据源与建模治理** | [直连数据源（SQL Server / ClickHouse / Oracle）](docs/design/direct-sources.md) · [SQL 方言适配](docs/design/dialect-refactoring.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
 | **本体与持续进化** | [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
-| **评测与盲测** | [统一问数评测集（307 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) |
+| **评测与盲测** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) |
 | **企业运维与安全** | [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与连接巡检](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
 | **前端设计系统** | [UI 设计系统与工程防线](docs/design/ui-design-system.md) · [根目录 DESIGN.md](DESIGN.md) |
 
@@ -280,12 +280,13 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
 - [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、[图谱辅助问数](docs/design/graph-assist.md)与[归因](docs/design/graph-attribution.md)（默认影子模式）、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
 - [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse / Oracle 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
-- [ ] **陌生业务数据问数与泛化增强**：多数据集自动选择、跨表与多轮明细追问、复杂业务计算（跨指标比例、占比环比、连续涨跌、节假日/工作日等自然语言时间与嵌套筛选）、跨表业务实体消歧，以及企业真实业务 300+ 题独立盲测闭环
-- [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多表/多事实表与历史拉链关联识别，打通图谱辅助选表/选指标与运行时字段级血缘
-- [ ] **企业级权限与安全闭环**：带有效期的临时授权与自动回收、复杂行权限表达式（规则内 OR / 排除条件）以及敏感导出审批与水印管控
-- [ ] **主动智能分析与深度归因**：打通「异常检测 → 自动归因 → 证据核验 → 推送责任人 → 恢复跟踪」主动闭环，扩展任意自定义日期、比率/计算指标、数值筛选及多层递进下钻归因，支持情景模拟
-- [ ] **数据接入、同步与质量治理**：外部 API 分页与增量快照同步、大文件分析扩展（突破单文件 5 MB / 1 万行上限）、数据质量检查（空值/重复/一致性）、分区级与小时级数据新鲜度及上游延迟影响追踪
-- [ ] **专业 BI 可视化与企业产品化**：计算字段图表化与交叉表完整上看板/原样导出、自由下钻与跨看板联动、多维嵌套告警与日报/月报/季报自定义模板、地图/漏斗/桑基/瀑布图、嵌入式 BI、外部组织架构同步及移动端编辑交互完善
+- [x] **结果正确性、租户边界与问数扩展（W0–W3）**：归因完整时间窗、上一等长周期对比、对比期缺数据说明，数据集/维度/指标按租户隔离，跨指标比例、占比环比、变化排名、连续涨跌、节假日/工作日，自动选数据集（默认影子模式）、关联数据集与明细追问
+- [x] **权限治理与主动分析（W4–W5）**：带有效期的临时授权、导出权限与导出人标记、行规则排除与限制条件、SSO 用户组映射，告警自动归因（默认关闭）、异常恢复跟踪、逐层定位、日报/周报/月报按收件人权限生成
+- [x] **数据接入与看板体验（W6）**：外部接口分页与增量快照、小时级与分区时效、延迟影响追踪、数据质量检查、交叉表与计算字段图表上看板、自由下钻与跨看板跳转、Oracle 直连（驱动由部署方安装，待真实库验证）
+- [ ] **企业真实业务盲测**：由业务方提供并标注不少于 300 道独立题，见[盲测流程](docs/design/business-blind-validation.md)
+- [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多事实表与历史拉链关联识别，运行时字段级血缘
+- [ ] **归因与权限的后续扩展**：比率/计算指标归因、数值筛选归因、情景模拟，敏感导出审批，通讯录接口同步
+- [ ] **更多数据与展示形式**：文件导入突破单文件 5 MB / 1 万行、跨数据源关联、季报与自定义报告模板、地图/漏斗/桑基/瀑布图、嵌入式 BI、移动端编辑
 
 ---
 

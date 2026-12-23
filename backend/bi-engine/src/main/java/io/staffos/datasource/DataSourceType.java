@@ -1,6 +1,7 @@
 package io.staffos.datasource;
 
 import io.staffos.datasource.ConnectionSettings.SslMode;
+import io.staffos.dialect.DialectId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -231,6 +232,21 @@ public enum DataSourceType {
       case CLICKHOUSE ->
           "CREATE USER bi_reader IDENTIFIED BY '<密码>';\n" + "GRANT SELECT ON <数据库>.* TO bi_reader;";
       default -> "";
+    };
+  }
+
+  /** 建模使用的 SQL 方言与驱动协议分别选择。 */
+  public DialectId dialectId() {
+    return switch (this) {
+      case MYSQL -> DialectId.MYSQL;
+      case POSTGRESQL -> DialectId.POSTGRES;
+      case STARROCKS, DORIS -> DialectId.STARROCKS;
+      case SQLSERVER -> DialectId.SQLSERVER;
+      case ORACLE -> DialectId.ORACLE;
+      case CLICKHOUSE -> DialectId.CLICKHOUSE;
+      case H2, FILE -> DialectId.H2;
+      case HIVE, MAXCOMPUTE, API ->
+          throw new IllegalArgumentException("Unsupported type for modeling: " + this);
     };
   }
 }

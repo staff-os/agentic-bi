@@ -70,14 +70,18 @@ Oracle 驱动有单独的许可条款，平台不附带，由部署方确认条�
 
 ## 实现
 
+[方言适配](dialect-refactoring.md)统一解析模型中的方言名。查询、计算字段和 SQL 网关分别选择实现。
+
 | 位置 | 职责 |
 |---|---|
 | [VendorDrivers](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/VendorDrivers.java) | 从部署目录加载厂商驱动，直连和外部快照共用 |
 | [JdbcUrls](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/JdbcUrls.java) | 连接地址和连接参数白名单 |
 | [SessionCheck](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/SessionCheck.java) | 核对或指定默认 Schema，验证账号可以查询 |
 | [SystemCatalog](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/SystemCatalog.java) | 从系统表读取表、字段和注释 |
+| [DataSourceType](../../backend/bi-engine/src/main/java/io/staffos/datasource/DataSourceType.java) | 建模时选择 SQL 方言，保留独立的连接协议 |
+| [DialectId](../../backend/bi-engine/src/main/java/io/staffos/dialect/DialectId.java) | 方言的存储名称与别名 |
 | [Dialect](../../backend/bi-engine/src/main/java/io/staffos/query/compile/Dialect.java) | 语义查询的方言差异。SQL Server 的整数求和先转为 `DECIMAL(38, 10)`，避免溢出 |
-| [CalcDialect](../../backend/bi-domain/src/main/java/io/staffos/modeling/CalcDialect.java) | 计算字段的方言差异 |
+| [CalcRenderer](../../backend/bi-domain/src/main/java/io/staffos/modeling/CalcRenderer.java) | 计算字段的方言差异 |
 | [GatewayDialects](../../backend/bi-engine/src/main/java/io/staffos/query/gateway/GatewayDialects.java) | 用户 SQL 校验后的写出方式，按目标库转义文本 |
 
 ## 验证

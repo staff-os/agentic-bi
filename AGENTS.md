@@ -28,7 +28,13 @@
   npm run check   # prettier + eslint(--max-warnings 0) + tsc + vitest(含 formGuardrails)
   npm run build   # 生产构建校验
   ```
-- **后端验证**（如改动 Java 代码）：在 `backend/` 执行 `mvn test` 或对应模块测试。
+- **后端验证**（如改动 Java 代码）：在 `backend/` 执行快速门禁 `./mvnw -B -ntp validate spotless:check checkstyle:check`（涵盖 Maven Enforcer JDK 21+/Maven 3.9.6+/禁重复依赖、Spotless 格式与 Checkstyle 含 EOF LF 校验），以及 `mvn test` 或对应模块测试。
+- **仓库文本与配置门禁**（在仓库根目录执行，CI `guards` 车道自动运行）：
+  ```bash
+  node scripts/check-text-hygiene.mjs       # 全仓文本 LF 换行与 EOF 换行检查（--fix 自动修复）
+  yamllint -c config/lint/.yamllint.yml .   # YAML 结构与格式校验
+  ```
+  同时 CI 运行 `codespell`（白名单见 `config/lint/.codespell.ignorewords`，忽略路径见 `config/lint/.codespell.skip`）、`scripts/no-new-violations.mjs` 与 `gitleaks`。
 - **镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](docs/design/container-publishing.md)。
 - 修改消息中心、告警或订阅手动运行时回归 `@inbox-race` 及订阅告警无障碍场景。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
 - 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
@@ -38,7 +44,7 @@
 
 修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。修改节假日或工作日时回归 HolidayCalendarTest、HolidayQuestionTest、HolidayApiTest、holidays.test.ts 和 `@holidays`；节假日安排按租户导入，缺少年份时必须先澄清，不得推测日期。
 
-修改 SQL Server、ClickHouse 或 Oracle 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`VendorDriversTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。Oracle 驱动只能由部署方安装，不得加入仓库或依赖；真实 Oracle 用 `OracleLiveTest` 手动验证。限制和原因见[直连说明](docs/design/direct-sources.md)。
+修改 SQL Server、ClickHouse 或 Oracle 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`VendorDriversTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。另跑 `DialectContractTest`、`GatewayDialectsTest`、`CompilerSnapshotTest` 和 `RealDatabaseTest`（需要 Docker）。方言名和别名统一经 `DialectId` 解析，未知名称不得默认使用 H2。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。Oracle 驱动只能由部署方安装，不得加入仓库或依赖；真实 Oracle 用 `OracleLiveTest` 手动验证。限制和原因见[直连说明](docs/design/direct-sources.md)。
 
 ## 文件导入与经营周报
 
