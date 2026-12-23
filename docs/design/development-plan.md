@@ -33,7 +33,7 @@
 | 周报按创建者算权，全员同文（W1-2 已修复） | 修复前 `SchedulerConfig` 只用创建者身份运行一次，`OutboxDeliveryChannel` 把同一正文发给所有人 |
 | `assist` 与 `impact` 行为相同 | [GraphSyncJob](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/GraphSyncJob.java) 中两者走同一分支 |
 | 归因不支持计算指标和数值条件（具体日期已由 W2-5 支持） | [Unsupported](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/Unsupported.java) 的 `inPlan` |
-| 计算字段只能以表格上看板，交叉表转为普通表格 | [DashboardSpec](../../backend/bi-domain/src/main/java/io/staffos/dashboard/DashboardSpec.java) 只有 kpi、line、bar、table、text |
+| 计算字段只能以表格上看板，交叉表转为普通表格（交叉表已由 W6-6 解决） | [DashboardSpec](../../backend/bi-domain/src/main/java/io/staffos/dashboard/DashboardSpec.java) 只有 kpi、line、bar、table、text |
 
 ### 2.2 需要修正
 
@@ -231,7 +231,7 @@ W0-3 的时间窗审查是硬性前置。无人值守的分析会放大错误，
 | W6-3（已完成） | 小时级与分区时效 | 时效可按小时声明，也可按分区列检查。写法见[更新时效](data-freshness.md#概念) | M |
 | W6-4（已完成） | 延迟影响追踪 | 由延迟数据集找到受影响的指标、看板和待发的告警、订阅、经营报告。复用已有影响图，见[延迟影响](data-freshness.md#延迟影响) | M |
 | W6-5（已完成） | 数据质量检查 | 空值率、主键重复、行数突变，在每个完整日到齐后运行，未通过时通知。规则见[数据质量](data-freshness.md#数据质量) | M |
-| W6-6 | 交叉表上看板并原样导出 | 新增组件类型，小计按查看人权限重算 | M |
+| W6-6（已完成） | 交叉表上看板并原样导出 | 新增交叉表组件，小计按查看人权限重算，Excel、CSV 与页面行列一致。规则见[交叉表](dashboards.md#58-交叉表) | M |
 | W6-7 | 计算字段图表化 | 累计、移动平均用折线，排名用条形 | M |
 | W6-8 | 自由下钻与跨看板跳转 | 目前只能沿维度层级下钻 3 层 | M |
 | W6-9 | Oracle 直连 | 沿用 SQL Server 的接入方式，需确认驱动授权 | M |

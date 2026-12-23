@@ -514,21 +514,21 @@ export function chartSpec(kind: ChartKind, l: AnalysisLayout): ChartSpec {
 
 /**
  * The chart a dashboard widget can show for this kind, and a note when it differs: dashboards
- * draw indicator cards, lines, bars and tables.
+ * draw indicator cards, lines, bars, tables and crosstabs.
  */
 export function widgetChart(
   kind: Exclude<ChartKind, 'auto'>,
   l: AnalysisLayout,
 ): { spec: ChartSpec; note: string | null } {
+  if (kind === 'pivot') return { spec: chartSpec(kind, l), note: null }
   if (l.calculations?.length) {
     return {
       spec: { ...chartSpec('table', l), type: 'table' },
       note: '含计算字段的分析在看板中以表格显示，计算字段只能在分析台修改',
     }
   }
-  const mapped: Record<Exclude<ChartKind, 'auto'>, string> = {
+  const mapped: Record<Exclude<ChartKind, 'auto' | 'pivot'>, string> = {
     table: 'table',
-    pivot: 'table',
     kpi: 'kpi',
     bar: 'bar',
     hbar: 'bar',
@@ -596,13 +596,17 @@ export interface Pivot {
   lines: { key: unknown[]; cells: unknown[][] }[]
   /** Whether column values beyond the limit were left out. */
   cut: boolean
+  /** Whether two groups landed in one cell, which happens when masking makes values equal. */
+  clash?: boolean
+}
+
+/** The result columns that identify a crosstab line: the row dimensions, then the period. */
+export function pivotRows(l: AnalysisLayout): string[] {
+  return [...l.rows, ...(l.time.grain ? [PERIOD] : [])]
 }
 
 /** A long result spread across the column dimension's values. */
-export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
-  const column = l.column
-  if (!column) return null
-  const keyNames = [...l.rows, ...(l.time.grain ? [PERIOD] : [])]
+export function pivot(result: QueryResult, keyNames: string[], column: string): Pivot {
   const keys = keyNames
     .map((k) => result.columns.find((c) => c.name === k))
     .filter((c): c is Column => !!c)
@@ -611,11 +615,13 @@ export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
   const rawValues = all.slice(0, MAX_PIVOT_COLUMNS)
   const values = rawValues.map((x) => String(x ?? '（空）'))
   const lines = new Map<string, { key: unknown[]; cells: unknown[][] }>()
+  const seen = new Set<string>()
   for (const r of result.rows) {
     const key = keys.map((k) => r[k.name])
     const id = JSON.stringify(key)
     const line = lines.get(id) ?? { key, cells: values.map(() => metrics.map(() => null)) }
     const at = rawValues.indexOf(r[column])
+    seen.add(JSON.stringify([key, r[column]]))
     if (at >= 0) line.cells[at] = metrics.map((m) => r[m.name] ?? null)
     lines.set(id, line)
   }
@@ -626,6 +632,7 @@ export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
     metrics,
     lines: [...lines.values()],
     cut: all.length > values.length,
+    clash: seen.size < result.rows.length,
   }
 }
 

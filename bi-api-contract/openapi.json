@@ -1582,6 +1582,9 @@
             },
             "type" : "array"
           },
+          "pivot" : {
+            "$ref" : "#/components/schemas/PivotData"
+          },
           "result" : {
             "$ref" : "#/components/schemas/QueryResult"
           },
@@ -5105,6 +5108,43 @@
         },
         "type" : "object"
       },
+      "Pivot" : {
+        "properties" : {
+          "column" : {
+            "type" : "string"
+          },
+          "flipped" : {
+            "type" : "boolean"
+          },
+          "total" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PivotData" : {
+        "properties" : {
+          "column" : {
+            "type" : "string"
+          },
+          "flipped" : {
+            "type" : "boolean"
+          },
+          "rows" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "summaries" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PivotSummary"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "PivotSummary" : {
         "properties" : {
           "keys" : {
@@ -7603,6 +7643,9 @@
           },
           "linkage" : {
             "type" : "boolean"
+          },
+          "pivot" : {
+            "$ref" : "#/components/schemas/Pivot"
           },
           "query" : {
             "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",

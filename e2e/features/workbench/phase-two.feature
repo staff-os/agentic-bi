@@ -80,6 +80,36 @@ Feature: Flexible dashboards, pivot totals and metric governance
     Then the shares "大区内占比" in the widget "渠道占比" add up to 100% in each of "华南"
     And the ranked rows of the widget "渠道占比" should differ from the noted ones
 
+  Scenario: A crosstab on a dashboard recomputes its totals for each viewer
+    Given I am signed in as "sam"
+    When I open the "分析" tab
+    And I start a new analysis
+    And I add the metric "GMV"
+    And I add the row dimension "大区"
+    And I add the row dimension "省份"
+    And I set the column dimension "渠道"
+    And I set the analysis time range to "上周"
+    And I ask the analysis for totals
+    And I run the analysis
+    And I choose the chart "交叉表"
+    And I add the crosstab to the new dashboard "E2E 交叉表" as the widget "渠道交叉表"
+    And I open the dashboard from the answer
+    And I set the dashboard filters to time "上周" and the dimension "渠道"
+    And I share the dashboard with everyone and publish it
+    Then the dashboard should be published
+    And the crosstab "渠道交叉表" should have the lines "华东 小计、华南 小计、华北 小计、合计"
+    When I export the dashboard to Excel
+    Then a file named like "E2E 交叉表_*.xlsx" should be downloaded
+    And the CSV of the crosstab "渠道交叉表" matches what is shown
+    When I filter "渠道" to "直播"
+    Then the crosstab "渠道交叉表" should only have the columns "直播、合计"
+    Given I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 交叉表"
+    Then the crosstab "渠道交叉表" should have the lines "华东 小计、合计"
+    And the subtotal and the total of the crosstab "渠道交叉表" are the same
+    And the page should have no "AA" accessibility violations
+
   Scenario Outline: Manage a metric in <theme>
     Given I am signed in as "sam"
     When I set the phase two theme to "<theme>"

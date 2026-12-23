@@ -228,8 +228,8 @@ class DashboardCalculationsTest {
 
   @Test
   void invalidCalculationsAreRefusedWithAReason() {
-    refused(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("占比", "share")), "只能在表格组件中展示");
-    refused(with(DashboardFixture.text("w1", "说明"), "text", calc("占比", "share")), "只能在表格组件中展示");
+    refused(with(fx.widget("w1", "bar", BY_AREA), "bar", calc("占比", "share")), "只能在表格或交叉表组件中展示");
+    refused(with(DashboardFixture.text("w1", "说明"), "text", calc("占比", "share")), "只能在表格或交叉表组件中展示");
     refused(table("w1", BY_AREA, calc("占比", "share", "channel")), "分组只能使用");
     refused(table("w1", BY_AREA, calc("占比", "share", "period")), "分组只能使用");
     refused(table("w1", BY_AREA, new Calculation("占比", "uv", "share", List.of(), null)), "未选择的指标");

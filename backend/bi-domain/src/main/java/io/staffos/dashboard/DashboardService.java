@@ -1,6 +1,7 @@
 package io.staffos.dashboard;
 
 import io.staffos.analysis.AnalysisCalculations;
+import io.staffos.analysis.AnalysisCalculations.PivotSummary;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -161,7 +162,8 @@ public class DashboardService implements DependentAssetProvider {
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
    * @param drill the drill-down the data was computed with, or null
-   * @param notices calculated fields left out of this result, and why
+   * @param notices calculated fields and subtotals left out of this result, and why
+   * @param pivot how to lay the rows out as a crosstab, or null to show them as they are
    */
   public record WidgetData(
       QueryResult result,
@@ -169,7 +171,8 @@ public class DashboardService implements DependentAssetProvider {
       List<String> ignored,
       boolean timeFollowed,
       DrillStep.@Nullable Drill drill,
-      List<String> notices) {
+      List<String> notices,
+      @Nullable PivotData pivot) {
     public WidgetData {
       notices = List.copyOf(notices);
     }
@@ -177,7 +180,23 @@ public class DashboardService implements DependentAssetProvider {
     /** Data without a drill-down. */
     public WidgetData(
         QueryResult result, List<String> applied, List<String> ignored, boolean timeFollowed) {
-      this(result, applied, ignored, timeFollowed, null, List.of());
+      this(result, applied, ignored, timeFollowed, null, List.of(), null);
+    }
+  }
+
+  /**
+   * A crosstab's layout for one result, after any drill-down.
+   *
+   * @param column result column whose values become columns
+   * @param rows result columns that identify a row, coarsest first
+   * @param flipped whether rows and columns are swapped
+   * @param summaries subtotals computed with the viewer's permissions; empty when not shown
+   */
+  public record PivotData(
+      String column, List<String> rows, boolean flipped, List<PivotSummary> summaries) {
+    public PivotData {
+      rows = List.copyOf(rows);
+      summaries = List.copyOf(summaries);
     }
   }
 
@@ -633,19 +652,22 @@ public class DashboardService implements DependentAssetProvider {
       throw DashboardReferences.explain(e, w.query(), model);
     }
     WidgetQueries.Composed c = WidgetQueries.compose(spec, w, state, model, base.datasets());
+    if (w.pivot() != null) {
+      return WidgetPivots.data(queries, s, w, c, model);
+    }
     if (w.calculations().isEmpty()) {
       // The cached path: dashboards are opened often with the same filters. Every row up to the
       // widget's own limit, not the short preview 问数 shows.
       QueryResult result = queries.page(c.query(), s);
       return new WidgetData(
-          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of());
+          result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), List.of(), null);
     }
     // 计算字段每次按查看人的权限取整页重新计算。
     var usable = WidgetCalculations.usable(w, c.query(), base.masks().keySet(), model);
     QueryResult result =
         new AnalysisCalculations(queries, s, c.query(), usable.calculations()).result();
     return new WidgetData(
-        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), usable.notices());
+        result, c.applied(), c.ignored(), c.timeFollowed(), c.drill(), usable.notices(), null);
   }
 
   /** Values to offer in a dimension filter, limited to the rows the caller may see. */

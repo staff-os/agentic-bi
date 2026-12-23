@@ -11,7 +11,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { describeCalculation } from '../../lib/analysis'
+import { describeCalculation, PERIOD } from '../../lib/analysis'
 import { api } from '../../lib/api'
 import {
   chartFor,
@@ -32,6 +32,7 @@ import { formatCell } from '../../lib/format'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
 import { FreshnessNote } from '../FreshnessNote'
+import { PivotTable } from '../PivotTable'
 import { ResultTable } from '../ResultTable'
 
 interface Loaded {
@@ -590,6 +591,27 @@ function WidgetContent({
       </div>
     )
   }
+  if (data.pivot) {
+    const { rows, column } = data.pivot
+    return (
+      <>
+        <PivotTable key={JSON.stringify(widget.pivot)} result={result} {...data.pivot} />
+        {clickable &&
+          [rows.find((r) => r !== PERIOD), column].map(
+            (axis) =>
+              axis && (
+                <TableLinks
+                  key={axis}
+                  axis={axis}
+                  result={result}
+                  picked={picked}
+                  onPick={onPick}
+                />
+              ),
+          )}
+      </>
+    )
+  }
   const spec = chartFor(widget, result)
   if (spec) {
     return (
@@ -615,17 +637,20 @@ export function RowLimit({ widget, result }: { widget: Widget; result: DataView[
   )
 }
 
-/** Table widgets: the first dimension's values as buttons, for linkage. */
+/** Table widgets: the values of one dimension (the first by default) as buttons, for linkage. */
 function TableLinks({
+  axis,
   result,
   picked,
   onPick,
 }: {
+  /** Name of the result column to list. */
+  axis?: string
   result: DataView['result']
   picked: string[]
   onPick: (column: string, value: string) => void
 }) {
-  const column = result.columns.find((c) => c.role === 'dimension')
+  const column = result.columns.find((c) => (axis ? c.name === axis : c.role === 'dimension'))
   if (!column) return null
   const all = [...new Set(result.rows.map((r) => String(r[column.name])))]
   const values = all.slice(0, MAX_LINKS)

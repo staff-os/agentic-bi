@@ -104,7 +104,7 @@ public record DashboardSpec(
    * A widget.
    *
    * @param id id unique in the dashboard
-   * @param kind kpi, line, bar, table or text
+   * @param kind kpi, line, bar, table, pivot or text
    * @param title title; generated from the query when blank
    * @param query semantic query (all kinds but text)
    * @param text text of a text widget
@@ -112,6 +112,7 @@ public record DashboardSpec(
    * @param followTime whether the dashboard's time filter replaces the query's range
    * @param linkage whether clicking its dimension values filters the other widgets
    * @param calculations fields computed over a table's rows, brought in from an analysis
+   * @param pivot how a crosstab is laid out; null for other kinds
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Widget(
@@ -123,11 +124,26 @@ public record DashboardSpec(
       Layout layout,
       boolean followTime,
       boolean linkage,
-      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations) {
+      @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations,
+      @Nullable Pivot pivot) {
     public Widget {
       calculations = Copies.list(calculations);
       title = title == null ? "" : title;
       layout = layout == null ? Layout.defaultFor(kind) : layout;
+    }
+
+    /** A widget that is not a crosstab. */
+    public Widget(
+        String id,
+        String kind,
+        String title,
+        @Nullable SemanticQuery query,
+        @Nullable String text,
+        Layout layout,
+        boolean followTime,
+        boolean linkage,
+        List<Calculation> calculations) {
+      this(id, kind, title, query, text, layout, followTime, linkage, calculations, null);
     }
 
     /** A widget without calculated fields. */
@@ -150,9 +166,19 @@ public record DashboardSpec(
 
     /** The same widget with another id. */
     public Widget withId(String newId) {
-      return new Widget(newId, kind, title, query, text, layout, followTime, linkage, calculations);
+      return new Widget(
+          newId, kind, title, query, text, layout, followTime, linkage, calculations, pivot);
     }
   }
+
+  /**
+   * How a crosstab spreads its query's rows.
+   *
+   * @param column the query dimension whose values become columns; the others stay rows
+   * @param total whether to show subtotals and totals, computed again for every viewer
+   * @param flipped whether rows and columns are swapped
+   */
+  public record Pivot(String column, boolean total, boolean flipped) {}
 
   /**
    * Grid size.
@@ -188,5 +214,6 @@ public record DashboardSpec(
   public static final String LINE = "line";
   public static final String BAR = "bar";
   public static final String TABLE = "table";
+  public static final String PIVOT = "pivot";
   public static final String TEXT = "text";
 }

@@ -1,4 +1,4 @@
-import type { Calculation } from './analysis'
+import type { Calculation, Summary } from './analysis'
 import { DAY_LABEL } from './holidays'
 import type { ChartSpec, Column, QueryResult } from './types'
 
@@ -45,7 +45,18 @@ export interface SemanticQuery {
   options?: Record<string, unknown>
 }
 
-export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'text'
+export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'pivot' | 'text'
+
+/** How a crosstab widget spreads its rows. */
+export interface PivotSetting {
+  /** The query dimension whose values become columns. */
+  column: string
+  /** Show subtotals and totals, computed again for every viewer. */
+  total: boolean
+  /** Rows and columns swapped. */
+  flipped: boolean
+}
+
 export type Height = 'S' | 'M' | 'L'
 
 export interface Widget {
@@ -59,6 +70,8 @@ export interface Widget {
   linkage: boolean
   /** Fields brought in from an analysis, computed by the server for each viewer. */
   calculations?: Calculation[]
+  /** Only for crosstabs. */
+  pivot?: PivotSetting
 }
 
 export interface DashboardSpec {
@@ -143,6 +156,8 @@ export interface DataView {
   drill?: { path: DrillStep[]; at: string } | null
   /** Calculated fields left out of this result, and why. */
   notices?: string[]
+  /** The crosstab layout of this result; absent when it is shown as plain rows. */
+  pivot?: { column: string; rows: string[]; flipped: boolean; summaries: Summary[] } | null
 }
 
 export interface QuestionWidget {
@@ -176,6 +191,7 @@ export const KIND_LABEL: Record<WidgetKind, string> = {
   line: '折线图',
   bar: '柱状图',
   table: '表格',
+  pivot: '交叉表',
   text: '文本',
 }
 
@@ -353,9 +369,12 @@ export function widgetFromAnswer(
   chart: ChartSpec | undefined,
   title: string,
   calculations: Calculation[] = [],
+  pivot?: PivotSetting,
 ): Widget {
-  const kind = calculations.length > 0 ? 'table' : kindForChart(chart, query)
+  const plain = calculations.length > 0 ? 'table' : kindForChart(chart, query)
+  const kind = pivot ? 'pivot' : plain
   return {
+    ...(pivot ? { pivot } : {}),
     ...(calculations.length > 0 ? { calculations } : {}),
     id: 'new',
     kind,
@@ -419,6 +438,10 @@ export interface WidgetForm {
   linkage: boolean
   text: string
   layout: Widget['layout']
+  /** Crosstabs only: the column dimension (the last one unless picked) and how it is shown. */
+  pivotColumn: string
+  pivotTotal: boolean
+  pivotFlipped: boolean
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
   keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & {
     rawFilters?: FilterNode
@@ -426,6 +449,8 @@ export interface WidgetForm {
     days?: string
     /** The change of the first metric the rows are ranked by, as in 环比下降最多. */
     changeSort?: string
+    /** A crosstab's order, which the form does not edit. */
+    pivotSort?: SemanticQuery['order_by']
   }
   /**
    * The query and calculated fields of a widget made in an analysis. Sorting, row limit and
@@ -450,6 +475,21 @@ export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
     linkage: true,
     text: '',
     layout: defaultLayout(kind),
+    pivotColumn: '',
+    pivotTotal: true,
+    pivotFlipped: false,
+  }
+}
+
+/** The dimension spread over a crosstab's columns: the one picked, else the last. */
+export function pivotColumnOf(f: WidgetForm): string {
+  return f.dimensions.includes(f.pivotColumn) ? f.pivotColumn : (f.dimensions.at(-1) ?? '')
+}
+
+function pivotOf(f: WidgetForm): Pick<Widget, 'pivot'> {
+  if (f.kind !== 'pivot') return {}
+  return {
+    pivot: { column: pivotColumnOf(f), total: f.pivotTotal, flipped: f.pivotFlipped },
   }
 }
 
@@ -502,6 +542,11 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.layout = w.layout
   f.followTime = w.followTime
   f.linkage = w.linkage
+  if (w.pivot) {
+    f.pivotColumn = w.pivot.column
+    f.pivotTotal = w.pivot.total
+    f.pivotFlipped = w.pivot.flipped
+  }
   if (!q) return f
   if (w.calculations?.length) f.source = { query: q, calculations: w.calculations }
   f.metrics = q.metrics.map((m) => m.metric)
@@ -526,6 +571,7 @@ export function widgetToForm(w: Widget): WidgetForm {
   if (sort && changeColumns(f.metrics[0] ?? '', f.compare).includes(sort.field))
     f.keep.changeSort = sort.field
   f.limit = q.limit ? String(q.limit) : ''
+  if (w.kind === 'pivot') f.keep.pivotSort = q.order_by
   return f
 }
 
@@ -536,7 +582,10 @@ export function formError(f: WidgetForm): string | null {
     if (!f.text.trim()) return '请输入文本内容'
     return f.text.length > 2000 ? '文本最多 2000 字' : null
   }
-  if (f.source) return f.kind === 'table' ? null : '计算字段只能在表格组件中展示'
+  if (f.kind === 'pivot' && f.pivotTotal && f.keep?.having)
+    return '按指标条件筛选后无法重新计算小计，请取消「显示小计和合计」'
+  if (f.source)
+    return f.kind === 'table' || f.kind === 'pivot' ? null : '计算字段只能在表格或交叉表组件中展示'
   const m = f.metrics.length
   const d = f.dimensions.length
   if (m === 0) return '请选择指标'
@@ -546,10 +595,12 @@ export function formError(f: WidgetForm): string | null {
   if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周、月或季度'
   if (f.kind === 'bar' && (m > 3 || d < 1 || d > 2)) return '柱状图需要 1–3 个指标、1–2 个维度'
   if (f.kind === 'table' && (m > 5 || d > 3)) return '表格需要 1–5 个指标、最多 3 个维度'
+  if (f.kind === 'pivot' && (m > 5 || d < 1 || d > 4))
+    return '交叉表需要 1–5 个指标、1 个列维度和最多 3 个行维度'
   if (new Set(f.metrics).size !== m || new Set(f.dimensions).size !== d) return '指标或维度重复'
   if (f.conditions.some((c) => !c.dimension || c.values.length === 0))
     return '条件需要选择维度和取值'
-  if (f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
+  if (f.kind !== 'pivot' && f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
   return null
 }
 
@@ -563,7 +614,13 @@ function withoutFields(node: FilterNode, fields: Set<string>): FilterNode | null
 
 /** The widget for a valid form. */
 export function formToWidget(f: WidgetForm, id: string): Widget {
-  const base = { id, kind: f.kind, title: f.title.trim(), layout: f.layout }
+  const base = {
+    id,
+    kind: f.kind,
+    title: f.title.trim(),
+    layout: f.layout,
+    ...pivotOf(f),
+  }
   if (f.kind === 'text') {
     return { ...base, text: f.text, followTime: false, linkage: false }
   }
@@ -574,7 +631,8 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     dimensions: f.dimensions.map((dimension) => ({ dimension })),
   }
   const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
-  if (f.grain && (f.kind === 'line' || f.kind === 'table')) time.grain = f.grain
+  if (f.grain && (f.kind === 'line' || f.kind === 'table' || f.kind === 'pivot'))
+    time.grain = f.grain
   // A calculation goes away with its metric, and so do the conditions on it.
   const derived = f.keep?.derived ?? []
   const gone = derived.filter((d) => {
@@ -608,11 +666,21 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     if (f.metrics[0]) query.order_by = [{ field: f.metrics[0], desc: f.sortDesc }]
     if (f.limit) query.limit = Number(f.limit)
   }
+  if (f.kind === 'pivot') {
+    const columns = [...f.metrics, ...f.dimensions, ...(time.grain ? ['period'] : [])]
+    const sort = f.keep?.pivotSort?.filter((o) => columns.includes(o.field)) ?? []
+    // 按时间拆分时先后顺序比大小更重要。
+    const first = time.grain ? { field: 'period', desc: false } : null
+    const byMetric = { field: f.metrics[0] ?? '', desc: true }
+    query.order_by = sort.length ? sort : [first ?? byMetric]
+    if (f.limit) query.limit = Number(f.limit)
+  }
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
   // 展示两个指标的比例时，按比例排序，而不是按分子。
   const ratio = kept.find((d) => d.expr?.startsWith('ratio('))
-  if (ratio?.name && query.order_by) query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
+  if (ratio?.name && query.order_by && f.kind !== 'pivot')
+    query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
   if (changeSort && query.order_by) query.order_by = [{ field: changeSort, desc: f.sortDesc }]
   if (f.keep?.having) {
     const having = withoutFields(f.keep.having, goneNames)
@@ -656,6 +724,8 @@ export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
 /** 组件达到自身行数上限且还有更多行时的说明，没有截断时返回 null。 */
 export function rowLimitNote(w: Widget, result: QueryResult): string | null {
   if (!result.truncated || w.kind === 'kpi' || w.kind === 'text') return null
+  if (w.kind === 'pivot')
+    return `只显示前 ${result.rows.length} 个分组${w.pivot?.total ? '，小计和合计仍按全部数据计算' : ''}`
   const shown = `只显示前 ${result.rows.length} 行`
   // 柱状图的前 N 项和计算字段的前 N 行是组件自身的设置，只陈述事实。
   if (w.kind === 'bar' || w.calculations) return shown

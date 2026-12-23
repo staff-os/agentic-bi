@@ -1,7 +1,12 @@
 import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import { widgetFromAnswer, type DashboardSummary, type SemanticQuery } from '../../lib/dashboard'
+import {
+  widgetFromAnswer,
+  type DashboardSummary,
+  type PivotSetting,
+  type SemanticQuery,
+} from '../../lib/dashboard'
 import type { Calculation } from '../../lib/analysis'
 import type { ChartSpec } from '../../lib/types'
 import { BiDialog, BiSelect } from '../ui'
@@ -11,6 +16,7 @@ export function AddToDashboardDialog({
   query,
   chart,
   calculations,
+  pivot,
   note,
   onDone,
   onClose,
@@ -19,6 +25,8 @@ export function AddToDashboardDialog({
   chart: ChartSpec | undefined
   /** Calculated fields of the analysis, carried over with the query. */
   calculations?: Calculation[]
+  /** The crosstab layout of the analysis, when it is shown as one. */
+  pivot?: PivotSetting
   /** Shown in the dialog, e.g. how the chart will look on a dashboard. */
   note?: string | null
   onDone: (dashboardId: string, title: string) => void
@@ -63,7 +71,7 @@ export function AddToDashboardDialog({
         id = created.id
         name = newTitle.trim()
       }
-      await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title, calculations))
+      await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title, calculations, pivot))
       onDone(id, name)
       onClose()
     } catch (e) {

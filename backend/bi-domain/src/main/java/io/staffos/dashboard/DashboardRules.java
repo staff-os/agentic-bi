@@ -3,6 +3,7 @@ package io.staffos.dashboard;
 import static io.staffos.dashboard.DashboardSpec.BAR;
 import static io.staffos.dashboard.DashboardSpec.KPI;
 import static io.staffos.dashboard.DashboardSpec.LINE;
+import static io.staffos.dashboard.DashboardSpec.PIVOT;
 import static io.staffos.dashboard.DashboardSpec.TABLE;
 import static io.staffos.dashboard.DashboardSpec.TEXT;
 
@@ -38,7 +39,7 @@ public final class DashboardRules {
   /** Published versions kept per dashboard, the current one included. */
   public static final int MAX_VERSIONS = 30;
 
-  static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, TEXT);
+  static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, PIVOT, TEXT);
   static final Set<Integer> WIDTHS = Set.of(3, 4, 6, 8, 12);
   static final Set<String> HEIGHTS = Set.of("S", "M", "L");
   static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter");
@@ -137,6 +138,7 @@ public final class DashboardRules {
     }
     validateLayout(w.layout(), field);
     WidgetCalculations.validate(w, field);
+    WidgetPivots.validate(w, field);
     if (w.textual()) {
       String text = w.text();
       if (text == null || text.isBlank() || text.length() > MAX_TEXT) {
@@ -174,6 +176,11 @@ public final class DashboardRules {
               metrics >= 1 && metrics <= 3 && dims >= 1 && dims <= 2,
               field,
               "柱状图需要 1–3 个指标、1–2 个维度");
+      case PIVOT ->
+          require(
+              metrics >= 1 && metrics <= 5 && dims >= 1 && dims <= WidgetPivots.MAX_DIMENSIONS,
+              field,
+              "交叉表需要 1–5 个指标、1 个列维度和最多 3 个行维度");
       default -> require(metrics >= 1 && metrics <= 5 && dims <= 3, field, "表格需要 1–5 个指标、最多 3 个维度");
     }
     if (time.grain() != null && !GRAINS.contains(time.grain())) {
@@ -218,6 +225,10 @@ public final class DashboardRules {
     Integer next =
         switch (w.kind()) {
           case TABLE -> limit == null ? TABLE_ROWS : Math.min(limit, tableRows(w));
+          case PIVOT ->
+              limit == null
+                  ? AnalysisCalculations.PAGE_ROWS
+                  : Math.min(limit, AnalysisCalculations.PAGE_ROWS);
           case BAR -> limit == null ? BAR_DEFAULT_ROWS : Math.min(limit, 100);
           case LINE -> limit == null ? MAX_CHART_ROWS : Math.min(limit, MAX_CHART_ROWS);
           default -> limit;
@@ -245,7 +256,8 @@ public final class DashboardRules {
         w.layout(),
         w.followTime(),
         w.linkage(),
-        w.calculations());
+        w.calculations(),
+        w.pivot());
   }
 
   /** "近8周各渠道GMV": time phrase, "各" + dimension names, metric names. */

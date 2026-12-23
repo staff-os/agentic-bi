@@ -1,5 +1,6 @@
 import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { BiWorld } from '../support/world.ts'
 
 When('I set the phase two theme to {string}', async function (this: BiWorld, theme: string) {
@@ -241,5 +242,79 @@ Then(
   'the ranked rows of the widget {string} should differ from the noted ones',
   async function (this: BiWorld, title: string) {
     expect(await ranked(this, title)).not.toBe(this.notes.get('rankedRows'))
+  },
+)
+
+// ------------------------------------------------------------------ 看板中的交叉表
+
+const crosstab = (w: BiWorld, title: string): Locator =>
+  widget(w, title).getByRole('table', { name: '交叉表' })
+
+When('I ask the analysis for totals', async function (this: BiWorld) {
+  await this.page.getByLabel('显示合计').check()
+})
+
+When(
+  'I add the crosstab to the new dashboard {string} as the widget {string}',
+  async function (this: BiWorld, dashboard: string, title: string) {
+    await this.page.getByRole('button', { name: '添加到看板', exact: true }).click()
+    const dialog = this.page.getByRole('dialog', { name: '添加到看板' })
+    await expect(dialog.getByRole('note')).toHaveCount(0)
+    await dialog.getByRole('radio', { name: '新建看板' }).check()
+    await dialog.getByLabel('新看板名称').fill(dashboard)
+    await dialog.getByLabel('组件标题').fill(title)
+    await dialog.getByRole('button', { name: '添加', exact: true }).click()
+    await expect(dialog).toBeHidden({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the crosstab {string} should have the lines {string}',
+  async function (this: BiWorld, title: string, lines: string) {
+    const totals = crosstab(this, title).getByRole('rowheader', { name: /小计$|^合计$/ })
+    await expect(async () => {
+      expect((await totals.allInnerTexts()).sort()).toEqual(lines.split('、').sort())
+    }).toPass({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the crosstab {string} should only have the columns {string}',
+  async function (this: BiWorld, title: string, columns: string) {
+    await expect(crosstab(this, title).getByRole('columnheader')).toHaveText(
+      ['大区 / 省份', ...columns.split('、').map((c) => `${c} · GMV`)],
+      { timeout: DATA_TIMEOUT },
+    )
+  },
+)
+
+Then(
+  'the subtotal and the total of the crosstab {string} are the same',
+  async function (this: BiWorld, title: string) {
+    const rows = crosstab(this, title).locator('tbody tr')
+    const cells = (at: number) => rows.nth(at).locator('td').allInnerTexts()
+    expect(await cells(-1)).toEqual(await cells(-2))
+    expect((await cells(-1)).at(-1)).toMatch(/\d/)
+  },
+)
+
+Then(
+  'the CSV of the crosstab {string} matches what is shown',
+  async function (this: BiWorld, title: string) {
+    const table = crosstab(this, title)
+    const headers = await table.getByRole('columnheader').allInnerTexts()
+    const labels = await table.getByRole('rowheader').allInnerTexts()
+    await widget(this, title)
+      .getByRole('button', { name: `${title}的更多操作` })
+      .click()
+    const download = this.page.waitForEvent('download')
+    await this.page.getByRole('menuitem', { name: '导出 CSV' }).click()
+    const csv = await readFile(await (await download).path(), 'utf8')
+    const lines = csv
+      .trim()
+      .split('\n')
+      .map((l) => l.split(','))
+    expect(lines[0]).toEqual(headers)
+    expect(lines.slice(1).map((l) => l[0])).toEqual(labels)
   },
 )

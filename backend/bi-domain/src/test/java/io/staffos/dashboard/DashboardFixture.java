@@ -17,6 +17,7 @@ import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +27,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import org.h2.jdbcx.JdbcDataSource;
 
 /** The demo model over the demo warehouse, and a dashboard service. */
@@ -53,12 +55,17 @@ final class DashboardFixture {
 
   final Clock clock = Clock.fixed(ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
   final MemoryDashboardStore store = new MemoryDashboardStore();
-  final InMemorySemanticRepository semantics =
-      new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+  final InMemorySemanticRepository semantics;
   final QueryService queries;
   final DashboardService service;
 
   DashboardFixture() {
+    this(DatasetPolicies.NONE, UnaryOperator.identity());
+  }
+
+  /** With dataset policies and an adjusted demo model. */
+  DashboardFixture(DatasetPolicies policies, UnaryOperator<SemanticModel> model) {
+    semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
     JdbcDataSource h2 = new JdbcDataSource();
     h2.setURL(
         "jdbc:h2:mem:dash"
@@ -68,7 +75,7 @@ final class DashboardFixture {
     queries =
         new QueryService(
             semantics,
-            new SemanticCompiler(new PermissionEngine(), new TimeResolver(clock, ZONE, 1)),
+            new SemanticCompiler(new PermissionEngine(policies), new TimeResolver(clock, ZONE, 1)),
             new JdbcQueryExecutor(Map.of("warehouse", h2)),
             new ResultCache(clock, Duration.ofMinutes(10), 100),
             new ResultStore(100),

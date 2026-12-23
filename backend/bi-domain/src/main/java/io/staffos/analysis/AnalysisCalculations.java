@@ -194,6 +194,16 @@ public final class AnalysisCalculations {
     if (layout.time().grain() != null) {
       rowKeys.add(AnalysisLayout.PERIOD);
     }
+    return pivot(rowKeys, col);
+  }
+
+  /**
+   * 交叉表各层小计，分析台与看板组件共用。
+   *
+   * @param rowKeys 行分组，由粗到细，按时间拆分时最后一项为 {@value AnalysisLayout#PERIOD}
+   * @param col 列维度
+   */
+  public List<PivotSummary> pivot(List<String> rowKeys, String col) {
     List<PivotSummary> out = new ArrayList<>();
     for (int i = 0; i <= rowKeys.size(); i++) {
       List<String> level = new ArrayList<>(rowKeys.subList(0, i));

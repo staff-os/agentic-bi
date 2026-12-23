@@ -17,16 +17,18 @@ import {
   widgetToForm,
   type DataView,
   type Height,
+  pivotColumnOf,
   type Widget,
   type WidgetForm,
   type WidgetKind,
 } from '../../lib/dashboard'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
+import { PivotTable } from '../PivotTable'
 import { ResultTable } from '../ResultTable'
 import { RowLimit } from './WidgetCard'
 
-const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'text']
+const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'pivot', 'text']
 
 /** Adds or edits a widget: a form on the left, live data on the right. */
 export function WidgetDialog({
@@ -95,6 +97,8 @@ export function WidgetDialog({
       kind,
       layout: initial ? f.layout : defaultLayout(kind),
       grain: kind === 'line' && !f.grain ? 'week' : f.grain,
+      // 交叉表默认取 1000 个分组，不与其他类型共用行数。
+      limit: kind === f.kind || (kind !== 'pivot' && f.kind !== 'pivot') ? f.limit : '',
     }))
 
   const generate = async (text: string) => {
@@ -138,6 +142,27 @@ export function WidgetDialog({
       />
       点击联动其他组件
     </label>
+  )
+
+  const pivotToggles = form.kind === 'pivot' && (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.pivotTotal}
+          onChange={(e) => set({ pivotTotal: e.target.checked })}
+        />
+        显示小计和合计
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.pivotFlipped}
+          onChange={(e) => set({ pivotFlipped: e.target.checked })}
+        />
+        行列转置
+      </label>
+    </>
   )
 
   return (
@@ -266,7 +291,7 @@ export function WidgetDialog({
                     </span>
                   )}
                 </div>
-                {(form.kind === 'line' || form.kind === 'table') && (
+                {(form.kind === 'line' || form.kind === 'table' || form.kind === 'pivot') && (
                   <div className="field">
                     <label htmlFor="wd-grain">粒度</label>
                     <select
@@ -274,10 +299,27 @@ export function WidgetDialog({
                       value={form.grain}
                       onChange={(e) => set({ grain: e.target.value })}
                     >
-                      {form.kind === 'table' && <option value="">不按时间拆分</option>}
+                      {form.kind !== 'line' && <option value="">不按时间拆分</option>}
                       {Object.entries(GRAIN_LABEL).map(([g, l]) => (
                         <option key={g} value={g}>
                           按{l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {form.kind === 'pivot' && (
+                  <div className="field">
+                    <label htmlFor="wd-column">列维度</label>
+                    <select
+                      id="wd-column"
+                      value={pivotColumnOf(form)}
+                      onChange={(e) => set({ pivotColumn: e.target.value })}
+                    >
+                      {form.dimensions.length === 0 && <option value="">先添加维度</option>}
+                      {form.dimensions.map((d) => (
+                        <option key={d} value={d}>
+                          {dimension(d)?.name ?? d}
                         </option>
                       ))}
                     </select>
@@ -403,11 +445,13 @@ export function WidgetDialog({
                   </div>
                 </div>
               )}
+              {pivotToggles}
               {linkToggle}
             </>
           )}
           {source && (
             <div className="my-3 flex flex-wrap gap-x-6 gap-y-2">
+              {pivotToggles}
               {followToggle}
               {linkToggle}
             </div>
@@ -508,6 +552,14 @@ export function WidgetDialog({
 }
 
 function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
+  if (data.pivot) {
+    return (
+      <>
+        <PivotTable key={JSON.stringify(widget.pivot)} result={data.result} {...data.pivot} />
+        <RowLimit widget={widget} result={data.result} />
+      </>
+    )
+  }
   const spec = chartFor(widget, data.result)
   return (
     <>

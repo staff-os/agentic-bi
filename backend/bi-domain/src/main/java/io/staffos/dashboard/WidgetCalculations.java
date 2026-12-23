@@ -31,8 +31,9 @@ final class WidgetCalculations {
       return;
     }
     SemanticQuery q = w.query();
-    if (!DashboardSpec.TABLE.equals(w.kind()) || q == null) {
-      throw DashboardRules.invalid(field, "计算字段只能在表格组件中展示");
+    boolean tabular = DashboardSpec.TABLE.equals(w.kind()) || DashboardSpec.PIVOT.equals(w.kind());
+    if (!tabular || q == null) {
+      throw DashboardRules.invalid(field, "计算字段只能在表格或交叉表组件中展示");
     }
     Integer limit = q.limit();
     if (limit != null && limit > AnalysisCalculations.PAGE_ROWS) {

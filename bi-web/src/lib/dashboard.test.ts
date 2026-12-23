@@ -26,6 +26,7 @@ import {
   timeKey,
   toggleLinkage,
   visibleSpec,
+  pivotColumnOf,
   widgetFromAnswer,
   widgetToForm,
   type DashboardSpec,
@@ -536,9 +537,54 @@ describe('calculated fields from an analysis', () => {
     expect(formToWidget(form, 'w1')).toEqual(w)
     const renamed = formToWidget({ ...form, title: '新标题', followTime: false }, 'w1')
     expect(renamed).toEqual({ ...w, title: '新标题', followTime: false })
-    expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
+    expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格或交叉表组件中展示')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})
+
+describe('crosstabs', () => {
+  const query = q({
+    dimensions: [{ dimension: 'area' }, { dimension: 'channel' }],
+    order_by: [{ field: 'area', desc: false }],
+    limit: 1000,
+  })
+  const pivot = { column: 'area', total: true, flipped: true }
+
+  it('comes from an analysis with its column, totals and orientation', () => {
+    const w = widgetFromAnswer(query, undefined, '', [], pivot)
+    expect(w).toMatchObject({ kind: 'pivot', pivot })
+    expect(widgetFromAnswer(query, undefined, '')).not.toHaveProperty('pivot')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    expect(widgetFromAnswer(query, undefined, '', calculations, pivot).kind).toBe('pivot')
+  })
+
+  it('goes through the form unchanged and lets the layout be edited', () => {
+    const w = widget('w1', { kind: 'pivot', query, pivot })
+    const form = widgetToForm(w)
+    expect(formError(form)).toBeNull()
+    expect(formToWidget(form, 'w1')).toEqual(w)
+    const edited = formToWidget({ ...form, pivotColumn: 'channel', pivotTotal: false }, 'w1')
+    expect(edited.pivot).toEqual({ column: 'channel', total: false, flipped: true })
+    expect(formToWidget({ ...form, kind: 'table', limit: '' }, 'w1')).not.toHaveProperty('pivot')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    const source = widgetToForm(widget('w1', { kind: 'pivot', query, pivot, calculations }))
+    expect(formError(source)).toBeNull()
+    expect(formToWidget({ ...source, pivotFlipped: false }, 'w1').pivot?.flipped).toBe(false)
+  })
+
+  it('spreads the last dimension when none is picked and checks the shape', () => {
+    const form = { ...emptyForm('pivot'), metrics: ['gmv'] }
+    expect(formError(form)).toContain('交叉表需要')
+    const two = { ...form, dimensions: ['area', 'channel'] }
+    expect(pivotColumnOf(two)).toBe('channel')
+    expect(formToWidget(two, 'w1').query?.order_by).toEqual([{ field: 'gmv', desc: true }])
+    expect(formToWidget({ ...two, grain: 'week' }, 'w1').query?.order_by).toEqual([
+      { field: 'period', desc: false },
+    ])
+    const having = { field: 'gmv', op: 'gt', value: 1 }
+    expect(formError({ ...two, keep: { having } })).toContain('显示小计和合计')
+    expect(formError({ ...two, keep: { having }, pivotTotal: false })).toBeNull()
   })
 })
 
@@ -554,6 +600,10 @@ describe('row limits', () => {
       '只显示前 200 行，部分日期可能未显示，请缩短时间范围或减少拆分',
     )
     expect(rowLimitNote(widget('w', { kind: 'bar' }), cut)).toBe('只显示前 200 行')
+    const pivot = { column: 'area', total: true, flipped: false }
+    expect(rowLimitNote(widget('w', { kind: 'pivot', pivot }), cut)).toBe(
+      '只显示前 200 个分组，小计和合计仍按全部数据计算',
+    )
     const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
     expect(rowLimitNote(widget('w', { kind: 'table', calculations }), cut)).toBe('只显示前 200 行')
   })
