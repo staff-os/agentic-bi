@@ -41,13 +41,32 @@ Feature: Multi-turn question answering
     Then the answer should not be understood as "渠道：不含直播"
 
   @question-calculations
-  Scenario: Dividing two metrics is explained instead of listing them silently
+  Scenario: Subtracting two metrics is explained instead of listing them silently
     Given I am signed in as "sam"
-    When I ask "上周退款金额除以GMV是多少"
-    Then I should be told "还不能直接计算「退款金额除以GMV」" and offered:
-      | 上周退款金额和GMV是多少 |
-    When I pick "上周退款金额和GMV是多少"
+    When I ask "上周GMV减去退款金额是多少"
+    Then I should be told "还不能直接计算「GMV减去退款金额」" and offered:
+      | 上周GMV和退款金额是多少 |
+    When I pick "上周GMV和退款金额是多少"
     Then I should get an answer table with the column "退款金额"
+
+  @question-ratio
+  Scenario: One metric is divided by another and the ratio survives a follow-up
+    Given I am signed in as "sam"
+    When I ask "上周退款金额占GMV比例最高的3个省份"
+    Then I should get an answer table with the column "退款金额/GMV"
+    And the answer should be understood as "退款金额除以GMV"
+    And the answer should have 3 rows
+    When I ask "按渠道拆开"
+    Then I should get an answer table with the column "退款金额/GMV"
+    And the answer should be understood as "按渠道拆分"
+    When I remove the condition "退款金额除以GMV"
+    Then the answer should not be understood as "退款金额除以GMV"
+    When I ask "上周GMV占订单数的比例"
+    Then I should be told "单位不同，没有占比" and offered:
+      | 上周的GMV除以订单数 |
+      | 上周的GMV和订单数   |
+    When I pick "上周的GMV除以订单数"
+    Then I should get an answer table with the column "GMV/订单数（元/单）"
 
   @rolling-compare
   Scenario: A rolling period is compared with the period just before it

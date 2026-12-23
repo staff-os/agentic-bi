@@ -220,7 +220,11 @@ final class Scorer {
     same("对比", want.compare() == null ? List.of() : List.of(want.compare()), compare, diff);
 
     JsonNode order = got.path("order_by").path(0);
-    boolean ranked = metrics.contains(order.path("field").asString("")) && got.hasNonNull("limit");
+    String by = order.path("field").asString("");
+    // 问比例的高低时，必须按比例排名，不能按其中一个指标。
+    boolean ranked =
+        ("ratio".equals(want.calc()) ? by.equals("metric_ratio") : metrics.contains(by))
+            && got.hasNonNull("limit");
     same("排名", want.top() != null, ranked, diff);
     if (want.top() != null && ranked) {
       if (!want.top().equals("any")) {
@@ -232,12 +236,20 @@ final class Scorer {
     TreeSet<String> calculated = new TreeSet<>();
     got.path("derived")
         .forEach(d -> calculated.add(d.path("expr").asString("").replaceAll("\\(.*", "")));
-    calculated.retainAll(List.of("share", "daily"));
+    calculated.retainAll(List.of("share", "daily", "ratio"));
     same(
         "计算",
         want.calc() == null ? new TreeSet<String>() : new TreeSet<>(List.of(want.calc())),
         calculated,
         diff);
+    if ("ratio".equals(want.calc())) {
+      // 分子和分母不能颠倒。
+      same(
+          "比例",
+          "ratio(" + String.join(", ", want.m()) + ")",
+          got.path("derived").path(0).path("expr").asString(""),
+          diff);
+    }
     if (want.limits() != null) {
       TreeSet<String> limits = new TreeSet<>();
       limits(got.path("having"), limits);

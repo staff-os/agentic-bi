@@ -65,13 +65,22 @@ public final class FrameText {
   /** The limits on metrics, e.g. GMV不低于50万，GMV环比下降超过10%. */
   static String limits(QuestionFrame f, SemanticModel model) {
     return f.thresholds().stream()
-        .map(t -> named(metricName(model, t.metric()), t.calc()) + limit(t, f, model))
+        .map(t -> named(limited(t, f, model), t.calc()) + limit(t, f, model))
         .collect(Collectors.joining("，"));
+  }
+
+  /** What a limit is on: a metric, or the ratio of the two. */
+  private static String limited(Threshold t, QuestionFrame f, SemanticModel model) {
+    return t.metric().equals(QuestionFrame.RATIO_COLUMN)
+        ? calc(f, model)
+        : metricName(model, t.metric());
   }
 
   private static String limit(Threshold t, QuestionFrame f, SemanticModel model) {
     boolean percent =
-        model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent();
+        t.metric().equals(QuestionFrame.RATIO_COLUMN)
+            ? Ratio.sameUnit(f.metrics(), model)
+            : model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent();
     return t.text(percent, compare(f));
   }
 
@@ -84,7 +93,20 @@ public final class FrameText {
   }
 
   static String calc(String calc) {
-    return QuestionFrame.SHARE.equals(calc) ? "占比" : "日均";
+    return switch (calc) {
+      case QuestionFrame.SHARE -> "占比";
+      case QuestionFrame.RATIO -> "两个指标的比例";
+      default -> "日均";
+    };
+  }
+
+  /** What a frame calculates: 占比, 日均 or 退款金额除以GMV. */
+  private static String calc(QuestionFrame f, SemanticModel model) {
+    return QuestionFrame.RATIO.equals(f.calc())
+        ? metricName(model, f.metrics().getFirst())
+            + "除以"
+            + metricName(model, f.metrics().getLast())
+        : calc(Objects.requireNonNull(f.calc()));
   }
 
   static String grain(String grain) {
@@ -128,7 +150,7 @@ public final class FrameText {
     }
     String calc = f.calc();
     if (calc != null) {
-      out.add("计算：" + calc(calc));
+      out.add("计算：" + calc(f, model) + (QuestionFrame.RATIO.equals(calc) ? "（临时计算）" : ""));
     }
     if (f.compare() != null) {
       out.add("对比：" + (TimeSpec.POP.equals(f.compare()) ? "上一个等长周期" : f.compare()));
@@ -148,7 +170,8 @@ public final class FrameText {
     f.metrics().forEach(m -> out.add(new Condition("metric", metricName(model, m), null)));
     String calc = f.calc();
     if (calc != null) {
-      out.add(new Condition("calc", calc(calc), "不看" + calc(calc)));
+      String word = QuestionFrame.RATIO.equals(calc) ? "比例" : calc(calc);
+      out.add(new Condition("calc", calc(f, model), "不看" + word));
     }
     String time = period(f);
     if (time != null) {
@@ -214,7 +237,8 @@ public final class FrameText {
     // 「占比环比」说的是占比的变化，因此同时对比时占比放在后面。
     boolean shareLast = c != null && QuestionFrame.SHARE.equals(calc);
     String names = String.join("和", f.metrics().stream().map(m -> metricName(model, m)).toList());
-    s.append(shareLast ? names : named(names, calc));
+    boolean ratio = QuestionFrame.RATIO.equals(calc);
+    s.append(ratio ? calc(f, model) : shareLast ? names : named(names, calc));
     String g = f.grain();
     if (g != null) {
       s.append(grain(g));
@@ -228,13 +252,15 @@ public final class FrameText {
           f.thresholds().size() == 1
               && g == null
               && c == null
-              && Objects.equals(only.calc(), calc)
-              && only.metric().equals(f.metrics().getLast());
+              && (ratio
+                  ? only.metric().equals(QuestionFrame.RATIO_COLUMN)
+                  : Objects.equals(only.calc(), calc)
+                      && only.metric().equals(f.metrics().getLast()));
       s.append(plain ? limit(only, f, model) : "，" + limits(f, model));
     }
     Integer t = f.top();
     if (t != null) {
-      if (f.metrics().size() > 1) {
+      if (f.metrics().size() > 1 && !ratio) {
         s.append("，").append(metricName(model, f.metrics().getFirst()));
       }
       s.append(top(t, f.ascending()));

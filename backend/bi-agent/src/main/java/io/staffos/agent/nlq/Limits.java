@@ -20,7 +20,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Reads the limits in one question: on a metric (超过100万), its change (环比下降超过10%), its share
- * (占比超过30%), the average (高于平均值) or the rank (前10%).
+ * (占比超过30%), the average (高于平均值) or the rank (前10%). When two metrics are divided, the ratio takes
+ * the place of a metric under the name {@link QuestionFrame#RATIO_COLUMN}.
  */
 final class Limits {
   private static final String AMOUNT =
@@ -118,6 +119,7 @@ final class Limits {
   private final List<Hit> hits;
   private final List<String> metrics;
   private final @Nullable String calc;
+  private final @Nullable Ratio ratio;
   private final SemanticModel model;
   private final Scope scope;
 
@@ -133,7 +135,8 @@ final class Limits {
    * @param rest the question with time phrases, metric names and exclusions blanked out; limits are
    *     blanked out too as they are read
    * @param metrics the metrics asked for, or the previous answer's for a follow-up
-   * @param calc share or daily when the question asks for it
+   * @param calc share, daily or ratio when the question asks for it
+   * @param ratio the division this question asks for, or null
    */
   Limits(
       String question,
@@ -141,6 +144,7 @@ final class Limits {
       List<Hit> hits,
       List<String> metrics,
       @Nullable String calc,
+      @Nullable Ratio ratio,
       SemanticModel model,
       Scope scope) {
     this.question = question;
@@ -148,6 +152,7 @@ final class Limits {
     this.hits = hits;
     this.metrics = metrics;
     this.calc = calc;
+    this.ratio = ratio;
     this.model = model;
     this.scope = scope;
     this.at = question.length();
@@ -259,7 +264,10 @@ final class Limits {
   }
 
   private List<Threshold> limits(Pattern p, Matcher m, String metric, Phrase phrase) {
-    if (p == MOST_CHANGED || phrase.change() == Change.UNCLEAR || bothPeriods(phrase.change())) {
+    if (p == MOST_CHANGED
+        || phrase.change() == Change.UNCLEAR
+        || bothPeriods(phrase.change())
+        || ofRatio(metric) && !onSize(p, phrase)) {
       return List.of();
     }
     if (p == SIGN) {
@@ -286,6 +294,11 @@ final class Limits {
           : List.of();
     }
     return p == BETWEEN ? between(m, metric, phrase) : one(p, m, metric, phrase);
+  }
+
+  /** 比例只能按数值筛选，不能按变化、平均值或排名百分比筛选。 */
+  private static boolean onSize(Pattern p, Phrase phrase) {
+    return phrase.change() == Change.NONE && (p == BETWEEN || p == BEFORE || p == AFTER);
   }
 
   /** 「环比下降超过10%且同比增长」要同时比较两个时期，一次查询只能比一个。 */
@@ -356,6 +369,9 @@ final class Limits {
     if (phrase.change() != Change.NONE) {
       return changeKind(metric);
     }
+    if (ofRatio(metric)) {
+      return null;
+    }
     if (phrase.share() || QuestionFrame.SHARE.equals(calc) && !sign.isEmpty() && !percent(metric)) {
       return QuestionFrame.SHARE;
     }
@@ -392,7 +408,14 @@ final class Limits {
     return share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0 ? null : v;
   }
 
+  private static boolean ofRatio(String metric) {
+    return QuestionFrame.RATIO_COLUMN.equals(metric);
+  }
+
   private boolean percent(String metric) {
+    if (ofRatio(metric)) {
+      return Ratio.sameUnit(metrics, model);
+    }
     return model.metric(metric).filter(x -> "percent".equals(x.format())).isPresent();
   }
 
@@ -405,7 +428,7 @@ final class Limits {
       if (metric != null && picksGroups(m)) {
         Change change = Change.of(m.group());
         add(
-            change == Change.UNCLEAR || bothPeriods(change)
+            change == Change.UNCLEAR || bothPeriods(change) || ofRatio(metric)
                 ? List.of()
                 : List.of(Change.moved(metric, changeKind(metric), change == Change.DOWN)),
             m.group().strip(),
@@ -439,9 +462,23 @@ final class Limits {
 
   // ------------------------------------------------------------------ the metric
 
-  /** The metric a limit is about: the one named just before it, or else the only one. */
+  /**
+   * The metric a limit is about: the one named just before it, or else the only one. The ratio of
+   * two metrics is meant when the words just before are part of the division.
+   */
   private @Nullable String metricBefore(int position) {
     String s = question.toLowerCase(Locale.ROOT);
+    if (QuestionFrame.RATIO.equals(calc) && metrics.size() == 2) {
+      int near =
+          hits.stream()
+              .filter(h -> h.kind() == Kind.METRIC)
+              .mapToInt(h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), position))
+              .max()
+              .orElse(-1);
+      if (near < 0 || ratio != null && ratio.spans().stream().anyMatch(x -> x.holds(near))) {
+        return QuestionFrame.RATIO_COLUMN;
+      }
+    }
     return hits.stream()
         .filter(h -> h.kind() == Kind.METRIC)
         .filter(h -> s.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), position) >= 0)
@@ -454,10 +491,22 @@ final class Limits {
 
   private int lastEnd(int position, String metric) {
     String s = question.substring(0, position).toLowerCase(Locale.ROOT);
-    return model
-        .metric(metric)
-        .map(x -> Stream.concat(Stream.of(x.name()), x.synonyms().stream()))
-        .orElse(Stream.of())
+    if (ofRatio(metric)) {
+      return ratio == null
+          ? 0
+          : ratio.spans().stream()
+              .mapToInt(Ratio.Span::end)
+              .filter(end -> end <= position)
+              .max()
+              .orElse(0);
+    }
+    Stream<String> said = hits.stream().filter(h -> h.key().equals(metric)).map(Hit::matchedText);
+    return Stream.concat(
+            said,
+            model
+                .metric(metric)
+                .map(x -> Stream.concat(Stream.of(x.name()), x.synonyms().stream()))
+                .orElse(Stream.of()))
         .map(w -> w.toLowerCase(Locale.ROOT))
         .filter(s::contains)
         .mapToInt(w -> s.lastIndexOf(w) + w.length())

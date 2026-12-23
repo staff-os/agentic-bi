@@ -32,8 +32,8 @@ import org.jspecify.annotations.Nullable;
  * @param n count for {@code last_n_*} ranges
  * @param grain time grain for trends
  * @param compare wow, mom, yoy or dod
- * @param calc {@link #SHARE} or {@link #DAILY}, calculated from every metric; null for plain
- *     figures
+ * @param calc {@link #SHARE} or {@link #DAILY}, calculated from every metric, or {@link #RATIO},
+ *     the first of two metrics divided by the second; null for plain figures
  * @param top row limit for rankings
  * @param ascending ranking direction
  * @param understood what was recognized, shown to the user
@@ -60,16 +60,24 @@ public record QuestionFrame(
   /** The average per calendar day. */
   static final String DAILY = "daily";
 
+  /** The first metric divided by the second. */
+  static final String RATIO = "ratio";
+
+  /** The result column of a {@link #RATIO}; limits on it use this name in place of a metric. */
+  static final String RATIO_COLUMN = "metric_ratio";
+
   public QuestionFrame {
     metrics = io.staffos.common.Copies.list(metrics);
     dimensions = io.staffos.common.Copies.list(dimensions);
     filters = io.staffos.common.Copies.map(filters);
     excluded = io.staffos.common.Copies.map(excluded);
+    String kept = RATIO.equals(calc) && metrics.size() != 2 ? null : calc;
+    calc = kept;
     // 去掉对比或占比后，针对它们的数值条件也不再成立。
     thresholds =
         thresholds.stream()
             .filter(t -> compare != null || !t.ofChange())
-            .filter(t -> t.fits(calc))
+            .filter(t -> t.fits(kept))
             .toList();
     understood = io.staffos.common.Copies.list(understood);
   }
@@ -97,7 +105,7 @@ public record QuestionFrame(
         excluded,
         dimensions.isEmpty() && grain == null
             ? List.of()
-            : thresholds.stream().filter(t -> metrics.contains(t.metric())).toList(),
+            : thresholds.stream().filter(t -> t.on(metrics)).toList(),
         dates,
         range,
         n,
@@ -254,7 +262,7 @@ public record QuestionFrame(
                 null);
     List<OrderBy> order = new ArrayList<>();
     if (top != null) {
-      order.add(new OrderBy(metrics.get(0), !ascending));
+      order.add(new OrderBy(ranking(), !ascending));
     } else if (grain == null) {
       ordered().ifPresent(order::add);
     }
@@ -272,17 +280,30 @@ public record QuestionFrame(
         null);
   }
 
-  /** The calculated columns: 占比 or 日均 of every metric, and what the limits are on. */
+  /** The column a ranking goes by. */
+  private String ranking() {
+    return RATIO.equals(calc) ? RATIO_COLUMN : metrics.getFirst();
+  }
+
+  /** The column of the first metric divided by the second. */
+  private static Derived ratio(List<String> metrics) {
+    return new Derived(
+        RATIO_COLUMN, "ratio(" + metrics.getFirst() + ", " + metrics.getLast() + ")");
+  }
+
+  /** The calculated columns: 占比 or 日均 of every metric, or their ratio, and what limits are on. */
   public List<Derived> derived() {
     Set<Derived> out = new LinkedHashSet<>();
-    if (calc != null) {
+    if (RATIO.equals(calc)) {
+      out.add(ratio(metrics));
+    } else if (calc != null) {
       metrics.forEach(m -> out.add(Threshold.derived(m, calc)));
     }
     thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
     return List.copyOf(out);
   }
 
-  /** 占比从大到小看，按变化筛选时变化最大的在前。 */
+  /** 占比和比例从大到小看，按变化筛选时变化最大的在前。 */
   private Optional<OrderBy> ordered() {
     if (dimensions.isEmpty()) {
       return Optional.empty();
@@ -292,8 +313,11 @@ public record QuestionFrame(
         return Optional.of(new OrderBy(t.column(compare), t.op().startsWith("g")));
       }
     }
-    boolean sized = SHARE.equals(calc) || thresholds.stream().anyMatch(t -> t.derived() != null);
-    return sized ? Optional.of(new OrderBy(metrics.getFirst(), true)) : Optional.empty();
+    boolean sized =
+        SHARE.equals(calc)
+            || RATIO.equals(calc)
+            || thresholds.stream().anyMatch(t -> t.derived() != null);
+    return sized ? Optional.of(new OrderBy(ranking(), true)) : Optional.empty();
   }
 
   /** The same frame with another description. */
@@ -436,6 +460,10 @@ public record QuestionFrame(
 
   /** The calculation a query does for all of its metrics, or null. */
   private static @Nullable String calc(SemanticQuery q) {
+    if (q.metrics().size() == 2
+        && q.derived().contains(ratio(q.metrics().stream().map(MetricRef::metric).toList()))) {
+      return RATIO;
+    }
     for (String kind : List.of(SHARE, DAILY)) {
       if (q.metrics().stream()
           .allMatch(m -> q.derived().contains(Threshold.derived(m.metric(), kind)))) {
@@ -452,7 +480,9 @@ public record QuestionFrame(
     List<OrderBy> order = q.orderBy();
     boolean byMetric =
         !order.isEmpty()
-            && q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field()));
+            && (RATIO.equals(calc(q))
+                ? order.get(0).field().equals(RATIO_COLUMN)
+                : q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field())));
     return new QuestionFrame(
         q.metrics().stream().map(MetricRef::metric).toList(),
         q.dimensions().stream().map(DimensionRef::dimension).toList(),

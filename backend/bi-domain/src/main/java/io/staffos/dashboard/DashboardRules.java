@@ -270,7 +270,19 @@ public final class DashboardRules {
                     q,
                     m.metric(),
                     model.metric(m.metric()).map(x -> x.name()).orElse(m.metric()))));
-    sb.append(String.join("、", metrics));
+    boolean ratio =
+        q.metrics().size() == 2
+            && q.derived().stream()
+                .anyMatch(d ->
+                    d.expr()
+                        .replace(" ", "")
+                        .equals(
+                            "ratio("
+                                + q.metrics().getFirst().metric()
+                                + ","
+                                + q.metrics().getLast().metric()
+                                + ")"));
+    sb.append(String.join(ratio ? "/" : "、", metrics));
     String s = sb.toString();
     return s.length() > MAX_TITLE ? s.substring(0, MAX_TITLE) : s;
   }

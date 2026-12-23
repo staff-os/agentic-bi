@@ -72,6 +72,14 @@ class CompilerSnapshotTest {
                   + "'order_by':[{'field':'gmv_share','desc':true}]}"
             },
             new String[] {
+              "ratio_of_two_metrics",
+              "{'metrics':['refund_amount','gmv'],"
+                  + "'derived':[{'name':'metric_ratio','expr':'ratio(refund_amount, gmv)'}],"
+                  + "'dimensions':['province'],'having':{'field':'metric_ratio','op':'gt','value':0.05},"
+                  + "'time':{'range':{'relative':'last_week'}},"
+                  + "'order_by':[{'field':'metric_ratio','desc':true}],'limit':5}"
+            },
+            new String[] {
               "explicit_old_caliber",
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"

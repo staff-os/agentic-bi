@@ -60,12 +60,16 @@ final class OutputColumns {
   }
 
   private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics) {
-    Calculation c = Calculation.parse(d.expr());
     String source = "expr:" + d.expr();
+    Ratio ratio = Ratio.parse(d.expr(), metrics);
+    if (ratio != null) {
+      return ratio.column(d.name(), source);
+    }
+    Calculation c = Calculation.parse(d.expr());
     if (c == null) {
       return new OutputColumn(d.name(), "derived", source, d.name(), null, null, "number", null);
     }
-    BoundMetric m = OutputExpressions.metric(c, metrics);
+    BoundMetric m = OutputExpressions.metric(c.metric(), metrics);
     return new OutputColumn(
         d.name(),
         "derived",

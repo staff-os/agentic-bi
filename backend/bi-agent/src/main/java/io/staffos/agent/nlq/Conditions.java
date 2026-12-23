@@ -41,7 +41,8 @@ record Conditions(
   /**
    * @param timeless the question with its time phrases blanked out
    * @param metrics the metrics asked for, or the previous answer's for a follow-up
-   * @param calc share or daily when the question asks for it
+   * @param calc share, daily or ratio when the question asks for it
+   * @param ratio the division the question asks for, or null
    */
   static Conditions read(
       String question,
@@ -49,11 +50,12 @@ record Conditions(
       List<Hit> hits,
       List<String> metrics,
       @Nullable String calc,
+      @Nullable Ratio ratio,
       SemanticModel model,
       Scope scope) {
     StringBuilder rest = new StringBuilder(timeless);
     Map<String, List<String>> excluded = exclusions(hits, rest);
-    Limits limits = new Limits(question, rest, hits, metrics, calc, model, scope).read();
+    Limits limits = new Limits(question, rest, hits, metrics, calc, ratio, model, scope).read();
     return new Conditions(
         excluded,
         limits.thresholds(),

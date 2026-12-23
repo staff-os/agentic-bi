@@ -138,6 +138,14 @@ class DashboardRulesTest {
                         + "'time':{'range':{'relative':'last_week'}}}"),
                 model))
         .isEqualTo("上周各渠道GMV占比、日均订单数");
+    assertThat(
+            DashboardRules.title(
+                fx.query(
+                    "{'metrics':['gmv','order_cnt'],'derived':[{'name':'metric_ratio',"
+                        + "'expr':'ratio(gmv, order_cnt)'}],'dimensions':['channel'],"
+                        + "'time':{'range':{'relative':'last_week'}}}"),
+                model))
+        .isEqualTo("上周各渠道GMV/订单数");
     Widget titled = new Widget("w1", "kpi", " 本周GMV ", table.query(), null, null, true, true);
     assertThat(DashboardRules.normalize(titled, model).title()).isEqualTo("本周GMV");
   }

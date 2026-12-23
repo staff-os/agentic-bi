@@ -551,11 +551,16 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   // A calculation goes away with its metric, and so do the conditions on it.
   const derived = f.keep?.derived ?? []
   const gone = derived.filter((d) => {
-    const metric = /^(?:share|daily|vs_average|rank_top)\((\w+)\)$/.exec(d.expr ?? '')?.[1]
-    return metric !== undefined && !f.metrics.includes(metric)
+    const used = /^(?:share|daily|vs_average|rank_top|ratio)\((\w+)(?:,\s*(\w+))?\)$/.exec(
+      d.expr ?? '',
+    )
+    return used !== null && used.slice(1).some((m) => m !== undefined && !f.metrics.includes(m))
   })
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
+  // 展示两个指标的比例时，按比例排序，而不是按分子。
+  const ratio = kept.find((d) => d.expr?.startsWith('ratio('))
+  if (ratio?.name && query.order_by) query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
   if (f.keep?.having) {
     const having = withoutFields(f.keep.having, new Set(gone.map((d) => d.name)))
     if (having) query.having = having
@@ -563,10 +568,10 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
 }
 
-/** What a result is about: the shares or daily averages if asked for, else the metrics. */
+/** What a result is about: the shares, daily averages or a ratio if asked for, else the metrics. */
 export function askedColumns(columns: Column[]): Column[] {
   const calculated = columns.filter(
-    (c) => c.role === 'derived' && /^expr:(?:share|daily)\(/.test(c.ref ?? ''),
+    (c) => c.role === 'derived' && /^expr:(?:share|daily|ratio)\(/.test(c.ref ?? ''),
   )
   return calculated.length ? calculated : columns.filter((c) => c.role === 'metric')
 }

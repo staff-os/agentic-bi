@@ -183,6 +183,27 @@ class LayoutQueriesTest {
   }
 
   @Test
+  void aRatioIsLeftOutTogetherWithItsOrder() {
+    SemanticQuery q =
+        new SemanticQuery(
+            SemanticQuery.VERSION,
+            null,
+            List.of(MetricRef.of("refund_amount"), MetricRef.of("gmv")),
+            List.of(new Derived("metric_ratio", "ratio(refund_amount, gmv)")),
+            List.of(DimensionRef.of("area")),
+            null,
+            FilterNode.leaf("metric_ratio", "gt", 0.05),
+            null,
+            List.of(new SemanticQuery.OrderBy("metric_ratio", true)),
+            5,
+            null);
+    var opened = LayoutQueries.fromQuery(q);
+    assertThat(opened.dropped()).containsExactly("派生计算（两个指标的比例）", "两个指标的比例条件");
+    assertThat(opened.layout().sort()).isNull();
+    assertThat(opened.layout().metrics()).containsExactly("refund_amount", "gmv");
+  }
+
+  @Test
   void aRoundTripKeepsTheLayout() {
     // A query does not say which dimension was the column; saved analyses keep the layout itself.
     AnalysisLayout l =

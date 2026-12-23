@@ -323,6 +323,24 @@ describe('widget form', () => {
     const other = formToWidget({ ...share, metrics: ['order_cnt'] }, 'w4')
     expect(other.query?.derived).toBeUndefined()
     expect(other.query?.having).toEqual({ and: [over] })
+    const divided = widgetToForm(
+      widget('w5', {
+        kind: 'bar',
+        query: q({
+          metrics: [{ metric: 'gmv' }, { metric: 'order_cnt' }],
+          dimensions: [{ dimension: 'channel' }],
+          derived: [{ name: 'metric_ratio', expr: 'ratio(gmv, order_cnt)' }],
+          order_by: [{ field: 'metric_ratio', desc: false }],
+          limit: 5,
+        }),
+      }),
+    )
+    const same = formToWidget(divided, 'w5').query
+    expect(same?.order_by).toEqual([{ field: 'metric_ratio', desc: false }])
+    expect(same?.derived).toHaveLength(1)
+    const single = formToWidget({ ...divided, metrics: ['gmv'] }, 'w5').query
+    expect(single?.derived).toBeUndefined()
+    expect(single?.order_by).toEqual([{ field: 'gmv', desc: false }])
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),
@@ -373,6 +391,11 @@ describe('rendering', () => {
     expect(chartFor(widget('w', { kind: 'line' }), result([cols.gmv], []))).toBeNull()
     const shares = result([cols.channel, cols.gmv, cols.share], [])
     expect(chartFor(widget('w'), shares)).toMatchObject({ y: ['gmv_share'], percent: true })
+    const ratio = { ...cols.share, name: 'metric_ratio', ref: 'expr:ratio(refund, gmv)' }
+    expect(chartFor(widget('w'), result([cols.channel, cols.gmv, ratio], []))).toMatchObject({
+      y: ['metric_ratio'],
+      percent: true,
+    })
     expect(chartFor(widget('w'), result([cols.gmv], []))).toBeNull()
     expect(chartFor(widget('w', { kind: 'table' }), bar)).toBeNull()
   })

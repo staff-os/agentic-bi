@@ -277,6 +277,7 @@ public final class LlmQuestionParser implements QuestionParser {
     - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。具体日期写成 {"start":"2026-01-01","end":"2026-01-31"}，今天是 {{today}}。
     - 排除某个值用 "op":"ne"，多值用 "not_in" 和数组。按指标大小筛选分组才用 having，例如 {"field":"指标key","op":"gt","value":1000000}，op 只能是 gt、gte、lt、lte，百分比写成小数。
     - 占比、日均用 derived，例如 {"name":"指标key_share","expr":"share(指标key)"}，日均为 _daily 和 daily()。占比只能带一个维度，日均不能带 time.grain 和 compare。
+    - 两个指标相除（A占B的比例、A除以B）：metrics 依次写分子和分母，derived 为 {"name":"metric_ratio","expr":"ratio(分子key, 分母key)"}，排名和 having 的 field 用 metric_ratio，不能带 compare。加、减、乘不能表达。
     - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1。
     - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
     - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。

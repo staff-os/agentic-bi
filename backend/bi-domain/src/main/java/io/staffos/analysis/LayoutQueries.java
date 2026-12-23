@@ -136,8 +136,12 @@ public final class LayoutQueries {
       String grain = compare != null ? null : spec.grain();
       time = new LayoutTime(grain, spec.range(), compare);
     }
+    // 计算列没有带入，不能再按它排序。
+    boolean byDerived =
+        !q.orderBy().isEmpty()
+            && q.derived().stream().anyMatch(d -> d.name().equals(q.orderBy().get(0).field()));
     LayoutSort sort =
-        q.orderBy().isEmpty()
+        q.orderBy().isEmpty() || byDerived
             ? null
             : new LayoutSort(q.orderBy().get(0).field(), q.orderBy().get(0).desc());
     boolean total = "total".equals(q.effectiveOptions().rollup());
@@ -166,7 +170,9 @@ public final class LayoutQueries {
             ? "日均值"
             : expr.startsWith("vs_average(")
                 ? "与平均值比较"
-                : expr.startsWith("rank_top(") ? "排名百分比" : d.name();
+                : expr.startsWith("rank_top(")
+                    ? "排名百分比"
+                    : expr.startsWith("ratio(") ? "两个指标的比例" : d.name();
   }
 
   private static String condition(FilterNode leaf, SemanticQuery q) {

@@ -166,9 +166,10 @@ final class Unsupported {
       }
       return times("归因分析还不能使用具体日期（「" + said.label() + "」），请改选时间范围：", said.label());
     }
-    if (f.calc() != null) {
+    String calc = f.calc();
+    if (calc != null) {
       throw new BiException(
-          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(f.calc()) + "，请改为指标本身后重试");
+          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(calc) + "，请改为指标本身后重试");
     }
     if (!f.thresholds().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
@@ -233,7 +234,13 @@ final class Unsupported {
               unclear,
               List.of(new ParseOutcome.Clarify.Option(instead, instead)))
           : questions(
-              "还不能按「" + unclear + "」筛选或排序，可以先看全部：", a, List.of(without(a.question(), unclear)));
+              "还不能按「" + unclear + "」筛选或排序，可以先看全部：",
+              a,
+              // 比例的环比也不能计算，不能留下「环比」。
+              List.of(
+                  a.calc().ratio() != null
+                      ? a.question().replace(unclear, "")
+                      : without(a.question(), unclear)));
     }
     boolean change = a.conditions().thresholds().stream().anyMatch(Threshold::ofChange);
     if (!change || a.compare() != null) {

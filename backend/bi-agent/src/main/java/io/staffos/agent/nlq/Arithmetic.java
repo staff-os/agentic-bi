@@ -6,8 +6,9 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Sums, differences, products and ratios of two metrics, e.g. 退款金额除以GMV or GMV/订单数. A frame has no
- * place for them, and listing both figures would read as an answer, so the user is told.
+ * Sums, differences and products of two metrics, and ratios that {@link Ratio} does not take, e.g.
+ * GMV减去退款金额 or GMV/订单数/退款金额. A frame has no place for them, and listing both figures would read as
+ * an answer, so the user is told.
  *
  * @param said the calculation in the user's words
  * @param listed the question with the metrics listed instead, which can be answered
@@ -16,10 +17,13 @@ record Arithmetic(String said, String listed) {
   /** Stands for each character of a metric name; not used in text. */
   private static final char NAME = '\uE000';
 
-  private static final String METRIC = NAME + "+(?:金额|总额|总量|数量)?";
+  /** What may follow a metric's name and still mean the metric. */
+  static final String MEASURED = "(?:金额|总额|总量|数量)?";
+
+  static final String METRIC = NAME + "+" + MEASURED;
 
   /** Up to a few characters that are neither a break nor a metric. */
-  private static final String GAP = "[^，,。；;、\\s" + NAME + "]";
+  static final String GAP = "[^，,。；;、\\s" + NAME + "]";
 
   /** Between two metrics. Words may be followed by a period, as in 除以上周GMV; signs may not. */
   private static final Pattern BETWEEN =
@@ -96,7 +100,8 @@ record Arithmetic(String said, String listed) {
     return out.append(question.substring(from)).toString();
   }
 
-  private static String mark(String question, String plain) {
+  /** The question with each character of a metric name replaced by {@link #NAME}. */
+  static String mark(String question, String plain) {
     StringBuilder s = new StringBuilder(question);
     for (int i = 0; i < Math.min(question.length(), plain.length()); i++) {
       if (!Character.isWhitespace(question.charAt(i)) && plain.charAt(i) == ' ') {

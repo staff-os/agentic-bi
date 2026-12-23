@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A limit on a metric, e.g. GMV超过100万, or on something calculated from it, e.g. GMV环比下降超过10%.
  *
- * @param metric metric key
+ * @param metric metric key, or {@link QuestionFrame#RATIO_COLUMN} for the ratio of two metrics
  * @param op gt, gte, lt or lte
  * @param value the limit in the metric's own unit; 5% is 0.05
  * @param kind what is limited; null for the metric itself
@@ -114,8 +114,20 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     return v.signum() == 0 ? "0" : v.stripTrailingZeros().toPlainString();
   }
 
+  private boolean ofRatio() {
+    return QuestionFrame.RATIO_COLUMN.equals(metric);
+  }
+
+  /** Whether it is about one of these metrics, or their ratio. */
+  boolean on(List<String> metrics) {
+    return ofRatio() || metrics.contains(metric);
+  }
+
   /** Whether the condition makes sense when {@code asked} is calculated. */
   boolean fits(@Nullable String asked) {
+    if (ofRatio()) {
+      return QuestionFrame.RATIO.equals(asked);
+    }
     String own = calc();
     return own == null || own.equals(asked);
   }
@@ -159,6 +171,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
       return null;
     }
     BigDecimal value = new BigDecimal(number.toString());
+    if (field.equals(QuestionFrame.RATIO_COLUMN)) {
+      return new Threshold(field, op, value);
+    }
     TimeSpec time = q.time();
     List<String> compares = time == null ? List.of() : time.compare();
     String compare = compares.isEmpty() ? null : compares.getFirst();

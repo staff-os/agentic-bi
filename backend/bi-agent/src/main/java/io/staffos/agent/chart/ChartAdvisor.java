@@ -11,12 +11,15 @@ import java.util.List;
  */
 public final class ChartAdvisor {
 
-  /** The columns the question is about: shares or daily averages when asked for, else metrics. */
+  /**
+   * The columns the question is about: shares, daily averages or a ratio when asked for, else
+   * metrics.
+   */
   public static List<OutputColumn> asked(QueryResult r) {
     List<OutputColumn> calculated =
         r.columns().stream()
             .filter(c -> "derived".equals(c.role()))
-            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily)\\(.*"))
+            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily|ratio)\\(.*"))
             .toList();
     return calculated.isEmpty()
         ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()

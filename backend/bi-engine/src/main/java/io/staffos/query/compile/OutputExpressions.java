@@ -95,12 +95,17 @@ record OutputExpressions(Map<String, String> columns, String source) {
         throw new BiException(
             ErrorCode.INVALID_QUERY, "derived name " + d.name() + " is invalid or taken");
       }
+      Ratio ratio = Ratio.parse(d.expr(), metrics);
+      if (ratio != null) {
+        exprs.put(d.name(), ratio.sql(m));
+        continue;
+      }
       Calculation c = Calculation.parse(d.expr());
       if (c == null) {
         exprs.put(d.name(), new ExpressionCompiler(d.expr(), atomic, m).compile());
         continue;
       }
-      BoundMetric bm = metric(c, metrics);
+      BoundMetric bm = metric(c.metric(), metrics);
       check(c, bm, byPeriod);
       String value = MetricBinding.value(bm, m, "");
       windows.putAll(
@@ -111,14 +116,13 @@ record OutputExpressions(Map<String, String> columns, String source) {
   }
 
   /** The metric a calculation is over, by key or display name. */
-  static BoundMetric metric(Calculation c, List<BoundMetric> metrics) {
+  static BoundMetric metric(String name, List<BoundMetric> metrics) {
     return metrics.stream()
-        .filter(bm -> bm.column().equals(c.metric()) || bm.label().equals(c.metric()))
+        .filter(bm -> bm.column().equals(name) || bm.label().equals(name))
         .findFirst()
         .orElseThrow(() ->
             new BiException(
-                ErrorCode.INVALID_QUERY,
-                "derived: '" + c.metric() + "' is not a metric of this query"));
+                ErrorCode.INVALID_QUERY, "derived: '" + name + "' is not a metric of this query"));
   }
 
   /** 比率不能相加，占比、日均和平均值对它没有意义；期末值沿时间也不能相加。 */

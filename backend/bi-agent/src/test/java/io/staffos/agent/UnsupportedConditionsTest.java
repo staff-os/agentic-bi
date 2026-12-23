@@ -64,7 +64,6 @@ class UnsupportedConditionsTest {
     "上周VIP用户各渠道的GMV, 上周各渠道的GMV",
     "上周除了新客以外的GMV, 上周的GMV",
     "上周GMV增速, 上周GMV环比",
-    "上周退款金额占GMV比例, 上周的退款金额和GMV",
     "上周GMV超过上上周的省份, 上周GMV的省份",
     "上周未支付订单数, 上周支付订单数",
     "上周有效订单数, 上周订单数",
@@ -106,11 +105,6 @@ class UnsupportedConditionsTest {
     "上周GMV按小时, 上周GMV",
     "上周GMV，自营, 上周GMV",
     "上周GMV，移动端, 上周GMV",
-    "上个月退款金额除以GMV是多少, 上个月退款金额和GMV是多少",
-    "上周退款金额/GMV, 上周退款金额和GMV",
-    "上周退款金额 / GMV, 上周退款金额和GMV",
-    "上周GMV÷订单数, 上周GMV和订单数",
-    "上周GMV比上订单数, 上周GMV和订单数",
     "上周退款金额比GMV, 上周退款金额和GMV",
     "上周GMV-退款金额, 上周GMV和退款金额",
     "上周GMV减退款金额, 上周GMV和退款金额",
@@ -119,19 +113,11 @@ class UnsupportedConditionsTest {
     "上周GMV+退款金额, 上周GMV和退款金额",
     "上周GMV加退款金额, 上周GMV和退款金额",
     "上周GMV乘以订单数, 上周GMV和订单数",
-    "上周退款金额除以上周GMV, 上周退款金额和上周GMV",
-    "上周GMV与订单数之比, 上周GMV与订单数",
-    "上周GMV和订单数的比值, 上周GMV和订单数",
     "上周GMV和退款金额之和, 上周GMV和退款金额",
     "上周GMV和退款金额的差, 上周GMV和退款金额",
-    "上周GMV与订单数的商, 上周GMV与订单数",
-    "上周GMV和退款金额相除, 上周GMV和退款金额",
-    "上周各渠道GMV/订单数, 上周各渠道GMV和订单数",
-    "上周GMV/订单数最高的渠道, 上周GMV和订单数最高的渠道",
     "上周GMV/订单数/退款金额, 上周GMV和订单数和退款金额",
     "上周GMV×2, 上周GMV",
     "上周直播GMV/全部GMV, 上周直播GMV和全部GMV",
-    "上周GMV / 总订单数, 上周GMV和总订单数",
   })
   void asksAndOffersAQuestionThatWorks(String question, String first) {
     ParseOutcome o = parse(question);
@@ -228,7 +214,7 @@ class UnsupportedConditionsTest {
     assertThat(unread.questions("那新客呢")).contains("按渠道拆开");
     var both = (ParseOutcome.Understood) parser.parse("也看看订单数", model, sam, turn);
     assertThat(both.frame().metrics()).containsExactly("gmv", "order_cnt");
-    for (String more : List.of("除以订单数呢", "/订单数", "那减去退款金额呢？")) {
+    for (String more : List.of("乘以订单数呢", "-退款金额", "那减去退款金额呢？")) {
       var asked = (ParseOutcome.Clarify) parser.parse(more, model, sam, turn);
       assertThat(asked.question()).as(more).contains("还不能直接计算");
       var listed =

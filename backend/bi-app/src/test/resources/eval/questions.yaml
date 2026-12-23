@@ -7,7 +7,7 @@
 # model     same_name 使用含同名维度的模型
 # answer    期望的查询：m 指标、by 分组、where 筛选、range/n 相对时间、start/end 绝对时间、
 #           grain、compare、top（any 表示不检查）、asc、not 排除的取值、having 有指标条件、
-#           calc 计算（share 占比、daily 日均）、limits 具体的指标条件。未写的条件必须不存在
+#           calc 计算（share 占比、daily 日均、ratio 两个指标相除，m 依次为分子和分母）、limits 具体的指标条件。未写的条件必须不存在
 # ask       期望先澄清：first 必须出现在前 3 个选项，says 必须出现在提示里
 # refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
 #           同时写了 answer 和 ask 时，直接答对或先澄清都算正确
@@ -168,15 +168,35 @@ questions:
   - {id: rolling-08, group: 滚动周期对比, q: 上周GMV环比, answer: {m: [gmv], range: last_week, compare: wow}}
 
   # ---------------------------------------------------------------- 指标运算
-  # 两个指标的加减乘除还不能计算，只列出原始数值等于没回答，必须先说明
-  - {id: arith-01, group: 指标运算, q: 上个月退款金额除以GMV是多少, ask: {says: 除以}}
-  - {id: arith-02, group: 指标运算, q: 上周退款金额/GMV, ask: {says: 不能}}
-  - {id: arith-03, group: 指标运算, q: 上周各渠道GMV÷订单数, ask: {says: 不能}}
+  # 加、减、乘还不能计算，只列出原始数值等于没回答，必须先说明。
+  # 01、02、03、05 原先标注为先说明不能计算，支持相除后按问题本来的含义改为直接回答
+  - {id: arith-01, group: 指标运算, q: 上个月退款金额除以GMV是多少, answer: {m: [refund_amount, gmv], range: last_month, calc: ratio}}
+  - {id: arith-02, group: 指标运算, q: 上周退款金额/GMV, answer: {m: [refund_amount, gmv], range: last_week, calc: ratio}}
+  - {id: arith-03, group: 指标运算, q: 上周各渠道GMV÷订单数, answer: {m: [gmv, order_cnt], by: [channel], range: last_week, calc: ratio}}
   - {id: arith-04, group: 指标运算, q: 上周GMV减去退款金额, ask: {says: 减去}}
-  - {id: arith-05, group: 指标运算, q: 上周GMV与订单数之比, ask: {says: 之比}}
+  - {id: arith-05, group: 指标运算, q: 上周GMV与订单数之比, answer: {m: [gmv, order_cnt], range: last_week, calc: ratio}}
   - {id: arith-06, group: 指标运算, q: 上周GMV和退款金额之和是多少, ask: {says: 之和}}
   - {id: arith-07, group: 指标运算, q: 上周各渠道/省份GMV, answer: {m: [gmv], by: [channel, province], range: last_week}}
   - {id: arith-08, group: 指标运算, q: 12/1到12/7的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}}
+
+  # ---------------------------------------------------------------- 两指标比例
+  # 标注在实现之前。分子和分母使用相同的时间、筛选和分组，不满足时先说明
+  - {id: ratio-01, group: 两指标比例, q: 上周退款金额占GMV的比例, answer: {m: [refund_amount, gmv], range: last_week, calc: ratio}}
+  - {id: ratio-02, group: 两指标比例, q: 上周各渠道退款金额占GMV的比例, answer: {m: [refund_amount, gmv], by: [channel], range: last_week, calc: ratio}}
+  - {id: ratio-03, group: 两指标比例, q: 上周退款金额占GMV比例最高的省份是哪个, answer: {m: [refund_amount, gmv], by: [province], range: last_week, calc: ratio, top: any}}
+  - {id: ratio-04, group: 两指标比例, q: 上周退款金额占GMV超过5%的省份, answer: {m: [refund_amount, gmv], by: [province], range: last_week, calc: ratio, limits: [metric_ratio gt 0.05]}}
+  - {id: ratio-05, group: 两指标比例, after: [上周GMV], q: 除以订单数呢, answer: {m: [gmv, order_cnt], range: last_week, calc: ratio}}
+  - {id: ratio-06, group: 两指标比例, after: [上周各渠道退款金额占GMV的比例], q: 那华南呢, answer: {m: [refund_amount, gmv], by: [channel], where: {area: [华南]}, range: last_week, calc: ratio}}
+  - {id: ratio-07, group: 两指标比例, q: 近8周GMV除以订单数的周趋势, answer: {m: [gmv, order_cnt], range: last_n_weeks, n: 8, grain: week, calc: ratio}}
+  - {id: ratio-08, group: 两指标比例, q: 本月华东的退款额是销售额的百分之几, ask: {}, answer: {m: [refund_amount, gmv], where: {area: [华东]}, range: this_month, calc: ratio}}
+  - {id: ratio-09, group: 两指标比例, q: 上周GMV和订单数的比值是多少, answer: {m: [gmv, order_cnt], range: last_week, calc: ratio}}
+  - {id: ratio-10, group: 两指标比例, q: 上个月GMV/订单数最低的三个渠道, answer: {m: [gmv, order_cnt], by: [channel], range: last_month, calc: ratio, top: 3, asc: true}}
+  - {id: ratio-11, group: 两指标比例, q: 上周GMV占订单数的比例, ask: {says: 单位}}
+  - {id: ratio-12, group: 两指标比例, q: 上周退款金额占GMV的比例环比, ask: {says: 变化}}
+  - {id: ratio-13, group: 两指标比例, q: 上周退款金额除以华东GMV, ask: {says: 华东}}
+  - {id: ratio-14, group: 两指标比例, q: 上周支付转化率除以GMV, ask: {says: 支付转化率}}
+  - {id: ratio-15, group: 两指标比例, q: 上周退款金额除以上个月GMV, ask: {}}
+  - {id: ratio-16, group: 两指标比例, q: 上周GMV前五的省份退款金额除以GMV是多少, ask: {}}
 
   # ---------------------------------------------------------------- 句尾是什么
   - {id: what-01, group: 句尾是什么, q: 上周GMV环比下降最多的十个渠道是什么, ask: {}}

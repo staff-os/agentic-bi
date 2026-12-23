@@ -132,8 +132,12 @@ final class MetricRequirements {
     for (int i = 0; i < units.size(); i++) {
       Word word = units.get(i);
       Kind requested = requested(word.text());
+      Ratio ratio = a.calc().ratio();
       List<Metric> targets =
-          listed ? List.of(named.get(i).metric()) : targets(named, inherited, word.at());
+          ratio != null && word.at() >= ratio.spans().getLast().end()
+              // 「GMV除以订单数是多少元」问的是每单多少元，按分子的单位核对。
+              ? model.metric(ratio.numerator()).stream().toList()
+              : listed ? List.of(named.get(i).metric()) : targets(named, inherited, word.at());
       if (targets.isEmpty() || targets.stream().anyMatch(m -> !matches(m, requested))) {
         missing.add(
             new Word(word.at(), word.text(), targets.size() == 1 ? targets.getFirst() : null));

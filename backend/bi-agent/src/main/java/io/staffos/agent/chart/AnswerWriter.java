@@ -33,17 +33,22 @@ public final class AnswerWriter {
         : write(r, queries, scope, lowest(r, query));
   }
 
-  /** 从低到高排列第一个指标，说明问的是最低的一端。 */
+  /** 从低到高排列第一个指标或两个指标的比例，说明问的是最低的一端。 */
   private static boolean lowest(QueryResult r, SemanticQuery query) {
     if (query.orderBy().isEmpty() || query.orderBy().getFirst().desc()) {
       return false;
     }
     String by = query.orderBy().getFirst().field();
     return r.columns().stream()
-        .filter(c -> "metric".equals(c.role()))
-        .findFirst()
-        .filter(c -> c.name().equals(by))
-        .isPresent();
+            .filter(c -> "metric".equals(c.role()))
+            .findFirst()
+            .filter(c -> c.name().equals(by))
+            .isPresent()
+        || r.columns().stream().anyMatch(c -> c.name().equals(by) && ratio(c));
+  }
+
+  private static boolean ratio(OutputColumn c) {
+    return "derived".equals(c.role()) && c.ref() != null && c.ref().startsWith("expr:ratio(");
   }
 
   /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
@@ -87,6 +92,9 @@ public final class AnswerWriter {
             .toList();
     List<OutputColumn> asked = ChartAdvisor.asked(r);
     OutputColumn m = asked.get(0);
+    if (ratio(m) && r.rows().stream().allMatch(row -> row.get(m.name()) == null)) {
+      return m.label() + " 无法计算：分母为 0，或者其中一个指标没有数据。";
+    }
     if (dims.isEmpty()) {
       Map<String, Object> row = r.rows().get(0);
       StringBuilder sb = new StringBuilder();
