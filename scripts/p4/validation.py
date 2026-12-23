@@ -28,16 +28,30 @@ def read_lines(path):
     return [json.loads(s) for s in path.read_text(encoding="utf-8-sig").splitlines() if s.strip()]
 
 
+def question_lines(path, prefix="#"):
+    for line in path.read_text(encoding="utf8").splitlines():
+        if line.strip() and not line.startswith(tuple(prefix)):
+            yield line.split("|")
+
+
 def development_questions():
-    root = Path(__file__).resolve().parents[2] / "backend/bi-app/src/test/resources/eval"
-    cases = yaml.safe_load((root / "questions.yaml").read_text(encoding="utf8"))
+    root = Path(__file__).resolve().parents[2] / "backend/bi-app/src/test/resources"
+    cases = yaml.safe_load((root / "eval/questions.yaml").read_text(encoding="utf8"))
     for case in cases["questions"]:
         yield case["q"]
         yield from case.get("after", [])
-    for path in root.glob("hint-*.txt"):
-        for line in path.read_text(encoding="utf8").splitlines():
-            if line and not line.startswith("#"):
-                yield from line.split("|")[1:3]
+    for path in (root / "eval").glob("hint-*.txt"):
+        for columns in question_lines(path):
+            yield from columns[1:3]
+    for columns in question_lines(root / "eval/graph-questions.txt"):
+        yield columns[3]
+    # 选数据集、限定数据集和陌生业务库的题集，多轮问句用 >> 分隔。
+    for folder in ("datasets", "tables", "unfamiliar"):
+        files = sorted((root / folder).glob("*.txt"))
+        require(files, "找不到开发题集 " + folder)
+        for path in files:
+            for columns in question_lines(path, "#@"):
+                yield from (q.strip() for q in columns[1].split(">>"))
 
 
 def indexed(rows):
@@ -155,11 +169,10 @@ def compare_answer(gold, payload):
     if not same(gold["query"], payload.get("query")):
         return "查询条件不符"
     result = payload.get("result", {})
-    if (
-        not isinstance(result.get("rows"), list)
-        or result.get("truncated")
-        or result.get("rowCount") != len(result.get("rows", []))
-    ):
+    rows = result.get("rows")
+    # 「前三个」取满条数时同样标为截断，但要求的行都在，不算缺数据。
+    cut = result.get("truncated") and len(rows or []) != gold["query"].get("limit")
+    if not isinstance(rows, list) or cut or result.get("rowCount") != len(rows):
         return "结果不完整"
     actual, expected = result.get("rows"), gold["rows"]
     if not gold["query"].get("order_by") and isinstance(actual, list):

@@ -128,11 +128,16 @@ def check_pair(clients, ports, steward, cases, smoke):
             client = clients[port, actor]
             identity = client.call("GET", "/auth/me")
             catalog = client.call("GET", "/semantic/catalog")
+            holidays = client.call("GET", "/holidays")
             excluded.update(normalize(q) for q in catalog.get("verifiedQuestions", []))
             pair.append(
-                ({k: identity[k] for k in ("tenant", "userId", "roles", "clearance")}, catalog)
+                (
+                    {k: identity[k] for k in ("tenant", "userId", "roles", "clearance")},
+                    catalog,
+                    [(y["year"], y["days"]) for y in holidays["years"]],
+                )
             )
-        require(same(pair[0], pair[1]), "实例身份、权限或目录不一致")
+        require(same(pair[0], pair[1]), "实例身份、权限、目录或节假日安排不一致")
         snapshots[actor] = digest(json.dumps(pair[0], sort_keys=True).encode())
     if not smoke:
         require(
