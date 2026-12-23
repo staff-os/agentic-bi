@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
  * @param unclear a limit that is there but cannot be told, e.g. 100万左右 or 环比波动超过10%
  * @param instead what the unclear limit should say to be understood; null when there is nothing
  * @param limit the first limit's words; null when there is none
+ * @param rank a ranking by change, e.g. 环比下降最多; null when there is none
+ * @param measure {@link QuestionFrame#AMOUNT} for 按变化量, {@link Threshold#CHANGE} for 按变化率
  * @param rest the question with these conditions blanked out, as long as the question
  */
 record Conditions(
@@ -32,6 +34,8 @@ record Conditions(
     @Nullable String unclear,
     @Nullable String instead,
     @Nullable String limit,
+    Limits.@Nullable Rank rank,
+    @Nullable String measure,
     String rest) {
 
   private static final String EXCLUDE =
@@ -62,7 +66,24 @@ record Conditions(
         limits.unclear(),
         limits.instead(),
         limits.first(),
+        limits.rank(),
+        limits.measure(),
         rest.toString());
+  }
+
+  /** What the ranking goes by, as in {@link QuestionFrame#by()}; null unless it is a change. */
+  @Nullable String rankedBy() {
+    if (rank == null) {
+      return null;
+    }
+    // 比率的变化只有百分点一种说法。
+    boolean amount = QuestionFrame.AMOUNT.equals(measure) && Threshold.CHANGE.equals(rank.kind());
+    return amount ? QuestionFrame.AMOUNT : rank.kind();
+  }
+
+  /** Whether a limit or ranking needs a period to compare with. */
+  boolean ofChange() {
+    return rank != null || thresholds.stream().anyMatch(Threshold::ofChange);
   }
 
   // ------------------------------------------------------------------ exclusions

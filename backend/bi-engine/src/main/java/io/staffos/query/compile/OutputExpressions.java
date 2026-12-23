@@ -107,11 +107,18 @@ record OutputExpressions(Map<String, String> columns, String source) {
       }
       BoundMetric bm = metric(c.metric(), metrics);
       check(c, bm, byPeriod);
+      TimeSpec spec = q.time();
+      List<String> compared = spec == null ? List.of() : spec.compare();
+      if (c.kind() == Calculation.Kind.CHANGE && compared.size() != 1) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "变化量需要且只能指定一种对比方式");
+      }
+      String before =
+          compared.isEmpty() ? "" : MetricBinding.value(bm, m, "__prev_" + compared.getFirst());
       String value = MetricBinding.value(bm, m, "");
       windows.putAll(
           c.windows(value, perPeriod ? "PARTITION BY " + m + ".period" : "", bm.column()));
       long days = time.end().toEpochDay() - time.start().toEpochDay() + 1;
-      exprs.put(d.name(), c.sql(value, m, bm.column(), days));
+      exprs.put(d.name(), c.sql(value, before, m, bm.column(), days));
     }
   }
 
@@ -134,7 +141,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         switch (c.kind()) {
           case SHARE, VS_AVERAGE -> sums;
           case DAILY -> sums && a == Additivity.ADDITIVE;
-          case RANK_TOP -> true;
+          case RANK_TOP, RANK_BOTTOM, CHANGE -> true;
         };
     if (!ok) {
       throw new BiException(
@@ -152,7 +159,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
     boolean across =
         q.derived().stream()
             .map(d -> Calculation.parse(d.expr()))
-            .anyMatch(c -> c != null && c.kind() != Calculation.Kind.DAILY);
+            .anyMatch(c -> c != null && c.acrossGroups());
     if (across) {
       warnings.add("占比、平均值和排名按当前筛选条件和你有权查看的数据计算");
     }

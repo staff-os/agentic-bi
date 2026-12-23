@@ -36,6 +36,8 @@ import org.jspecify.annotations.Nullable;
  *     the first of two metrics divided by the second; null for plain figures
  * @param top row limit for rankings
  * @param ascending ranking direction
+ * @param by what a ranking goes by when it is not the metric itself: {@link Threshold#CHANGE},
+ *     {@link Threshold#POINTS} or {@link #AMOUNT}, the change since the compared period
  * @param understood what was recognized, shown to the user
  */
 public record QuestionFrame(
@@ -52,6 +54,7 @@ public record QuestionFrame(
     @Nullable String calc,
     @Nullable Integer top,
     boolean ascending,
+    @Nullable String by,
     List<String> understood) {
 
   /** Each group's part of the total. */
@@ -59,6 +62,9 @@ public record QuestionFrame(
 
   /** The average per calendar day. */
   static final String DAILY = "daily";
+
+  /** The change in the metric's own unit; only a ranking can go by it. */
+  static final String AMOUNT = "amount";
 
   /** The first metric divided by the second. */
   static final String RATIO = "ratio";
@@ -73,6 +79,12 @@ public record QuestionFrame(
     excluded = io.staffos.common.Copies.map(excluded);
     String kept = RATIO.equals(calc) && metrics.size() != 2 ? null : calc;
     calc = kept;
+    if (by != null && compare == null) {
+      // 不再对比后，按变化的排名也不成立，不能悄悄改成按指标值排名。
+      top = null;
+      ascending = false;
+    }
+    by = top == null ? null : by;
     // 去掉对比或占比后，针对它们的数值条件也不再成立。
     thresholds =
         thresholds.stream()
@@ -114,6 +126,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of());
   }
 
@@ -133,6 +146,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of());
   }
 
@@ -152,6 +166,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of());
   }
 
@@ -171,6 +186,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of());
   }
 
@@ -190,6 +206,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of());
   }
 
@@ -209,6 +226,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         understood);
   }
 
@@ -282,7 +300,17 @@ public record QuestionFrame(
 
   /** The column a ranking goes by. */
   private String ranking() {
+    if (AMOUNT.equals(by)) {
+      return amount(metrics.getFirst()).name();
+    }
+    if (by != null) {
+      return new Threshold(metrics.getFirst(), "lt", java.math.BigDecimal.ZERO, by).column(compare);
+    }
     return RATIO.equals(calc) ? RATIO_COLUMN : metrics.getFirst();
+  }
+
+  private static Derived amount(String metric) {
+    return new Derived(metric + "_change", "change(" + metric + ")");
   }
 
   /** The column of the first metric divided by the second. */
@@ -298,6 +326,9 @@ public record QuestionFrame(
       out.add(ratio(metrics));
     } else if (calc != null) {
       metrics.forEach(m -> out.add(Threshold.derived(m, calc)));
+    }
+    if (AMOUNT.equals(by)) {
+      out.add(amount(metrics.getFirst()));
     }
     thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
     return List.copyOf(out);
@@ -317,7 +348,8 @@ public record QuestionFrame(
         SHARE.equals(calc)
             || RATIO.equals(calc)
             || thresholds.stream().anyMatch(t -> t.derived() != null);
-    return sized ? Optional.of(new OrderBy(ranking(), true)) : Optional.empty();
+    boolean lowest = thresholds.stream().anyMatch(t -> Threshold.RANK_BOTTOM.equals(t.kind()));
+    return sized ? Optional.of(new OrderBy(ranking(), !lowest)) : Optional.empty();
   }
 
   /** The same frame with another description. */
@@ -336,6 +368,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         text);
   }
 
@@ -374,6 +407,9 @@ public record QuestionFrame(
       m.put("top", top);
     }
     m.put("ascending", ascending);
+    if (by != null) {
+      m.put("by", by);
+    }
     return m;
   }
 
@@ -398,6 +434,7 @@ public record QuestionFrame(
         m.get("calc") instanceof String k ? k : null,
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
         Boolean.TRUE.equals(m.get("ascending")),
+        m.get("by") instanceof String b ? b : null,
         List.of());
   }
 
@@ -473,16 +510,38 @@ public record QuestionFrame(
     return null;
   }
 
+  /** What a query ranks by when it is the change of its first metric, or null. */
+  private static @Nullable String by(SemanticQuery q) {
+    TimeSpec time = q.time();
+    if (time == null || time.compare().isEmpty() || q.orderBy().isEmpty() || q.limit() == null) {
+      return null;
+    }
+    String field = q.orderBy().getFirst().field();
+    String metric = q.metrics().getFirst().metric();
+    if (field.equals(amount(metric).name()) && q.derived().contains(amount(metric))) {
+      return AMOUNT;
+    }
+    for (String kind : List.of(Threshold.CHANGE, Threshold.POINTS)) {
+      Threshold t = new Threshold(metric, "lt", java.math.BigDecimal.ZERO, kind);
+      if (field.equals(t.column(time.compare().getFirst()))) {
+        return kind;
+      }
+    }
+    return null;
+  }
+
   /** What a written query asks for: values, limits, time and ordering by a metric. */
   public static QuestionFrame fromQuery(SemanticQuery q, List<String> understood) {
     TimeSpec t = q.time();
     TimeSpec.TimeRange r = t == null ? null : t.range();
     List<OrderBy> order = q.orderBy();
-    boolean byMetric =
+    String by = by(q);
+    boolean ranked =
         !order.isEmpty()
-            && (RATIO.equals(calc(q))
-                ? order.get(0).field().equals(RATIO_COLUMN)
-                : q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field())));
+            && (by != null
+                || (RATIO.equals(calc(q))
+                    ? order.get(0).field().equals(RATIO_COLUMN)
+                    : q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field()))));
     return new QuestionFrame(
         q.metrics().stream().map(MetricRef::metric).toList(),
         q.dimensions().stream().map(DimensionRef::dimension).toList(),
@@ -495,8 +554,9 @@ public record QuestionFrame(
         t == null ? null : t.grain(),
         t == null || t.compare().isEmpty() ? null : t.compare().get(0),
         calc(q),
-        byMetric ? q.limit() : null,
-        byMetric && !order.get(0).desc(),
+        ranked ? q.limit() : null,
+        ranked && q.limit() != null && !order.get(0).desc(),
+        by,
         understood);
   }
 }

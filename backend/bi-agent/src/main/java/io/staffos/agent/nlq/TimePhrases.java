@@ -91,7 +91,7 @@ final class TimePhrases {
   private static final Map<String, String> SHIFTS = Map.of("日", "dod", "周", "wow", "月", "mom");
 
   private static final String CHANGED =
-      "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加)了(?:吗|没有?))";
+      "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加|翻倍|翻番)了(?:吗|没有?))";
 
   /** Data arrives a day late, so 截至昨天 adds nothing to a period that is still running. */
   private static final Pattern SO_FAR = Pattern.compile("截[至止]到?(?:昨[天日]|今[天日])");

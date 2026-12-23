@@ -115,6 +115,7 @@ class AlternativesTest {
             null,
             null,
             false,
+            null,
             List.of());
     var advice = advise(frame.toQuery(), frame, model);
     assertThat(advice.reason()).isEqualTo("「GMV」没有「品类」维度，「期末库存」没有「渠道」维度");

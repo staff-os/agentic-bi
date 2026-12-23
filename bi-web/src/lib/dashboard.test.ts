@@ -341,6 +341,19 @@ describe('widget form', () => {
     const single = formToWidget({ ...divided, metrics: ['gmv'] }, 'w5').query
     expect(single?.derived).toBeUndefined()
     expect(single?.order_by).toEqual([{ field: 'gmv', desc: false }])
+    const falling = q({
+      dimensions: [{ dimension: 'province' }],
+      time: { range: { relative: 'last_week' }, compare: ['wow'] },
+      derived: [{ name: 'gmv_change', expr: 'change(gmv)' }],
+      having: { field: 'gmv_wow', op: 'lt', value: 0 },
+      order_by: [{ field: 'gmv_change', desc: false }],
+      limit: 5,
+    })
+    const ranked = widgetToForm(widget('w6', { kind: 'bar', query: falling }))
+    const again = formToWidget(ranked, 'w6').query
+    expect(again?.time?.compare).toEqual(['wow'])
+    expect(again?.order_by).toEqual(falling.order_by)
+    expect(again?.having).toEqual(falling.having)
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),

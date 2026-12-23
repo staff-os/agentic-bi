@@ -172,7 +172,11 @@ public final class LayoutQueries {
                 ? "与平均值比较"
                 : expr.startsWith("rank_top(")
                     ? "排名百分比"
-                    : expr.startsWith("ratio(") ? "两个指标的比例" : d.name();
+                    : expr.startsWith("rank_bottom(")
+                        ? "倒数排名百分比"
+                        : expr.startsWith("change(")
+                            ? "变化量"
+                            : expr.startsWith("ratio(") ? "两个指标的比例" : d.name();
   }
 
   private static String condition(FilterNode leaf, SemanticQuery q) {

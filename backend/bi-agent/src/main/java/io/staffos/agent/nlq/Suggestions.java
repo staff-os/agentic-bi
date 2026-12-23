@@ -33,6 +33,9 @@ public final class Suggestions {
   public List<String> forAnswer(
       QuestionFrame frame, SemanticModel model, Scope scope, Predicate<QuestionFrame> answerable) {
     List<List<String>> groups = new ArrayList<>();
+    if (frame.by() != null) {
+      groups.add(List.of(QuestionFrame.AMOUNT.equals(frame.by()) ? "按变化率" : "按变化量"));
+    }
     groups.add(drills(frame, model, scope));
     groups.add(splits(frame, model, scope));
     if (frame.grain() == null && frame.top() == null) {

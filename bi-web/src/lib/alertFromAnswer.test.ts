@@ -164,6 +164,7 @@ describe('alert from an answer', () => {
         derived: [
           { name: 'gmv_share', expr: 'share(gmv)' },
           { name: 'gmv_vs_average', expr: 'vs_average(gmv)' },
+          { name: 'gmv_rank_bottom', expr: 'rank_bottom(gmv)' },
         ],
         having: { field: 'gmv_vs_average', op: 'gt', value: 0 },
       },

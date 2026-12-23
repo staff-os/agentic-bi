@@ -31,7 +31,7 @@ final class Unsupported {
   /** Words after 按 or 各 that do not name a dimension. */
   private static final Pattern NOT_A_GROUP =
       Pattern.compile(
-          "^[项种类自位方级]|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标");
+          "^[项种类自位方级]|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
 
   /** A limit in a yes-or-no question needs no filter: the figure answers it. */
   private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
@@ -102,7 +102,7 @@ final class Unsupported {
     // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
     if (Arithmetic.find(a.question(), a.plain()) != null
         || c.unclear() != null
-        || (a.compare() == null && c.thresholds().stream().anyMatch(Threshold::ofChange))) {
+        || (a.compare() == null && c.ofChange())) {
       return false;
     }
     var range = TimePhrases.Range.of(f);
@@ -242,8 +242,7 @@ final class Unsupported {
                       ? a.question().replace(unclear, "")
                       : without(a.question(), unclear)));
     }
-    boolean change = a.conditions().thresholds().stream().anyMatch(Threshold::ofChange);
-    if (!change || a.compare() != null) {
+    if (!a.conditions().ofChange() || a.compare() != null) {
       return null;
     }
     List<ParseOutcome.Clarify.Option> against = new ArrayList<>();

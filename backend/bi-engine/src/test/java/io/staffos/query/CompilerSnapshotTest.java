@@ -80,6 +80,30 @@ class CompilerSnapshotTest {
                   + "'order_by':[{'field':'metric_ratio','desc':true}],'limit':5}"
             },
             new String[] {
+              "ranked_by_amount_of_change",
+              "{'metrics':['gmv','pay_cvr'],"
+                  + "'derived':[{'name':'gmv_change','expr':'change(gmv)'}],"
+                  + "'dimensions':['province'],'having':{'and':[{'field':'gmv_wow','op':'lt','value':0},"
+                  + "{'field':'pay_cvr_wow_diff','op':'gt','value':0}]},"
+                  + "'time':{'range':{'relative':'last_week'},'compare':['wow']},"
+                  + "'order_by':[{'field':'gmv_change','desc':false}],'limit':5}"
+            },
+            new String[] {
+              "ranked_by_rate_of_change",
+              "{'metrics':['gmv'],'dimensions':['province'],"
+                  + "'having':{'field':'gmv_yoy','op':'gte','value':1},"
+                  + "'time':{'range':{'relative':'last_month'},'compare':['yoy']},"
+                  + "'order_by':[{'field':'gmv_yoy','desc':true}],'limit':10}"
+            },
+            new String[] {
+              "bottom_ranks",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_rank_bottom','expr':'rank_bottom(gmv)'}],"
+                  + "'dimensions':['province'],"
+                  + "'having':{'field':'gmv_rank_bottom','op':'lt','value':0.1},"
+                  + "'time':{'range':{'relative':'last_week'}},"
+                  + "'order_by':[{'field':'gmv','desc':false}]}"
+            },
+            new String[] {
               "explicit_old_caliber",
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"

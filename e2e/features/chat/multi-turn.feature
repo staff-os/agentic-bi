@@ -68,6 +68,18 @@ Feature: Multi-turn question answering
     When I pick "上周的GMV除以订单数"
     Then I should get an answer table with the column "GMV/订单数（元/单）"
 
+  @change-rank
+  Scenario: Groups are ranked by how much a metric fell, as a rate or as an amount
+    Given I am signed in as "sam"
+    When I ask "上周GMV环比下降最多的3个省份"
+    Then I should get an answer table with the column "GMV 周环比"
+    And the answer should be understood as "环比下降最多前3名（按变化率）"
+    When I ask "按变化量"
+    Then I should get an answer table with the column "GMV 周环比变化量"
+    And the answer should be understood as "环比下降最多前3名（按变化量）"
+    When I ask "上周GMV环比增长但订单数环比下降的渠道"
+    Then the answer should be understood as "GMV环比为正，订单数环比为负"
+
   @rolling-compare
   Scenario: A rolling period is compared with the period just before it
     Given I am signed in as "sam"

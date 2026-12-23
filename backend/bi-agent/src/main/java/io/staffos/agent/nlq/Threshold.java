@@ -31,6 +31,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
   /** The part of groups ranked ahead; below 0.1 is 前10%. */
   static final String RANK_TOP = "rank_top";
 
+  /** The part of groups ranked behind; below 0.1 is 后10%. */
+  static final String RANK_BOTTOM = "rank_bottom";
+
   private static final Map<String, String> WORDS =
       Map.of("gt", "超过", "gte", "不低于", "lt", "低于", "lte", "不超过");
   private static final Map<String, String> THAN_AVERAGE =
@@ -72,6 +75,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     }
     if (RANK_TOP.equals(kind)) {
       return "前" + percent(value);
+    }
+    if (RANK_BOTTOM.equals(kind)) {
+      return "后" + percent(value);
     }
     if (ofChange()) {
       return compare + change();
@@ -186,7 +192,8 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
               QuestionFrame.SHARE,
               QuestionFrame.DAILY,
               VS_AVERAGE,
-              RANK_TOP)) {
+              RANK_TOP,
+              RANK_BOTTOM)) {
         Threshold t = new Threshold(m.metric(), op, value, kind);
         if (t.column(compare).equals(field) && t.stands(q, compare)) {
           return t;
@@ -205,7 +212,7 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     return d == null
         || q.derived().contains(d)
             && (!VS_AVERAGE.equals(kind) || value.signum() == 0)
-            && (!RANK_TOP.equals(kind) || op.equals("lt"));
+            && (!RANK_TOP.equals(kind) && !RANK_BOTTOM.equals(kind) || op.equals("lt"));
   }
 
   Map<String, Object> toMap() {

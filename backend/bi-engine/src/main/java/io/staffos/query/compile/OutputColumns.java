@@ -18,6 +18,13 @@ final class OutputColumns {
     return m.caliber().isRatio() || m.caliber().additivity() == Additivity.NON_ADDITIVE;
   }
 
+  /** Whether a group can lack a value here although it has data: 分母为 0，或对比期没有数据。 */
+  static boolean mayBeEmpty(OutputColumn c) {
+    return "compare".equals(c.role())
+        || c.ref().startsWith("expr:ratio(")
+        || c.ref().startsWith("expr:change(");
+  }
+
   static List<OutputColumn> outputColumns(
       List<BoundMetric> metrics,
       List<BoundDim> dims,
@@ -39,7 +46,7 @@ final class OutputColumns {
       out.add(metricColumn(m, m.column(), "metric", m.label(), null, m.metric().format()));
     }
     for (Derived d : q.derived()) {
-      out.add(derivedColumn(d, metrics));
+      out.add(derivedColumn(d, metrics, spec));
     }
     for (String c : spec.compare()) {
       for (BoundMetric m : metrics) {
@@ -59,7 +66,7 @@ final class OutputColumns {
     return out;
   }
 
-  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics) {
+  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics, TimeSpec spec) {
     String source = "expr:" + d.expr();
     Ratio ratio = Ratio.parse(d.expr(), metrics);
     if (ratio != null) {
@@ -74,7 +81,10 @@ final class OutputColumns {
         d.name(),
         "derived",
         source,
-        c.label(m.label()),
+        c.label(
+            c.kind() == Calculation.Kind.CHANGE
+                ? m.label() + " " + compareLabel(spec.compare().getFirst())
+                : m.label()),
         m.caliber().id(),
         c.keepsUnit() ? m.metric().unit() : null,
         c.keepsUnit() ? m.metric().format() : "percent",

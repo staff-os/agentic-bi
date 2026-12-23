@@ -359,7 +359,7 @@ public final class AgentService {
     }
     payload.put("query", u.query());
     payload.put("result", withSqlVisibility(r, scope));
-    payload.put("chart", charts.advise(r));
+    payload.put("chart", charts.advise(r, u.query()));
     QuestionFrame frame = u.frame();
     // 明细和行级阈值无法沿用旧式聚合追问帧，避免重放时丢失条件。
     if (!table && !u.query().detailRows()) {

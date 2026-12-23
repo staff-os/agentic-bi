@@ -8,12 +8,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** One-sentence answer from a query result, written from the numbers only. */
 public final class AnswerWriter {
 
   public String write(QueryResult r) {
-    return write(r, r.rows(), false);
+    return write(r, r.rows(), End.HIGHEST);
   }
 
   /**
@@ -30,7 +31,16 @@ public final class AnswerWriter {
       boolean limited) {
     return limited && r.rows().isEmpty()
         ? "没有符合数值条件的数据（也可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。"
-        : write(r, queries, scope, lowest(r, query));
+        : write(r, queries, scope, new End(lowest(r, query), ChartAdvisor.rankedChange(r, query)));
+  }
+
+  /**
+   * Which end of the groups to name.
+   *
+   * @param change the change the groups are ranked by; null when they are ranked by a figure
+   */
+  private record End(boolean lowest, @Nullable OutputColumn change) {
+    static final End HIGHEST = new End(false, null);
   }
 
   /** 从低到高排列第一个指标或两个指标的比例，说明问的是最低的一端。 */
@@ -39,6 +49,9 @@ public final class AnswerWriter {
       return false;
     }
     String by = query.orderBy().getFirst().field();
+    if (ChartAdvisor.rankedChange(r, query) != null) {
+      return true;
+    }
     return r.columns().stream()
             .filter(c -> "metric".equals(c.role()))
             .findFirst()
@@ -54,30 +67,30 @@ public final class AnswerWriter {
   /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
   public String write(
       QueryResult r, io.staffos.query.QueryService queries, io.staffos.common.Scope scope) {
-    return write(r, queries, scope, false);
+    return write(r, queries, scope, End.HIGHEST);
   }
 
   private String write(
       QueryResult r,
       io.staffos.query.QueryService queries,
       io.staffos.common.Scope scope,
-      boolean lowest) {
+      End end) {
     if (r.rowCount() > r.rows().size()
         && r.columns().stream()
                 .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
                 .count()
             > 1) {
       try {
-        return write(r, queries.result(r.resultId(), scope).rows(), lowest);
+        return write(r, queries.result(r.resultId(), scope).rows(), end);
       } catch (io.staffos.common.BiException ex) {
         // 缓存中的结果可能已被淘汰，只描述当前预览。
-        return write(r, r.rows(), lowest);
+        return write(r, r.rows(), end);
       }
     }
-    return write(r, r.rows(), lowest);
+    return write(r, r.rows(), end);
   }
 
-  private String write(QueryResult r, List<Map<String, Object>> details, boolean lowest) {
+  private String write(QueryResult r, List<Map<String, Object>> details, End end) {
     // 只有合计时，没有数据也会返回一行空值。
     if (r.columns().stream()
         .filter(c -> "metric".equals(c.role()))
@@ -91,9 +104,14 @@ public final class AnswerWriter {
             .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
             .toList();
     List<OutputColumn> asked = ChartAdvisor.asked(r);
-    OutputColumn m = asked.get(0);
+    boolean lowest = end.lowest();
+    OutputColumn change = end.change();
+    OutputColumn m = change == null ? asked.get(0) : change;
     if (ratio(m) && r.rows().stream().allMatch(row -> row.get(m.name()) == null)) {
       return m.label() + " 无法计算：分母为 0，或者其中一个指标没有数据。";
+    }
+    if (change != null && r.rows().stream().allMatch(row -> row.get(m.name()) == null)) {
+      return m.label() + " 无法计算：对比期没有数据。";
     }
     if (dims.isEmpty()) {
       Map<String, Object> row = r.rows().get(0);
@@ -193,6 +211,9 @@ public final class AnswerWriter {
   }
 
   private static String value(Object v, OutputColumn c) {
+    if (v instanceof Number n && "compare".equals(c.role())) {
+      return c.name().endsWith("_diff") ? Fmt.points(n.doubleValue()) : Fmt.change(n.doubleValue());
+    }
     return v instanceof Number n
         ? Fmt.number(n.doubleValue(), c.format() == null ? "number" : c.format())
         : "—";

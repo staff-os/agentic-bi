@@ -223,8 +223,10 @@ final class Scorer {
     String by = order.path("field").asString("");
     // 问比例的高低时，必须按比例排名，不能按其中一个指标。
     boolean ranked =
-        ("ratio".equals(want.calc()) ? by.equals("metric_ratio") : metrics.contains(by))
-            && got.hasNonNull("limit");
+        got.hasNonNull("limit")
+            && (want.rank() != null
+                ? by.equals(changed(want.m().getFirst(), want, got))
+                : "ratio".equals(want.calc()) ? by.equals("metric_ratio") : metrics.contains(by));
     same("排名", want.top() != null, ranked, diff);
     if (want.top() != null && ranked) {
       if (!want.top().equals("any")) {
@@ -255,6 +257,19 @@ final class Scorer {
       limits(got.path("having"), limits);
       same("条件", new TreeSet<>(want.limits()), limits, diff);
     }
+  }
+
+  /** The column a ranking by change has to go by. */
+  private static String changed(String metric, Question.Answer want, JsonNode got) {
+    if ("amount".equals(want.rank())) {
+      for (JsonNode d : got.path("derived")) {
+        if (d.path("expr").asString("").equals("change(" + metric + ")")) {
+          return d.path("name").asString("");
+        }
+      }
+    }
+    // 比率的变化以百分点表示，列名以 _diff 结尾。
+    return metric + "_" + want.compare() + (metric.equals("pay_cvr") ? "_diff" : "");
   }
 
   private static void limits(JsonNode node, TreeSet<String> out) {

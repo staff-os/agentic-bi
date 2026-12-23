@@ -64,7 +64,7 @@ public final class FrameText {
 
   /** The limits on metrics, e.g. GMV不低于50万，GMV环比下降超过10%. */
   static String limits(QuestionFrame f, SemanticModel model) {
-    return f.thresholds().stream()
+    return ChangeRank.besides(f)
         .map(t -> named(limited(t, f, model), t.calc()) + limit(t, f, model))
         .collect(Collectors.joining("，"));
   }
@@ -155,10 +155,12 @@ public final class FrameText {
     if (f.compare() != null) {
       out.add("对比：" + (TimeSpec.POP.equals(f.compare()) ? "上一个等长周期" : f.compare()));
     }
-    if (!f.thresholds().isEmpty()) {
+    if (ChangeRank.besides(f).findAny().isPresent()) {
       out.add("条件：" + limits(f, model));
     }
-    if (f.top() != null) {
+    if (f.by() != null) {
+      out.add("排名：" + ChangeRank.words(f) + "的前 " + f.top() + " 名（" + ChangeRank.measure(f) + "）");
+    } else if (f.top() != null) {
       out.add((f.ascending() ? "后 " : "前 ") + f.top() + " 名");
     }
     return out;
@@ -200,12 +202,16 @@ public final class FrameText {
     if (c != null) {
       out.add(new Condition("compare", compare(f), "不对比"));
     }
-    if (!f.thresholds().isEmpty()) {
+    if (ChangeRank.besides(f).findAny().isPresent()) {
       out.add(new Condition("threshold", limits(f, model), "去掉数值条件"));
     }
     Integer t = f.top();
     if (t != null) {
-      out.add(new Condition("top", top(t, f.ascending()), "不排名"));
+      String label =
+          f.by() == null
+              ? top(t, f.ascending())
+              : ChangeRank.words(f) + top(t, false) + "（" + ChangeRank.measure(f) + "）";
+      out.add(new Condition("top", label, "不排名"));
     }
     return out;
   }
@@ -220,14 +226,7 @@ public final class FrameText {
     if (time != null) {
       s.append(time);
     }
-    List<String> values = new ArrayList<>();
-    f.filters().values().forEach(values::addAll);
-    s.append(String.join("、", values));
-    List<String> without = new ArrayList<>();
-    f.excluded().values().forEach(without::addAll);
-    if (!without.isEmpty()) {
-      s.append("不含").append(String.join("、", without));
-    }
+    filters(f, s);
     f.dimensions().forEach(d -> s.append("按").append(dimName(model, d)));
     if (!s.isEmpty()) {
       s.append("的");
@@ -243,29 +242,59 @@ public final class FrameText {
     if (g != null) {
       s.append(grain(g));
     }
-    if (c != null) {
+    boolean limited = ChangeRank.besides(f).findAny().isPresent();
+    // 「GMV环比下降最多」已经说了环比，不用再写一遍。
+    boolean changes = f.by() != null && !limited && f.metrics().size() == 1 && !shareLast;
+    if (c != null && !changes) {
       s.append(compare(f)).append(shareLast ? "和占比" : "");
     }
-    if (!f.thresholds().isEmpty()) {
-      Threshold only = f.thresholds().getFirst();
-      boolean plain =
-          f.thresholds().size() == 1
-              && g == null
-              && c == null
-              && (ratio
-                  ? only.metric().equals(QuestionFrame.RATIO_COLUMN)
-                  : Objects.equals(only.calc(), calc)
-                      && only.metric().equals(f.metrics().getLast()));
-      s.append(plain ? limit(only, f, model) : "，" + limits(f, model));
+    if (limited) {
+      s.append(plain(f) ? limit(f.thresholds().getFirst(), f, model) : "，" + limits(f, model));
     }
+    ranking(f, model, changes, s);
+    return s.toString();
+  }
+
+  private static void filters(QuestionFrame f, StringBuilder s) {
+    List<String> values = new ArrayList<>();
+    f.filters().values().forEach(values::addAll);
+    s.append(String.join("、", values));
+    List<String> without = new ArrayList<>();
+    f.excluded().values().forEach(without::addAll);
+    if (!without.isEmpty()) {
+      s.append("不含").append(String.join("、", without));
+    }
+  }
+
+  /** Whether the only limit can follow the metric directly: 上周GMV超过100万. */
+  private static boolean plain(QuestionFrame f) {
+    Threshold only = f.thresholds().getFirst();
+    if (f.thresholds().size() > 1 || f.grain() != null || f.compare() != null) {
+      return false;
+    }
+    return QuestionFrame.RATIO.equals(f.calc())
+        ? only.metric().equals(QuestionFrame.RATIO_COLUMN)
+        : Objects.equals(only.calc(), f.calc()) && only.metric().equals(f.metrics().getLast());
+  }
+
+  /**
+   * @param follows whether the ranking directly follows the only metric: GMV环比下降最多前5名
+   */
+  private static void ranking(
+      QuestionFrame f, SemanticModel model, boolean follows, StringBuilder s) {
     Integer t = f.top();
     if (t != null) {
-      if (f.metrics().size() > 1 && !ratio) {
+      if (f.metrics().size() > 1 && !QuestionFrame.RATIO.equals(f.calc())
+          || f.by() != null && !follows) {
         s.append("，").append(metricName(model, f.metrics().getFirst()));
       }
-      s.append(top(t, f.ascending()));
+      if (f.by() == null) {
+        s.append(top(t, f.ascending()));
+      } else {
+        s.append(ChangeRank.words(f)).append(top(t, false));
+        s.append(QuestionFrame.AMOUNT.equals(f.by()) ? "（按变化量）" : "");
+      }
     }
-    return s.toString();
   }
 
   static String metricName(SemanticModel model, String key) {

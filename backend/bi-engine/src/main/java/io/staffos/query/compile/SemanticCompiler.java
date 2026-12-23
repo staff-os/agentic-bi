@@ -681,18 +681,19 @@ public final class SemanticCompiler {
     if (detail) {
       boolean repeat = ctx.dialect().ordersByExpression();
       String order = orderBy(ctx, out, dims, repeat ? exprs : Map.of());
-      sql.add(ctx.dialect().page(emptyRatioLast(ctx.query(), exprs) + order, limit));
+      sql.add(ctx.dialect().page(emptyLast(ctx.query(), out, exprs) + order, limit));
     }
     return sql;
   }
 
-  /** 分母为 0 的分组没有比例。有的数据库把空值排在最前，会被当成最高。 */
-  private static String emptyRatioLast(SemanticQuery q, Map<String, String> exprs) {
+  /** 分母为 0 的分组没有比例，对比期没有数据的分组没有变化。有的数据库把空值排在最前，会被当成最高。 */
+  private static String emptyLast(
+      SemanticQuery q, List<OutputColumn> out, Map<String, String> exprs) {
     if (q.orderBy().isEmpty()) {
       return "";
     }
     String by = q.orderBy().getFirst().field();
-    return q.derived().stream().anyMatch(d -> d.name().equals(by) && Ratio.matches(d.expr()))
+    return out.stream().anyMatch(c -> c.name().equals(by) && OutputColumns.mayBeEmpty(c))
         ? "CASE WHEN " + exprs.get(by) + " IS NULL THEN 1 ELSE 0 END, "
         : "";
   }

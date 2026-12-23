@@ -116,6 +116,7 @@ record HintCases(
             false,
             false,
             null,
+            null,
             null);
     Map<String, List<String>> only =
         "east".equals(actor) && by.contains("area") ? Map.of("area", List.of("华东")) : null;

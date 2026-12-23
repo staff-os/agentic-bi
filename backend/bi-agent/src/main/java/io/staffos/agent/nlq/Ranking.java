@@ -1,0 +1,89 @@
+package io.staffos.agent.nlq;
+
+import io.staffos.semantic.service.SemanticSearch;
+import io.staffos.semantic.service.SemanticSearch.Hit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The ranking a question asks for: 前10, 最高的3个.
+ *
+ * @param top how many are kept; null when no number is said
+ * @param at where its words start; -1 when there are none
+ */
+record Ranking(@Nullable Integer top, boolean ascending, int at) {
+  /** How many are kept when the question only says 最高. */
+  static final int DEFAULT = 10;
+
+  private static final Pattern TOP =
+      Pattern.compile(
+          "(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年%％]|个?月|个?星期)");
+  private static final Pattern BOTTOM =
+      Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9.%％])");
+  private static final Pattern MOST =
+      Pattern.compile("最([高多大好低少小差])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家])?");
+  private static final Pattern FIRST = Pattern.compile("(?:排名?|排行)?第一名?(?![个次周季月天步])");
+
+  static final List<Pattern> PATTERNS = List.of(TOP, BOTTOM, MOST, FIRST);
+
+  /** 「下降最多的十个」里的「最多」说的是降幅，方向和默认条数以变化为准。 */
+  Ranking by(Limits.@Nullable Rank change) {
+    if (change == null) {
+      return this;
+    }
+    Integer asked = change.count() == null ? top : change.count();
+    return new Ranking(
+        java.util.Objects.requireNonNullElse(asked, DEFAULT), change.ascending(), change.at());
+  }
+
+  /** Whether a text ranks something. */
+  static boolean in(String text) {
+    return of(text).at() >= 0;
+  }
+
+  /** Reads the ranking out of a question without its time phrases. */
+  static Ranking of(String text) {
+    String q = text.toLowerCase(Locale.ROOT);
+    Matcher t = TOP.matcher(q);
+    if (t.find()) {
+      return new Ranking(TimePhrases.number(t.group(1)), false, t.start());
+    }
+    Matcher b = BOTTOM.matcher(q);
+    if (b.find()) {
+      return new Ranking(TimePhrases.number(b.group(1)), true, b.start());
+    }
+    Matcher most = MOST.matcher(q);
+    if (most.find()) {
+      return most.group(2) == null
+          ? new Ranking(null, false, most.start())
+          : new Ranking(
+              TimePhrases.number(most.group(2)), "低少小差".contains(most.group(1)), most.start());
+    }
+    Matcher first = FIRST.matcher(q);
+    return first.find() ? new Ranking(1, false, first.start()) : new Ranking(null, false, -1);
+  }
+
+  /** The metric named just before a ranking first, as results are ordered by the first one. */
+  static List<String> first(Set<String> metrics, List<Hit> hits, String q, int at) {
+    if (at < 0) {
+      return List.copyOf(metrics);
+    }
+    List<String> out = new ArrayList<>(metrics);
+    hits.stream()
+        .filter(h -> h.kind() == SemanticSearch.Kind.METRIC)
+        .filter(h -> q.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), at) >= 0)
+        .max(
+            java.util.Comparator.comparingInt(
+                h -> q.lastIndexOf(h.matchedText().toLowerCase(Locale.ROOT), at)))
+        .ifPresent(h -> {
+          out.remove(h.key());
+          out.addFirst(h.key());
+        });
+    return List.copyOf(out);
+  }
+}

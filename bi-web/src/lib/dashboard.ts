@@ -412,7 +412,11 @@ export interface WidgetForm {
   text: string
   layout: Widget['layout']
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
-  keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & { rawFilters?: FilterNode }
+  keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & {
+    rawFilters?: FilterNode
+    /** The change of the first metric the rows are ranked by, as in 环比下降最多. */
+    changeSort?: string
+  }
   /**
    * The query and calculated fields of a widget made in an analysis. Sorting, row limit and
    * dimensions all change what the fields mean, so the form does not edit them.
@@ -454,6 +458,19 @@ function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
   return out
 }
 
+/** The columns that say how much a metric changed since the compared period. */
+function changeColumns(metric: string, compare: string): string[] {
+  if (!metric || !compare) return []
+  return [`${metric}_${compare}`, `${metric}_${compare}_diff`, `${metric}_change`]
+}
+
+/** Whether a condition uses one of the fields. */
+function usesField(node: FilterNode | undefined, fields: string[]): boolean {
+  if (!node) return false
+  if (node.and || node.or) return (node.and ?? node.or ?? []).some((n) => usesField(n, fields))
+  return fields.includes(node.field ?? '')
+}
+
 /** The form for an existing widget; conditions the form cannot show are kept as they are. */
 export function widgetToForm(w: Widget): WidgetForm {
   const f = emptyForm(w.kind)
@@ -483,6 +500,8 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.keep = { ...f.keep, derived: q.derived, having: q.having, options: q.options }
   const sort = q.order_by?.at(0)
   if (sort) f.sortDesc = sort.desc ?? false
+  if (sort && changeColumns(f.metrics[0] ?? '', f.compare).includes(sort.field))
+    f.keep.changeSort = sort.field
   f.limit = q.limit ? String(q.limit) : ''
   return f
 }
@@ -533,7 +552,11 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   }
   const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
   if (f.grain && (f.kind === 'line' || f.kind === 'table')) time.grain = f.grain
-  if (f.compare && f.kind === 'kpi') time.compare = [f.compare]
+  // 按变化筛选或排名的表格和柱状图要保留对比方式，否则条件引用的列不存在。
+  const changed = f.metrics.flatMap((m) => changeColumns(m, f.compare))
+  const changeSort = changed.includes(f.keep?.changeSort ?? '') ? f.keep?.changeSort : undefined
+  if (f.compare && (f.kind === 'kpi' || changeSort || usesField(f.keep?.having, changed)))
+    time.compare = [f.compare]
   query.time = time
   const conditions: FilterNode[] = f.conditions.map((c) => ({
     field: c.dimension,
@@ -551,9 +574,10 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   // A calculation goes away with its metric, and so do the conditions on it.
   const derived = f.keep?.derived ?? []
   const gone = derived.filter((d) => {
-    const used = /^(?:share|daily|vs_average|rank_top|ratio)\((\w+)(?:,\s*(\w+))?\)$/.exec(
-      d.expr ?? '',
-    )
+    const used =
+      /^(?:share|daily|vs_average|rank_top|rank_bottom|change|ratio)\((\w+)(?:,\s*(\w+))?\)$/.exec(
+        d.expr ?? '',
+      )
     return used !== null && used.slice(1).some((m) => m !== undefined && !f.metrics.includes(m))
   })
   const kept = derived.filter((d) => !gone.includes(d))
@@ -561,6 +585,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   // 展示两个指标的比例时，按比例排序，而不是按分子。
   const ratio = kept.find((d) => d.expr?.startsWith('ratio('))
   if (ratio?.name && query.order_by) query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
+  if (changeSort && query.order_by) query.order_by = [{ field: changeSort, desc: f.sortDesc }]
   if (f.keep?.having) {
     const having = withoutFields(f.keep.having, new Set(gone.map((d) => d.name)))
     if (having) query.having = having

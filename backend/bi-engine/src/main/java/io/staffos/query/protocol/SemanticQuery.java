@@ -103,7 +103,8 @@ public record SemanticQuery(
    *
    * @param name output column name
    * @param expr arithmetic over metrics of this query, one of {@code share(m)}, {@code daily(m)},
-   *     {@code vs_average(m)} and {@code rank_top(m)} over a single metric, or {@code ratio(a, b)}
+   *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)} and {@code change(m)}
+   *     over a single metric, or {@code ratio(a, b)}
    */
   public record Derived(String name, String expr) {}
 

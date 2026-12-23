@@ -26,7 +26,7 @@ final class Leftover {
   /** Calculations over a metric that cannot be asked for yet. */
   private static final Pattern COMPUTED =
       Pattern.compile(
-          "(?:后|末尾|倒数)[0-9]+(?:\\.[0-9]+)?[%％]|人均|周均|月均|平均值?|均值|中位数|贡献[度率]|(?:增|降|涨|跌)(?:速|幅)|增长率|变化率|目标(?:完成率|达成率)?|完成率|达成率");
+          "人均|周均|月均|平均值?|均值|中位数|贡献[度率]|(?:增|降|涨|跌)(?:速|幅)|增长率|变化率|目标(?:完成率|达成率)?|完成率|达成率");
 
   /** Everyday words, longest first within the alternation. */
   private static final Pattern EVERYDAY =

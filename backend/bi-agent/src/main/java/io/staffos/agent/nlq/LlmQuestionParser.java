@@ -127,7 +127,8 @@ public final class LlmQuestionParser implements QuestionParser {
         && java.util.Objects.equals(expected.calc(), actual.calc())
         && (expected.top() == null
             || java.util.Objects.equals(expected.top(), actual.top())
-                && expected.ascending() == actual.ascending());
+                && expected.ascending() == actual.ascending()
+                && java.util.Objects.equals(expected.by(), actual.by()));
   }
 
   @Override
@@ -278,7 +279,8 @@ public final class LlmQuestionParser implements QuestionParser {
     - 排除某个值用 "op":"ne"，多值用 "not_in" 和数组。按指标大小筛选分组才用 having，例如 {"field":"指标key","op":"gt","value":1000000}，op 只能是 gt、gte、lt、lte，百分比写成小数。
     - 占比、日均用 derived，例如 {"name":"指标key_share","expr":"share(指标key)"}，日均为 _daily 和 daily()。占比只能带一个维度，日均不能带 time.grain 和 compare。
     - 两个指标相除（A占B的比例、A除以B）：metrics 依次写分子和分母，derived 为 {"name":"metric_ratio","expr":"ratio(分子key, 分母key)"}，排名和 having 的 field 用 metric_ratio，不能带 compare。加、减、乘不能表达。
-    - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1。
+    - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1，后10% 用 _rank_bottom 和 rank_bottom()。
+    - 按变化排名（环比下降最多的5个）：having 用“指标key_对比方式”小于 0（增长则大于 0），order_by 用同一列，下降时 "desc":false，加 limit。明说按变化量时，derived 为 {"name":"指标key_change","expr":"change(指标key)"}，order_by 用该列。
     - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
     - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
     - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。最近 N 天/周/月（N 大于 1）的环比为 "pop"，即紧邻的上一个等长周期，除非问题明说日、周或月环比。只有排名才输出 order_by 和 limit。

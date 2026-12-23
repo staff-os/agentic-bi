@@ -182,6 +182,7 @@ final class ReportPlanning {
             null,
             null,
             false,
+            null,
             List.of()),
         model,
         scope);
