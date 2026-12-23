@@ -105,7 +105,7 @@ public class AgentConfig {
       ObjectProvider<ChatClient.Builder> chat,
       QueryService queries,
       boolean fastQwen) {
-    RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries::today);
+    RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries);
     var llm = props.llm();
     if (llm != null && llm.enabled() && !llm.baseUrl().isBlank()) {
       return new LlmQuestionParser(

@@ -222,6 +222,12 @@ final class Scorer {
                 ? TimeSpec.TimeRange.absolute(want.start(), want.end())
                 : null;
     same("时间", period(range), period(range(t.path("range"))), diff);
+    same("日期类型", text(want.days()), t.path("days").asString(""), diff);
+    if (want.base() != null) {
+      JsonNode before = t.path("range").path("last_year");
+      String same = before.path("start").asString("") + "~" + before.path("end").asString("");
+      same("去年同期", want.base(), same, diff);
+    }
     same("粒度", text(want.grain()), t.path("grain").asString(""), diff);
     List<String> compare = new ArrayList<>();
     t.path("compare").forEach(c -> compare.add(c.asString("")));

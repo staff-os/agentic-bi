@@ -231,7 +231,8 @@ public final class AnalysisCalculations {
                 t.range(),
                 List.of(),
                 t.timezone(),
-                t.calendar());
+                t.calendar(),
+                t.days());
     var dims =
         keys.stream().filter(x -> !AnalysisLayout.PERIOD.equals(x)).map(DimensionRef::of).toList();
     List<OrderBy> order = List.of();

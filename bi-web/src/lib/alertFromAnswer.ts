@@ -1,5 +1,6 @@
 import type { Condition } from './conversation'
 import { COMPARE_LABEL, type FilterNode, type SemanticQuery } from './dashboard'
+import { DAY_LABEL } from './holidays'
 import {
   COMPARES,
   MAX_NAME,
@@ -120,6 +121,10 @@ export function alertFromAnswer(
     dropped.push(`「${said('grain') ?? '趋势'}」：告警每次只判断一个周期，不看整段趋势`)
   }
 
+  const days = q.time?.days
+  if (days) {
+    dropped.push(`只看${DAY_LABEL[days] ?? days}：告警按完整周期判断，不区分日期类型`)
+  }
   const compares = q.time?.compare ?? []
   const compare = compares.find((c): c is Compare => (COMPARES[grain] as string[]).includes(c))
   for (const c of compares.filter((x) => x !== compare)) {

@@ -98,7 +98,13 @@ public final class WidgetQueries {
     if (widget.followTime() && timeFilter != null && time != null && range != null) {
       time =
           new TimeSpec(
-              time.field(), time.grain(), range, time.compare(), time.timezone(), time.calendar());
+              time.field(),
+              time.grain(),
+              range,
+              time.compare(),
+              time.timezone(),
+              time.calendar(),
+              time.days());
       followed = true;
     }
     SemanticQuery.Options options = base.options();

@@ -8,7 +8,6 @@ import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -71,7 +70,7 @@ final class Unsupported {
       Calculations.Said calc,
       boolean lists,
       boolean followUp,
-      LocalDate today) {}
+      Day today) {}
 
   /** The question to ask about the first such condition, or null when there is none. */
   static ParseOutcome.@Nullable Clarify find(Asked a, SemanticModel model, Scope scope) {
@@ -166,6 +165,13 @@ final class Unsupported {
     if (!f.thresholds().isEmpty() || !f.extra().rows().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
     }
+    if (f.extra().days() != null) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能只看工作日或节假日，请去掉这个条件后重试");
+    }
+    Dates dates = f.dates();
+    if (dates != null && dates.holiday() != null && "yoy".equals(f.compare())) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能和去年的同一节日对比，请改为环比后重试");
+    }
     if (!f.extra().none()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
     }
@@ -177,6 +183,14 @@ final class Unsupported {
     String phrase = TimePhrases.unsupported(a.plain(), a.today());
     if (phrase != null) {
       String ask = "「" + phrase + "」还不能直接查询，";
+      if (phrase.endsWith("节假日") && !a.today().holidays().years().isEmpty()) {
+        return replace(
+            "「节假日」可以只算法定节假日，也可以包含周末，你想看哪一种？",
+            phrase,
+            List.of(
+                new ParseOutcome.Clarify.Option("法定节假日", "法定节假日"),
+                new ParseOutcome.Clarify.Option("休息日（含周末）", "休息日")));
+      }
       // 「上周工作日」去掉后半句仍是完整的时间。
       return a.range() != null && !a.followUp()
           ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))

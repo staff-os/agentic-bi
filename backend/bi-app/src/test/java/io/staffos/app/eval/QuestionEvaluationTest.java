@@ -26,6 +26,7 @@ import io.staffos.app.intelligence.HintStore;
 import io.staffos.app.intelligence.LearningService;
 import io.staffos.app.intelligence.SemanticHintIndex;
 import io.staffos.app.intelligence.VectorIndex;
+import io.staffos.app.store.HolidayCalendars;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
@@ -38,6 +39,8 @@ import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.skill.SkillRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
@@ -98,6 +101,7 @@ class QuestionEvaluationTest {
   @Autowired HintGovernance governance;
   @Autowired HintStore hintStore;
   @Autowired HintRuntime runtime;
+  @Autowired HolidayCalendars holidays;
 
   /** 固定同一批业务题，只改变租户已发布词义，逐题核对两轮学习没有损伤既有能力。 */
   @Test
@@ -254,6 +258,7 @@ class QuestionEvaluationTest {
           case "steward" -> DemoModel.steward("eval-steward");
           case "east" -> DemoModel.analyst("eval-east", "华东");
           case "guest" -> DemoModel.guest("eval-guest");
+          case "calendar" -> withHolidays();
           default -> throw new IllegalArgumentException("Unknown user " + q.as());
         };
     var how = new AgentService.Ask(false, null, Question.orEmpty(q.limit()), modelId);
@@ -276,6 +281,27 @@ class QuestionEvaluationTest {
         scorer.score(q, last.type(), payload),
         ask != null && ask.first() != null && Scorer.offers(ask, payload),
         ms);
+  }
+
+  /** A steward of another tenant, whose administrator has imported 2025 and 2026. */
+  private Scope withHolidays() {
+    Scope s = DemoModel.steward("eval-calendar");
+    Scope other =
+        new Scope(
+            "t-calendar", s.workspace(), s.userId(), s.roles(), s.attributes(), s.clearance());
+    if (holidays.years(other.tenant()).isEmpty()) {
+      Scope admin =
+          new Scope("t-calendar", s.workspace(), "root", Set.of(Scope.ADMIN), Map.of(), 3);
+      for (int year : List.of(2025, 2026)) {
+        try {
+          Path file = Path.of("../bi-engine/src/test/resources/holidays/" + year + ".csv");
+          holidays.save(admin, year, Files.readString(file));
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+    }
+    return other;
   }
 
   /** The first thing shown after the latest message. */

@@ -204,6 +204,36 @@ class LayoutQueriesTest {
   }
 
   @Test
+  void aKindOfDayAndAHolidayComparisonAreNamedWhenLeftOut() {
+    TimeSpec.Span before =
+        new TimeSpec.Span(java.time.LocalDate.of(2025, 10, 1), java.time.LocalDate.of(2025, 10, 8));
+    TimeRange holiday =
+        new TimeRange(
+            null,
+            null,
+            java.time.LocalDate.of(2026, 10, 1),
+            java.time.LocalDate.of(2026, 10, 7),
+            before);
+    var opened =
+        LayoutQueries.fromQuery(
+            new SemanticQuery(
+                SemanticQuery.VERSION,
+                null,
+                List.of(MetricRef.of("gmv")),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                new TimeSpec(null, null, holiday, List.of("yoy"), null, null, TimeSpec.WORKDAY),
+                List.of(),
+                null,
+                null));
+    assertThat(opened.dropped()).containsExactly("只看工作日", "与去年同一节日的对比");
+    assertThat(opened.layout().time().compare()).isNull();
+    assertThat(opened.layout().time().range().lastYear()).isNull();
+  }
+
+  @Test
   void aRoundTripKeepsTheLayout() {
     // A query does not say which dimension was the column; saved analyses keep the layout itself.
     AnalysisLayout l =

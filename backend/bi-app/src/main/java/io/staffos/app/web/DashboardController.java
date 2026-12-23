@@ -74,7 +74,7 @@ public class DashboardController {
     this.parser = parser;
     this.semantics = semantics;
     this.queries = queries;
-    this.alternatives = new Alternatives(new RuleBasedQuestionParser(queries::today));
+    this.alternatives = new Alternatives(new RuleBasedQuestionParser(queries));
   }
 
   /**

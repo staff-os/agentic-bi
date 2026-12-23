@@ -227,7 +227,7 @@ class TabularQuestionTest extends ApiTestSupport {
   }
 
   private ParseOutcome interpret(String q, LlmClient model) {
-    var parser = new LlmQuestionParser(model, queries, new RuleBasedQuestionParser(queries::today));
+    var parser = new LlmQuestionParser(model, queries, new RuleBasedQuestionParser(queries));
     return parser.table(q, semantic.current(), DemoModel.admin("ada"), KEY, "test").orElseThrow();
   }
 

@@ -2,6 +2,7 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.time.Today;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Dimension.DimensionValue;
@@ -16,7 +17,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,12 +32,12 @@ public final class EntityLookup {
   private static final int MAX_WORD = 30;
 
   private final QueryService queries;
-  private final Supplier<java.time.LocalDate> today;
+  private final Today today;
   private final SemanticSearch search = new SemanticSearch();
 
   public EntityLookup(QueryService queries) {
     this.queries = queries;
-    this.today = queries::today;
+    this.today = queries;
   }
 
   /**
@@ -54,8 +54,8 @@ public final class EntityLookup {
   public Found within(
       String question, SemanticModel model, List<String> datasets, Scope scope, Turn turn) {
     var hits = search.mentions(model, question, scope);
-    List<Leftover.Word> unread = unread(question, hits);
-    if (unread.isEmpty() && !qualified(question, hits)) {
+    List<Leftover.Word> unread = unread(question, hits, scope);
+    if (unread.isEmpty() && !qualified(question, hits, scope)) {
       return new Found(model, null);
     }
     Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
@@ -94,13 +94,13 @@ public final class EntityLookup {
   }
 
   /** 去掉指标、维度、时间和日常用语之后还没有解释的词。 */
-  private List<Leftover.Word> unread(String question, List<SemanticSearch.Hit> hits) {
-    return Leftover.words(blanked(question, hits)).stream()
+  private List<Leftover.Word> unread(String question, List<SemanticSearch.Hit> hits, Scope scope) {
+    return Leftover.words(blanked(question, hits, scope)).stream()
         .filter(w -> w.text().matches(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*"))
         .toList();
   }
 
-  private String blanked(String question, List<SemanticSearch.Hit> hits) {
+  private String blanked(String question, List<SemanticSearch.Hit> hits, Scope scope) {
     StringBuilder rest = new StringBuilder(question);
     String lower = question.toLowerCase(Locale.ROOT);
     for (var hit : hits) {
@@ -109,7 +109,7 @@ public final class EntityLookup {
         Conditions.blank(rest, i, i + text.length());
       }
     }
-    return TimePhrases.without(rest.toString(), today.get());
+    return TimePhrases.without(rest.toString(), Day.of(today, scope));
   }
 
   // ------------------------------------------------------------------ values
@@ -291,8 +291,8 @@ public final class EntityLookup {
             .anyMatch(value::contains);
   }
 
-  private boolean qualified(String question, List<SemanticSearch.Hit> hits) {
-    String rest = blanked(question, hits);
+  private boolean qualified(String question, List<SemanticSearch.Hit> hits, Scope scope) {
+    String rest = blanked(question, hits, scope);
     return hits.stream()
         .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
         .mapToInt(h -> question.indexOf(h.matchedText()))

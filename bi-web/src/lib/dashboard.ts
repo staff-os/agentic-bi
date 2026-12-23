@@ -1,4 +1,5 @@
 import type { Calculation } from './analysis'
+import { DAY_LABEL } from './holidays'
 import type { ChartSpec, Column, QueryResult } from './types'
 
 /** A time range of the query protocol: relative (with n for last_n_*) or start/end dates. */
@@ -31,7 +32,14 @@ export interface SemanticQuery {
   derived?: { name: string; expr?: string }[]
   filters?: FilterNode
   having?: FilterNode
-  time?: { field?: string; grain?: string; range?: TimeRange; compare?: string[] }
+  time?: {
+    field?: string
+    grain?: string
+    range?: TimeRange
+    compare?: string[]
+    /** 只看工作日、休息日或法定节假日。 */
+    days?: string
+  }
   order_by?: { field: string; desc?: boolean }[]
   limit?: number
   options?: Record<string, unknown>
@@ -414,6 +422,8 @@ export interface WidgetForm {
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
   keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & {
     rawFilters?: FilterNode
+    /** 只看哪类日期，表单不能修改。 */
+    days?: string
     /** The change of the first metric the rows are ranked by, as in 环比下降最多. */
     changeSort?: string
   }
@@ -498,6 +508,7 @@ export function widgetToForm(w: Widget): WidgetForm {
     f.keep = { rawFilters: q.filters }
   }
   f.keep = { ...f.keep, derived: q.derived, having: q.having, options: q.options }
+  if (q.time?.days) f.keep.days = q.time.days
   const sort = q.order_by?.at(0)
   if (sort) f.sortDesc = sort.desc ?? false
   if (sort && changeColumns(f.metrics[0] ?? '', f.compare).includes(sort.field))
@@ -557,6 +568,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   const changeSort = changed.includes(f.keep?.changeSort ?? '') ? f.keep?.changeSort : undefined
   if (f.compare && (f.kind === 'kpi' || changeSort || usesField(f.keep?.having, changed)))
     time.compare = [f.compare]
+  if (f.keep?.days) time.days = f.keep.days
   query.time = time
   const conditions: FilterNode[] = f.conditions.map((c) => ({
     field: c.dimension,
@@ -660,7 +672,8 @@ export function followUpQuestion(w: Widget, state: FilterState): string {
     .map((v) => v.join('、'))
     .join('、')
   const subject = w.title || '这个指标'
-  return `为什么${range === '—' ? '' : range}${picked}${subject}变化了？`
+  const only = DAY_LABEL[w.query?.time?.days ?? ''] ?? ''
+  return `为什么${range === '—' ? '' : range}${only}${picked}${subject}变化了？`
 }
 
 /** Short time stamp for a widget footer. */

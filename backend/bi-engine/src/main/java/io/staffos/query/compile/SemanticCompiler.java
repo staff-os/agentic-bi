@@ -76,14 +76,19 @@ public final class SemanticCompiler {
     this.lineageBuilder = new LineageBuilder(binder, permissions);
   }
 
+  /** What time phrases are read by. */
+  public TimeResolver time() {
+    return timeResolver;
+  }
+
   /** The day relative periods are counted from. */
   public java.time.LocalDate today() {
     return timeResolver.today();
   }
 
   /** The dates a range covers today. */
-  public Period period(TimeSpec.TimeRange range) {
-    ResolvedTime t = timeResolver.resolve(new TimeSpec(null, null, range, null, null, null));
+  public Period period(TimeSpec.@Nullable TimeRange range) {
+    ResolvedTime t = timeResolver.resolve(new TimeSpec(null, null, range, List.of(), null, null));
     return new Period(t.start(), t.end());
   }
 
@@ -126,7 +131,7 @@ public final class SemanticCompiler {
     if (spec.range() == null) {
       warnings.add("未指定时间范围，默认查询近 30 天");
     }
-    ResolvedTime time = timeResolver.resolve(spec);
+    ResolvedTime time = timeResolver.resolve(spec, scope.tenant());
     String grain = spec.compare().isEmpty() ? spec.grain() : null;
     if (spec.grain() != null && !spec.compare().isEmpty()) {
       warnings.add("对比查询按整段区间汇总，不按 " + spec.grain() + " 拆分");
@@ -159,6 +164,7 @@ public final class SemanticCompiler {
       }
     }
     OutputExpressions.warn(q, warnings);
+    OutputExpressions.warnDays(spec, time, warnings);
     List<BoundMetric> all = new ArrayList<>(metrics);
     all.addAll(computed);
     List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
@@ -270,7 +276,7 @@ public final class SemanticCompiler {
     }
     List<RowFilter> rows = permissions.rowFilters(model, ds, scope);
     for (RowFilter rf : rows) {
-      where.add(" AND ").add(rowFilter(ctx, rf, aliases));
+      where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
     }
     // 没有行权限时直接读维表，不必扫描事实表。
     String own = aliases.size() == 1 ? aliases.iterator().next() : "";
@@ -396,7 +402,7 @@ public final class SemanticCompiler {
 
   private static List<Branch> branches(List<BoundMetric> metrics, TimeSpec spec, ResolvedTime t) {
     Map<String, Period> periods = new LinkedHashMap<>();
-    periods.put("", new Period(t.start(), t.end()));
+    periods.put("", t.period());
     t.compare().forEach((name, p) -> periods.put("__prev_" + name, p));
     List<Branch> out = new ArrayList<>();
     for (var period : periods.entrySet()) {
@@ -569,7 +575,7 @@ public final class SemanticCompiler {
       where.add(" AND ").add(filter(ctx, filters, ds, aliases));
     }
     for (RowFilter rf : permissions.rowFilters(ctx.model(), ds, ctx.scope())) {
-      where.add(" AND ").add(rowFilter(ctx, rf, aliases));
+      where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
     }
     if (br.lastValue()) {
       where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), grain));
@@ -579,30 +585,6 @@ public final class SemanticCompiler {
       sql.add(" GROUP BY " + String.join(", ", groupBy));
     }
     return sql;
-  }
-
-  private static Sql rowFilter(Ctx ctx, RowFilter rf, Set<String> aliases) {
-    if (rf instanceof RowFilter.In in) {
-      aliases.addAll(in.field().uses());
-      return Predicates.inList(in.field().expr(), in.values(), ctx.dialect());
-    }
-    RowFilter.AnyOf any = (RowFilter.AnyOf) rf;
-    if (any.branches().isEmpty()) {
-      return new Sql().add("1 = 0");
-    }
-    Sql or = new Sql().add("(");
-    for (int i = 0; i < any.branches().size(); i++) {
-      or.add(i == 0 ? "(" : " OR (");
-      List<RowFilter.In> branch = any.branches().get(i);
-      for (int j = 0; j < branch.size(); j++) {
-        RowFilter.In in = branch.get(j);
-        aliases.addAll(in.field().uses());
-        or.add(j == 0 ? "" : " AND ")
-            .add(Predicates.inList(in.field().expr(), in.values(), ctx.dialect()));
-      }
-      or.add(")");
-    }
-    return or.add(")");
   }
 
   private static DatasetField timeField(Dataset ds, String key) {

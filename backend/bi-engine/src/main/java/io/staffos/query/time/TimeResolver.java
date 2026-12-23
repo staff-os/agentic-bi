@@ -1,5 +1,7 @@
 package io.staffos.query.time;
 
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.time.ResolvedTime.Period;
@@ -11,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,8 +25,21 @@ public final class TimeResolver {
   private final Clock clock;
   private final ZoneId defaultZone;
   private final int fiscalStartMonth;
+  private final Function<String, HolidayCalendar> holidays;
 
   public TimeResolver(Clock clock, ZoneId defaultZone, int fiscalStartMonth) {
+    this(clock, defaultZone, fiscalStartMonth, tenant -> HolidayCalendar.NONE);
+  }
+
+  /**
+   * @param holidays the holiday calendar of a tenant
+   */
+  public TimeResolver(
+      Clock clock,
+      ZoneId defaultZone,
+      int fiscalStartMonth,
+      Function<String, HolidayCalendar> holidays) {
+    this.holidays = holidays;
     if (fiscalStartMonth < 1 || fiscalStartMonth > 12) {
       throw new IllegalArgumentException("fiscalStartMonth must be 1..12");
     }
@@ -32,18 +48,54 @@ public final class TimeResolver {
     this.fiscalStartMonth = fiscalStartMonth;
   }
 
-  /** Resolves the range and comparison periods of a time spec. */
+  /** The holidays a tenant has imported. */
+  public HolidayCalendar holidays(String tenant) {
+    return holidays.apply(tenant);
+  }
+
+  /** Resolves a time spec that counts every day of its range. */
   public ResolvedTime resolve(TimeSpec spec) {
+    return resolve(spec, HolidayCalendar.NONE);
+  }
+
+  /** Resolves the range, the comparison periods and the days counted, by a tenant's calendar. */
+  public ResolvedTime resolve(TimeSpec spec, String tenant) {
+    return resolve(spec, spec.days() == null ? HolidayCalendar.NONE : holidays(tenant));
+  }
+
+  private ResolvedTime resolve(TimeSpec spec, HolidayCalendar known) {
     ZoneId zone = spec.timezone() == null ? defaultZone : ZoneId.of(spec.timezone());
     String calendar = spec.calendar() == null ? "natural" : spec.calendar();
     LocalDate today = LocalDate.now(clock.withZone(zone));
     Period p = range(spec.range(), today, "fiscal".equals(calendar));
     Map<String, Period> compare = new LinkedHashMap<>();
+    TimeRange asked = spec.range();
+    TimeSpec.Span lastYear = asked == null ? null : asked.lastYear();
     for (String c : spec.compare()) {
       boolean days = TimeSpec.POP.equals(c) && countsDays(spec.range());
-      compare.put(c, days ? daysBefore(p) : shift(p, c));
+      Period before =
+          "yoy".equals(c) && lastYear != null
+              ? new Period(lastYear.start(), lastYear.end())
+              : days ? daysBefore(p) : shift(p, c);
+      compare.put(c, new Period(before.start(), before.end(), only(spec, before, known)));
     }
-    return new ResolvedTime(p.start(), p.end(), compare, zone.getId(), calendar);
+    return new ResolvedTime(
+        p.start(), p.end(), compare, zone.getId(), calendar, only(spec, p, known));
+  }
+
+  private static ResolvedTime.@Nullable Days only(TimeSpec spec, Period p, HolidayCalendar known) {
+    String kind = spec.days();
+    if (kind == null) {
+      return null;
+    }
+    Integer missing = known.missing(p);
+    if (missing != null) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY,
+          "还没有导入 " + missing + " 年的节假日安排，不能区分工作日和节假日",
+          Map.of("year", missing));
+    }
+    return new ResolvedTime.Days(kind, known.days(kind, p));
   }
 
   /** Today's date in the default zone. */

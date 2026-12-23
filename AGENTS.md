@@ -36,7 +36,7 @@
 
 ## 数据源连接
 
-修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。
+修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。修改节假日或工作日时回归 HolidayCalendarTest、HolidayQuestionTest、HolidayApiTest、holidays.test.ts 和 `@holidays`；节假日安排按租户导入，缺少年份时必须先澄清，不得推测日期。
 
 修改 SQL Server 或 ClickHouse 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。限制和原因见[直连说明](docs/design/direct-sources.md)。
 
@@ -56,7 +56,7 @@
 
 修改模型接入、计划恢复、周报复核和文件更新时，回归 CompatibleLlmClientTest、QuestionParserTest、FollowUpTest、AgentServiceTest、OperationsTest、GovernanceApiTest、DatasetApiTest 和 @operations。模型与邮件使用本地替身，定时刷新使用测试临时目录。
 
-修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、RatioTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 393 题。按变化排名、两个指标的变化条件和后 N% 另跑 ChangeRankTest 和 `@change-rank`。两个指标相除时另跑 `@question-ratio`，已发布的同公式指标优先于临时计算。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
+修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、RatioTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 413 题。按变化排名、两个指标的变化条件和后 N% 另跑 ChangeRankTest 和 `@change-rank`。两个指标相除时另跑 `@question-ratio`，已发布的同公式指标优先于临时计算。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
 修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
 

@@ -20,6 +20,8 @@ import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.HolidayCalendar;
+import io.staffos.query.time.Today;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Duration;
@@ -34,7 +36,7 @@ import java.util.Optional;
  * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
  * result and return a preview with lineage. Every execution is observed (timer + trace span).
  */
-public final class QueryService {
+public final class QueryService implements Today {
   /** 分析整页的行数上限。 */
   public static final int PAGE_ROWS = 1000;
 
@@ -95,14 +97,21 @@ public final class QueryService {
     return parser;
   }
 
+  @Override
+  public HolidayCalendar holidays(String tenant) {
+    return compiler.time().holidays(tenant);
+  }
+
   /** The day relative periods are counted from. */
+  @Override
   public java.time.LocalDate today() {
     return compiler.today();
   }
 
   /** The dates a range covers today, resolved the way queries resolve it. */
+  @Override
   public io.staffos.query.time.ResolvedTime.Period period(
-      io.staffos.query.protocol.TimeSpec.TimeRange range) {
+      io.staffos.query.protocol.TimeSpec.@org.jspecify.annotations.Nullable TimeRange range) {
     return compiler.period(range);
   }
 

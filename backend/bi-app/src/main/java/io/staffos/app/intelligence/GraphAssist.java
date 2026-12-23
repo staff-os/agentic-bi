@@ -35,7 +35,7 @@ public class GraphAssist {
   public GraphAssist(GraphAssistSettings settings, QueryService queries, MeterRegistry meters) {
     this.mode = settings.mode();
     this.queries = queries;
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
     this.meters = meters;
   }
 

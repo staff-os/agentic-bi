@@ -2,13 +2,13 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.QueryParser;
+import io.staffos.query.time.Today;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.SemanticModelLoader;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -44,14 +43,14 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
   private static final String DROP_DIM = "(不按|不看|不分|不拆)";
   private static final Pattern NO_LIMIT = Pattern.compile("去掉数值条件|不限(?:数值|大小)");
-  private final Supplier<LocalDate> today;
+  private final Today today;
   private final SemanticSearch search = new SemanticSearch();
   private final QueryParser queryParser = new QueryParser();
 
   /**
    * @param today the day relative and calendar periods are counted from
    */
-  public RuleBasedQuestionParser(Supplier<LocalDate> today) {
+  public RuleBasedQuestionParser(Today today) {
     this.today = today;
   }
 
@@ -146,7 +145,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       ParseOutcome.Clarify unsupported = unsupported(m, previous, model, scope);
       return unsupported != null
           ? unsupported
-          : FollowUps.merge(question, m, previous, model, scope);
+          : followed(FollowUps.merge(question, m, previous, model, scope), question, model, scope);
     }
     if (turn.choice() == null) {
       ParseOutcome verified = verified(question, model, scope);
@@ -157,6 +156,15 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     // 已验证问句由管理员核对过，规则表达不了的条件也以它为准，因此放在后面检查。
     ParseOutcome.Clarify unsupported = unsupported(m, null, model, scope);
     return unsupported != null ? unsupported : newQuestion(question, m, model, scope);
+  }
+
+  private ParseOutcome followed(
+      ParseOutcome merged, String question, SemanticModel model, Scope scope) {
+    ParseOutcome.Clarify wrong =
+        merged instanceof ParseOutcome.Understood u
+            ? HolidayPhrases.check(question, u.frame(), today, model, scope)
+            : null;
+    return wrong == null ? merged : wrong;
   }
 
   private static ParseOutcome.@Nullable Clarify unsupported(
@@ -306,7 +314,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   }
 
   /** 说法像追问，又没有写明时间。上一轮没有结果时，这样的问题缺少条件。 */
-  public static boolean incomplete(String question, LocalDate today) {
+  public static boolean incomplete(String question, Day today) {
     return (wordedAsFollowUp(question) || PARTIAL.matcher(question).find())
         && TimePhrases.range(question, today) == null;
   }
@@ -470,13 +478,14 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       return resolved.clarification();
     }
     QuestionFrame context = turn.previous();
-    LocalDate day = today.get();
+    Day day = Day.of(today, scope);
     Named named = named(question, resolved.hits(), context, day, model, scope);
     List<Hit> hits = named.hits();
     Calculations.Said calc = named.calc();
     Ratio ratio = calc.ratio();
     List<String> asked = named.asked(context);
-    String plain = calc.rest();
+    HolidayPhrases.Kind days = HolidayPhrases.kind(calc.rest(), day);
+    String plain = days.rest();
     String timeless = TimePhrases.without(plain, day);
     Conditions conditions =
         Conditions.read(
@@ -561,7 +570,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         NO_TOP.matcher(question).find(),
         NO_LIMIT.matcher(question).find(),
         trend || TimePhrases.compare(plain, null, day) != null,
-        new Extra(or == Compound.Or.EITHER, List.of(), named.streak(), null));
+        new Extra(or == Compound.Or.EITHER, List.of(), named.streak(), null, days.kind()));
   }
 
   /** The names in a question, and what it calculates from the metrics among them. */
@@ -582,7 +591,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       String question,
       List<Hit> hits,
       @Nullable QuestionFrame context,
-      LocalDate day,
+      Day day,
       SemanticModel model,
       Scope scope) {
     String plain = without(question, hits, SemanticSearch.Kind.METRIC);
@@ -603,7 +612,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   }
 
   /** 「平均每天」「占比」不是趋势，也不是对比，先认出来再看时间。 */
-  private static Calculations.Said calculation(String plain, LocalDate day) {
+  private static Calculations.Said calculation(String plain, Day day) {
     String said = TimePhrases.compared(plain, day);
     return Calculations.read(said, TimePhrases.without(said, day));
   }
@@ -727,7 +736,10 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       return settled;
     }
     frame = extended.frame();
-    ParseOutcome.Clarify wrong = check(question, frame, said, model, scope);
+    ParseOutcome.Clarify wrong = HolidayPhrases.check(question, frame, today, model, scope);
+    if (wrong == null) {
+      wrong = check(question, frame, said, model, scope);
+    }
     if (wrong != null) {
       return wrong;
     }

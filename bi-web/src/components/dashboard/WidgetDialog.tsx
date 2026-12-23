@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeCalculation } from '../../lib/analysis'
+import { DAY_LABEL } from '../../lib/holidays'
 import { api } from '../../lib/api'
 import {
   COMPARE_LABEL,
@@ -259,6 +260,11 @@ export function WidgetDialog({
                       </option>
                     ))}
                   </select>
+                  {form.keep?.days && (
+                    <span className="muted small">
+                      只统计{DAY_LABEL[form.keep.days] ?? form.keep.days}
+                    </span>
+                  )}
                 </div>
                 {(form.kind === 'line' || form.kind === 'table') && (
                   <div className="field">

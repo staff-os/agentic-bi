@@ -15,11 +15,16 @@ import org.jspecify.annotations.Nullable;
  * @param rows 对单条记录的数值条件（充电量超过50度的订单）
  * @param streak 连续若干期上升或下降
  * @param detail 逐条列出原始记录
+ * @param days 只看工作日、休息日或法定节假日
  */
 public record Extra(
-    boolean either, List<RowLimit> rows, @Nullable Streak streak, @Nullable Detail detail) {
+    boolean either,
+    List<RowLimit> rows,
+    @Nullable Streak streak,
+    @Nullable Detail detail,
+    @Nullable String days) {
 
-  public static final Extra NONE = new Extra(false, List.of(), null, null);
+  public static final Extra NONE = new Extra(false, List.of(), null, null, null);
 
   public Extra {
     rows = io.staffos.common.Copies.list(rows);
@@ -91,15 +96,19 @@ public record Extra(
   }
 
   Extra withRows(List<RowLimit> next) {
-    return new Extra(either, next, streak, detail);
+    return new Extra(either, next, streak, detail, days);
   }
 
   Extra withDetail(@Nullable Detail next) {
-    return new Extra(either, rows, streak, next);
+    return new Extra(either, rows, streak, next, days);
   }
 
   Extra withEither(boolean next) {
-    return new Extra(next, rows, streak, detail);
+    return new Extra(next, rows, streak, detail, days);
+  }
+
+  Extra withDays(@Nullable String next) {
+    return new Extra(either, rows, streak, detail, next);
   }
 
   Map<String, Object> toMap() {
@@ -126,6 +135,9 @@ public record Extra(
     }
     if (detail != null) {
       m.put("detail", Map.of("columns", detail.columns(), "measure", detail.measure()));
+    }
+    if (days != null) {
+      m.put("days", days);
     }
     return m;
   }
@@ -169,6 +181,11 @@ public record Extra(
             ? new Detail(
                 columns.stream().map(String::valueOf).toList(), String.valueOf(d.get("measure")))
             : null;
-    return new Extra(Boolean.TRUE.equals(m.get("either")), rows, streak, detail);
+    return new Extra(
+        Boolean.TRUE.equals(m.get("either")),
+        rows,
+        streak,
+        detail,
+        m.get("days") instanceof String d ? d : null);
   }
 }

@@ -104,6 +104,22 @@ class CompilerSnapshotTest {
                   + "'order_by':[{'field':'gmv','desc':false}]}"
             },
             new String[] {
+              "workdays_only",
+              "{'metrics':['gmv','order_cnt'],'dimensions':['province'],"
+                  + "'time':{'range':{'relative':'last_month'},'compare':['mom'],'days':'workday'}}"
+            },
+            new String[] {
+              "days_off_with_last_value",
+              "{'metrics':['stock_qty'],'time':{'grain':'week',"
+                  + "'range':{'relative':'last_n_weeks','n':2},'days':'offday'}}"
+            },
+            new String[] {
+              "holiday_against_last_year",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_daily','expr':'daily(gmv)'}],"
+                  + "'time':{'range':{'start':'2026-10-01','end':'2026-10-07',"
+                  + "'last_year':{'start':'2025-10-01','end':'2025-10-08'}},'compare':['yoy']}}"
+            },
+            new String[] {
               "explicit_old_caliber",
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"

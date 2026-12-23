@@ -105,6 +105,12 @@ describe('alert from an answer', () => {
     ).toContain('2026-11-01 至 2026-11-30')
   })
 
+  it('says that a kind of day is left out', () => {
+    const { dropped } = from({ time: { range: { relative: 'last_month' }, days: 'workday' } })
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0]).toContain('只看工作日')
+  })
+
   it('never widens a filter it cannot repeat', () => {
     const filters: [FilterNode, string][] = [
       [

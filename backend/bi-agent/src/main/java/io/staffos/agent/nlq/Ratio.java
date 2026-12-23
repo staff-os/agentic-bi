@@ -108,11 +108,7 @@ record Ratio(
    * @param plain the question with metric names blanked out, as long as the question
    */
   static @Nullable Ratio find(
-      String question,
-      String plain,
-      List<Hit> hits,
-      @Nullable QuestionFrame previous,
-      LocalDate today) {
+      String question, String plain, List<Hit> hits, @Nullable QuestionFrame previous, Day today) {
     Ratio per = per(question, plain, hits, today);
     if (per != null) {
       return per;
@@ -145,8 +141,7 @@ record Ratio(
   }
 
   /** 「每工时合格数量」是合格数量除以工时。两个指标名相连，只能按名称区分。 */
-  private static @Nullable Ratio per(
-      String question, String plain, List<Hit> hits, LocalDate today) {
+  private static @Nullable Ratio per(String question, String plain, List<Hit> hits, Day today) {
     List<Hit> metrics = hits.stream().filter(h -> h.kind() == Kind.METRIC).toList();
     for (Hit below : metrics) {
       for (Hit above : metrics) {
@@ -168,12 +163,7 @@ record Ratio(
   }
 
   private static @Nullable Ratio of(
-      Matcher m,
-      String question,
-      String plain,
-      List<Hit> hits,
-      @Nullable String above,
-      LocalDate today) {
+      Matcher m, String question, String plain, List<Hit> hits, @Nullable String above, Day today) {
     String below = metric(question.substring(m.start("b"), m.end("b")), hits);
     int start = Math.min(m.start("a"), m.start("op"));
     int end = Math.max(Math.max(m.end("a"), m.end("b")), m.end("tail"));
@@ -293,7 +283,7 @@ record Ratio(
                         && words.contains(h.matchedText().toLowerCase(Locale.ROOT)));
     String text = question.substring(span.start(), span.end());
     // 「除以上周GMV」中间有时间，整段替换会把时间一起去掉。
-    if (!alone || TimePhrases.range(text, LocalDate.EPOCH) != null) {
+    if (!alone || TimePhrases.range(text, Day.plain(LocalDate.EPOCH)) != null) {
       return null;
     }
     Optional<Metric> same =

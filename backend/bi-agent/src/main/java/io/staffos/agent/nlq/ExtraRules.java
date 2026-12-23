@@ -56,11 +56,12 @@ final class ExtraRules {
     if (f.metrics().size() != 1) {
       return ask("连续变化一次只能看一个指标，请只保留一个指标。", question);
     }
-    boolean own = Compound.periods(streak, said.today()).equals(f.dates());
+    boolean own = Compound.periods(streak, said.today().date()).equals(f.dates());
     if (said.range() != null && !own
         || f.compare() != null
         || f.calc() != null
         || f.top() != null
+        || f.extra().days() != null
         || !f.thresholds().isEmpty()) {
       return ask("「" + streak.text() + "」按最近的完整周期计算，还不能同时指定时间范围、对比、排名或数值条件。请去掉其他条件后重试。", question);
     }
@@ -72,7 +73,7 @@ final class ExtraRules {
                 x.filters(),
                 x.excluded(),
                 List.of(),
-                Compound.periods(streak, said.today()),
+                Compound.periods(streak, said.today().date()),
                 null,
                 null,
                 streak.grain(),
@@ -82,7 +83,7 @@ final class ExtraRules {
                 false,
                 null,
                 List.of(),
-                new Extra(x.extra().either(), x.extra().rows(), streak, null));
+                new Extra(x.extra().either(), x.extra().rows(), streak, null, null));
     if (f.dimensions().isEmpty()) {
       return ask(
           "「" + streak.text() + "」需要按一个维度逐个比较，你想看哪一个？",
@@ -145,7 +146,10 @@ final class ExtraRules {
         said.either() || old.either(),
         noLimit ? said.rows() : rows(question, old, said),
         kept && !TOTAL.matcher(question).find() ? old.streak() : said.streak(),
-        detail);
+        detail,
+        said.days() != null || HolidayPhrases.EVERY_DAY.matcher(question).find()
+            ? said.days()
+            : old.days());
   }
 
   /** 原来对单条记录的条件：说了同一个字段，或者没说「再」「并且」时换成新的。 */

@@ -9,6 +9,7 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
+import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EntityLookup;
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
@@ -112,7 +113,7 @@ public final class AgentService {
     this.semantics = semantics;
     this.queries = queries;
     this.planning = new ReportPlanning(queries);
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
     this.lookup = new EntityLookup(queries);
     this.suggestions = new Suggestions(rules);
     this.alternatives = new Alternatives(rules);
@@ -276,7 +277,7 @@ public final class AgentService {
       List<String> datasets,
       String modelId) {
     String sessionId = user.sessionId();
-    if (turn.lost() && RuleBasedQuestionParser.incomplete(message, queries.today())) {
+    if (turn.lost() && RuleBasedQuestionParser.incomplete(message, Day.of(queries, scope))) {
       clarify(
           sessionId,
           message,

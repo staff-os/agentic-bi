@@ -1,13 +1,15 @@
 # 问数评测集。说明见 docs/design/question-evaluation.md。
 # 期望由人工按业务含义标注，不按系统当前输出标注。演示数据的今天是 2026-12-15（周二）。
 #
-# as        提问身份：steward（默认，三个大区和供应链）、east（华东分析师，无供应链）、guest（密级 0）
+# as        提问身份：steward（默认，三个大区和供应链）、east（华东分析师，无供应链）、guest（密级 0）、
+#           calendar（另一个租户，已导入 2025、2026 年节假日）
 # after     先问的上文，按顺序
 # limit     限定的数据集
 # model     same_name 使用含同名维度的模型
 # answer    期望的查询：m 指标、by 分组、where 筛选、range/n 相对时间、start/end 绝对时间、
 #           grain、compare、top（any 表示不检查）、asc、not 排除的取值、having 有指标条件、
 #           calc 计算（share 占比、daily 日均、ratio 两个指标相除，m 依次为分子和分母）、limits 具体的指标条件，
+#           days 日期类型（workday 工作日、offday 休息日、holiday 法定节假日），base 同比所用的去年日期，
 #           rank 按变化排名（change 变化率或百分点、amount 变化量）。未写的条件必须不存在
 # ask       期望先澄清：first 必须出现在前 3 个选项，says 必须出现在提示里
 # refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
@@ -460,3 +462,25 @@ questions:
   - {id: fresh-2-08, group: 补测正常表达, q: 昨天GMV和订单数分别给我看看, answer: {m: [gmv, order_cnt], range: yesterday}}
   - {id: fresh-2-09, group: 补测正常表达, q: 昨天GMV总金额和订单数, answer: {m: [gmv, order_cnt], range: yesterday}}
   - {id: fresh-2-10, group: 补测正常表达, q: 昨天退款金额，麻烦给个数字, answer: {m: [refund_amount], range: yesterday}}
+
+  # ---------------------------------------------------------------- 节假日与工作日
+  - {id: day-01, group: 节假日与工作日, as: calendar, q: 国庆期间的GMV, answer: {m: [gmv], start: 2026-10-01, end: 2026-10-07}}
+  - {id: day-02, group: 节假日与工作日, as: calendar, q: 国庆期间GMV比去年增长多少, answer: {m: [gmv], start: 2026-10-01, end: 2026-10-07, compare: yoy, base: 2025-10-01~2025-10-08}}
+  - {id: day-03, group: 节假日与工作日, as: calendar, q: 今年中秋GMV同比, answer: {m: [gmv], start: 2026-09-25, end: 2026-09-27, compare: yoy, base: 2025-10-01~2025-10-08}}
+  - {id: day-04, group: 节假日与工作日, as: calendar, q: 去年国庆各渠道的订单数, answer: {m: [order_cnt], by: [channel], start: 2025-10-01, end: 2025-10-08}}
+  - {id: day-05, group: 节假日与工作日, as: calendar, q: 上个月工作日的GMV, answer: {m: [gmv], range: last_month, days: workday}}
+  - {id: day-06, group: 节假日与工作日, as: calendar, q: 上周休息日各渠道的订单数, answer: {m: [order_cnt], by: [channel], range: last_week, days: offday}}
+  - {id: day-07, group: 节假日与工作日, as: calendar, q: 今年法定节假日的退款金额, answer: {m: [refund_amount], range: ytd, days: holiday}}
+  - {id: day-08, group: 节假日与工作日, as: calendar, q: 10月工作日的日均GMV, answer: {m: [gmv], start: 2026-10-01, end: 2026-10-31, days: workday, calc: daily}}
+  - {id: day-09, group: 节假日与工作日, as: calendar, after: [上个月工作日的GMV], q: 休息日呢, answer: {m: [gmv], range: last_month, days: offday}}
+  - {id: day-10, group: 节假日与工作日, as: calendar, after: [上个月工作日的GMV], q: 不分工作日, answer: {m: [gmv], range: last_month}}
+  - {id: day-11, group: 节假日与工作日, as: calendar, q: 为什么国庆期间GMV下滑了, route: plan, window: {start: 2026-10-01, end: 2026-10-07}}
+  - {id: day-12, group: 节假日与工作日, as: calendar, q: 近5个工作日的GMV, ask: {}}
+  - {id: day-13, group: 节假日与工作日, as: calendar, q: 上个月第一个工作日的GMV, ask: {}}
+  - {id: day-14, group: 节假日与工作日, as: calendar, q: 上个月不含节假日的GMV, ask: {}}
+  - {id: day-15, group: 节假日与工作日, as: calendar, q: 国庆前后的GMV, ask: {}}
+  - {id: day-16, group: 节假日与工作日, as: calendar, q: 上个月工作日和节假日的GMV分别是多少, ask: {}}
+  - {id: day-17, group: 节假日与工作日, as: calendar, q: 上个月节假日的GMV, ask: {first: 法定节假日}}
+  - {id: day-18, group: 节假日与工作日, as: calendar, q: 2024年国庆的GMV, ask: {}}
+  - {id: day-19, group: 节假日与工作日, q: 上个月工作日的GMV, ask: {says: 工作日}}
+  - {id: day-20, group: 节假日与工作日, as: calendar, q: 十一月的GMV, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30}}

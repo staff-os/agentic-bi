@@ -62,6 +62,17 @@ public final class FrameText {
     return dates != null ? dates.label() : range(f.range(), f.n());
   }
 
+  /** The period as shown to the user: a holiday with its dates, and the kind of day. */
+  private static @Nullable String shown(QuestionFrame f) {
+    Dates dates = f.dates();
+    String time = dates != null ? dates.shown() : range(f.range(), f.n());
+    String days = f.extra().days();
+    if (days == null) {
+      return time;
+    }
+    return (time == null ? "" : time) + "的" + HolidayPhrases.label(days);
+  }
+
   /** The limits on metrics, e.g. GMV不低于50万，GMV环比下降超过10%. */
   static String limits(QuestionFrame f, SemanticModel model) {
     return ChangeRank.besides(f)
@@ -148,9 +159,9 @@ public final class FrameText {
     f.extra().rows().forEach(r -> out.add("单条" + r.noun() + "：" + r.text()));
     f.dimensions().forEach(d -> out.add("按" + dimName(model, d) + "拆分"));
     out.addAll(extras(f, model));
-    String time = period(f);
+    String time = shown(f);
     if (time != null) {
-      out.add("时间：" + time);
+      out.add("时间：" + (time.startsWith("的") ? "近30天" + time : time));
     }
     if (f.grain() != null) {
       out.add("趋势粒度：" + f.grain());
@@ -209,9 +220,12 @@ public final class FrameText {
       String word = QuestionFrame.RATIO.equals(calc) ? "比例" : calc(calc);
       out.add(new Condition("calc", calc(f, model), "不看" + word));
     }
-    String time = period(f);
+    String time = shown(f);
     if (time != null) {
-      out.add(new Condition("time", time, null));
+      boolean bare = time.startsWith("的");
+      out.add(
+          new Condition(
+              "time", bare ? time.substring(1) : time, f.extra().days() == null ? null : "不分工作日"));
     }
     String g = f.grain();
     if (g != null) {
@@ -308,6 +322,9 @@ public final class FrameText {
     String time = x.streak() == null ? period(f) : null;
     if (time != null) {
       s.append(time);
+    }
+    if (x.days() != null) {
+      s.append(HolidayPhrases.label(x.days()));
     }
     List<String> values = new ArrayList<>();
     f.filters().forEach((d, v) -> values.add(values(model, d, v)));

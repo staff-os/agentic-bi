@@ -3,6 +3,7 @@ package io.staffos.app.config;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.observation.ObservationRegistry;
+import io.staffos.app.store.HolidayCalendars;
 import io.staffos.app.store.SharedSemantics;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.freshness.FreshnessService;
@@ -91,8 +92,9 @@ public class CoreConfig {
   }
 
   @Bean
-  TimeResolver timeResolver(Clock clock, ZoneId zone, PlatformProperties props) {
-    return new TimeResolver(clock, zone, props.fiscalStartMonth());
+  TimeResolver timeResolver(
+      Clock clock, ZoneId zone, PlatformProperties props, HolidayCalendars holidays) {
+    return new TimeResolver(clock, zone, props.fiscalStartMonth(), holidays::of);
   }
 
   @Bean

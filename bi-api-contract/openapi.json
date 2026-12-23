@@ -1740,6 +1740,21 @@
         },
         "type" : "object"
       },
+      "Days" : {
+        "properties" : {
+          "dates" : {
+            "items" : {
+              "format" : "date",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Decision" : {
         "properties" : {
           "approve" : {
@@ -2636,6 +2651,47 @@
           },
           "value" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayDraft" : {
+        "properties" : {
+          "days" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayView" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "years" : {
+            "items" : {
+              "$ref" : "#/components/schemas/HolidayYear"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayYear" : {
+        "properties" : {
+          "days" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "year" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4560,6 +4616,9 @@
             "format" : "date",
             "type" : "string"
           },
+          "only" : {
+            "$ref" : "#/components/schemas/Days"
+          },
           "start" : {
             "format" : "date",
             "type" : "string"
@@ -5365,6 +5424,9 @@
             "format" : "date",
             "type" : "string"
           },
+          "only" : {
+            "$ref" : "#/components/schemas/Days"
+          },
           "start" : {
             "format" : "date",
             "type" : "string"
@@ -5898,6 +5960,19 @@
             "type" : "string"
           },
           "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Span" : {
+        "properties" : {
+          "end" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "start" : {
+            "format" : "date",
             "type" : "string"
           }
         },
@@ -6514,6 +6589,9 @@
           "end" : {
             "format" : "date",
             "type" : "string"
+          },
+          "last_year" : {
+            "$ref" : "#/components/schemas/Span"
           },
           "n" : {
             "format" : "int32",
@@ -10150,6 +10228,86 @@
           }
         },
         "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/holidays" : {
+      "get" : {
+        "operationId" : "listHolidays",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
+      }
+    },
+    "/api/v1/holidays/{year}" : {
+      "delete" : {
+        "operationId" : "removeHolidays",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveHolidays",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HolidayDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
       }
     },
     "/api/v1/inbox" : {

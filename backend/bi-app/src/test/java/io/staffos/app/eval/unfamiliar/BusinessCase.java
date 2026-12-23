@@ -146,7 +146,7 @@ final class BusinessCase implements AutoCloseable {
         new AgentService(
             semantics,
             queries,
-            new RuleBasedQuestionParser(queries::today),
+            new RuleBasedQuestionParser(queries),
             new SkillRegistry(SkillRegistry.loadClasspath(), tools),
             new PlanExecutor(
                 new ToolBox(

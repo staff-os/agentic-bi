@@ -1,8 +1,13 @@
 package io.staffos.query.compile;
 
+import io.staffos.query.time.ResolvedTime;
 import io.staffos.query.time.ResolvedTime.Period;
 import io.staffos.semantic.model.Dataset.DatasetField;
+import java.time.LocalDate;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * SQL for a dataset's time field. Periods are whole days, but the column may be a timestamp, where
@@ -27,6 +32,37 @@ final class TimeColumn {
    * bare so indexes and partitions still apply.
    */
   static Sql inPeriod(DatasetField field, String expr, Period p, Dialect dialect) {
+    Sql range = between(field, expr, p, dialect);
+    ResolvedTime.Days only = p.only();
+    if (only == null) {
+      return range;
+    }
+    if (only.dates().isEmpty()) {
+      return new Sql().add("1 = 0");
+    }
+    // 列出较少的一边：一个月的工作日写成排除周末和节假日。
+    Set<LocalDate> kept = new HashSet<>(only.dates());
+    List<Object> left =
+        p.start()
+            .datesUntil(p.end().plusDays(1))
+            .filter(d -> !kept.contains(d))
+            .map(d -> (Object) d)
+            .toList();
+    if (left.isEmpty()) {
+      return range;
+    }
+    boolean fewer = left.size() < kept.size();
+    return range
+        .add(" AND ")
+        .add(
+            Predicates.predicate(
+                day(field, expr, dialect),
+                fewer ? "not_in" : "in",
+                fewer ? left : List.copyOf(only.dates()),
+                dialect));
+  }
+
+  private static Sql between(DatasetField field, String expr, Period p, Dialect dialect) {
     if (hasTimeOfDay(field)) {
       return new Sql()
           .add(expr + " >= ")

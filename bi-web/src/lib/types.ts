@@ -49,6 +49,8 @@ export interface ResolvedTime {
   compare?: Record<string, ResolvedTimePeriod>
   timezone?: string
   calendar?: string
+  /** 只统计其中某类日期。 */
+  only?: { kind: string; dates: string[] }
 }
 
 export interface MetricTrace {

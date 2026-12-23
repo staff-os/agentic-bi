@@ -56,6 +56,9 @@ final class LineageBuilder {
   private static final Map<String, String> GRAINS =
       Map.of("day", "按日", "week", "按周", "month", "按月", "quarter", "按季", "year", "按年");
 
+  private static final Map<String, String> DAYS =
+      Map.of("workday", "工作日", "offday", "休息日", "holiday", "节假日");
+
   private final Binder binder;
   private final PermissionEngine permissions;
 
@@ -202,6 +205,10 @@ final class LineageBuilder {
     rule.append(in.time().start()).append(" ~ ").append(in.time().end());
     if (in.grain() != null) {
       rule.append(" · ").append(GRAINS.getOrDefault(in.grain(), in.grain()));
+    }
+    ResolvedTime.Days only = in.time().only();
+    if (only != null) {
+      rule.append(" · 只含").append(DAYS.get(only.kind()));
     }
     if (!in.time().compare().isEmpty()) {
       rule.append(" · 含对比期");

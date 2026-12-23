@@ -24,20 +24,29 @@ import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.HolidayCalendar;
+import io.staffos.query.time.HolidayText;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.review.ReviewAgent;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.skill.BuiltinTools;
 import io.staffos.skill.SkillRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import org.h2.jdbcx.JdbcDataSource;
+import org.jspecify.annotations.Nullable;
 
 /** The agent wired over the H2 demo warehouse, anchored on 2026-12-15. */
 final class AgentFixture {
@@ -47,7 +56,7 @@ final class AgentFixture {
           ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZoneId.of("Asia/Shanghai"));
   final InMemorySemanticRepository semantics =
       new InMemorySemanticRepository(DemoModel.load(ANCHOR));
-  final TimeResolver time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1);
+  final TimeResolver time;
   final QueryService queries;
   final JdbcDataSource warehouse = new JdbcDataSource();
   final PermissionEngine permissions = new PermissionEngine();
@@ -61,6 +70,14 @@ final class AgentFixture {
   }
 
   AgentFixture(QuestionParser parser) {
+    this(parser, HolidayCalendar.NONE);
+  }
+
+  /**
+   * @param parser reads questions; null for the rules over this fixture's calendar
+   */
+  AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays) {
+    time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1, tenant -> holidays);
     JdbcDataSource ds = warehouse;
     ds.setURL(
         "jdbc:h2:mem:agent"
@@ -95,7 +112,7 @@ final class AgentFixture {
         new AgentService(
             semantics,
             queries,
-            parser,
+            parser == null ? new RuleBasedQuestionParser(queries) : parser,
             skills,
             new PlanExecutor(
                 tools, Executors.newVirtualThreadPerTaskExecutor(), Duration.ofSeconds(30)),
@@ -103,6 +120,22 @@ final class AgentFixture {
             events,
             new InMemorySessionStore(),
             clock);
+  }
+
+  /** The years' announcements the engine tests use. */
+  static HolidayCalendar holidays(int... years) {
+    List<HolidayCalendar.Day> days = new ArrayList<>();
+    TreeSet<Integer> known = new TreeSet<>();
+    for (int year : years) {
+      known.add(year);
+      try {
+        Path file = Path.of("../bi-engine/src/test/resources/holidays/" + year + ".csv");
+        days.addAll(HolidayText.parse(year, Files.readString(file)));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+    return new HolidayCalendar(known, days);
   }
 
   /** 切换图谱辅助归因，返回各次计划的统计结果。 */

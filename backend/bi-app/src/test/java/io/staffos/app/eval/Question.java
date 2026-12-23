@@ -45,7 +45,9 @@ record Question(
       boolean having,
       @Nullable String calc,
       @Nullable List<String> limits,
-      @Nullable String rank) {}
+      @Nullable String rank,
+      @Nullable String days,
+      @Nullable String base) {}
 
   /** What a clarification or refusal has to offer and say. */
   record Ask(@Nullable String first, @Nullable String says) {}

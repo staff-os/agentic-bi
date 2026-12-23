@@ -278,6 +278,13 @@ describe('widget form', () => {
     expect(text.query).toBeUndefined()
   })
 
+  it('keeps the kind of day a widget is limited to', () => {
+    const time = { range: { relative: 'last_month' }, days: 'workday' }
+    const w = widget('w1', { query: q({ time }) })
+    expect(formToWidget(widgetToForm(w), 'w1').query?.time?.days).toBe('workday')
+    expect(followUpQuestion(w, { dimensions: {}, linkage: {} })).toContain('上月工作日')
+  })
+
   it('round-trips a widget and keeps what it cannot show', () => {
     const original = formToWidget(
       valid({ conditions: [{ dimension: 'area', values: ['华东', '华南'] }], limit: '5' }),

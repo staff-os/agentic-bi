@@ -112,6 +112,9 @@ record OutputExpressions(Map<String, String> columns, String source) {
       if (c == null || !c.kind().streak()) {
         continue;
       }
+      if (time.only() != null) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "连续变化按完整周期比较，不能只看工作日或节假日");
+      }
       java.time.LocalDate end = time.end().plusDays(1);
       java.time.LocalDate start =
           switch (String.valueOf(grain)) {
@@ -183,7 +186,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         windows.putAll(
             c.windows(value, rows.perPeriod() ? "PARTITION BY " + m + ".period" : "", bm.column()));
       }
-      long days = time.end().toEpochDay() - time.start().toEpochDay() + 1;
+      long days = Math.max(1, time.period().days());
       exprs.put(d.name(), c.sql(value, m, bm.column(), days, than(c, bm, m, rows)));
     }
   }
@@ -241,6 +244,19 @@ record OutputExpressions(Map<String, String> columns, String source) {
     if (across) {
       warnings.add("占比、平均值和排名按当前筛选条件和你有权查看的数据计算");
     }
+  }
+
+  /** 工作日和节假日的天数每期不同，合计值的对比会受影响。 */
+  static void warnDays(TimeSpec spec, ResolvedTime time, List<String> warnings) {
+    TimeSpec.TimeRange range = spec.range();
+    boolean holiday = range != null && range.lastYear() != null;
+    long days = time.period().days();
+    time.compare()
+        .forEach((compare, p) -> {
+          if ((time.only() != null || holiday && "yoy".equals(compare)) && p.days() != days) {
+            warnings.add("本期 " + days + " 天，对比期 " + p.days() + " 天，天数不同会影响合计值的对比");
+          }
+        });
   }
 
   /** Metric names usable in expressions: column keys and display aliases. */

@@ -7,6 +7,7 @@ import static io.staffos.dashboard.DashboardSpec.TABLE;
 import static io.staffos.dashboard.DashboardSpec.TEXT;
 
 import io.staffos.analysis.AnalysisCalculations;
+import io.staffos.analysis.LayoutQueries;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
@@ -254,6 +255,10 @@ public final class DashboardRules {
     TimeRange range = t == null ? null : t.range();
     if (range != null) {
       sb.append(timePhrase(range));
+    }
+    String days = t == null ? null : t.days();
+    if (days != null) {
+      sb.append(LayoutQueries.says(days));
     }
     List<String> dims = new ArrayList<>();
     q.dimensions()

@@ -3,7 +3,6 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.RuleBasedQuestionParser.Mentions;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -219,7 +218,7 @@ final class FollowUps {
     if (m.noCompare()) {
       return null;
     }
-    LocalDate day = m.said().today();
+    Day day = m.said().today();
     String said = TimePhrases.compare(m.said().plain(), range, day);
     if (said != null || prev.compare() == null) {
       return said;

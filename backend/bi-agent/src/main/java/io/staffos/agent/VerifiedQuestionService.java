@@ -79,7 +79,7 @@ public final class VerifiedQuestionService {
       Clock clock) {
     this.semantics = semantics;
     this.queries = queries;
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
     this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = router;

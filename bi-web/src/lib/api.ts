@@ -1,5 +1,6 @@
 import { accountsApi } from './accounts'
 import { hintApi } from './hints'
+import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
 import type {
   EmbeddingView,
@@ -255,6 +256,15 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+  },
+  holidays: {
+    get: () => call<HolidayView>('/api/v1/holidays'),
+    save: (year: number, days: string) =>
+      call<HolidayView>(`/api/v1/holidays/${year}`, {
+        method: 'PUT',
+        body: JSON.stringify({ days }),
+      }),
+    remove: (year: number) => call<HolidayView>(`/api/v1/holidays/${year}`, { method: 'DELETE' }),
   },
   embedding: {
     get: () => call<EmbeddingView>(modelPath + '/embedding'),

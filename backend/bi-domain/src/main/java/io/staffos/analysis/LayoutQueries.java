@@ -125,17 +125,7 @@ public final class LayoutQueries {
         conditions.add(c);
       }
     }
-    TimeSpec spec = q.time();
-    LayoutTime time = LayoutTime.NONE;
-    if (spec != null) {
-      String compare = spec.compare().isEmpty() ? null : spec.compare().get(0);
-      if (compare != null && !AnalysisLayout.COMPARES.contains(compare)) {
-        dropped.add("对比方式 " + compare);
-        compare = null;
-      }
-      String grain = compare != null ? null : spec.grain();
-      time = new LayoutTime(grain, spec.range(), compare);
-    }
+    LayoutTime time = time(q.time(), dropped);
     // 计算列没有带入，不能再按它排序。
     boolean byDerived =
         !q.orderBy().isEmpty()
@@ -163,6 +153,40 @@ public final class LayoutQueries {
             "auto",
             java.util.List.of());
     return new FromQuery(layout, dropped);
+  }
+
+  private static LayoutTime time(@Nullable TimeSpec spec, List<String> dropped) {
+    if (spec == null) {
+      return LayoutTime.NONE;
+    }
+    String compare = spec.compare().isEmpty() ? null : spec.compare().get(0);
+    if (compare != null && !AnalysisLayout.COMPARES.contains(compare)) {
+      dropped.add("对比方式 " + compare);
+      compare = null;
+    }
+    String grain = compare != null ? null : spec.grain();
+    String days = spec.days();
+    if (days != null) {
+      dropped.add("只看" + says(days));
+    }
+    TimeSpec.TimeRange range = spec.range();
+    if (range != null && range.lastYear() != null) {
+      if ("yoy".equals(compare)) {
+        dropped.add("与去年同一节日的对比");
+        compare = null;
+      }
+      range = new TimeSpec.TimeRange(range.relative(), range.n(), range.start(), range.end());
+    }
+    return new LayoutTime(grain, range, compare);
+  }
+
+  /** What a kind of day is called in titles and notes. */
+  public static String says(String days) {
+    return switch (days) {
+      case TimeSpec.WORKDAY -> "工作日";
+      case TimeSpec.OFFDAY -> "休息日";
+      default -> "法定节假日";
+    };
   }
 
   private static String says(SemanticQuery.Derived d) {

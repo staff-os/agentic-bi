@@ -101,7 +101,8 @@ public record QuestionFrame(
             extra.either() && filters.size() == 2,
             extra.rows(),
             metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
-            extra.detail());
+            extra.detail(),
+            extra.days());
   }
 
   /** Every dimension the figures are limited by. */
@@ -293,17 +294,18 @@ public record QuestionFrame(
       return listed(detail);
     }
     TimeSpec time =
-        range == null && dates == null && grain == null && compare == null
+        range == null && dates == null && grain == null && compare == null && extra.days() == null
             ? null
             : new TimeSpec(
                 null,
                 grain,
                 dates != null
-                    ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                    ? dates.range()
                     : range == null ? null : TimeSpec.TimeRange.relative(range, n),
                 compare == null ? List.of() : List.of(compare),
                 null,
-                null);
+                null,
+                extra.days());
     List<OrderBy> order = new ArrayList<>();
     if (top != null) {
       order.add(new OrderBy(ranking(), !ascending));
@@ -338,11 +340,12 @@ public record QuestionFrame(
             null,
             "day",
             dates != null
-                ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                ? dates.range()
                 : range == null ? null : TimeSpec.TimeRange.relative(range, n),
             List.of(),
             null,
-            null),
+            null,
+            extra.days()),
         List.of(
             top == null ? new OrderBy("period", true) : new OrderBy(detail.measure(), !ascending)),
         top,
@@ -475,6 +478,18 @@ public record QuestionFrame(
     if (dates != null) {
       m.put("start", dates.start().toString());
       m.put("end", dates.end().toString());
+      Dates.Holiday holiday = dates.holiday();
+      if (holiday != null) {
+        Map<String, Object> h = new LinkedHashMap<>();
+        h.put("name", holiday.name());
+        h.put("year", holiday.year());
+        Dates before = holiday.lastYear();
+        if (before != null) {
+          h.put("start", before.start().toString());
+          h.put("end", before.end().toString());
+        }
+        m.put("holiday", h);
+      }
     }
     if (range != null) {
       m.put("range", range);
@@ -528,7 +543,7 @@ public record QuestionFrame(
         values(m.get("excluded")),
         thresholds,
         m.get("start") instanceof String s && m.get("end") instanceof String e
-            ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
+            ? new Dates(LocalDate.parse(s), LocalDate.parse(e), holiday(m.get("holiday")))
             : null,
         m.get("range") instanceof String r ? r : null,
         m.get("n") instanceof Number c ? Integer.valueOf(c.intValue()) : null,
@@ -542,6 +557,17 @@ public record QuestionFrame(
         by,
         List.of(),
         Extra.fromMap(m.get("extra")));
+  }
+
+  private static Dates.@Nullable Holiday holiday(@Nullable Object raw) {
+    return raw instanceof Map<?, ?> h && h.get("year") instanceof Number year
+        ? new Dates.Holiday(
+            String.valueOf(h.get("name")),
+            year.intValue(),
+            h.get("start") instanceof String s && h.get("end") instanceof String e
+                ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
+                : null)
+        : null;
   }
 
   private static Map<String, List<String>> values(@Nullable Object raw) {
@@ -654,7 +680,7 @@ public record QuestionFrame(
         values(q.filters(), "eq", "in"),
         values(q.filters(), "ne", "not_in"),
         thresholds(q),
-        r == null || r.start() == null || r.end() == null ? null : new Dates(r.start(), r.end()),
+        Dates.of(r),
         r == null ? null : r.relative(),
         r == null ? null : r.n(),
         t == null ? null : t.grain(),
@@ -664,6 +690,6 @@ public record QuestionFrame(
         ranked && q.limit() != null && !order.get(0).desc(),
         by,
         understood,
-        Extra.NONE);
+        Extra.NONE.withDays(t == null ? null : t.days()));
   }
 }

@@ -3,6 +3,7 @@ import { Check, ClipboardCheck, MessageSquareWarning, RotateCcw, Sparkles, X } f
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { HintGovernance } from './HintGovernance'
+import { HolidaySettings } from './HolidaySettings'
 import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
 import { formatTime } from '../lib/datasource'
 import { percent, type CaliberReview } from '../lib/metrics'
@@ -357,6 +358,7 @@ export function StewardView({
             <>
               <FeedbackList onAsk={onAsk} onPublished={() => setPublishes((n) => n + 1)} />
               <VerifiedQuestionList key={publishes} />
+              <HolidaySettings />
             </>
           )}
         </>
