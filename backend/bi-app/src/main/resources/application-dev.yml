@@ -37,6 +37,7 @@ bi:
         negative: [付款的顾客人数, 回头客再次购买的概率]
   # 仅演示租户加载这些建议。用户确认后，仍按指标自身的口径和权限计算。
   hints:
+    mode: ACTIVE
     entries:
       - tenant: t1
         domain: trade

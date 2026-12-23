@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest'
-import { lines, problem, canApprove, type Proposal, type Workspace, type HintReplay } from './hints'
+import {
+  availableTopics,
+  rate,
+  lines,
+  problem,
+  canApprove,
+  type Proposal,
+  type Workspace,
+  type HintReplay,
+} from './hints'
 
 const concept = {
   id: '',
@@ -31,4 +40,14 @@ it('只允许另一人审批本版本匹配且通过的运行', () => {
   expect(canApprove(proposal, workspace, { ...replay, id: 'old' })).toBe(false)
   expect(canApprove(proposal, workspace, { ...replay, passed: false })).toBe(false)
   expect(canApprove(proposal, workspace)).toBe(false)
+})
+
+it('组合主题与指标量纲一致，空样本不展示伪造的百分比', () => {
+  expect(availableTopics('CNY')).toEqual(['TRADE', 'REFUND'])
+  expect(availableTopics('件')).toEqual(['STOCK'])
+  expect(availableTopics('%')).toEqual(['CONVERSION'])
+  expect(availableTopics('单')).toEqual(['TRADE'])
+  expect(availableTopics('秒')).toEqual([])
+  expect(rate(0, 0)).toBe('—')
+  expect(rate(1, 3)).toBe('33.3%')
 })

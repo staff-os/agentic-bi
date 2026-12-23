@@ -4,6 +4,8 @@ spring:
     username: sa
     password: ""
 bi:
+  hints:
+    mode: SHADOW
   security:
     jwt-secret: test-only-secret-change-me-0123456789abcdef
   limits:

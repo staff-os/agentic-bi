@@ -216,7 +216,7 @@ public final class AgentService {
     if (!limited.isEmpty()) {
       said.put("datasets", limited);
     }
-    events.append(sessionId, EventType.USER_MESSAGE, said);
+    SessionEvent user = events.append(sessionId, EventType.USER_MESSAGE, said);
     try {
       String text =
           choice != null && !"value".equals(choice.kind())
@@ -225,7 +225,7 @@ public final class AgentService {
       var result = dialogue.handle(sessionId, text, scope, how);
       if (result.intent() == Intent.QUERY) {
         answer(
-            sessionId,
+            user,
             result.text(),
             scope,
             new Turn(result.previous(), choice),
@@ -292,12 +292,13 @@ public final class AgentService {
   }
 
   private void answer(
-      String sessionId,
+      SessionEvent user,
       String message,
       Scope scope,
       Turn turn,
       List<String> datasets,
       String modelId) {
+    String sessionId = user.sessionId();
     SemanticModel model = semantics.current();
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
@@ -373,7 +374,10 @@ public final class AgentService {
             ? List.of()
             : suggestions.forAnswer(
                 frame, model, scope, f -> planning.answerable(f, model, scope)));
-    events.append(sessionId, EventType.ANSWER, payload);
+    var answer = events.append(sessionId, EventType.ANSWER, payload);
+    if (turn.choice() != null) {
+      events.recordSelection(user, answer, turn.choice());
+    }
     events.append(sessionId, EventType.TURN_DONE, Map.of());
   }
 
@@ -399,7 +403,10 @@ public final class AgentService {
     payload.put("text", c.text());
     payload.put("original", original);
     payload.put("options", c.options());
-    events.append(sessionId, EventType.CLARIFICATION, payload);
+    var event = events.append(sessionId, EventType.CLARIFICATION, payload);
+    if (c.recall() != null) {
+      events.recordRecall(event, c.recall());
+    }
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
   }
 

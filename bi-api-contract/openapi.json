@@ -853,6 +853,19 @@
         },
         "type" : "object"
       },
+      "Change" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -1070,6 +1083,10 @@
           },
           "source" : {
             "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1159,6 +1176,43 @@
           }
         },
         "required" : [ "question" ],
+        "type" : "object"
+      },
+      "Counts" : {
+        "properties" : {
+          "adopted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "changed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "checks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "composed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "disputed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "hits" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "rated" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "CreateDashboardRequest" : {
@@ -1938,6 +1992,10 @@
             "type" : "array"
           },
           "source" : {
+            "type" : "string"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
             "type" : "string"
           }
         },
@@ -3184,6 +3242,24 @@
             "type" : "string"
           },
           "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Mapping" : {
+        "properties" : {
+          "metric" : {
+            "type" : "string"
+          },
+          "phrases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "topic" : {
+            "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
             "type" : "string"
           }
         },
@@ -5371,6 +5447,32 @@
         },
         "type" : "object"
       },
+      "RuntimeView" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "configured" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Mapping"
+            },
+            "type" : "array"
+          },
+          "counts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Counts"
+            },
+            "type" : "array"
+          },
+          "setting" : {
+            "$ref" : "#/components/schemas/Setting"
+          },
+          "tenant" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Sample" : {
         "properties" : {
           "after" : {
@@ -5638,6 +5740,30 @@
           },
           "session" : {
             "$ref" : "#/components/schemas/Session"
+          }
+        },
+        "type" : "object"
+      },
+      "Setting" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "previous" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -6221,6 +6347,12 @@
       "Target" : {
         "properties" : {
           "caliber" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "domainName" : {
             "type" : "string"
           },
           "key" : {
@@ -6907,6 +7039,9 @@
               "$ref" : "#/components/schemas/Proposal"
             },
             "type" : "array"
+          },
+          "runtime" : {
+            "$ref" : "#/components/schemas/RuntimeView"
           },
           "user" : {
             "type" : "string"
@@ -12978,6 +13113,61 @@
           }
         },
         "tags" : [ "discovery-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-mode" : {
+      "put" : {
+        "operationId" : "changeHintMode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Change"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Setting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
+      }
+    },
+    "/api/v1/semantic/hint-mode/rollback" : {
+      "post" : {
+        "operationId" : "rollbackHintMode",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Setting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "hint-governance-controller" ]
       }
     },
     "/api/v1/semantic/hint-proposals" : {

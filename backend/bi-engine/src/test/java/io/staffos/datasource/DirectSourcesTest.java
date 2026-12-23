@@ -38,7 +38,8 @@ class DirectSourcesTest {
 
   @Container
   static final ClickHouseContainer CLICKHOUSE =
-      new ClickHouseContainer("clickhouse/clickhouse-server:24.8");
+      new ClickHouseContainer("clickhouse/clickhouse-server:24.8")
+          .withEnv("CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT", "1");
 
   private DataSourceService service;
 

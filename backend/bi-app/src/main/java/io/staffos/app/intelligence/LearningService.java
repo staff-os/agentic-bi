@@ -152,7 +152,7 @@ public class LearningService {
         .filter(m ->
             source.limits().isEmpty() || source.limits().containsAll(model.datasetsOf(m.key())))
         .filter(m -> HintGovernance.unit(m) != null && SemanticSearch.queryable(model, m, scope))
-        .map(m -> new Target(m.key(), m.name(), m.defaultCaliber(), m.unit()))
+        .map(m -> Target.of(m, model))
         .toList();
   }
 

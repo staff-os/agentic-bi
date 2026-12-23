@@ -60,6 +60,8 @@
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
 
+修改业务词义后台时另跑 HintRuntimeTest、HintGovernanceApiTest、ApiContractTest、`@hint-runtime` 和 `@hint-governance`，核对在线切换、版本冲突、跨租户隔离、反馈改评、会话删除及 `tenant-active.md`、`tenant-restored.md`。模式回退只切换租户设置，恢复映射仍须新提案和双人审批。
+
 修改业务词义建议时回归 HintResolverTest、QuestionEvaluationTest、`@hints` 和 `@metric-access`。同时核对 `rules.md`、`literal.md`、`ontology.md`、`changes.txt` 和 `hints.md`。组合召回另查 `transfer-oov`、`novel` 与 `holdout`，核对词表未命中、真实点选、反例和逐题回退。影子模式须保留原回复。冻结题集及摘要禁止按结果修改，新增问法独立标注。运行方法见[业务词义评测](docs/design/ontology-evaluation.md)。
 
 修改看板取数、行数上限或结果缓存时，回归 DashboardRowsTest、DashboardApiTest、MonitorServiceTest、dashboard.test.ts 和 @dashboard-rows。看板按组件上限取整页数据，问数预览行数保持不变。

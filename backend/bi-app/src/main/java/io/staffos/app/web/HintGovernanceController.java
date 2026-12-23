@@ -5,6 +5,7 @@ import io.staffos.app.intelligence.HintGovernance.DraftRequest;
 import io.staffos.app.intelligence.HintGovernance.HintReviewRequest;
 import io.staffos.app.intelligence.HintGovernance.RestoreRequest;
 import io.staffos.app.intelligence.HintGovernance.Workspace;
+import io.staffos.app.intelligence.HintRuntime;
 import io.staffos.app.intelligence.HintStore.HintReplay;
 import io.staffos.app.intelligence.HintStore.Proposal;
 import io.staffos.app.intelligence.HintStore.Release;
@@ -25,8 +26,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class HintGovernanceController {
   private final HintGovernance governance;
 
-  public HintGovernanceController(HintGovernance governance) {
+  private final HintRuntime runtime;
+
+  public HintGovernanceController(HintGovernance governance, HintRuntime runtime) {
     this.governance = governance;
+    this.runtime = runtime;
+  }
+
+  @Audited("hint.mode")
+  @PutMapping("/hint-mode")
+  public HintRuntime.Setting changeHintMode(@RequestBody HintRuntime.Change request) {
+    return runtime.update(CurrentScope.get(), request);
+  }
+
+  @Audited("hint.rollback")
+  @PostMapping("/hint-mode/rollback")
+  public HintRuntime.Setting rollbackHintMode(@RequestParam long revision) {
+    return runtime.rollback(CurrentScope.get(), revision);
   }
 
   @GetMapping("/hint-proposals")

@@ -21,6 +21,7 @@ import io.staffos.app.intelligence.EmbeddingSettings;
 import io.staffos.app.intelligence.GraphAssist;
 import io.staffos.app.intelligence.GraphIndex;
 import io.staffos.app.intelligence.HintGovernance;
+import io.staffos.app.intelligence.HintRuntime;
 import io.staffos.app.intelligence.HintStore;
 import io.staffos.app.intelligence.LearningService;
 import io.staffos.app.intelligence.SemanticHintIndex;
@@ -96,6 +97,7 @@ class QuestionEvaluationTest {
   @Autowired LearningService learning;
   @Autowired HintGovernance governance;
   @Autowired HintStore hintStore;
+  @Autowired HintRuntime runtime;
 
   /** 固定同一批业务题，只改变租户已发布词义，逐题核对两轮学习没有损伤既有能力。 */
   @Test
@@ -194,6 +196,31 @@ class QuestionEvaluationTest {
         .as("已经修好的题目，请删掉题集里的 known")
         .extracting(r -> r.q().id())
         .isEmpty();
+  }
+
+  /** 在同一个应用里在线切换并回退，逐题核对后台开关真正影响的问数结果。 */
+  @Test
+  void tenantModeChangesTheLiveParser() throws Exception {
+    var admin = DemoModel.admin("eval-admin");
+    var before = governance.workspace(admin).runtime().setting();
+    assertThat(before.mode()).isEqualTo(HintSettings.Mode.SHADOW);
+    var enabled =
+        runtime.update(admin, new HintRuntime.Change(before.revision(), HintSettings.Mode.ACTIVE));
+    try {
+      List<Row> rows = run("rules", "租户在线启用", agent, parser, "tenant-active");
+      assertThat(rows).hasSizeGreaterThanOrEqualTo(307);
+      assertThat(rows.stream().filter(row -> !row.correct()).map(row -> row.q().id())).isEmpty();
+    } finally {
+      runtime.rollback(admin, enabled.revision());
+    }
+    var restored = run("rules", "回退到影子模式", agent, parser, "tenant-restored");
+    assertThat(restored.stream().filter(row -> !row.correct()).map(row -> row.q().id()))
+        .containsExactlyElementsOf(
+            restored.stream()
+                .filter(row -> row.q().known() != null)
+                .map(row -> row.q().id())
+                .toList());
+    assertThat(restored).noneMatch(row -> row.verdict().outcome() == Scorer.Outcome.WRONG_ANSWER);
   }
 
   /** Measures the deployment model; set BI_PLATFORM_LLM_ENABLED and the BI_LLM_* variables too. */
@@ -634,16 +661,16 @@ class QuestionEvaluationTest {
 
   private Discovery graphDiscovery(
       HintSettings.Mode hints, GraphAssistSettings.Mode assist, SimpleMeterRegistry meters) {
-    return new Discovery(
-        semantics,
-        vectors,
-        new GraphIndex("", "", ""),
-        new HintSettings(hints, settings.entries()),
-        queries,
-        meters,
-        null,
-        null,
-        new GraphAssist(new GraphAssistSettings(assist), queries, meters));
+    var discovery =
+        new Discovery(
+            semantics,
+            vectors,
+            new GraphIndex("", "", ""),
+            new HintSettings(hints, settings.entries()),
+            queries,
+            meters);
+    discovery.setGraphAssist(new GraphAssist(new GraphAssistSettings(assist), queries, meters));
+    return discovery;
   }
 
   private AgentService service(Discovery discovery) {

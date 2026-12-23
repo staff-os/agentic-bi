@@ -30,8 +30,9 @@ public class Discovery {
   private final GraphIndex graphIndex;
   private final @Nullable Hints hints;
   private final @Nullable HintStore published;
+  private final @Nullable HintRuntime runtime;
   private final List<Hint> configured;
-  private final @Nullable GraphAssist assist;
+  private @Nullable GraphAssist assist;
 
   private record Hints(
       HintSettings.Mode mode,
@@ -44,7 +45,8 @@ public class Discovery {
         SemanticModel model,
         Scope scope,
         boolean remote,
-        CatalogGraph graph) {
+        CatalogGraph graph,
+        boolean observe) {
       try {
         var decision = resolver.resolve(baseline, q, model, scope);
         if (remote
@@ -71,7 +73,14 @@ public class Discovery {
                 "changed",
                 Boolean.toString(!baseline.options().equals(decision.reply().options())))
             .increment();
-        return mode == HintSettings.Mode.ACTIVE ? decision.reply() : baseline;
+        var shown = mode == HintSettings.Mode.ACTIVE ? decision.reply() : baseline;
+        return observe
+            ? shown.observed(
+                new ParseOutcome.Recall(
+                    mode.name(),
+                    decision.status(),
+                    !baseline.options().equals(decision.reply().options())))
+            : shown;
       } catch (RuntimeException ex) {
         meters.counter("bi.hints.failures", "mode", mode.name()).increment();
         return baseline;
@@ -126,18 +135,15 @@ public class Discovery {
       MeterRegistry meters,
       @Nullable SemanticHintIndex index,
       @Nullable HintStore published,
-      @Nullable GraphAssist assist) {
+      @Nullable HintRuntime runtime) {
     this(
         models,
         vectors,
         graphIndex,
-        settings.mode() == HintSettings.Mode.OFF
-            ? null
-            : new Hints(
-                settings.mode(), new HintResolver(settings.entries(), queries), meters, index),
+        new Hints(settings.mode(), new HintResolver(settings.entries(), queries), meters, index),
         published,
         settings.entries(),
-        assist);
+        runtime);
   }
 
   private Discovery(
@@ -147,14 +153,20 @@ public class Discovery {
       @Nullable Hints hints,
       @Nullable HintStore published,
       List<Hint> configured,
-      @Nullable GraphAssist assist) {
-    this.assist = assist;
+      @Nullable HintRuntime runtime) {
+    this.runtime = runtime;
     this.published = published;
     this.configured = configured;
     this.hints = hints;
     this.models = models;
     this.vectors = vectors;
     this.graphIndex = graphIndex;
+  }
+
+  /** 图谱辅助可以缺省，未设置时候选与原来一致。 */
+  @Autowired(required = false)
+  public void setGraphAssist(GraphAssist graphAssist) {
+    this.assist = graphAssist;
   }
 
   public record MetricMatch(
@@ -302,26 +314,31 @@ public class Discovery {
     if (hints == null) {
       return baseline;
     }
-    var current = hints;
-    if (published != null) {
-      try {
-        var entries = published.current(scope.tenant());
-        if (!entries.isEmpty()) {
-          current =
-              new Hints(
-                  hints.mode(),
-                  hints.resolver().withAdditional(entries),
-                  hints.meters(),
-                  hints.index());
-        } else if (configured.isEmpty()) {
-          return baseline;
-        }
-      } catch (RuntimeException ex) {
-        hints.meters().counter("bi.hints.read.failures").increment();
+    try {
+      var mode = runtime == null ? hints.mode() : runtime.current(scope.tenant()).mode();
+      if (mode == HintSettings.Mode.OFF) {
         return baseline;
       }
+      var entries = published == null ? List.<Hint>of() : published.current(scope.tenant());
+      if (entries.isEmpty()
+          && configured.stream().noneMatch(h -> h.tenant().equals(scope.tenant()))) {
+        return baseline;
+      }
+      var resolver =
+          entries.isEmpty() ? hints.resolver() : hints.resolver().withAdditional(entries);
+      return new Hints(mode, resolver, hints.meters(), hints.index())
+          .apply(
+              baseline,
+              q,
+              model,
+              scope,
+              allowRemote && !matches.degraded(),
+              graph,
+              runtime != null);
+    } catch (RuntimeException ex) {
+      hints.meters().counter("bi.hints.read.failures").increment();
+      return baseline;
     }
-    return current.apply(baseline, q, model, scope, allowRemote && !matches.degraded(), graph);
   }
 
   /** 回放仅使用内存目录和本地词向量，不写外部索引，不调用模型。 */
