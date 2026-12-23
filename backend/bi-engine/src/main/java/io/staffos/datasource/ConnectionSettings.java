@@ -104,6 +104,13 @@ public record ConnectionSettings(
         && java.util.Objects.equals(username, other.username);
   }
 
+  /** The same account on the same server, so a password saved for one is meant for the other. */
+  public boolean sameAccount(ConnectionSettings other) {
+    return java.util.Objects.equals(host, other.host)
+        && java.util.Objects.equals(port, other.port)
+        && java.util.Objects.equals(username, other.username);
+  }
+
   private static @Nullable String trim(@Nullable String s) {
     if (s == null) {
       return null;

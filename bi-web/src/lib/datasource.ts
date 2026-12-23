@@ -321,6 +321,15 @@ export function validateForm(form: FormState, type: TypeView, editing: boolean):
   return e
 }
 
+/**
+ * Whether the form still points to the server and account the stored password belongs to. The
+ * server refuses to use it anywhere else, so it has to be typed again.
+ */
+export function storedPasswordFits(form: FormState, saved: DataSourceView): boolean {
+  const before = formFrom(saved)
+  return (['host', 'port', 'username'] as const).every((k) => form[k].trim() === before[k].trim())
+}
+
 /** Identifies what was tested, so saving needs a passing test of exactly these settings. */
 export function connectionFingerprint(form: FormState): string {
   return JSON.stringify([

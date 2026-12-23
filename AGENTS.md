@@ -34,6 +34,10 @@
 - 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
+## 数据源连接
+
+修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。
+
 ## 文件导入与经营周报
 
 涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。

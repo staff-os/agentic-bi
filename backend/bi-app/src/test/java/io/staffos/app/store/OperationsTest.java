@@ -49,6 +49,7 @@ class OperationsTest {
             new ClassPathResource("db/migration/V14__operations.sql"),
             new ClassPathResource("db/migration/V15__workflows.sql"),
             new ClassPathResource("db/migration/V6__permissions.sql"),
+            new ClassPathResource("db/migration/V7__freshness.sql"),
             new ClassPathResource("db/migration/V19__enterprise.sql"),
             new ClassPathResource("db/migration/V22__report_push.sql"))
         .execute(db);
@@ -262,6 +263,120 @@ class OperationsTest {
                       "file", "bad.csv", "text/csv", csv.getBytes(StandardCharsets.UTF_8))))
           .isInstanceOf(BiException.class);
     }
+  }
+
+  @Test
+  void excelKeepsTheTimeOfDay() throws Exception {
+    var sheet = FileSources.parse(orders("2026-12-09T10:30", "2026-12-10T00:00"));
+    assertThat(sheet.rows().get(0).getFirst()).isEqualTo("2026-12-09 10:30:00");
+    assertThat(sheet.rows().get(1).getFirst()).isEqualTo("2026-12-10");
+    assertThat(sheet.types()).containsExactly("TIMESTAMP", "DECIMAL(38,12)");
+    assertThat(FileSources.parse(orders("2026-12-09T00:00")).types().getFirst()).isEqualTo("DATE");
+    // CSV 与 Excel 使用同一规则，便于两种格式互相更新
+    assertThat(csv("时间,数量\n2026-12-09 10:30,1\n2026-12-10,2").types().getFirst())
+        .isEqualTo("TIMESTAMP");
+    assertThat(csv("时间,数量\n2026-12-09 25:30,1").types().getFirst()).startsWith("VARCHAR");
+    assertThat(csv("时间,数量\n2026-12-09 10:30,1\n未知,2").types().getFirst()).startsWith("VARCHAR");
+  }
+
+  @Test
+  void updatesFollowTheColumnTypesOfTheFirstImport() throws Exception {
+    var files = new FileSources(jdbc, json, new JdbcFreshnessStore(jdbc));
+    try {
+      store("timed", csv("时间,数量\n2026-12-09 10:30:00,1"));
+      update(files, "timed", 1, "时间,数量\n2026-12-10 08:15:30,2\n2026-12-11,3");
+      assertThat(column(files, "timed")).containsExactly("2026-12-10T08:15:30", "2026-12-11T00:00");
+
+      store("dated", csv("时间,数量\n2026-12-09,1"));
+      assertThatThrownBy(() -> update(files, "dated", 1, "时间,数量\n2026-12-10 08:15:30,2"))
+          .hasMessageContaining("新数据包含时间");
+      assertThat(column(files, "dated")).containsExactly("2026-12-09");
+
+      // 识别时间之前导入的快照没有保存列类型：日期列继续按日期更新，时间文本仍是文本
+      store(
+          "legacy",
+          new FileSources.Sheet(List.of("时间", "数量"), List.of(List.of("2026-12-09", "1")), null));
+      update(files, "legacy", 1, "时间,数量\n2026-12-10 08:15:30,2");
+      update(files, "legacy", 2, "时间,数量\n2026-12-11 09:00:00,3");
+      assertThat(column(files, "legacy")).containsExactly("2026-12-11");
+      store(
+          "text",
+          new FileSources.Sheet(
+              List.of("时间", "数量"), List.of(List.of("2026-12-09 10:30:00", "1")), null));
+      update(files, "text", 1, "时间,数量\n2026-12-10 08:15:30,2");
+      assertThat(column(files, "text")).containsExactly("2026-12-10 08:15:30");
+    } finally {
+      files.close();
+    }
+  }
+
+  private final JsonMapper json = JsonMapper.builder().build();
+
+  private void store(String key, FileSources.Sheet sheet) {
+    jdbc.sql(
+            "INSERT INTO data_source(ds_key,tenant,name,type,settings,built_in,status,created_by,"
+                + "created_at,updated_by,updated_at,version) VALUES(?,'t',?,'FILE',?,FALSE,'OK',"
+                + "'sam',CURRENT_TIMESTAMP,'sam',CURRENT_TIMESTAMP,1)")
+        .params(key, key, "{\"database\":\"" + key + "\"}")
+        .update();
+    String payload = json.writeValueAsString(sheet);
+    if (sheet.types() == null) {
+      payload = payload.replace(",\"types\":null", "");
+      assertThat(payload).doesNotContain("types");
+    }
+    jdbc.sql("INSERT INTO file_source(ds_key,token,payload) VALUES(?,?,?)")
+        .params(key, key, payload)
+        .update();
+  }
+
+  private static void update(FileSources files, String key, long version, String text) {
+    files.refresh(
+        new FileSources.Target(key, key, version),
+        "orders.csv",
+        text.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static List<String> column(FileSources files, String key) {
+    return JdbcClient.create(files.pool(key))
+        .sql("SELECT field_1 FROM uploaded_data ORDER BY field_2")
+        .query((rs, i) -> {
+          Object v = rs.getObject(1);
+          return v instanceof java.sql.Timestamp t
+              ? t.toLocalDateTime().toString()
+              : String.valueOf(v);
+        })
+        .list();
+  }
+
+  private static MockMultipartFile orders(String... times) throws Exception {
+    try (var book = new XSSFWorkbook();
+        var buf = new ByteArrayOutputStream()) {
+      var tab = book.createSheet();
+      var header = tab.createRow(0);
+      header.createCell(0).setCellValue("时间");
+      header.createCell(1).setCellValue("数量");
+      var style = book.createCellStyle();
+      style.setDataFormat(book.createDataFormat().getFormat("yyyy-mm-dd hh:mm"));
+      for (int i = 0; i < times.length; i++) {
+        var row = tab.createRow(i + 1);
+        var cell = row.createCell(0);
+        cell.setCellValue(java.time.LocalDateTime.parse(times[i]));
+        cell.setCellStyle(style);
+        row.createCell(1).setCellValue(i + 1);
+      }
+      book.write(buf);
+      return new MockMultipartFile(
+          "file", "orders.xlsx", "application/octet-stream", buf.toByteArray());
+    }
+  }
+
+  private static MockMultipartFile csvFile(String text) {
+    return new MockMultipartFile(
+        "file", "orders.csv", "text/csv", text.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static FileSources.Sheet csv(String text) {
+    return FileSources.parse(csvFile(text));
   }
 
   @Test

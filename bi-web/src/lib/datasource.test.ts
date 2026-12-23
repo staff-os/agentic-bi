@@ -9,6 +9,7 @@ import {
   parseParams,
   refreshResultText,
   refreshScheduleText,
+  storedPasswordFits,
   syncText,
   toDraft,
   validateForm,
@@ -157,6 +158,10 @@ describe('datasource forms', () => {
     const form = formFrom(view)
     expect(form).toMatchObject({ password: '', sslMode: 'REQUIRED', params: 'serverTimezone=UTC' })
     expect(form.connectTimeoutSeconds).toBe('10')
+    expect(storedPasswordFits({ ...form, database: 'other', host: ' h ' }, view)).toBe(true)
+    expect(storedPasswordFits({ ...form, host: 'elsewhere' }, view)).toBe(false)
+    expect(storedPasswordFits({ ...form, port: '3307' }, view)).toBe(false)
+    expect(storedPasswordFits({ ...form, username: 'root' }, view)).toBe(false)
     expect(formFrom({ ...view, settings: { params: {} } })).toMatchObject({
       host: '',
       port: '',

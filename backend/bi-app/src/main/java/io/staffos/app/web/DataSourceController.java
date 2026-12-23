@@ -16,10 +16,10 @@ import io.staffos.datasource.Usage;
 import io.staffos.governance.audit.AuditRecord;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.modeling.PreviewMasks;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -336,23 +336,9 @@ public class DataSourceController {
       @PathVariable String key, @RequestParam String schema, @RequestParam String name) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
-    Set<String> masked = new HashSet<>();
-    if (service.get(scope.tenant(), key).type() == DataSourceType.FILE) {
-      for (var column : service.table(scope.tenant(), key, schema, name).columns()) {
-        if (column.remarks() != null
-            && io.staffos.modeling.FieldInference.fileSensitivity(column.remarks())
-                > scope.clearance()) {
-          masked.add(column.name());
-        }
-      }
-    }
-    semantics
-        .current()
-        .table(key, name)
-        .ifPresent(t ->
-            t.columns().stream()
-                .filter(c -> c.sensitivity() > scope.clearance())
-                .forEach(c -> masked.add(c.name().toLowerCase(Locale.ROOT))));
+    var type = service.get(scope.tenant(), key).type();
+    var table = service.table(scope.tenant(), key, schema, name);
+    Set<String> masked = PreviewMasks.of(semantics.current(), key, type, table, scope.clearance());
     return service.preview(scope.tenant(), key, schema, name, masked);
   }
 

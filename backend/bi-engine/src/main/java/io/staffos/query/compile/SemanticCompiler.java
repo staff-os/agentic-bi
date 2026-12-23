@@ -472,7 +472,10 @@ public final class SemanticCompiler {
       items.add(new Sql().add(f.expr() + " AS " + d.column()));
     }
     if (grain != null) {
-      String bucket = ctx.dialect().bucket(timeField.expr(), grain);
+      // Detail rows keep the exact time; grouped rows are per calendar day or longer.
+      String day =
+          ctx.query().detailRows() ? timeField.expr() : TimeColumn.day(timeField, timeField.expr());
+      String bucket = ctx.dialect().bucket(day, grain);
       groupBy.add(bucket);
       items.add(new Sql().add(bucket + " AS period"));
     }
@@ -499,11 +502,7 @@ public final class SemanticCompiler {
       select.add(i == 0 ? "" : ", ").add(items.get(i));
     }
     Sql where =
-        new Sql()
-            .add(" WHERE " + timeField.expr() + " BETWEEN ")
-            .param(br.period().start())
-            .add(" AND ")
-            .param(br.period().end());
+        new Sql().add(" WHERE ").add(TimeColumn.inPeriod(timeField, timeField.expr(), br.period()));
     FilterNode filters = ctx.query().filters();
     if (filters != null) {
       where.add(" AND ").add(filter(ctx, filters, ds, aliases));
@@ -584,19 +583,15 @@ public final class SemanticCompiler {
     Sql sql =
         new Sql()
             .add(
-                timeField.expr()
-                    + " IN (SELECT MAX(x."
-                    + col
+                TimeColumn.day(timeField, timeField.expr())
+                    + " IN (SELECT MAX("
+                    + TimeColumn.day(timeField, "x." + col)
                     + ") FROM "
                     + ds.fromSource()
-                    + " x WHERE x."
-                    + col
-                    + " BETWEEN ")
-            .param(p.start())
-            .add(" AND ")
-            .param(p.end());
+                    + " x WHERE ")
+            .add(TimeColumn.inPeriod(timeField, "x." + col, p));
     if (grain != null) {
-      sql.add(" GROUP BY " + ctx.dialect().bucket("x." + col, grain));
+      sql.add(" GROUP BY " + ctx.dialect().bucket(TimeColumn.day(timeField, "x." + col), grain));
     }
     return sql.add(")");
   }

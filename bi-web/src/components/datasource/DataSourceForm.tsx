@@ -6,6 +6,7 @@ import {
   connectionFingerprint,
   emptyForm,
   formFrom,
+  storedPasswordFits,
   toDraft,
   validateForm,
   type DataSourceView,
@@ -152,7 +153,7 @@ function FileForm({ onCancel, onSaved }: Pick<Props, 'onCancel' | 'onSaved'>) {
             </div>
             <Field
               label="选择文件"
-              hint="支持 UTF-8 CSV、XLSX 和 XLS，读取首个工作表。首行为唯一列名，日期用 YYYY-MM-DD。"
+              hint="支持 UTF-8 CSV、XLSX 和 XLS，读取首个工作表。首行为唯一列名，日期用 YYYY-MM-DD，带时间时用 YYYY-MM-DD HH:mm:ss。"
             >
               {(id, h) => (
                 <input
@@ -278,6 +279,13 @@ function ConnectionForm({
     return Object.keys(e).length === 0
   }
 
+  const fail = (e: unknown) => {
+    if (e instanceof ApiError && typeof e.details.field === 'string') {
+      setErrors({ [e.details.field]: e.message })
+    }
+    setFailure((e as Error).message)
+  }
+
   const runTest = async () => {
     setFailure(null)
     if (!check()) return
@@ -286,7 +294,7 @@ function ConnectionForm({
       const result = await api.dataSources.testDraft(toDraft(form, type), editing?.key)
       setTest({ result, fingerprint })
     } catch (e) {
-      setFailure((e as Error).message)
+      fail(e)
     } finally {
       setBusy(null)
     }
@@ -303,10 +311,7 @@ function ConnectionForm({
         : await api.dataSources.create(draft)
       onSaved(saved)
     } catch (e) {
-      if (e instanceof ApiError && typeof e.details.field === 'string') {
-        setErrors({ [e.details.field]: e.message })
-      }
-      setFailure((e as Error).message)
+      fail(e)
     } finally {
       setBusy(null)
     }
@@ -380,7 +385,11 @@ function ConnectionForm({
               {text('username', '用户名', { hint: '建议使用只读账号' })}
               {text('password', '密码', {
                 type: 'password',
-                placeholder: editing?.hasPassword ? '已保存，留空则不修改' : '',
+                placeholder: !editing?.hasPassword
+                  ? ''
+                  : storedPasswordFits(form, editing)
+                    ? '已保存，留空则不修改'
+                    : '主机、端口或用户名已修改，请重新输入',
               })}
             </div>
           </fieldset>
