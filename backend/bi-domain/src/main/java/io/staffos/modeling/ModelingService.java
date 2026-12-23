@@ -395,6 +395,11 @@ public final class ModelingService {
     return AutoModeler.open(scope, r, draft, source, dataSources, semantics.current(), store);
   }
 
+  /** 按问题里提到的字段推荐还没有采用的关联，见 {@link RelationHints}。 */
+  public List<RelationHints.Hint> relationHints(Scope scope, List<String> datasets, String text) {
+    return new RelationHints(dataSources, store, semantics).find(scope, datasets, text);
+  }
+
   /** 关联检查始终基于当前源数据。 */
   public JoinCheck checkJoin(String tenant, String key, DatasetSpec draft, JoinSpec join) {
     DataSourceRecord source = sourceOf(tenant, key, draft);

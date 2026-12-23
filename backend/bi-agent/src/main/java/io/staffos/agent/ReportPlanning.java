@@ -1,5 +1,6 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.Extra;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.tool.Fmt;
 import io.staffos.common.BiException;
@@ -205,7 +206,8 @@ final class ReportPlanning {
             null,
             null,
             false,
-            List.of()),
+            List.of(),
+            Extra.NONE),
         model,
         scope);
   }

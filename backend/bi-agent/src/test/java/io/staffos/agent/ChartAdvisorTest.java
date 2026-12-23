@@ -34,7 +34,8 @@ class ChartAdvisorTest {
     assertThat(advisor.advise(line).series()).isEqualTo("area");
     assertThat(advisor.advise(line).percent()).isTrue();
     QueryResult table =
-        run("{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"area\",\"channel\"]}");
+        run(
+            "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"area\",\"channel\"]}");
     assertThat(advisor.advise(table).type()).isEqualTo("table");
   }
 

@@ -37,6 +37,8 @@ import org.jspecify.annotations.Nullable;
  * @param top row limit for rankings
  * @param ascending ranking direction
  * @param understood what was recognized, shown to the user
+ * @param extra requirements beyond the plain conditions: 或者, limits on single records, 比值, 连续变化,
+ *     ranking by change and details
  */
 public record QuestionFrame(
     List<String> metrics,
@@ -52,7 +54,8 @@ public record QuestionFrame(
     @Nullable String calc,
     @Nullable Integer top,
     boolean ascending,
-    List<String> understood) {
+    List<String> understood,
+    Extra extra) {
 
   /** Each group's part of the total. */
   static final String SHARE = "share";
@@ -72,6 +75,15 @@ public record QuestionFrame(
             .filter(t -> t.fits(calc))
             .toList();
     understood = io.staffos.common.Copies.list(understood);
+    // 去掉它们依赖的条件后，这些要求也不再成立。
+    extra =
+        new Extra(
+            extra.either() && filters.size() == 2,
+            extra.rows(),
+            extra.ratio() && metrics.size() == 2,
+            metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
+            compare != null && !dimensions.isEmpty() ? extra.ranked() : null,
+            extra.detail());
   }
 
   /** Every dimension the figures are limited by. */
@@ -106,7 +118,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another comparison, or none. */
@@ -125,7 +138,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another calculation, or none. */
@@ -144,7 +158,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another time grain, or none. */
@@ -163,7 +178,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with other limits. */
@@ -182,7 +198,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another ranking. */
@@ -201,7 +218,8 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        understood);
+        understood,
+        extra);
   }
 
   /** The filters as an semq/v1 filter tree, or null. */
@@ -212,11 +230,17 @@ public record QuestionFrame(
             values.size() == 1
                 ? FilterNode.leaf(dim, "eq", values.get(0))
                 : FilterNode.leaf(dim, "in", values)));
+    if (extra.either()) {
+      FilterNode any = FilterNode.or(List.copyOf(leaves));
+      leaves.clear();
+      leaves.add(any);
+    }
     excluded.forEach((dim, values) ->
         leaves.add(
             values.size() == 1
                 ? FilterNode.leaf(dim, "ne", values.get(0))
                 : FilterNode.leaf(dim, "not_in", values)));
+    extra.rows().forEach(r -> leaves.add(r.node()));
     return all(leaves);
   }
 
@@ -229,6 +253,10 @@ public record QuestionFrame(
 
   /** Builds the semq/v1 query. */
   public SemanticQuery toQuery() {
+    Extra.Detail detail = extra.detail();
+    if (detail != null) {
+      return listed(detail);
+    }
     TimeSpec time =
         range == null && dates == null && grain == null && compare == null
             ? null
@@ -242,7 +270,11 @@ public record QuestionFrame(
                 null,
                 null);
     List<OrderBy> order = new ArrayList<>();
-    if (top != null) {
+    if (extra.ranked() != null) {
+      order.add(new OrderBy(changeColumn(), !ascending));
+    } else if (extra.ratio() && grain == null && !dimensions.isEmpty()) {
+      order.add(new OrderBy(Extra.RATIO, !ascending));
+    } else if (top != null) {
       order.add(new OrderBy(metrics.get(0), !ascending));
     } else if (grain == null) {
       ordered().ifPresent(order::add);
@@ -254,11 +286,59 @@ public record QuestionFrame(
         derived(),
         dimensions.stream().map(DimensionRef::of).toList(),
         filterNode(),
-        all(thresholds.stream().map(t -> t.node(compare)).toList()),
+        all(having()),
         time,
         order,
         top,
         null);
+  }
+
+  /** 逐条列出原始记录，最近发生的在前。 */
+  private SemanticQuery listed(Extra.Detail detail) {
+    return new SemanticQuery(
+        SemanticQuery.VERSION,
+        null,
+        List.of(MetricRef.of(detail.measure())),
+        List.of(),
+        detail.columns().stream().map(DimensionRef::of).toList(),
+        filterNode(),
+        null,
+        new TimeSpec(
+            null,
+            "day",
+            dates != null
+                ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                : range == null ? null : TimeSpec.TimeRange.relative(range, n),
+            List.of(),
+            null,
+            null),
+        List.of(
+            top == null ? new OrderBy("period", true) : new OrderBy(detail.measure(), !ascending)),
+        top,
+        new SemanticQuery.Options("detail", null, "prefer", null));
+  }
+
+  private List<FilterNode> having() {
+    List<FilterNode> out = new ArrayList<>();
+    thresholds.forEach(t -> out.add(t.node(compare)));
+    Extra.Streak streak = extra.streak();
+    if (streak != null) {
+      out.add(FilterNode.leaf(streak.column(metrics.getFirst()), "eq", 1));
+    }
+    if (extra.ranked() != null) {
+      // 「下降最多」只列出确实下降的分组。
+      out.add(FilterNode.leaf(changeColumn(), ascending ? "lt" : "gt", 0));
+    }
+    return out;
+  }
+
+  private String changeColumn() {
+    String metric = metrics.getFirst();
+    return Extra.BY_AMOUNT.equals(extra.ranked())
+        ? metric + "_delta"
+        : Extra.BY_RATE.equals(extra.ranked())
+            ? metric + "_" + compare
+            : metric + "_" + compare + "_diff";
   }
 
   /** The calculated columns: 占比 or 日均 of every metric, and what the limits are on. */
@@ -268,6 +348,18 @@ public record QuestionFrame(
       metrics.forEach(m -> out.add(Threshold.derived(m, calc)));
     }
     thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
+    if (extra.ratio()) {
+      out.add(
+          new Derived(Extra.RATIO, "ratio(" + metrics.getFirst() + ", " + metrics.getLast() + ")"));
+    }
+    Extra.Streak streak = extra.streak();
+    if (streak != null) {
+      String metric = metrics.getFirst();
+      out.add(new Derived(streak.column(metric), streak.expr(metric)));
+    }
+    if (Extra.BY_AMOUNT.equals(extra.ranked())) {
+      out.add(new Derived(changeColumn(), "delta(" + metrics.getFirst() + ")"));
+    }
     return List.copyOf(out);
   }
 
@@ -301,7 +393,28 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
-        text);
+        text,
+        extra);
+  }
+
+  /** The same frame with other requirements beyond the plain conditions. */
+  QuestionFrame extended(Extra extra) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        understood,
+        extra);
   }
 
   /** The frame as plain values, stored on answer events as the next turn's context. */
@@ -339,6 +452,9 @@ public record QuestionFrame(
       m.put("top", top);
     }
     m.put("ascending", ascending);
+    if (!extra.none()) {
+      m.put("extra", extra.toMap());
+    }
     return m;
   }
 
@@ -363,7 +479,8 @@ public record QuestionFrame(
         m.get("calc") instanceof String k ? k : null,
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
         Boolean.TRUE.equals(m.get("ascending")),
-        List.of());
+        List.of(),
+        Extra.fromMap(m.get("extra")));
   }
 
   private static Map<String, List<String>> values(@Nullable Object raw) {
@@ -456,6 +573,7 @@ public record QuestionFrame(
         calc(q),
         byMetric ? q.limit() : null,
         byMetric && !order.get(0).desc(),
-        understood);
+        understood,
+        Extra.NONE);
   }
 }

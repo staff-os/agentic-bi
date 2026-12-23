@@ -64,7 +64,6 @@ class UnsupportedConditionsTest {
     "上周VIP用户各渠道的GMV, 上周各渠道的GMV",
     "上周除了新客以外的GMV, 上周的GMV",
     "上周GMV增速, 上周GMV环比",
-    "上周退款金额占GMV比例, 上周的退款金额和GMV",
     "上周GMV超过上上周的省份, 上周GMV的省份",
     "上周未支付订单数, 上周支付订单数",
     "上周有效订单数, 上周订单数",

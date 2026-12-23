@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.Cardinality;
@@ -346,10 +347,18 @@ public record DatasetSpec(
    *
    * @param value canonical value as stored in the data
    * @param aliases other spellings users write
+   * @param label what a stored code stands for, shown instead of the code; null when the value
+   *     already reads well
    */
-  public record ValueSpec(String value, List<String> aliases) {
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record ValueSpec(String value, List<String> aliases, @Nullable String label) {
     public ValueSpec {
       aliases = aliases == null ? List.of() : List.copyOf(aliases);
+      label = label == null || label.isBlank() ? null : label.strip();
+    }
+
+    public ValueSpec(String value, List<String> aliases) {
+      this(value, aliases, null);
     }
   }
 

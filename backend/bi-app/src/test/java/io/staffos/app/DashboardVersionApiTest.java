@@ -177,6 +177,52 @@ class DashboardVersionApiTest extends ApiTestSupport {
     assertThat(versions(id)).isEmpty();
   }
 
+  /** 协议改名前保存的看板：草稿、已发布内容和历史都能打开、取数、恢复，历史原文不被改写。 */
+  @Test
+  void dashboardsSavedUnderTheFormerProtocolNameStillWork() throws Exception {
+    String alice = token("alice");
+    String id = twoVersions(alice);
+    for (String column : List.of("draft", "published")) {
+      jdbc.sql(
+              "UPDATE dashboard SET "
+                  + column
+                  + " = REPLACE("
+                  + column
+                  + ", 'semq/v1', 'sq/1') WHERE id = ?")
+          .param(id)
+          .update();
+    }
+    jdbc.sql(
+            "UPDATE dashboard_version SET content = REPLACE(content, 'semq/v1', 'sq/1') WHERE dashboard_id = ?")
+        .param(id)
+        .update();
+    assertThat(contents(id)).hasSize(2).allMatch(c -> c.contains("\"sq/1\""));
+
+    mvc.perform(as(get("/api/v1/dashboards"), alice)).andExpect(status().isOk());
+    String view = body(as(get(BASE + id), alice));
+    assertThat((String) JsonPath.read(view, "$.status")).isEqualTo("PUBLISHED");
+    assertThat((String) JsonPath.read(view, "$.published.widgets[0].query.version"))
+        .isEqualTo("semq/v1");
+    String rows = body(json(post(BASE + id + "/versions/1/widgets/w1/data"), alice, "{}"));
+    assertThat((List<String>) JsonPath.read(rows, "$.result.rows[*].area")).containsExactly("华东");
+
+    mvc.perform(as(post(BASE + id + "/versions/1/restore?version=" + version(view)), alice))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.draft.title").value("第一版"));
+    mvc.perform(as(post(BASE + id + "/publish?version=" + (version(view) + 1)), alice))
+        .andExpect(status().isOk());
+    assertThat(contents(id).subList(0, 2)).allMatch(c -> c.contains("\"sq/1\""));
+    assertThat(contents(id).get(2)).contains("semq/v1").doesNotContain("\"sq/1\"");
+  }
+
+  private List<String> contents(String id) {
+    return jdbc.sql(
+            "SELECT content FROM dashboard_version WHERE dashboard_id = ? ORDER BY version_no")
+        .param(id)
+        .query(String.class)
+        .list();
+  }
+
   private List<Integer> versions(String id) {
     return jdbc.sql(
             "SELECT version_no FROM dashboard_version WHERE dashboard_id = ? ORDER BY version_no")

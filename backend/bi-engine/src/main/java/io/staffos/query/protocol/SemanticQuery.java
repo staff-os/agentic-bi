@@ -6,8 +6,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A semantic query, protocol {@code semq/v1}. Models produce this instead of SQL; the compiler turns
- * it into SQL with calibers, joins, time ranges and permissions applied.
+ * A semantic query, protocol {@code semq/v1}. Models produce this instead of SQL; the compiler
+ * turns it into SQL with calibers, joins, time ranges and permissions applied.
  *
  * @param version protocol version, {@code semq/v1}
  * @param dataset optional dataset key; derived when absent

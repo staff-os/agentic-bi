@@ -69,6 +69,21 @@ class QueryParserTest {
         .hasMessageContaining("version");
     assertThatThrownBy(() -> parser.parse("{\"version\":\"semq/v2\",\"metrics\":[\"gmv\"]}"))
         .hasMessageContaining("semq/v1");
+    assertThatThrownBy(() -> parser.parse("{\"version\":\"sq/2\",\"metrics\":[\"gmv\"]}"))
+        .hasMessageContaining("semq/v1");
+  }
+
+  @Test
+  void readsQueriesSavedUnderTheFormerProtocolName() {
+    String body =
+        "\"metrics\":[\"gmv\"],\"dimensions\":[\"area\"],"
+            + "\"time\":{\"range\":{\"relative\":\"last_week\"}},\"limit\":5}";
+    var saved = parser.parse("{\"version\":\"sq/1\"," + body);
+    assertThat(saved).isEqualTo(parser.parse("{\"version\":\"semq/v1\"," + body));
+    assertThat(saved.version()).isEqualTo("semq/v1");
+    assertThatThrownBy(
+            () -> parser.parse("{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"sql\":\"drop\"}"))
+        .isInstanceOf(BiException.class);
   }
 
   @Test

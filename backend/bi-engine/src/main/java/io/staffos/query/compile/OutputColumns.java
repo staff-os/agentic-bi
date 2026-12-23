@@ -39,7 +39,11 @@ final class OutputColumns {
       out.add(metricColumn(m, m.column(), "metric", m.label(), null, m.metric().format()));
     }
     for (Derived d : q.derived()) {
-      out.add(derivedColumn(d, metrics));
+      Calculation c = Calculation.parse(d.expr());
+      // 是否连续涨跌只用来筛选，不作为一列数字展示。
+      if (c == null || !c.kind().streak()) {
+        out.add(derivedColumn(d, metrics));
+      }
     }
     for (String c : spec.compare()) {
       for (BoundMetric m : metrics) {
@@ -66,6 +70,22 @@ final class OutputColumns {
       return new OutputColumn(d.name(), "derived", source, d.name(), null, null, "number", null);
     }
     BoundMetric m = OutputExpressions.metric(c, metrics);
+    if (c.kind() == Calculation.Kind.RATIO) {
+      BoundMetric other =
+          OutputExpressions.metric(
+              new Calculation(c.kind(), String.valueOf(c.other()), null), metrics);
+      String unit = m.metric().unit().strip();
+      boolean same = !unit.isEmpty() && unit.equals(other.metric().unit().strip());
+      return new OutputColumn(
+          d.name(),
+          "derived",
+          source,
+          m.label() + "/" + other.label(),
+          m.caliber().id(),
+          null,
+          same ? "percent" : "number",
+          null);
+    }
     return new OutputColumn(
         d.name(),
         "derived",

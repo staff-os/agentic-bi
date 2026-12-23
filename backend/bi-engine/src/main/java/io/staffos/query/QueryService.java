@@ -9,6 +9,7 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.compile.SemanticCompiler;
+import io.staffos.query.compile.ValueQuery;
 import io.staffos.query.exec.DataVersions;
 import io.staffos.query.exec.QueryExecutor;
 import io.staffos.query.exec.RowSet;
@@ -47,6 +48,7 @@ public final class QueryService {
   private final DataVersions versions;
   private final FreshnessLookup freshness;
   private final QueryParser parser = new QueryParser();
+  private final ValueCache valueCache = new ValueCache();
 
   public QueryService(
       SemanticRepository semantics,
@@ -220,6 +222,11 @@ public final class QueryService {
       Map<String, Object> clean = new LinkedHashMap<>(row);
       clean.remove("bi_is_total");
       compiled.masks().forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
+      compiled
+          .labels()
+          .forEach((col, words) ->
+              clean.computeIfPresent(
+                  col, (k, v) -> words.getOrDefault(String.valueOf(v).strip(), v.toString())));
       if (flag != null && ((Number) flag).intValue() == 1) {
         total = clean;
       } else {
@@ -262,6 +269,68 @@ public final class QueryService {
         false,
         compiled.sql(),
         List.of());
+  }
+
+  /**
+   * 维度的实际取值。
+   *
+   * @param values 当前用户有权看到的取值
+   * @param complete 是否读全；为 false 时取值过多，只能用 {@code only} 核对
+   */
+  public record DimensionValues(List<String> values, boolean complete) {
+    public DimensionValues {
+      values = List.copyOf(values);
+    }
+  }
+
+  /** 单次读取的取值上限和最长等待时间。取值只用于识别名称，读不到时按未识别处理。 */
+  private static final int MAX_VALUES = 5000;
+
+  private static final Duration VALUES_TIMEOUT = Duration.ofSeconds(3);
+
+  /**
+   * 读取维度在一个数据集中的取值，按 SQL 和参数缓存，因此不同行权限的用户互不共享。
+   *
+   * @param only 只核对这些值是否存在；为空时读取全部取值
+   * @return 无权查看、超时或查询失败时为空
+   */
+  public Optional<DimensionValues> values(
+      String dimension,
+      io.staffos.semantic.model.Dataset dataset,
+      SemanticModel model,
+      Scope scope,
+      List<String> only) {
+    return compiler
+        .values(model, dataset, dimension, scope, only, MAX_VALUES + 1)
+        .flatMap(q ->
+            valueCache.get(
+                Hashing.shortSha256(
+                    String.join(
+                        "|",
+                        q.dataSource(),
+                        versions.version(q.dataSource()),
+                        q.sql(),
+                        q.params().toString())),
+                () -> read(q)));
+  }
+
+  private Optional<DimensionValues> read(ValueQuery q) {
+    try {
+      RowSet rows =
+          executor.execute(q.dataSource(), q.sql(), q.params(), VALUES_TIMEOUT, MAX_VALUES + 1);
+      List<String> values =
+          rows.rows().stream()
+              .flatMap(r -> r.values().stream())
+              .filter(Objects::nonNull)
+              .map(v -> v.toString().strip())
+              .filter(v -> !v.isEmpty())
+              .distinct()
+              .toList();
+      boolean complete = rows.rows().size() <= MAX_VALUES;
+      return Optional.of(new DimensionValues(complete ? values : List.of(), complete));
+    } catch (BiException e) {
+      return Optional.empty();
+    }
   }
 
   /** Full rows of a stored result, checked against the caller. */

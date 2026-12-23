@@ -44,7 +44,8 @@ class QueryApiTest extends ApiTestSupport {
     mvc.perform(json(post("/api/v1/query"), alice, q("{'version':'semq/v1','metrics':['gmw']}")))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("UNKNOWN_FIELD"));
-    mvc.perform(json(post("/api/v1/query"), alice, q("{'version':'semq/v1','metrics':['stock_qty']}")))
+    mvc.perform(
+            json(post("/api/v1/query"), alice, q("{'version':'semq/v1','metrics':['stock_qty']}")))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"));
     mvc.perform(json(post("/api/v1/query"), alice, "{not json")).andExpect(status().isBadRequest());

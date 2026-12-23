@@ -156,8 +156,10 @@ final class RelationFinder {
 
   private List<Proposal> inferred(TableMeta t) {
     String name = lower(t.name()).replaceFirst("^(old_|new_|v[0-9]+_)", "");
-    String entity = name.replaceFirst("^(dim_|d_|ref_)", "").replaceFirst("s$", "");
-    boolean dimension = !entity.equals(name.replaceFirst("s$", ""));
+    String entity = singular(name.replaceFirst("^(dim_|d_|ref_)", ""));
+    boolean dimension = !entity.equals(singular(name));
+    // 没有维表前缀时，去掉常见的库表前缀再比较对象名称。
+    entity = singular(entity.replaceFirst("^(t|tb|tbl|base|sys|md|mst|bas)_", ""));
     if (name.matches("(fct|fact|ods|dwd|dws)_.*")) {
       return List.of();
     }
@@ -190,10 +192,73 @@ final class RelationFinder {
         related = true;
       }
     }
-    if (pairs.isEmpty() || !dimension && !related) {
+    // 单列主键以对象命名（station.station_id，或主表的 station_id 指向 station.id）时，名称已说明指向哪张表。
+    boolean single = keys.size() == 1 && specific(entity);
+    var out = new ArrayList<Proposal>();
+    if (!pairs.isEmpty() && (dimension || related)) {
+      out.add(
+          new Proposal(t, List.copyOf(pairs), Origin.STRUCTURE, related && (dimension || single)));
+    }
+    if (single) {
+      out.addAll(roles(t, entity, keys.getFirst(), pairs));
+    }
+    return List.copyOf(out);
+  }
+
+  /** 同一张维表的其他角色：from_city_id 指向 city，或者两列注释写的是同一个业务标识。 */
+  private List<Proposal> roles(TableMeta t, String entity, String key, List<KeyPair> direct) {
+    String noun = FieldNames.entity(FieldNames.remarks(t, key));
+    var out = new ArrayList<Proposal>();
+    for (var c : base.columns()) {
+      String from = lower(c.name());
+      if (direct.stream().anyMatch(p -> p.baseColumn().equals(from)) || c.primaryKey()) {
+        continue;
+      }
+      boolean named =
+          from.matches(".+_" + java.util.regex.Pattern.quote(entity) + "_(id|code|key|no)");
+      String said = FieldNames.entity(FieldNames.remarks(base, c.name()));
+      boolean commented =
+          from.matches(".*_(id|code|key|no)")
+              && noun.length() >= 2
+              && noun.matches(".*\\p{IsHan}.*")
+              && said.equals(noun)
+              && only(noun, t);
+      if (named || commented) {
+        out.add(new Proposal(t, List.of(new KeyPair(from, key)), Origin.STRUCTURE, true));
+      }
+    }
+    return out;
+  }
+
+  /** 注释写着同一标识的主键只有一张表有时，才能据此确定目标。 */
+  private boolean only(String noun, TableMeta target) {
+    return tables.stream()
+        .filter(t -> t.schema().equals(target.schema()))
+        .filter(t ->
+            t.columns().stream()
+                .filter(TableMeta.Column::primaryKey)
+                .anyMatch(c -> FieldNames.entity(FieldNames.remarks(t, c.name())).equals(noun)))
+        .allMatch(target::equals);
+  }
+
+  private static boolean specific(String entity) {
+    return entity.length() >= 3 && !entity.matches("type|status|flag|code|dict|config|log|record");
+  }
+
+  private static String singular(String name) {
+    return name.replaceFirst("ies$", "y").replaceFirst("(?<!s)s$", "");
+  }
+
+  /** 尚未使用、名称和键结构都支持的关联。只看元数据，不读取业务数据。 */
+  List<TableMeta> unused() {
+    if (!metadata.current() || ambiguous.contains(lower(base.name()))) {
       return List.of();
     }
-    return List.of(new Proposal(t, List.copyOf(pairs), Origin.STRUCTURE, related && dimension));
+    var selected = draft.joins().stream().map(JoinSpec::table).collect(Collectors.toSet());
+    return tables.stream()
+        .filter(t -> !selected.contains(t.name()) && eligible(t))
+        .filter(t -> propose(t).stream().anyMatch(Proposal::strong))
+        .toList();
   }
 
   private static boolean has(TableMeta table, String key) {

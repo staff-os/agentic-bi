@@ -10,7 +10,8 @@
 2. **规则推理路径（`TableIntent` / `TableVocabulary`）**：本地解析单表的明细读取、去重/非空计数、单表聚合、筛选、排序与前 N 排名，支持仅含计数型指标（`COUNT`）的数据表。
 3. **语义编译执行**：
    - 明细读取使用语义查询协议（SemQ，`semq/v1`）的 `options.rollup = "detail"`（`SemanticQuery.detailRows()`），由 `SemanticCompiler` 按原表行粒度编译，不生成 `GROUP BY` 聚合，仍完整下推租户、行级权限、列级脱敏与密级拦截。
-   - 单表明细回答不写入多轮追问上下文 `frame`，也不生成推荐追问。
+   - 左关联且不会重复记录的维表可以一起列出，其他连接、SQL 视图和密级大于 0 的度量不展开明细。
+   - 由 `TableIntent` 识别的单表明细不写入多轮追问上下文 `frame`，也不生成推荐追问。由常规规则解析识别的明细会保存条件，可以继续追问，见[陌生业务库问数](unfamiliar-business.md)。
 
 ### 关键组件（`backend/bi-agent`：`io.staffos.agent.nlq`）
 

@@ -58,7 +58,9 @@ public final class DashboardCodec {
     return mapper.writeValueAsString(tree(spec));
   }
 
-  /** The dashboard as a JSON tree, queries in the semq/v1 format; the same shape the API returns. */
+  /**
+   * The dashboard as a JSON tree, queries in the semq/v1 format; the same shape the API returns.
+   */
   public JsonNode tree(DashboardSpec spec) {
     return mapper.valueToTree(spec);
   }

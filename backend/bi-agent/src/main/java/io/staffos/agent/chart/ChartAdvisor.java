@@ -16,7 +16,7 @@ public final class ChartAdvisor {
     List<OutputColumn> calculated =
         r.columns().stream()
             .filter(c -> "derived".equals(c.role()))
-            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily)\\(.*"))
+            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily|ratio)\\(.*"))
             .toList();
     return calculated.isEmpty()
         ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()

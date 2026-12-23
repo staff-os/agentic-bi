@@ -24,7 +24,7 @@ final class Predicates {
     List<Object> out = new ArrayList<>();
     for (Object v : in) {
       if (v instanceof String s && dim != null) {
-        out.add(dim.normalize(s));
+        out.add(stored(dim.normalize(s), f));
       } else if (v instanceof String s && f.semanticType() == SemanticType.TIME) {
         try {
           out.add(LocalDate.parse(s));
@@ -36,6 +36,16 @@ final class Predicates {
       }
     }
     return out;
+  }
+
+  /** 状态码常以整数存储，PostgreSQL 等库不接受用文本参数比较整数列。 */
+  private static Object stored(String value, DatasetField f) {
+    return f.dataType()
+                .toUpperCase(java.util.Locale.ROOT)
+                .matches("(?:TINY|SMALL|MEDIUM|BIG)?INT.*")
+            && value.matches("-?[0-9]{1,18}")
+        ? (Object) Long.valueOf(value)
+        : value;
   }
 
   static Sql predicate(String expr, String op, List<Object> values, Dialect dialect) {

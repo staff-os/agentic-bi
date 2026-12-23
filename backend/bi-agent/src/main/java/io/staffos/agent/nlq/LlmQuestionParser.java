@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Model-based parser: the model writes semq/v1 from a catalog of the metrics and dimensions the user
- * can see, never SQL. The output is parsed and compiled before it is accepted; on an error the
+ * Model-based parser: the model writes semq/v1 from a catalog of the metrics and dimensions the
+ * user can see, never SQL. The output is parsed and compiled before it is accepted; on an error the
  * model gets one repair attempt with the error message. Anything still wrong falls back to the
  * rule-based parser, so the model can only make answers more complete, never unchecked.
  */
@@ -184,7 +184,7 @@ public final class LlmQuestionParser implements QuestionParser {
           next.toQuery(),
           next.withUnderstood(labels),
           "model",
-          RuleBasedQuestionParser.difference(prev, next, model));
+          FollowUps.difference(prev, next, model));
     } catch (RuntimeException ex) {
       return ruled;
     }
@@ -215,6 +215,7 @@ public final class LlmQuestionParser implements QuestionParser {
     if (!next.filters().equals(base.filters())
         || !next.excluded().equals(base.excluded())
         || !next.thresholds().equals(base.thresholds())
+        || !next.extra().equals(base.extra())
         || !java.util.Objects.equals(next.calc(), base.calc())) {
       return false;
     }

@@ -6731,6 +6731,9 @@
             },
             "type" : "array"
           },
+          "label" : {
+            "type" : "string"
+          },
           "value" : {
             "type" : "string"
           }

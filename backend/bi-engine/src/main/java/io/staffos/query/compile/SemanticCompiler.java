@@ -10,7 +10,6 @@ import io.staffos.query.acl.RowFilter;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
-import io.staffos.query.protocol.SemanticQuery.OrderBy;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.query.time.ResolvedTime.Period;
@@ -187,10 +186,96 @@ public final class SemanticCompiler {
         acl,
         model.version(),
         masks,
+        labels(dims, masks.keySet()),
         trace.metrics(),
         trace.fields(),
         trace.rowFilters(),
         trace.maskedFields());
+  }
+
+  /** 脱敏列不附带名称，否则名称会暴露原值。 */
+  private static Map<String, Map<String, String>> labels(List<BoundDim> dims, Set<String> masked) {
+    Map<String, Map<String, String>> out = new LinkedHashMap<>();
+    for (BoundDim d : dims) {
+      Map<String, String> labels = d.dim().labels();
+      if (!labels.isEmpty() && !masked.contains(d.column())) {
+        out.put(d.column(), labels);
+      }
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- values
+
+  /**
+   * 读取维度实际取值的查询，用来识别问题里的客户、地区、产品等名称。权限与取数相同：无权查看或只能看脱敏值的字段返回空，行权限写入筛选。
+   *
+   * @param only 只核对这些值是否存在；为空时读取全部取值
+   */
+  public java.util.Optional<ValueQuery> values(
+      SemanticModel model,
+      Dataset ds,
+      String dimension,
+      Scope scope,
+      List<String> only,
+      int limit) {
+    DatasetField f = ds.fieldForDimension(dimension).orElse(null);
+    if (f == null || f.semanticType() == SemanticType.TIME) {
+      return java.util.Optional.empty();
+    }
+    try {
+      permissions.requireDomain(model, ds.domain(), scope, "dataset " + ds.key());
+      if (permissions.access(ds, f, scope) != null) {
+        return java.util.Optional.empty();
+      }
+    } catch (BiException e) {
+      return java.util.Optional.empty();
+    }
+    Dialect dialect = Dialect.of(model.dataSource(ds.dataSource()).orElseThrow().dialect());
+    Ctx ctx =
+        new Ctx(
+            model,
+            scope,
+            dialect,
+            new TimeSpec(null, null, null, List.of(), null, null),
+            timeResolver.resolve(new TimeSpec(null, null, null, List.of(), null, null)),
+            null,
+            new SemanticQuery(
+                SemanticQuery.VERSION,
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                null,
+                List.of(),
+                null,
+                null),
+            Set.of());
+    Set<String> aliases = new LinkedHashSet<>(f.uses());
+    Sql where = new Sql().add(" WHERE " + f.expr() + " IS NOT NULL");
+    if (!only.isEmpty()) {
+      where.add(" AND ").add(Predicates.inList(f.expr(), only, dialect));
+    }
+    List<RowFilter> rows = permissions.rowFilters(model, ds, scope);
+    for (RowFilter rf : rows) {
+      where.add(" AND ").add(rowFilter(ctx, rf, aliases));
+    }
+    // 没有行权限时直接读维表，不必扫描事实表。
+    String own = aliases.size() == 1 ? aliases.iterator().next() : "";
+    String from =
+        ds.joins().stream()
+            .filter(j -> rows.isEmpty() && j.alias().equals(own))
+            .map(j -> j.table() + " " + j.alias())
+            .findFirst()
+            .orElseGet(() -> from(ds, aliases));
+    Sql sql =
+        new Sql()
+            .add("SELECT DISTINCT " + f.expr() + " AS v FROM " + from)
+            .add(where)
+            .add(dialect.page("", limit));
+    return java.util.Optional.of(new ValueQuery(ds.dataSource(), sql.text(), sql.params()));
   }
 
   // ---------------------------------------------------------------- binding
@@ -341,7 +426,7 @@ public final class SemanticCompiler {
   // ---------------------------------------------------------------- SQL
 
   /** Per-compilation context. */
-  private record Ctx(
+  record Ctx(
       SemanticModel model,
       Scope scope,
       Dialect dialect,
@@ -362,7 +447,7 @@ public final class SemanticCompiler {
       List<OutputColumn> out) {
     Sql sql = new Sql().add("WITH ");
     if (ctx.query().detailRows()) {
-      sql.add("m AS (").add(branch(ctx, branches.getFirst(), cols, dims, null)).add(")");
+      sql.add("m AS (").add(branch(ctx, branches.getFirst(), cols, dims, ctx.grain())).add(")");
     } else {
       sql.add(ctes(ctx, "b", "m", branches, cols, dims, ctx.grain()));
     }
@@ -379,7 +464,7 @@ public final class SemanticCompiler {
         .add(") d UNION ALL SELECT t.*, 1 AS " + TOTAL_FLAG + " FROM (")
         .add(totals)
         .add(") t) u ORDER BY " + TOTAL_FLAG);
-    String order = orderBy(ctx, out, dims, Map.of());
+    String order = ResultClauses.orderBy(ctx, out, dims, Map.of(), Map.of());
     if (!order.isEmpty()) {
       sql.add(", " + order);
     }
@@ -666,80 +751,16 @@ public final class SemanticCompiler {
     Sql sql = new Sql().add("SELECT " + String.join(", ", items) + " FROM " + expressions.source());
     FilterNode having = ctx.query().having();
     if (having != null) {
-      sql.add(" WHERE ").add(having(ctx, having, exprs, metrics));
+      sql.add(" WHERE ").add(ResultClauses.having(ctx, having, exprs, metrics));
     }
     if (detail) {
       boolean repeat = ctx.dialect().ordersByExpression();
-      sql.add(ctx.dialect().page(orderBy(ctx, out, dims, repeat ? exprs : Map.of()), limit));
+      sql.add(
+          ctx.dialect()
+              .page(
+                  ResultClauses.orderBy(ctx, out, dims, repeat ? exprs : Map.of(), exprs), limit));
     }
     return sql;
-  }
-
-  private Sql having(Ctx ctx, FilterNode n, Map<String, String> exprs, List<BoundMetric> metrics) {
-    if (!n.isLeaf()) {
-      boolean and = n.and() != null;
-      List<FilterNode> children = java.util.Objects.requireNonNull(and ? n.and() : n.or());
-      Sql sql = new Sql().add("(");
-      for (int i = 0; i < children.size(); i++) {
-        sql.add(i == 0 ? "" : and ? " AND " : " OR ")
-            .add(having(ctx, children.get(i), exprs, metrics));
-      }
-      return sql.add(")");
-    }
-    String field = java.util.Objects.requireNonNull(n.field());
-    String column = OutputExpressions.metricNames(metrics).getOrDefault(field, field);
-    String expr = exprs.get(column);
-    if (expr == null
-        || ctx.query().dimensions().stream().anyMatch(d -> d.dimension().equals(field))) {
-      throw new BiException(
-          ErrorCode.INVALID_QUERY,
-          "having can only use metric, derived or compare columns; got " + field,
-          Map.of("field", field));
-    }
-    List<Object> values = new ArrayList<>();
-    if (n.value() instanceof List<?> l) {
-      values.addAll(l);
-    } else if (n.value() != null) {
-      values.add(n.value());
-    }
-    return Predicates.predicate(
-        expr, java.util.Objects.requireNonNull(n.op()), values, ctx.dialect());
-  }
-
-  /**
-   * @param exprs what to sort by for a column, when its name alone would not do
-   */
-  private static String orderBy(
-      Ctx ctx, List<OutputColumn> out, List<BoundDim> dims, Map<String, String> exprs) {
-    Map<String, String> byName = new LinkedHashMap<>();
-    for (OutputColumn c : out) {
-      byName.put(c.name(), c.name());
-      byName.putIfAbsent(c.label(), c.name());
-    }
-    List<String> parts = new ArrayList<>();
-    for (OrderBy o : ctx.query().orderBy()) {
-      String col = byName.get(o.field());
-      if (col == null) {
-        throw new BiException(
-            ErrorCode.INVALID_QUERY,
-            "order_by field " + o.field() + " is not a result column",
-            Map.of("field", o.field(), "columns", List.copyOf(byName.values())));
-      }
-      if (ctx.masked().contains(col)) {
-        throw new BiException(
-            ErrorCode.PERMISSION_DENIED, "该字段已脱敏，不能用于排序。", Map.of("masked", true));
-      }
-      parts.add(exprs.getOrDefault(col, col) + (o.desc() ? " DESC" : " ASC"));
-    }
-    if (parts.isEmpty()) {
-      if (ctx.grain() != null) {
-        parts.add(exprs.getOrDefault("period", "period") + " ASC");
-      }
-      dims.stream()
-          .filter(d -> !ctx.masked().contains(d.column()))
-          .forEach(d -> parts.add(exprs.getOrDefault(d.column(), d.column()) + " ASC"));
-    }
-    return String.join(", ", parts);
   }
 
   // ---------------------------------------------------------------- lineage

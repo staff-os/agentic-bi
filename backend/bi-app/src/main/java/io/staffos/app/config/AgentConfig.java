@@ -179,6 +179,18 @@ public class AgentConfig {
     return service;
   }
 
+  /** 问题涉及尚未关联的表时，给数据管理员的建议。启动时接入问数服务。 */
+  @Bean
+  io.staffos.agent.RelationAdvice relationAdvice(
+      AgentService agent, io.staffos.modeling.ModelingService modeling) {
+    io.staffos.agent.RelationAdvice advice =
+        (scope, datasets, question) ->
+            io.staffos.modeling.RelationHints.text(
+                modeling.relationHints(scope, datasets, question));
+    agent.advise(advice);
+    return advice;
+  }
+
   @Bean
   QuestionService questionService(
       AgentService agent,

@@ -549,8 +549,11 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   // A calculation goes away with its metric, and so do the conditions on it.
   const derived = f.keep?.derived ?? []
   const gone = derived.filter((d) => {
-    const metric = /^(?:share|daily|vs_average|rank_top)\((\w+)\)$/.exec(d.expr ?? '')?.[1]
-    return metric !== undefined && !f.metrics.includes(metric)
+    const args = /^(?:share|daily|vs_average|rank_top|ratio|falls|rises|delta)\((.+)\)$/.exec(
+      d.expr ?? '',
+    )?.[1]
+    const used = args?.split(',').map((a) => a.trim()) ?? []
+    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
   })
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
@@ -561,10 +564,10 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
 }
 
-/** What a result is about: the shares or daily averages if asked for, else the metrics. */
+/** What a result is about: the shares, daily averages or ratio if asked for, else the metrics. */
 export function askedColumns(columns: Column[]): Column[] {
   const calculated = columns.filter(
-    (c) => c.role === 'derived' && /^expr:(?:share|daily)\(/.test(c.ref ?? ''),
+    (c) => c.role === 'derived' && /^expr:(?:share|daily|ratio)\(/.test(c.ref ?? ''),
   )
   return calculated.length ? calculated : columns.filter((c) => c.role === 'metric')
 }

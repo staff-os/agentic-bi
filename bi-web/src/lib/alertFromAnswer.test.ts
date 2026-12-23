@@ -49,6 +49,33 @@ describe('alert from an answer', () => {
     })
   })
 
+  it('says that single records, either-or values and streaks are left out', () => {
+    const { form, dropped } = from(
+      {
+        dimensions: [{ dimension: 'area' }],
+        filters: {
+          and: [
+            { field: 'pay_amount', op: 'gt', value: 500 },
+            {
+              or: [
+                { field: 'area', op: 'in', value: ['华东'] },
+                { field: 'channel', op: 'in', value: ['直播'] },
+              ],
+            },
+          ],
+        },
+        derived: [{ name: 's', expr: 'falls(gmv, 2)' }],
+        options: { rollup: 'detail' },
+      },
+      [{ kind: 'threshold', label: '支付金额超过500' }],
+    )
+    expect(form.where).toEqual({})
+    expect(dropped.join('\n')).toContain('支付金额超过500')
+    expect(dropped.join('\n')).toContain('大区属于华东 或 渠道属于直播')
+    expect(dropped.join('\n')).toContain('计算列')
+    expect(dropped.join('\n')).toContain('「明细」')
+  })
+
   it('names dates, limits and exclusions it cannot hold', () => {
     const { form, dropped } = from(
       {
