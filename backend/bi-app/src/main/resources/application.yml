@@ -44,9 +44,23 @@ bi:
   security:
     jwt-secret: ${BI_JWT_SECRET:}
     issuer-uri: ${BI_OIDC_ISSUER:}
+    # 平台前面自有反向代理的层数，用于识别登录来源地址。直接访问填 0，经一层 Nginx 填 1。
+    trusted-proxies: ${BI_AUTH_TRUSTED_PROXIES:}
     local:
       enabled: ${BI_AUTH_LOCAL_ENABLED:true}
       bootstrap-password: ${BI_AUTH_BOOTSTRAP_PASSWORD:}
+    # 时间窗内连续失败达到次数后锁定，锁定时长与时间窗相同。
+    login:
+      max-failures: ${BI_AUTH_MAX_FAILURES:5}
+      source-failures: ${BI_AUTH_SOURCE_MAX_FAILURES:30}
+      window: ${BI_AUTH_LOCK_WINDOW:15m}
+    # 浏览器单点登录，需同时设置 issuer-uri。
+    oidc:
+      client-id: ${BI_OIDC_CLIENT_ID:}
+      client-secret: ${BI_OIDC_CLIENT_SECRET:}
+      scopes: ${BI_OIDC_SCOPES:}
+      name: ${BI_OIDC_NAME:}
+      default-tenant: ${BI_OIDC_DEFAULT_TENANT:}
     staffos:
       enabled: ${BI_SECURITY_STAFFOS_ENABLED:false}
       gateway-url: ${BI_SECURITY_STAFFOS_GATEWAY_URL:}

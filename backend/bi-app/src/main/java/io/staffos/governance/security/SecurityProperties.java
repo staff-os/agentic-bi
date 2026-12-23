@@ -1,26 +1,39 @@
 package io.staffos.governance.security;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Token, local account and gateway session settings.
+ * Token, local account, single sign-on and gateway session settings.
  *
- * @param jwtSecret HS256 secret, at least 32 bytes; production uses an OIDC issuer or StaffOS BFF
- * @param issuerUri OIDC issuer; when set, tokens are validated against its keys
+ * @param jwtSecret HS256 secret, at least 32 bytes; signs the sessions the platform issues
+ * @param issuerUri OIDC issuer; when set, its tokens are accepted and validated against its keys
+ * @param trustedProxies own reverse proxies in front of the platform, each appending to {@code
+ *     X-Forwarded-For}; tells sign-in limits which address to believe
  * @param staffos StaffOS gateway BFF session settings
  * @param local built-in username/password login settings
+ * @param login limits on failed sign-ins
+ * @param oidc browser sign-in through {@code issuerUri}
  */
 @Validated
 @ConfigurationProperties("bi.security")
 public record SecurityProperties(
     @Size(min = 32) String jwtSecret,
     @Nullable String issuerUri,
+    @Nullable @Min(0) @Max(10) Integer trustedProxies,
     @Nullable Staffos staffos,
-    @Nullable Local local) {
+    @Nullable Local local,
+    @Nullable @Valid Login login,
+    @Nullable Oidc oidc) {
 
   /**
    * Local username/password authentication settings.
@@ -36,6 +49,75 @@ public record SecurityProperties(
 
   public boolean localAuthEnabled() {
     return local == null || local.isEnabled();
+  }
+
+  /**
+   * Limits on failed sign-ins.
+   *
+   * @param maxFailures failures within the window that lock an account
+   * @param sourceFailures failures within the window that lock an address
+   * @param window how long failures count, and how long a lock lasts
+   */
+  public record Login(@Min(1) int maxFailures, @Min(1) int sourceFailures, Duration window) {
+    static final Login DEFAULT = new Login(5, 30, Duration.ofMinutes(15));
+
+    public Login {
+      if (window == null || window.compareTo(Duration.ofSeconds(1)) < 0) {
+        throw new IllegalArgumentException("bi.security.login.window must be at least one second");
+      }
+    }
+  }
+
+  public Login loginLimits() {
+    return login == null ? Login.DEFAULT : login;
+  }
+
+  /**
+   * Browser sign-in through the OIDC issuer (authorization code with PKCE).
+   *
+   * @param clientId client registered for the platform; single sign-on is off without it
+   * @param clientSecret secret of a confidential client; leave empty for a public one
+   * @param scopes scopes to ask for, separated by spaces; {@code openid} is always included
+   * @param name provider name on the sign-in button
+   * @param defaultTenant tenant of users whose token names none
+   */
+  public record Oidc(
+      @Nullable String clientId,
+      @Nullable String clientSecret,
+      @Nullable String scopes,
+      @Nullable String name,
+      @Nullable String defaultTenant) {
+
+    String resolvedScopes() {
+      Set<String> out = new LinkedHashSet<>(List.of("openid"));
+      String wanted = scopes == null || scopes.isBlank() ? "profile email" : scopes.trim();
+      out.addAll(List.of(wanted.split("\\s+")));
+      return String.join(" ", out);
+    }
+
+    String resolvedName() {
+      return name == null || name.isBlank() ? "单点登录" : name.trim();
+    }
+
+    String resolvedTenant() {
+      return defaultTenant == null || defaultTenant.isBlank()
+          ? LocalAccountStore.TENANT
+          : defaultTenant.trim();
+    }
+  }
+
+  public boolean issuerConfigured() {
+    return issuerUri != null && !issuerUri.isBlank();
+  }
+
+  /** The client for browser sign-in, or null when it is not set up. */
+  @Nullable Oidc ssoClient() {
+    Oidc client = oidc;
+    if (!issuerConfigured() || client == null) {
+      return null;
+    }
+    String id = client.clientId();
+    return id == null || id.isBlank() ? null : client;
   }
 
   /**

@@ -2,6 +2,7 @@ package io.staffos.governance.security;
 
 import io.staffos.common.Scope;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -15,6 +16,8 @@ public final class ScopeAuthentication extends AbstractAuthenticationToken {
   private final String token;
   private final String displayName;
   private final @Nullable String email;
+  private final String mode;
+  private final boolean passwordChangeRequired;
 
   /** An authentication whose scope is the token's identity as it is. */
   public ScopeAuthentication(Scope scope, Jwt jwt) {
@@ -34,7 +37,21 @@ public final class ScopeAuthentication extends AbstractAuthenticationToken {
         identity,
         jwt.getTokenValue(),
         jwt.getClaimAsString("name"),
-        jwt.getClaimAsString("email"));
+        jwt.getClaimAsString("email"),
+        Objects.requireNonNullElse(SessionTokens.source(jwt), "jwt"),
+        false);
+  }
+
+  /** A built-in account's session, described by the account as it is now. */
+  static ScopeAuthentication local(Scope scope, LocalAccount account, Jwt jwt) {
+    return new ScopeAuthentication(
+        scope,
+        account.scope(),
+        jwt.getTokenValue(),
+        account.displayName(),
+        account.email(),
+        SessionTokens.LOCAL,
+        account.mustChangePassword());
   }
 
   /**
@@ -52,12 +69,32 @@ public final class ScopeAuthentication extends AbstractAuthenticationToken {
       String credential,
       @Nullable String displayName,
       @Nullable String email) {
+    this(
+        scope,
+        identity,
+        credential,
+        displayName,
+        email,
+        credential.startsWith("staffos:") ? "staffos" : "jwt",
+        false);
+  }
+
+  private ScopeAuthentication(
+      Scope scope,
+      Scope identity,
+      String credential,
+      @Nullable String displayName,
+      @Nullable String email,
+      String mode,
+      boolean passwordChangeRequired) {
     super(scope.roles().stream().map(r -> new SimpleGrantedAuthority("ROLE_" + r)).toList());
     this.scope = scope;
     this.identity = identity;
     this.token = credential;
     this.displayName = displayName == null || displayName.isBlank() ? scope.userId() : displayName;
     this.email = email;
+    this.mode = mode;
+    this.passwordChangeRequired = passwordChangeRequired;
     setAuthenticated(true);
   }
 
@@ -78,6 +115,16 @@ public final class ScopeAuthentication extends AbstractAuthenticationToken {
   /** The user's e-mail from the token, if any. */
   public @Nullable String email() {
     return email;
+  }
+
+  /** How the user signed in: {@code local}, {@code oidc}, {@code staffos} or {@code jwt}. */
+  public String mode() {
+    return mode;
+  }
+
+  /** Whether the account still has a temporary password. */
+  public boolean passwordChangeRequired() {
+    return passwordChangeRequired;
   }
 
   @Override

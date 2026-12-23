@@ -85,6 +85,8 @@ Standalone deployments sign in with username and password (`POST /api/v1/auth/lo
 | **`ada`** | Platform Admin | Unrestricted + Data Permissions console (L3) | Row rules, column masking & **impersonated permission preview** |
 | **`guest`** | Viewer | Read-only, East China public fields only (L0) | Read-only viewer experience and sensitive column hiding |
 
+Platform administrators manage these accounts under **Enterprise → System → Accounts** (`企业 → 系统管理 → 账号管理`): create, disable, change roles, reset passwords and lift locks. New accounts get a one-time temporary password that must be replaced at the first sign-in, and repeated wrong passwords lock an account for a while. A company identity provider can be added through OIDC. See [Accounts and sign-in](docs/design/accounts-and-sign-in.md) (Chinese).
+
 ### 3-Minute Demo Playbook
 
 1. **Deep Attribution + Isolated Verification**: Sign in as `sam`, ask `为什么上周华东GMV下滑了`, confirm the generated plan, and watch the 5-step DAG correlate the livestreaming outage (`INC-2041`) and pass `bi-review` verification.

@@ -15,6 +15,7 @@ import {
   Search,
   ShieldCheck,
   SquarePen,
+  Users,
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -27,7 +28,8 @@ import { SessionMenu } from './SessionMenu'
 /** Pages of the personal space. */
 export type MinePage = 'chat' | 'analysis' | 'dashboard' | 'monitor' | 'data' | 'inbox'
 /** Pages of the organization governance space. */
-export type OrgPage = 'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission' | 'models'
+export type OrgPage =
+  'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission' | 'models' | 'accounts'
 
 const ENTRIES: [MinePage, string, LucideIcon][] = [
   ['analysis', '我的分析', LineChart],
@@ -43,6 +45,7 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
   steward: ShieldCheck,
   permission: Lock,
   models: Cpu,
+  accounts: Users,
 }
 
 /** Recent pushes listed under 历史记录. */
