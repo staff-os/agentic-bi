@@ -345,7 +345,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 「企业 → 口径治理 → 业务概念」支持管理员维护概念和正反例，回放新旧效果，由另一位管理员审批，按历史版本创建回滚提案。详见[业务概念治理与两轮验证](docs/design/hint-governance.md)。
 
-支持[向量语义召回与本体校验](docs/design/vector-hints.md)，默认关闭，显式选择规则引擎不会调用远端嵌入。另有[业务词义建议与四组对照评测](docs/design/ontology-evaluation.md)。开发环境默认只统计建议差异。设置 `BI_HINTS_MODE=ACTIVE` 并重启后，可在演示租户新会话试问“上周各渠道退给顾客多少钱”。即使没有命中已配置的完整词组，也可组合业务动作和计量单位，确认退款口径后再取数。反馈驱动的词义提案沿用[本体治理设计](docs/design/ontology-roadmap.md)。
+支持[向量语义召回与本体校验](docs/design/vector-hints.md)，默认关闭，显式选择规则引擎不会调用远端嵌入。另有[业务词义建议与四组对照评测](docs/design/ontology-evaluation.md)。开发环境默认启用，通用部署默认使用影子模式。租户管理员可在「企业 → 口径治理 → 业务概念 → 召回设置与效果」在线切换、回退模式并查看近 30 天的推荐与采纳。按业务域选择指标，再设置组合主题。可在演示租户新会话试问“上周各渠道退给顾客多少钱”。即使没有命中已配置的完整词组，也可组合业务动作和计量单位，确认退款口径后再取数。反馈驱动的词义提案沿用[本体治理设计](docs/design/ontology-roadmap.md)。
 
 <details>
 <summary>查看 v1 已知能力边界与设计文档差异详情</summary>

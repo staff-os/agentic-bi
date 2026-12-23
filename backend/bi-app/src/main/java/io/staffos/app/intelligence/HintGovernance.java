@@ -37,7 +37,21 @@ public class HintGovernance {
       List<String> phrases,
       List<String> positive,
       List<String> negative,
-      boolean enabled) {}
+      boolean enabled,
+      Hint.@Nullable Topic topic) {
+    public Edit(
+        String id,
+        String name,
+        String metric,
+        String definition,
+        String source,
+        List<String> phrases,
+        List<String> positive,
+        List<String> negative,
+        boolean enabled) {
+      this(id, name, metric, definition, source, phrases, positive, negative, enabled, null);
+    }
+  }
 
   public record DraftRequest(String requestId, long base, long generation, Edit concept) {}
 
@@ -46,7 +60,27 @@ public class HintGovernance {
   public record HintReviewRequest(
       long generation, String runId, String comment, boolean acceptLoss) {}
 
-  public record Target(String key, String name, String caliber, String unit) {}
+  public record Target(
+      String key, String name, String caliber, String unit, String domain, String domainName) {
+    static Target of(Metric m, SemanticModel model) {
+      return new Target(
+          m.key(),
+          m.name(),
+          m.defaultCaliber(),
+          m.unit(),
+          m.domain(),
+          model.domain(m.domain()).map(d -> d.name()).orElse(m.domain()));
+    }
+  }
+
+  public record Mapping(String metric, Hint.@Nullable Topic topic, List<String> phrases) {}
+
+  public record RuntimeView(
+      String tenant,
+      boolean canManage,
+      HintRuntime.Setting setting,
+      List<HintRuntime.Counts> counts,
+      List<Mapping> configured) {}
 
   public record Version(
       long version,
@@ -63,13 +97,15 @@ public class HintGovernance {
       List<Target> metrics,
       Book active,
       List<Proposal> proposals,
-      List<Version> history) {}
+      List<Version> history,
+      RuntimeView runtime) {}
 
   private final HintStore store;
   private final io.staffos.modeling.DatasetStore datasets;
   private final SharedSemantics models;
   private final HintReplayService tests;
   private final HintSettings settings;
+  private final HintRuntime runtime;
   private final Clock clock;
   private static final Pattern PRIVATE =
       Pattern.compile("[0-9]{7}|@|https?://|[<>]|[;]|(?i)\\b(select|drop|insert|update|delete)\\b");
@@ -80,7 +116,9 @@ public class HintGovernance {
       SharedSemantics models,
       HintReplayService tests,
       HintSettings settings,
+      HintRuntime runtime,
       Clock clock) {
+    this.runtime = runtime;
     this.store = store;
     this.datasets = datasets;
     this.models = models;
@@ -155,7 +193,7 @@ public class HintGovernance {
     var targets =
         model.metrics().stream()
             .filter(m -> unit(m) != null && SemanticSearch.queryable(model, m, scope))
-            .map(m -> new Target(m.key(), m.name(), m.defaultCaliber(), m.unit()))
+            .map(m -> Target.of(m, model))
             .toList();
     var active =
         new Book(
@@ -175,8 +213,23 @@ public class HintGovernance {
                 new Version(
                     r.version(), r.title(), r.author(), r.reviewer(), r.createdAt(), r.proposal()))
             .toList();
+    var setting = runtime.current(scope.tenant());
+    var configured =
+        settings.entries().stream()
+            .filter(h -> h.tenant().equals(scope.tenant()))
+            .filter(h ->
+                model
+                    .metric(h.metric())
+                    .filter(h::matches)
+                    .filter(m -> SemanticSearch.queryable(model, m, scope))
+                    .isPresent())
+            .map(h -> new Mapping(h.metric(), h.topic(), h.phrases()))
+            .toList();
+    var info =
+        new RuntimeView(
+            scope.tenant(), scope.isAdmin(), setting, runtime.counts(scope.tenant()), configured);
     return new Workspace(
-        scope.userId(), settings.mode(), head.version(), targets, active, proposals, versions);
+        scope.userId(), setting.mode(), head.version(), targets, active, proposals, versions, info);
   }
 
   public Release version(Scope scope, long version) {
@@ -246,6 +299,10 @@ public class HintGovernance {
     if (measure == null) {
       throw bad("目前支持元、件、单和百分比指标");
     }
+    var topic = edit.topic();
+    if (topic != null && !compatible(topic, measure)) {
+      throw bad("组合主题与指标单位不匹配，请核对目标指标");
+    }
     var c =
         new Concept(
             key,
@@ -259,13 +316,23 @@ public class HintGovernance {
             lines(edit.phrases(), 16, 40),
             lines(edit.positive(), 6, 120),
             lines(edit.negative(), 6, 120),
-            edit.enabled());
+            edit.enabled(),
+            topic);
     try {
       c.hint(scope.tenant());
     } catch (IllegalArgumentException e) {
       throw bad("短语限 2 至 40 个文字或数字");
     }
     return c;
+  }
+
+  private static boolean compatible(Hint.Topic topic, Hint.Measure measure) {
+    return switch (topic) {
+      case REFUND -> measure == Hint.Measure.AMOUNT;
+      case STOCK -> measure == Hint.Measure.ITEMS;
+      case TRADE -> measure == Hint.Measure.AMOUNT || measure == Hint.Measure.ORDERS;
+      case CONVERSION -> measure == Hint.Measure.RATE;
+    };
   }
 
   private static void validate(Book book, Scope scope, SemanticModel model) {

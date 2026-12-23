@@ -1,4 +1,48 @@
+export const topics = {
+  REFUND: '退款金额',
+  STOCK: '库存件数',
+  TRADE: '交易金额或订单数',
+  CONVERSION: '访客支付转化',
+}
+export type Topic = keyof typeof topics
+export function availableTopics(unit?: string): Topic[] {
+  switch (unit) {
+    case 'CNY':
+      return ['TRADE', 'REFUND']
+    case '件':
+      return ['STOCK']
+    case '单':
+      return ['TRADE']
+    case '%':
+      return ['CONVERSION']
+    default:
+      return []
+  }
+}
+export const modes = { ACTIVE: '启用', SHADOW: '影子模式', OFF: '关闭' }
+export type Mode = keyof typeof modes
+type Setting = {
+  revision: number
+  mode: Mode
+  previous?: Mode | null
+  actor?: string
+  changedAt?: string
+}
+export type Counts = {
+  mode: Mode
+  checks: number
+  hits: number
+  composed: number
+  changed: number
+  adopted: number
+  rated: number
+  disputed: number
+}
+export function rate(n: number, total: number) {
+  return total ? ((n * 100) / total).toFixed(1) + '%' : '—'
+}
 export type Concept = {
+  topic?: Topic | null
   id: string
   name: string
   metric: string
@@ -37,9 +81,23 @@ export type Version = {
 export type Release = Version & { parent: number; book: Book }
 export type Workspace = {
   user: string
-  mode: 'ACTIVE' | 'SHADOW' | 'OFF'
+  mode: Mode
+  runtime: {
+    tenant: string
+    setting: Setting
+    canManage: boolean
+    counts: Counts[]
+    configured: Pick<Concept, 'metric' | 'phrases' | 'topic'>[]
+  }
   version: number
-  metrics: { key: string; name: string; unit: string; caliber: string }[]
+  metrics: {
+    key: string
+    name: string
+    unit: string
+    caliber: string
+    domain: string
+    domainName: string
+  }[]
   active: Book
   proposals: Proposal[]
   history: Version[]
@@ -117,6 +175,10 @@ export function hintApi(call: Call) {
   const send = <T>(path: string, data: unknown, method = 'POST') =>
     call<T>(path, { method, body: JSON.stringify(data) })
   return {
+    changeMode: (revision: number, mode: Mode) =>
+      send<Setting>(root + 'mode', { revision, mode }, 'PUT'),
+    rollback: (revision: number) =>
+      call<Setting>(root + 'mode/rollback?revision=' + revision, { method: 'POST' }),
     workspace: () => call<Workspace>(proposals),
     detail: (id: string) => call<Proposal>(proposals + '/' + id),
     save: (base: number, concept: Concept, requestId: string, p?: Proposal) =>

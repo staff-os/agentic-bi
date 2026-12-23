@@ -48,6 +48,9 @@ public sealed interface ParseOutcome {
     }
   }
 
+  /** 仅用于服务端聚合，不向客户端返回影子候选或统计标记。 */
+  record Recall(String mode, HintResolver.Status status, boolean changed) {}
+
   /**
    * More information is needed.
    *
@@ -61,8 +64,22 @@ public sealed interface ParseOutcome {
    *     that does may be used instead
    */
   record Clarify(
-      String question, String kind, String text, List<Option> options, boolean modelMayAnswer)
+      String question,
+      String kind,
+      String text,
+      List<Option> options,
+      boolean modelMayAnswer,
+      @com.fasterxml.jackson.annotation.JsonIgnore @Nullable Recall recall)
       implements ParseOutcome {
+    public Clarify(
+        String question, String kind, String text, List<Option> options, boolean modelMayAnswer) {
+      this(question, kind, text, options, modelMayAnswer, null);
+    }
+
+    public Clarify observed(Recall decision) {
+      return new Clarify(question, kind, text, options, modelMayAnswer, decision);
+    }
+
     public Clarify(String question, String kind, String text, List<Option> options) {
       this(question, kind, text, options, false);
     }

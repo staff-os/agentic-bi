@@ -7,6 +7,7 @@ import io.staffos.semantic.model.Hint;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -28,7 +29,8 @@ public class HintStore {
       List<String> phrases,
       List<String> positive,
       List<String> negative,
-      boolean enabled) {
+      boolean enabled,
+      Hint.@Nullable Topic topic) {
     Hint hint(String tenant) {
       return new Hint(
           tenant,
@@ -37,7 +39,7 @@ public class HintStore {
           measure,
           phrases,
           new Hint.EvidenceRef(source, caliber, definition),
-          null);
+          topic);
     }
   }
 

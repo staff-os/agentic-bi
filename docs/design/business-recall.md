@@ -10,7 +10,7 @@
 
 ## 开启与关闭
 
-[演示配置](../../backend/bi-app/src/main/resources/application-dev.yml) 沿用原有五个指标。每条映射可以声明一个 `topic`。不声明时保留该条原有的字面匹配。删除所有主题并重启可以回到上一版词表本体。默认 `BI_HINTS_MODE=SHADOW`，只记候选差异，不改回复。开发环境设置 `BI_HINTS_MODE=ACTIVE` 重启后，在演示租户 t1 新建对话测试。关闭全部建议可设置 `OFF`。正式环境无默认词表。
+[演示配置](../../backend/bi-app/src/main/resources/application-dev.yml) 沿用原有五个指标。每条映射可以声明一个 `topic`。不声明时保留该条原有的字面匹配。开发环境默认启用，通用部署默认使用影子模式。租户管理员可以在[召回设置与效果](hint-governance.md)在线切换模式。正式环境需要为目标租户加载映射或通过概念审批发布映射。
 
 | 业务动作 | 演示目标与量纲 | 如何区分 |
 | --- | --- | --- |
