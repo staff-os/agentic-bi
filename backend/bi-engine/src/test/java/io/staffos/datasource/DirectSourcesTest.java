@@ -122,6 +122,9 @@ class DirectSourcesTest {
                 .completed())
         .isTrue();
     assertThat(service.checkSql("t1", "ms", "SELECT region, qty FROM orders").rows()).hasSize(2);
+    assertThat(service.sqlShape("t1", "ms", "SELECT region, qty FROM orders").columns())
+        .containsExactly("region", "qty");
+    assertThat(service.sqlShape("t1", "ms", "SELECT gone FROM orders").problem()).isNotNull();
 
     Dialect d = Dialect.SQLSERVER;
     for (String grain : List.of("day", "week", "month", "quarter", "year")) {
@@ -196,6 +199,9 @@ class DirectSourcesTest {
         service.checkJoin("t1", "ch", "orders", "orders", List.of("id"), List.of("id"));
     assertThat(join.lookupUnique()).isFalse();
     assertThat(service.checkSql("t1", "ch", "SELECT region, amount FROM orders").rows()).hasSize(2);
+    assertThat(service.sqlShape("t1", "ch", "SELECT region, amount FROM orders").columns())
+        .containsExactly("region", "amount");
+    assertThat(service.sqlShape("t1", "ch", "SELECT gone FROM orders").problem()).isNotNull();
     // An empty sum is NULL, as in every other database.
     assertThat(rows("ch", "SELECT SUM(f.amount) AS v FROM orders f WHERE 1 = 0").getFirst())
         .containsOnlyNulls();

@@ -243,6 +243,11 @@ function DataSourceList({
                   <td className="mono text-xs text-muted">{s.address}</td>
                   <td>
                     <StatusBadge status={s.status} />
+                    {s.type !== 'FILE' && s.lastTest && (
+                      <div className="muted bi-num mt-0.5 text-xs text-muted">
+                        检查于 {formatTime(s.lastTest.testedAt)}
+                      </div>
+                    )}
                   </td>
                   <td className="bi-num text-sm">{s.lastSync ? s.lastSync.tables : '—'}</td>
                   <td className="bi-num text-sm">{s.usageCount}</td>

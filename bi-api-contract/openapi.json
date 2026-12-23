@@ -164,6 +164,23 @@
         },
         "type" : "object"
       },
+      "Affected" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "problems" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "AggSpec" : {
         "properties" : {
           "field" : {
@@ -916,6 +933,24 @@
             "type" : "boolean"
           },
           "remarks" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ColumnChange" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "ADDED", "REMOVED", "CHANGED" ],
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "to" : {
             "type" : "string"
           }
         },
@@ -2149,6 +2184,46 @@
           },
           "table" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FileVersion" : {
+        "properties" : {
+          "fileName" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "savedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "savedBy" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FileView" : {
+        "properties" : {
+          "fileName" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "versions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileVersion"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -5609,6 +5684,18 @@
         },
         "type" : "object"
       },
+      "SheetOption" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "SignInOptions" : {
         "properties" : {
           "password" : {
@@ -5888,13 +5975,56 @@
         },
         "type" : "object"
       },
+      "SyncRunView" : {
+        "properties" : {
+          "affected" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "automatic" : {
+            "type" : "boolean"
+          },
+          "finishedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "startedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startedBy" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SyncScheduleRequest" : {
         "properties" : {
           "enabled" : {
             "type" : "boolean"
           },
+          "everyHours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "frequency" : {
+            "enum" : [ "HOURLY", "DAILY", "WEEKLY" ],
+            "type" : "string"
+          },
           "time" : {
             "type" : "string"
+          },
+          "weekday" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5909,6 +6039,14 @@
           },
           "enabled" : {
             "type" : "boolean"
+          },
+          "everyHours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "frequency" : {
+            "enum" : [ "HOURLY", "DAILY", "WEEKLY" ],
+            "type" : "string"
           },
           "lastOk" : {
             "type" : "boolean"
@@ -5926,6 +6064,10 @@
           },
           "time" : {
             "type" : "string"
+          },
+          "weekday" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5943,6 +6085,16 @@
           "changed" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TableChange"
+            },
+            "type" : "array"
           },
           "columns" : {
             "format" : "int32",
@@ -5962,6 +6114,24 @@
           },
           "truncated" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "TableChange" : {
+        "properties" : {
+          "columns" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnChange"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "enum" : [ "ADDED", "REMOVED", "CHANGED" ],
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -8876,6 +9046,13 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -8903,6 +9080,43 @@
               }
             },
             "description" : "Created"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/upload/sheets" : {
+      "post" : {
+        "operationId" : "listSheets",
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/SheetOption"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "data-source-controller" ]
@@ -9032,6 +9246,30 @@
       }
     },
     "/api/v1/datasources/{key}/file" : {
+      "get" : {
+        "operationId" : "getFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      },
       "post" : {
         "operationId" : "updateFile",
         "parameters" : [ {
@@ -9057,6 +9295,13 @@
             "enum" : [ "APPEND", "REPLACE" ],
             "type" : "string"
           }
+        }, {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -9074,6 +9319,52 @@
             }
           }
         },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "format" : "int32",
+                    "type" : "integer"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/file/restore" : {
+      "post" : {
+        "operationId" : "restoreFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "revision",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -9168,8 +9459,8 @@
       }
     },
     "/api/v1/datasources/{key}/sync" : {
-      "post" : {
-        "operationId" : "syncDataSource",
+      "get" : {
+        "operationId" : "getSync",
         "parameters" : [ {
           "in" : "path",
           "name" : "key",
@@ -9183,14 +9474,38 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/SyncSummary"
+                  "$ref" : "#/components/schemas/SyncRunView"
                 }
               }
             },
             "description" : "OK"
           }
         },
-        "tags" : [ "data-source-controller" ]
+        "tags" : [ "freshness-controller" ]
+      },
+      "post" : {
+        "operationId" : "syncDataSource",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SyncRunView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
       }
     },
     "/api/v1/datasources/{key}/sync-schedule" : {

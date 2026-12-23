@@ -740,6 +740,37 @@
     margin: 0;
   }
 
+  .bi-sync-result {
+    display: grid;
+    gap: 0.5rem;
+    margin: 1rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .bi-sync-result.failed {
+    border-left: 3px solid var(--danger);
+  }
+
+  .bi-sync-result p {
+    margin: 0;
+  }
+
+  .bi-sync-result summary {
+    cursor: pointer;
+  }
+
+  .bi-sync-result ul {
+    list-style: disc;
+    margin: 0.25rem 0 0;
+    padding-left: 1.25rem;
+  }
+
   .tables-layout {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);

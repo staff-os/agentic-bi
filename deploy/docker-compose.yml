@@ -82,6 +82,7 @@ services:
       BI_MCP_ORIGINS: ${BI_MCP_ORIGINS:-}
       BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
       BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
+      BI_DATASOURCE_CHECK_INTERVAL: ${BI_DATASOURCE_CHECK_INTERVAL:-PT15M}
       BI_SNAPSHOT_REFRESH_TICK: ${BI_SNAPSHOT_REFRESH_TICK:-PT1M}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness || curl -fsS http://127.0.0.1:8080/actuator/health"]

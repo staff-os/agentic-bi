@@ -22,7 +22,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Creates, changes, tests and removes data sources, keeps their connection pools in step, and syncs
@@ -492,6 +492,33 @@ public final class DataSourceService implements AutoCloseable {
     }
   }
 
+  /**
+   * What a published SQL dataset's query gives now, without reading rows.
+   *
+   * @param columns lower-case result column names; empty when unknown
+   * @param problem why the query no longer runs; null when it does, or when that could not be
+   *     decided because the source did not answer
+   */
+  public record SqlShape(Set<String> columns, @Nullable String problem) {}
+
+  /** Checks a published SQL dataset's query against the synced tables and the source itself. */
+  public SqlShape sqlShape(String tenant, String key, String sql) {
+    DataSourceRecord source = get(tenant, key);
+    try {
+      SqlDatasetInspector.validateSyntaxAndTables(sql, store.tables(source.key()), source.type());
+    } catch (BiException e) {
+      // With the table list cut short, a table that is not listed may still exist.
+      SyncSummary last = source.lastSync();
+      return new SqlShape(Set.of(), last != null && last.truncated() ? null : e.getMessage());
+    }
+    try (Connection c = connection(source)) {
+      return new SqlShape(SqlDatasetInspector.columns(c, sql), null);
+    } catch (SQLException e) {
+      return new SqlShape(
+          Set.of(), ErrorClassifier.brokenStatement(e) ? "SQL 无法执行，引用的列可能已删除或改名，或账号失去了权限" : null);
+    }
+  }
+
   /** The most frequent values of a synced column, at most {@code limit}. */
   public List<ValueCount> distinctValues(
       String tenant, String key, String table, String column, int limit) {
@@ -588,34 +615,30 @@ public final class DataSourceService implements AutoCloseable {
           "同步失败：" + kind.label() + "。" + kind.hint(),
           Map.of("kind", kind.name(), "detail", String.valueOf(e.getMessage())));
     }
-    Map<String, String> before = new LinkedHashMap<>();
-    for (TableMeta t : store.tables(r.key())) {
-      before.put(t.qualifiedName(), t.signature());
-    }
-    int added = 0;
-    int changed = 0;
-    int columns = 0;
-    for (TableMeta t : snap.tables()) {
-      columns += t.columns().size();
-      String prev = before.remove(t.qualifiedName());
-      if (prev == null) {
-        added++;
-      } else if (!prev.equals(t.signature())) {
-        changed++;
-      }
-    }
+    List<TableMeta> before = store.tables(r.key());
+    List<TableChange> changes = TableChange.between(before, snap.tables());
+    SyncSummary last = r.lastSync();
+    Instant now = clock.instant();
+    // The first sync is the baseline: everything is new, which is not worth listing.
+    boolean differs = last != null && !before.isEmpty() && !changes.isEmpty();
     SyncSummary s =
         new SyncSummary(
-            clock.instant(),
+            now,
             snap.tables().size(),
-            columns,
-            added,
-            before.size(),
-            changed,
+            snap.tables().stream().mapToInt(t -> t.columns().size()).sum(),
+            count(changes, TableChange.Kind.ADDED),
+            count(changes, TableChange.Kind.REMOVED),
+            count(changes, TableChange.Kind.CHANGED),
             snap.truncated(),
-            (System.nanoTime() - start) / 1_000_000);
+            (System.nanoTime() - start) / 1_000_000,
+            differs ? now : last == null ? null : last.changedAt(),
+            differs ? changes : last == null ? List.of() : last.changes());
     store.replaceTables(r.key(), new ArrayList<>(snap.tables()), s);
     return s;
+  }
+
+  private static int count(List<TableChange> changes, TableChange.Kind kind) {
+    return (int) changes.stream().filter(c -> c.kind() == kind).count();
   }
 
   private void syncQuietly(DataSourceRecord r) {

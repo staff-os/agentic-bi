@@ -29,7 +29,7 @@ import type {
   SaveAnalysis,
 } from './analysis'
 import { fileNameOf } from './dashboardView'
-import type { DatasetFreshness, SyncScheduleView } from './freshness'
+import type { DatasetFreshness, SyncScheduleView, SyncTiming } from './freshness'
 import type {
   AtomicDatasetOption,
   CaliberChange,
@@ -48,7 +48,9 @@ import type {
   DataSourceView,
   SourceStatus,
   SourceType,
-  SyncSummary,
+  FileView,
+  SheetOption,
+  SyncRunView,
   TableMeta,
   TablePreview,
   TableSummary,
@@ -650,6 +652,16 @@ function dataSourceApi() {
         method: 'POST',
         body: JSON.stringify(draft),
       }),
+    sheets: (file: File) => {
+      const body = new FormData()
+      body.set('file', file)
+      return call<SheetOption[]>(`${base}/upload/sheets`, { method: 'POST', body })
+    },
+    file: (key: string) => call<FileView>(one(key) + '/file'),
+    restoreFile: (key: string, version: number, revision: number) =>
+      call<{ rows: number }>(`${one(key)}/file/restore?version=${version}&revision=${revision}`, {
+        method: 'POST',
+      }),
     updateFile: (key: string, body: FormData) =>
       call<{ rows: number }>(one(key) + '/file', { method: 'POST', body }),
     upload: (body: FormData) => call<DataSourceView>(`${base}/upload`, { method: 'POST', body }),
@@ -662,7 +674,8 @@ function dataSourceApi() {
       }),
     remove: (key: string) => call<undefined>(one(key), { method: 'DELETE' }),
     test: (key: string) => call<TestResult>(`${one(key)}/test`, { method: 'POST' }),
-    sync: (key: string) => call<SyncSummary>(`${one(key)}/sync`, { method: 'POST' }),
+    sync: (key: string) => call<SyncRunView>(`${one(key)}/sync`, { method: 'POST' }),
+    syncRun: (key: string) => call<SyncRunView>(`${one(key)}/sync`),
     tables: (key: string, q?: string) => call<TableSummary[]>(`${one(key)}/tables${query({ q })}`),
     table: (key: string, schema: string, name: string) =>
       call<TableMeta>(`${one(key)}/table${query({ schema, name })}`),
@@ -671,10 +684,10 @@ function dataSourceApi() {
     usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
     activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
     syncSchedule: (key: string) => call<SyncScheduleView>(`${one(key)}/sync-schedule`),
-    saveSyncSchedule: (key: string, enabled: boolean, time: string) =>
+    saveSyncSchedule: (key: string, timing: SyncTiming) =>
       call<SyncScheduleView>(`${one(key)}/sync-schedule`, {
         method: 'PUT',
-        body: JSON.stringify({ enabled, time }),
+        body: JSON.stringify(timing),
       }),
   }
 }

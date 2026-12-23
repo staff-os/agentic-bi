@@ -10,7 +10,7 @@ public enum ErrorKind {
   SSL("SSL 握手失败", "证书或 SSL 模式与服务端不匹配：在高级选项中调整 SSL 模式。"),
   BLOCKED("地址被禁止", "该地址在平台的禁止连接列表中，请联系平台管理员。"),
   DRIVER("缺少驱动", "平台未安装该类型的驱动，请联系平台管理员。"),
-  UNKNOWN("连接失败", "请查看下方原始报错；如无法判断原因，请联系数据库管理员。");
+  UNKNOWN("连接失败", "请核对连接信息和数据库服务状态；如无法判断原因，请联系数据库管理员。");
 
   private final String label;
   private final String hint;

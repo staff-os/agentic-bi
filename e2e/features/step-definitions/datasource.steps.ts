@@ -156,7 +156,9 @@ Then('the activity log should show {string}', async function (this: BiWorld, act
   await expect(
     this.page
       .getByRole('table', { name: '操作记录' })
-      .getByRole('cell', { name: action, exact: true }),
+      .getByRole('cell', { name: action, exact: true })
+      // The log outlives the source, so a repeated run on one server finds earlier entries too.
+      .first(),
   ).toBeVisible()
 })
 
@@ -203,4 +205,68 @@ Then('I should see the datasets that use it', async function (this: BiWorld) {
 Then('I should be refused access to data sources', async function (this: BiWorld) {
   await expect(this.page.getByRole('alert')).toContainText('数据管理员')
   await expect(this.page.getByRole('button', { name: '新建数据源' })).toHaveCount(0)
+})
+
+When('I sync its structure by hand', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '同步元数据' }).click()
+})
+
+Then('the sync should finish in the background', async function (this: BiWorld) {
+  await expect(this.page.getByText(/^同步完成：新增 0 张、删除 0 张、变更 0 张/)).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '同步元数据' })).toBeEnabled()
+})
+
+When(
+  'I import the sheet {string} of a workbook as {string} with key {string}',
+  async function (this: BiWorld, sheet: string, name: string, key: string) {
+    await openTab(this, '数据源')
+    await this.page.getByRole('button', { name: '新建数据源' }).click()
+    await this.page.getByRole('button', { name: /Excel \/ CSV 上传/ }).click()
+    const file = this.page.getByRole('form', { name: '导入文件' })
+    await file.getByLabel('显示名称').fill(name)
+    await file.getByLabel('标识', { exact: true }).fill(key)
+    await file.getByLabel('选择文件').setInputFiles('features/fixtures/device-traffic.xlsx')
+    await file.getByLabel('工作表').selectOption(sheet)
+    await file.getByRole('button', { name: '导入并预览' }).click()
+    await expect(this.page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+  },
+)
+
+const previewData = async (world: BiWorld) => {
+  await world.page.getByRole('tab', { name: '表与字段' }).click()
+  await world.page.getByRole('button', { name: /uploaded_data/ }).click()
+  await world.page.getByRole('button', { name: '预览数据' }).click()
+  return world.page.getByRole('table', { name: '数据预览' })
+}
+
+Then('the preview should contain {string}', async function (this: BiWorld, text: string) {
+  await expect(await previewData(this)).toContainText(text)
+})
+
+When('I replace the file with a GBK encoded CSV', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '更新文件' }).click()
+  const update = this.page.getByRole('form', { name: '更新文件' })
+  await update.getByLabel('更新方式').selectOption('REPLACE')
+  await update.getByRole('checkbox', { name: '我确认替换全部原数据' }).check()
+  await update.getByLabel('选择更新文件').setInputFiles({
+    name: 'gbk.csv',
+    mimeType: 'text/csv',
+    // 设备,入流量,出流量,合计 / 防火墙,30,42,72 in GBK
+    buffer: Buffer.from(
+      'c9e8b1b82cc8ebc1f7c1bf2cb3f6c1f7c1bf2cbacfbcc60ab7c0bbf0c7bd2c33302c34322c3732',
+      'hex',
+    ),
+  })
+  await update.getByRole('button', { name: '确认覆盖' }).click()
+  await expect(this.page.getByText('文件已更新，共 1 行数据')).toBeVisible()
+})
+
+When('I restore the previous version of the file', async function (this: BiWorld) {
+  await this.page.getByRole('tab', { name: '历史版本' }).click()
+  const row = this.page
+    .getByRole('table', { name: '历史版本' })
+    .getByRole('row', { name: /device-traffic\.xlsx/ })
+  await row.getByRole('button', { name: '恢复' }).click()
+  await row.getByRole('button', { name: '确认恢复' }).click()
+  await expect(this.page.getByText('已恢复历史版本，共 2 行数据')).toBeVisible()
 })

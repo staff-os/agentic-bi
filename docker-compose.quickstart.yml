@@ -27,6 +27,7 @@ services:
       BI_METRIC_TICK: ${BI_METRIC_TICK:-PT30S}
       BI_FILE_REFRESH_DIR: ${BI_FILE_REFRESH_DIR:-}
       BI_FILE_REFRESH_INTERVAL: ${BI_FILE_REFRESH_INTERVAL:-PT1H}
+      BI_DATASOURCE_CHECK_INTERVAL: ${BI_DATASOURCE_CHECK_INTERVAL:-PT15M}
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 5s

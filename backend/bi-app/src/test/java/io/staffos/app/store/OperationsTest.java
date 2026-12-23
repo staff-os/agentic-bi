@@ -51,7 +51,8 @@ class OperationsTest {
             new ClassPathResource("db/migration/V6__permissions.sql"),
             new ClassPathResource("db/migration/V7__freshness.sql"),
             new ClassPathResource("db/migration/V19__enterprise.sql"),
-            new ClassPathResource("db/migration/V22__report_push.sql"))
+            new ClassPathResource("db/migration/V22__report_push.sql"),
+            new ClassPathResource("db/migration/V28__datasource_upkeep.sql"))
         .execute(db);
     return JdbcClient.create(db);
   }
@@ -281,7 +282,7 @@ class OperationsTest {
 
   @Test
   void updatesFollowTheColumnTypesOfTheFirstImport() throws Exception {
-    var files = new FileSources(jdbc, json, new JdbcFreshnessStore(jdbc));
+    var files = new FileSources(jdbc, json, new JdbcFreshnessStore(jdbc, json));
     try {
       store("timed", csv("时间,数量\n2026-12-09 10:30:00,1"));
       update(files, "timed", 1, "时间,数量\n2026-12-10 08:15:30,2\n2026-12-11,3");

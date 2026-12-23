@@ -1,6 +1,7 @@
 package io.staffos.datasource.jdbc;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.DataSourceType;
@@ -9,6 +10,7 @@ import io.staffos.datasource.TestResult;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -101,6 +103,26 @@ class ClickHouseDriverTest {
   void serverErrorsAreExplained(int code, ErrorKind kind) {
     server.errorCode = code;
     assertThat(tester.test(DataSourceType.CLICKHOUSE, settings(), "bad").kind()).isEqualTo(kind);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"47,true", "60,true", "497,true", "159,false", "241,false"})
+  void onlyAStatementThatCannotRunCountsAsBroken(int code, boolean broken) throws Exception {
+    try (ConnectionPools pools = new ConnectionPools();
+        Connection c =
+            pools
+                .get(
+                    "ch",
+                    new ConnectionPools.Target(DataSourceType.CLICKHOUSE, settings(), "s"),
+                    () -> "pw")
+                .getConnection()) {
+      server.errorCode = code;
+      SQLException e =
+          catchThrowableOfType(
+              SQLException.class, () -> SqlDatasetInspector.columns(c, "SELECT v FROM t"));
+      assertThat(ErrorClassifier.brokenStatement(e)).isEqualTo(broken);
+    }
+    assertThat(server.last("SELECT v FROM t").sql()).contains("WHERE 1 = 0");
   }
 
   @Test

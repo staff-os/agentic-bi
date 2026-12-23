@@ -79,6 +79,8 @@ bi:
     # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
     secret-key: ${BI_DATASOURCE_SECRET_KEY:}
     allow-embedded: ${BI_DATASOURCE_ALLOW_EMBEDDED:false}
+    # How often saved database connections are tested; PT0S turns it off.
+    check-interval: ${BI_DATASOURCE_CHECK_INTERVAL:PT15M}
     block-link-local: true
     blocked-hosts:
       - metadata.google.internal

@@ -29,12 +29,31 @@ export interface DatasetFreshness {
   notifiedAt: string | null
 }
 
-/** A data source's daily metadata sync. */
-export interface SyncScheduleView {
-  dataSource: string
-  available: boolean
+export type SyncFrequency = 'HOURLY' | 'DAILY' | 'WEEKLY'
+
+export const SYNC_HOURS = [1, 2, 3, 4, 6, 8, 12]
+export const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+
+/** When a scheduled sync runs; weekday is 1 (Monday) to 7. */
+export interface SyncTiming {
   enabled: boolean
   time: string
+  frequency: SyncFrequency
+  everyHours: number
+  weekday: number
+}
+
+/** 每 6 小时（从 03:30 起算）, 每天 03:30, 每周五 03:30. */
+export function timingText(t: SyncTiming): string {
+  if (t.frequency === 'HOURLY') return `每 ${t.everyHours} 小时（从 ${t.time} 起算）`
+  if (t.frequency === 'WEEKLY') return `每${WEEKDAYS[t.weekday - 1] ?? '周'} ${t.time} `
+  return `每天 ${t.time} `
+}
+
+/** A data source's scheduled metadata sync. */
+export interface SyncScheduleView extends SyncTiming {
+  dataSource: string
+  available: boolean
   next: string | null
   lastRun: string | null
   lastResult: string | null
