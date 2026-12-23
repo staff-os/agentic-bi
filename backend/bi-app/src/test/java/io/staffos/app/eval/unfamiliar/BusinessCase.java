@@ -10,6 +10,7 @@ import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.tool.DrilldownTool;
 import io.staffos.agent.tool.EventRecallTool;
 import io.staffos.agent.tool.MetricChangeTool;
+import io.staffos.agent.tool.MetricPartsTool;
 import io.staffos.agent.tool.SemanticQueryTool;
 import io.staffos.agent.tool.SqlExploreTool;
 import io.staffos.agent.tool.ToolBox;
@@ -154,6 +155,7 @@ final class BusinessCase implements AutoCloseable {
                         new SemanticQueryTool(queries),
                         new MetricChangeTool(queries, 0.03, 0.002),
                         new DrilldownTool(queries),
+                        new MetricPartsTool(semantics, queries),
                         new EventRecallTool(semantics, time, permissions),
                         new WriteReportTool(),
                         new SqlExploreTool(

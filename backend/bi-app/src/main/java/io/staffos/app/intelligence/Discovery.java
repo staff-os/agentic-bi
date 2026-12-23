@@ -32,6 +32,7 @@ public class Discovery {
   private final @Nullable HintStore published;
   private final @Nullable HintRuntime runtime;
   private final List<Hint> configured;
+  private @Nullable GraphAssist assist;
 
   private record Hints(
       HintSettings.Mode mode,
@@ -160,6 +161,12 @@ public class Discovery {
     this.models = models;
     this.vectors = vectors;
     this.graphIndex = graphIndex;
+  }
+
+  /** 图谱辅助可以缺省，未设置时候选与原来一致。 */
+  @Autowired(required = false)
+  public void setGraphAssist(GraphAssist graphAssist) {
+    this.assist = graphAssist;
   }
 
   public record MetricMatch(
@@ -297,7 +304,14 @@ public class Discovery {
     var graph = new CatalogGraph(model, scope);
     var matches = rank(graph, q, allowRemote, scope.tenant());
     var baseline = options(c, matches);
-    if (hints == null || !freshQuestion || c.modelMayAnswer()) {
+    if (!freshQuestion || c.modelMayAnswer()) {
+      return baseline;
+    }
+    // 先用图谱去掉不支持已知条件的指标。业务词义能确定目标时，仍以它的结论为准。
+    if (assist != null) {
+      baseline = assist.apply(baseline, q, model, scope, graph);
+    }
+    if (hints == null) {
       return baseline;
     }
     try {

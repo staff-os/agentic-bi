@@ -131,6 +131,16 @@ final class Leftover {
         && !s.substring(from, to - 1).matches("[一二两三四五六七八九十几哪每各这那多]+");
   }
 
+  /** 没有指标时，「出了多少台」里的单字也可能在说要看什么，比 {@link #words} 更严格，只放过日常用语和虚词。 */
+  static boolean anything(String unread) {
+    String s = EVERYDAY.matcher(unread).replaceAll(" ");
+    return EVAL_QUESTION
+        .matcher(s)
+        .replaceAll(" ")
+        .codePoints()
+        .anyMatch(c -> Character.isLetterOrDigit(c) && EDGES.indexOf(c) < 0 && c != '分');
+  }
+
   private static final class Everyday {
     static final List<String> WORDS =
         List.of(

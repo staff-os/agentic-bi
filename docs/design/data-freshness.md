@@ -43,9 +43,9 @@
 
 ## 界面设计
 
-### 数据集编辑器：新增「数据更新」页签
+### 数据集编辑器：「数据更新」页签
 
-位于「数据预览」之后。
+位于「指标」与「数据预览」之间（页签顺序：`表关系 / 字段 / 指标 / 数据更新 / 数据预览 / 操作记录`）。
 
 ```
 更新时效
@@ -186,13 +186,12 @@ CREATE TABLE freshness_notice (           -- 每个受影响数据集每天最�
 
 ## 模块与接口
 
-- 新模块 `bi-freshness`（依赖 bi-semantic、bi-query-engine、bi-datasource）：
+- `backend/bi-domain`（`io.staffos.freshness`、`io.staffos.monitor`、`io.staffos.modeling`）：
   - `FreshnessRule`（解析与校验 `T+N HH:MM`、推算应截至日期）、`FreshnessProbe`（`SELECT MAX(主时间字段) FROM 主表`，10 秒超时，日期/时间戳/`yyyyMMdd` 文本或数字都换成业务时区的日期）、`FreshnessService`（列表、立即检查、更新通知、定时探测、就绪判断；实现 `FreshnessLookup` 与 `DataVersions`）、`SyncService`（每日同步与结构影响检查）；
-  - 存储接口 `FreshnessStore`，由 bi-app 的 `JdbcFreshnessStore` 实现；
-  - 通知接口 `FreshnessNotifier`，由 bi-app 投递到消息中心（`SYSTEM` 消息，带「打开数据集」）。
-- bi-query-engine：`QueryResult` 增加 `freshness`，由 `FreshnessLookup` 在返回时填充（缓存命中也是当前状态）；缓存键中的数据版本由 `DataVersions` 提供，尚未变化过的数据源用小时桶兜底。
-- bi-monitor：规格增加 `readiness`；SPI `DataReadiness` 按指标判断就绪（bi-app 把指标映射到默认口径的数据集）；超时跳过记为 `SKIPPED` 运行；等待中的条目在列表中带 `waiting` 说明。
-- bi-modeling：发布前校验更新时效格式（问题定位到「数据更新」页）。
+  - `io.staffos.monitor` 规格增加 `readiness` 与 SPI `DataReadiness`；超时跳过记为 `SKIPPED` 运行，等待中的条目在列表中带 `waiting` 说明；
+  - `io.staffos.modeling` 发布前校验更新时效格式（问题定位到「数据更新」页）。
+- `backend/bi-engine`（`io.staffos.query`）：`QueryResult` 增加 `freshness`，由 `FreshnessLookup` 在返回时填充（缓存命中也是当前状态）；缓存键中的数据版本由 `DataVersions` 提供，尚未变化过的数据源用小时桶兜底。
+- `backend/bi-app`：Flyway V7、`JdbcFreshnessStore`、站内信通知 `FreshnessNotifier`（`SYSTEM` 消息，带「打开数据集」）、`FreshnessController` 与 `FreshnessJob`。
 
 REST：
 
@@ -223,7 +222,7 @@ PUT  /api/v1/datasources/{key}/sync-schedule       {enabled, time, frequency, ev
 - 等待与超时在 `MonitorService.tick` 中完成，不新增运行状态：等待期间不记录运行，只在列表里显示「等待数据」和原因；超时选择跳过时记一条 `SKIPPED` 运行，选择仍发送时运行摘要以「数据未就绪仍发送」开头，消息里加「数据可能未更新」说明。端到端没有覆盖「到点等待」，因为需要真实时钟走到计划时刻，这部分由 `MonitorReadinessTest` 用可调时钟覆盖。
 - 主时间字段不在主表上时不探测（显示「未声明」）；改为 T+0 的延迟场景由 `FreshnessServiceTest` 覆盖，端到端只验证正常状态（演示数据截至锚定日前一天）。
 - 就绪判断出错（例如订阅创建人已不在用户目录中）时视为就绪，保证不因新鲜度问题漏发。
-- 与上面界面设计的出入：看板标题下的汇总行未做（各组件独立取数，没有统一的汇总时机），延迟只在组件底部口径行以红色「（延迟）」标出；「等待数据」显示在订阅与告警列表的状态列，不显示已等待时长；数据集「数据更新」页用勾选框加两个选择控件代替单选。
+- 看板标题下的看板级新鲜度汇总行与延迟警示已实现（`DashboardPage.tsx` + `lib/dashboardView.ts` `freshnessSummary`），取所有已加载数据组件中最早的日期并在任一组件延迟时显示警示；「等待数据」显示在订阅与告警列表的状态列；数据集「数据更新」页用勾选框加两个选择控件代替单选。
 
 ## v1 不做
 

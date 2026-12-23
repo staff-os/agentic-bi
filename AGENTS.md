@@ -8,7 +8,7 @@
 - `bi-web/`：React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + ECharts 6 前端工作台
 - `bi-api-contract/`：前后端接口契约
 - `e2e/`：Playwright + Cucumber 端到端与 WCAG 2.1 AA 无障碍回归套件
-- `docs/`：设计文档（`docs/design/`）与交互原型（`docs/prototypes/`）
+- `docs/`：架构与功能设计文档（`docs/design/`）与演示截图/架构图资产（`docs/assets/`）
 
 ## 2. UI 设计系统强制约束
 
@@ -56,7 +56,7 @@
 
 修改模型接入、计划恢复、周报复核和文件更新时，回归 CompatibleLlmClientTest、QuestionParserTest、FollowUpTest、AgentServiceTest、OperationsTest、GovernanceApiTest、DatasetApiTest 和 @operations。模型与邮件使用本地替身，定时刷新使用测试临时目录。
 
-修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 307 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md)。
+修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 307 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
 修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
 
@@ -79,6 +79,10 @@
 业务概念治理改动回归 HintGovernanceApiTest、ApiContractTest、HintResolverTest、QuestionEvaluationTest、hints.test.ts、@hint-governance、@hints 和 @metric-access。审批须与提交分离，回放只试编译，恢复只能形成新提案。不得用管理页例题代替独立问数验证。见[概念治理](docs/design/hint-governance.md)。
 
 自动建模回归 AutoModelerTest、AutoModelApiTest、ModelingServiceTest、DataSourceServiceTest、DatasetApiTest、ApiContractTest、modelAdvice.test.ts、@auto-model 和数据集发布场景。建议只进草稿，自动关联在采用和发布时都要复核；不得返回重复键原值。真实 PostgreSQL 仅在独立测试库运行，复现说明见[自动建模](docs/design/auto-modeling.md)。
+
+修改图谱辅助问数、`CatalogGraph` 或 `Discovery` 的候选时，回归 GraphAssistTest、QuestionEvaluationTest（核对 `graph.md`）、PhaseThreeApiTest、@graph-assist、@hints 和 @metric-access。问句还有没读懂的话时，图谱只能删减原选项，不得新增或提前。影子模式须保留原回复，`graph-questions.txt` 不得按结果修改。见[图谱辅助问数](docs/design/graph-assist.md)。
+
+修改图谱辅助归因、事件召回、指标构成或报告结论时，回归 AttributionGraphTest（核对 `attribution-eval.md`）、AgentServiceTest、MetricExpressionTest、AgentApiTest、OperationsTest、@graph-attribution、@auto-analysis、@plan-isolation 和 @attribution-alert。错误归因必须为 0，`AttributionCases` 的标注不得按结果修改。构成是算术关系，组成指标的事件只能写成待验证线索。生成计划和召回事件都经 `EventMatcher`，不得透露用户看不到的事件。见[图谱辅助归因](docs/design/graph-attribution.md)。
 
 修改向量语义建议时回归 SemanticHintIndexTest、HintResolverTest、QuestionEvaluationTest 和 @hints。真实向量对照只用隔离 H2 与本机回环服务，按[向量联合评测](docs/design/vector-hints.md)运行 @vector-hints 和核对 dense.md。
 
