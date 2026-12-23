@@ -23,6 +23,7 @@ record Question(
     @Nullable Ask ask,
     @Nullable Ask refuse,
     @Nullable String route,
+    @Nullable Window window,
     @Nullable List<String> hidden,
     @Nullable Map<String, List<String>> only,
     @Nullable String known) {
@@ -43,10 +44,21 @@ record Question(
       boolean asc,
       boolean having,
       @Nullable String calc,
-      @Nullable List<String> limits) {}
+      @Nullable List<String> limits,
+      @Nullable String rank,
+      @Nullable String days,
+      @Nullable String base) {}
 
   /** What a clarification or refusal has to offer and say. */
   record Ask(@Nullable String first, @Nullable String says) {}
+
+  /** The period and comparison of an attribution plan, written like in {@link Answer}. */
+  record Window(
+      @Nullable String range,
+      @Nullable Integer n,
+      @Nullable LocalDate start,
+      @Nullable LocalDate end,
+      @Nullable String compare) {}
 
   private record File(List<Question> questions) {}
 

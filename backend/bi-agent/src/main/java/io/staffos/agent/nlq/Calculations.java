@@ -13,7 +13,9 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
-/** 占比 and 日均: what a question calculates from its metrics, and when that makes no sense. */
+/**
+ * 占比, 日均 and 两个指标的比例: what a question calculates from its metrics, and when that makes no sense.
+ */
 final class Calculations {
   private static final Pattern DAILY =
       Pattern.compile("日均|天均|[每一][日天]的?平均(?:值|数)?|(?<![一二三四五六天])日平均|平均到?(?:每一?|一)[天日]");
@@ -21,7 +23,7 @@ final class Calculations {
       Pattern.compile(
           "占总(?:体|量|额|数)?的?(?:比例|比重|百分比|份额)?|占(?:了|据|到|全部|整体)?\\s*的?(?:多少|多大|几成)|占比例?|占有率|比重|份额|百分比|比例");
 
-  /** 占比的环比: the change of a share, which one query cannot give. */
+  /** 占比的环比: the change of a share, not of the metric. */
   private static final Pattern SHARE_CHANGE =
       Pattern.compile(
           "(?:" + SHARE.pattern() + ")(?:情况)?的?\\s*(?:" + Change.WORDS + "|比上|对比上|环比|同比)");
@@ -29,7 +31,7 @@ final class Calculations {
   /** 退款金额占GMV的比例: one metric over another. The metric names are blanks by now. */
   private static final Pattern OF_METRIC = Pattern.compile("占\\s{2,}的?(比例|比重|百分比|比|多少|多大|几成)");
 
-  private static final Pattern NONE = Pattern.compile("(?:不看|不算|不要|去掉|去除|取消)(?:占比|日均)");
+  private static final Pattern NONE = Pattern.compile("(?:不看|不算|不要|去掉|去除|取消)(?:占比|日均|比例)");
   private static final int MAX_OPTIONS = 4;
 
   private Calculations() {}
@@ -37,14 +39,26 @@ final class Calculations {
   /**
    * What the words ask to calculate.
    *
-   * @param calc {@link QuestionFrame#SHARE}, {@link QuestionFrame#DAILY} or null
+   * @param calc {@link QuestionFrame#SHARE}, {@link QuestionFrame#DAILY}, {@link
+   *     QuestionFrame#RATIO} or null
    * @param none whether the calculation of the previous answer is taken away
    * @param shareChange whether it is the change of a share that is asked for
    * @param ofMetric whether it is a share of a named metric
+   * @param ratio the two metrics to divide; null when none are
    * @param rest the words without the calculation, as long as before
    */
   record Said(
-      @Nullable String calc, boolean none, boolean shareChange, boolean ofMetric, String rest) {
+      @Nullable String calc,
+      boolean none,
+      boolean shareChange,
+      boolean ofMetric,
+      @Nullable Ratio ratio,
+      String rest) {
+    /** The same words with a division read from them before. */
+    Said dividing(Ratio ratio) {
+      return new Said(QuestionFrame.RATIO, false, false, false, ratio, rest);
+    }
+
     /** What to calculate after an answer that calculated {@code previous}. */
     @Nullable String after(@Nullable String previous) {
       return none || calc != null ? calc : previous;
@@ -58,7 +72,7 @@ final class Calculations {
   static Said read(String plain, String timeless) {
     String rest = blank(NONE, plain);
     if (!rest.equals(plain)) {
-      return new Said(null, true, false, false, rest);
+      return new Said(null, true, false, false, null, rest);
     }
     boolean daily = DAILY.matcher(plain).find();
     Matcher of = OF_METRIC.matcher(timeless);
@@ -74,7 +88,19 @@ final class Calculations {
         false,
         SHARE_CHANGE.matcher(plain).find(),
         ofMetric,
+        null,
         left.toString());
+  }
+
+  /** The words that ask how a share changed, e.g. 占比的变化; null when there are none. */
+  static @Nullable String shareChange(String question) {
+    Matcher m = SHARE_CHANGE.matcher(question);
+    return m.find() ? m.group() : null;
+  }
+
+  /** Whether words about a change are about the share: 占比环比下降, but not 占比超过30%且环比下降. */
+  static boolean saysShareChange(String words) {
+    return SHARE_CHANGE.matcher(words).find();
   }
 
   static boolean saysShare(String words) {
@@ -93,10 +119,19 @@ final class Calculations {
   static ParseOutcome.@Nullable Clarify check(
       String question, QuestionFrame f, Said said, SemanticModel model, Scope scope) {
     if (said.ofMetric() && f.metrics().size() > 1) {
-      return ask("还不能计算两个指标的比例，可以先看原始数值：", question, model, f.calculated(null));
+      return ask("这个比例还不能直接计算，可以先看原始数值：", question, model, f.calculated(null));
     }
-    if (said.shareChange()) {
-      return ask("还不能比较占比的变化，可以先看：", question, model, f.compared(null), f.calculated(null));
+    boolean part = QuestionFrame.SHARE.equals(f.calc()) || QuestionFrame.RATIO.equals(f.calc());
+    if (part && f.compare() != null && f.grain() != null) {
+      return ask(
+          "占比和比例的变化按整段时间计算，不能再按天、周、月或季度拆分，可以先看：",
+          question,
+          model,
+          f.grained(null),
+          f.compared(null));
+    }
+    if (QuestionFrame.RATIO.equals(f.calc())) {
+      return ratio(question, f, said.ratio(), model);
     }
     if (QuestionFrame.SHARE.equals(f.calc())) {
       return share(question, f, model, scope);
@@ -122,6 +157,68 @@ final class Calculations {
       }
     }
     return null;
+  }
+
+  /**
+   * @param said the division as asked; null when it is the previous answer's
+   */
+  private static ParseOutcome.@Nullable Clarify ratio(
+      String question, QuestionFrame f, @Nullable Ratio said, SemanticModel model) {
+    String above = FrameText.metricName(model, f.metrics().getFirst());
+    String below = FrameText.metricName(model, f.metrics().getLast());
+    QuestionFrame listed = f.calculated(null);
+    String apart = said == null ? null : said.apart();
+    if (said != null && apart != null) {
+      return ask(
+          "「" + above + "」和「" + apart + below + "」的范围不同，还不能相除，可以分别查看：",
+          question,
+          model,
+          onlyAbove(f, said),
+          onlyBelow(f, said));
+    }
+    String rates =
+        names(f, model, m -> model.metric(m).filter(x -> "percent".equals(x.format())).isPresent());
+    if (!rates.isEmpty()) {
+      return ask(rates + "本身是比率，不能再参与相除。可以先看原始数值：", question, model, listed);
+    }
+    if (said != null
+        && said.part()
+        && !Ratio.sameUnit(f.metrics(), model)
+        && f.metrics().stream().noneMatch(m -> Ratio.unit(m, model).isEmpty())) {
+      return ask(
+          "「" + above + "」和「" + below + "」单位不同，没有占比。可以改为相除，或者先看原始数值：", question, model, f, listed);
+    }
+    if (QuestionFrame.AMOUNT.equals(f.by())) {
+      return ask("比例的变化还不能按变化量排名，可以先看：", question, model, f.ranked(null, false));
+    }
+    return said != null && said.ranked()
+        ? ask("还不能先按一个指标排名，再计算比例。可以先看：", question, model, f.ranked(null, false))
+        : null;
+  }
+
+  /** 「华东退款金额除以华南GMV」里的退款金额，只保留说在前面的筛选。 */
+  private static QuestionFrame onlyAbove(QuestionFrame f, Ratio said) {
+    Map<String, List<String>> filters = new LinkedHashMap<>(f.filters());
+    said.own()
+        .forEach((d, values) -> {
+          List<String> left =
+              filters.getOrDefault(d, List.of()).stream().filter(v -> !values.contains(v)).toList();
+          if (left.isEmpty()) {
+            filters.remove(d);
+          } else {
+            filters.put(d, left);
+          }
+        });
+    return f.with(List.of(said.numerator()), f.dimensions(), filters, f.excluded());
+  }
+
+  private static QuestionFrame onlyBelow(QuestionFrame f, Ratio said) {
+    if (said.own().isEmpty()) {
+      return f.ranked(null, false).with(List.of(said.denominator()), List.of(), Map.of(), Map.of());
+    }
+    Map<String, List<String>> filters = new LinkedHashMap<>(f.filters());
+    filters.putAll(said.own());
+    return f.with(List.of(said.denominator()), f.dimensions(), filters, f.excluded());
   }
 
   private static ParseOutcome.@Nullable Clarify share(

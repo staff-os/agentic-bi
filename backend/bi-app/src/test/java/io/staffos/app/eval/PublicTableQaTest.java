@@ -214,6 +214,7 @@ class PublicTableQaTest {
                           null,
                           DataSourceType.POSTGRESQL,
                           List.of(table),
+                          "*",
                           USER,
                           queries.today())
                       .build();
@@ -308,6 +309,7 @@ class PublicTableQaTest {
                 null,
                 DataSourceType.POSTGRESQL,
                 List.of(table),
+                "*",
                 USER,
                 queries.today())
             .build();
@@ -351,6 +353,7 @@ class PublicTableQaTest {
             null,
             DataSourceType.POSTGRESQL,
             List.of(table),
+            "*",
             USER,
             queries.today()));
     var meters = new SimpleMeterRegistry();

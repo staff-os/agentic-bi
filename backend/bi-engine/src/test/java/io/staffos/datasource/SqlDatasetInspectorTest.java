@@ -181,4 +181,27 @@ class SqlDatasetInspectorTest {
         .isInstanceOf(BiException.class)
         .hasMessageContaining(message);
   }
+
+  @Test
+  void oracleQueriesCannotRunPackagesOrOpenAddresses() {
+    for (String call :
+        List.of(
+            "DBMS_XMLGEN.GETXML('select * from secrets')",
+            "UTL_HTTP.REQUEST('http://10.0.0.1')",
+            "HTTPURITYPE('http://10.0.0.1')")) {
+      assertThatThrownBy(() ->
+              SqlDatasetInspector.validateSyntaxAndTables(
+                  "SELECT " + call + " AS v FROM fct_orders", SYNCED, DataSourceType.ORACLE))
+          .as(call)
+          .isInstanceOf(BiException.class)
+          .hasMessageContaining("程序包");
+    }
+    assertThat(
+            SqlDatasetInspector.validateSyntaxAndTables(
+                "WITH a AS (SELECT dt, NVL(amount, 0) AS amount FROM fct_orders)"
+                    + " SELECT TRUNC(dt) AS dt, SUM(amount) AS amount FROM a GROUP BY TRUNC(dt)",
+                SYNCED,
+                DataSourceType.ORACLE))
+        .containsExactly("fct_orders");
+  }
 }

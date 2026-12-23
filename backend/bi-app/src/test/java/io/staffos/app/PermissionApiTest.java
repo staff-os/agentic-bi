@@ -8,8 +8,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import io.staffos.app.store.AccessExpiry;
+import io.staffos.common.Scope;
+import io.staffos.common.directory.UserDirectory;
+import io.staffos.permission.PermissionDirectory;
+import io.staffos.permission.PermissionStore;
+import io.staffos.permission.TimedMembership;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class PermissionApiTest extends ApiTestSupport {
   private static final String GMV_BY =
@@ -17,6 +26,17 @@ class PermissionApiTest extends ApiTestSupport {
           + "'time':{'range':{'relative':'last_week'}}}";
   private static final String OPEN =
       q("{'rowsEnabled':false,'unmatched':'NONE','rules':[],'columns':[]}");
+
+  @Autowired private AccessExpiry expiry;
+  @Autowired private PermissionStore store;
+  @Autowired private PermissionDirectory permissions;
+  @Autowired private Clock clock;
+  @Autowired private UserDirectory users;
+
+  /** 订阅、告警和周报运行时使用的权限：登记的身份加上此刻的授权。 */
+  private Scope background(String user) {
+    return permissions.resolve(users.find("t1", user).orElseThrow().scope());
+  }
 
   private List<String> values(String user, String dim) throws Exception {
     String r = body(json(post("/api/v1/query"), token(user), q(GMV_BY.formatted(dim))));
@@ -94,6 +114,79 @@ class PermissionApiTest extends ApiTestSupport {
       mvc.perform(as(delete(groups + "/" + parent), ada)).andExpect(status().isOk());
     }
     assertThat(values("alice", "area")).containsExactly("华东");
+  }
+
+  @Test
+  void temporaryAccessExpiresEverywhereAtOnce() throws Exception {
+    String groups = "/api/v1/permissions/groups";
+    String requests = "/api/v1/permissions/requests";
+    String ada = token("ada");
+    String alice = token("alice");
+    String id =
+        JsonPath.read(
+            body(json(post(groups), ada, q("{'name':'华南临时','attrs':{'area':['华南']}}"))), "$.id");
+    try {
+      mvc.perform(
+              json(post(requests), alice, q("{'groupId':'" + id + "','reason':'x','days':366}")))
+          .andExpect(status().isBadRequest());
+      apply(alice, ada, id, 2);
+      assertThat(values("alice", "area")).containsExactlyInAnyOrder("华东", "华南");
+      assertThat(notices(alice)).isEmpty();
+      assertThat(expiry.tick()).isEqualTo(1);
+      assertThat(expiry.tick()).isZero();
+      assertThat(notices(alice)).singleElement().asString().contains("华南临时");
+
+      // 续期：选项中仍可选择，通过后顺延并重新计算提醒
+      List<String> ends =
+          JsonPath.read(
+              body(as(get(requests + "/options"), alice)), "$[?(@.id=='" + id + "')].endsAt");
+      assertThat(ends).hasSize(1).doesNotContainNull();
+      apply(alice, ada, id, 1);
+      assertThat((Boolean) JsonPath.read(body(as(get(requests), alice)), "$[0].renewal")).isTrue();
+      assertThat(expiry.tick()).isEqualTo(1);
+
+      String result =
+          JsonPath.read(
+              body(json(post("/api/v1/query"), alice, q(GMV_BY.formatted("area")))), "$.resultId");
+      String csv = "/api/v1/results/" + result + "/csv";
+      assertThat(body(as(get(csv), alice))).contains("华南");
+      assertThat(background("alice").attribute("area")).contains("华南");
+      // 到期：只改到期时间，之后每个入口的下一次请求都按新范围计算
+      Instant now = clock.instant();
+      store.saveMembership(
+          new TimedMembership("t1", id, "alice", now.minusSeconds(60), now.minusMillis(1), "ada"));
+      permissions.invalidate("t1");
+      assertThat(values("alice", "area")).containsExactly("华东");
+      mvc.perform(as(get(csv), alice)).andExpect(status().isForbidden());
+      mvc.perform(as(get("/api/v1/results/" + result), alice)).andExpect(status().isForbidden());
+      assertThat(background("alice").attribute("area")).containsExactly("华东");
+
+      apply(alice, ada, id, 5);
+      String revoke = groups + "/" + id + "/temporary/alice";
+      mvc.perform(as(delete(revoke), alice)).andExpect(status().isForbidden());
+      mvc.perform(as(delete(revoke), ada)).andExpect(status().isNoContent());
+      assertThat(values("alice", "area")).containsExactly("华东");
+    } finally {
+      mvc.perform(as(delete(groups + "/" + id), ada)).andExpect(status().isOk());
+    }
+  }
+
+  private void apply(String user, String admin, String group, int days) throws Exception {
+    String requests = "/api/v1/permissions/requests";
+    mvc.perform(
+            json(
+                post(requests),
+                user,
+                q("{'groupId':'" + group + "','reason':'临时支援','days':" + days + "}")))
+        .andExpect(status().isNoContent());
+    String id = JsonPath.read(body(as(get(requests), user)), "$[0].id");
+    mvc.perform(json(post(requests + "/" + id + "?approve=true"), admin, "{}"))
+        .andExpect(status().isNoContent());
+  }
+
+  private List<String> notices(String user) throws Exception {
+    return JsonPath.read(
+        body(as(get("/api/v1/inbox"), user)), "$[?(@.title =~ /.*临时权限即将到期/)].title");
   }
 
   @Test

@@ -28,7 +28,7 @@ final class RoutedParser implements QuestionParser {
     this.discovery = discovery;
     this.catalog = catalog;
     this.queries = queries;
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
     this.deployment = deployment;
   }
 

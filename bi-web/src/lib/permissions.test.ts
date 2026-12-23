@@ -84,6 +84,12 @@ describe('labels', () => {
     expect(conditionLabel({ field: 'channel', values: null, attribute: 'channel' }, f)).toBe(
       '渠道 等于用户属性 channel',
     )
+    expect(
+      conditionLabel({ field: 'channel', values: ['直播'], attribute: null, excluded: true }, f),
+    ).toBe('渠道 不属于 直播')
+    expect(
+      conditionLabel({ field: 'channel', values: null, attribute: 'channel', excluded: true }, f),
+    ).toBe('渠道 不等于用户属性 channel')
     expect(conditionLabel({ field: 'x', values: null, attribute: null }, f)).toBe('x 属于 ')
     expect(MASK_LABEL.KEEP_ENDS).toBe('保留前3后4')
     expect(MASK_EXAMPLE.FIRST_CHAR).toBe('张**')
@@ -103,10 +109,20 @@ describe('rule forms', () => {
       name: '直播组',
       targets: { everyone: false, users: ['bob'], groups: ['g1'] },
       conditions: [
-        { field: 'channel', values: ['直播'], attribute: null },
-        { field: 'channel', values: null, attribute: 'channel' },
+        { field: 'channel', values: ['直播'], attribute: null, excluded: true },
+        { field: 'channel', values: null, attribute: 'channel', excluded: false },
       ],
+      mode: 'RESTRICT',
     }
+    // 之前保存的规则没有类型和排除标记
+    const old = ruleForm({
+      id: 'r0',
+      name: '旧规则',
+      targets: { everyone: true, users: [], groups: [] },
+      conditions: [{ field: 'channel', values: ['直播'], attribute: null }],
+    })
+    expect(old.mode).toBe('GRANT')
+    expect(old.conditions[0]?.excluded).toBe(false)
     const form = ruleForm(rule)
     expect(form.conditions[1]?.mode).toBe('attribute')
     expect(ruleProblem(form, FIELDS)).toBeNull()
@@ -191,7 +207,14 @@ describe('group forms', () => {
       members: ['alice'],
       attrs: { area: ['华南'] },
       clearance: 2,
+      externalGroups: [],
     })
+    const mapped = groupForm({ ...g, externalGroups: ['cn=数据,ou=研发', '/销售'] })
+    expect(mapped.external).toBe('cn=数据,ou=研发\n/销售')
+    expect(groupInput({ ...mapped, external: ' /销售 \n\n/销售\n/研发' }).externalGroups).toEqual([
+      '/销售',
+      '/研发',
+    ])
     expect(groupForm({ ...g, attrs: {} }).attrs).toEqual([{ name: '', values: '' }])
     expect(
       attrsFromRows([
@@ -216,6 +239,7 @@ describe('group forms', () => {
       attrs: { area: ['华东', '华南'], channel: ['直播'] },
       clearance: 1,
       seenAt: '2026-12-16T00:00:00Z',
+      temporary: [],
     }
     expect(attrSources(u)).toEqual([
       { name: 'area', value: '华东', from: '身份源' },

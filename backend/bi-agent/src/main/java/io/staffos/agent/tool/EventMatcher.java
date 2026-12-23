@@ -4,6 +4,7 @@ import io.staffos.common.Scope;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.semantic.model.BusinessEvent;
@@ -66,14 +67,13 @@ public final class EventMatcher {
     }
   }
 
-  ResolvedTime period(String range) {
-    return time.resolve(
-        new TimeSpec(null, null, TimeSpec.TimeRange.relative(range, null), List.of(), null, null));
+  ResolvedTime period(TimeRange range) {
+    return time.resolve(new TimeSpec(null, null, range, List.of(), null, null));
   }
 
   /** 直接涉及该指标的同期事件，没有写明指标的事件视为影响全部指标。 */
   public List<BusinessEvent> direct(
-      SemanticModel model, String metric, Scope scope, String range, Conditions conditions) {
+      SemanticModel model, String metric, Scope scope, TimeRange range, Conditions conditions) {
     return visible(model, metric, scope, range, conditions)
         .filter(e -> e.metrics().isEmpty() || e.metrics().contains(metric))
         .toList();
@@ -85,7 +85,7 @@ public final class EventMatcher {
       String metric,
       Collection<String> inputs,
       Scope scope,
-      String range,
+      TimeRange range,
       Conditions conditions) {
     return visible(model, metric, scope, range, conditions)
         .filter(
@@ -94,7 +94,7 @@ public final class EventMatcher {
   }
 
   private java.util.stream.Stream<BusinessEvent> visible(
-      SemanticModel model, String metric, Scope scope, String range, Conditions conditions) {
+      SemanticModel model, String metric, Scope scope, TimeRange range, Conditions conditions) {
     ResolvedTime t = period(range);
     return model.events().stream()
         .filter(e -> e.overlaps(t.start(), t.end()))

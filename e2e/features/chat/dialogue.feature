@@ -55,6 +55,14 @@ Feature: Discover data and understand a metric in the same conversation
     When I ask "和GMV相关的指标有哪些"
     Then the assistant should reply without querying "订单数"
 
+  Scenario: Asking what the top value is gets figures, not a definition
+    Given I am signed in as "sam"
+    When I ask "上周GMV最高的渠道是什么"
+    Then I should get an answer table with the column "GMV"
+    And the answer should be understood as "按渠道拆分"
+    When I ask "上周GMV下滑的原因是什么"
+    Then I should see an analysis plan running automatically
+
   @axe @wcag-aa
   Scenario: Accessible data discovery
     Given I am signed in as "sam"

@@ -2,6 +2,7 @@ package io.staffos.app.jobs;
 
 import io.staffos.freshness.FreshnessService;
 import io.staffos.freshness.SyncService;
+import io.staffos.quality.QualityService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -14,8 +15,10 @@ import org.springframework.stereotype.Component;
 public class FreshnessJob {
   private final FreshnessService freshness;
   private final SyncService sync;
+  private final QualityService quality;
 
-  public FreshnessJob(FreshnessService freshness, SyncService sync) {
+  public FreshnessJob(FreshnessService freshness, SyncService sync, QualityService quality) {
+    this.quality = quality;
     this.freshness = freshness;
     this.sync = sync;
   }
@@ -24,6 +27,13 @@ public class FreshnessJob {
   @SchedulerLock(name = "freshness-probe", lockAtMostFor = "PT10M")
   public void probe() {
     freshness.tick();
+  }
+
+  /** Follows the probe: a dataset is checked once a new complete day is there. */
+  @Scheduled(fixedRateString = "${bi.platform.scheduler-tick:PT1M}")
+  @SchedulerLock(name = "quality-check", lockAtMostFor = "PT30M")
+  public void quality() {
+    quality.tick();
   }
 
   /** At a fixed rate, which runs on its own thread: a slow source must not hold up other jobs. */

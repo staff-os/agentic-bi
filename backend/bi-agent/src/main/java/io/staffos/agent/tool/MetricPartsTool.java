@@ -60,16 +60,14 @@ public final class MetricPartsTool implements AnalysisTool {
   private ToolOutput compare(ToolCall call) {
     String metric = call.required("metric");
     String compare = call.param("compare", "wow");
-    var model = semantics.current();
+    var model = semantics.current(call.scope());
     MetricParts parts = MetricParts.of(model, metric, call.scope()).orElse(null);
     if (parts == null) {
       return none("该指标没有可以拆开的构成");
     }
     QueryResult r =
         queries.execute(
-            parts.query(call.param("range", "last_week"), compare, call.filters()),
-            parts.model(),
-            call.scope());
+            parts.query(call.range(), compare, call.filters()), parts.model(), call.scope());
     Map<String, Object> row = r.rows().isEmpty() ? Map.of() : r.rows().getFirst();
     Map<String, Double> current = new LinkedHashMap<>();
     Map<String, Double> previous = new LinkedHashMap<>();
@@ -149,7 +147,8 @@ public final class MetricPartsTool implements AnalysisTool {
             List.of("part", "current", "previous", "change", "effect"),
             rows,
             false,
-            r.lineage().queryFingerprint());
+            r.lineage().queryFingerprint(),
+            Fmt.period(r.lineage().resolvedTime()));
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("parts", rows);
     data.put("drivers", drivers);

@@ -1,6 +1,7 @@
 package io.staffos.dashboard;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
@@ -99,6 +100,18 @@ class DashboardRulesTest {
   }
 
   @Test
+  void aCardCanCompareWithThePreviousPeriod() {
+    Widget card =
+        fx.widget(
+            "w1",
+            "kpi",
+            "{'metrics':['gmv'],'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']}}");
+    var spec = new DashboardSpec("看板", "", null, List.of(card));
+    assertThatCode(() -> DashboardRules.validate(spec, model)).doesNotThrowAnyException();
+    assertThat(io.staffos.monitor.Condition.compareLabel("pop")).isEqualTo("环比上期");
+  }
+
+  @Test
   void normalizeCapsRowsAndGeneratesTitles() {
     Widget bar =
         DashboardRules.normalize(
@@ -125,6 +138,14 @@ class DashboardRulesTest {
                         + "'time':{'range':{'relative':'last_week'}}}"),
                 model))
         .isEqualTo("上周各渠道GMV占比、日均订单数");
+    assertThat(
+            DashboardRules.title(
+                fx.query(
+                    "{'metrics':['gmv','order_cnt'],'derived':[{'name':'metric_ratio',"
+                        + "'expr':'ratio(gmv, order_cnt)'}],'dimensions':['channel'],"
+                        + "'time':{'range':{'relative':'last_week'}}}"),
+                model))
+        .isEqualTo("上周各渠道GMV/订单数");
     Widget titled = new Widget("w1", "kpi", " 本周GMV ", table.query(), null, null, true, true);
     assertThat(DashboardRules.normalize(titled, model).title()).isEqualTo("本周GMV");
   }

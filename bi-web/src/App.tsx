@@ -442,6 +442,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
+  const [incident, setIncident] = useState<string | null>(null)
   const [unread, setUnread] = useState(0)
   const [inboxRevision, setInboxRevision] = useState(0)
   const [sessions, setSessions] = useState<SessionInfo[]>([])
@@ -603,6 +604,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
     setBoard(null)
     setAnalysisQuery(null)
     setItem(null)
+    setIncident(null)
     setPinned([])
     setCurrent(null)
     setVisit((v) => v + 1)
@@ -837,6 +839,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
             key={visit}
             me={user}
             focus={item}
+            incident={incident}
             onRan={refreshInbox}
             onOpenDashboard={openBoard}
           />
@@ -853,6 +856,10 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
             onOpenItem={(id) => {
               go('monitor')
               setItem(id)
+            }}
+            onOpenIncident={(id) => {
+              go('monitor')
+              setIncident(id)
             }}
             onOpenDataset={(key) => {
               go('dataset')

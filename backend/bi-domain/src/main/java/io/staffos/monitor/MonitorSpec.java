@@ -70,6 +70,7 @@ public sealed interface MonitorSpec {
    * @param time time of day the check runs
    * @param recipients user ids
    * @param channels inbox and/or e-mail
+   * @param analyze whether a fired alert also says why, found with the recipient's permissions
    */
   record AlertSpec(
       String metric,
@@ -80,12 +81,27 @@ public sealed interface MonitorSpec {
       LocalTime time,
       List<String> recipients,
       Set<Channel> channels,
-      Readiness readiness)
+      Readiness readiness,
+      boolean analyze)
       implements MonitorSpec {
     public AlertSpec {
       where = io.staffos.common.Copies.map(where);
       recipients = recipients.stream().distinct().toList();
       channels = Set.copyOf(channels);
+    }
+
+    /** A rule that does not analyze what it finds. */
+    public AlertSpec(
+        String metric,
+        Grain grain,
+        Map<String, List<String>> where,
+        @Nullable String splitBy,
+        ConditionGroup conditions,
+        LocalTime time,
+        List<String> recipients,
+        Set<Channel> channels,
+        Readiness readiness) {
+      this(metric, grain, where, splitBy, conditions, time, recipients, channels, readiness, false);
     }
 
     /** A rule with one condition. */

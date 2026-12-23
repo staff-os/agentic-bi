@@ -33,7 +33,7 @@ export const impactNames: Record<string, string> = {
   draft: '看板草稿',
   verified: '已验证问句',
   metric: '关联指标',
-  schedule: '经营周报',
+  schedule: '经营报告',
   analysis: '自助分析',
   alert: '告警',
   subscription: '订阅',

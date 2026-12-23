@@ -40,7 +40,7 @@ class FreshnessHooksTest {
               datasets.stream()
                   .map(d ->
                       new DataFreshness(
-                          d, d + " 名", LocalDate.of(2026, 12, 14), status.get(), null))
+                          d, d + " 名", LocalDate.of(2026, 12, 14), status.get(), null, null))
                   .toList());
 
   private QueryResult run() {

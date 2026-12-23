@@ -9,9 +9,11 @@ import io.staffos.datasource.crypto.SecretCipher;
 import io.staffos.datasource.jdbc.ConnectionPools;
 import io.staffos.datasource.jdbc.ConnectionTester;
 import io.staffos.datasource.jdbc.HostPolicy;
+import io.staffos.datasource.jdbc.VendorDrivers;
 import io.staffos.modeling.DatasetStore;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -20,6 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,6 +35,13 @@ public class DataSourceConfig {
   private static final Logger LOG = LoggerFactory.getLogger(DataSourceConfig.class);
   private static final Map<String, String> DEMO_NAMES = Map.of("warehouse", "演示数仓");
 
+  /** Drivers the deployment provides, for direct connections and external snapshots alike. */
+  @Bean(destroyMethod = "close")
+  VendorDrivers vendorDrivers(
+      @Value("${bi.enterprise.drivers:integrations/drivers}") String directory) {
+    return new VendorDrivers(Path.of(directory));
+  }
+
   @Bean(destroyMethod = "close")
   DataSourceService dataSourceService(
       DataSourceStore store,
@@ -40,6 +50,7 @@ public class DataSourceConfig {
       WarehousePools warehouses,
       io.staffos.app.store.FileSources files,
       DatasetStore datasets,
+      VendorDrivers drivers,
       Clock clock) {
     var options =
         new DataSourceService.Options(
@@ -57,9 +68,20 @@ public class DataSourceConfig {
                 new HostPolicy(
                     blockedHosts == null ? List.of() : blockedHosts,
                     blockLinkLocal == null || blockLinkLocal),
-                clock),
-            new ConnectionPools(),
-            key -> usages(semantic.current(), datasets, key),
+                clock,
+                drivers),
+            new ConnectionPools(drivers),
+            new DataSourceService.UsageLookup() {
+              @Override
+              public List<Usage> of(String key) {
+                return usages(semantic.current(), datasets, "*", key);
+              }
+
+              @Override
+              public List<Usage> of(String key, String tenant) {
+                return usages(semantic.forTenant(tenant), datasets, tenant, key);
+              }
+            },
             options,
             clock);
     service.filePool(files::pool);
@@ -96,13 +118,13 @@ public class DataSourceConfig {
     }
   }
 
-  /** Published datasets in the semantic layer and modeled drafts that read from a source. */
-  static List<Usage> usages(SemanticModel model, DatasetStore datasets, String key) {
+  /** Published datasets in the model and the tenant's drafts that read from a source. */
+  static List<Usage> usages(SemanticModel model, DatasetStore datasets, String tenant, String key) {
     Map<String, Usage> out = new LinkedHashMap<>();
     model.datasets().stream()
         .filter(d -> key.equals(d.dataSource()))
         .forEach(d -> out.put(d.key(), new Usage("dataset", d.key(), d.name())));
-    datasets.list("*").stream()
+    datasets.list(tenant).stream()
         .filter(d -> key.equals(d.draft().dataSource()))
         .forEach(d -> out.putIfAbsent(d.key(), new Usage("dataset", d.key(), d.draft().name())));
     return List.copyOf(out.values());

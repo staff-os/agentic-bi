@@ -7,6 +7,7 @@ import io.staffos.common.Scope;
 import io.staffos.common.directory.UserDirectory;
 import io.staffos.common.directory.UserProfile;
 import io.staffos.query.acl.DatasetPolicy;
+import io.staffos.query.acl.DatasetPolicy.Targets;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -17,6 +18,7 @@ import io.staffos.semantic.model.RowPolicy;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -86,7 +88,7 @@ public final class PermissionService {
   /** The datasets of the semantic model with a summary of their permissions. */
   public List<DatasetPermissionSummary> datasets(Scope s) {
     requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     PermissionDirectory.Snapshot snap = directory.snapshot(s.tenant());
     List<DatasetPermissionSummary> out = new ArrayList<>();
     for (Dataset ds : m.datasets()) {
@@ -178,7 +180,7 @@ public final class PermissionService {
 
   public DatasetPermissions dataset(Scope s, String key) {
     requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = dataset(m, key);
     PolicyRecord p = directory.snapshot(s.tenant()).policies().get(key);
     List<PermissionField> fields = new ArrayList<>();
@@ -231,7 +233,7 @@ public final class PermissionService {
   /** Saves a dataset's permissions; they apply at once. */
   public PolicyRecord savePolicy(Scope s, String key, long version, @Nullable DatasetPolicy in) {
     requireAdmin(s);
-    Dataset ds = dataset(semantics.current(), key);
+    Dataset ds = dataset(semantics.current(s), key);
     DatasetPolicy policy =
         PermissionRules.policy(in, ds, knownUsers(s.tenant()), groupIds(s.tenant()));
     PolicyRecord record =
@@ -241,6 +243,28 @@ public final class PermissionService {
     }
     changed(s.tenant());
     return record;
+  }
+
+  // ---------------------------------------------------------------- export
+
+  /** 谁可以导出数据。 */
+  public ExportSetting export(Scope s) {
+    requireAdmin(s);
+    return store.export(s.tenant()).orElse(ExportSetting.NONE);
+  }
+
+  /** 保存导出权限，立即生效。 */
+  public ExportSetting saveExport(
+      Scope s, long version, boolean restricted, @Nullable Targets allowed) {
+    requireAdmin(s);
+    Targets checked =
+        PermissionRules.targets(allowed, knownUsers(s.tenant()), groupIds(s.tenant()), "allowed");
+    var saved = new ExportSetting(restricted, checked, version + 1, s.userId(), clock.instant());
+    if (!store.saveExport(s.tenant(), saved, version)) {
+      throw conflict();
+    }
+    changed(s.tenant());
+    return saved;
   }
 
   // ---------------------------------------------------------------- groups
@@ -253,6 +277,7 @@ public final class PermissionService {
    * @param members user ids
    * @param attrs attribute values granted
    * @param clearance clearance granted, or null for none
+   * @param externalGroups 对应的企业用户组，修改时为空表示不变
    */
   public record GroupInput(
       @Nullable String name,
@@ -260,14 +285,25 @@ public final class PermissionService {
       @Nullable List<String> members,
       @Nullable Map<String, List<String>> attrs,
       @Nullable Integer clearance,
-      @Nullable String parentId) {
+      @Nullable String parentId,
+      @Nullable List<String> externalGroups) {
+    public GroupInput(
+        String name,
+        String description,
+        List<String> members,
+        Map<String, List<String>> attrs,
+        Integer clearance,
+        String parentId) {
+      this(name, description, members, attrs, clearance, parentId, null);
+    }
+
     public GroupInput(
         String name,
         String description,
         List<String> members,
         Map<String, List<String>> attrs,
         Integer clearance) {
-      this(name, description, members, attrs, clearance, null);
+      this(name, description, members, attrs, clearance, null, null);
     }
   }
 
@@ -307,7 +343,7 @@ public final class PermissionService {
       throw PermissionRules.invalid("parentId", "请先移走下级部门");
     }
     List<String> uses = new ArrayList<>();
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     for (PolicyRecord p : store.policies(s.tenant())) {
       String ds = m.dataset(p.dataset()).map(Dataset::name).orElse(p.dataset());
       if (p.policy().exempt().groups().contains(id)) {
@@ -316,6 +352,9 @@ public final class PermissionService {
       p.policy().rules().stream()
           .filter(r -> r.targets().groups().contains(id))
           .forEach(r -> uses.add(ds + " 的规则「" + r.name() + "」"));
+    }
+    if (store.export(s.tenant()).orElse(ExportSetting.NONE).allowed().groups().contains(id)) {
+      uses.add("导出权限");
     }
     if (!uses.isEmpty()) {
       throw new BiException(
@@ -340,6 +379,13 @@ public final class PermissionService {
           "description", "说明不能超过 " + PermissionRules.MAX_DESCRIPTION + " 个字符");
     }
     checkParent(all, id, in.parentId());
+    List<String> external = in.externalGroups();
+    List<String> kept =
+        all.stream()
+            .filter(g -> g.id().equals(id))
+            .findFirst()
+            .map(UserGroup::externalGroups)
+            .orElse(List.of());
     return new UserGroup(
         s.tenant(),
         id,
@@ -352,7 +398,8 @@ public final class PermissionService {
         version,
         s.userId(),
         clock.instant(),
-        in.parentId());
+        in.parentId(),
+        external == null ? kept : PermissionRules.external(external));
   }
 
   private static void checkParent(List<UserGroup> groups, String id, String parent) {
@@ -395,6 +442,8 @@ public final class PermissionService {
    * @param attrs effective attributes
    * @param clearance effective clearance
    * @param seenAt last sign-in
+   * @param temporary 尚未到期的临时用户组
+   * @param synced 由企业用户组同步得到的用户组
    */
   public record PermissionUser(
       String userId,
@@ -407,7 +456,9 @@ public final class PermissionService {
       @Nullable Integer grantClearance,
       Map<String, List<String>> attrs,
       int clearance,
-      Instant seenAt) {}
+      Instant seenAt,
+      List<TimedMembership> temporary,
+      List<String> synced) {}
 
   /**
    * A personal grant, as submitted.
@@ -421,12 +472,12 @@ public final class PermissionService {
   public List<PermissionUser> users(Scope s) {
     requireAdmin(s);
     PermissionDirectory.Snapshot snap = directory.snapshot(s.tenant());
-    return users.list(s.tenant()).stream().map(p -> user(p, snap)).toList();
+    return users.list(s.tenant()).stream().map(p -> user(p, snap, clock.instant())).toList();
   }
 
   public PermissionUser user(Scope s, String userId) {
     requireAdmin(s);
-    return user(profile(s.tenant(), userId), directory.snapshot(s.tenant()));
+    return user(profile(s.tenant(), userId), directory.snapshot(s.tenant()), clock.instant());
   }
 
   /** Sets a user's personal grant; an empty grant removes it. */
@@ -442,7 +493,55 @@ public final class PermissionService {
           new UserGrant(s.tenant(), userId, attrs, clearance, s.userId(), clock.instant()));
     }
     changed(s.tenant());
-    return user(p, directory.snapshot(s.tenant()));
+    return user(p, directory.snapshot(s.tenant()), clock.instant());
+  }
+
+  /** 尚未到期的临时成员记录。 */
+  public Optional<TimedMembership> temporary(String tenant, String groupId, String userId) {
+    return store.memberships(tenant, clock.instant()).stream()
+        .filter(m -> m.groupId().equals(groupId) && m.userId().equals(userId))
+        .findFirst();
+  }
+
+  /** 临时加入用户组。已有未到期的记录时在原到期时间上顺延，否则从现在开始计算。 */
+  public TimedMembership grantTemporary(Scope s, String groupId, String userId, int days) {
+    requireAdmin(s);
+    findGroup(s.tenant(), groupId);
+    checkDays(days);
+    Instant now = clock.instant();
+    var current = temporary(s.tenant(), groupId, userId);
+    Instant from = current.map(TimedMembership::endsAt).orElse(now);
+    Instant end = from.plus(Duration.ofDays(days));
+    if (end.isAfter(now.plus(Duration.ofDays(PermissionRules.MAX_DAYS)))) {
+      throw PermissionRules.invalid("days", "临时权限的到期时间最多到 " + PermissionRules.MAX_DAYS + " 天以后");
+    }
+    var m =
+        new TimedMembership(
+            s.tenant(),
+            groupId,
+            userId,
+            current.map(TimedMembership::startsAt).orElse(now),
+            end,
+            s.userId());
+    store.saveMembership(m);
+    changed(s.tenant());
+    return m;
+  }
+
+  /** 天数须为 1 到上限之间的整数。 */
+  public static void checkDays(int days) {
+    if (days < 1 || days > PermissionRules.MAX_DAYS) {
+      throw PermissionRules.invalid("days", "期限须为 1 到 " + PermissionRules.MAX_DAYS + " 天");
+    }
+  }
+
+  /** 提前收回临时权限，下一次请求起失效。 */
+  public void revokeTemporary(Scope s, String groupId, String userId) {
+    requireAdmin(s);
+    if (!store.deleteMembership(s.tenant(), groupId, userId)) {
+      throw new BiException(ErrorCode.NOT_FOUND, "临时权限不存在或已收回");
+    }
+    changed(s.tenant());
   }
 
   UserProfile profile(String tenant, String userId) {
@@ -451,9 +550,9 @@ public final class PermissionService {
         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "用户 " + userId + " 不存在或从未登录过"));
   }
 
-  static PermissionUser user(UserProfile p, PermissionDirectory.Snapshot snap) {
+  static PermissionUser user(UserProfile p, PermissionDirectory.Snapshot snap, Instant now) {
     Scope id = p.scope();
-    List<UserGroup> groups = PermissionDirectory.memberships(snap.groups(), id.userId());
+    List<UserGroup> groups = snap.groupsOf(id.userId(), now);
     UserGrant grant = snap.grants().get(id.userId());
     Scope eff = PermissionDirectory.effective(id, groups, grant);
     return new PermissionUser(
@@ -467,7 +566,11 @@ public final class PermissionService {
         grant == null ? null : grant.clearance(),
         eff.attributes(),
         eff.clearance(),
-        p.seenAt());
+        p.seenAt(),
+        snap.timed().stream()
+            .filter(m -> m.userId().equals(id.userId()) && m.endsAt().isAfter(now))
+            .toList(),
+        snap.synced(id.userId()));
   }
 
   // ---------------------------------------------------------------- helpers
@@ -475,7 +578,7 @@ public final class PermissionService {
   /** Attribute names used anywhere in the tenant: policies, identities, grants. */
   List<String> attributes(String tenant) {
     Set<String> out = new TreeSet<>();
-    semantics.current().rowPolicies().forEach(p -> out.add(p.attribute()));
+    semantics.forTenant(tenant).rowPolicies().forEach(p -> out.add(p.attribute()));
     users.list(tenant).forEach(p -> out.addAll(p.scope().attributes().keySet()));
     PermissionDirectory.Snapshot snap = directory.snapshot(tenant);
     snap.groups().forEach(g -> out.addAll(g.attrs().keySet()));

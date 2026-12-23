@@ -136,7 +136,7 @@ public final class AutoModeler {
     if (!stored.key().equals(draft.key()) || draft.base().customSql()) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请选择当前数据集的物理主表");
     }
-    ModelingService.modelable(source);
+    SqlDatasets.modelable(source);
     return new AutoModeler(scope.tenant(), draft, sources, source, model, store);
   }
 

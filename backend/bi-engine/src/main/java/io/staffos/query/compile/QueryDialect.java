@@ -33,8 +33,16 @@ class QueryDialect {
     return "?";
   }
 
-  String nullText() {
+  String nullText(String column) {
     return "CAST(NULL AS VARCHAR(255))";
+  }
+
+  boolean datesHaveTime() {
+    return false;
+  }
+
+  int listLimit() {
+    return Integer.MAX_VALUE;
   }
 
   String nullDate() {
@@ -123,7 +131,7 @@ class QueryDialect {
     }
 
     @Override
-    String nullText() {
+    String nullText(String column) {
       return "NULL";
     }
 
@@ -135,6 +143,51 @@ class QueryDialect {
     @Override
     boolean ordersByExpression() {
       return true;
+    }
+  }
+
+  static final class Oracle extends QueryDialect {
+    Oracle() {
+      super("NUMBER");
+    }
+
+    // IW 固定从周一开始，不受会话地区影响。
+    @Override
+    String period(String expr, String grain) {
+      return switch (grain) {
+        case "week" -> "TRUNC(" + expr + ", 'IW')";
+        case "month" -> "TRUNC(" + expr + ", 'MM')";
+        case "quarter" -> "TRUNC(" + expr + ", 'Q')";
+        case "year" -> "TRUNC(" + expr + ", 'YYYY')";
+        default -> throw new IllegalArgumentException("Unsupported grain " + grain);
+      };
+    }
+
+    // DATE 带有时分秒，CAST 不会去掉。
+    @Override
+    String day(String expr) {
+      return "TRUNC(" + expr + ")";
+    }
+
+    @Override
+    boolean datesHaveTime() {
+      return true;
+    }
+
+    @Override
+    int listLimit() {
+      return 1000;
+    }
+
+    // UNION 不接受文本与数值或国家字符集文本混用，空值须与该列类型一致。
+    @Override
+    String nullText(String column) {
+      return "(SELECT MAX(m." + column + ") FROM m WHERE 1 = 0)";
+    }
+
+    @Override
+    String page(String order, int limit) {
+      return (order.isEmpty() ? "" : " ORDER BY " + order) + " FETCH FIRST " + limit + " ROWS ONLY";
     }
   }
 

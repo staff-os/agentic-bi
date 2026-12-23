@@ -101,6 +101,20 @@ public final class MonitorService implements DependentAssetProvider {
   }
 
   /**
+   * Lets alert rules that ask for it explain what they found.
+   *
+   * @param perDay automatic analyses each person gets a day
+   */
+  public void useAnalyst(AlertAnalyst analyst, AnalysisLog log, int perDay) {
+    alerts.use(new AlertAnalyses(analyst, log, perDay, clock, zone));
+  }
+
+  /** Follows anomalies from the first alert to the recovery. */
+  public void useIncidents(AlertIncidents followed) {
+    alerts.follow(followed);
+  }
+
+  /**
    * An item as listed.
    *
    * @param item the stored item
@@ -247,8 +261,8 @@ public final class MonitorService implements DependentAssetProvider {
     String condition = null;
     if (spec instanceof AlertSpec a) {
       target =
-          semantics.current().metric(a.metric()).map(m -> m.name()).orElse(a.metric())
-              + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy()));
+          semantics.current(s).metric(a.metric()).map(m -> m.name()).orElse(a.metric())
+              + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy(), s));
       condition = a.conditions().label(Values::number);
     } else {
       SubscriptionSpec sub = (SubscriptionSpec) spec;
@@ -325,8 +339,8 @@ public final class MonitorService implements DependentAssetProvider {
     }
   }
 
-  private String dimensionName(String key) {
-    return semantics.current().dimension(key).map(d -> d.name()).orElse(key);
+  private String dimensionName(String key, Scope scope) {
+    return semantics.current(scope).dimension(key).map(d -> d.name()).orElse(key);
   }
 
   // ------------------------------------------------------------------ changes
@@ -376,11 +390,13 @@ public final class MonitorService implements DependentAssetProvider {
         store
             .update(i.withSpec(MonitorRules.name(name), spec, clock.instant()))
             .orElseThrow(MonitorService::conflict);
+    alerts.changed(i, spec);
     return view(saved, s);
   }
 
   public void delete(Scope s, String id) {
     store.delete(editable(s, id).id());
+    alerts.deleted(id);
   }
 
   public ItemView setEnabled(Scope s, String id, boolean on) {
@@ -456,7 +472,8 @@ public final class MonitorService implements DependentAssetProvider {
     board.filters().dimensions().forEach(f -> dims.add(f.dimension()));
     for (String d : sub.filters().dimensions().keySet()) {
       if (!dims.contains(d)) {
-        throw MonitorRules.invalid("filters.dimensions", "看板没有「" + dimensionName(d) + "」筛选器");
+        throw MonitorRules.invalid(
+            "filters.dimensions", "看板没有「" + dimensionName(d, owner) + "」筛选器");
       }
     }
     List<String> blind = new ArrayList<>();
@@ -480,7 +497,7 @@ public final class MonitorService implements DependentAssetProvider {
   }
 
   private void checkAlert(Scope owner, AlertSpec a) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(owner);
     if (model.metric(a.metric()).isEmpty()) {
       throw MonitorRules.invalid("metric", "指标不存在：" + a.metric());
     }
@@ -628,6 +645,7 @@ public final class MonitorService implements DependentAssetProvider {
     if (Duration.between(lastPurge, now).toHours() >= 1) {
       lastPurge = now;
       inbox.purge(now.minus(INBOX_KEEP));
+      alerts.purge(now.minus(INBOX_KEEP));
     }
     return ran;
   }
@@ -655,7 +673,7 @@ public final class MonitorService implements DependentAssetProvider {
     RunOutcome out;
     try {
       if (item.spec() instanceof AlertSpec) {
-        out = alerts.run(item, people, today(), footer);
+        out = alerts.run(item, people, today(), footer, late != null);
       } else {
         UserProfile owner = recipient(item.tenant(), item.owner());
         out = subscriptions.run(item, owner, people, firedAt, footer);
@@ -743,9 +761,9 @@ public final class MonitorService implements DependentAssetProvider {
   // ------------------------------------------------------------------ impact
 
   @Override
-  public List<String> assetsUsing(String metricKey) {
+  public List<String> assetsUsing(String metricKey, String tenant) {
     List<String> out = new ArrayList<>();
-    for (MonitorItem i : store.list("*")) {
+    for (MonitorItem i : store.list(tenant)) {
       if (i.spec() instanceof AlertSpec a && a.metric().equals(metricKey)) {
         out.add("告警：" + i.name() + "（" + i.id() + "）");
       }

@@ -43,7 +43,7 @@ public final class HintResolver {
   public HintResolver(List<Hint> entries, QueryService queries) {
     this.entries = List.copyOf(entries);
     this.queries = queries;
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
   }
 
   /** 按单次请求合并已发布的租户词义，绝不改变共享的部署词表。 */
@@ -239,7 +239,7 @@ public final class HintResolver {
       return ask(Status.PARTIAL, original, "问题可能涉及多个业务对象，请分别说明每一项要看的指标。");
     }
     // 先移除时间与已匹配主题，避免把“昨天数码”当成“天数”，把“退货款”拆成“货款”。
-    String context = TimePhrases.without(rest, queries.today());
+    String context = TimePhrases.without(rest, Day.of(queries, scope));
     var measures = measures(text);
     if (measures.size() > 1 || Calculations.saysShare(text) || OTHER.matcher(context).find()) {
       return ask(Status.PARTIAL, original, "请明确要看的数量、金额或比率。若要计算占比，请补充比较范围。");
@@ -259,7 +259,7 @@ public final class HintResolver {
     if (visible.stream().noneMatch(t -> t.hint().topic() != null)) {
       return same;
     }
-    var intent = BusinessIntent.read(TimePhrases.without(text, queries.today()));
+    var intent = BusinessIntent.read(TimePhrases.without(text, Day.of(queries, scope)));
     if (intent == null) {
       return same;
     }
@@ -299,7 +299,7 @@ public final class HintResolver {
     if (intent.measures().isEmpty()
         || !measures(rest).isEmpty()
         || Calculations.saysShare(rest)
-        || OTHER.matcher(TimePhrases.without(rest, queries.today())).find()) {
+        || OTHER.matcher(TimePhrases.without(rest, Day.of(queries, scope))).find()) {
       return ask(Status.PARTIAL, original, "请补充要统计的对象和单位，涉及比率时请说明分母。");
     }
     return choices(

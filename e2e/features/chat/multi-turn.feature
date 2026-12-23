@@ -41,6 +41,84 @@ Feature: Multi-turn question answering
     Then the answer should not be understood as "渠道：不含直播"
 
   @question-calculations
+  Scenario: Subtracting two metrics is explained instead of listing them silently
+    Given I am signed in as "sam"
+    When I ask "上周GMV减去退款金额是多少"
+    Then I should be told "还不能直接计算「GMV减去退款金额」" and offered:
+      | 上周GMV和退款金额是多少 |
+    When I pick "上周GMV和退款金额是多少"
+    Then I should get an answer table with the column "退款金额"
+
+  @question-ratio
+  Scenario: A share and a ratio say how much they changed
+    Given I am signed in as "sam"
+    When I ask "上周各渠道GMV占比环比"
+    Then I should get an answer table with the column "GMV占比 周环比"
+    And the answer should be understood as "占比"
+    When I ask "上周退款金额占GMV的比例"
+    And I ask "看环比"
+    Then I should get an answer table with the column "退款金额/GMV 周环比"
+    When I ask "上周GMV占比环比下降超过5%的渠道"
+    Then I should be told "比率的变化按百分点计算" and offered:
+      | 环比下降超过5个百分点 |
+
+  @question-ratio
+  Scenario: One metric is divided by another and the ratio survives a follow-up
+    Given I am signed in as "sam"
+    When I ask "上周退款金额占GMV比例最高的3个省份"
+    Then I should get an answer table with the column "退款金额/GMV"
+    And the answer should be understood as "退款金额除以GMV"
+    And the answer should have 3 rows
+    When I ask "按渠道拆开"
+    Then I should get an answer table with the column "退款金额/GMV"
+    And the answer should be understood as "按渠道拆分"
+    When I remove the condition "退款金额除以GMV"
+    Then the answer should not be understood as "退款金额除以GMV"
+    When I ask "上周GMV占订单数的比例"
+    Then I should be told "单位不同，没有占比" and offered:
+      | 上周的GMV除以订单数 |
+      | 上周的GMV和订单数   |
+    When I pick "上周的GMV除以订单数"
+    Then I should get an answer table with the column "GMV/订单数（元/单）"
+
+  @change-rank
+  Scenario: Groups are ranked by how much a metric fell, as a rate or as an amount
+    Given I am signed in as "sam"
+    When I ask "上周GMV环比下降最多的3个省份"
+    Then I should get an answer table with the column "GMV 周环比"
+    And the answer should be understood as "环比下降最多前3名（按变化率）"
+    When I ask "按变化量"
+    Then I should get an answer table with the column "GMV 周环比变化量"
+    And the answer should be understood as "环比下降最多前3名（按变化量）"
+    When I ask "上周GMV环比增长但订单数环比下降的渠道"
+    Then the answer should be understood as "GMV环比为正，订单数环比为负"
+
+  @rolling-compare
+  Scenario: A rolling period is compared with the period just before it
+    Given I am signed in as "sam"
+    When I ask "近30天GMV环比"
+    Then I should get an answer table with the column "GMV 环比上期"
+    And the answer should be understood as "近30天"
+    When I ask "上周呢"
+    Then I should get an answer table with the column "GMV 周环比"
+    When I ask "近4个月订单数环比"
+    Then the answer should mention "对比期（2026-04-01 ~ 2026-07-31）没有数据，无法计算环比"
+
+  @rolling-compare
+  Scenario: A comparison without earlier data says which dates are missing
+    Given I am signed in as "sam"
+    When I ask "10月1日到10月7日GMV同比增长多少"
+    Then the answer should mention "对比期（2025-10-01 ~ 2025-10-07）没有数据，无法计算同比"
+    When I ask "9月GMV环比"
+    Then the answer should mention "从 2026-08-17 才有数据，月环比仅供参考"
+
+  @question-calculations
+  Scenario: Asking for the lowest value names the lowest one
+    Given I am signed in as "sam"
+    When I ask "昨天订单数最少的省份是什么"
+    Then the answer should mention "订单数最低的是"
+
+  @question-calculations
   Scenario: Shares, daily averages and quarters are calculated
     Given I am signed in as "sam"
     When I ask "上周各渠道GMV占比"

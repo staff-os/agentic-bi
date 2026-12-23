@@ -1,8 +1,10 @@
 package io.staffos.app.web;
 
+import io.staffos.common.Scope;
 import io.staffos.datasource.TablePreview;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.permission.ExportSetting;
 import io.staffos.permission.PermissionPreview;
 import io.staffos.permission.PermissionPreview.PermissionExplanation;
 import io.staffos.permission.PermissionPreview.PreviewRequest;
@@ -15,8 +17,10 @@ import io.staffos.permission.PermissionService.PermissionUser;
 import io.staffos.permission.PolicyRecord;
 import io.staffos.permission.UserGroup;
 import io.staffos.query.acl.DatasetPolicy;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.result.QueryResult;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,11 +43,14 @@ public class PermissionController {
   private final io.staffos.app.store.AccessRequests requests;
   private final PermissionService service;
   private final PermissionPreview preview;
+  private final ExportGuard exports;
 
   public PermissionController(
       PermissionService service,
       PermissionPreview preview,
-      io.staffos.app.store.AccessRequests requests) {
+      io.staffos.app.store.AccessRequests requests,
+      ExportGuard exports) {
+    this.exports = exports;
     this.requests = requests;
     this.service = service;
     this.preview = preview;
@@ -53,12 +60,22 @@ public class PermissionController {
    * What the caller may do.
    *
    * @param canManage the caller may manage data permissions
+   * @param canExport 可以导出数据，具体字段还受数据集的可导出密级限制
    */
-  public record PermissionCapabilities(boolean canManage) {}
+  public record PermissionCapabilities(boolean canManage, boolean canExport) {}
+
+  /**
+   * 提交的导出权限。
+   *
+   * @param restricted 只允许指定的人导出
+   * @param allowed 可以导出的用户和用户组
+   */
+  public record ExportInput(boolean restricted, DatasetPolicy.@Nullable Targets allowed) {}
 
   @GetMapping("/capabilities")
   public PermissionCapabilities permissionCapabilities() {
-    return new PermissionCapabilities(CurrentScope.get().isAdmin());
+    Scope scope = CurrentScope.get();
+    return new PermissionCapabilities(scope.isAdmin(), exports.allowed(scope));
   }
 
   @GetMapping("/datasets")
@@ -76,6 +93,18 @@ public class PermissionController {
   public PolicyRecord saveDatasetPermissions(
       @PathVariable String key, @RequestParam long version, @RequestBody DatasetPolicy policy) {
     return service.savePolicy(CurrentScope.get(), key, version, policy);
+  }
+
+  @GetMapping("/export")
+  public ExportSetting getExportAccess() {
+    return service.export(CurrentScope.get());
+  }
+
+  @PutMapping("/export")
+  @Audited("permission.export.update")
+  public ExportSetting saveExportAccess(
+      @RequestParam long version, @RequestBody ExportInput input) {
+    return service.saveExport(CurrentScope.get(), version, input.restricted(), input.allowed());
   }
 
   @GetMapping("/groups")
@@ -107,6 +136,14 @@ public class PermissionController {
   public UserGroup deleteUserGroup(@PathVariable String id) {
     requests.lockGroups(CurrentScope.get());
     return service.deleteGroup(CurrentScope.get(), id);
+  }
+
+  /** 提前收回一个用户的临时权限。 */
+  @DeleteMapping("/groups/{id}/temporary/{userId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Audited("permission.temporary.revoke")
+  public void revokeTemporaryAccess(@PathVariable String id, @PathVariable String userId) {
+    service.revokeTemporary(CurrentScope.get(), id, userId);
   }
 
   @GetMapping("/users")

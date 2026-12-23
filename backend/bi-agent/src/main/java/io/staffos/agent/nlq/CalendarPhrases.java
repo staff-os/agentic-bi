@@ -67,10 +67,11 @@ final class CalendarPhrases {
   private CalendarPhrases() {}
 
   /** Every calendar period in the text, from left to right. */
-  static List<Found> find(String q, LocalDate today) {
+  static List<Found> find(String q, Day today) {
     List<Found> out = new ArrayList<>();
     for (int i = 0; i < q.length(); ) {
-      Found f = at(q, i, today);
+      Found holiday = HolidayPhrases.at(q, i, today);
+      Found f = holiday == null ? at(q, i, today.date()) : holiday;
       if (f == null) {
         i++;
       } else {

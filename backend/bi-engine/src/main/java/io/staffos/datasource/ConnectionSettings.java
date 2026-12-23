@@ -76,7 +76,7 @@ public record ConnectionSettings(
         host,
         port == null && type.needsHost() ? Integer.valueOf(type.defaultPort()) : port,
         database,
-        schema == null ? type.defaultSchema() : schema,
+        schemaFor(type),
         username,
         sslMode == null && type.needsHost() ? type.sslModes().getFirst() : sslMode,
         connectTimeoutSeconds == null
@@ -84,6 +84,15 @@ public record ConnectionSettings(
             : connectTimeoutSeconds,
         maxPoolSize == null ? Integer.valueOf(DEFAULT_POOL_SIZE) : maxPoolSize,
         params);
+  }
+
+  /** Oracle keeps names in upper case, and an account's own schema has the account's name. */
+  private @Nullable String schemaFor(DataSourceType type) {
+    if (type.protocol() != DataSourceType.Protocol.ORACLE) {
+      return schema == null ? type.defaultSchema() : schema;
+    }
+    String own = schema == null ? user() : schema;
+    return own.isEmpty() ? null : own.toUpperCase(java.util.Locale.ROOT);
   }
 
   /** Host, port and database as one line for lists, e.g. {@code db.example.com:3306/sales}. */

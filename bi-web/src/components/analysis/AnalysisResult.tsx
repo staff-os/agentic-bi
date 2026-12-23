@@ -8,21 +8,23 @@ import {
   chartSpec,
   effectiveChart,
   pickActions,
-  pivot,
-  pivotMatrix,
+  pivotRows,
   type Summary,
   recommend,
+  timeOrdered,
   withShares,
   type AnalysisLayout,
   type ChartKind,
   type FieldPanel,
   type PickAction,
 } from '../../lib/analysis'
+import { withCalculations } from '../../lib/calculationCharts'
 import { formatCell } from '../../lib/format'
 import type { ChartSpec, QueryResult } from '../../lib/types'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
 import { FreshnessNote, LateWarning } from '../FreshnessNote'
+import { PivotTable } from '../PivotTable'
 
 /**
  * The result of a run: chart picker, the chart (or indicator cards), a menu for a clicked value,
@@ -33,6 +35,8 @@ export function AnalysisResult({
   layout,
   result,
   summaries = [],
+  flipped,
+  onFlip,
   onChart,
   onPick,
 }: {
@@ -41,6 +45,9 @@ export function AnalysisResult({
   layout: AnalysisLayout
   result: QueryResult
   summaries?: Summary[]
+  /** Whether the crosstab's rows and columns are swapped; kept when it goes to a dashboard. */
+  flipped?: boolean
+  onFlip?: (flipped: boolean) => void
   onChart: (kind: ChartKind) => void
   onPick: (action: PickAction) => void
 }) {
@@ -52,7 +59,13 @@ export function AnalysisResult({
   const { kind, problem } = effectiveChart(layout, result, fields)
   const auto = recommend(layout, result, fields)
   // A stable spec, so the chart is only redrawn when it changes.
-  const specKey = JSON.stringify(chartSpec(kind, layout))
+  const drawn = withCalculations(
+    chartSpec(kind, layout),
+    result,
+    layout.calculations,
+    timeOrdered(layout),
+  )
+  const specKey = JSON.stringify(drawn.spec)
   const spec = useMemo(() => JSON.parse(specKey) as ChartSpec, [specKey])
   const actions = menu ? pickActions(fields, menu.dimension, menu.value) : []
   const table = kind === 'pivot' || (view === 'pivot' && layout.column) ? 'pivot' : 'detail'
@@ -120,6 +133,11 @@ export function AnalysisResult({
             }
             picked={menu ? [menu.value] : []}
           />
+          {drawn.note && (
+            <p className="m-0 mt-2 text-xs text-muted" role="note">
+              {drawn.note}
+            </p>
+          )}
         </div>
       )}
 
@@ -188,7 +206,16 @@ export function AnalysisResult({
       )}
 
       {table === 'pivot' ? (
-        <PivotTable result={result} layout={layout} summaries={summaries} />
+        layout.column && (
+          <PivotTable
+            result={result}
+            rows={pivotRows(layout)}
+            column={layout.column}
+            summaries={summaries}
+            flipped={flipped}
+            onFlip={onFlip}
+          />
+        )
       ) : (
         <DetailTable result={withShares(result, layout, fields)} />
       )}
@@ -308,75 +335,6 @@ function DetailTable({ result }: { result: QueryResult }) {
           </tfoot>
         )}
       </table>
-    </div>
-  )
-}
-
-function PivotTable({
-  result,
-  layout,
-  summaries,
-}: {
-  result: QueryResult
-  layout: AnalysisLayout
-  summaries: Summary[]
-}) {
-  const [flipped, setFlipped] = useState(false)
-  const p = pivot(result, layout)
-  if (!p || !layout.column) return null
-  const matrix = pivotMatrix(p, layout.column, summaries, flipped)
-  const label = flipped
-    ? result.columns.find((c) => c.name === layout.column)?.label
-    : p.keys.map((k) => k.label).join(' / ')
-  return (
-    <div className="result flex flex-col gap-2">
-      <div className="bi-inline-row flex-wrap">
-        <button
-          type="button"
-          className="bi-link-btn"
-          aria-pressed={flipped}
-          onClick={() => setFlipped(!flipped)}
-        >
-          行列转置
-        </button>
-        {summaries.length > 0 && (
-          <span className="text-xs text-muted">
-            小计与合计按筛选后的完整指标口径重新计算，窗口与分析计算列不重复汇总。
-          </span>
-        )}
-      </div>
-      <div className="bi-table-wrap">
-        <table aria-label="交叉表" className="pivot bi-table">
-          <thead>
-            <tr>
-              <th scope="col">{label || '指标'}</th>
-              {matrix.headers.flatMap((v, i) =>
-                p.metrics.map((m) => (
-                  <th key={i + '-' + m.name} scope="col">
-                    {v} · {m.label}
-                  </th>
-                )),
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {matrix.lines.map((line, i) => (
-              <tr key={i} className={line.total ? 'bg-surface-secondary font-semibold' : ''}>
-                <th scope="row">{line.label}</th>
-                {line.values.map((v, j) => {
-                  const m = p.metrics[j % p.metrics.length]
-                  return (
-                    <td className="bi-num" key={j}>
-                      {m ? formatCell(v, m) : '—'}
-                    </td>
-                  )
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {p.cut && <p role="note">列维度只显示前 50 列。</p>}
     </div>
   )
 }

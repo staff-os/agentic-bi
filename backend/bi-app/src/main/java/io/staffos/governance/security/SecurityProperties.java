@@ -80,13 +80,15 @@ public record SecurityProperties(
    * @param scopes scopes to ask for, separated by spaces; {@code openid} is always included
    * @param name provider name on the sign-in button
    * @param defaultTenant tenant of users whose token names none
+   * @param groupsClaim ID Token 中列出企业用户组的声明，空表示不同步
    */
   public record Oidc(
       @Nullable String clientId,
       @Nullable String clientSecret,
       @Nullable String scopes,
       @Nullable String name,
-      @Nullable String defaultTenant) {
+      @Nullable String defaultTenant,
+      @Nullable String groupsClaim) {
 
     String resolvedScopes() {
       Set<String> out = new LinkedHashSet<>(List.of("openid"));

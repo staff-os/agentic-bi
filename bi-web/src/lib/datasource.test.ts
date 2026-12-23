@@ -3,11 +3,13 @@ import {
   actionLabel,
   changeText,
   connectionFingerprint,
+  databaseLabel,
   emptyForm,
   everyText,
   formFrom,
   formatTime,
   parseParams,
+  mergeText,
   refreshResultText,
   refreshScheduleText,
   schemaHint,
@@ -50,6 +52,12 @@ const sqlserver: TypeView = {
   defaultSchema: 'dbo',
   sslModes: ['REQUIRED', 'DISABLED'],
 }
+const oracle: TypeView = {
+  ...postgres,
+  type: 'ORACLE',
+  defaultPort: 1521,
+  defaultSchema: undefined,
+}
 const h2: TypeView = {
   ...mysql,
   type: 'H2',
@@ -71,9 +79,22 @@ describe('datasource forms', () => {
     const snapshots = [{ key: 'stock', name: '库存' }]
     expect(typeNote({ ...sqlserver, versions: '2016+', snapshots })).toBe('2016+')
     expect(typeNote({ ...mysql, type: 'ORACLE', direct: false, snapshots })).toBe('导入快照')
-    expect(typeNote({ ...mysql, type: 'ORACLE', direct: false })).toBe('待管理员配置快照')
+    expect(typeNote({ ...mysql, type: 'HIVE', direct: false })).toBe('待管理员配置快照')
+    expect(typeNote({ ...oracle, direct: false })).toBe('待管理员安装驱动')
     expect(schemaHint(postgres)).toBe('默认 public')
     expect(schemaHint(sqlserver)).toContain('默认 dbo，须与账号的默认 Schema 一致')
+  })
+
+  it('asks for an Oracle service and leaves the schema to the account', () => {
+    expect(emptyForm(oracle)).toMatchObject({ port: '1521', schema: '' })
+    expect(databaseLabel(oracle)).toBe('服务名')
+    expect(databaseLabel(mysql)).toBe('数据库')
+    expect(schemaHint(oracle)).toContain('账号同名的 Schema')
+    const form = { ...emptyForm(oracle), database: 'pdb1.example.com' }
+    expect(validateForm(form, oracle, true).database).toBeUndefined()
+    expect(validateForm(form, mysql, true).database).toBeTruthy()
+    expect(validateForm({ ...form, database: 'pdb/x' }, oracle, true).database).toBeTruthy()
+    expect(toDraft(form, oracle).settings.schema).toBeNull()
   })
 
   it('builds the request body and leaves an empty password out', () => {
@@ -261,6 +282,14 @@ describe('外部快照刷新', () => {
     expect(refreshResultText(manual)).toContain('手动刷新成功')
     expect(refreshResultText({ ...manual, ok: false, automatic: true })).toContain('自动刷新失败')
     expect(actionLabel('datasource.snapshot')).toBe('刷新外部快照')
+  })
+
+  it('says whether a full check found rows the increments missed', () => {
+    const at = '2026-12-14T01:00:00Z'
+    const merge = { rows: 45001, changed: 2, fullAt: at, nextFullAt: at, corrected: 0 }
+    expect(mergeText(merge)).toContain('共 45,001 行，最近一次变化 2 行')
+    expect(mergeText(merge)).toContain('没有遗漏')
+    expect(mergeText({ ...merge, corrected: 3 })).toContain('修正了增量漏掉的 3 行')
   })
 })
 

@@ -171,6 +171,22 @@ class AnalysisServiceTest {
             "table",
             java.util.List.of());
     assertThat(service.run(yoy, SAM).result().rows().get(0)).containsKey("gmv_wow");
+    AnalysisLayout rolling =
+        new AnalysisLayout(
+            null,
+            List.of("gmv"),
+            List.of("area"),
+            null,
+            new LayoutTime(null, TimeRange.relative("last_n_days", 30), "pop"),
+            List.of(),
+            List.of(),
+            null,
+            100,
+            false,
+            "table",
+            java.util.List.of());
+    assertThat(service.run(rolling, SAM).result().rows().get(0))
+        .containsKeys("gmv_pop", "gmv_pop_prev");
 
     AnalysisLayout pivot =
         new AnalysisLayout(
@@ -334,7 +350,7 @@ class AnalysisServiceTest {
   void savedAnalysesTakePartInMetricImpact() {
     OpenedAnalysis a = save("GMV 分析", true);
     save("私有", false);
-    assertThat(service.assetsUsing("gmv")).containsExactly("分析：GMV 分析（" + a.id() + "）");
+    assertThat(service.assetsUsing("gmv", "default")).containsExactly("分析：GMV 分析（" + a.id() + "）");
     assertThat(service.usesOf("gmv"))
         .extracting(AssetUse::kind, AssetUse::owner, AssetUse::shared)
         .containsExactlyInAnyOrder(

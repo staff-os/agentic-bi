@@ -13,6 +13,7 @@ import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.DatasetType;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.SemanticModel;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -32,6 +33,19 @@ class SyncServiceTest {
   @AfterEach
   void close() throws Exception {
     f.close();
+  }
+
+  /** On a shared source each tenant hears about its own datasets and sees no other's. */
+  @Test
+  void whatASyncBreaksIsShownToTheOwnerOnly() throws Exception {
+    f.semantics.update(b -> b.own(SemanticModel.Owned.DATASET, "ds_sales", "other"));
+    f.sql("ALTER TABLE dim DROP COLUMN area");
+    var run = f.sync.start(T, "sam", "sales");
+    assertThat(run.affected()).isEmpty();
+    assertThat(run.message()).endsWith("影响 1 个已发布数据集（其中 1 个属于其他租户）");
+    assertThat(f.notified).containsExactly("other");
+    assertThat(f.service.list(T)).noneMatch(d -> d.dataset().equals("ds_sales"));
+    assertThat(f.service.list("other")).anyMatch(d -> d.dataset().equals("ds_sales"));
   }
 
   @Test

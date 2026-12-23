@@ -138,8 +138,7 @@ class DatasetApiTest extends ApiTestSupport {
                     "{'version':'semq/v1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
     assertThat(JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue()).isEqualTo(35);
     var scope =
-        new io.staffos.common.Scope(
-            "default", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
+        new io.staffos.common.Scope("t1", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
     var run =
         agent.runSkill(
             "weekly-business-report",
@@ -621,7 +620,10 @@ class DatasetApiTest extends ApiTestSupport {
     long v = target.version();
     var other =
         new io.staffos.app.store.FileSources(
-            jdbc, mapper, new io.staffos.app.store.JdbcFreshnessStore(jdbc, mapper));
+            jdbc,
+            mapper,
+            new io.staffos.app.store.JdbcFreshnessStore(jdbc, mapper),
+            new io.staffos.app.store.SnapshotParts(jdbc, mapper));
     var pool = other.pool(target.token());
     try {
       mvc.perform(uploadChange(token("alice"), v, "APPEND", "日期,设备,流量\n2026-12-09,路由器,5"))

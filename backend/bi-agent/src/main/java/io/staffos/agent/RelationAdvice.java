@@ -34,6 +34,12 @@ public interface RelationAdvice {
     return advice.isEmpty()
         ? c
         : new ParseOutcome.Clarify(
-            advice + c.question(), c.kind(), c.text(), c.options(), c.modelMayAnswer(), c.recall());
+            advice + c.question(),
+            c.kind(),
+            c.text(),
+            c.options(),
+            c.modelMayAnswer(),
+            c.recall(),
+            c.reason());
   }
 }

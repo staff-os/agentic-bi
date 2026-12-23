@@ -1,5 +1,6 @@
 package io.staffos.metrics;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.MetricCaliber;
 import java.time.Instant;
@@ -24,6 +25,8 @@ import org.jspecify.annotations.Nullable;
  * @param reviewComment the reviewer's comment; required on rejection
  * @param replay the test run saved when it was submitted
  * @param updatedAt last change, for optimistic updates
+ * @param tenant the tenant whose steward proposed it, not part of the API; null for versions from
+ *     before this was kept
  */
 public record CaliberChange(
     String caliberId,
@@ -40,7 +43,8 @@ public record CaliberChange(
     @Nullable Instant reviewedAt,
     @Nullable String reviewComment,
     @Nullable Replay replay,
-    Instant updatedAt) {
+    Instant updatedAt,
+    @JsonIgnore @Nullable String tenant) {
 
   /** Lifecycle of a proposed version. A rejected version goes back to draft with the comment. */
   public enum Status {
@@ -77,7 +81,8 @@ public record CaliberChange(
         reviewedAt,
         reviewComment,
         null,
-        at);
+        at,
+        tenant);
   }
 
   /** A copy moved to review with its test run. */
@@ -97,7 +102,8 @@ public record CaliberChange(
         reviewedAt,
         reviewComment,
         run,
-        at);
+        at,
+        tenant);
   }
 
   /** A copy with a new status, as decided by {@code by}. */
@@ -117,7 +123,8 @@ public record CaliberChange(
         at,
         comment,
         replay,
-        at);
+        at,
+        tenant);
   }
 
   /** A copy back in draft, keeping who last reviewed it. */
@@ -137,6 +144,7 @@ public record CaliberChange(
         reviewedAt,
         reviewComment,
         replay,
-        at);
+        at,
+        tenant);
   }
 }

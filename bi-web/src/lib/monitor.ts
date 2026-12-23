@@ -65,6 +65,8 @@ export type AlertSpec = AlertConditions & {
   recipients: string[]
   channels: ChannelKey[]
   readiness?: Readiness
+  /** Whether a fired alert is analyzed automatically; left out when it is not. */
+  analyze?: boolean
 }
 
 export type MonitorSpec = SubscriptionSpec | AlertSpec
@@ -151,7 +153,15 @@ export interface MessageBlock {
 }
 
 export interface MessageAction {
-  kind: 'open_dashboard' | 'ask' | 'open_item' | 'open_dataset' | 'open_datasource' | 'open_metric'
+  kind:
+    | 'open_dashboard'
+    | 'ask'
+    | 'open_item'
+    | 'open_incident'
+    | 'open_dataset'
+    | 'open_datasource'
+    | 'open_metric'
+    | 'renew_access'
   label: string
   target: string
 }
@@ -164,6 +174,55 @@ export interface InboxMessage {
   body: { blocks: MessageBlock[]; actions: MessageAction[] }
   createdAt: string
   readAt?: string | null
+}
+
+export type IncidentStatus = 'OPEN' | 'RECOVERED' | 'ENDED'
+export type Handling = 'NEW' | 'ACKNOWLEDGED' | 'WORKING' | 'CLOSED'
+
+/** An anomaly an alert found for the caller, from its first period to its recovery. */
+export interface Incident {
+  id: string
+  itemId: string
+  rule: string
+  subject: string
+  grain: Grain
+  status: IncidentStatus
+  handling: Handling
+  note?: string | null
+  started: string
+  latest: string
+  periods: number
+  figure: string
+  recovered?: string | null
+  updatedAt: string
+}
+
+export const INCIDENT_STATUS_LABEL: Record<IncidentStatus, string> = {
+  OPEN: '持续中',
+  RECOVERED: '已恢复',
+  ENDED: '已停止跟踪',
+}
+
+export const HANDLING_LABEL: Record<Handling, string> = {
+  NEW: '待确认',
+  ACKNOWLEDGED: '已确认',
+  WORKING: '处理中',
+  CLOSED: '已关闭',
+}
+
+/** The states a person can choose; once handled, an anomaly is not new again. */
+export function handlingChoices(now: Handling): Handling[] {
+  const all: Handling[] = ['ACKNOWLEDGED', 'WORKING', 'CLOSED']
+  return now === 'NEW' ? ['NEW', ...all] : all
+}
+
+const PERIOD_UNIT: Record<Grain, string> = { day: '天', week: '周', month: '个月' }
+
+/** How long an anomaly has lasted, e.g. 12-08 起，触发 3 天，12-11 恢复. */
+export function incidentSpan(i: Incident): string {
+  const day = (d: string) => d.slice(5)
+  const text = `${day(i.started)} 起，触发 ${i.periods} ${PERIOD_UNIT[i.grain]}`
+  return i.recovered ? `${text}，${day(i.recovered)} 恢复` : text
 }
 
 export const WEEKDAYS: [Weekday, string][] = [
@@ -427,6 +486,7 @@ export interface AlertForm {
   recipients: string[]
   channels: ChannelKey[]
   readiness: Readiness
+  analyze: boolean
 }
 
 /** A change condition: down more than 10% against the period's usual comparison. */
@@ -472,6 +532,7 @@ export function newAlert(metric: string, me: string): AlertForm {
     recipients: [me],
     channels: ['inbox'],
     readiness: DEFAULT_READINESS,
+    analyze: false,
   }
 }
 
@@ -496,6 +557,7 @@ export function alertForm(name: string, a: AlertSpec): AlertForm {
     recipients: a.recipients,
     channels: a.channels,
     readiness: a.readiness ?? NO_WAIT,
+    analyze: a.analyze ?? false,
   }
 }
 
@@ -626,6 +688,7 @@ export function alertSpec(f: AlertForm): AlertSpec {
     readiness: f.readiness,
   }
   if (f.splitBy) spec.splitBy = f.splitBy
+  if (f.analyze) spec.analyze = true
   return spec
 }
 

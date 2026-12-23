@@ -1,7 +1,14 @@
 package io.staffos.agent.tool;
 
+import io.staffos.agent.nlq.Dates;
+import io.staffos.agent.nlq.FrameText;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
+import io.staffos.query.time.ResolvedTime;
+import io.staffos.review.Period;
+import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /** Number and label formatting for Chinese business text. */
 public final class Fmt {
@@ -17,14 +24,16 @@ public final class Fmt {
           Map.entry("last_quarter", "上季度"),
           Map.entry("this_year", "今年"),
           Map.entry("ytd", "年初至今"),
-          Map.entry("last_year", "去年"),
-          Map.entry("last_n_days", "近 N 天"),
-          Map.entry("last_n_weeks", "近 N 周"),
-          Map.entry("last_n_months", "近 N 个月"));
+          Map.entry("last_year", "去年"));
   private static final Map<String, String> COMPARES =
-      Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比");
+      Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比", "pop", "环比上期");
 
   private Fmt() {}
+
+  /** The dates a query covered, for the reviewer. */
+  static @Nullable Period period(@Nullable ResolvedTime t) {
+    return t == null ? null : new Period(t.start(), t.end());
+  }
 
   /** 9722078 → 972.21 万; 0.0739 with percent format → 7.39%. */
   public static String number(double v, String format) {
@@ -54,8 +63,25 @@ public final class Fmt {
     return String.format(Locale.ROOT, "%+.2f 个百分点", v * 100);
   }
 
-  public static String range(String relative) {
-    return RANGES.getOrDefault(relative, relative);
+  /**
+   * The signed difference of two values that cannot be compared by a percentage: 百分点 for rates, the
+   * metric's own unit for anything else, e.g. 客单价.
+   */
+  public static String diff(double v, @Nullable String format) {
+    if ("percent".equals(format)) {
+      return points(v);
+    }
+    return (v > 0 ? "+" : "") + number(v, format == null ? "number" : format);
+  }
+
+  public static String range(TimeRange range) {
+    LocalDate start = range.start();
+    LocalDate end = range.end();
+    if (start != null && end != null) {
+      return new Dates(start, end).label();
+    }
+    String text = FrameText.range(range.relative(), range.n());
+    return RANGES.getOrDefault(range.relative(), String.valueOf(text));
   }
 
   public static String compare(String compare) {

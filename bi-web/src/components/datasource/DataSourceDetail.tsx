@@ -5,6 +5,7 @@ import {
   SSL_LABEL,
   actionLabel,
   formatTime,
+  mergeText,
   refreshResultText,
   refreshScheduleText,
   syncText,
@@ -59,7 +60,7 @@ interface Props {
 export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel }: Props) {
   const [source, setSource] = useState<DataSourceView | null>(null)
   const [tab, setTab] = useState<Tab>('tables')
-  const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | 'file' | null>(null)
+  const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | 'file' | 'full' | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string; hint?: string } | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -106,13 +107,13 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
     if (uploaded) api.dataSources.file(sourceKey).then(setFile, () => undefined)
   }, [uploaded, sourceKey, revision])
 
-  const run = async (kind: 'test' | 'sync' | 'file') => {
+  const run = async (kind: 'test' | 'sync' | 'file' | 'full') => {
     setBusy(kind)
     setNotice(null)
     try {
-      if (kind === 'file' && source) {
-        await api.dataSources.pull(sourceKey, source.version)
-        setNotice({ ok: true, text: '已刷新外部快照' })
+      if ((kind === 'file' || kind === 'full') && source) {
+        await api.dataSources.pull(sourceKey, source.version, kind === 'full')
+        setNotice({ ok: true, text: kind === 'full' ? '已完成全量核对' : '已刷新外部快照' })
       } else if (kind === 'test') {
         const r: TestResult = await api.dataSources.test(sourceKey)
         setNotice(
@@ -128,7 +129,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message })
       // A failed refresh is recorded too; show it.
-      if (kind === 'file') load()
+      if (kind === 'file' || kind === 'full') load()
     } finally {
       setBusy(null)
     }
@@ -203,9 +204,16 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               {!source.builtIn && (
                 <>
                   {source.connector ? (
-                    <button type="button" disabled={!!busy} onClick={() => void run('file')}>
-                      {busy === 'file' ? '刷新中…' : '刷新外部快照'}
-                    </button>
+                    <>
+                      <button type="button" disabled={!!busy} onClick={() => void run('file')}>
+                        {busy === 'file' ? '刷新中…' : '刷新外部快照'}
+                      </button>
+                      {source.refresh?.merge && (
+                        <button type="button" disabled={!!busy} onClick={() => void run('full')}>
+                          {busy === 'full' ? '核对中…' : '全量核对'}
+                        </button>
+                      )}
+                    </>
                   ) : (
                     source.type === 'FILE' && (
                       <button
@@ -371,6 +379,7 @@ function SnapshotRefresh({ refresh }: { refresh: SnapshotRefreshView }) {
         </p>
       )}
       <p className="muted bi-num">{refreshScheduleText(refresh)}</p>
+      {refresh.merge && <p className="muted bi-num">{mergeText(refresh.merge)}</p>}
     </section>
   )
 }

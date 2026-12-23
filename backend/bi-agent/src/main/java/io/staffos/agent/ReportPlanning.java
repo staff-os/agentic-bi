@@ -1,5 +1,6 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.Dates;
 import io.staffos.agent.nlq.Extra;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.tool.Fmt;
@@ -7,7 +8,10 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.skill.Skill;
@@ -37,20 +41,16 @@ final class ReportPlanning {
       SemanticModel model,
       Scope scope,
       Map<String, Object> options) {
-    Map<String, Object> vars = new LinkedHashMap<>();
-    String range = f == null || f.range() == null ? "last_week" : f.range();
-    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
-    vars.put("range", range);
-    vars.put("compare", compare);
-    vars.put("compare_label", Fmt.compare(compare));
-    boolean weekly = skill.name().equals("weekly-business-report");
+    boolean report = skill.name().equals("weekly-business-report");
+    ReportPeriod every = ReportPeriod.of(options);
+    Map<String, Object> vars = report ? period(every) : period(f);
     List<String> metrics =
         options.containsKey("metrics")
             ? keys(options, "metrics", 10)
             : f == null ? List.of() : f.metrics();
     var filters = f == null ? Map.<String, List<String>>of() : f.filters();
     var excluded = f == null ? Map.<String, List<String>>of() : f.excluded();
-    if (weekly && metrics.isEmpty() && !options.containsKey("metrics")) {
+    if (report && metrics.isEmpty() && !options.containsKey("metrics")) {
       metrics =
           model.metrics().stream()
               .filter(m -> SemanticSearch.queryable(model, m, scope))
@@ -76,12 +76,58 @@ final class ReportPlanning {
     vars.put("dimension_names", dimensionNames(model, dims));
     vars.put("template", template);
     vars.put("dimensions", template.equals("summary") ? List.of() : dims);
-    String title = String.valueOf(options.getOrDefault("title", "经营周报")).strip();
+    String title = String.valueOf(options.getOrDefault("title", every.title())).strip();
     if (title.isEmpty() || title.length() > 100 || title.contains("\r") || title.contains("\n")) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "报告标题应为 1–100 个字符");
     }
     vars.put("title", title);
     complete(skill, vars, f, model, scope, options.containsKey("dimensions"));
+    if (skill.name().equals("anomaly-attribution") && canGoDeeper(model, metric, vars)) {
+      vars.put("layered", List.of(metric));
+    }
+    return vars;
+  }
+
+  /** 只有可加指标的贡献能逐层相乘，并且至少要有第二个维度或下级维度可拆。 */
+  private static boolean canGoDeeper(SemanticModel model, String metric, Map<String, Object> vars) {
+    boolean additive =
+        model
+            .metric(metric)
+            .map(Metric::defaultCaliber)
+            .flatMap(model::caliber)
+            .filter(c -> c.additivity() == Additivity.ADDITIVE)
+            .isPresent();
+    if (!additive || !(vars.get("dimensions") instanceof List<?> dims) || dims.isEmpty()) {
+      return false;
+    }
+    return dims.size() > 1
+        || model.dimensions().stream()
+            .anyMatch(d -> d.parent() != null && dims.contains(d.parent()));
+  }
+
+  /** 时间范围与对比方式。相对时间和起止日期只给一种，Planner 会省略值为空的参数。 */
+  private Map<String, Object> period(@Nullable QuestionFrame f) {
+    Dates dates = f == null ? null : f.dates();
+    String range = f == null || f.range() == null ? "last_week" : f.range();
+    String compare =
+        f != null && f.compare() != null
+            ? f.compare()
+            : dates == null ? defaultCompare(f, range) : dates.previous(queries.today());
+    Map<String, Object> vars = new LinkedHashMap<>();
+    vars.put("range", dates == null ? range : null);
+    vars.put("n", f == null ? null : f.n());
+    vars.put("start", dates == null ? null : dates.start().toString());
+    vars.put("end", dates == null ? null : dates.end().toString());
+    vars.put("compare", compare);
+    vars.put("compare_label", Fmt.compare(compare));
+    return vars;
+  }
+
+  private static Map<String, Object> period(ReportPeriod every) {
+    Map<String, Object> vars = new LinkedHashMap<>();
+    vars.put("range", every.range());
+    vars.put("compare", every.compare());
+    vars.put("compare_label", Fmt.compare(every.compare()));
     return vars;
   }
 
@@ -206,6 +252,7 @@ final class ReportPlanning {
             null,
             null,
             false,
+            null,
             List.of(),
             Extra.NONE),
         model,
@@ -221,7 +268,10 @@ final class ReportPlanning {
     return values.stream().map(String::valueOf).distinct().toList();
   }
 
-  private static String defaultCompare(String range) {
+  private static String defaultCompare(@Nullable QuestionFrame f, String range) {
+    if (f != null && f.rolling()) {
+      return TimeSpec.POP;
+    }
     if (range.contains("month")) {
       return "mom";
     }

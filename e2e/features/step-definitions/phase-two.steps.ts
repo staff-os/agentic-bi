@@ -1,5 +1,6 @@
 import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { BiWorld } from '../support/world.ts'
 
 When('I set the phase two theme to {string}', async function (this: BiWorld, theme: string) {
@@ -241,5 +242,133 @@ Then(
   'the ranked rows of the widget {string} should differ from the noted ones',
   async function (this: BiWorld, title: string) {
     expect(await ranked(this, title)).not.toBe(this.notes.get('rankedRows'))
+  },
+)
+
+// ------------------------------------------------------------------ 画成图的计算字段
+
+const drawing = (scope: Locator, name: string): Locator =>
+  scope.getByRole('img', { name: `图表：${name}`, exact: true })
+
+Then('the analysis chart should draw {string}', async function (this: BiWorld, name: string) {
+  const region = this.page.getByRole('region', { name: '分析结果' })
+  await expect(drawing(region, name)).toBeVisible({ timeout: DATA_TIMEOUT })
+})
+
+When(
+  'I add the calculated chart to the new dashboard {string} as the widget {string}',
+  async function (this: BiWorld, dashboard: string, title: string) {
+    await addWithoutNote(this, dashboard, title)
+  },
+)
+
+Then(
+  'the widget {string} should draw {string}',
+  async function (this: BiWorld, title: string, name: string) {
+    await expect(drawing(widget(this, title), name)).toBeVisible({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the bars of the widget {string} should be numbered from the top',
+  async function (this: BiWorld, title: string) {
+    const labels = drawing(widget(this, title), 'gmv').locator('svg text')
+    await expect(async () => {
+      const ranks = (await labels.allTextContents())
+        .map((t) => /^(\d+)\. /.exec(t)?.[1])
+        .filter((r) => r !== undefined)
+        .map(Number)
+      expect(ranks.length).toBeGreaterThan(2)
+      expect(ranks).toEqual(ranks.map((_, i) => i + 1))
+    }).toPass({ timeout: DATA_TIMEOUT })
+    // 等条形展开后再截图。
+    const bars = drawing(widget(this, title), 'gmv').locator('svg path')
+    await expect
+      .poll(async () =>
+        Math.max(
+          ...(await bars.evaluateAll((ps) => ps.map((p) => p.getBoundingClientRect().width))),
+        ),
+      )
+      .toBeGreaterThan(250)
+    await widget(this, title).screenshot({ path: 'cucumber-report/ranked-bars.png' })
+  },
+)
+
+// ------------------------------------------------------------------ 看板中的交叉表
+
+const crosstab = (w: BiWorld, title: string): Locator =>
+  widget(w, title).getByRole('table', { name: '交叉表' })
+
+When('I ask the analysis for totals', async function (this: BiWorld) {
+  await this.page.getByLabel('显示合计').check()
+})
+
+When(
+  'I add the crosstab to the new dashboard {string} as the widget {string}',
+  async function (this: BiWorld, dashboard: string, title: string) {
+    await addWithoutNote(this, dashboard, title)
+  },
+)
+
+/** 图表类型原样保留时，对话框中没有换用其他图表的说明。 */
+async function addWithoutNote(w: BiWorld, dashboard: string, title: string): Promise<void> {
+  await w.page.getByRole('button', { name: '添加到看板', exact: true }).click()
+  const dialog = w.page.getByRole('dialog', { name: '添加到看板' })
+  await expect(dialog.getByRole('note')).toHaveCount(0)
+  await dialog.getByRole('radio', { name: '新建看板' }).check()
+  await dialog.getByLabel('新看板名称').fill(dashboard)
+  await dialog.getByLabel('组件标题').fill(title)
+  await dialog.getByRole('button', { name: '添加', exact: true }).click()
+  await expect(dialog).toBeHidden({ timeout: DATA_TIMEOUT })
+}
+
+Then(
+  'the crosstab {string} should have the lines {string}',
+  async function (this: BiWorld, title: string, lines: string) {
+    const totals = crosstab(this, title).getByRole('rowheader', { name: /小计$|^合计$/ })
+    await expect(async () => {
+      expect((await totals.allInnerTexts()).sort()).toEqual(lines.split('、').sort())
+    }).toPass({ timeout: DATA_TIMEOUT })
+  },
+)
+
+Then(
+  'the crosstab {string} should only have the columns {string}',
+  async function (this: BiWorld, title: string, columns: string) {
+    await expect(crosstab(this, title).getByRole('columnheader')).toHaveText(
+      ['大区 / 省份', ...columns.split('、').map((c) => `${c} · GMV`)],
+      { timeout: DATA_TIMEOUT },
+    )
+  },
+)
+
+Then(
+  'the subtotal and the total of the crosstab {string} are the same',
+  async function (this: BiWorld, title: string) {
+    const rows = crosstab(this, title).locator('tbody tr')
+    const cells = (at: number) => rows.nth(at).locator('td').allInnerTexts()
+    expect(await cells(-1)).toEqual(await cells(-2))
+    expect((await cells(-1)).at(-1)).toMatch(/\d/)
+  },
+)
+
+Then(
+  'the CSV of the crosstab {string} matches what is shown',
+  async function (this: BiWorld, title: string) {
+    const table = crosstab(this, title)
+    const headers = await table.getByRole('columnheader').allInnerTexts()
+    const labels = await table.getByRole('rowheader').allInnerTexts()
+    await widget(this, title)
+      .getByRole('button', { name: `${title}的更多操作` })
+      .click()
+    const download = this.page.waitForEvent('download')
+    await this.page.getByRole('menuitem', { name: '导出 CSV' }).click()
+    const csv = await readFile(await (await download).path(), 'utf8')
+    const lines = csv
+      .trim()
+      .split('\n')
+      .map((l) => l.split(','))
+    expect(lines[0]).toEqual(headers)
+    expect(lines.slice(1).map((l) => l[0])).toEqual(labels)
   },
 )

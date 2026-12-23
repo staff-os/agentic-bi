@@ -40,6 +40,9 @@ record Dialogue(
   private static final Pattern ASKS_ABOUT =
       Pattern.compile("(?!.*(?:你|我|咱|觉得|怎么|什么|如何|干嘛))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*");
 
+  /** 「不分工作日」「只看休息日」只改日期范围，没有别的取数字眼。 */
+  private static final Pattern KIND_OF_DAY = Pattern.compile("工作日|休息日|节假日|法定假日");
+
   private Context context(String sessionId, Scope scope, boolean fresh) {
     if (fresh) {
       return new Context(null, "", "", false);
@@ -78,7 +81,7 @@ record Dialogue(
     if (EventType.DIALOGUE.equals(e.type())
         && e.payload().containsKey("visibility")
         && (!scope.permissionFingerprint().equals(e.payload().get("visibility"))
-            || !String.valueOf(semantics.current().version())
+            || !String.valueOf(semantics.current(scope).version())
                 .equals(e.payload().get("catalogVersion")))) {
       return new SessionEvent(
           e.sessionId(), e.seq(), e.type(), Map.of("text", "数据目录或权限已更新，请重新提问。"), e.at());
@@ -123,14 +126,14 @@ record Dialogue(
   }
 
   Result handle(String sid, String text, Scope scope, Ask how) {
-    var model = semantics.current();
+    var model = semantics.current(scope);
 
     var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
     Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
     Context context = context(sid, scope, how.fresh());
     if (intent == Intent.UNKNOWN
         && context.previous() != null
-        && ASKS_ABOUT.matcher(text).matches()) {
+        && (ASKS_ABOUT.matcher(text).matches() || KIND_OF_DAY.matcher(text).find())) {
       // 「国网呢」里的简称要到取数时才能核对，认不出时仍会追问。
       intent = Intent.QUERY;
     }

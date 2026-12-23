@@ -24,6 +24,8 @@ import org.jspecify.annotations.Nullable;
 
 /** Checks of what an administrator submits, with the limits of the design. */
 final class PermissionRules {
+  static final int MAX_EXTERNAL = 50;
+  static final int MAX_EXTERNAL_NAME = 256;
   static final int MAX_GROUPS = 200;
   static final int MAX_MEMBERS = 1000;
   static final int MAX_RULES = 50;
@@ -33,6 +35,7 @@ final class PermissionRules {
   static final int MAX_DESCRIPTION = 200;
   static final int MAX_VALUE = 128;
   static final int MAX_ATTRIBUTES = 20;
+  static final int MAX_DAYS = 365;
   private static final Pattern ATTRIBUTE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,31}");
 
   private PermissionRules() {}
@@ -107,6 +110,24 @@ final class PermissionRules {
     return out;
   }
 
+  /** 对应的企业用户组名称，须与身份系统给出的完全一致。 */
+  static List<String> external(List<String> names) {
+    Set<String> out = new LinkedHashSet<>();
+    for (String n : names) {
+      String s = n == null ? "" : n.strip();
+      if (s.length() > MAX_EXTERNAL_NAME) {
+        throw invalid("externalGroups", "企业用户组名称不能超过 " + MAX_EXTERNAL_NAME + " 个字符");
+      }
+      if (!s.isEmpty()) {
+        out.add(s);
+      }
+    }
+    if (out.size() > MAX_EXTERNAL) {
+      throw invalid("externalGroups", "每个用户组最多对应 " + MAX_EXTERNAL + " 个企业用户组");
+    }
+    return List.copyOf(out);
+  }
+
   /** Members or targeted users must be known users. */
   static List<String> users(@Nullable List<String> ids, Set<String> known, String field, int max) {
     List<String> out = new ArrayList<>(new LinkedHashSet<>(ids == null ? List.of() : ids));
@@ -129,8 +150,14 @@ final class PermissionRules {
     return out;
   }
 
-  private static Targets targets(
-      @Nullable Targets t, Set<String> users, Set<String> groups, String field) {
+  private static @Nullable Integer exportLevel(@Nullable Integer level) {
+    if (level != null && (level < 0 || level > PermissionDirectory.MAX_CLEARANCE)) {
+      throw invalid("exportLevel", "可导出密级只能是 0 到 " + PermissionDirectory.MAX_CLEARANCE);
+    }
+    return level;
+  }
+
+  static Targets targets(@Nullable Targets t, Set<String> users, Set<String> groups, String field) {
     if (t == null) {
       return Targets.NOBODY;
     }
@@ -188,7 +215,7 @@ final class PermissionRules {
       while (id.isEmpty() || !ids.add(id)) {
         id = "r" + next++;
       }
-      rules.add(new RowRule(id, name, t, conditions));
+      rules.add(new RowRule(id, name, t, conditions, r.mode()));
     }
     List<ColumnMask> columns = new ArrayList<>();
     Set<String> masked = new HashSet<>();
@@ -213,7 +240,8 @@ final class PermissionRules {
         in.unmatched(),
         targets(in.exempt(), users, groups, "exempt"),
         rules,
-        columns);
+        columns,
+        exportLevel(in.exportLevel()));
   }
 
   private static RowCondition condition(
@@ -234,13 +262,13 @@ final class PermissionRules {
       throw invalid(field, "规则「" + rule + "」的条件要么填固定值，要么选用户属性");
     }
     if (attr != null) {
-      return new RowCondition(f.key(), null, attribute(attr, field + ".attribute"));
+      return new RowCondition(f.key(), null, attribute(attr, field + ".attribute"), c.excludes());
     }
     List<String> values = values(vs, field + ".values");
     if (values.isEmpty()) {
       throw invalid(field + ".values", "规则「" + rule + "」的条件「" + label(f) + "」没有取值");
     }
-    return new RowCondition(f.key(), values, null);
+    return new RowCondition(f.key(), values, null, c.excludes());
   }
 
   private static DatasetField field(Dataset ds, @Nullable String key, String field) {

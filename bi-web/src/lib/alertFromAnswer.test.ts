@@ -105,6 +105,12 @@ describe('alert from an answer', () => {
     ).toContain('2026-11-01 至 2026-11-30')
   })
 
+  it('says that a kind of day is left out', () => {
+    const { dropped } = from({ time: { range: { relative: 'last_month' }, days: 'workday' } })
+    expect(dropped).toHaveLength(1)
+    expect(dropped[0]).toContain('只看工作日')
+  })
+
   it('never widens a filter it cannot repeat', () => {
     const filters: [FilterNode, string][] = [
       [
@@ -177,6 +183,8 @@ describe('alert from an answer', () => {
     expect(from({ time: { range: { relative: 'last_week' }, compare: ['mom'] } }).dropped).toEqual([
       '对比「月环比」：不适用于这个检查周期',
     ])
+    const rolling = { range: { relative: 'last_n_days', n: 30 }, compare: ['pop'] }
+    expect(from({ time: rolling }).dropped).toContain('对比「环比上期」：不适用于这个检查周期')
     const ranked = from({
       metrics: [{ metric: 'gmv', caliber: 'gmv@v1' }],
       dimensions: [{ dimension: 'area' }],
@@ -189,6 +197,7 @@ describe('alert from an answer', () => {
         derived: [
           { name: 'gmv_share', expr: 'share(gmv)' },
           { name: 'gmv_vs_average', expr: 'vs_average(gmv)' },
+          { name: 'gmv_rank_bottom', expr: 'rank_bottom(gmv)' },
         ],
         having: { field: 'gmv_vs_average', op: 'gt', value: 0 },
       },

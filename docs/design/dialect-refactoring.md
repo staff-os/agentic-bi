@@ -7,11 +7,11 @@ P0～P3 已实现，P4 的 JDBC 连接与元数据策略留待后续。现有直
 - 已有规范名和显式 H2 结构校验保持不变。三条 SQL 路径均接受大小写不同的名称、postgresql 和 doris。未知名称会在生成 SQL 前被拒绝，升级前应只读核对部署环境中的历史方言配置。
 - Dialect 保留枚举入口，内部委托 QueryDialect。CalcRenderer 替换原包内 CalcDialect。GatewayDialects 在 Calcite 写出前应用 GatewayWriter 的额外校验。计算字段和网关共用 SqlText 的反斜杠与 Unicode 转义。
 - SqlDatasetInspector 只解析一次，先核对已同步表，再把同一棵语法树交给 DatasetSqlRules。连接、驱动白名单、元数据和权限策略保持原有实现。
-- CompilerSnapshotTest 覆盖六种方言各七条查询。新增 MySQL 快照由重构前的编译器生成，保留其余五种方言的原始基线。
+- CompilerSnapshotTest 覆盖七种方言。重构时补充的 MySQL 快照由重构前的编译器生成，其余方言保留原始基线。Oracle 在重构后按同一结构加入。
 
 ## 先区分三个问题
 
-数据源类型说明用户选了什么，协议决定如何连接，SQL 方言决定如何生成语句。下表的映射由 DataSourceType.dialectId 定义，SpecCompiler.dialect 只取存储名称，DialectContractTest 覆盖八种来源。
+数据源类型说明用户选了什么，协议决定如何连接，SQL 方言决定如何生成语句。下表的映射由 DataSourceType.dialectId 定义，SpecCompiler.dialect 只取存储名称，DialectContractTest 覆盖全部可直连来源和文件源。
 
 | 数据源类型 | 连接协议 | 已发布模型中的方言名 |
 | --- | --- | --- |
@@ -19,6 +19,7 @@ P0～P3 已实现，P4 的 JDBC 连接与元数据策略留待后续。现有直
 | STARROCKS、DORIS | MYSQL | starrocks |
 | POSTGRESQL | POSTGRESQL | postgres |
 | SQLSERVER | SQLSERVER | sqlserver |
+| ORACLE | ORACLE | oracle |
 | CLICKHOUSE | CLICKHOUSE | clickhouse |
 | H2 | H2 | h2 |
 | FILE | NONE | h2 |

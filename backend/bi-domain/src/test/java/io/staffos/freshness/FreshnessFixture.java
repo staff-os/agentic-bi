@@ -74,6 +74,7 @@ final class FreshnessFixture implements AutoCloseable {
   final MemoryFreshnessStore store = new MemoryFreshnessStore();
   final FreshnessService service;
   final List<String> notices = new ArrayList<>();
+  final List<String> notified = new ArrayList<>();
   final List<SyncRun> finished = new ArrayList<>();
 
   /** Runs background syncs at once; tests replace it to look at one that is still running. */
@@ -133,6 +134,7 @@ final class FreshnessFixture implements AutoCloseable {
                   String sourceName,
                   Dataset ds,
                   List<String> problems) {
+                notified.add(tenant);
                 notices.add(sourceName + "/" + ds.key() + ": " + String.join("；", problems));
               }
 

@@ -56,6 +56,9 @@ final class LineageBuilder {
   private static final Map<String, String> GRAINS =
       Map.of("day", "按日", "week", "按周", "month", "按月", "quarter", "按季", "year", "按年");
 
+  private static final Map<String, String> DAYS =
+      Map.of("workday", "工作日", "offday", "休息日", "holiday", "节假日");
+
   private final Binder binder;
   private final PermissionEngine permissions;
 
@@ -203,6 +206,10 @@ final class LineageBuilder {
     if (in.grain() != null) {
       rule.append(" · ").append(GRAINS.getOrDefault(in.grain(), in.grain()));
     }
+    ResolvedTime.Days only = in.time().only();
+    if (only != null) {
+      rule.append(" · 只含").append(DAYS.get(only.kind()));
+    }
     if (!in.time().compare().isEmpty()) {
       rule.append(" · 含对比期");
     }
@@ -257,19 +264,25 @@ final class LineageBuilder {
         if (rf instanceof RowFilter.In ri) {
           String label = fieldLabel(ri.field().key(), ds, in.model());
           String vals = String.join("、", ri.values());
-          String summary = label + " ∈ {" + vals + "}";
+          String summary = label + member(ri) + "{" + vals + "}";
           if (seenSummaries.add(summary)) {
             rowFilters.add(summary);
           }
           putField(
-              fields,
-              fieldTrace(
-                  "ROW_POLICY", ds, ri.field(), in.model(), "属于 " + vals + "（行级权限注入）", false));
+              fields, fieldTrace("ROW_POLICY", ds, ri.field(), in.model(), policyRule(ri), false));
         } else if (rf instanceof RowFilter.AnyOf any) {
           addAnyOfPolicy(ds, any, in.model(), fields, rowFilters, seenSummaries);
         }
       }
     }
+  }
+
+  private static String member(RowFilter.In in) {
+    return in.exclude() ? " ∉ " : " ∈ ";
+  }
+
+  private static String policyRule(RowFilter.In in) {
+    return (in.exclude() ? "不属于 " : "属于 ") + String.join("、", in.values()) + "（行级权限注入）";
   }
 
   private void addAnyOfPolicy(
@@ -292,10 +305,8 @@ final class LineageBuilder {
       for (RowFilter.In ri : branch) {
         String label = fieldLabel(ri.field().key(), ds, model);
         String vals = String.join("、", ri.values());
-        parts.add(label + " ∈ {" + vals + "}");
-        putField(
-            fields,
-            fieldTrace("ROW_POLICY", ds, ri.field(), model, "属于 " + vals + "（行级权限注入）", false));
+        parts.add(label + member(ri) + "{" + vals + "}");
+        putField(fields, fieldTrace("ROW_POLICY", ds, ri.field(), model, policyRule(ri), false));
       }
       branchTexts.add(String.join(" 且 ", parts));
     }

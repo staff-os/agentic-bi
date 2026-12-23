@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  */
 record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measure> measures) {
   private static final int MAX_COLUMNS = 10;
+  private static final int MAX_NOUN = 12;
 
   /**
    * 数值字段。
@@ -55,7 +56,7 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
             && ds.field(a.field())
                 .filter(f -> f.semanticType() == SemanticType.IDENTIFIER)
                 .isPresent()) {
-          List<String> nouns = nouns(m);
+          List<String> nouns = nouns(m, ds);
           if (!nouns.isEmpty()) {
             out.add(new RecordTable(ds, m.key(), nouns, measures(ds, metrics, model, scope)));
           }
@@ -72,7 +73,7 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
   }
 
   /** 「充电订单数」说明一条记录是一个充电订单。 */
-  private static List<String> nouns(Metric m) {
+  private static List<String> nouns(Metric m, Dataset ds) {
     Set<String> out = new LinkedHashSet<>();
     List<String> names = new ArrayList<>(List.of(m.name()));
     names.addAll(m.synonyms());
@@ -84,6 +85,11 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
           out.add(noun);
         }
       }
+    }
+    // 「借阅登记」这份数据的记录数叫「借阅数」，两种叫法说的是同一种记录。
+    String name = ds.name().strip();
+    if (name.length() <= MAX_NOUN && out.stream().anyMatch(name::startsWith)) {
+      out.add(name);
     }
     return out.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
   }

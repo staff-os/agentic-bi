@@ -81,7 +81,12 @@ final class ResultClauses {
         throw new BiException(
             ErrorCode.PERMISSION_DENIED, "该字段已脱敏，不能用于排序。", Map.of("masked", true));
       }
-      if (gaps && dims.stream().noneMatch(d -> d.column().equals(col)) && !"period".equals(col)) {
+      // 分母为 0 的分组没有比例，对比期没有数据的分组没有变化，也不能排在最前。
+      boolean empty =
+          out.stream().anyMatch(c -> c.name().equals(col) && OutputColumns.mayBeEmpty(c));
+      if ((gaps || empty)
+          && dims.stream().noneMatch(d -> d.column().equals(col))
+          && !"period".equals(col)) {
         parts.add(
             "CASE WHEN " + computed.getOrDefault(col, col) + " IS NULL THEN 1 ELSE 0 END ASC");
       }

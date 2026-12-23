@@ -74,7 +74,7 @@ public class DashboardController {
     this.parser = parser;
     this.semantics = semantics;
     this.queries = queries;
-    this.alternatives = new Alternatives(new RuleBasedQuestionParser(queries::today));
+    this.alternatives = new Alternatives(new RuleBasedQuestionParser(queries));
   }
 
   /**
@@ -117,7 +117,9 @@ public class DashboardController {
    * @param ignored dimensions with a value set that this widget cannot be filtered by
    * @param timeFollowed whether the dashboard's time filter set its range
    * @param drill the drill-down the data was computed with, or null
-   * @param notices calculated fields left out of this result, and why
+   * @param notices calculated fields and subtotals left out of this result, and why
+   * @param pivot how to lay the rows out as a crosstab, or null to show them as they are
+   * @param options where the caller can drill next, or null when nowhere
    */
   public record DataView(
       QueryResult result,
@@ -125,7 +127,9 @@ public class DashboardController {
       List<String> ignored,
       boolean timeFollowed,
       DrillStep.@Nullable Drill drill,
-      List<String> notices) {}
+      List<String> notices,
+      DashboardService.@Nullable PivotData pivot,
+      DrillStep.@Nullable DrillOptions options) {}
 
   /**
    * What the caller may do, so the UI can hide actions instead of failing them.
@@ -290,7 +294,7 @@ public class DashboardController {
     if (question.isEmpty() || question.length() > 500) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请用一句话描述想看的数据（最多 500 字）");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     ParseOutcome outcome = parser.parse(question, model, scope);
     if (outcome instanceof ParseOutcome.Clarify c) {
       return new QuestionWidget(null, c.question(), c.questions(question));
@@ -325,6 +329,14 @@ public class DashboardController {
 
   private static DataView view(WidgetData d, Scope scope) {
     QueryResult r = Access.canSeeSql(scope) ? d.result() : QueryController.masked(d.result());
-    return new DataView(r, d.applied(), d.ignored(), d.timeFollowed(), d.drill(), d.notices());
+    return new DataView(
+        r,
+        d.applied(),
+        d.ignored(),
+        d.timeFollowed(),
+        d.drill(),
+        d.notices(),
+        d.pivot(),
+        d.options());
   }
 }

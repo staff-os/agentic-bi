@@ -68,6 +68,7 @@ export function AnalysisWorkbench({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState<'save' | 'saveAs' | null>(null)
   const [adding, setAdding] = useState(false)
+  const [flipped, setFlipped] = useState(false)
   const [notice, setNotice] = useState<{ text: string; dashboard?: string } | null>(null)
 
   const execute = useCallback(
@@ -339,6 +340,8 @@ export function AnalysisWorkbench({
               layout={shownLayout}
               result={run.result}
               summaries={run.summaries}
+              flipped={flipped}
+              onFlip={setFlipped}
               onChart={(chart) => change({ ...layout, chart })}
               onPick={(a) => changeAndRun(a.apply(shownLayout))}
             />
@@ -366,6 +369,11 @@ export function AnalysisWorkbench({
           query={run.query}
           chart={widget.spec}
           calculations={ran?.calculations}
+          pivot={
+            widget.spec.type === 'pivot' && ran?.column
+              ? { column: ran.column, total: ran.total, flipped }
+              : undefined
+          }
           note={widget.note}
           onDone={(id, name) =>
             setNotice({ text: `已加入「${name}」的草稿，发布后其他人可见。`, dashboard: id })

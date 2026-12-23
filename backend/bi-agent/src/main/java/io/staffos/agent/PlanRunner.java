@@ -12,9 +12,12 @@ import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.Lineage;
 import io.staffos.review.AnalysisReport;
+import io.staffos.review.Period;
 import io.staffos.review.ReviewAgent;
 import io.staffos.review.ReviewResult;
 import io.staffos.semantic.service.SemanticRepository;
@@ -22,11 +25,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /** 执行会话计划，按计划编号记录进度，并协调停止与报告发布。 */
 final class PlanRunner {
   private final SemanticRepository semantics;
+  private final QueryService queries;
   private final PlanExecutor executor;
   private final ReviewAgent reviewer;
   private final SessionEventStore events;
@@ -34,18 +39,24 @@ final class PlanRunner {
 
   PlanRunner(
       SemanticRepository semantics,
+      QueryService queries,
       PlanExecutor executor,
       ReviewAgent reviewer,
       SessionEventStore events,
       SessionStore sessions) {
     this.semantics = semantics;
+    this.queries = queries;
     this.executor = executor;
     this.reviewer = reviewer;
     this.events = events;
     this.sessions = sessions;
   }
 
-  /** 运行时数据仅在本实例内使用。 */
+  /**
+   * 运行时数据仅在本实例内使用。
+   *
+   * @param asked 问题要求的时间范围，审查时与证据实际覆盖的日期核对；没说时间或用户改过日期时为空
+   */
   record PlanState(
       String sessionId,
       Scope scope,
@@ -53,7 +64,31 @@ final class PlanRunner {
       Map<String, ToolOutput> outputs,
       @Nullable FilterNode filters,
       List<String> datasets,
-      boolean awaitingConfirmation) {}
+      boolean awaitingConfirmation,
+      @Nullable TimeRange asked) {
+
+    /** 待确认的计划，使用当前用户的权限。 */
+    static PlanState of(String planId, SessionStore.Proposal p, Scope scope) {
+      return new PlanState(
+          p.sessionId(),
+          scope,
+          new TaskGraph(planId, p.skill(), p.nodes()),
+          new ConcurrentHashMap<>(),
+          p.filters(),
+          p.datasets(),
+          true,
+          p.asked());
+    }
+
+    PlanState confirmed(TaskGraph edited) {
+      return new PlanState(sessionId, scope, edited, outputs, filters, datasets, false, asked);
+    }
+
+    PlanState askedFor(@Nullable TimeRange range) {
+      return new PlanState(
+          sessionId, scope, graph, outputs, filters, datasets, awaitingConfirmation, range);
+    }
+  }
 
   void run(PlanState st, boolean controlled) {
     String planId = st.graph().id();
@@ -62,7 +97,7 @@ final class PlanRunner {
     ReviewResult review;
     try {
       if (!st.datasets().isEmpty()) {
-        var model = semantics.current();
+        var model = semantics.current(st.scope());
         for (var node : st.graph().nodes()) {
           if (node.params().get("metric") instanceof String metric
               && (model.metric(metric).isEmpty()
@@ -71,6 +106,8 @@ final class PlanRunner {
           }
         }
       }
+      // 相对时间在执行时折算，隔天确认的计划与取数使用同一天。
+      Period asked = asked(st.asked());
       executor.run(
           st.graph(),
           st.outputs(),
@@ -79,7 +116,7 @@ final class PlanRunner {
           listener(sid, planId, st.scope()),
           () -> controlled && sessions.runState(planId) != RunState.RUNNING);
       report = report(st.outputs());
-      review = report == null ? null : reviewer.review(report);
+      review = report == null ? null : reviewer.review(report, asked);
     } catch (RuntimeException ex) {
       if (!controlled) {
         throw ex;
@@ -100,7 +137,7 @@ final class PlanRunner {
       reportPayload.put("planId", planId);
       reportPayload.put("report", report);
       reportPayload.put("accessVersion", st.scope().permissionFingerprint());
-      reportPayload.put("modelVersion", semantics.current().version());
+      reportPayload.put("modelVersion", semantics.current(st.scope()).version());
       List<Map<String, Object>> steps = stepLineages(st.graph(), st.outputs(), st.scope());
       if (!steps.isEmpty()) {
         reportPayload.put("stepLineages", steps);
@@ -117,6 +154,14 @@ final class PlanRunner {
       events.append(sid, EventType.ANSWER, Map.of("text", why, "planId", planId));
     }
     events.append(sid, EventType.TURN_DONE, Map.of("planId", planId));
+  }
+
+  private @Nullable Period asked(@Nullable TimeRange range) {
+    if (range == null) {
+      return null;
+    }
+    var p = queries.period(range);
+    return new Period(p.start(), p.end());
   }
 
   /** 停止请求和报告发布争用同一状态，避免已接受停止又发出报告。 */
@@ -222,4 +267,20 @@ final class PlanRunner {
       }
     };
   }
+
+  /** 不在会话中执行时没有进度可通知。 */
+  static final PlanListener SILENT =
+      new PlanListener() {
+        @Override
+        public void started(TaskNode node) {}
+
+        @Override
+        public void done(TaskNode node, ToolOutput output) {}
+
+        @Override
+        public void failed(TaskNode node, String error) {}
+
+        @Override
+        public void abandoned(List<String> nodeIds, String why) {}
+      };
 }

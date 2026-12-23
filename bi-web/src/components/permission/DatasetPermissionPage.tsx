@@ -177,7 +177,7 @@ export function DatasetPermissionPage({
         {policy.rowsEnabled && (
           <>
             <fieldset className="inline">
-              <legend>未命中任何规则的用户</legend>
+              <legend>未命中放行规则的用户</legend>
               <label className="bi-choice">
                 <input
                   type="radio"
@@ -194,11 +194,11 @@ export function DatasetPermissionPage({
                   checked={policy.unmatched === 'ALL'}
                   onChange={() => edit({ ...policy, unmatched: 'ALL' })}
                 />
-                不受本数据集规则限制
+                看到全部数据，仍受限制规则约束
               </label>
             </fieldset>
             <div className="perm-subhead">
-              <h4>规则（满足任一条即可看到对应的行）</h4>
+              <h4>规则（放行规则取并集，限制规则逐条收窄）</h4>
               <button
                 type="button"
                 disabled={!firstFilterable}
@@ -214,6 +214,7 @@ export function DatasetPermissionPage({
                 <thead>
                   <tr>
                     <th scope="col">规则</th>
+                    <th scope="col">类型</th>
                     <th scope="col">适用对象</th>
                     <th scope="col">条件</th>
                     <th scope="col">操作</th>
@@ -223,6 +224,7 @@ export function DatasetPermissionPage({
                   {policy.rules.map((r: RowRule, i) => (
                     <tr key={`${r.id}-${i}`}>
                       <td>{r.name}</td>
+                      <td>{r.mode === 'RESTRICT' ? '限制' : '放行'}</td>
                       <td>{targetsLabel(r.targets, groupName, userName)}</td>
                       <td>
                         {r.conditions.map((c) => conditionLabel(c, fieldLabel)).join('，且 ')}
@@ -332,13 +334,44 @@ export function DatasetPermissionPage({
         </table>
       </section>
 
+      <section className="perm-block" aria-labelledby="perm-export-level">
+        <h3 id="perm-export-level">导出</h3>
+        <label>
+          可以导出的最高密级{' '}
+          <select
+            aria-label="可以导出的最高密级"
+            value={policy.exportLevel ?? ''}
+            onChange={(e) =>
+              edit({
+                ...policy,
+                exportLevel: e.target.value === '' ? null : Number(e.target.value),
+              })
+            }
+          >
+            <option value="">不限制</option>
+            {[0, 1, 2].map((n) => (
+              <option key={n} value={n}>
+                {n} · {SENSITIVITY_LABEL[n]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="muted small">
+          结果中有超出这一密级的字段时不能下载，对所有人生效，包括平台管理员。脱敏后的字段不受影响。谁可以导出在「用户与用户组」中设置。
+        </p>
+      </section>
+
       {editing && (
         <RuleDialog
           initial={
             editingRule
               ? ruleForm(editingRule)
               : editing.copy
-                ? { ...newRule(firstFilterable), conditions: ruleForm(editing.copy).conditions }
+                ? {
+                    ...newRule(firstFilterable),
+                    mode: ruleForm(editing.copy).mode,
+                    conditions: ruleForm(editing.copy).conditions,
+                  }
                 : newRule(firstFilterable)
           }
           editing={editingRule !== undefined}

@@ -11,13 +11,13 @@ import org.jspecify.annotations.Nullable;
 /**
  * A derived column that looks beyond its own row, written as one function call over a metric of the
  * query: {@code share(gmv)}, {@code daily(gmv)}, {@code vs_average(gmv)}, {@code rank_top(gmv)},
- * {@code ratio(refund_amount, gmv)}, {@code falls(gmv, 3)}, {@code rises(gmv, 3)} or {@code
- * delta(gmv)}.
+ * {@code rank_bottom(gmv)}, {@code falls(gmv, 3)}, {@code rises(gmv, 3)} or {@code delta(gmv)}. For
+ * one metric over another see {@link Ratio}.
  *
  * <p>Shares, averages and ranks are taken over all groups of the same period, or over the periods
  * when there are no groups, before having and limit remove any of them.
  */
-record Calculation(Kind kind, String metric, @Nullable String other) {
+record Calculation(Kind kind, String metric, @Nullable String count) {
   /** 连续变化最多比较的期数。 */
   static final int MAX_STREAK = 24;
 
@@ -35,8 +35,8 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
     VS_AVERAGE,
     /** Part of the groups that rank ahead, highest value first; {@code < 0.1} keeps the top 10%. */
     RANK_TOP,
-    /** One metric over another. */
-    RATIO,
+    /** The same from the lowest value up; {@code < 0.1} keeps the bottom 10%. */
+    RANK_BOTTOM,
     /** 1 on the last period when the metric fell in each of the last n periods, otherwise 0. */
     FALLS,
     /** The same for rises. */
@@ -46,6 +46,11 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
 
     boolean streak() {
       return this == FALLS || this == RISES;
+    }
+
+    /** Whether it depends on which other groups are in the result. */
+    boolean acrossGroups() {
+      return this == SHARE || this == VS_AVERAGE || this == RANK_TOP || this == RANK_BOTTOM;
     }
   }
 
@@ -57,13 +62,13 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
     }
     for (Kind k : Kind.values()) {
       if (k.name().toLowerCase(Locale.ROOT).equals(m.group(1))) {
-        String other = m.group(3);
-        if ((other != null) != (k == Kind.RATIO || k.streak())
-            || k.streak() && !String.valueOf(other).matches("[1-9][0-9]?")) {
+        String count = m.group(3);
+        if ((count != null) != k.streak()
+            || k.streak() && !String.valueOf(count).matches("[1-9][0-9]?")) {
           throw new BiException(
               ErrorCode.INVALID_QUERY, "derived: wrong arguments for " + m.group(1));
         }
-        Calculation c = new Calculation(k, m.group(2), other);
+        Calculation c = new Calculation(k, m.group(2), count);
         if (k.streak() && c.periods() > MAX_STREAK) {
           throw new BiException(ErrorCode.INVALID_QUERY, "连续变化最多比较 " + MAX_STREAK + " 期");
         }
@@ -75,17 +80,16 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
 
   /** How many changes in a row are asked for. */
   int periods() {
-    return Integer.parseInt(java.util.Objects.requireNonNull(other));
+    return Integer.parseInt(java.util.Objects.requireNonNull(count));
   }
 
-  /** 两个指标的比值单独命名，其余计算以指标名加后缀表示。 */
   String label(String metric) {
     return switch (kind) {
       case SHARE -> metric + "占比";
       case DAILY -> "日均" + metric;
       case VS_AVERAGE -> metric + "较平均值";
       case RANK_TOP -> metric + "排名分位";
-      case RATIO -> metric + "比值";
+      case RANK_BOTTOM -> metric + "倒数排名分位";
       case FALLS -> metric + "连续下降";
       case RISES -> metric + "连续上升";
       case DELTA -> metric + "变化量";
@@ -107,16 +111,16 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
     return switch (kind) {
       case SHARE -> Map.of(column + "__sum", "SUM(" + value + ") OVER (" + partition + ")");
       case VS_AVERAGE -> Map.of(column + "__avg", "AVG(" + value + ") OVER (" + partition + ")");
-      case RANK_TOP ->
+      case RANK_TOP, RANK_BOTTOM ->
           // 没有数据的分组排在最后，也不计入总数。
           Map.of(
-              column + "__rank",
+              column + (kind == Kind.RANK_TOP ? "__rank" : "__rank_up"),
               "RANK() OVER ("
                   + (partition + " ORDER BY CASE WHEN " + value + " IS NULL THEN 1 ELSE 0 END, ")
                       .strip()
                   + " "
                   + value
-                  + " DESC)",
+                  + (kind == Kind.RANK_TOP ? " DESC)" : " ASC)"),
               column + "__groups",
               "COUNT(" + value + ") OVER (" + partition + ")");
       case FALLS, RISES -> {
@@ -137,14 +141,14 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
         }
         yield before;
       }
-      case DAILY, RATIO, DELTA -> Map.of();
+      case DAILY, DELTA -> Map.of();
     };
   }
 
   /**
    * The column's SQL over the merged rows extended with {@link #windows}.
    *
-   * @param than the other metric's value for a ratio, the compared period's for a change
+   * @param than the compared period's value for a change; empty otherwise
    */
   String sql(String value, String m, String column, long days, String than) {
     String w = m + "." + column;
@@ -152,8 +156,8 @@ record Calculation(Kind kind, String metric, @Nullable String other) {
       case SHARE -> "(" + value + " / NULLIF(" + w + "__sum, 0))";
       case VS_AVERAGE -> "(" + value + " / NULLIF(" + w + "__avg, 0) - 1)";
       case RANK_TOP -> "((" + w + "__rank - 1) * 1.0 / NULLIF(" + w + "__groups, 0))";
+      case RANK_BOTTOM -> "((" + w + "__rank_up - 1) * 1.0 / NULLIF(" + w + "__groups, 0))";
       case DAILY -> "(" + value + " / " + days + ".0)";
-      case RATIO -> "(" + value + " / NULLIF(" + than + ", 0))";
       case DELTA -> "(" + value + " - " + than + ")";
       case FALLS, RISES -> {
         StringBuilder all = new StringBuilder("(CASE WHEN ");

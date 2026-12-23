@@ -1,8 +1,10 @@
 package io.staffos.agent.chart;
 
 import io.staffos.query.compile.OutputColumn;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Picks a chart from the result's shape: one row without dimensions is a KPI card; a time column is
@@ -11,7 +13,10 @@ import java.util.List;
  */
 public final class ChartAdvisor {
 
-  /** The columns the question is about: shares or daily averages when asked for, else metrics. */
+  /**
+   * The columns the question is about: shares, daily averages or a ratio when asked for, else
+   * metrics.
+   */
   public static List<OutputColumn> asked(QueryResult r) {
     List<OutputColumn> calculated =
         r.columns().stream()
@@ -21,6 +26,34 @@ public final class ChartAdvisor {
     return calculated.isEmpty()
         ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()
         : calculated;
+  }
+
+  /** The change a result is ranked by, or null when it is ranked by something else. */
+  static @Nullable OutputColumn rankedChange(QueryResult r, SemanticQuery query) {
+    if (query.orderBy().isEmpty() || query.limit() == null) {
+      return null;
+    }
+    String by = query.orderBy().getFirst().field();
+    return r.columns().stream()
+        .filter(c -> c.name().equals(by))
+        .filter(
+            c -> "compare".equals(c.role()) || c.ref() != null && c.ref().startsWith("expr:delta("))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /** As {@link #advise(QueryResult)}, showing the change when the question ranks by it. */
+  public ChartSpec advise(QueryResult r, SemanticQuery query) {
+    ChartSpec chart = advise(r);
+    OutputColumn change = rankedChange(r, query);
+    return change == null || !chart.type().equals("bar")
+        ? chart
+        : new ChartSpec(
+            chart.type(),
+            chart.x(),
+            List.of(change.name()),
+            chart.series(),
+            "percent".equals(change.format()));
   }
 
   public ChartSpec advise(QueryResult r) {

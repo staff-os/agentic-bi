@@ -435,7 +435,7 @@ public final class CalcSql {
     for (Typed x : a) {
       parts.add(dialect.concatArgument(x.sql(), x.type()));
     }
-    return "CONCAT(" + CalcRenderer.joined(parts) + ")";
+    return dialect.concat(parts);
   }
 
   private String text(Typed t) {

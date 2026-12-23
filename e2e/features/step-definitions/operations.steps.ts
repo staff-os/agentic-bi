@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
-import { pushPort } from '../../test-env.ts'
+import { baseURL, pushPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
 import { openTab, signInWithPassword } from './session.steps.ts'
 
@@ -39,14 +39,17 @@ When('I manage a weekly report in {string}', async function (this: BiWorld, them
     theme === 'dark' ? /深色主题/ : /浅色主题/,
   )
   await openTab(this, '订阅与告警')
-  await page.getByRole('tab', { name: '经营周报' }).click()
-  await page.getByRole('button', { name: '新建周报' }).click()
-  await page.getByLabel('周报标题').fill('测试周报' + theme)
+  await page.getByRole('tab', { name: '经营报告' }).click()
+  await page.getByRole('button', { name: '新建报告' }).click()
+  await page.getByLabel('报告标题').fill('测试周报' + theme)
   await page.getByRole('checkbox', { name: 'GMV', exact: true }).check()
   await page.getByRole('checkbox', { name: '渠道', exact: true }).check()
-  await page.getByLabel('收件邮箱').fill('test@example.org')
-  await verifyForm(page, theme, '新建周报')
-  await page.getByRole('button', { name: '保存周报' }).click()
+  // 默认按收件人自己的权限生成，接收人只能是账号，不能填写邮箱。
+  await expect(page.getByLabel('数据权限')).toHaveValue('recipient')
+  await expect(page.getByLabel('收件邮箱')).toHaveCount(0)
+  await page.getByLabel('添加收件人').selectOption('sam')
+  await verifyForm(page, theme, '新建报告')
+  await page.getByRole('button', { name: '保存报告' }).click()
   const row = page.getByRole('article').filter({ hasText: '测试周报' + theme })
   await expect(row, errors.join(' ')).toBeVisible()
   await row.getByRole('button', { name: '暂停' }).click()
@@ -152,7 +155,7 @@ When(
     })
     await page.route('**/api/v1/schedules/sample-plan/*', (route) => route.fulfill({ json: [] }))
     await openTab(this, '订阅与告警')
-    await page.getByRole('tab', { name: '经营周报' }).click()
+    await page.getByRole('tab', { name: '经营报告' }).click()
     await page.getByText(/人工复核 · 待处理/).click()
     await page.getByText('查看未通过的原文').click()
     await expect(page.getByText('流量尚待确认')).toBeVisible()
@@ -161,7 +164,7 @@ When(
     await page.getByLabel('复核意见').fill('请核实来源')
     await verifyForm(page, theme, '复核设备运行周报')
     await reject.click()
-    await expect(page.getByText('已驳回，周报未发送')).toBeVisible()
+    await expect(page.getByText('已驳回，报告未发送')).toBeVisible()
     expect(decision).toEqual({ approve: false, note: '请核实来源' })
     expect(errors).toEqual([])
   },
@@ -222,12 +225,13 @@ When(
     const page = this.page
     if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
     await openTab(this, '订阅与告警')
-    await page.getByRole('tab', { name: '经营周报' }).click()
-    await page.getByRole('button', { name: '新建周报' }).click()
-    const form = page.getByRole('form', { name: '新建周报' })
-    await form.getByLabel('周报标题').fill(name)
+    await page.getByRole('tab', { name: '经营报告' }).click()
+    await page.getByRole('button', { name: '新建报告' }).click()
+    const form = page.getByRole('form', { name: '新建报告' })
+    await form.getByLabel('报告标题').fill(name)
     await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
     await form.getByRole('checkbox', { name: '渠道', exact: true }).check()
+    await form.getByLabel('数据权限').selectOption('owner')
     // 渠道只在所有接收人都已绑定时可选。
     await expect(form.getByRole('checkbox', { name: '企业微信' })).toBeDisabled()
     await form.getByLabel('添加收件人').selectOption('bob')
@@ -240,8 +244,8 @@ When(
     await expect(form.getByRole('checkbox', { name: 'Webhook' })).toBeDisabled()
     await form.getByRole('checkbox', { name: '邮件' }).uncheck()
     await expect(form.getByLabel('收件邮箱')).toHaveCount(0)
-    await verifyForm(page, theme, '新建周报')
-    await page.getByRole('button', { name: '保存周报' }).click()
+    await verifyForm(page, theme, '新建报告')
+    await page.getByRole('button', { name: '保存报告' }).click()
     await expect(reportRow(this, name)).toContainText('企业微信、钉钉、飞书')
   },
 )
@@ -279,7 +283,7 @@ Then(
     expect(wecom).toContain('GMV')
     expect(wecom).toMatch(link)
     expect(wecom).not.toContain('\n- ')
-    expect(pushedText('feishu')).toContain('有新的经营周报')
+    expect(pushedText('feishu')).toContain('有新的经营报告')
     expect(pushedText('feishu')).not.toContain('GMV')
     expect(pushedText('feishu')).toMatch(link)
     expect(robots.received.get('wecom')).toHaveLength(1)
@@ -299,7 +303,7 @@ Then(
     await expect(page.getByText(name)).toHaveCount(0)
     if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
     await signInWithPassword(this, user)
-    const report = page.getByRole('dialog', { name: '周报全文' })
+    const report = page.getByRole('dialog', { name: '报告全文' })
     await expect(report).toContainText(name)
     await expect(report).toContainText('\n- ')
     await page.screenshot({ path: `cucumber-report/${theme}-report-full.png` })
@@ -316,8 +320,91 @@ Then(
     await this.actor(user)
     await this.page.goto(this.notes.get('report link') ?? '')
     await signInWithPassword(this, user)
-    await expect(this.page.getByRole('dialog', { name: '周报全文' })).toContainText(
-      '周报不存在、已删除或无权查看',
+    await expect(this.page.getByRole('dialog', { name: '报告全文' })).toContainText(
+      '报告不存在、已删除或无权查看',
     )
+  },
+)
+
+// ------------------------------------------------------------------ one report per recipient
+
+When(
+  'I schedule the weekly report {string} by {string} for {string} and {string}',
+  async function (this: BiWorld, name: string, dimension: string, one: string, other: string) {
+    const page = this.page
+    await openTab(this, '订阅与告警')
+    await page.getByRole('tab', { name: '经营报告' }).click()
+    await page.getByRole('button', { name: '新建报告' }).click()
+    const form = page.getByRole('form', { name: '新建报告' })
+    await form.getByLabel('报告标题').fill(name)
+    await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
+    await form.getByRole('checkbox', { name: dimension, exact: true }).check()
+    for (const user of [one, other]) await form.getByLabel('添加收件人').selectOption(user)
+    await page.getByRole('button', { name: '保存报告' }).click()
+    await expect(reportRow(this, name)).toContainText('按每位接收人自己的权限生成')
+  },
+)
+
+When(
+  'I schedule the daily report {string} by {string}',
+  async function (this: BiWorld, name: string, dimension: string) {
+    const page = this.page
+    await openTab(this, '订阅与告警')
+    await page.getByRole('tab', { name: '经营报告' }).click()
+    await page.getByRole('button', { name: '新建报告' }).click()
+    const form = page.getByRole('form', { name: '新建报告' })
+    await form.getByLabel('报告标题').fill(name)
+    await form.getByLabel('报告周期').selectOption('month')
+    await expect(form.getByLabel('发送日')).toHaveValue('1')
+    await form.getByLabel('报告周期').selectOption('day')
+    await expect(form.getByLabel('发送日')).toHaveCount(0)
+    await expect(form.getByLabel('报告周期')).toHaveAccessibleDescription(/昨天.*上周同一天/)
+    await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
+    await form.getByRole('checkbox', { name: dimension, exact: true }).check()
+    await form.getByLabel('添加收件人').selectOption('alice')
+    await page.getByRole('button', { name: '保存报告' }).click()
+    await expect(reportRow(this, name)).toContainText('日报 · 每天 09:00')
+  },
+)
+
+Then(
+  'my copy of the report {string} should be about {string}',
+  async function (this: BiWorld, name: string, period: string) {
+    await reportRow(this, name).getByRole('button', { name: '查看我的报告' }).first().click()
+    await expect(this.page.getByRole('dialog', { name: '报告全文' })).toContainText(period)
+  },
+)
+
+Then(
+  'the run of {string} should list these recipients without a report I can open:',
+  async function (this: BiWorld, name: string, table: DataTable) {
+    const row = reportRow(this, name)
+    const list = row.getByRole('list', { name: '各接收人的结果' })
+    const [response] = await Promise.all([
+      this.page.waitForResponse((r) => r.url().endsWith('/deliveries')),
+      row.getByRole('button', { name: '刷新记录' }).click(),
+    ])
+    const [latest] = (await response.json()) as {
+      recipients: { user: string; reportId: string }[]
+    }[]
+    for (const [user, state] of table.rows()) {
+      await expect(list.getByRole('listitem').filter({ hasText: user })).toContainText(state ?? '')
+      const own = latest?.recipients.find((r) => r.user === user)
+      this.notes.set(`report of ${user ?? ''}`, `${baseURL}/?report=${own?.reportId ?? ''}`)
+    }
+    await expect(list.getByRole('button', { name: '查看我的报告' })).toHaveCount(0)
+  },
+)
+
+Then(
+  "{string} should see {string} but not {string} from the link of {string}'s report",
+  async function (this: BiWorld, user: string, shown: string, hidden: string, whose: string) {
+    await this.actor(user)
+    await this.page.goto(this.notes.get(`report of ${whose}`) ?? '')
+    await signInWithPassword(this, user)
+    const report = this.page.getByRole('dialog', { name: '报告全文' })
+    await expect(report).toContainText(`按 ${user} 的数据权限计算`)
+    await expect(report).toContainText(shown)
+    await expect(report).not.toContainText(hidden)
   },
 )

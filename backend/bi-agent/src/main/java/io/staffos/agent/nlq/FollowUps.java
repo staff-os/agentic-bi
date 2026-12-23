@@ -3,7 +3,6 @@ package io.staffos.agent.nlq;
 import io.staffos.agent.nlq.RuleBasedQuestionParser.Mentions;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -21,7 +20,7 @@ final class FollowUps {
   private static final Pattern MORE_LIMITS = Pattern.compile("(再|也|同时|并且)");
   private static final Pattern TAKE_AWAY = Pattern.compile("去掉|去除|不看|不要");
 
-  private static final Pattern OTHER_END = Pattern.compile("最[高多大好低少小差]");
+  private static final Pattern OTHER_END = Pattern.compile("最[高多大好长低少小差短]");
 
   private FollowUps() {}
 
@@ -29,7 +28,7 @@ final class FollowUps {
       String question, Mentions m, QuestionFrame prev, SemanticModel model, Scope scope) {
     Matcher end = OTHER_END.matcher(m.said().conditions().rest());
     boolean turned = m.top() == null && end.find();
-    if (turned && prev.extra().ranked() != null) {
+    if (turned && prev.by() != null) {
       return new ParseOutcome.Clarify(
           "上一个问题按变化排名，「" + end.group() + "」可能指变化最小，也可能指方向相反。请把完整问题再说一遍。",
           "replace",
@@ -46,7 +45,15 @@ final class FollowUps {
       return new ParseOutcome.Clarify(
           "「" + end.group() + "」需要按一个分组比较，例如“各城市”。请补充后重试。", "replace", question, List.of());
     }
-    Extra extra = ExtraRules.carried(question, prev, m.extra(), metrics, filters, m.noLimit());
+    Extra extra =
+        ExtraRules.carried(
+            question,
+            prev,
+            m.extra(),
+            metrics,
+            filters,
+            m.noLimit(),
+            QuestionFrame.RATIO.equals(said.calc().calc()) || said.conditions().rank() != null);
     if (extra == null) {
       return new ParseOutcome.Clarify(
           "上一个问题带有组合条件，只改其中一部分会改变含义。请把完整问题再说一遍。", "replace", question, List.of());
@@ -57,22 +64,29 @@ final class FollowUps {
       dims.clear();
     }
     String grain = grain(m, prev, range, extra);
-    Rank rank = rank(m, prev, turned ? end.group() : null, extra);
+    String calc = listed ? null : calculation(m, prev);
+    ChangeRank rank =
+        listed
+            ? new ChangeRank(m.top(), m.ascending(), null)
+            : ranking(m, prev, turned ? end.group() : null, metrics, calc, model, scope);
     QuestionFrame frame =
         new QuestionFrame(
             metrics,
             List.copyOf(dims),
             filters,
             excluded,
-            dims.isEmpty() && grain == null ? List.of() : limits(question, m, prev, metrics),
+            dims.isEmpty() && grain == null
+                ? List.of()
+                : rank.limits(limits(question, m, prev, metrics), prev, metrics, calc),
             range == null ? null : range.dates(),
             range == null ? null : range.relative(),
             range == null ? null : range.n(),
             grain,
             listed ? null : comparison(m, prev, range),
-            listed ? null : said.calc().after(prev.calc()),
+            calc,
             rank.top(),
-            (rank.top() != null || extra.ranked() != null) && rank.ascending(),
+            rank.top() != null && rank.ascending(),
+            rank.by(),
             List.of(),
             extra);
     return checked(question, m, prev, frame, model, scope);
@@ -92,8 +106,10 @@ final class FollowUps {
       return settled;
     }
     QuestionFrame frame = extended.frame();
-    ParseOutcome.Clarify wrong = Calculations.check(question, frame, said.calc(), model, scope);
-    if (wrong != null && (merged.extra().detail() != null || said.calc().calc() == null)) {
+    ParseOutcome.Clarify wrong = RuleBasedQuestionParser.check(question, frame, said, model, scope);
+    if (wrong != null
+        && !QuestionFrame.RATIO.equals(frame.calc())
+        && (merged.extra().detail() != null || said.calc().calc() == null)) {
       // 沿用的占比或日均在新条件下没有意义，回到指标本身。
       frame = frame.calculated(null);
       wrong = Calculations.check(question, frame, said.calc(), model, scope);
@@ -151,24 +167,35 @@ final class FollowUps {
     return said != null || QuestionFrame.DAILY.equals(m.said().calc().calc()) ? said : prev.grain();
   }
 
-  private record Rank(@Nullable Integer top, boolean ascending) {}
-
   /**
    * @param end 「最少的呢」这样换到排名另一端的词
    */
-  private static Rank rank(Mentions m, QuestionFrame prev, @Nullable String end, Extra extra) {
-    if (extra.detail() != null || prev.extra().ranked() != null && extra.ranked() == null) {
-      return new Rank(m.top(), m.ascending());
-    }
-    boolean kept = m.top() == null && !m.noTop();
-    Rank rank = kept ? new Rank(prev.top(), prev.ascending()) : new Rank(m.top(), m.ascending());
-    if (end == null) {
+  private static ChangeRank ranking(
+      Mentions m,
+      QuestionFrame prev,
+      @Nullable String end,
+      List<String> metrics,
+      @Nullable String calc,
+      SemanticModel model,
+      Scope scope) {
+    ChangeRank rank =
+        ChangeRank.next(
+            m.top(), m.ascending(), m.noTop(), m.said(), prev, metrics, calc, model, scope);
+    if (end == null || rank.by() != null) {
       return rank;
     }
-    boolean ascending = end.matches("最[低少小差]");
-    return rank.top() == null
-        ? new Rank(Integer.valueOf(10), ascending)
-        : new Rank(rank.top(), ascending);
+    Integer top = rank.top();
+    return new ChangeRank(
+        top == null ? Integer.valueOf(Ranking.DEFAULT) : top, end.matches("最[低少小差短]"), null);
+  }
+
+  /** The calculation of a follow-up. 换了指标后，原来的比例不再适用。 */
+  private static @Nullable String calculation(Mentions m, QuestionFrame prev) {
+    Calculations.Said said = m.said().calc();
+    String kept = said.after(prev.calc());
+    return said.calc() == null && QuestionFrame.RATIO.equals(kept) && !m.metrics().isEmpty()
+        ? null
+        : kept;
   }
 
   /** The metrics of a follow-up: the ones it names, added to the earlier ones when it says so. */
@@ -187,13 +214,13 @@ final class FollowUps {
   private static @Nullable String comparison(
       Mentions m, QuestionFrame prev, TimePhrases.@Nullable Range range) {
     if (QuestionFrame.DAILY.equals(m.said().calc().calc())) {
-      // 日均不能再对比，以刚说的为准。
+      // 日均不能对比，以刚说的为准。
       return m.said().compare();
     }
     if (m.noCompare()) {
       return null;
     }
-    LocalDate day = m.said().today();
+    Day day = m.said().today();
     String said = TimePhrases.compare(m.said().plain(), range, day);
     if (said != null || prev.compare() == null) {
       return said;
@@ -237,7 +264,7 @@ final class FollowUps {
       out.addAll(prev.thresholds());
     }
     out.addAll(said);
-    return out.stream().filter(t -> metrics.contains(t.metric())).distinct().toList();
+    return out.stream().filter(t -> t.on(metrics)).distinct().toList();
   }
 
   /** What the follow-up kept, brought and took away, as condition labels. */

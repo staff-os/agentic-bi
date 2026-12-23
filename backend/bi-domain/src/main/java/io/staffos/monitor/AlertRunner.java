@@ -26,76 +26,235 @@ import org.jspecify.annotations.Nullable;
 final class AlertRunner {
   private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("MM-dd");
 
+  private static final String UNJUDGED = "异常波动未判断";
+
   private final AlertEvaluator evaluator;
   private final Deliverer deliverer;
+  private volatile @Nullable AlertAnalyses analyses;
+  private volatile @Nullable AlertIncidents incidents;
 
   AlertRunner(AlertEvaluator evaluator, Deliverer deliverer) {
     this.evaluator = evaluator;
     this.deliverer = deliverer;
   }
 
+  void use(AlertAnalyses automatic) {
+    this.analyses = automatic;
+  }
+
+  void follow(AlertIncidents followed) {
+    this.incidents = followed;
+  }
+
+  /** A saved change of a rule: anomalies it no longer checks are not followed any more. */
+  void changed(MonitorItem was, MonitorSpec now) {
+    AlertIncidents all = incidents;
+    if (all != null && was.spec() instanceof AlertSpec before && now instanceof AlertSpec after) {
+      all.changed(was.id(), before, after);
+    }
+  }
+
+  void deleted(String itemId) {
+    AlertIncidents all = incidents;
+    if (all != null) {
+      all.deleted(itemId);
+    }
+  }
+
+  void purge(java.time.Instant before) {
+    AlertAnalyses automatic = analyses;
+    if (automatic != null) {
+      automatic.purge(before);
+    }
+    AlertIncidents all = incidents;
+    if (all != null) {
+      all.purge(before);
+    }
+  }
+
+  /**
+   * Runs a rule.
+   *
+   * @param late whether the data may be incomplete; figures are sent with a warning, but not
+   *     analyzed, and they neither start nor end an anomaly
+   */
   RunOutcome run(
       MonitorItem item,
       Function<String, UserProfile> recipients,
       LocalDate today,
-      List<MessageBlock> footer) {
-    AlertSpec spec = (AlertSpec) item.spec();
+      List<MessageBlock> footer,
+      boolean late) {
+    Pass pass = new Pass(item, today, footer, late);
     List<RecipientResult> results = new ArrayList<>();
-    for (String user : spec.recipients()) {
-      UserProfile p;
+    for (String user : item.spec().recipients()) {
       try {
-        p = recipients.apply(user);
+        results.add(pass.check(recipients.apply(user)));
       } catch (BiException e) {
         results.add(new RecipientResult(user, Status.SKIPPED, e.getMessage()));
-        continue;
       }
-      results.add(check(item, spec, p, today, footer));
     }
     RunOutcome out = RunOutcome.of(results, true);
-    boolean unjudged =
-        results.stream().anyMatch(r -> r.status() == Status.QUIET && r.note() != null);
-    return out.status() == Status.QUIET && unjudged
-        ? new RunOutcome(out.status(), out.summary() + "，异常波动未判断", out.results())
-        : out;
+    String summary = out.summary();
+    if (pass.recovered > 0) {
+      summary += "，恢复 " + pass.recovered + " 项";
+    }
+    if (out.status() == Status.QUIET
+        && results.stream().map(RecipientResult::note).anyMatch(AlertRunner::notesUnjudged)) {
+      summary += "，" + UNJUDGED;
+    }
+    return new RunOutcome(out.status(), summary, out.results());
   }
 
-  private RecipientResult check(
-      MonitorItem item, AlertSpec spec, UserProfile p, LocalDate today, List<MessageBlock> footer) {
-    Outcome o;
-    try {
-      o = evaluator.evaluate(spec, p.scope(), today);
-    } catch (BiException e) {
-      if (e.code() == ErrorCode.PERMISSION_DENIED) {
-        return new RecipientResult(p.userId(), Status.SKIPPED, "无权查看该指标");
+  private static boolean notesUnjudged(@Nullable String note) {
+    return note != null && note.contains(UNJUDGED);
+  }
+
+  /** One run of a rule over its recipients. */
+  private final class Pass {
+    private final MonitorItem item;
+    private final AlertSpec spec;
+    private final LocalDate today;
+    private final List<MessageBlock> footer;
+    private final AlertAnalyses.@Nullable Batch analysis;
+    private final AlertIncidents.@Nullable Batch followed;
+    private int recovered;
+
+    Pass(MonitorItem item, LocalDate today, List<MessageBlock> footer, boolean late) {
+      this.item = item;
+      this.spec = (AlertSpec) item.spec();
+      this.today = today;
+      this.footer = footer;
+      AlertAnalyses automatic = analyses;
+      this.analysis = automatic == null ? null : automatic.batch(spec, late);
+      AlertIncidents all = incidents;
+      this.followed = all == null || late ? null : all.batch(item);
+    }
+
+    RecipientResult check(UserProfile p) {
+      Outcome o;
+      try {
+        o = evaluator.evaluate(spec, p.scope(), today);
+      } catch (BiException e) {
+        if (e.code() == ErrorCode.PERMISSION_DENIED) {
+          return new RecipientResult(p.userId(), Status.SKIPPED, "无权查看该指标");
+        }
+        return new RecipientResult(p.userId(), Status.FAILED, e.getMessage());
+      } catch (RuntimeException e) {
+        return new RecipientResult(p.userId(), Status.FAILED, "检查失败");
       }
-      return new RecipientResult(p.userId(), Status.FAILED, e.getMessage());
-    } catch (RuntimeException e) {
-      return new RecipientResult(p.userId(), Status.FAILED, "检查失败");
+      List<String> notes = new ArrayList<>();
+      List<Check> fired = o.fired();
+      if (!fired.isEmpty()) {
+        notes.add(String.join("、", fired.stream().map(c -> alert(p, o, c)).toList()));
+      }
+      // 脱敏后的取值可能重名，无法判断是不是同一处异常。
+      if (followed != null && !o.masked()) {
+        for (AlertIncident over : followed.recovered(p, o)) {
+          notes.add(recovery(p, o, over));
+        }
+      }
+      String unjudged = unjudged(o);
+      if (unjudged != null) {
+        notes.add(unjudged);
+      }
+      return new RecipientResult(
+          p.userId(),
+          fired.isEmpty() ? Status.QUIET : Status.TRIGGERED,
+          notes.isEmpty() ? null : String.join("；", notes));
     }
-    List<Check> fired = o.fired();
-    if (fired.isEmpty()) {
-      return new RecipientResult(p.userId(), Status.QUIET, unjudged(o));
-    }
-    List<String> names = new ArrayList<>();
-    for (Check c : fired) {
-      String key =
-          "alert:" + item.id() + ":" + o.start() + ":" + (c.member() == null ? "*" : c.member());
-      String title = "【告警】" + item.name() + (c.member() == null ? "" : " · " + c.member());
+
+    /** Sends one fired value and says it for the run record. */
+    private String alert(UserProfile p, Outcome o, Check c) {
+      AlertIncident incident = followed == null || o.masked() ? null : followed.fired(p, o, c);
+      String said = describe(spec, o.metric(), c);
+      if (incident != null && incident.handling() == AlertIncident.Handling.CLOSED) {
+        return said + "（已关闭，不再提醒）";
+      }
+      List<MessageBlock> more = new ArrayList<>();
+      List<MessageAction> actions = new ArrayList<>();
+      if (incident != null) {
+        if (incident.periods() > 1) {
+          more.add(MessageBlock.text(null, lasting(incident)));
+        }
+        actions.add(new MessageAction("open_incident", "跟踪处理", incident.id()));
+      }
+      MessageBlock why = why(p, o, c, incident);
+      if (why != null) {
+        more.add(why);
+      }
+      more.addAll(footer);
+      MessageBody body = body(item, spec, o, c);
+      actions.addAll(0, body.actions());
+      String member = c.member() == null ? "*" : c.member();
       deliverer.deliver(
           p,
           spec.channels(),
           InboxMessage.Kind.ALERT,
           item.id(),
-          key,
-          title,
-          withFooter(body(item, spec, o, c), footer));
-      names.add(describe(spec, o.metric(), c));
+          "alert:" + item.id() + ":" + o.start() + ":" + member,
+          title("【告警】", c.member()),
+          new MessageBody(joined(body.blocks(), more), actions));
+      return said;
     }
-    String unjudged = unjudged(o);
-    return new RecipientResult(
-        p.userId(),
-        Status.TRIGGERED,
-        String.join("、", names) + (unjudged == null ? "" : "；" + unjudged));
+
+    private @Nullable MessageBlock why(
+        UserProfile p, Outcome o, Check c, @Nullable AlertIncident incident) {
+      if (analysis == null || !spec.analyze()) {
+        return null;
+      }
+      if (incident != null && incident.analyzed() && o.start().isAfter(incident.started())) {
+        return MessageBlock.text(AlertAnalyses.TITLE, "这次异常已自动分析过，结论见之前的提醒，本次不重复分析。");
+      }
+      AlertAnalyses.Explained e = analysis.explain(p, o, c);
+      if (incident != null && followed != null && e.done()) {
+        followed.analyzed(incident);
+      }
+      return MessageBlock.text(AlertAnalyses.TITLE, e.text());
+    }
+
+    /** Tells the person once that an anomaly is over, unless they closed it. */
+    private String recovery(UserProfile p, Outcome o, AlertIncident over) {
+      recovered++;
+      String who = over.member() == null ? o.metric().label() : over.member();
+      if (over.handling() == AlertIncident.Handling.CLOSED) {
+        return who + "已恢复（已关闭，未提醒）";
+      }
+      String value =
+          o.checks().stream()
+              .filter(c -> java.util.Objects.equals(c.member(), over.member()))
+              .map(c -> Values.cell(c.value(), o.metric()))
+              .findFirst()
+              .orElse("");
+      deliverer.deliver(
+          p,
+          spec.channels(),
+          InboxMessage.Kind.ALERT,
+          item.id(),
+          "recovered:" + over.id(),
+          title("【恢复】", over.member()),
+          new MessageBody(
+              joined(
+                  List.of(
+                      MessageBlock.kpi(period(spec, o) + over.subject(), value),
+                      MessageBlock.text(null, "已不再满足告警条件。" + lasting(over))),
+                  footer),
+              List.of(new MessageAction("open_incident", "查看异常记录", over.id()))));
+      return who + "已恢复";
+    }
+
+    private String title(String head, @Nullable String member) {
+      return head + item.name() + (member == null ? "" : " · " + member);
+    }
+
+    private String lasting(AlertIncident i) {
+      return "这次异常自 "
+          + i.started()
+          + " 起，共触发 "
+          + i.periods()
+          + " "
+          + spec.grain().history().unit()
+          + "。";
+    }
   }
 
   /** {@code 异常波动未判断：华东、华南（历史数据不足，…）}, or null when everything was judged. */
@@ -116,31 +275,31 @@ final class AlertRunner {
       String who = String.join("、", members);
       parts.add(who.isEmpty() ? reason : who + "（" + reason + "）");
     });
-    return "异常波动未判断：" + String.join("；", parts);
+    return UNJUDGED + "：" + String.join("；", parts);
   }
 
-  private static MessageBody withFooter(MessageBody body, List<MessageBlock> footer) {
-    if (footer.isEmpty()) {
-      return body;
-    }
-    List<MessageBlock> blocks = new ArrayList<>(body.blocks());
-    blocks.addAll(footer);
-    return new MessageBody(blocks, body.actions());
+  private static List<MessageBlock> joined(List<MessageBlock> blocks, List<MessageBlock> more) {
+    List<MessageBlock> out = new ArrayList<>(blocks);
+    out.addAll(more);
+    return out;
+  }
+
+  /** {@code 上周（12-07 ~ 12-13）}. */
+  private static String period(AlertSpec spec, Outcome o) {
+    return spec.grain().phrase()
+        + "（"
+        + (o.start().equals(o.end())
+            ? DAY.format(o.start())
+            : DAY.format(o.start()) + " ~ " + DAY.format(o.end()))
+        + "）";
   }
 
   /** The message of one fired value. */
   static MessageBody body(MonitorItem item, AlertSpec spec, Outcome o, Check c) {
     OutputColumn m = o.metric();
     String member = c.member() == null ? "" : c.member();
-    String period =
-        spec.grain().phrase()
-            + "（"
-            + (o.start().equals(o.end())
-                ? DAY.format(o.start())
-                : DAY.format(o.start()) + " ~ " + DAY.format(o.end()))
-            + "）";
     List<MessageBlock> blocks = new ArrayList<>();
-    blocks.add(MessageBlock.kpi(period + member + " " + m.label(), figure(spec, m, c)));
+    blocks.add(MessageBlock.kpi(period(spec, o) + member + " " + m.label(), figure(spec, m, c)));
     ConditionGroup g = spec.conditions();
     if (g.single()) {
       blocks.add(MessageBlock.text(null, "条件：" + g.label(v -> Values.cell(v, m))));

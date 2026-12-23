@@ -125,19 +125,13 @@ public final class LayoutQueries {
         conditions.add(c);
       }
     }
-    TimeSpec spec = q.time();
-    LayoutTime time = LayoutTime.NONE;
-    if (spec != null) {
-      String compare = spec.compare().isEmpty() ? null : spec.compare().get(0);
-      if (compare != null && !AnalysisLayout.COMPARES.contains(compare)) {
-        dropped.add("对比方式 " + compare);
-        compare = null;
-      }
-      String grain = compare != null ? null : spec.grain();
-      time = new LayoutTime(grain, spec.range(), compare);
-    }
+    LayoutTime time = time(q.time(), dropped);
+    // 计算列没有带入，不能再按它排序。
+    boolean byDerived =
+        !q.orderBy().isEmpty()
+            && q.derived().stream().anyMatch(d -> d.name().equals(q.orderBy().get(0).field()));
     LayoutSort sort =
-        q.orderBy().isEmpty()
+        q.orderBy().isEmpty() || byDerived
             ? null
             : new LayoutSort(q.orderBy().get(0).field(), q.orderBy().get(0).desc());
     if (q.detailRows()) {
@@ -161,6 +155,40 @@ public final class LayoutQueries {
     return new FromQuery(layout, dropped);
   }
 
+  private static LayoutTime time(@Nullable TimeSpec spec, List<String> dropped) {
+    if (spec == null) {
+      return LayoutTime.NONE;
+    }
+    String compare = spec.compare().isEmpty() ? null : spec.compare().get(0);
+    if (compare != null && !AnalysisLayout.COMPARES.contains(compare)) {
+      dropped.add("对比方式 " + compare);
+      compare = null;
+    }
+    String grain = compare != null ? null : spec.grain();
+    String days = spec.days();
+    if (days != null) {
+      dropped.add("只看" + says(days));
+    }
+    TimeSpec.TimeRange range = spec.range();
+    if (range != null && range.lastYear() != null) {
+      if ("yoy".equals(compare)) {
+        dropped.add("与去年同一节日的对比");
+        compare = null;
+      }
+      range = new TimeSpec.TimeRange(range.relative(), range.n(), range.start(), range.end());
+    }
+    return new LayoutTime(grain, range, compare);
+  }
+
+  /** What a kind of day is called in titles and notes. */
+  public static String says(String days) {
+    return switch (days) {
+      case TimeSpec.WORKDAY -> "工作日";
+      case TimeSpec.OFFDAY -> "休息日";
+      default -> "法定节假日";
+    };
+  }
+
   private static String says(SemanticQuery.Derived d) {
     String expr = d.expr();
     return switch (expr.replaceFirst("(?s)\\(.*", "")) {
@@ -168,6 +196,7 @@ public final class LayoutQueries {
       case "daily" -> "日均值";
       case "vs_average" -> "与平均值比较";
       case "rank_top" -> "排名百分比";
+      case "rank_bottom" -> "倒数排名百分比";
       case "ratio" -> "两个指标的比例";
       case "falls", "rises" -> "连续变化";
       case "delta" -> "变化量";

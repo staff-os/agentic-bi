@@ -9,14 +9,23 @@ import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.HolidayCalendar;
+import io.staffos.query.time.HolidayText;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.semantic.service.InMemorySemanticRepository;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.h2.jdbcx.JdbcDataSource;
 
 /** Wires the query engine over an in-memory H2 demo warehouse, anchored on a fixed date. */
@@ -48,7 +57,7 @@ final class QueryFixture {
     permissions = new PermissionEngine(policies);
     Clock clock = Clock.fixed(ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
     semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
-    time = new TimeResolver(clock, ZONE, 1);
+    time = new TimeResolver(clock, ZONE, 1, tenant -> holidays());
     compiler = new SemanticCompiler(permissions, time);
     cache = new ResultCache(clock, Duration.ofMinutes(10), 100);
     dataSource = new JdbcDataSource();
@@ -68,6 +77,21 @@ final class QueryFixture {
             QueryLimits.DEFAULTS,
             ObservationRegistry.NOOP);
     gateway = new SqlGateway(semantics, permissions, executor, store, QueryLimits.DEFAULTS);
+  }
+
+  /** 2025 and 2026 as announced, written the way an administrator imports them. */
+  static HolidayCalendar holidays() {
+    List<HolidayCalendar.Day> days = new ArrayList<>();
+    for (int year : List.of(2025, 2026)) {
+      try {
+        days.addAll(
+            HolidayText.parse(
+                year, Files.readString(Path.of("src/test/resources/holidays/" + year + ".csv"))));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+    return new HolidayCalendar(Set.of(2025, 2026), days);
   }
 
   static QueryFixture shared() {

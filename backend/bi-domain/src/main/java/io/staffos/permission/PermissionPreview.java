@@ -9,7 +9,9 @@ import io.staffos.query.QueryService;
 import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.DatasetPolicy.RowCondition;
 import io.staffos.query.acl.DatasetPolicy.RowRule;
+import io.staffos.query.acl.DatasetPolicy.RuleMode;
 import io.staffos.query.acl.DatasetPolicy.Targets;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Dataset;
@@ -81,13 +83,15 @@ public final class PermissionPreview {
    * @param datasetName dataset name
    * @param rows the row reasons, in the order they apply
    * @param columns each field's access
+   * @param export 能否导出，以及可以导出的最高密级
    */
   public record PermissionExplanation(
       PermissionService.PermissionUser user,
       String dataset,
       String datasetName,
       List<RowExplanation> rows,
-      List<ColumnExplanation> columns) {}
+      List<ColumnExplanation> columns,
+      String export) {}
 
   /**
    * A preview request.
@@ -105,14 +109,21 @@ public final class PermissionPreview {
 
   public PermissionExplanation explain(Scope s, String userId, String key) {
     PermissionService.requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = PermissionService.dataset(m, key);
     UserProfile p = admin.profile(s.tenant(), userId);
-    PermissionService.PermissionUser user =
-        PermissionService.user(p, directory.snapshot(s.tenant()));
+    PermissionService.PermissionUser user = admin.user(s, userId);
     Scope eff = directory.resolve(p.scope());
     return new PermissionExplanation(
-        user, ds.key(), ds.name(), rows(m, ds, eff), columns(m, ds, eff));
+        user, ds.key(), ds.name(), rows(m, ds, eff), columns(m, ds, eff), export(ds, eff));
+  }
+
+  private String export(Dataset ds, Scope eff) {
+    if (!new ExportGuard(directory, semantics).allowed(eff)) {
+      return "没有导出权限";
+    }
+    Integer level = directory.exports(eff.tenant()).levels().get(ds.key());
+    return level == null ? "可以导出能看到的数据" : "可以导出密级不高于 " + level + " 的字段";
   }
 
   private List<RowExplanation> rows(SemanticModel m, Dataset ds, Scope eff) {
@@ -147,16 +158,17 @@ public final class PermissionPreview {
     }
     Map<String, String> groupNames = admin.groupNames(eff.tenant());
     List<RowRule> matched = policy.rules().stream().filter(r -> r.targets().includes(eff)).toList();
-    if (matched.isEmpty()) {
+    long grants = matched.stream().filter(r -> r.mode() == RuleMode.GRANT).count();
+    if (grants == 0) {
       boolean all = policy.unmatched() == DatasetPolicy.Unmatched.ALL;
-      out.add(new RowExplanation("unmatched", all ? "没有命中任何规则：看到全部数据" : "没有命中任何规则：看不到数据", !all));
-      return out;
+      String none = matched.isEmpty() ? "没有命中任何规则：" : "没有命中放行规则：";
+      out.add(new RowExplanation("unmatched", none + (all ? "看到全部数据" : "看不到数据"), !all));
     }
     for (RowRule r : matched) {
       out.add(
           new RowExplanation(
               "rule",
-              "命中规则「"
+              (r.mode() == RuleMode.RESTRICT ? "命中限制规则「" : "命中规则「")
                   + r.name()
                   + "」（"
                   + why(r.targets(), eff, groupNames)
@@ -164,8 +176,11 @@ public final class PermissionPreview {
                   + conditions(m, ds, r, eff),
               true));
     }
-    if (matched.size() > 1) {
+    if (grants > 1) {
       out.add(new RowExplanation("union", "命中多条规则，看到的是各规则数据的并集", false));
+    }
+    if (matched.size() > grants) {
+      out.add(new RowExplanation("restrict", "限制规则在以上范围内逐条收窄，必须全部满足", false));
     }
     return out;
   }
@@ -183,22 +198,24 @@ public final class PermissionPreview {
   }
 
   private static String conditions(SemanticModel m, Dataset ds, RowRule r, Scope eff) {
+    String broken = r.mode() == RuleMode.RESTRICT ? "因此看不到数据" : "此规则不生效";
     List<String> parts = new ArrayList<>();
     for (RowCondition c : r.conditions()) {
       Optional<DatasetField> f = ds.field(c.field());
       if (f.isEmpty()) {
-        return "字段 " + c.field() + " 已不存在，此规则不生效";
+        return "字段 " + c.field() + " 已不存在，" + broken;
       }
       String label = PermissionService.label(m, f.get());
       String attr = c.attribute();
-      List<String> vs = c.allowed(eff);
+      String equal = c.excludes() ? " 不等于用户属性 " : " 等于用户属性 ";
+      List<String> vs = c.named(eff);
       if (attr != null && vs.isEmpty()) {
-        return label + " 等于用户属性 " + attr + "，但该用户没有这个属性，此规则不生效";
+        return label + equal + attr + "，但该用户没有这个属性，" + broken;
       }
       parts.add(
           attr == null
-              ? label + " 属于 " + String.join("、", vs)
-              : label + " 等于用户属性 " + attr + "（" + String.join("、", vs) + "）");
+              ? label + (c.excludes() ? " 不属于 " : " 属于 ") + String.join("、", vs)
+              : label + equal + attr + "（" + String.join("、", vs) + "）");
     }
     return String.join("，并且 ", parts);
   }
@@ -227,7 +244,7 @@ public final class PermissionPreview {
   /** Computes a metric of the dataset, optionally by one dimension, as the user would. */
   public QueryResult query(Scope s, PreviewRequest r) {
     PermissionService.requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = PermissionService.dataset(m, required(r.dataset(), "dataset", "数据集"));
     String metric = required(r.metric(), "metric", "指标");
     boolean onDataset =
@@ -261,7 +278,7 @@ public final class PermissionPreview {
   public TablePreview rows(Scope s, PreviewRequest r) {
     PermissionService.requireAdmin(s);
     String key = required(r.dataset(), "dataset", "数据集");
-    PermissionService.dataset(semantics.current(), key);
+    PermissionService.dataset(semantics.current(s), key);
     return modeling.rows(s.tenant(), key, as(s, r));
   }
 

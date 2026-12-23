@@ -3,6 +3,7 @@ package io.staffos.app.config;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.observation.ObservationRegistry;
+import io.staffos.app.store.HolidayCalendars;
 import io.staffos.app.store.SharedSemantics;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.freshness.FreshnessService;
@@ -10,6 +11,7 @@ import io.staffos.governance.limits.ResourceLimits;
 import io.staffos.permission.PermissionDirectory;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -90,8 +93,9 @@ public class CoreConfig {
   }
 
   @Bean
-  TimeResolver timeResolver(Clock clock, ZoneId zone, PlatformProperties props) {
-    return new TimeResolver(clock, zone, props.fiscalStartMonth());
+  TimeResolver timeResolver(
+      Clock clock, ZoneId zone, PlatformProperties props, HolidayCalendars holidays) {
+    return new TimeResolver(clock, zone, props.fiscalStartMonth(), holidays::of);
   }
 
   @Bean
@@ -101,8 +105,9 @@ public class CoreConfig {
       JdbcClient jdbc,
       tools.jackson.databind.json.JsonMapper json)
       throws IOException {
+    String sharedEditor = Objects.requireNonNullElse(props.sharedEditor(), "").strip();
     if (props.demo() != null && props.demo().enabled()) {
-      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json);
+      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json, sharedEditor);
     }
     List<InputStream> docs = new ArrayList<>();
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
@@ -113,7 +118,7 @@ public class CoreConfig {
     }
     try {
       SemanticModel model = new SemanticModelLoader().load(docs);
-      return new SharedSemantics(model, jdbc, json);
+      return new SharedSemantics(model, jdbc, json, sharedEditor);
     } finally {
       for (InputStream in : docs) {
         in.close();
@@ -161,6 +166,11 @@ public class CoreConfig {
   @Bean
   PermissionEngine permissionEngine(PermissionDirectory permissions) {
     return new PermissionEngine(permissions);
+  }
+
+  @Bean
+  ExportGuard exportGuard(PermissionDirectory permissions, SharedSemantics semantics) {
+    return new ExportGuard(permissions, semantics);
   }
 
   @Bean

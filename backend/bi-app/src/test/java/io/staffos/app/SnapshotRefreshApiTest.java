@@ -82,7 +82,11 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
           try (exchange) {
             String key = exchange.getRequestURI().getPath().substring(1);
             CALLS.computeIfAbsent(key, k -> new AtomicInteger()).incrementAndGet();
-            var body = RESPONSES.getOrDefault(key, "").getBytes(StandardCharsets.UTF_8);
+            String page = key + "?" + exchange.getRequestURI().getRawQuery();
+            var body =
+                RESPONSES
+                    .getOrDefault(page, RESPONSES.getOrDefault(key, ""))
+                    .getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(body.length == 0 ? 500 : 200, Math.max(body.length, -1));
             exchange.getResponseBody().write(body);
           }
@@ -94,6 +98,8 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
     source(config, 3, "t2", "other", "PT1H");
     // 误把其他租户的标识配置给本租户时，不得读写对方的快照
     source(config, 4, "t1", "other", "PT1H");
+    source(config, 5, "t1", "paged", "PT1H");
+    config.add("bi.enterprise.sources[5].paging.mode", () -> "page");
   }
 
   private static void source(
@@ -129,7 +135,7 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
 
   @AfterEach
   void clean() {
-    for (String key : List.of("stock", "manual", "other")) {
+    for (String key : List.of("stock", "manual", "other", "paged")) {
       jdbc.sql("DELETE FROM data_source WHERE ds_key=?").param(key).update();
     }
     jdbc.sql("DELETE FROM inbox_message").update();
@@ -255,6 +261,25 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
   }
 
   @Test
+  void aFailedPageKeepsTheWholeSnapshot() throws Exception {
+    String sam = token("sam");
+    RESPONSES.put("paged?page=1", "[{\"amount\":17}]");
+    RESPONSES.put("paged?page=2", "[{\"amount\":18}]");
+    RESPONSES.put("paged?page=3", "[]");
+    pull(sam, "paged", 0);
+    assertThat(preview(sam, "paged")).contains("17", "18");
+    long version = sources.get("t1", "paged").version();
+
+    RESPONSES.put("paged?page=1", "[{\"amount\":38}]");
+    RESPONSES.put("paged?page=2", "");
+    expire("paged");
+    job.tick();
+    assertThat(refreshView(sam, "paged")).containsEntry("ok", false);
+    assertThat(preview(sam, "paged")).contains("17", "18").doesNotContain("38");
+    assertThat(sources.get("t1", "paged").version()).isEqualTo(version);
+  }
+
+  @Test
   void changedColumnsAndInvalidContentAreReportedWithoutDetails() throws Exception {
     String sam = token("sam");
     pull(sam, "stock", 0);
@@ -304,7 +329,7 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
   @Test
   void eachTenantOnlyRefreshesAndHearsAboutItsOwnSnapshots() throws Exception {
     String sam = token("sam");
-    refresh.pull(TINA, "other", 0);
+    refresh.pull(TINA, "other", 0, false);
     pull(sam, "stock", 0);
     CALLS.clear();
     respond("other", 38);

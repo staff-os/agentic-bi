@@ -34,7 +34,7 @@ class DialectTest {
     assertThat(Dialect.of("starrocks").bucket("x", "week"))
         .isEqualTo("CAST(DATE_TRUNC('week', x) AS DATE)");
     assertThat(Dialect.of("doris")).isEqualTo(Dialect.STARROCKS);
-    assertThatThrownBy(() -> Dialect.of("oracle")).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> Dialect.of("hive")).isInstanceOf(IllegalArgumentException.class);
   }
 
   @Test
@@ -60,6 +60,19 @@ class DialectTest {
     assertThat(d.bucket("x", "year")).isEqualTo("toStartOfYear(x)");
     assertThat(d.day("x")).isEqualTo("toDate(x)");
     assertThat(d.doubleType()).isEqualTo("Nullable(Float64)");
+    assertThatThrownBy(() -> d.bucket("x", "hour")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void oracleDatesHaveATimeOfDay() {
+    Dialect d = Dialect.of("oracle");
+    assertThat(d.bucket("x", "day")).isEqualTo("x");
+    assertThat(d.bucket("x", "week")).isEqualTo("TRUNC(x, 'IW')");
+    assertThat(d.bucket("x", "month")).isEqualTo("TRUNC(x, 'MM')");
+    assertThat(d.bucket("x", "quarter")).isEqualTo("TRUNC(x, 'Q')");
+    assertThat(d.bucket("x", "year")).isEqualTo("TRUNC(x, 'YYYY')");
+    assertThat(d.day("x")).isEqualTo("TRUNC(x)");
+    assertThat(d.doubleType()).isEqualTo("NUMBER");
     assertThatThrownBy(() -> d.bucket("x", "hour")).isInstanceOf(IllegalArgumentException.class);
   }
 }

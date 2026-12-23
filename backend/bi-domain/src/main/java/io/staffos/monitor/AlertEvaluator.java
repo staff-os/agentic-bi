@@ -71,9 +71,14 @@ final class AlertEvaluator {
    * @param value the period's value
    * @param findings what each condition found, in the rule's order
    * @param fired whether the conditions together hold
+   * @param settled whether there was enough data to be sure of it
    */
   record Check(
-      @Nullable String member, @Nullable Double value, List<Finding> findings, boolean fired) {
+      @Nullable String member,
+      @Nullable Double value,
+      List<Finding> findings,
+      boolean fired,
+      boolean settled) {
 
     List<Finding> met() {
       return findings.stream().filter(Finding::met).toList();
@@ -105,8 +110,10 @@ final class AlertEvaluator {
    * @param metric the metric column (label, unit, format)
    * @param start first day of the period
    * @param end last day of the period
+   * @param masked whether the split values are masked, so they cannot be used to query again
    */
-  record Outcome(List<Check> checks, OutputColumn metric, LocalDate start, LocalDate end) {
+  record Outcome(
+      List<Check> checks, OutputColumn metric, LocalDate start, LocalDate end, boolean masked) {
     List<Check> fired() {
       return checks.stream().filter(Check::fired).toList();
     }
@@ -185,9 +192,15 @@ final class AlertEvaluator {
           a.conditions().match() == Match.ALL
               ? findings.stream().allMatch(Finding::met)
               : findings.stream().anyMatch(Finding::met);
-      checks.add(new Check(member == null ? null : String.valueOf(raw), value, findings, fired));
+      boolean settled =
+          a.conditions().match() == Match.ALL
+              ? fired || findings.stream().anyMatch(f -> !f.met() && f.reason() == null)
+              : fired || findings.stream().allMatch(f -> f.reason() == null);
+      checks.add(
+          new Check(member == null ? null : String.valueOf(raw), value, findings, fired, settled));
     }
-    return new Outcome(checks, metric, period[0], period[1]);
+    boolean masked = member != null && !r.lineage().maskedFields().isEmpty();
+    return new Outcome(checks, metric, period[0], period[1], masked);
   }
 
   private Map<@Nullable Object, Judgement> judge(

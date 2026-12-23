@@ -5,6 +5,7 @@ const COMPARE_LABELS: Record<string, string> = {
   mom: '月环比',
   yoy: '年同比',
   dod: '日环比',
+  pop: '环比上期',
   qoq: '季环比',
 }
 

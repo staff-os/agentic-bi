@@ -16,9 +16,9 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Reads tables and columns from the system tables of SQL Server and ClickHouse. Their JDBC metadata
- * leaves out comments, and names types in ways the platform cannot use ({@code int identity},
- * {@code Nullable(Decimal(18, 2))}).
+ * Reads tables and columns from the system tables of SQL Server, Oracle and ClickHouse. Their JDBC
+ * metadata leaves out comments, and names types in ways the platform cannot use ({@code int
+ * identity}, {@code TIMESTAMP(6)}, {@code Nullable(Decimal(18, 2))}).
  */
 final class SystemCatalog {
   private static final String SQLSERVER_TABLES =
@@ -56,6 +56,39 @@ final class SystemCatalog {
       ORDER BY o.name, c.column_id\
       """;
 
+  /**
+   * An empty text is NULL here. Left out are dropped tables ({@code BIN$...}), the logs behind
+   * materialized views, and tables that only hold rows of a session or of an index.
+   */
+  private static final String ORACLE_TABLES =
+      """
+      SELECT o.object_name AS table_name, o.object_type AS kind, c.comments AS remarks
+      FROM all_objects o
+      LEFT JOIN all_tab_comments c ON c.owner = o.owner AND c.table_name = o.object_name
+      WHERE o.owner = ? AND (? IS NULL OR o.object_name = ?) AND o.object_type IN ('TABLE', 'VIEW')
+        AND o.temporary = 'N' AND o.secondary = 'N' AND o.object_name NOT LIKE 'BIN$%'
+        AND o.object_name NOT LIKE 'MLOG$%' AND o.object_name NOT LIKE 'RUPD$%'
+      ORDER BY o.object_name\
+      """;
+
+  private static final String ORACLE_COLUMNS =
+      """
+      SELECT t.table_name AS table_name, t.column_name AS column_name, t.data_type AS type_name,
+        CASE t.nullable WHEN 'Y' THEN 1 ELSE 0 END AS is_nullable,
+        CASE WHEN k.column_name IS NULL THEN 0 ELSE 1 END AS is_key, c.comments AS remarks
+      FROM all_tab_columns t
+      LEFT JOIN (
+        SELECT cc.owner, cc.table_name, cc.column_name FROM all_cons_columns cc
+        JOIN all_constraints p
+          ON p.owner = cc.owner AND p.constraint_name = cc.constraint_name
+        WHERE p.constraint_type = 'P'
+      ) k ON k.owner = t.owner AND k.table_name = t.table_name AND k.column_name = t.column_name
+      LEFT JOIN all_col_comments c
+        ON c.owner = t.owner AND c.table_name = t.table_name AND c.column_name = t.column_name
+      WHERE t.owner = ? AND (? IS NULL OR t.table_name = ?)
+      ORDER BY t.table_name, t.column_id\
+      """;
+
   /** Tables named {@code .inner...} hold the rows of materialized views. */
   private static final String CLICKHOUSE_TABLES =
       """
@@ -85,7 +118,36 @@ final class SystemCatalog {
 
   /** The type is read here rather than through JDBC metadata. */
   static boolean covers(DataSourceType type) {
-    return type.protocol() == Protocol.SQLSERVER || type.protocol() == Protocol.CLICKHOUSE;
+    return switch (type.protocol()) {
+      case SQLSERVER, ORACLE, CLICKHOUSE -> true;
+      default -> false;
+    };
+  }
+
+  private static String tablesSql(DataSourceType type) {
+    return switch (type.protocol()) {
+      case CLICKHOUSE -> CLICKHOUSE_TABLES;
+      case ORACLE -> ORACLE_TABLES;
+      default -> SQLSERVER_TABLES;
+    };
+  }
+
+  private static String columnsSql(DataSourceType type) {
+    return switch (type.protocol()) {
+      case CLICKHOUSE -> CLICKHOUSE_COLUMNS;
+      case ORACLE -> ORACLE_COLUMNS;
+      default -> SQLSERVER_COLUMNS;
+    };
+  }
+
+  /** The name of a type as the platform uses it, from the system tables or a query's result. */
+  static String typeName(DataSourceType type, String raw) {
+    return switch (type.protocol()) {
+      case SQLSERVER -> sqlServerType(raw);
+      case ORACLE -> oracleType(raw);
+      case CLICKHOUSE -> clickHouseType(raw);
+      default -> raw;
+    };
   }
 
   /** Tables and views of a schema, for ClickHouse a database, in name order. */
@@ -111,8 +173,7 @@ final class SystemCatalog {
     Map<String, TableMeta> tables = new LinkedHashMap<>();
     Map<String, List<TableMeta.Column>> columns = new LinkedHashMap<>();
     boolean truncated = false;
-    try (PreparedStatement ps =
-            prepare(c, clickHouse ? CLICKHOUSE_TABLES : SQLSERVER_TABLES, schema, only);
+    try (PreparedStatement ps = prepare(c, tablesSql(type), schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         if (tables.size() >= maxTables) {
@@ -127,8 +188,7 @@ final class SystemCatalog {
         columns.put(name, new ArrayList<>());
       }
     }
-    try (PreparedStatement ps =
-            prepare(c, clickHouse ? CLICKHOUSE_COLUMNS : SQLSERVER_COLUMNS, schema, only);
+    try (PreparedStatement ps = prepare(c, columnsSql(type), schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         List<TableMeta.Column> of = columns.get(rs.getString("table_name"));
@@ -139,7 +199,7 @@ final class SystemCatalog {
         of.add(
             new TableMeta.Column(
                 rs.getString("column_name"),
-                clickHouse ? clickHouseType(raw) : sqlServerType(raw),
+                typeName(type, raw),
                 clickHouse ? clickHouseNullable(raw) : rs.getInt("is_nullable") == 1,
                 rs.getInt("is_key") == 1,
                 text(rs.getString("remarks"))));
@@ -172,6 +232,11 @@ final class SystemCatalog {
     int space = t.indexOf(' ');
     t = space < 0 ? t : t.substring(0, space);
     return "timestamp".equals(t) ? "rowversion" : t;
+  }
+
+  /** Lengths and precisions are left out: {@code TIMESTAMP(6) WITH TIME ZONE}. */
+  static String oracleType(String type) {
+    return type.replaceAll("\\([^)]*\\)", "").replaceAll("\\s+", " ").strip();
   }
 
   /**

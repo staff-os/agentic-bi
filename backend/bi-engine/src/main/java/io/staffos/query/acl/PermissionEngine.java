@@ -179,7 +179,15 @@ public final class PermissionEngine {
       return false;
     }
     var values = eventScope.get(dim);
-    return values != null && !values.isEmpty() && rule.values().containsAll(values);
+    if (values == null || values.isEmpty() || rule.values().isEmpty()) {
+      return false;
+    }
+    // 数据库比较文本可能不分大小写，排除条件按更严的方式判断
+    return rule.exclude()
+        ? values.stream()
+            .noneMatch(
+                v -> rule.values().stream().anyMatch(x -> x.strip().equalsIgnoreCase(v.strip())))
+        : rule.values().containsAll(values);
   }
 
   /** The filters of the dataset's own row rules for this user (without the global policies). */
@@ -191,8 +199,27 @@ public final class PermissionEngine {
     if (!policy.rowsEnabled() || policy.exempt().includes(scope)) {
       return List.of();
     }
-    List<DatasetPolicy.RowRule> matched =
-        policy.rules().stream().filter(r -> r.targets().includes(scope)).toList();
+    List<RowFilter> out = new ArrayList<>(granted(ds, policy, scope));
+    for (DatasetPolicy.RowRule rule : matched(policy, DatasetPolicy.RuleMode.RESTRICT, scope)) {
+      List<RowFilter.In> conditions = branch(ds, rule, scope);
+      if (conditions == null) {
+        return List.of(new RowFilter.AnyOf(List.of()));
+      }
+      out.addAll(conditions);
+    }
+    return out;
+  }
+
+  private static List<DatasetPolicy.RowRule> matched(
+      DatasetPolicy policy, DatasetPolicy.RuleMode mode, Scope scope) {
+    return policy.rules().stream()
+        .filter(r -> r.mode() == mode && r.targets().includes(scope))
+        .toList();
+  }
+
+  /** 放行规则给出的范围：命中的规则取并集。限制规则不算命中。 */
+  private static List<RowFilter> granted(Dataset ds, DatasetPolicy policy, Scope scope) {
+    List<DatasetPolicy.RowRule> matched = matched(policy, DatasetPolicy.RuleMode.GRANT, scope);
     if (matched.isEmpty()) {
       return policy.unmatched() == DatasetPolicy.Unmatched.ALL
           ? List.of()
@@ -218,11 +245,11 @@ public final class PermissionEngine {
     List<RowFilter.In> out = new ArrayList<>();
     for (DatasetPolicy.RowCondition c : rule.conditions()) {
       Optional<DatasetField> f = ds.field(c.field());
-      List<String> allowed = c.allowed(scope);
-      if (f.isEmpty() || allowed.isEmpty()) {
+      List<String> named = c.named(scope);
+      if (f.isEmpty() || named.isEmpty()) {
         return null;
       }
-      out.add(new RowFilter.In(f.get(), allowed));
+      out.add(new RowFilter.In(f.get(), named, c.excludes()));
     }
     return out;
   }
@@ -295,7 +322,9 @@ public final class PermissionEngine {
               + "; query it through the dataset",
           Map.of("table", table.name(), "dataset", ds.key()));
     }
-    return in.values().isEmpty() ? "1 = 0" : col + " IN (" + literals(in.values()) + ")";
+    return in.values().isEmpty()
+        ? "1 = 0"
+        : col + in.operator() + "(" + literals(in.values()) + ")";
   }
 
   private static String literals(List<String> values) {

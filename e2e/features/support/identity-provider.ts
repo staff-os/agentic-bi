@@ -90,7 +90,8 @@ export async function startIdentityProvider(): Promise<Server> {
           return
         }
         const { sub, name, nonce } = issued
-        const claims = { sub, name, nonce, roles: ['viewer'], clearance: 0 }
+        const groups = ['/全员', '/销售/华南']
+        const claims = { sub, name, nonce, roles: ['viewer'], clearance: 0, groups }
         json(200, { token_type: 'Bearer', access_token: 'opaque', id_token: idToken(claims) })
       })
     } else {

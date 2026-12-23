@@ -71,7 +71,15 @@ class DialogueTest {
     "可以按哪些维度分析, METADATA",
     "GMV来自哪里, METADATA",
     "有什么可用的指标, METADATA",
-    "GMV有哪些相关指标, DISCOVERY"
+    "GMV有哪些相关指标, DISCOVERY",
+    "GMV是什么, METADATA",
+    "GMV环比是什么, METADATA",
+    "日均GMV是什么, METADATA",
+    "上周GMV的口径是什么, METADATA",
+    "上周GMV是什么意思, METADATA",
+    "上周GMV的统计范围是什么, METADATA",
+    "最新的GMV定义是什么, METADATA",
+    "近30天GMV的单位是什么, METADATA"
   })
   void noDataWorkForConversation(String q, String intent) {
     var turn = ask(q);
@@ -80,6 +88,24 @@ class DialogueTest {
         .containsExactly("user_message", "intent", "dialogue", "turn_done");
     assertThat(turn.get(1).payload()).containsEntry("intent", intent);
     assertThat(turn.get(2).payload()).doesNotContainKeys("query", "result", "frame", "chart");
+  }
+
+  /** 句尾「是什么」问的是数，不是口径。 */
+  @ParameterizedTest
+  @CsvSource({
+    "上周GMV最高的渠道是什么, QUERY",
+    "上周GMV最高的渠道是啥？, QUERY",
+    "上周GMV环比下降最多的十个渠道是什么, QUERY",
+    "GMV排名前三的省份是什么, QUERY",
+    "GMV最低的大区是什么呢, QUERY",
+    "上周GMV是什么, QUERY",
+    "上周GMV下滑的原因是什么, ANALYSIS",
+    "GMV下滑的原因是什么, ANALYSIS"
+  })
+  void askingWhatAFigureIsRunsAQuery(String q, String intent) {
+    var turn = ask(q);
+    assertThat(turn.get(1).payload()).containsEntry("intent", intent);
+    assertThat(turn).extracting(SessionEvent::type).doesNotContain("dialogue");
   }
 
   @Test

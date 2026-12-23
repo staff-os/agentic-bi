@@ -19,3 +19,9 @@ Feature: Automatic attribution with a reviewed report
       | theme |
       | light |
       | dark  |
+
+  @dated-attribution
+  Scenario: An attribution over calendar dates compares with the days just before
+    Given I am signed in as "sam"
+    When I ask "为什么12月1日到7日华东GMV下滑了"
+    Then the answer should mention "对比期（2026-11-24 ~ 2026-11-30）"

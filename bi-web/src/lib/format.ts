@@ -4,6 +4,13 @@ import type { Column } from './types'
 export function formatCell(value: unknown, column: Column): string {
   if (value === null || value === undefined) return '—'
   if (typeof value !== 'number') return String(value)
+  if (column.role === 'compare' && column.name.endsWith('_diff')) {
+    const sign = value > 0 ? '+' : ''
+    // 比率的变化是百分点，客单价这类带单位的指标是差额。
+    return !column.format || column.format === 'percent'
+      ? `${sign}${(value * 100).toFixed(2)}pp`
+      : sign + formatCell(value, { ...column, role: 'metric', name: '' })
+  }
   if (column.format === 'percent' || column.unit === '%' || column.name.endsWith('_wow')) {
     return `${(value * 100).toFixed(2)}%`
   }

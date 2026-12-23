@@ -43,6 +43,52 @@ class CalculationExecutionTest {
     }
   }
 
+  /** 占比和比例的变化，和两期分别查询后相减的结果一致。 */
+  @Test
+  void sharesAndRatiosBringTheirOwnChange() {
+    String asked =
+        "{'metrics':['refund_amount','gmv'],'dimensions':['channel'],"
+            + "'derived':[{'name':'s','expr':'share(gmv)'},"
+            + "{'name':'r','expr':'ratio(refund_amount, gmv)'}],'time':{'range':";
+    Map<Object, Map<String, Object>> before = new java.util.HashMap<>();
+    run(asked + "{'start':'2026-11-30','end':'2026-12-06'}}}")
+        .rows()
+        .forEach(x -> before.put(x.get("channel"), x));
+    var r =
+        run(asked + "{'relative':'last_week'},'compare':['wow']},'options':{'rollup':'total'}}");
+    double sum = 0;
+    for (var row : r.rows()) {
+      var old = java.util.Objects.requireNonNull(before.get(row.get("channel")));
+      assertThat(num(row, "s_wow_prev")).isCloseTo(num(old, "s"), within(1e-9));
+      assertThat(num(row, "s_wow_diff")).isCloseTo(num(row, "s") - num(old, "s"), within(1e-9));
+      assertThat(num(row, "r_wow_diff")).isCloseTo(num(row, "r") - num(old, "r"), within(1e-9));
+      sum += num(row, "s_wow_diff");
+    }
+    assertThat(sum).isCloseTo(0, within(1e-9));
+    var total = java.util.Objects.requireNonNull(r.total());
+    assertThat(num(total, "s")).isCloseTo(1, within(1e-9));
+    assertThat(num(total, "s_wow_diff")).isCloseTo(0, within(1e-9));
+    assertThat(r.columns().stream().filter(c -> c.name().equals("s_wow_diff")).findFirst())
+        .hasValueSatisfying(c -> {
+          assertThat(c.role()).isEqualTo("compare");
+          assertThat(c.label()).isEqualTo("GMV占比 周环比");
+          assertThat(c.format()).isEqualTo("percent");
+        });
+  }
+
+  /** 单位不同时没有百分点，按变化率计算。 */
+  @Test
+  void aRatioOfDifferentUnitsChangesByAPercentage() {
+    var row =
+        run("{'metrics':['gmv','order_cnt'],'derived':[{'name':'r','expr':'ratio(gmv, order_cnt)'}],"
+                + "'time':{'range':{'relative':'last_week'},'compare':['wow']}}")
+            .rows()
+            .getFirst();
+    assertThat(num(row, "r_wow"))
+        .isCloseTo(num(row, "r") / num(row, "r_wow_prev") - 1, within(1e-9));
+    assertThat(row).doesNotContainKey("r_wow_diff");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"falls", "rises"})
   void streaksKeepGroupsThatMoveEveryPeriod(String way) {

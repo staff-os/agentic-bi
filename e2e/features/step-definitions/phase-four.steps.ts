@@ -94,8 +94,34 @@ When('I request membership of {string}', async function (this: BiWorld, name: st
   await page.getByLabel('申请加入').selectOption({ label: name })
   await page.getByLabel('申请理由').fill('需要了解南区销售情况')
   await page.getByRole('button', { name: '提交申请' }).click()
-  await expect(page.locator('.bi-access-panel')).toContainText('待审批')
+  await expect(page.locator('.bi-access-panel')).toContainText('30 天 · 待审批')
 })
+
+const accessRow = (page: Page, user: string) =>
+  page.getByRole('table', { name: '用户', exact: true }).getByRole('row').filter({ hasText: user })
+
+Then(
+  '{string} should have temporary access to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await expect(accessRow(this.page, user)).toContainText(`${group}：临时，到`)
+  },
+)
+When(
+  'I take back the temporary access of {string} to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await this.page.getByRole('button', { name: `收回 ${user} 在 ${group} 的临时权限` }).click()
+  },
+)
+Then(
+  '{string} should have no temporary access to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await expect(this.page.locator('.people-tab')).toContainText(
+      `已收回 ${user} 在「${group}」的临时权限`,
+    )
+    await expect(accessRow(this.page, user)).not.toContainText(group)
+    await expect(accessRow(this.page, user)).not.toContainText('华南')
+  },
+)
 When('I approve the application for {string}', async function (this: BiWorld, name: string) {
   const page = this.page
   await page.getByText('部门权限审批', { exact: true }).click()
@@ -136,6 +162,12 @@ Given(
         return
       }
       res.setHeader('Content-Type', 'application/json')
+      if (req.url?.startsWith('/orders')) {
+        const changed = { id: 1, amount: Number(external.amount), updated: '2026-12-14 08:00:00' }
+        const rest = { id: 2, amount: 5, updated: '2026-12-01 08:00:00' }
+        res.end(JSON.stringify(req.url.includes('since=') ? [changed] : [changed, rest]))
+        return
+      }
       res.end(JSON.stringify([{ shop: '一号店', amount: Number(external.amount) }]))
     })
     external.server = server
@@ -154,9 +186,16 @@ When(
     await page.getByRole('button', { name: new RegExp(`^${type}`) }).click()
     await page.getByRole('button', { name: new RegExp(`^${name}`) }).click()
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
-    await expect(refreshPanel(page)).toContainText('每 2 秒自动刷新')
+    await expect(refreshPanel(page)).toContainText(/每 2 秒自动刷新|未开启定时刷新/)
   },
 )
+When('I press {string} for the snapshot', async function (this: BiWorld, name: string) {
+  await this.page.getByRole('button', { name, exact: true }).click()
+  await expect(this.page.getByRole('status').filter({ hasText: /已刷新|已完成/ })).toBeVisible()
+})
+Then('the snapshot progress should say {string}', async function (this: BiWorld, text: string) {
+  await expect(refreshPanel(this.page)).toContainText(text)
+})
 When('the external service provides the amount {string}', function (amount: string) {
   external.amount = amount
 })

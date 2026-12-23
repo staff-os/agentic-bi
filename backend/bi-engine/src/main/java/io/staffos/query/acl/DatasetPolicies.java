@@ -36,4 +36,9 @@ public interface DatasetPolicies {
    * @return the tenant's permission revision
    */
   long revision(String tenant);
+
+  /** 租户的导出限制。 */
+  default ExportAccess exports(String tenant) {
+    return ExportAccess.OPEN;
+  }
 }

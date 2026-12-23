@@ -1,7 +1,9 @@
 package io.staffos.monitor;
 
+import io.staffos.dashboard.DashboardService.WidgetData;
 import io.staffos.dashboard.DashboardSpec;
 import io.staffos.dashboard.DashboardSpec.Widget;
+import io.staffos.dashboard.PivotTable;
 import io.staffos.monitor.MessageBody.MessageBlock;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.result.QueryResult;
@@ -14,10 +16,44 @@ final class Digest {
   /** Rows shown per table or chart. */
   static final int ROWS = 10;
 
+  /** Value columns a crosstab may have before a message shows its plain rows instead. */
+  static final int COLUMNS = 8;
+
   private Digest() {}
 
+  /** The widget as viewers see it: a crosstab keeps its layout as long as it fits a message. */
+  static MessageBlock widget(Widget w, WidgetData data) {
+    var pivot = data.pivot();
+    if (pivot == null || !hasData(data.result())) {
+      return widget(w, data.result());
+    }
+    PivotTable t = PivotTable.of(data.result(), pivot);
+    if (t.headers().size() > COLUMNS) {
+      return widget(w, data.result());
+    }
+    List<String> headers = new ArrayList<>();
+    headers.add(t.corner());
+    headers.addAll(t.headers());
+    List<List<String>> cells = new ArrayList<>();
+    for (PivotTable.Line line : t.lines().stream().limit(ROWS).toList()) {
+      List<String> row = new ArrayList<>();
+      row.add(line.label());
+      for (int i = 0; i < line.values().size(); i++) {
+        row.add(Values.cell(line.values().get(i), t.metrics().get(i)));
+      }
+      cells.add(row);
+    }
+    int all = t.lines().size();
+    String more = all > ROWS ? "（前 " + ROWS + " 行，共 " + all + " 行）" : "";
+    return MessageBlock.table(title(w) + more, headers, cells);
+  }
+
+  private static String title(Widget w) {
+    return w.title().isBlank() ? "未命名组件" : w.title();
+  }
+
   static MessageBlock widget(Widget w, QueryResult result) {
-    String title = w.title().isBlank() ? "未命名组件" : w.title();
+    String title = title(w);
     List<OutputColumn> cols =
         result.columns().stream().filter(c -> !"compare_base".equals(c.role())).toList();
     if (!hasData(result)) {

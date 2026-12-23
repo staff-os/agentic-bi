@@ -23,6 +23,12 @@ public final class TaskGraph {
   private final String skill;
   private final Map<String, TaskNode> nodes = new LinkedHashMap<>();
 
+  private static final List<String> RELATIVE = List.of("range", "n");
+  private static final List<String> DATES = List.of("start", "end");
+
+  /** The parameters that say which period a step covers. */
+  public static final List<String> PERIOD = List.of("range", "n", "start", "end");
+
   public TaskGraph(String id, String skill, List<TaskNode> nodes) {
     this.id = id;
     this.skill = skill;
@@ -117,6 +123,11 @@ public final class TaskGraph {
       throw new BiException(ErrorCode.CONFLICT, "Node " + nodeId + " is running");
     }
     Map<String, Object> merged = new LinkedHashMap<>(n.params());
+    if (PERIOD.stream().anyMatch(params::containsKey)) {
+      // 相对时间和起止日期只能留一种，否则分不清该统计哪一段。
+      (params.containsKey("start") || params.containsKey("end") ? RELATIVE : DATES)
+          .forEach(merged::remove);
+    }
     merged.putAll(params);
     nodes.put(
         nodeId,

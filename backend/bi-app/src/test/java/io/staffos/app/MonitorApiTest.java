@@ -87,6 +87,68 @@ class MonitorApiTest extends ApiTestSupport {
   }
 
   @Test
+  void anAlertCanSayWhyWithEachRecipientsPermissions() throws Exception {
+    String sam = token("sam");
+    String rule =
+        alert("GMV 自动分析", "'sam','alice'")
+            .replace("\"type\":\"alert\"", "\"type\":\"alert\",\"analyze\":true");
+    String created = body(json(post("/api/v1/monitor/alerts"), sam, rule));
+    String id = JsonPath.read(created, "$.id");
+    assertThat((Boolean) JsonPath.read(created, "$.spec.analyze")).isTrue();
+    body(as(post("/api/v1/monitor/items/" + id + "/run"), sam));
+    for (String user : List.of("sam", "alice")) {
+      List<String> texts =
+          JsonPath.read(
+              body(as(get("/api/v1/inbox?kind=ALERT"), token(user))),
+              "$[?(@.itemId=='" + id + "')].body.blocks[?(@.title=='自动分析')].text");
+      assertThat(texts).as(user).hasSize(1);
+      assertThat(texts.getFirst()).contains("同期发生，待核实：「直播推流平台故障").doesNotContain("主要原因");
+    }
+    int made =
+        jdbc.sql("SELECT COUNT(*) FROM alert_analysis WHERE result IS NOT NULL")
+            .query(Integer.class)
+            .single();
+    // 再次检查沿用已有结论，不重新计数。
+    body(as(post("/api/v1/monitor/items/" + id + "/run"), sam));
+    assertThat(jdbc.sql("SELECT COUNT(*) FROM alert_analysis").query(Integer.class).single())
+        .isEqualTo(made);
+    mvc.perform(as(delete("/api/v1/monitor/items/" + id), sam)).andExpect(status().isNoContent());
+  }
+
+  @Test
+  void recipientsHandleTheirOwnAnomaliesOnly() throws Exception {
+    String sam = token("sam");
+    String alice = token("alice");
+    String created =
+        body(json(post("/api/v1/monitor/alerts"), sam, alert("GMV 跟踪", "'sam','alice'")));
+    String id = JsonPath.read(created, "$.id");
+    body(as(post("/api/v1/monitor/items/" + id + "/run"), sam));
+    String mine = "$[?(@.itemId=='" + id + "')]";
+    String listed = body(as(get("/api/v1/monitor/incidents"), alice));
+    assertThat((List<String>) JsonPath.read(listed, mine + ".subject")).containsExactly("华东 GMV");
+    assertThat((List<String>) JsonPath.read(listed, mine + ".handling")).containsExactly("NEW");
+    String incident = ((List<String>) JsonPath.read(listed, mine + ".id")).getFirst();
+    String path = "/api/v1/monitor/incidents/" + incident;
+    String working = q("{'handling':'WORKING','note':'等待直播团队确认'}");
+    // 创建人和管理员也不能处理别人的异常。
+    for (String other : List.of("sam", "bob", "ada")) {
+      mvc.perform(json(put(path), token(other), working)).andExpect(status().isNotFound());
+    }
+    mvc.perform(json(put(path), alice, "{}")).andExpect(status().isBadRequest());
+    mvc.perform(json(put(path), alice, working)).andExpect(status().isNoContent());
+    listed = body(as(get("/api/v1/monitor/incidents"), alice));
+    assertThat((List<String>) JsonPath.read(listed, mine + ".note")).containsExactly("等待直播团队确认");
+    // 再次检查同一周只更新进展。
+    body(as(post("/api/v1/monitor/items/" + id + "/run"), sam));
+    listed = body(as(get("/api/v1/monitor/incidents"), alice));
+    assertThat((List<String>) JsonPath.read(listed, mine + ".handling")).containsExactly("WORKING");
+    assertThat((List<Integer>) JsonPath.read(listed, mine + ".periods")).containsExactly(1);
+    mvc.perform(as(delete("/api/v1/monitor/items/" + id), sam)).andExpect(status().isNoContent());
+    listed = body(as(get("/api/v1/monitor/incidents"), alice));
+    assertThat((List<String>) JsonPath.read(listed, mine + ".id")).isEmpty();
+  }
+
+  @Test
   void ownersManageTheirItemsAndViewersCannotCreate() throws Exception {
     String alice = token("alice");
     String created = body(json(post("/api/v1/monitor/alerts"), alice, alert("我的告警", "'alice'")));

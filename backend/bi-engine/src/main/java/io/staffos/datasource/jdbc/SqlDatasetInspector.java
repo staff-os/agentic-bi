@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlCall;
+import org.apache.calcite.sql.SqlFunction;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlJoin;
 import org.apache.calcite.sql.SqlKind;
@@ -164,6 +165,9 @@ public final class SqlDatasetInspector {
           if (label == null || !SAFE_COLUMN.matcher(label).matches()) {
             throw sqlError("第 " + i + " 列的列名「" + label + "」不合法；表达式列请使用 AS 指定英文/数字/下划线别名（以字母开头）");
           }
+          if (type.dialectId() == DialectId.ORACLE && !type.foundUnquoted(label)) {
+            throw sqlError("第 " + i + " 列的列名「" + label + "」不合法；Oracle 的别名请不要加双引号");
+          }
           String lower = label.toLowerCase(Locale.ROOT);
           if (!seen.add(lower)) {
             throw sqlError("结果中存在重复列名「" + label + "」，请使用 AS 指定唯一别名");
@@ -182,7 +186,7 @@ public final class SqlDatasetInspector {
         while (rs.next() && rows.size() < SAMPLE_ROWS) {
           List<Object> row = new ArrayList<>(count);
           for (int i = 1; i <= count; i++) {
-            row.add(PreviewReader.formatValue(rs.getObject(i)));
+            row.add(PreviewReader.formatValue(PreviewReader.readable(rs.getObject(i))));
           }
           rows.add(row);
         }
@@ -208,14 +212,7 @@ public final class SqlDatasetInspector {
   }
 
   private static @Nullable String typeName(@Nullable String raw, DataSourceType type) {
-    if (raw == null) {
-      return null;
-    }
-    return switch (type.protocol()) {
-      case SQLSERVER -> SystemCatalog.sqlServerType(raw);
-      case CLICKHOUSE -> SystemCatalog.clickHouseType(raw);
-      default -> raw;
-    };
+    return raw == null ? null : SystemCatalog.typeName(type, raw);
   }
 
   private static SqlNode parseSingleQuery(String sql) {
@@ -463,6 +460,7 @@ public final class SqlDatasetInspector {
   private interface DatasetSqlRules {
     DatasetSqlRules COMMON = root -> {};
     DatasetSqlRules CLICKHOUSE = root -> root.accept(new RestrictedCalls());
+    DatasetSqlRules ORACLE = root -> root.accept(new OracleCalls());
     DatasetSqlRules SQLSERVER =
         root -> {
           if (root instanceof SqlOrderBy o && o.fetch == null && o.offset == null) {
@@ -485,9 +483,28 @@ public final class SqlDatasetInspector {
     static DatasetSqlRules forDialect(DialectId id) {
       return switch (id) {
         case SQLSERVER -> SQLSERVER;
+        case ORACLE -> ORACLE;
         case CLICKHOUSE -> CLICKHOUSE;
         case H2, MYSQL, POSTGRES, STARROCKS -> COMMON;
       };
+    }
+  }
+
+  // 程序包（如 DBMS_XMLGEN）会自行执行 SQL，URI 类型会访问外部地址。
+  private static final class OracleCalls extends RestrictedCalls {
+    private static final Set<String> URI_TYPES =
+        Set.of("DBURITYPE", "HTTPURITYPE", "XDBURITYPE", "URIFACTORY", "SYS_DBURIGEN", "XMLQUERY");
+
+    @Override
+    public Void visit(SqlCall call) {
+      if (call.getOperator() instanceof SqlFunction f) {
+        SqlIdentifier id = f.getSqlIdentifier();
+        if (id != null && id.names.size() > 1
+            || URI_TYPES.contains(f.getName().toUpperCase(Locale.ROOT))) {
+          throw sqlError("SQL 不能调用程序包或读取外部地址的函数 " + f.getName());
+        }
+      }
+      return super.visit(call);
     }
   }
 

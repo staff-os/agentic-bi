@@ -49,7 +49,8 @@ public final class SemanticSearch {
       double score) {}
 
   /** Searches with {@code text} as one term (exact or contains). */
-  public List<Hit> search(SemanticModel model, String text, Scope scope) {
+  public List<Hit> search(SemanticModel all, String text, Scope scope) {
+    SemanticModel model = all.forTenant(scope.tenant());
     String q = text.trim().toLowerCase(Locale.ROOT);
     if (q.isEmpty()) {
       return List.of();
@@ -88,7 +89,8 @@ public final class SemanticSearch {
    * Finds every metric, dimension and value mentioned inside a sentence: the matched text must
    * appear in the sentence. Longer matches win over shorter ones that they contain.
    */
-  public List<Hit> mentions(SemanticModel model, String sentence, Scope scope) {
+  public List<Hit> mentions(SemanticModel all, String sentence, Scope scope) {
+    SemanticModel model = all.forTenant(scope.tenant());
     String s = sentence.toLowerCase(Locale.ROOT);
     List<Hit> hits = new ArrayList<>();
     for (Metric m : model.metrics()) {
@@ -148,7 +150,9 @@ public final class SemanticSearch {
 
   /** 指标列表只展示能够计算的默认口径，复合指标的每个依赖也必须可用。 */
   public static boolean queryable(SemanticModel model, Metric metric, Scope scope) {
-    return queryable(model, metric, scope, new java.util.HashSet<>());
+    SemanticModel own = model.forTenant(scope.tenant());
+    return own.metric(metric.key()).isPresent()
+        && queryable(own, metric, scope, new java.util.HashSet<>());
   }
 
   private static boolean queryable(

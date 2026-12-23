@@ -17,7 +17,9 @@ import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.Collection;
+import java.util.Map;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
@@ -39,7 +41,8 @@ public class SharedSemantics implements SemanticRepository {
       Collection<VerifiedQuery> verifiedQueries,
       Collection<BusinessEvent> events,
       Collection<UserMemory> userMemories,
-      Collection<RowPolicy> rowPolicies) {
+      Collection<RowPolicy> rowPolicies,
+      @Nullable Map<String, String> owners) {
     static Snapshot of(SemanticModel model) {
       return new Snapshot(
           model.version(),
@@ -53,7 +56,8 @@ public class SharedSemantics implements SemanticRepository {
           model.verifiedQueries(),
           model.events(),
           model.userMemories(),
-          model.rowPolicies());
+          model.rowPolicies(),
+          model.owners());
     }
 
     SemanticModel model() {
@@ -70,6 +74,7 @@ public class SharedSemantics implements SemanticRepository {
           .events(events)
           .userMemories(userMemories)
           .rowPolicies(rowPolicies)
+          .owners(owners == null ? Map.of() : owners)
           .build();
     }
   }
@@ -78,14 +83,26 @@ public class SharedSemantics implements SemanticRepository {
   private final JsonMapper json;
   private volatile SemanticModel current;
   private final SemanticModel base;
+  private final String editor;
   private long revision;
   private boolean ready;
 
+  /** 省略共用对象的维护方时，各租户的数据管理员都可以修改。 */
   public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json) {
+    this(base, jdbc, json, "");
+  }
+
+  public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json, String editor) {
     this.current = new InMemorySemanticRepository(base).current();
     this.base = base;
     this.jdbc = jdbc;
     this.json = json;
+    this.editor = editor;
+  }
+
+  @Override
+  public boolean mayEditShared(String tenant) {
+    return editor.isBlank() || editor.equals(tenant);
   }
 
   @Override
@@ -98,7 +115,12 @@ public class SharedSemantics implements SemanticRepository {
     return new View(revision, current, base);
   }
 
-  public record View(long revision, SemanticModel model, SemanticModel base) {}
+  public record View(long revision, SemanticModel model, SemanticModel base) {
+    /** 同一版本中该租户可以知道的部分。 */
+    public View forTenant(String tenant) {
+      return new View(revision, model.forTenant(tenant), base);
+    }
+  }
 
   @EventListener(ApplicationReadyEvent.class)
   @Order(30)
@@ -120,7 +142,11 @@ public class SharedSemantics implements SemanticRepository {
             .optional();
     if (changed.isPresent()) {
       Versioned row = changed.get();
-      current = new InMemorySemanticRepository(row.snapshot().model()).current();
+      var stored = new InMemorySemanticRepository(row.snapshot().model()).current();
+      current =
+          row.snapshot().owners() == null
+              ? new SemanticOwners(jdbc, json).assign(stored, base)
+              : stored;
       revision = row.revision();
     }
   }

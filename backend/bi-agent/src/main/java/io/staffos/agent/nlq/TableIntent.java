@@ -36,6 +36,9 @@ public final class TableIntent {
   private static final Pattern PENDING =
       Pattern.compile(
           "大于|小于|高于|低于|不少于|不足|不超过|超过|少于|多于|以上|以下|不到|等于|不止|同时满足|至少|至多|之间|[<>]|除了|剔除|不含|非本|未达|不包括|排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|占比|比重|比例|增长|下降|去重|不同|还有|、|或者|以及|和|与|及|还是|分别按");
+  private static final Pattern TIMED =
+      Pattern.compile(
+          "排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|每[日天月年]");
   private static final Pattern SUM = Pattern.compile("合计|总计|总和|求和|一共|加起来|总共|相加|加在一起|总额|共计|累加|合起来");
   private static final Pattern AVG = Pattern.compile("平均|均值|算术均");
   private static final Pattern MAX = Pattern.compile("最大|最高|最多|峰值");
@@ -128,45 +131,81 @@ public final class TableIntent {
       if (ds != null) {
         var vocabulary = TableVocabulary.build(model, ds, scope);
         if (vocabulary != null) {
-          return resolve(question, text, vocabulary, parsed);
+          ParseOutcome table = resolve(question, text, vocabulary, parsed);
+          if (table instanceof ParseOutcome.Understood u) {
+            return continued(u, parsed);
+          }
+          // 单表识别不处理时间、排名和多列，这些由常规解析给出。
+          ParseOutcome general = guard(question, text, model, parsed);
+          return general instanceof ParseOutcome.Understood ? general : unclear(table, general);
         }
       }
     }
     return guard(question, text, model, parsed);
   }
 
+  /** 常规解析能指出没读懂的是哪几个字，比单表识别的说明具体。口径没有发布时仍以单表的为准。 */
+  private static ParseOutcome unclear(ParseOutcome table, ParseOutcome general) {
+    if (!(table instanceof ParseOutcome.Clarify t)
+        || !(general instanceof ParseOutcome.Clarify g)) {
+      return table;
+    }
+    Unclear why = t.reason();
+    return why == null || why == Unclear.UNPUBLISHED || "append".equals(g.kind())
+        ? t
+        : g.because(why);
+  }
+
+  /** 两种解析读到的条件相同时，采用常规解析的问数帧，下一轮可以接着问。 */
+  private static ParseOutcome.Understood continued(
+      ParseOutcome.Understood table, ParseOutcome general) {
+    return general instanceof ParseOutcome.Understood g
+            && TableFollowUp.same(table.query(), g.query())
+        ? new ParseOutcome.Understood(
+            table.query(),
+            g.frame().withUnderstood(table.frame().understood()),
+            table.source(),
+            null,
+            table.engine())
+        : table;
+  }
+
+  /** 问题要的是平均、最大或最小，而某个指标不是这样算的。 */
   private static boolean incompatible(String text, SemanticModel model, SemanticQuery q) {
-    if (q.metrics().size() != 1
-        || !q.dimensions().isEmpty()
-        || !q.orderBy().isEmpty()
-        || !q.derived().isEmpty()) {
+    if (!q.dimensions().isEmpty() || !q.orderBy().isEmpty() || !q.derived().isEmpty()) {
       return false;
     }
-    var ref = q.metrics().getFirst();
-    var target = model.metric(ref.metric()).orElse(null);
-    if (target == null) {
-      return false;
+    String rest = text;
+    List<AggFunction> computed = new ArrayList<>();
+    for (MetricRef ref : q.metrics()) {
+      var target = model.metric(ref.metric()).orElse(null);
+      if (target == null) {
+        return false;
+      }
+      String caliber = ref.caliber() != null ? ref.caliber() : target.defaultCaliber();
+      var definition = caliber == null ? null : model.caliber(caliber).orElse(null);
+      var agg = definition == null ? null : definition.aggregation();
+      if (agg == null) {
+        return false;
+      }
+      computed.add(agg.fn());
+      rest = rest.replace(TableVocabulary.normalize(target.name()), "");
     }
-    String caliber = ref.caliber() != null ? ref.caliber() : target.defaultCaliber();
-    var definition = caliber == null ? null : model.caliber(caliber).orElse(null);
-    var agg = definition == null ? null : definition.aggregation();
-    if (agg == null) {
-      return false;
-    }
-    String rest = text.replace(TableVocabulary.normalize(target.name()), "");
+    AggFunction asked = statistic(rest);
+    return asked != null && computed.stream().anyMatch(fn -> fn != asked);
+  }
+
+  private static @Nullable AggFunction statistic(String rest) {
     if (rest.matches(".*(平均值|求平均|平均是多少|平均为多少).*")) {
-      return agg.fn() != AggFunction.AVG;
+      return AggFunction.AVG;
     }
-    if (rest.contains("最大值")) {
-      return agg.fn() != AggFunction.MAX;
+    if (rest.matches(".*(最[大高]值.*|最[高大多](是|为|有)?多少.?)")) {
+      return AggFunction.MAX;
     }
-    if (rest.contains("最小值")) {
-      return agg.fn() != AggFunction.MIN;
+    if (rest.matches(".*(最[小低]值.*|最[低小少](是|为|有)?多少.?)")) {
+      return AggFunction.MIN;
     }
-    if (rest.matches(".*(加总|求和|加起来|总和).*")) {
-      return agg.fn() != AggFunction.SUM;
-    }
-    return false;
+    return rest.matches(".*(加总|求和|加起来|总和).*") ? AggFunction.SUM : null;
   }
 
   private static ParseOutcome guard(
@@ -176,7 +215,7 @@ public final class TableIntent {
     }
     var q = u.query();
     if (incompatible(text, model, q)) {
-      return clarify(question, "统计方式与指标口径不符，请确认求和、均值或极值。");
+      return clarify(question, "统计方式与指标口径不符，请确认求和、均值或极值。", Unclear.AGGREGATION);
     }
     boolean counting = STRONG_COUNT.matcher(text).find();
     if (counting || DETAIL.matcher(text).find() && text.matches(".*(逐条|明细|逐行|逐笔).*")) {
@@ -187,7 +226,7 @@ public final class TableIntent {
         if (metric != null) {
           var id = ref.caliber() == null ? metric.defaultCaliber() : ref.caliber();
           if (id == null) {
-            return clarify(question, CLARIFY);
+            return clarify(question, CLARIFY, Unclear.UNPUBLISHED);
           }
           var c = model.caliber(id).orElse(null);
           var agg = c == null ? null : c.aggregation();
@@ -200,13 +239,13 @@ public final class TableIntent {
       if (!counting && q.detailRows()) {
         return parsed;
       }
-      return clarify(question, "请确认统计对象和粒度，当前指标不能代替要求的计数或明细。");
+      return clarify(question, "请确认统计对象和粒度，当前指标不能代替要求的计数或明细。", Unclear.AGGREGATION);
     }
     return parsed;
   }
 
-  private static ParseOutcome clarify(String question, String reason) {
-    return new ParseOutcome.Clarify(reason, "replace", question, List.of());
+  private static ParseOutcome clarify(String question, String text, Unclear reason) {
+    return new ParseOutcome.Clarify(text, "replace", question, List.of()).because(reason);
   }
 
   record Condition(Hit hit, int end, FilterNode filter) {}
@@ -222,15 +261,20 @@ public final class TableIntent {
       String question, String text, TableVocabulary dict, ParseOutcome prior) {
     var hits = dict.hits(text);
     if (hits.isEmpty() && !COUNT.matcher(text).find()) {
-      return prior instanceof ParseOutcome.Clarify ? prior : clarify(question, CLARIFY);
+      return prior instanceof ParseOutcome.Clarify c
+          ? c.because(Unclear.VALUE)
+          : clarify(question, CLARIFY, Unclear.VALUE);
     }
     var request = read(text, hits);
     if (request == null) {
-      return clarify(question, CLARIFY);
+      return clarify(question, CLARIFY, Unclear.NESTED);
     }
     String rest = request.remaining().replace("有没有", "有").replace("不好意思", "");
     if (PENDING.matcher(rest).find() || UNRESOLVED.matcher(rest).find()) {
-      return clarify(question, "有筛选、比较或时间范围尚未绑定，请明确字段和条件。");
+      return clarify(
+          question,
+          "有筛选、比较或时间范围尚未绑定，请明确字段和条件。",
+          TIMED.matcher(rest).find() ? Unclear.TIME_OR_RANK : Unclear.NESTED);
     }
     return bind(question, dict, prior, request, rest);
   }
@@ -268,24 +312,25 @@ public final class TableIntent {
           || AVG.matcher(rest).find()
           || MAX.matcher(rest).find()
           || MIN.matcher(rest).find()) {
-        return clarify(question, "请明确要计数的对象，以及是否需要去重。");
+        return clarify(question, "请明确要计数的对象，以及是否需要去重。", Unclear.AGGREGATION);
       }
       operation = AggFunction.COUNT;
     } else {
       if (requested.size() != 1 || STRONG_COUNT.matcher(rest).find()) {
-        return clarify(question, CLARIFY);
+        return clarify(
+            question, CLARIFY, requested.size() > 1 ? Unclear.SEVERAL : Unclear.AGGREGATION);
       }
       target = requested.iterator().next();
       var operations = operations(rest);
       if (operations.size() > 1 || detail && !operations.isEmpty()) {
-        return clarify(question, CLARIFY);
+        return clarify(question, CLARIFY, Unclear.AGGREGATION);
       }
       rows = operations.isEmpty();
       operation = rows ? AggFunction.SUM : operations.getFirst();
     }
     var metric = target.metric(operation);
     if (metric == null) {
-      return clarify(question, "当前数据集没有与所需统计方式对应的已发布指标。");
+      return clarify(question, "当前数据集没有与所需统计方式对应的已发布指标。", Unclear.UNPUBLISHED);
     }
     if (request.conditions().isEmpty()
         && request.values().isEmpty()
@@ -293,7 +338,7 @@ public final class TableIntent {
       if (prior instanceof ParseOutcome.Clarify) {
         return prior;
       }
-      return clarify(question, CLARIFY);
+      return clarify(question, CLARIFY, Unclear.VALUE);
     }
     return query(question, dict, request, target, metric.key(), rows, operation);
   }
@@ -305,7 +350,7 @@ public final class TableIntent {
     String label = TableVocabulary.normalize(target.name());
     String residue =
         rest.replace(label, "").replaceAll("请问|请|查询|我想知道|统计|一共|总共|个|多少|几|家|有|是|条|行|吗|呢|[?。]", "");
-    return residue.replaceAll("分别|各自|逐行|逐条|明细|总和|求和|平均值|平均|最小值|最大值|合计", "").isEmpty();
+    return residue.replaceAll("分别|各自|逐行|逐条|明细|总和|求和|平均值|平均|最小值|最大值|最[高低大小多少]|合计", "").isEmpty();
   }
 
   private static @Nullable Column entity(TableVocabulary dict, String rest) {
@@ -582,7 +627,7 @@ public final class TableIntent {
     if (detail && req.values().isEmpty()) {
       var candidates = dict.dimensions();
       if (candidates.isEmpty()) {
-        return clarify(question, "缺少可用于区分明细行的维度。");
+        return clarify(question, "缺少可用于区分明细行的维度。", Unclear.UNPUBLISHED);
       }
       var by =
           candidates.stream()

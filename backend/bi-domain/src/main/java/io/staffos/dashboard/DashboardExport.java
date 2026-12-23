@@ -131,8 +131,18 @@ final class DashboardExport {
     d.notices().forEach(n -> rows.add(row(n)));
     QueryResult r = d.result();
     boolean cut = r.rows().size() > MAX_ROWS;
+    DashboardService.PivotData pivot = d.pivot();
     if (cut || r.truncated()) {
-      rows.add(row("数据已截断，只包含前 " + Math.min(r.rows().size(), MAX_ROWS) + " 行"));
+      rows.add(
+          row(
+              "数据已截断，只包含前 "
+                  + Math.min(r.rows().size(), MAX_ROWS)
+                  + (pivot == null ? " 行" : " 个分组")
+                  + (pivot == null || pivot.summaries().isEmpty() ? "" : "，小计和合计仍按全部数据计算")));
+    }
+    if (pivot != null) {
+      crosstab(rows, PivotTable.of(r, pivot));
+      return rows;
     }
     List<OutputColumn> columns = r.columns();
     List<@Nullable Object> header = new ArrayList<>();
@@ -155,6 +165,23 @@ final class DashboardExport {
       rows.add(line);
     }
     return rows;
+  }
+
+  /** 与页面相同的行列，小计和合计为重算结果。 */
+  private static void crosstab(List<List<@Nullable Object>> rows, PivotTable t) {
+    if (t.cut()) {
+      rows.add(row("列维度只包含前 " + PivotTable.MAX_COLUMNS + " 个取值"));
+    }
+    List<@Nullable Object> header = new ArrayList<>();
+    header.add(t.corner());
+    header.addAll(t.headers());
+    rows.add(header);
+    for (PivotTable.Line line : t.lines()) {
+      List<@Nullable Object> out = new ArrayList<>();
+      out.add(line.label());
+      out.addAll(line.values());
+      rows.add(out);
+    }
   }
 
   private static String notes(WidgetData d, SemanticModel model) {

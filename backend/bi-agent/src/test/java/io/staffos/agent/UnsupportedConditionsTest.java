@@ -48,7 +48,6 @@ class UnsupportedConditionsTest {
     "本季度GMV环比, 本季度GMV同比",
     "本季度GMV比上季度, 本季度GMV同比",
     "本季度GMV涨了多少, 本季度GMV同比",
-    "11月1日到11月20日GMV环比, 11月1日到11月20日GMV同比",
     "上周工作日的GMV, 上周的GMV",
     "11月比9月GMV涨了多少, 11月GMV涨了多少",
     "上周其他渠道的GMV, 上周渠道的GMV",
@@ -105,6 +104,19 @@ class UnsupportedConditionsTest {
     "上周GMV按小时, 上周GMV",
     "上周GMV，自营, 上周GMV",
     "上周GMV，移动端, 上周GMV",
+    "上周退款金额比GMV, 上周退款金额和GMV",
+    "上周GMV-退款金额, 上周GMV和退款金额",
+    "上周GMV减退款金额, 上周GMV和退款金额",
+    "上周GMV减去退款金额, 上周GMV和退款金额",
+    "上周GMV扣掉退款金额, 上周GMV和退款金额",
+    "上周GMV+退款金额, 上周GMV和退款金额",
+    "上周GMV加退款金额, 上周GMV和退款金额",
+    "上周GMV乘以订单数, 上周GMV和订单数",
+    "上周GMV和退款金额之和, 上周GMV和退款金额",
+    "上周GMV和退款金额的差, 上周GMV和退款金额",
+    "上周GMV/订单数/退款金额, 上周GMV和订单数和退款金额",
+    "上周GMV×2, 上周GMV",
+    "上周直播GMV/全部GMV, 上周直播GMV和全部GMV",
   })
   void asksAndOffersAQuestionThatWorks(String question, String first) {
     ParseOutcome o = parse(question);
@@ -152,6 +164,11 @@ class UnsupportedConditionsTest {
         "上周期末库存件数",
         "上周GMV总额",
         "上周订单数总量",
+        "上周各渠道/省份GMV",
+        "12/1到12/7的GMV",
+        "上周GMV、订单数",
+        "上周GMV和订单数对比",
+        "上周GMV与订单数的商品情况",
       })
   void ordinaryWordsAreNotMistakenForConditions(String question) {
     assertThat(frame(question).metrics()).isNotEmpty();
@@ -168,6 +185,8 @@ class UnsupportedConditionsTest {
     "上周GMV与上上周对比, last_week, wow",
     "今年GMV同比去年, ytd, yoy",
     "本月GMV比去年, this_month, yoy",
+    "本月GMV比上月GMV多多少, this_month, mom",
+    "本周GMV比上周GMV, this_week, wow",
   })
   void theComparedPeriodIsNotThePeriodAskedFor(String question, String range, String compare) {
     QuestionFrame f = frame(question);
@@ -194,6 +213,14 @@ class UnsupportedConditionsTest {
     assertThat(unread.questions("那新客呢")).contains("按渠道拆开");
     var both = (ParseOutcome.Understood) parser.parse("也看看订单数", model, sam, turn);
     assertThat(both.frame().metrics()).containsExactly("gmv", "order_cnt");
+    for (String more : List.of("乘以订单数呢", "-退款金额", "那减去退款金额呢？")) {
+      var asked = (ParseOutcome.Clarify) parser.parse(more, model, sam, turn);
+      assertThat(asked.question()).as(more).contains("还不能直接计算");
+      var listed =
+          (ParseOutcome.Understood)
+              parser.parse(asked.questions(more).getFirst(), model, sam, turn);
+      assertThat(listed.frame().metrics()).as(more).hasSize(2).startsWith("gmv");
+    }
   }
 
   @Test

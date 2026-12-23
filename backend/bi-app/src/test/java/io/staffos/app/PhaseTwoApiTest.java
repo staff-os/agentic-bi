@@ -104,7 +104,7 @@ class PhaseTwoApiTest extends ApiTestSupport {
             + "}";
     mvc.perform(json(post(path + "/widgets"), sam, widget.replace("\"table\"", "\"bar\"")))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.message").value("计算字段只能在表格组件中展示"));
+        .andExpect(jsonPath("$.message").value("柱状图中的计算字段需要包含不分组的降序排名，并且只有 1 个维度"));
     String view = body(json(post(path + "/widgets"), sam, widget));
     String id = JsonPath.read(view, "$.draft.widgets[0].id");
     assertThat((Integer) JsonPath.read(view, "$.draft.widgets[0].query.limit")).isEqualTo(500);
@@ -145,6 +145,39 @@ class PhaseTwoApiTest extends ApiTestSupport {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.notices[0]").value("下钻后不再按「大区」展示，计算字段「大区总额」暂不显示，返回上一层后恢复"))
         .andExpect(jsonPath("$.result.columns[?(@.label == '大区总额')]").isEmpty());
+  }
+
+  @Test
+  void crosstabsOnADashboardRecomputeTotalsAndDownloadAsShown() throws Exception {
+    String sam = token("sam");
+    String boards = "/api/v1/dashboards";
+    String created = body(json(post(boards), sam, q("{'title':'交叉表'}")));
+    String path = boards + "/" + JsonPath.read(created, "$.id");
+    String widget =
+        q(
+            "{'id':'new','kind':'pivot','title':'','query':{'version':'semq/v1','metrics':['gmv'],"
+                + "'dimensions':['area','channel'],'time':{'range':{'relative':'last_week'}}},"
+                + "'pivot':{'column':'channel','total':true}}");
+    mvc.perform(json(post(path + "/widgets"), sam, widget.replace("\"channel\",", "\"category\",")))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.message").value("交叉表的列维度必须是组件已选的维度"));
+    String view = body(json(post(path + "/widgets"), sam, widget));
+    String id = JsonPath.read(view, "$.draft.widgets[0].id");
+    assertThat((Boolean) JsonPath.read(view, "$.draft.widgets[0].pivot.flipped")).isFalse();
+    body(json(put(path + "/visibility"), sam, q("{'visibility':'TENANT'}")));
+    Integer version = JsonPath.read(body(as(get(path), sam)), "$.version");
+    mvc.perform(as(post(path + "/publish?version=" + version), sam)).andExpect(status().isOk());
+
+    String alice = token("alice");
+    String data = body(json(post(path + "/widgets/" + id + "/data"), alice, "{}"));
+    assertThat((String) JsonPath.read(data, "$.pivot.column")).isEqualTo("channel");
+    assertThat(list(data, "$.pivot.summaries")).hasSize(3);
+    assertThat(data).contains("华东").doesNotContain("华南");
+    String csv =
+        body(
+            as(get("/api/v1/results/" + JsonPath.read(data, "$.result.resultId") + "/csv"), alice));
+    assertThat(csv).startsWith("大区,").contains(" · GMV", "合计 · GMV", "\n合计,");
+    assertThat(csv.lines()).hasSize(3);
   }
 
   private static double number(Map<String, Object> row, String key) {

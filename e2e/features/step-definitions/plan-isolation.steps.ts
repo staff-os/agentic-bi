@@ -30,7 +30,7 @@ Then('the inventory stop should not change the GMV plan', async function (this: 
   await expect(stock.locator('li[data-status="DONE"]')).toHaveCount(1)
   await expect(stock).toContainText('变化不显著')
   await expect(stock).not.toContainText('GMV')
-  await expect(plans.first().locator('li[data-status="DONE"]')).toHaveCount(5)
+  await expect(plans.first().locator('li[data-status="DONE"]')).toHaveCount(6)
   await expect(plans.first()).toContainText('直播推流平台故障')
   await expect(plans.first()).not.toContainText('库存')
   const pane = this.page.getByRole('complementary', { name: '研报预览' })
