@@ -140,4 +140,55 @@ class JdbcUrlsTest {
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.details()).containsEntry("field", field));
   }
+
+  @Test
+  void sqlServerUrlNamesTheDatabaseAndEncryptsByDefault() {
+    var s = settings("ms.internal", "sales", Map.of()).withDefaults(DataSourceType.SQLSERVER);
+    JdbcUrls.validate(DataSourceType.SQLSERVER, s);
+    assertThat(s.schema()).isEqualTo("dbo");
+    assertThat(s.address(DataSourceType.SQLSERVER)).isEqualTo("ms.internal:1433/sales · dbo");
+    assertThat(JdbcUrls.url(DataSourceType.SQLSERVER, s))
+        .isEqualTo(
+            "jdbc:sqlserver://ms.internal:1433;applicationName=bi-platform;databaseName=sales;"
+                + "encrypt=true;trustServerCertificate=true;loginTimeout=10");
+  }
+
+  @Test
+  void clickHouseUrlFixesTheSettingsQueriesRelyOn() {
+    var s =
+        new ConnectionSettings(
+                "ch.internal", 8443, "mart", null, "reader", SslMode.REQUIRED, 5, 4, Map.of())
+            .withDefaults(DataSourceType.CLICKHOUSE);
+    JdbcUrls.validate(DataSourceType.CLICKHOUSE, s);
+    assertThat(JdbcUrls.url(DataSourceType.CLICKHOUSE, s))
+        .startsWith("jdbc:clickhouse://ch.internal:8443/mart?")
+        .contains("ssl=true", "ssl_mode=TRUST", "connection_timeout=5000")
+        .contains("clickhouse_setting_join_use_nulls=1", "clickhouse_setting_readonly=2");
+    var plain = settings("ch.internal", "mart", Map.of()).withDefaults(DataSourceType.CLICKHOUSE);
+    assertThat(JdbcUrls.url(DataSourceType.CLICKHOUSE, plain))
+        .startsWith("jdbc:clickhouse://ch.internal:8123/mart?")
+        .contains("ssl=false");
+  }
+
+  @Test
+  void newTypesRefuseOptionsThatChangeWhoOrWhatIsTrusted() {
+    for (String param :
+        java.util.List.of("trustServerCertificate", "authentication", "socketFactoryClass")) {
+      assertInvalid(DataSourceType.SQLSERVER, null, Map.of(param, "x"), "params");
+    }
+    assertInvalid(
+        DataSourceType.CLICKHOUSE, null, Map.of("clickhouse_setting_readonly", "0"), "params");
+    assertInvalid(DataSourceType.SQLSERVER, SslMode.PREFERRED, Map.of(), "sslMode");
+    assertInvalid(DataSourceType.CLICKHOUSE, SslMode.PREFERRED, Map.of(), "sslMode");
+  }
+
+  private static void assertInvalid(
+      DataSourceType type, SslMode ssl, Map<String, String> params, String field) {
+    var s =
+        new ConnectionSettings("h", null, "db", null, "u", ssl, null, null, params)
+            .withDefaults(type);
+    assertThatThrownBy(() -> JdbcUrls.validate(type, s))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.details()).containsEntry("field", field));
+  }
 }

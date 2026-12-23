@@ -36,4 +36,30 @@ class DialectTest {
     assertThat(Dialect.of("doris")).isEqualTo(Dialect.STARROCKS);
     assertThatThrownBy(() -> Dialect.of("oracle")).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void sqlServerHasNoLimitAndNeedsWiderSums() {
+    Dialect d = Dialect.of("sqlserver");
+    assertThat(d.bucket("x", "week"))
+        .isEqualTo("DATEADD(DAY, -(DATEDIFF(DAY, '19000101', x) % 7), CAST(x AS DATE))");
+    assertThat(d.bucket("x", "month")).isEqualTo("DATEFROMPARTS(YEAR(x), MONTH(x), 1)");
+    assertThat(d.bucket("x", "quarter"))
+        .isEqualTo("DATEFROMPARTS(YEAR(x), (DATEPART(QUARTER, x) - 1) * 3 + 1, 1)");
+    assertThat(d.bucket("x", "year")).isEqualTo("DATEFROMPARTS(YEAR(x), 1, 1)");
+    assertThat(d.day("x")).isEqualTo("CAST(x AS DATE)");
+    assertThat(d.doubleType()).isEqualTo("FLOAT");
+    assertThatThrownBy(() -> d.bucket("x", "hour")).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void clickHouseKeepsNullsWhenItConverts() {
+    Dialect d = Dialect.of("clickhouse");
+    assertThat(d.bucket("x", "week")).isEqualTo("toMonday(x)");
+    assertThat(d.bucket("x", "month")).isEqualTo("toStartOfMonth(x)");
+    assertThat(d.bucket("x", "quarter")).isEqualTo("toStartOfQuarter(x)");
+    assertThat(d.bucket("x", "year")).isEqualTo("toStartOfYear(x)");
+    assertThat(d.day("x")).isEqualTo("toDate(x)");
+    assertThat(d.doubleType()).isEqualTo("Nullable(Float64)");
+    assertThatThrownBy(() -> d.bucket("x", "hour")).isInstanceOf(IllegalArgumentException.class);
+  }
 }

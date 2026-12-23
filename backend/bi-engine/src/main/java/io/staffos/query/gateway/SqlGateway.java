@@ -23,7 +23,6 @@ import java.util.Set;
 import org.apache.calcite.avatica.util.Casing;
 import org.apache.calcite.sql.SqlBasicCall;
 import org.apache.calcite.sql.SqlCall;
-import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.SqlFunction;
 import org.apache.calcite.sql.SqlIdentifier;
 import org.apache.calcite.sql.SqlJoin;
@@ -34,9 +33,6 @@ import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlWith;
 import org.apache.calcite.sql.SqlWithItem;
-import org.apache.calcite.sql.dialect.H2SqlDialect;
-import org.apache.calcite.sql.dialect.PostgresqlSqlDialect;
-import org.apache.calcite.sql.dialect.StarRocksSqlDialect;
 import org.apache.calcite.sql.fun.SqlStdOperatorTable;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
@@ -164,7 +160,7 @@ public final class SqlGateway {
     Map<String, PhysicalTable> tables = new java.util.LinkedHashMap<>();
     new TableRewriter(model, dataSource, scope, cteNames, tables).query(root);
     checkColumns(root, tables.values(), scope);
-    return root.toSqlString(dialect(dialectName)).getSql();
+    return GatewayDialects.write(root, dialectName);
   }
 
   /** Rewrites and runs SQL for the user. */
@@ -197,14 +193,6 @@ public final class SqlGateway {
         lineage,
         List.of("未经语义校验：该结果来自探索式 SQL，未使用语义层口径"),
         rewritten);
-  }
-
-  private static SqlDialect dialect(String name) {
-    return switch (name.toLowerCase(Locale.ROOT)) {
-      case "postgres", "postgresql" -> PostgresqlSqlDialect.DEFAULT;
-      case "starrocks", "doris" -> StarRocksSqlDialect.DEFAULT;
-      default -> H2SqlDialect.DEFAULT;
-    };
   }
 
   private static SqlNode parseSingleQuery(String sql) {

@@ -22,6 +22,13 @@ When('I fill in the connection form:', async function (this: BiWorld, table: Dat
   }
 })
 
+Then('the connection form should start with:', async function (this: BiWorld, table: DataTable) {
+  await form(this).getByText('高级选项').click()
+  for (const [label, value] of table.raw()) {
+    await expect(form(this).getByLabel(label ?? '', { exact: true })).toHaveValue(value ?? '')
+  }
+})
+
 When('I test the connection', async function (this: BiWorld) {
   await form(this).getByRole('button', { name: '测试连接' }).click()
 })

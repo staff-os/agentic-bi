@@ -9,9 +9,11 @@ import {
   parseParams,
   refreshResultText,
   refreshScheduleText,
+  schemaHint,
   storedPasswordFits,
   syncText,
   toDraft,
+  typeNote,
   validateForm,
   type DataSourceView,
   type SnapshotRefreshView,
@@ -25,20 +27,52 @@ const mysql: TypeView = {
   groupLabel: '关系型数据库',
   defaultPort: 3306,
   available: true,
+  direct: true,
   versions: '5.7 / 8.x',
   needsHost: true,
   supportsSchema: false,
+  sslModes: ['PREFERRED', 'REQUIRED', 'DISABLED'],
   params: ['serverTimezone'],
   grantExample: 'GRANT SELECT',
 }
-const postgres: TypeView = { ...mysql, type: 'POSTGRESQL', defaultPort: 5432, supportsSchema: true }
-const h2: TypeView = { ...mysql, type: 'H2', defaultPort: 0, needsHost: false, params: [] }
+const postgres: TypeView = {
+  ...mysql,
+  type: 'POSTGRESQL',
+  defaultPort: 5432,
+  supportsSchema: true,
+  defaultSchema: 'public',
+}
+const sqlserver: TypeView = {
+  ...postgres,
+  type: 'SQLSERVER',
+  defaultPort: 1433,
+  defaultSchema: 'dbo',
+  sslModes: ['REQUIRED', 'DISABLED'],
+}
+const h2: TypeView = {
+  ...mysql,
+  type: 'H2',
+  defaultPort: 0,
+  needsHost: false,
+  sslModes: [],
+  params: [],
+}
 
 describe('datasource forms', () => {
   it('starts from the type defaults', () => {
     expect(emptyForm(mysql)).toMatchObject({ port: '3306', schema: '', sslMode: 'PREFERRED' })
     expect(emptyForm(postgres).schema).toBe('public')
     expect(emptyForm(h2).port).toBe('')
+    expect(emptyForm(sqlserver)).toMatchObject({ port: '1433', schema: 'dbo', sslMode: 'REQUIRED' })
+  })
+
+  it('says how a type is reached', () => {
+    const snapshots = [{ key: 'stock', name: '库存' }]
+    expect(typeNote({ ...sqlserver, versions: '2016+', snapshots })).toBe('2016+')
+    expect(typeNote({ ...mysql, type: 'ORACLE', direct: false, snapshots })).toBe('导入快照')
+    expect(typeNote({ ...mysql, type: 'ORACLE', direct: false })).toBe('待管理员配置快照')
+    expect(schemaHint(postgres)).toBe('默认 public')
+    expect(schemaHint(sqlserver)).toContain('默认 dbo，须与账号的默认 Schema 一致')
   })
 
   it('builds the request body and leaves an empty password out', () => {

@@ -60,6 +60,9 @@ public final class JdbcUrls {
       if (port == null || port < 1 || port > 65_535) {
         throw invalid("port", "端口必须在 1 到 65535 之间");
       }
+      if (s.sslMode() != null && !type.sslModes().contains(s.sslMode())) {
+        throw invalid("sslMode", type.label() + " 只支持“必须加密”或“不加密”");
+      }
     }
     String database = s.database();
     if (database == null || !NAME.matcher(database).matches()) {
@@ -98,6 +101,8 @@ public final class JdbcUrls {
     return switch (type.protocol()) {
       case MYSQL -> mysql(s);
       case POSTGRESQL -> postgres(s);
+      case SQLSERVER -> sqlServer(s);
+      case CLICKHOUSE -> clickHouse(s);
       case H2 -> "jdbc:h2:mem:" + s.database() + ";IFEXISTS=TRUE";
       case NONE -> throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 暂不支持，敬请期待");
     };
@@ -127,6 +132,43 @@ public final class JdbcUrls {
       q.put("currentSchema", s.schema());
     }
     return "jdbc:postgresql://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
+  }
+
+  /** Values passed the allow-lists above, so none can hold the {@code ;} that ends a property. */
+  private static String sqlServer(ConnectionSettings s) {
+    Map<String, String> q = new LinkedHashMap<>(s.params());
+    q.putIfAbsent("applicationName", "bi-platform");
+    q.put("databaseName", String.valueOf(s.database()));
+    q.put("encrypt", String.valueOf(s.sslMode() != SslMode.DISABLED));
+    // Encrypted without checking the certificate, the same as REQUIRED on MySQL and PostgreSQL.
+    q.put("trustServerCertificate", "true");
+    q.put("loginTimeout", String.valueOf(s.timeoutSeconds()));
+    StringBuilder sb = new StringBuilder("jdbc:sqlserver://" + s.host() + ":" + s.port());
+    q.forEach((k, v) -> sb.append(';').append(k).append('=').append(v));
+    return sb.toString();
+  }
+
+  private static String clickHouse(ConnectionSettings s) {
+    Map<String, String> q = new LinkedHashMap<>(s.params());
+    boolean ssl = s.sslMode() == SslMode.REQUIRED;
+    q.put("ssl", String.valueOf(ssl));
+    if (ssl) {
+      q.put("ssl_mode", "TRUST");
+    }
+    q.put("connection_timeout", String.valueOf(s.timeoutSeconds() * 1000));
+    q.put("client_name", "bi-platform");
+    // Row limits set on a statement stop the query on the server.
+    q.put("jdbc_use_max_result_rows", "true");
+    // The SQL the platform writes expects standard behavior: unmatched joins and empty aggregates
+    // give NULL, and a name means the column before the alias.
+    q.put("clickhouse_setting_join_use_nulls", "1");
+    q.put("clickhouse_setting_aggregate_functions_null_for_empty", "1");
+    q.put("clickhouse_setting_prefer_column_name_to_alias", "1");
+    // Subqueries over Distributed tables are refused otherwise.
+    q.put("clickhouse_setting_distributed_product_mode", "global");
+    // Reads only; 2 still allows the settings above and per-query limits.
+    q.put("clickhouse_setting_readonly", "2");
+    return "jdbc:clickhouse://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
   }
 
   private static String pgSsl(SslMode mode) {

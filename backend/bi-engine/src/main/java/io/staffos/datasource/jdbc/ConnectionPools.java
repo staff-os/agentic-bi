@@ -87,6 +87,7 @@ public final class ConnectionPools implements AutoCloseable {
     c.setIdleTimeout(Duration.ofMinutes(10).toMillis());
     c.setConnectionTimeout(Duration.ofSeconds(s.timeoutSeconds()).toMillis());
     c.setInitializationFailTimeout(-1);
+    c.setConnectionInitSql(SessionCheck.initSql(target.type(), s));
     return new HikariDataSource(c);
   }
 
