@@ -62,7 +62,7 @@
 
 ## 界面设计
 
-顶部导航新增「数据权限」，仅管理员可见。页面三个子页签：数据集权限、用户与用户组、权限预览。
+入口位于左侧栏「企业 → 数据权限」，仅平台管理员可见。页面三个子页签：数据集权限、用户与用户组、权限预览。
 
 ### 数据集权限
 
@@ -96,15 +96,15 @@
   └──────────┴──────┴──────┴──────────────────────┘
 ```
 
-- 规则对话框：名称、适用对象（全员 / 选择用户和用户组）、条件列表（字段下拉只列维度和文本字段；方式「属于」+ 值标签输入，值建议来自维度取值；或「等于用户属性」+ 属性名下拉），「添加条件」。条件之间是「并且」。
+- 规则对话框：名称、适用对象（全员 / 选择用户和用户组）、条件列表（字段下拉只列维度和文本字段；方式「属于」+ 值标签输入，值建议来自维度取值；或「等于用户属性」+ 属性名下拉），「添加条件」。条件之间是「并且」。现有规则行提供「编辑」「复用」「删除」操作，支持在同一数据集内一键复用已有条件。
 - 保存带版本号，冲突时提示「已被他人修改，请刷新」。保存后提示影响：「已保存。规则立即生效，相关查询缓存已失效。」
 - 规则引用的字段不在数据集中（字段被删）时，规则标红「字段 xx 已不存在」，该规则不生效且按「无数据」处理（安全优先），保存时要求修正。
 
-### 用户与用户组
+### 用户与用户组（含部门层级与权限审批）
 
-左侧用户组：名称、成员数、授权摘要（如「大区：华南；密级 2」）。新建 / 编辑对话框：名称、说明、成员（从用户目录选择）、授予属性（属性名 + 取值标签，可多行）、授予密级（不授予 / 0–3）。
+左侧用户组/部门树：名称、层级缩进、成员数、授权摘要（如「大区：华南；密级 2」）。新建 / 编辑对话框支持选择「上级部门」（`parent_id`，子部门自动继承祖先部门的属性、最高密级、规则适用与白名单）、批量粘贴成员 ID、以及「复用部门授权」（复制已有部门的直接属性与密级）。顶部提供「部门权限审批」队列，审批普通用户在「消息 → 申请部门权限」提交的入组申请（并发版本保护）。
 
-右侧用户：用户、角色、身份源属性、所在用户组、生效属性、生效密级、最近登录。「编辑个人授权」对话框：授予属性、授予密级。删除被规则引用的用户组时拒绝，并列出引用它的数据集和规则。
+右侧用户：用户、角色、身份源属性、所在用户组、生效属性、生效密级、最近登录。「编辑个人授权」对话框：授予属性、授予密级。删除被规则或子部门引用的用户组时拒绝，并列出引用项。
 
 ### 权限预览
 
@@ -198,16 +198,17 @@ alice（华东分析师）
 
 ## 数据模型
 
-Flyway V6：
+Flyway V6（基础表）+ V19（`perm_group.parent_id` 部门层级与 `perm_request` 部门入组申请表）：
 
 ```sql
-perm_group(tenant, id, name, description, members JSON, attrs JSON, clearance NULL,
-           version, updated_by, updated_at)              -- PK (tenant, id)
+perm_group(tenant, id, parent_id NULL, name, description, members JSON, attrs JSON,
+           clearance NULL, version, updated_by, updated_at) -- PK (tenant, id)
 perm_user_grant(tenant, user_id, attrs JSON, clearance NULL, updated_by, updated_at)
-                                                         -- PK (tenant, user_id)
+                                                            -- PK (tenant, user_id)
 perm_dataset_policy(tenant, dataset, body JSON, version, updated_by, updated_at)
-                                                         -- PK (tenant, dataset)
-perm_revision(tenant, revision)                          -- PK tenant
+                                                            -- PK (tenant, dataset)
+perm_revision(tenant, revision)                             -- PK tenant
+perm_request(id, tenant, user_id, group_id, reason, status, reviewed_by, reviewed_at, ...)
 ```
 
 `perm_dataset_policy.body`：
@@ -233,13 +234,13 @@ perm_revision(tenant, revision)                          -- PK tenant
 
 ## 模块与接口
 
-新模块 `bi-permission`：用户组、个人授权、数据集权限的校验与管理，生效权限解析（`ScopeResolver` 实现），权限说明与按用户预览。引擎侧的规则模型和读取接口放在 `bi-query-engine` 的 `acl` 包，权限引擎据此生成行条件和脱敏设置。
+业务域位于 `backend/bi-domain`（`io.staffos.permission`）：用户组/部门层级、个人授权、数据集权限与入组申请的校验与管理，生效权限解析（`ScopeResolver` 实现），权限说明与按用户预览。引擎侧的规则模型与下推位于 `backend/bi-engine`（`io.staffos.query.acl`），脱敏工具位于 `backend/bi-core`（`io.staffos.common.mask`），REST 入口位于 `backend/bi-app`（`PermissionController`、`AccessRequestController`）。
 
 ```
 GET    /api/v1/permissions/datasets                    数据集列表与权限摘要
 GET    /api/v1/permissions/datasets/{key}              设置（含字段、全局策略、值建议）
 PUT    /api/v1/permissions/datasets/{key}?version=     保存
-GET    /api/v1/permissions/groups                      用户组
+GET    /api/v1/permissions/groups                      用户组/部门树
 POST   /api/v1/permissions/groups                      新建
 PUT    /api/v1/permissions/groups/{id}?version=        修改
 DELETE /api/v1/permissions/groups/{id}                 删除（被引用时 409 并列出）
@@ -249,17 +250,21 @@ GET    /api/v1/permissions/explain?user=&dataset=      权限说明
 POST   /api/v1/permissions/preview/query               以用户身份查询近 30 天 {user, dataset, metric, dimension}
 POST   /api/v1/permissions/preview/rows                以用户身份预览明细 {user, dataset}
 GET    /api/v1/permissions/capabilities                调用者能否管理数据权限（决定是否显示「数据权限」页）
+GET    /api/v1/permissions/requests/options            可申请加入的部门列表
+GET    /api/v1/permissions/requests?review=            我的申请 / 待审批队列
+POST   /api/v1/permissions/requests                    提交入组申请
+POST   /api/v1/permissions/requests/{id}?approve=      审批通过或驳回
 ```
 
 ## 实现说明
 
-- 模块：新增 `bi-permission`（用户组、个人授权、数据集策略的存储接口、生效权限计算、校验和权限预览）；规则的编译与脱敏在 `bi-query-engine` 的 `PermissionEngine` 与 `SemanticCompiler` 中，`bi-modeling` 的数据集预览和 `bi-datasource` 的表预览共用同一套脱敏方式。
-- 生效权限在请求入口计算：`JwtScopeConverter` 把令牌里的身份交给 `ScopeResolver`（即 `PermissionDirectory`），得到合并了用户组和个人授权的 Scope；看板、订阅告警和定时报告按收件人或创建人身份运行时也经过同一个解析器。审计和用户目录记录的是令牌中的原始身份。
+- 模块分布：权限编排与存储接口位于 `backend/bi-domain`（`io.staffos.permission`），规则编译与脱敏位于 `backend/bi-engine`（`PermissionEngine`、`SemanticCompiler`）与 `backend/bi-core`（`io.staffos.common.mask`），数据集预览与数据源表预览共用同一套脱敏方式。
+- 生效权限在请求入口计算：`JwtScopeConverter` / `StaffosAuthenticationFilter` 把令牌或门户会话里的身份交给 `ScopeResolver`（即 `PermissionDirectory`），得到合并了用户组（含部门树祖先）和个人授权的 Scope；看板、订阅告警和定时报告按收件人或创建人身份运行时也经过同一个解析器。审计和用户目录记录的是令牌中的原始身份。
 - 缓存：`PermissionDirectory` 按租户缓存权限快照，本节点修改后立即失效，其他节点最多 5 秒（`bi.platform.permission-recheck`）后按版本号重新加载；查询结果缓存的指纹包含该版本号和用户组，规则变更后旧结果不会被命中。行规则可以只点名某个用户，因此缓存键还包含编译后的 SQL 与参数，仅在实际行条件相同时共用结果。
 - 接口中的枚举按名称序列化：`unmatched` 取 `NONE` / `ALL`，`mask` 取 `FULL` / `KEEP_ENDS` / `FIRST_CHAR`。
 - 「保留前3后4」作用于整个取值：长度不超过 7 时整体遮盖为 `******`，否则保留首 3 位和末 4 位、中间每个字符换成 `*`（演示数据 `1380000G00` 显示为 `138***0G00`）。
-- 演示环境新增平台管理员 `ada`（角色 admin，密级 3）；dev / e2e 环境不预置任何用户组、授权或数据集规则。
-- 测试：`bi-query-engine` 新增 `DatasetPolicyTest` 12 个，`bi-common` 新增脱敏 5 个，`bi-permission` 15 个（行覆盖达标），`PermissionApiTest` 4 个接口测试，前端 `lib/permissions` 与接口客户端 8 个单元测试，端到端 3 个场景加 1 个无障碍场景（每个场景结束后经接口清空权限设置）。
+- 演示环境内置平台管理员 `ada`（角色 admin，密级 3）；dev / e2e 环境不预置任何用户组、授权或数据集规则。
+- 回归套件：`DatasetPolicyTest`、`PermissionApiTest`、`EnterpriseTest`、`PhaseFourApiTest`、前端 `permissions.test.ts` 与 `enterprise.test.ts`，以及浏览器 `@permissions`、`@phase-four`。
 
 ## 测试计划
 
@@ -268,13 +273,12 @@ GET    /api/v1/permissions/capabilities                调用者能否管理数�
 - 接口：非管理员 403；版本冲突 409；删除被引用的组 409；预览结果与目标用户本人查询一致。
 - 端到端：管理员把 alice 加入「华南支援」→ alice 问数看到华东和华南；开启渠道规则 → 成员只看到直播；预览 bob 只看到华南；脱敏字段显示为 `138****5678`；可访问性扫描。
 
-## v1 不做
+## 能力边界
 
-- 从数据源同步用户标签表。
-- 规则内 OR、规则间 AND 的可选组合；行权限的「排除」条件（不等于）。
-- 按人设置的列权限、表级权限、报表级「不区分数据权限」。
-- 规则复用（从其他数据集复制）和批量导入导出。
-- 除入组以外的权限变更审批流程。
+- 不支持从外部数据源自动同步用户标签表；
+- 不支持规则内 OR / 规则间 AND 的自定义组合，以及行权限的「排除」条件（不等于）；
+- 不支持按人单独设置列权限、表级权限或报表级「不区分数据权限」；
+- 不支持跨数据集批量复制规则及批量导入导出（同一数据集内行规则复用及部门入组申请审批已支持，见 [第四阶段](phase-four.md)）。
 
 ## 指标可见性与事件证据
 
