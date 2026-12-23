@@ -177,7 +177,7 @@ public final class FrameText {
       out.add("条件：" + limits(f, model));
     }
     if (f.by() != null) {
-      out.add("排名：" + ChangeRank.words(f) + "的前 " + f.top() + " 名（" + ChangeRank.measure(f) + "）");
+      out.add("排名：" + ChangeRank.named(f) + "的前 " + f.top() + " 名（" + ChangeRank.measure(f) + "）");
     } else if (f.top() != null) {
       out.add((f.ascending() ? "后 " : "前 ") + f.top() + " 名");
     }
@@ -271,7 +271,7 @@ public final class FrameText {
       String label =
           f.by() == null
               ? top(t, f.ascending())
-              : ChangeRank.words(f) + top(t, false) + "（" + ChangeRank.measure(f) + "）";
+              : ChangeRank.named(f) + top(t, false) + "（" + ChangeRank.measure(f) + "）";
       out.add(new Condition("top", label, "不排名"));
     }
     return out;
@@ -288,7 +288,10 @@ public final class FrameText {
     String c = f.compare();
     String calc = f.calc();
     // 「占比环比」说的是占比的变化，因此同时对比时占比放在后面。
-    boolean shareLast = c != null && QuestionFrame.SHARE.equals(calc);
+    boolean limited = ChangeRank.besides(f).findAny().isPresent();
+    boolean ranksShare =
+        Threshold.SHARE_POINTS.equals(f.by()) && !limited && f.metrics().size() == 1;
+    boolean shareLast = c != null && QuestionFrame.SHARE.equals(calc) && !ranksShare;
     String names = String.join("和", f.metrics().stream().map(m -> metricName(model, m)).toList());
     boolean ratio = QuestionFrame.RATIO.equals(calc);
     s.append(ratio ? calc(f, model) : shareLast ? names : named(names, calc));
@@ -303,9 +306,9 @@ public final class FrameText {
     if (g != null) {
       s.append(grain(g));
     }
-    boolean limited = ChangeRank.besides(f).findAny().isPresent();
     // 「GMV环比下降最多」已经说了环比，不用再写一遍。
-    boolean changes = f.by() != null && !limited && f.metrics().size() == 1 && !shareLast;
+    boolean changes =
+        f.by() != null && !limited && (ratio || f.metrics().size() == 1) && !shareLast;
     if (c != null && !changes) {
       s.append(compare(f)).append(shareLast ? "和占比" : "");
     }
@@ -365,7 +368,12 @@ public final class FrameText {
     if (t != null) {
       if (f.metrics().size() > 1 && !QuestionFrame.RATIO.equals(f.calc())
           || f.by() != null && !follows) {
-        s.append("，").append(metricName(model, f.metrics().getFirst()));
+        s.append("，")
+            .append(
+                f.by() != null && QuestionFrame.RATIO.equals(f.calc())
+                    ? calc(f, model)
+                    : metricName(model, f.metrics().getFirst()))
+            .append(Threshold.SHARE_POINTS.equals(f.by()) ? "占比" : "");
       }
       if (f.by() == null) {
         s.append(top(t, f.ascending()));

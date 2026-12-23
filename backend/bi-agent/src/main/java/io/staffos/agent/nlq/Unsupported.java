@@ -87,6 +87,10 @@ final class Unsupported {
     if (limit != null) {
       return limit;
     }
+    ParseOutcome.Clarify share = shareChange(a);
+    if (share != null) {
+      return share;
+    }
     ParseOutcome.Clarify group = group(a.question(), a.hits(), a.metrics(), model, scope);
     if (group != null) {
       return group;
@@ -240,13 +244,7 @@ final class Unsupported {
               unclear,
               List.of(new ParseOutcome.Clarify.Option(instead, instead)))
           : questions(
-              "还不能按「" + unclear + "」筛选或排序，可以先看全部：",
-              a,
-              // 比例的环比也不能计算，不能留下「环比」。
-              List.of(
-                  a.calc().ratio() != null
-                      ? a.question().replace(unclear, "")
-                      : without(a.question(), unclear)));
+              "还不能按「" + unclear + "」筛选或排序，可以先看全部：", a, List.of(without(a.question(), unclear)));
     }
     if (!a.conditions().ofChange() || a.compare() != null) {
       return null;
@@ -257,6 +255,21 @@ final class Unsupported {
     }
     against.add(new ParseOutcome.Clarify.Option("同比" + words, "同比" + words));
     return replace("「" + words + "」要和哪一期比较？", words, against);
+  }
+
+  /** 「占比的变化」没说和哪一期比。带趋势时逐期列出占比，本身就能看到变化。 */
+  private static ParseOutcome.@Nullable Clarify shareChange(Asked a) {
+    // 占比在 plain 里已经抹掉，从原句里找。
+    String words = a.calc().shareChange() ? Calculations.shareChange(a.question()) : null;
+    if (words == null || a.compare() != null || TimePhrases.grain(a.plain(), a.range()) != null) {
+      return null;
+    }
+    List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
+    if (TimePhrases.previous(a.range(), a.today()) != null) {
+      against.add(new ParseOutcome.Clarify.Option("占比环比", "占比环比"));
+    }
+    against.add(new ParseOutcome.Clarify.Option("占比同比", "占比同比"));
+    return replace("「" + words.strip() + "」要和哪一期比较？", words, against);
   }
 
   /** The question without a limit; 环比下降最多 leaves 环比, which can still be shown. */

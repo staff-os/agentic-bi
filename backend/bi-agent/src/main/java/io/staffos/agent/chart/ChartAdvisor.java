@@ -36,8 +36,8 @@ public final class ChartAdvisor {
     String by = query.orderBy().getFirst().field();
     return r.columns().stream()
         .filter(c -> c.name().equals(by))
-        .filter(c ->
-            "compare".equals(c.role()) || c.ref() != null && c.ref().startsWith("expr:change("))
+        .filter(
+            c -> "compare".equals(c.role()) || c.ref() != null && c.ref().startsWith("expr:delta("))
         .findFirst()
         .orElse(null);
   }

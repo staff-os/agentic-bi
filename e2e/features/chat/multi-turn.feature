@@ -50,6 +50,19 @@ Feature: Multi-turn question answering
     Then I should get an answer table with the column "退款金额"
 
   @question-ratio
+  Scenario: A share and a ratio say how much they changed
+    Given I am signed in as "sam"
+    When I ask "上周各渠道GMV占比环比"
+    Then I should get an answer table with the column "GMV占比 周环比"
+    And the answer should be understood as "占比"
+    When I ask "上周退款金额占GMV的比例"
+    And I ask "看环比"
+    Then I should get an answer table with the column "退款金额/GMV 周环比"
+    When I ask "上周GMV占比环比下降超过5%的渠道"
+    Then I should be told "比率的变化按百分点计算" and offered:
+      | 环比下降超过5个百分点 |
+
+  @question-ratio
   Scenario: One metric is divided by another and the ratio survives a follow-up
     Given I am signed in as "sam"
     When I ask "上周退款金额占GMV比例最高的3个省份"

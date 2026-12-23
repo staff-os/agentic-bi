@@ -361,6 +361,24 @@ describe('widget form', () => {
     expect(again?.time?.compare).toEqual(['wow'])
     expect(again?.order_by).toEqual(falling.order_by)
     expect(again?.having).toEqual(falling.having)
+    const shifted = q({
+      dimensions: [{ dimension: 'channel' }],
+      time: { range: { relative: 'last_week' }, compare: ['wow'] },
+      derived: [{ name: 'gmv_share', expr: 'share(gmv)' }],
+      having: { field: 'gmv_share_wow_diff', op: 'gt', value: 0 },
+      order_by: [{ field: 'gmv_share_wow_diff', desc: true }],
+      limit: 3,
+    })
+    const part = widgetToForm(widget('w8', { kind: 'bar', query: shifted }))
+    expect(formToWidget(part, 'w8').query).toMatchObject({
+      time: shifted.time,
+      order_by: shifted.order_by,
+      having: shifted.having,
+    })
+    const moved = formToWidget({ ...part, metrics: ['order_cnt'] }, 'w8').query
+    expect(moved?.having).toBeUndefined()
+    expect(moved?.time?.compare).toBeUndefined()
+    expect(moved?.order_by).toEqual([{ field: 'order_cnt', desc: true }])
     const ratio = widgetToForm(
       widget('w7', {
         query: q({
@@ -444,6 +462,16 @@ describe('rendering', () => {
     expect(
       kpiFigures(result([cols.gmv, cols.daily], [{ gmv: 700, gmv_daily: 100 }])),
     ).toMatchObject({ value: 100, metric: cols.daily })
+    const ratio = { ...cols.share, name: 'metric_ratio', ref: 'expr:ratio(refund, gmv)' }
+    const own = { ...cols.wow, name: 'metric_ratio_wow_diff', ref: ratio.ref }
+    expect(
+      kpiFigures(
+        result(
+          [cols.gmv, ratio, cols.wow, own],
+          [{ gmv: 100, metric_ratio: 0.2, gmv_wow: -0.1, metric_ratio_wow_diff: 0.01 }],
+        ),
+      ),
+    ).toMatchObject({ value: 0.2, change: 0.01, changeColumn: own })
     expect(kpiFigures(result([], []))).toEqual({
       value: null,
       metric: null,

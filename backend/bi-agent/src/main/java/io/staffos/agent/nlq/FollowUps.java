@@ -64,10 +64,11 @@ final class FollowUps {
       dims.clear();
     }
     String grain = grain(m, prev, range, extra);
+    String calc = listed ? null : calculation(m, prev);
     ChangeRank rank =
         listed
             ? new ChangeRank(m.top(), m.ascending(), null)
-            : ranking(m, prev, turned ? end.group() : null, metrics, model, scope);
+            : ranking(m, prev, turned ? end.group() : null, metrics, calc, model, scope);
     QuestionFrame frame =
         new QuestionFrame(
             metrics,
@@ -76,13 +77,13 @@ final class FollowUps {
             excluded,
             dims.isEmpty() && grain == null
                 ? List.of()
-                : rank.limits(limits(question, m, prev, metrics), prev, metrics),
+                : rank.limits(limits(question, m, prev, metrics), prev, metrics, calc),
             range == null ? null : range.dates(),
             range == null ? null : range.relative(),
             range == null ? null : range.n(),
             grain,
             listed ? null : comparison(m, prev, range),
-            listed ? null : calculation(m, prev),
+            calc,
             rank.top(),
             rank.top() != null && rank.ascending(),
             rank.by(),
@@ -174,10 +175,12 @@ final class FollowUps {
       QuestionFrame prev,
       @Nullable String end,
       List<String> metrics,
+      @Nullable String calc,
       SemanticModel model,
       Scope scope) {
     ChangeRank rank =
-        ChangeRank.next(m.top(), m.ascending(), m.noTop(), m.said(), prev, metrics, model, scope);
+        ChangeRank.next(
+            m.top(), m.ascending(), m.noTop(), m.said(), prev, metrics, calc, model, scope);
     if (end == null || rank.by() != null) {
       return rank;
     }
@@ -210,9 +213,8 @@ final class FollowUps {
 
   private static @Nullable String comparison(
       Mentions m, QuestionFrame prev, TimePhrases.@Nullable Range range) {
-    String calc = m.said().calc().calc();
-    if (QuestionFrame.DAILY.equals(calc) || QuestionFrame.RATIO.equals(calc)) {
-      // 日均和比例不能对比，以刚说的为准。
+    if (QuestionFrame.DAILY.equals(m.said().calc().calc())) {
+      // 日均不能对比，以刚说的为准。
       return m.said().compare();
     }
     if (m.noCompare()) {

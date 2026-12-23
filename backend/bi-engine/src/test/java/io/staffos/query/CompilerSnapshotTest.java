@@ -80,6 +80,23 @@ class CompilerSnapshotTest {
                   + "'order_by':[{'field':'metric_ratio','desc':true}],'limit':5}"
             },
             new String[] {
+              "change_of_a_share",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_share','expr':'share(gmv)'}],"
+                  + "'dimensions':['channel'],"
+                  + "'having':{'field':'gmv_share_pop_diff','op':'lt','value':-0.01},"
+                  + "'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']},"
+                  + "'order_by':[{'field':'gmv_share_pop_diff','desc':false}],'limit':3}"
+            },
+            new String[] {
+              "change_of_a_ratio",
+              "{'metrics':['refund_amount','gmv'],"
+                  + "'derived':[{'name':'metric_ratio','expr':'ratio(refund_amount, gmv)'}],"
+                  + "'dimensions':['province'],"
+                  + "'having':{'field':'metric_ratio_wow_diff','op':'gt','value':0},"
+                  + "'time':{'range':{'relative':'last_week'},'compare':['wow']},"
+                  + "'options':{'rollup':'total'}}"
+            },
+            new String[] {
               "ranked_by_amount_of_change",
               "{'metrics':['gmv','pay_cvr'],"
                   + "'derived':[{'name':'gmv_delta','expr':'delta(gmv)'}],"

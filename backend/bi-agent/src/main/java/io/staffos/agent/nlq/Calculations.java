@@ -23,7 +23,7 @@ final class Calculations {
       Pattern.compile(
           "占总(?:体|量|额|数)?的?(?:比例|比重|百分比|份额)?|占(?:了|据|到|全部|整体)?\\s*的?(?:多少|多大|几成)|占比例?|占有率|比重|份额|百分比|比例");
 
-  /** 占比的环比: the change of a share, which one query cannot give. */
+  /** 占比的环比: the change of a share, not of the metric. */
   private static final Pattern SHARE_CHANGE =
       Pattern.compile(
           "(?:" + SHARE.pattern() + ")(?:情况)?的?\\s*(?:" + Change.WORDS + "|比上|对比上|环比|同比)");
@@ -92,6 +92,17 @@ final class Calculations {
         left.toString());
   }
 
+  /** The words that ask how a share changed, e.g. 占比的变化; null when there are none. */
+  static @Nullable String shareChange(String question) {
+    Matcher m = SHARE_CHANGE.matcher(question);
+    return m.find() ? m.group() : null;
+  }
+
+  /** Whether words about a change are about the share: 占比环比下降, but not 占比超过30%且环比下降. */
+  static boolean saysShareChange(String words) {
+    return SHARE_CHANGE.matcher(words).find();
+  }
+
   static boolean saysShare(String words) {
     return SHARE.matcher(words).find();
   }
@@ -110,8 +121,14 @@ final class Calculations {
     if (said.ofMetric() && f.metrics().size() > 1) {
       return ask("这个比例还不能直接计算，可以先看原始数值：", question, model, f.calculated(null));
     }
-    if (said.shareChange()) {
-      return ask("还不能比较占比的变化，可以先看：", question, model, f.compared(null), f.calculated(null));
+    boolean part = QuestionFrame.SHARE.equals(f.calc()) || QuestionFrame.RATIO.equals(f.calc());
+    if (part && f.compare() != null && f.grain() != null) {
+      return ask(
+          "占比和比例的变化按整段时间计算，不能再按天、周、月或季度拆分，可以先看：",
+          question,
+          model,
+          f.grained(null),
+          f.compared(null));
     }
     if (QuestionFrame.RATIO.equals(f.calc())) {
       return ratio(question, f, said.ratio(), model);
@@ -171,8 +188,8 @@ final class Calculations {
       return ask(
           "「" + above + "」和「" + below + "」单位不同，没有占比。可以改为相除，或者先看原始数值：", question, model, f, listed);
     }
-    if (f.compare() != null) {
-      return ask("还不能计算比例的变化，可以先看：", question, model, f.compared(null), listed);
+    if (QuestionFrame.AMOUNT.equals(f.by())) {
+      return ask("比例的变化还不能按变化量排名，可以先看：", question, model, f.ranked(null, false));
     }
     return said != null && said.ranked()
         ? ask("还不能先按一个指标排名，再计算比例。可以先看：", question, model, f.ranked(null, false))

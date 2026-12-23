@@ -57,6 +57,17 @@ class CalculationsTest {
     "上周GMV占比超过30%的渠道, 上周按渠道的GMV占比超过30%",
     "近8周各渠道GMV占比趋势, 近8周按渠道的GMV占比周趋势",
     "上周各渠道GMV占比和环比, 上周按渠道的GMV环比和占比",
+    "上周各渠道GMV占比环比, 上周按渠道的GMV环比和占比",
+    "上个月各大区订单数占比同比, 上个月按大区的订单数同比和占比",
+    "近30天各渠道GMV占比的环比变化, 近30天按渠道的GMV环比和占比",
+    "上周各渠道GMV占比降了多少, 上周按渠道的GMV环比和占比",
+    "上周GMV占比环比下降超过1个百分点的渠道, 上周按渠道的GMV环比和占比，GMV占比环比下降超过1个百分点",
+    "上周GMV占比环比上升的渠道, 上周按渠道的GMV环比和占比，GMV占比环比为正",
+    "哪些渠道上周GMV占比环比下降了, 上周按渠道的GMV环比和占比，GMV占比环比为负",
+    "上周GMV占比超过30%且环比下降的渠道, 上周按渠道的GMV环比和占比，GMV占比超过30%，GMV环比为负",
+    "上周GMV占比环比上升最多的3个省份, 上周按省份的GMV占比环比增长最多前3名",
+    "上周GMV占比同比降幅最大的渠道, 上周按渠道的GMV占比同比下降最多前10名",
+    "近8周各渠道GMV占比变化趋势, 近8周按渠道的GMV占比周趋势",
     "上周日均订单数, 上周的日均订单数",
     "上周平均每天的GMV, 上周的日均GMV",
     "上周日均GMV超过10万的省份, 上周按省份的日均GMV超过10万",
@@ -106,7 +117,12 @@ class CalculationsTest {
 
   @ParameterizedTest
   @CsvSource({
-    "上周各渠道GMV占比环比, 上周按渠道的GMV占比",
+    "上周各渠道GMV占比的变化, 上周各渠道GMV占比环比",
+    "今年上季度各渠道GMV占比的变化, 今年上季度各渠道GMV占比同比",
+    "上周GMV占比下降的渠道, 上周GMV占比环比下降的渠道",
+    "上周GMV占比环比下降超过5%的渠道, 上周GMV占比环比下降超过5个百分点的渠道",
+    "近8周各渠道GMV占比环比趋势, 近8周按渠道的GMV环比和占比",
+    "上周各渠道转化率占比环比, 上周按渠道的支付转化率环比",
     "上周直播占GMV的比例, 上周按渠道的GMV占比",
     "上周各大区各渠道GMV占比, 上周按大区的GMV占比",
     "上周各渠道转化率占比, 上周按渠道的支付转化率",
@@ -180,6 +196,22 @@ class CalculationsTest {
     assertThat((String) last("上周日均订单数", EventType.ANSWER).get("text")).contains("订单数 ", "日均订单数 ");
     assertThat((String) last("上周GMV环比增长超过300%的省份", EventType.ANSWER).get("text"))
         .contains("没有符合数值条件的数据");
+  }
+
+  @Test
+  void answersSayHowSharesMoved() {
+    Map<String, Object> share = last("上周各渠道GMV占比环比", EventType.ANSWER);
+    assertThat((String) share.get("text"))
+        .contains("GMV占比最高的是", "GMV占比 周环比 上升最多的是「", "下降最多的是「", "个百分点");
+    Map<String, Object> top = last("上周GMV占比环比下降最多的2个渠道", EventType.ANSWER);
+    assertThat((String) top.get("text")).contains("GMV占比 周环比最低的是「", "-", "个百分点");
+    assertThat(top.get("chart")).asString().contains("gmv_share_wow_diff", "percent=true");
+    assertThat(top.get("conditions")).asString().contains("占比环比下降最多前2名（按百分点）");
+    assertThat((String) last("上周GMV除以订单数环比", EventType.ANSWER).get("text"))
+        .containsPattern("GMV/订单数 周环比 [+-][0-9.]+%");
+    assertThat(last("上周GMV环比下降最多的3个省份（按变化量）", EventType.ANSWER).get("chart"))
+        .asString()
+        .contains("gmv_delta");
   }
 
   @Test

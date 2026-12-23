@@ -56,19 +56,32 @@ record Ratio(BoundMetric numerator, BoundMetric denominator) {
         || !one.strip().replaceFirst(scale, "").equals(other.strip().replaceFirst(scale, ""));
   }
 
-  String sql(String m) {
+  /**
+   * @param suffix of the compared period's values; empty for this period
+   */
+  String sql(String m, String suffix) {
     return "("
-        + MetricBinding.value(numerator, m, "")
+        + MetricBinding.value(numerator, m, suffix)
         + " / NULLIF("
-        + MetricBinding.value(denominator, m, "")
+        + MetricBinding.value(denominator, m, suffix)
         + ", 0))";
+  }
+
+  /** Whether both metrics have the same unit, so that the result is a percentage. */
+  boolean proportion() {
+    String above = unit(numerator);
+    return !above.isEmpty() && above.equals(unit(denominator));
+  }
+
+  String label() {
+    return numerator.label() + "/" + denominator.label();
   }
 
   OutputColumn column(String name, String source) {
     String above = unit(numerator);
     String below = unit(denominator);
-    boolean share = !above.isEmpty() && above.equals(below);
-    String label = numerator.label() + "/" + denominator.label();
+    boolean share = proportion();
+    String label = label();
     if (!share && !above.isEmpty() && !below.isEmpty()) {
       label += "（" + above + "/" + below + "）";
     }

@@ -10,7 +10,7 @@
 #           grain、compare、top（any 表示不检查）、asc、not 排除的取值、having 有指标条件、
 #           calc 计算（share 占比、daily 日均、ratio 两个指标相除，m 依次为分子和分母）、limits 具体的指标条件，
 #           days 日期类型（workday 工作日、offday 休息日、holiday 法定节假日），base 同比所用的去年日期，
-#           rank 按变化排名（change 变化率或百分点、amount 变化量）。未写的条件必须不存在
+#           rank 按变化排名（change 变化率或百分点、amount 变化量、part 占比或比例的变化）。未写的条件必须不存在
 # ask       期望先澄清：first 必须出现在前 3 个选项，says 必须出现在提示里
 # refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
 #           同时写了 answer 和 ask 时，直接答对或先澄清都算正确
@@ -206,7 +206,7 @@ questions:
   - {id: ratio-09, group: 两指标比例, q: 上周GMV和订单数的比值是多少, answer: {m: [gmv, order_cnt], range: last_week, calc: ratio}}
   - {id: ratio-10, group: 两指标比例, q: 上个月GMV/订单数最低的三个渠道, answer: {m: [gmv, order_cnt], by: [channel], range: last_month, calc: ratio, top: 3, asc: true}}
   - {id: ratio-11, group: 两指标比例, q: 上周GMV占订单数的比例, ask: {says: 单位}}
-  - {id: ratio-12, group: 两指标比例, q: 上周退款金额占GMV的比例环比, ask: {says: 变化}}
+  - {id: ratio-12, group: 两指标比例, q: 上周退款金额占GMV的比例环比, answer: {m: [refund_amount, gmv], range: last_week, compare: wow, calc: ratio}}
   - {id: ratio-13, group: 两指标比例, q: 上周退款金额除以华东GMV, ask: {says: 华东}}
   - {id: ratio-14, group: 两指标比例, q: 上周支付转化率除以GMV, ask: {says: 支付转化率}}
   - {id: ratio-15, group: 两指标比例, q: 上周退款金额除以上个月GMV, ask: {}}
@@ -364,7 +364,7 @@ questions:
   - {id: calc-30, group: 计算与变化, q: 上周GMV波动超过10%的省份, ask: {says: 10%}}
   - {id: calc-31, group: 计算与变化, q: 上周各省份GMV，老板开会要用，谢谢, answer: {m: [gmv], by: [province], range: last_week}}
   - {id: calc-32, group: 计算与变化, q: 上周哪个省份GMV环比下降最多, answer: {m: [gmv], by: [province], range: last_week, compare: wow, top: any, asc: true, rank: change, limits: [gmv_wow lt 0]}}
-  - {id: calc-33, group: 计算与变化, q: 上周各渠道GMV占比的环比, ask: {}}
+  - {id: calc-33, group: 计算与变化, q: 上周各渠道GMV占比的环比, answer: {m: [gmv], by: [channel], range: last_week, compare: wow, calc: share}}
   - {id: calc-34, group: 计算与变化, q: 近30天各大区日均退款金额, answer: {m: [refund_amount], by: [area], range: last_n_days, n: 30, calc: daily}}
   - {id: calc-35, group: 计算与变化, as: east, q: 上周各省份GMV占比, answer: {m: [gmv], by: [province], range: last_week, calc: share}, only: {province: [上海, 浙江, 江苏]}}
 
@@ -484,3 +484,20 @@ questions:
   - {id: day-18, group: 节假日与工作日, as: calendar, q: 2024年国庆的GMV, ask: {}}
   - {id: day-19, group: 节假日与工作日, q: 上个月工作日的GMV, ask: {says: 工作日}}
   - {id: day-20, group: 节假日与工作日, as: calendar, q: 十一月的GMV, answer: {m: [gmv], start: 2026-11-01, end: 2026-11-30}}
+
+  # ---------------------------------------------------------------- 占比与比例的变化（支持之前标注；calc-33 和 ratio-12 随之改为直接回答）
+  - {id: part-01, group: 占比与比例的变化, q: 上个月各大区订单数占比同比, answer: {m: [order_cnt], by: [area], range: last_month, compare: yoy, calc: share}}
+  - {id: part-02, group: 占比与比例的变化, q: 上周GMV占比环比下降超过1个百分点的渠道, answer: {m: [gmv], by: [channel], range: last_week, compare: wow, calc: share, limits: [gmv_share_wow_diff lt -0.01]}}
+  - {id: part-03, group: 占比与比例的变化, q: 上周GMV占比环比上升最多的3个省份, answer: {m: [gmv], by: [province], range: last_week, compare: wow, calc: share, top: 3, rank: part, limits: [gmv_share_wow_diff gt 0]}}
+  - {id: part-04, group: 占比与比例的变化, q: 近30天退款金额占GMV的比例环比, answer: {m: [refund_amount, gmv], range: last_n_days, n: 30, compare: pop, calc: ratio}}
+  - {id: part-05, group: 占比与比例的变化, q: 上周各渠道GMV除以订单数环比, answer: {m: [gmv, order_cnt], by: [channel], range: last_week, compare: wow, calc: ratio}}
+  - {id: part-06, group: 占比与比例的变化, q: 上周退款金额占GMV比例环比上升的省份, answer: {m: [refund_amount, gmv], by: [province], range: last_week, compare: wow, calc: ratio, limits: [metric_ratio_wow_diff gt 0]}}
+  - {id: part-07, group: 占比与比例的变化, q: 上周GMV除以订单数环比下降超过10%的渠道, answer: {m: [gmv, order_cnt], by: [channel], range: last_week, compare: wow, calc: ratio, limits: [metric_ratio_wow lt -0.1]}}
+  - {id: part-08, group: 占比与比例的变化, after: [上周各渠道GMV占比], q: 环比呢, answer: {m: [gmv], by: [channel], range: last_week, compare: wow, calc: share}}
+  - {id: part-09, group: 占比与比例的变化, after: [上周各渠道退款金额占GMV的比例], q: 看环比, answer: {m: [refund_amount, gmv], by: [channel], range: last_week, compare: wow, calc: ratio}}
+  - {id: part-10, group: 占比与比例的变化, q: 上周GMV占比超过30%且环比下降的渠道, answer: {m: [gmv], by: [channel], range: last_week, compare: wow, calc: share, limits: [gmv_share gt 0.3, gmv_wow lt 0]}}
+  - {id: part-11, group: 占比与比例的变化, q: 上周GMV占比环比下降超过5%的渠道, ask: {says: 百分点}}
+  - {id: part-12, group: 占比与比例的变化, q: 上周各渠道GMV占比的变化, ask: {says: 哪一期}}
+  - {id: part-13, group: 占比与比例的变化, q: 上周各渠道转化率占比环比, ask: {says: 占比}}
+  - {id: part-14, group: 占比与比例的变化, q: 上周GMV占比环比, ask: {says: 维度}}
+  - {id: part-15, group: 占比与比例的变化, q: 近8周各渠道GMV占比环比趋势, ask: {}}

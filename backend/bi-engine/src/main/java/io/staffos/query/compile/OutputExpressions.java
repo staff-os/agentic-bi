@@ -81,6 +81,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         exprs.put(bm.column() + "_" + c + "_prev", prev);
       }
     }
+    CalculationChanges.add(q, spec, m, metrics, exprs, windows);
     if (windows.isEmpty()) {
       return new OutputExpressions(exprs, m);
     }
@@ -159,7 +160,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
       }
       Ratio ratio = Ratio.parse(d.expr(), metrics);
       if (ratio != null) {
-        exprs.put(d.name(), ratio.sql(m));
+        exprs.put(d.name(), ratio.sql(m, ""));
         continue;
       }
       Calculation c = Calculation.parse(d.expr());

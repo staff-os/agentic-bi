@@ -63,6 +63,17 @@ public final class Fmt {
     return String.format(Locale.ROOT, "%+.2f 个百分点", v * 100);
   }
 
+  /**
+   * The signed difference of two values that cannot be compared by a percentage: 百分点 for rates, the
+   * metric's own unit for anything else, e.g. 客单价.
+   */
+  public static String diff(double v, @Nullable String format) {
+    if ("percent".equals(format)) {
+      return points(v);
+    }
+    return (v > 0 ? "+" : "") + number(v, format == null ? "number" : format);
+  }
+
   public static String range(TimeRange range) {
     LocalDate start = range.start();
     LocalDate end = range.end();

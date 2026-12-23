@@ -471,7 +471,19 @@ function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
 /** The columns that say how much a metric changed since the compared period. */
 function changeColumns(metric: string, compare: string): string[] {
   if (!metric || !compare) return []
-  return [`${metric}_${compare}`, `${metric}_${compare}_diff`, `${metric}_delta`]
+  return [
+    `${metric}_${compare}`,
+    `${metric}_${compare}_diff`,
+    `${metric}_delta`,
+    `${metric}_share_${compare}_diff`,
+    `metric_ratio_${compare}`,
+    `metric_ratio_${compare}_diff`,
+  ]
+}
+
+/** The names a calculated column is used by: its own, and its change since the compared period. */
+function namesOf(d: { name: string }, compare: string): string[] {
+  return [d.name, `${d.name}_${compare}`, `${d.name}_${compare}_diff`]
 }
 
 /** Whether a condition uses one of the fields. */
@@ -563,8 +575,21 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   }
   const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
   if (f.grain && (f.kind === 'line' || f.kind === 'table')) time.grain = f.grain
+  // A calculation goes away with its metric, and so do the conditions on it.
+  const derived = f.keep?.derived ?? []
+  const gone = derived.filter((d) => {
+    const args =
+      /^(?:share|daily|vs_average|rank_top|rank_bottom|ratio|falls|rises|delta)\((.+)\)$/.exec(
+        d.expr ?? '',
+      )?.[1]
+    const used = args?.split(',').map((a) => a.trim()) ?? []
+    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
+  })
+  const goneNames = new Set(gone.flatMap((d) => namesOf(d, f.compare)))
   // 按变化筛选或排名的表格和柱状图要保留对比方式，否则条件引用的列不存在。
-  const changed = f.metrics.flatMap((m) => changeColumns(m, f.compare))
+  const changed = f.metrics
+    .flatMap((m) => changeColumns(m, f.compare))
+    .filter((c) => !goneNames.has(c))
   const changeSort = changed.includes(f.keep?.changeSort ?? '') ? f.keep?.changeSort : undefined
   if (f.compare && (f.kind === 'kpi' || changeSort || usesField(f.keep?.having, changed)))
     time.compare = [f.compare]
@@ -583,16 +608,6 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     if (f.metrics[0]) query.order_by = [{ field: f.metrics[0], desc: f.sortDesc }]
     if (f.limit) query.limit = Number(f.limit)
   }
-  // A calculation goes away with its metric, and so do the conditions on it.
-  const derived = f.keep?.derived ?? []
-  const gone = derived.filter((d) => {
-    const args =
-      /^(?:share|daily|vs_average|rank_top|rank_bottom|ratio|falls|rises|delta)\((.+)\)$/.exec(
-        d.expr ?? '',
-      )?.[1]
-    const used = args?.split(',').map((a) => a.trim()) ?? []
-    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
-  })
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
   // 展示两个指标的比例时，按比例排序，而不是按分子。
@@ -600,7 +615,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   if (ratio?.name && query.order_by) query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
   if (changeSort && query.order_by) query.order_by = [{ field: changeSort, desc: f.sortDesc }]
   if (f.keep?.having) {
-    const having = withoutFields(f.keep.having, new Set(gone.map((d) => d.name)))
+    const having = withoutFields(f.keep.having, goneNames)
     if (having) query.having = having
   }
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
@@ -612,6 +627,14 @@ export function askedColumns(columns: Column[]): Column[] {
     (c) => c.role === 'derived' && /^expr:(?:share|daily|ratio)\(/.test(c.ref ?? ''),
   )
   return calculated.length ? calculated : columns.filter((c) => c.role === 'metric')
+}
+
+/** How much what a result is about changed: a ratio's own change rather than its metrics'. */
+export function askedChanges(columns: Column[]): Column[] {
+  const changes = columns.filter((c) => c.role === 'compare')
+  const asked = new Set(askedColumns(columns).map((c) => c.ref))
+  const own = changes.filter((c) => c.ref && asked.has(c.ref))
+  return own.length ? own : changes
 }
 
 /** The chart drawn for a widget's result. */
@@ -655,7 +678,7 @@ export function kpiFigures(result: QueryResult): {
 } {
   const row = result.rows.at(0) ?? {}
   const metric = askedColumns(result.columns)[0] ?? null
-  const changeColumn = result.columns.find((c) => c.role === 'compare') ?? null
+  const changeColumn = askedChanges(result.columns)[0] ?? null
   return {
     value: metric ? row[metric.name] : null,
     metric,

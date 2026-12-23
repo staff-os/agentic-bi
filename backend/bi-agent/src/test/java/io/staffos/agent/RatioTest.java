@@ -96,6 +96,15 @@ class RatioTest {
     "近8周各渠道退款金额占GMV比例超过5%趋势, 近8周按渠道的退款金额除以GMV周趋势，退款金额除以GMV超过5%",
     "上周华东退款金额除以GMV, 上周华东的退款金额除以GMV",
     "上周GMV除以期末库存, 上周的GMV除以期末库存",
+    "上周退款金额占GMV的比例环比, 上周的退款金额除以GMV环比",
+    "上周退款金额占GMV的比例比上上周高多少, 上周的退款金额除以GMV环比",
+    "上周退款金额除以GMV同比, 上周的退款金额除以GMV同比",
+    "近30天各渠道GMV除以订单数环比, 近30天按渠道的GMV除以订单数环比",
+    "上周退款金额除以GMV环比下降的省份, 上周按省份的退款金额除以GMV环比，退款金额除以GMV环比为负",
+    "上周退款金额占GMV的比例环比上升超过1个百分点的渠道, 上周按渠道的退款金额除以GMV环比，退款金额除以GMV环比增长超过1个百分点",
+    "上周GMV除以订单数环比下降超过10%的渠道, 上周按渠道的GMV除以订单数环比，GMV除以订单数环比下降超过10%",
+    "上周退款金额占GMV的比例环比上升最多的3个省份, 上周按省份的退款金额除以GMV环比增长最多前3名",
+    "上周GMV除以订单数环比下降最多的渠道, 上周按渠道的GMV除以订单数环比下降最多前10名",
   })
   void aRatioReadsBackToTheSameFrame(String question, String standalone) {
     QuestionFrame f = ask(question);
@@ -115,8 +124,8 @@ class RatioTest {
       textBlock =
           """
           上周GMV占订单数的比例 | 单位不同 | 上周的GMV除以订单数
-          上周退款金额占GMV的比例环比 | 变化 | 上周的退款金额除以GMV
-          上周退款金额除以GMV同比 | 变化 | 上周的退款金额除以GMV
+          上周退款金额占GMV比例环比上升超过5%的渠道 | 百分点 | 上周退款金额占GMV比例环比上升超过5个百分点的渠道
+          近8周退款金额除以GMV环比趋势 | 整段时间 | 近8周的退款金额除以GMV环比
           上周退款金额除以华东GMV | 华东 | 上周的退款金额
           上周退款金额占华东GMV的比例 | 华东 | 上周的退款金额
           上周华东退款金额除以华南GMV | 华南 | 上周华东的退款金额
@@ -152,9 +161,7 @@ class RatioTest {
         "上周日均退款金额除以GMV",
         "上周直播GMV/全部GMV",
         "上周退款金额占新客GMV的比例",
-        "上周退款金额除以GMV环比下降的省份",
         "上周GMV和退款金额除以订单数",
-        "上周退款金额占GMV的比例比上上周高多少",
       })
   void otherArithmeticIsNeverHalfAnswered(String question) {
     ParseOutcome o = parser.parse(question, F.semantics.current(), sam);
@@ -177,8 +184,12 @@ class RatioTest {
     assertThat(text(then(week, "不看比例"))).isEqualTo("上周按渠道的退款金额和GMV");
     assertThat(text(then(week, "换成订单数"))).isEqualTo("上周按渠道的订单数");
     assertThat(text(then(week, "换成GMV和订单数"))).isEqualTo("上周按渠道的GMV和订单数");
-    // 比例的变化还不能计算，不能悄悄换成两个指标各自的环比。
-    assertThat(next(week, "看环比")).isInstanceOf(ParseOutcome.Clarify.class);
+    assertThat(text(then(week, "看环比"))).isEqualTo("上周按渠道的退款金额除以GMV环比");
+    QuestionFrame moved = ask("上周退款金额占GMV的比例环比上升最多的3个省份");
+    assertThat(text(then(moved, "前5名"))).isEqualTo("上周按省份的退款金额除以GMV环比增长最多前5名");
+    assertThat(text(then(moved, "换成订单数"))).isEqualTo("上周按省份的订单数环比增长最多前3名");
+    assertThat(next(ask("上周GMV除以订单数环比下降最多的渠道"), "按变化量")).isInstanceOf(ParseOutcome.Clarify.class);
+    assertThat(text(then(ask("上周GMV环比"), "除以订单数呢"))).isEqualTo("上周的GMV除以订单数环比");
     // 上一轮已经有两个指标时，说不清除哪一个。
     assertThat(next(ask("上周GMV和退款金额"), "除以订单数呢")).isInstanceOf(ParseOutcome.Clarify.class);
   }

@@ -282,6 +282,12 @@ final class Scorer {
         }
       }
     }
+    if ("part".equals(want.rank())) {
+      return ("ratio".equals(want.calc()) ? "metric_ratio" : metric + "_share")
+          + "_"
+          + want.compare()
+          + "_diff";
+    }
     // 比率的变化以百分点表示，列名以 _diff 结尾。
     return metric + "_" + want.compare() + (metric.equals("pay_cvr") ? "_diff" : "");
   }

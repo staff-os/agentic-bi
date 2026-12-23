@@ -82,7 +82,8 @@ public record QuestionFrame(
     excluded = io.staffos.common.Copies.map(excluded);
     String kept = RATIO.equals(calc) && metrics.size() != 2 ? null : calc;
     calc = kept;
-    if (by != null && compare == null) {
+    if (by != null
+        && (compare == null || Threshold.SHARE_POINTS.equals(by) && !SHARE.equals(kept))) {
       // 不再对比后，按变化的排名也不成立，不能悄悄改成按指标值排名。
       top = null;
       ascending = false;
@@ -362,15 +363,20 @@ public record QuestionFrame(
     return out;
   }
 
+  /** What a change is about: the ratio when there is one, else the first metric. */
+  String changing() {
+    return RATIO.equals(calc) ? RATIO_COLUMN : metrics.getFirst();
+  }
+
   /** The column a ranking goes by. */
   private String ranking() {
     if (AMOUNT.equals(by)) {
       return amount(metrics.getFirst()).name();
     }
     if (by != null) {
-      return new Threshold(metrics.getFirst(), "lt", java.math.BigDecimal.ZERO, by).column(compare);
+      return new Threshold(changing(), "lt", java.math.BigDecimal.ZERO, by).column(compare);
     }
-    return RATIO.equals(calc) ? RATIO_COLUMN : metrics.getFirst();
+    return changing();
   }
 
   private static Derived amount(String metric) {
@@ -653,8 +659,9 @@ public record QuestionFrame(
     if (field.equals(amount(metric).name()) && q.derived().contains(amount(metric))) {
       return AMOUNT;
     }
-    for (String kind : List.of(Threshold.CHANGE, Threshold.POINTS)) {
-      Threshold t = new Threshold(metric, "lt", java.math.BigDecimal.ZERO, kind);
+    String changing = RATIO.equals(calc(q)) ? RATIO_COLUMN : metric;
+    for (String kind : List.of(Threshold.CHANGE, Threshold.POINTS, Threshold.SHARE_POINTS)) {
+      Threshold t = new Threshold(changing, "lt", java.math.BigDecimal.ZERO, kind);
       if (field.equals(t.column(time.compare().getFirst()))) {
         return kind;
       }

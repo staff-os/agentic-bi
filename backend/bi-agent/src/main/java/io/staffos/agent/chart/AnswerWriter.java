@@ -129,13 +129,7 @@ public final class AnswerWriter {
           .forEach(c -> {
             Object v = row.get(c.name());
             if (v instanceof Number n) {
-              sb.append("，")
-                  .append(c.label())
-                  .append(" ")
-                  .append(
-                      c.name().endsWith("_diff")
-                          ? Fmt.points(n.doubleValue())
-                          : Fmt.change(n.doubleValue()));
+              sb.append("，").append(c.label()).append(" ").append(value(n, c));
             }
           });
       return sb.append("。").toString();
@@ -156,13 +150,49 @@ public final class AnswerWriter {
     }
     Map<String, Object> best = peak.get();
     return String.format(
-        "共 %d 个%s，%s%s的是「%s」（%s）。",
-        r.rowCount(),
-        d.label(),
-        m.label(),
-        lowest ? "最低" : "最高",
-        java.util.Objects.toString(best.get(d.name()), "未分类"),
-        value(best.get(m.name()), m));
+            "共 %d 个%s，%s%s的是「%s」（%s）。",
+            r.rowCount(),
+            d.label(),
+            m.label(),
+            lowest ? "最低" : "最高",
+            java.util.Objects.toString(best.get(d.name()), "未分类"),
+            value(best.get(m.name()), m))
+        + (change == null ? moved(r, d) : "");
+  }
+
+  /** 占比或比例和上一期相比，写明上升和下降最多的分组。 */
+  private static String moved(QueryResult r, OutputColumn d) {
+    OutputColumn change =
+        r.columns().stream()
+            .filter(c -> "compare".equals(c.role()))
+            .filter(c -> c.ref() != null && c.ref().startsWith("expr:"))
+            .findFirst()
+            .orElse(null);
+    if (change == null) {
+      return "";
+    }
+    List<String> parts = new java.util.ArrayList<>();
+    for (boolean lowest : List.of(false, true)) {
+      end(r.rows(), change, lowest)
+          .filter(row -> {
+            double v = ((Number) row.get(change.name())).doubleValue();
+            return lowest ? v < 0 : v > 0;
+          })
+          .ifPresent(row ->
+              parts.add(
+                  (lowest ? "下降" : "上升")
+                      + "最多的是「"
+                      + java.util.Objects.toString(row.get(d.name()), "未分类")
+                      + "」（"
+                      + value(row.get(change.name()), change)
+                      + "）"));
+    }
+    if (parts.isEmpty()) {
+      return r.rows().stream().allMatch(row -> row.get(change.name()) == null)
+          ? change.label() + " 无法计算：对比期没有数据。"
+          : "";
+    }
+    return change.label() + " " + String.join("，", parts) + "。";
   }
 
   /** 数值最高或最低的一行，没有数值的行不参与。 */
@@ -216,7 +246,9 @@ public final class AnswerWriter {
 
   private static String value(Object v, OutputColumn c) {
     if (v instanceof Number n && "compare".equals(c.role())) {
-      return c.name().endsWith("_diff") ? Fmt.points(n.doubleValue()) : Fmt.change(n.doubleValue());
+      return c.name().endsWith("_diff")
+          ? Fmt.diff(n.doubleValue(), c.format())
+          : Fmt.change(n.doubleValue());
     }
     return v instanceof Number n
         ? Fmt.number(n.doubleValue(), c.format() == null ? "number" : c.format())

@@ -170,6 +170,7 @@ final class Limits {
   private @Nullable String measure;
   private int at;
   private String saying = "";
+  private boolean ofShare;
 
   /**
    * @param rest the question with time phrases, metric names and exclusions blanked out; limits are
@@ -221,6 +222,7 @@ final class Limits {
       Matcher m = p.matcher(rest.toString());
       while (m.find()) {
         String metric = metricBefore(m.start());
+        ofShare = shareChanges(m, metric);
         Phrase phrase = phrase(m, metric);
         if ((phrase.change() != Change.NONE || p == DOUBLED) && WHY.matcher(question).find()) {
           // 「为什么GMV下滑超过5%」说的是现象，不是筛选。
@@ -370,7 +372,7 @@ final class Limits {
     }
     if (phrase.change() == Change.UNCLEAR
         || bothPeriods(phrase.change())
-        || ofRatio(metric) && !onSize(p, phrase)) {
+        || ofRatio(metric) && (p == BESIDE_AVERAGE || p == AVERAGE || p == RANK)) {
       return List.of();
     }
     if (p == SIGN) {
@@ -414,7 +416,6 @@ final class Limits {
     if (rank != null
         || change == Change.UNCLEAR
         || low && !signed
-        || ofRatio(metric)
         || bothPeriods(change)
         || Ranking.in(rest.substring(0, m.start()))) {
       return List.of();
@@ -428,18 +429,13 @@ final class Limits {
   }
 
   private List<Threshold> doubled(String word, String metric) {
-    if (ofRatio(metric) || bothPeriods(Change.UP) || !changeKind(metric).equals(Threshold.CHANGE)) {
+    if (bothPeriods(Change.UP) || !changeKind(metric).equals(Threshold.CHANGE)) {
       return List.of();
     }
     boolean half = word.matches("减半|腰斩");
     BigDecimal size =
         half ? new BigDecimal("-0.5") : BigDecimal.valueOf(word.matches(".*[两二2]番") ? 3 : 1);
     return List.of(new Threshold(metric, half ? "lte" : "gte", size, Threshold.CHANGE));
-  }
-
-  /** 比例只能按数值筛选，不能按变化、平均值或排名百分比筛选。 */
-  private static boolean onSize(Pattern p, Phrase phrase) {
-    return phrase.change() == Change.NONE && (p == BETWEEN || p == BEFORE || p == AFTER);
   }
 
   /** 「环比下降超过10%且同比增长」要同时比较两个时期，一次查询只能比一个。 */
@@ -519,7 +515,23 @@ final class Limits {
     return QuestionFrame.DAILY.equals(calc) ? QuestionFrame.DAILY : null;
   }
 
+  /** 「占比环比下降」说的是占比的变化。「占比超过30%且环比下降」后半句说的仍是指标。 */
+  private boolean shareChanges(Matcher m, @Nullable String metric) {
+    if (!QuestionFrame.SHARE.equals(calc)) {
+      return false;
+    }
+    String words = question.substring(metric == null ? 0 : lastEnd(m.start(), metric), m.end());
+    return Calculations.saysShareChange(
+        words.substring(Math.max(words.lastIndexOf('且'), words.lastIndexOf('，')) + 1));
+  }
+
   private String changeKind(String metric) {
+    if (ofShare) {
+      return Threshold.SHARE_POINTS;
+    }
+    if (ofRatio(metric)) {
+      return Ratio.sameUnit(metrics, model) ? Threshold.POINTS : Threshold.CHANGE;
+    }
     return Additive.changesInPoints(metric, model, scope) ? Threshold.POINTS : Threshold.CHANGE;
   }
 
@@ -551,7 +563,11 @@ final class Limits {
 
   /** 变化的单位和指标是否一致：比率的变化用百分点，其他指标用百分比。 */
   private boolean fitsChange(String sign, String metric, Phrase phrase) {
-    boolean inPoints = changeKind(metric).equals(Threshold.POINTS);
+    boolean inPoints = !changeKind(metric).equals(Threshold.CHANGE);
+    if (inPoints && !ofShare && !percent(metric)) {
+      // 客单价这类有单位的复合指标，变化以元计，百分比和百分点都对不上。
+      return false;
+    }
     if (inPoints && sign.matches("[%％]") && instead == null) {
       // 转化率从 10% 降到 9%，是下降 1 个百分点，也是下降 10%。
       instead = phrase.text().replaceAll("\\s*[%％]", "个百分点");
@@ -577,10 +593,11 @@ final class Limits {
     Matcher m = MOVED.matcher(rest.toString());
     while (m.find()) {
       String metric = metricBefore(m.start());
+      ofShare = shareChanges(m, metric);
       if (metric != null && picksGroups(m) && !changes(metric)) {
         Change change = Change.of(m.group());
         List<Threshold> read = new ArrayList<>();
-        if (change != Change.UNCLEAR && !bothPeriods(change) && !ofRatio(metric)) {
+        if (change != Change.UNCLEAR && !bothPeriods(change)) {
           listedBefore(m.start())
               .reversed()
               .forEach(x -> read.add(Change.moved(x, changeKind(x), change == Change.DOWN)));
@@ -593,7 +610,8 @@ final class Limits {
 
   /** Whether the question already limits how a metric changes; 下降超过10% says more than 下降. */
   private boolean changes(String metric) {
-    return found.stream().anyMatch(t -> t.ofChange() && t.metric().equals(metric));
+    String kind = changeKind(metric);
+    return found.stream().anyMatch(t -> kind.equals(t.kind()) && t.metric().equals(metric));
   }
 
   /** 「各省份GMV环比下降」只是看变化，「环比下降的省份」和「哪些省份环比下降了」才是筛选。 */

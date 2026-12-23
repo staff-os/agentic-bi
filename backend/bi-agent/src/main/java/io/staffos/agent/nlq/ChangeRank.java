@@ -4,6 +4,7 @@ import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
@@ -21,6 +22,7 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
    * @param top the number the message says, or null
    * @param off whether the message takes the ranking away
    * @param metrics the metrics of the follow-up
+   * @param calc what the follow-up calculates, or null
    */
   static ChangeRank next(
       @Nullable Integer top,
@@ -29,6 +31,7 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
       Unsupported.Asked said,
       QuestionFrame prev,
       List<String> metrics,
+      @Nullable String calc,
       SemanticModel model,
       Scope scope) {
     Conditions c = said.conditions();
@@ -43,8 +46,15 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
     String by = prev.by();
     if (by != null) {
       String measure = c.measure() == null ? by : c.measure();
+      boolean points =
+          QuestionFrame.RATIO.equals(calc)
+              ? Ratio.sameUnit(metrics, model)
+              : Additive.changesInPoints(metrics.getFirst(), model, scope);
+      if (Threshold.SHARE_POINTS.equals(by) && QuestionFrame.SHARE.equals(calc)) {
+        return new ChangeRank(top == null ? prev.top() : top, prev.ascending(), by);
+      }
       by =
-          Additive.changesInPoints(metrics.getFirst(), model, scope)
+          points
               ? Threshold.POINTS
               : QuestionFrame.AMOUNT.equals(measure) ? QuestionFrame.AMOUNT : Threshold.CHANGE;
     }
@@ -52,31 +62,41 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
   }
 
   /** The limits with 「下降的」 taken over to the metric that is ranked now. */
-  List<Threshold> limits(List<Threshold> kept, QuestionFrame prev, List<String> metrics) {
+  List<Threshold> limits(
+      List<Threshold> kept, QuestionFrame prev, List<String> metrics, @Nullable String calc) {
     Threshold before = moved(prev);
     if (by == null || before == null || !prev.thresholds().contains(before)) {
       return kept;
     }
-    String metric = metrics.getFirst();
-    if (metric.equals(before.metric())
+    String metric =
+        QuestionFrame.RATIO.equals(calc) ? QuestionFrame.RATIO_COLUMN : metrics.getFirst();
+    if (metric.equals(before.metric()) && kind(by).equals(before.kind())
         || kept.stream().anyMatch(t -> t.ofChange() && t.metric().equals(metric))) {
       return kept;
     }
-    String kind = Threshold.POINTS.equals(by) ? Threshold.POINTS : Threshold.CHANGE;
     List<Threshold> out = new ArrayList<>(kept);
-    out.addFirst(Change.moved(metric, kind, ascending));
+    out.remove(before);
+    out.addFirst(Change.moved(metric, kind(by), ascending));
     return out;
   }
 
   /** The condition 环比下降最多 implies, i.e. that the metric fell; null for other rankings. */
   static @Nullable Threshold moved(QuestionFrame f) {
     String by = f.by();
-    return by == null
-        ? null
-        : Change.moved(
-            f.metrics().getFirst(),
-            Threshold.POINTS.equals(by) ? Threshold.POINTS : Threshold.CHANGE,
-            f.ascending());
+    return by == null ? null : Change.moved(f.changing(), kind(by), f.ascending());
+  }
+
+  /** 按变化量排名时，「下降的」仍按变化率判断。 */
+  private static String kind(String by) {
+    return QuestionFrame.AMOUNT.equals(by) ? Threshold.CHANGE : by;
+  }
+
+  /** 排名所看的变化，标签里写明是占比、比例还是指标本身的变化。 */
+  static String named(QuestionFrame f) {
+    return (Threshold.SHARE_POINTS.equals(f.by())
+            ? "占比"
+            : QuestionFrame.RATIO.equals(f.calc()) ? "比例" : "")
+        + words(f);
   }
 
   /** The limits to spell out next to the ranking. */
@@ -93,7 +113,7 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
             && f.thresholds().stream()
                 .anyMatch(t ->
                     t.metric().equals(moved.metric())
-                        && t.ofChange()
+                        && Objects.equals(t.kind(), moved.kind())
                         && t.op().charAt(0) == moved.op().charAt(0)
                         && (f.ascending() ? t.value().signum() <= 0 : t.value().signum() >= 0));
     return FrameText.compare(f)
@@ -104,7 +124,7 @@ record ChangeRank(@Nullable Integer top, boolean ascending, @Nullable String by)
   static String measure(QuestionFrame f) {
     return switch (String.valueOf(f.by())) {
       case QuestionFrame.AMOUNT -> "按变化量";
-      case Threshold.POINTS -> "按百分点";
+      case Threshold.POINTS, Threshold.SHARE_POINTS -> "按百分点";
       default -> "按变化率";
     };
   }

@@ -67,6 +67,7 @@ final class OutputColumns {
                 m.metric().format()));
       }
     }
+    out.addAll(CalculationChanges.columns(q, spec, metrics));
     return out;
   }
 

@@ -19,18 +19,30 @@ final class Values {
       return String.valueOf(value);
     }
     double v = n.doubleValue();
+    if ("compare".equals(column.role()) && column.name().endsWith("_diff")) {
+      return difference(v, column);
+    }
     if ("percent".equals(column.format())
         || "%".equals(column.unit())
-        || ("compare".equals(column.role()) && !column.name().endsWith("_diff"))) {
+        || "compare".equals(column.role())) {
       return percent(v);
-    }
-    if (column.name().endsWith("_diff")) {
-      return (v >= 0 ? "+" : "") + fixed(v * 100) + "pp";
     }
     if ("currency".equals(column.format()) || "CNY".equals(column.unit())) {
       return money(v);
     }
     return number(v);
+  }
+
+  /** 比率的变化是百分点，客单价这类带单位的指标是差额。 */
+  private static String difference(double v, OutputColumn column) {
+    String sign = v > 0 ? "+" : "";
+    if (column.format() == null || "percent".equals(column.format())) {
+      return sign + fixed(v * 100) + "pp";
+    }
+    return sign
+        + ("currency".equals(column.format()) || "CNY".equals(column.unit())
+            ? money(v)
+            : number(v));
   }
 
   static String percent(double rate) {

@@ -36,7 +36,12 @@ describe('formatCell', () => {
     expect(formatCell(12.5, col('gmv', { format: 'currency' }))).toBe('¥12.50')
     expect(formatCell(0.0312, col('pay_cvr', { format: 'percent' }))).toBe('3.12%')
     expect(formatCell(-0.1, col('gmv_wow'))).toBe('-10.00%')
-    expect(formatCell(0.002, col('pay_cvr_wow_diff'))).toBe('+0.20pp')
+    const diff = (value: number, extra: object = {}) =>
+      formatCell(value, col('x_wow_diff', { role: 'compare', ...extra }))
+    expect(diff(0.002)).toBe('+0.20pp')
+    expect(diff(-0.011, { format: 'percent' })).toBe('-1.10pp')
+    expect(diff(5.2, { format: 'currency' })).toBe('+¥5.20')
+    expect(diff(-3, { format: 'number' })).toBe('-3')
     expect(formatCell(1200, col('order_cnt'))).toBe('1,200')
     expect(formatCell(1.234, col('x'))).toBe('1.23')
     expect(formatCell(null, col('x'))).toBe('—')
