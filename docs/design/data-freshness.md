@@ -207,7 +207,7 @@ GET  /api/v1/datasources/{key}/sync-schedule       定时同步设置与上次�
 PUT  /api/v1/datasources/{key}/sync-schedule       {enabled, time, frequency, everyHours, weekday}
 ```
 
-`frequency` 为 `HOURLY`、`DAILY` 或 `WEEKLY`，缺省为每天，`weekday` 以 1 表示周一。V27 为 `datasource_sync_schedule` 增加周期字段，新增 `data_source_sync`（最近一次同步）和 `data_source_health`（连续检查失败）。
+`frequency` 为 `HOURLY`、`DAILY` 或 `WEEKLY`，缺省为每天，`weekday` 以 1 表示周一。V28 为 `datasource_sync_schedule` 增加周期字段，新增 `data_source_sync`（最近一次同步）和 `data_source_health`（连续检查失败）。
 
 审计：`freshness.check`、`freshness.updated`、`datasource.sync-schedule.update`；定时同步的结果记在同步设置上（上次运行时间、成败和变化摘要），数据源页可见。
 

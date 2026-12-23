@@ -98,4 +98,37 @@ class SqlGatewayTest {
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.UNSAFE_SQL));
   }
+
+  private static String rewriteFor(String dialect, String sql) {
+    return new SqlGateway(
+            new io.staffos.semantic.service.InMemorySemanticRepository(
+                CompilerSnapshotTest.withDialect(F.semantics.current(), dialect)),
+            F.permissions,
+            null,
+            null,
+            null)
+        .rewrite(sql, "warehouse", DemoModel.analyst("e", "华东"))
+        .replaceAll("\\s+", " ");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"mysql", "starrocks", "clickhouse"})
+  void aBackslashCannotEndATextEarly(String dialect) {
+    // Read as an escape, the backslash would hide the quote and run the second text as SQL.
+    String sql =
+        rewriteFor(
+            dialect, "SELECT area FROM dim_region WHERE area = 'a\\' AND area = ' OR 1=1 -- '");
+    assertThat(sql).contains("= 'a\\\\' AND").contains("`area` IN ('华东')");
+  }
+
+  @Test
+  void sqlServerKeepsTheLimitAndUnicodeText() {
+    String sql = rewriteFor("sqlserver", "SELECT area FROM dim_region ORDER BY area DESC LIMIT 5");
+    assertThat(sql)
+        .contains("[area] IN (N'华东')")
+        .endsWith("ORDER BY [area] DESC OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY");
+    assertThatThrownBy(() -> rewriteFor("sqlserver", "SELECT area FROM dim_region LIMIT 5"))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.UNSAFE_SQL));
+  }
 }

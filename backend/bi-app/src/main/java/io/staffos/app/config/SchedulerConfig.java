@@ -2,7 +2,12 @@ package io.staffos.app.config;
 
 import io.staffos.agent.AgentService;
 import io.staffos.agent.SkillRun;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
 import io.staffos.common.ScopeResolver;
+import io.staffos.governance.security.LocalAccount;
+import io.staffos.governance.security.LocalAccountStore;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.ReviewResult;
@@ -28,13 +33,16 @@ public class SchedulerConfig {
       AgentService agent,
       DeliveryChannel channel,
       ScopeResolver grants,
-      ReportScheduler.Store store) {
+      ReportScheduler.Store store,
+      LocalAccountStore accounts) {
     return new ReportScheduler(
         clock,
         schedule -> {
           SkillRun run =
               agent.runSkill(
-                  schedule.skill(), schedule.variables(), grants.resolve(schedule.owner()));
+                  schedule.skill(),
+                  schedule.variables(),
+                  grants.resolve(current(accounts, schedule.owner())));
           AnalysisReport report = run.report();
           ReviewResult review = run.review();
           if (report == null || review == null) {
@@ -53,6 +61,18 @@ public class SchedulerConfig {
         },
         channel,
         store);
+  }
+
+  /** The owner as their built-in account is now: a disabled one runs nothing, roles may differ. */
+  private static Scope current(LocalAccountStore accounts, Scope owner) {
+    LocalAccount account = accounts.findByUsername(owner.tenant(), owner.userId()).orElse(null);
+    if (account == null) {
+      return owner;
+    }
+    if (!account.enabled()) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "创建人的账号已停用");
+    }
+    return account.scope();
   }
 
   @Bean

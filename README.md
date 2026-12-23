@@ -88,6 +88,8 @@ docker compose -f docker-compose.quickstart.yml up --build
 | **`ada`** | 平台管理员 | 无行限制，拥有「数据权限」管理页（密级 3） | 配置行规则与列脱敏、**以任意用户身份模拟预览数据** |
 | **`guest`** | 访客 | 只读角色 `viewer`，仅华东公开字段（密级 0） | 体验只读权限与敏感列屏蔽 |
 
+平台管理员在「企业 → 系统管理 → 账号管理」新增、停用账号，调整角色和密级，重置密码或解除锁定。新账号使用只显示一次的临时密码，首次登录须修改。连续输错密码会暂时锁定账号。企业身份系统可通过 OIDC 接入，登录页随之出现单点登录按钮。配置与升级说明见[账号与登录](docs/design/accounts-and-sign-in.md)。
+
 ### 3 分钟体验 4 个高光场景
 
 1. **深度异动归因 + 隔离审查**：用 `sam` 登录，提问 **「为什么上周华东GMV下滑了」** → 观察 5 步 DAG 自动定位华东直播渠道下滑、关联运维事故单 `INC-2041`，并通过底部 `bi-review` 隔离审查核验。
@@ -143,7 +145,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 | 模块 | 内部包 | 职责 |
 | --- | --- | --- |
 | `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义层数据模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、检索 |
-| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询解析与编译（跨数据集、同环比、半可加、派生/复合指标）、权限注入、多方言（H2 / PostgreSQL / StarRocks）、结果缓存、Calcite SQL 网关、演示数仓；数据源连接白名单校验、AES-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询解析与编译（跨数据集、同环比、半可加、派生/复合指标）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / SQL Server / ClickHouse）、结果缓存、Calcite SQL 网关、演示数仓；数据源连接白名单校验、AES-GCM 凭据加密、只读连接池、元数据同步与表预览 |
 | `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐个核对报告中的数字与证据，编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
 | `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：意图路由、问句解析（规则 + 可选 LLM）、多轮追问与澄清、归因计划器、虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径/别名沉淀回放 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（字段推断、星型关联、计算/分组字段）、指标双人评审与口径试算、自助分析、交互看板（联动/下钻/整板导出 Excel）、按人算权订阅与告警、行列级数据权限与模拟预览、数据新鲜度探测与报告调度 |
@@ -221,6 +223,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 ## 使用第四阶段功能
 
+- SQL Server（2016+）和 ClickHouse（23.8+）可在界面上直接连接，实时查询，没有快照的行数上限，也不需要修改部署配置。SQL Server 账号的默认 Schema 须与填写的一致，ClickHouse 只支持小写表名和列名，见[直连说明](docs/design/direct-sources.md)。
 - 企业数据源提供 ClickHouse、Hive、MaxCompute、Oracle、SQL Server 和 REST API 快照导入，支持手动刷新和按来源配置的定时刷新。定时刷新失败时保留原数据，并通知数据管理员。
 - 看板订阅、告警和经营周报可推送到企业微信、钉钉、飞书与 Webhook，默认仅发送提醒。周报消息附站内链接，全文需登录后查看。
 - 支持部门层级、批量添加、申请审批和行规则复用。手机可切换对话与研报，并快速定位看板组件。
@@ -247,7 +250,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 ## 从自己的文件生成经营周报
 
-1. 在「企业 → 数据源 → 新建数据源 → Excel / CSV 上传」导入 CSV（UTF-8 或 GBK）或 Excel 文件，多个工作表时可选择其一。第一行写列名，日期使用 `YYYY-MM-DD`。在 `uploaded_data` 预览后新建数据集。
+1. 在「企业 → 数据源 → 新建数据源 → Excel / CSV 上传」导入 CSV（UTF-8 或 GBK）或 Excel 文件，多个工作表时可选择其一。第一行写列名，日期使用 `YYYY-MM-DD`，带时间时使用 `YYYY-MM-DD HH:mm:ss`。在 `uploaded_data` 预览后新建数据集。
 2. 确认业务域、时间列、维度、密级和指标，发布后在问数工作台用 `@` 选中该数据集。归因会校验指标来源并从可查询的维度中选择拆解方向。
 3. 在「我的 → 我的订阅 → 经营周报」选择摘要或维度拆解，设置指标、时间、渠道和收件人。可立即运行、暂停、恢复、删除，并按渠道查看投递状态、重试失败的消息。**周报以创建者权限生成一份报告，收件人会看到相同内容。** 看板订阅和指标告警仍按收件人分别计算。
 4. 需要实际发信时配置 `BI_SMTP_HOST`、`BI_SMTP_FROM` 等变量。未配置时邮件留在发件箱。启用前请检查历史待发记录并停用同一发件箱的外部中继。推送到企业消息渠道需由部署人员绑定机器人并设置访问地址，见[企业消息](docs/design/phase-four.md#企业消息)。
@@ -297,7 +300,9 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `bi.datasource.max-tables` / `preview-rows` | 单次同步的表数上限（默认 5000）；预览行数（默认 50） |
 | `bi.platform.warehouses` | 部署配置的内置数据源，界面只读，可测试与同步 |
 
-数据源仅对数据管理员与平台管理员开放。连接参数仅接受各类型白名单项，强制禁用 MySQL 本地文件读取、自动反序列化与多语句执行；预览仅限已同步的表且按用户密级脱敏；所有操作写入审计日志。
+数据源仅对数据管理员与平台管理员开放。连接参数仅接受各类型白名单项，强制禁用 MySQL 本地文件读取、自动反序列化与多语句执行；预览仅限已同步的表且按用户密级脱敏，尚未建模的列按列名和注释推断密级；所有操作写入审计日志。
+
+已保存的密码只用于原来的主机、端口和用户名，修改其中任一项都要重新输入密码。连接修改或删除后，各节点从下一次查询起使用新配置，正在运行的查询在原连接上执行完毕（最长保留 10 分钟）。
 
 ---
 
@@ -313,10 +318,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | --- | --- | --- |
 | 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `npm run format` | google-java-format；Prettier |
 | 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
-| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（三种方言，`-Dgolden.update=true` 重新生成）、OpenAPI 契约快照（`-Dcontract.update=true`） |
+| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（五种方言，`-Dgolden.update=true` 重新生成）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、分支 ≥ 70% |
-| 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL 数据源） |
+| 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL / SQL Server / ClickHouse 数据源） |
 | 禁止新增违规 | `node scripts/no-new-violations.mjs origin/main` | `@SuppressWarnings`、`@Disabled`、`eslint-disable`、`: any`、`@ts-*`、`@skip` 等只减不增 |
 | 端到端 | `cd e2e && npm run e2e` | Cucumber + Playwright（`@smoke` + `@core`；选中 0 个场景即失败） |
 | 无障碍 | `cd e2e && npm run e2e:accessibility` | axe WCAG 2.1 AA（含几何布局不变量校验），夜间运行 |
@@ -347,7 +352,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 - 框架升级为 Spring Boot **4.2**（Jackson 3 `tools.jackson.*`、Spring Security 7、Spring AI 2.1）；流式接口采用 Spring MVC `SseEmitter` + 虚拟线程并支持按 `Last-Event-ID` 重放。
 - 语义模型当前从 YAML 与元数据库加载，目录支持同义词、向量和关系检索；多轮问数支持可选模型消解指代，合并与澄清由规则引擎校验（不跨对话）。
-- 数据源已支持 MySQL、PostgreSQL、StarRocks、Doris（MySQL 协议）及 Excel / CSV 文件快照，其他六种外部来源可在部署时配置为快照；数据集建模支持物理表与自定义只读 SQL 主表、星型关联（主表 + 多对一 / 一对一维表），计算字段仅支持行级计算（最多 3 层引用、每数据集最多 50 个）。
+- 数据源已支持 MySQL、PostgreSQL、StarRocks、Doris（MySQL 协议）、SQL Server、ClickHouse 直连及 Excel / CSV 文件快照，Oracle、Hive、MaxCompute 和 REST API 可在部署时配置为快照；数据集建模支持物理表与自定义只读 SQL 主表、星型关联（主表 + 多对一 / 一对一维表），计算字段仅支持行级计算（最多 3 层引用、每数据集最多 50 个）。
 - 看板单板最多 30 个组件、自动排版或 12 列自由布局、自动刷新最短 5 分钟、下钻沿语义层维度层级且限 3 层、分享为站内鉴权链接，版本历史保留最近 30 版且不提供差异对比。
 - 邮件写入 `report_outbox`，可启用内置 SMTP 投递或保留外部中继；告警支持最多 5 个条件（阈值、同环比、异常波动）的全部满足或任一满足，不支持嵌套，按单维度拆分；数据权限规则间固定为 OR、条件内为 AND，支持多节点 5 秒内同步。
 - 指标管理默认由其他管理员批准，也可配置分级会签及定时生效、原子指标新建与复合指标（由原子指标构成、最多 5 个指标）；自助分析行维度最多 3 个、列维度 1 个、指标 10 个，每人最多保存 100 个分析。

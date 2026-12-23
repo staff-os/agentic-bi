@@ -24,9 +24,14 @@ export interface TypeView {
   groupLabel: string
   defaultPort: number
   available: boolean
+  /** The platform connects to it and queries it live; other types only import snapshots. */
+  direct: boolean
   versions: string
   needsHost: boolean
   supportsSchema: boolean
+  defaultSchema?: string | null
+  /** Transport security to choose from, the default first. */
+  sslModes: SslMode[]
   params: string[]
   snapshots?: { key: string; name: string }[]
   grantExample: string
@@ -252,6 +257,17 @@ export function actionLabel(action: string): string {
   return ACTION_LABEL[action] ?? action
 }
 
+/** What a type's card says below its name. */
+export function typeNote(t: TypeView): string {
+  if (t.direct) return t.versions || '可用'
+  return t.snapshots?.length ? '导入快照' : '待管理员配置快照'
+}
+
+export function schemaHint(t: TypeView): string {
+  const byDefault = `默认 ${t.defaultSchema ?? ''}`
+  return t.type === 'SQLSERVER' ? `${byDefault}，须与账号的默认 Schema 一致` : byDefault
+}
+
 export function emptyForm(type: TypeView): FormState {
   return {
     key: '',
@@ -260,10 +276,10 @@ export function emptyForm(type: TypeView): FormState {
     host: '',
     port: type.defaultPort > 0 ? String(type.defaultPort) : '',
     database: '',
-    schema: type.supportsSchema ? 'public' : '',
+    schema: type.defaultSchema ?? '',
     username: '',
     password: '',
-    sslMode: 'PREFERRED',
+    sslMode: type.sslModes[0] ?? 'PREFERRED',
     connectTimeoutSeconds: '10',
     maxPoolSize: '8',
     params: '',
@@ -363,6 +379,15 @@ export function validateForm(form: FormState, type: TypeView, editing: boolean):
     e.params = (err as Error).message
   }
   return e
+}
+
+/**
+ * Whether the form still points to the server and account the stored password belongs to. The
+ * server refuses to use it anywhere else, so it has to be typed again.
+ */
+export function storedPasswordFits(form: FormState, saved: DataSourceView): boolean {
+  const before = formFrom(saved)
+  return (['host', 'port', 'username'] as const).every((k) => form[k].trim() === before[k].trim())
 }
 
 /** Identifies what was tested, so saving needs a passing test of exactly these settings. */

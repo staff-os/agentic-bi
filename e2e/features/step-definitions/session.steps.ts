@@ -43,12 +43,12 @@ Given('I am not signed in', async function (this: BiWorld) {
   await this.page.goto('/')
 })
 
-const E2E_PASSWORD = process.env.BI_AUTH_BOOTSTRAP_PASSWORD ?? 'Admin@123456'
+export const E2E_PASSWORD = process.env.BI_AUTH_BOOTSTRAP_PASSWORD ?? 'Admin@123456'
 
 export async function signInWithPassword(w: BiWorld, user: string): Promise<void> {
   await w.page.getByLabel('账号').fill(user)
   await w.page.getByLabel('密码', { exact: true }).fill(E2E_PASSWORD)
-  await w.page.getByRole('button', { name: '登录' }).click()
+  await w.page.getByRole('button', { name: '登录', exact: true }).click()
 }
 
 Given('I am signed in as {string}', async function (this: BiWorld, user: string) {
@@ -70,7 +70,7 @@ Then('I should see the demo users to sign in with', async function (this: BiWorl
   await expect(this.page.getByRole('heading', { name: '智析 BI' })).toBeVisible()
   await expect(this.page.getByLabel('账号')).toBeVisible()
   await expect(this.page.getByLabel('密码', { exact: true })).toBeVisible()
-  await expect(this.page.getByRole('button', { name: '登录' })).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
 })
 
 When('I sign out', async function (this: BiWorld) {

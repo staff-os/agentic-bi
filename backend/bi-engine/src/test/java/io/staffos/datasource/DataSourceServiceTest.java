@@ -10,8 +10,14 @@ import io.staffos.datasource.crypto.SecretCipher;
 import io.staffos.datasource.jdbc.ConnectionPools;
 import io.staffos.datasource.jdbc.ConnectionTester;
 import io.staffos.datasource.jdbc.HostPolicy;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
@@ -20,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.sql.DataSource;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -179,6 +186,109 @@ class DataSourceServiceTest {
   }
 
   @Test
+  void theStoredPasswordIsNeverSentToAnotherServerOrAccount() throws Exception {
+    AtomicInteger contacted = new AtomicInteger();
+    try (ServerSocket server = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+      Thread.ofVirtual()
+          .start(() -> {
+            while (!server.isClosed()) {
+              try (Socket s = server.accept()) {
+                contacted.incrementAndGet();
+              } catch (IOException e) {
+                return;
+              }
+            }
+          });
+      service.create("t1", "sam", draft("seed", db, "pw"));
+      DataSourceRecord seed = store.records.get("seed");
+      ConnectionSettings saved = mysql("db.example.com", 3306, "reader");
+      store.insert(
+          new DataSourceRecord(
+              "sales",
+              "t1",
+              "销售",
+              null,
+              DataSourceType.MYSQL,
+              saved,
+              seed.secret(),
+              false,
+              Status.OK,
+              null,
+              null,
+              "sam",
+              seed.createdAt(),
+              "sam",
+              seed.updatedAt(),
+              1));
+      for (ConnectionSettings moved :
+          List.of(
+              mysql("127.0.0.1", server.getLocalPort(), "reader"),
+              mysql("db.example.com", 3307, "reader"),
+              mysql("db.example.com", 3306, "root"))) {
+        DataSourceDraft d = new DataSourceDraft(null, "销售", null, DataSourceType.MYSQL, moved, "");
+        assertInvalid(() -> service.testDraft("t1", d, "sales"), "password");
+        assertInvalid(() -> service.update("t1", "eve", "sales", d, 1), "password");
+      }
+      assertThat(contacted).hasValue(0);
+      assertThat(store.records.get("sales").settings()).isEqualTo(saved);
+      // A password typed for the new server is used as usual.
+      service.testDraft(
+          "t1",
+          new DataSourceDraft(
+              null,
+              "销售",
+              null,
+              DataSourceType.MYSQL,
+              mysql("127.0.0.1", server.getLocalPort(), "reader"),
+              "typed"),
+          "sales");
+      assertThat(contacted.get()).isPositive();
+    }
+  }
+
+  private static ConnectionSettings mysql(String host, int port, String user) {
+    return new ConnectionSettings(
+        host, port, "sales", null, user, ConnectionSettings.SslMode.DISABLED, 1, 2, Map.of());
+  }
+
+  @Test
+  void anotherNodeFollowsAChangedConnection() throws Exception {
+    service.create("t1", "sam", draft("sales", db, "pw"));
+    try (DataSourceService other = node();
+        Connection second =
+            DriverManager.getConnection(
+                "jdbc:h2:mem:" + db + "b;DATABASE_TO_LOWER=TRUE", "sa", "pw")) {
+      try (Statement s = second.createStatement()) {
+        s.execute("CREATE TABLE orders (id INT)");
+        s.execute("INSERT INTO orders VALUES (7), (8), (9)");
+      }
+      DataSource before = other.pool("sales").orElseThrow();
+      assertThat(other.pool("sales")).containsSame(before);
+      assertThat(count(before)).isEqualTo(2);
+
+      DataSourceDraft rename =
+          new DataSourceDraft(null, "改名", null, null, draft("sales", db, null).settings(), "");
+      service.update("t1", "sam", "sales", rename, 1);
+      assertThat(other.pool("sales")).containsSame(before);
+
+      service.update("t1", "sam", "sales", draft(null, db + "b", ""), 2);
+      assertThat(count(other.pool("sales").orElseThrow())).isEqualTo(3);
+
+      service.delete("t1", "sales");
+      assertThat(other.pool("sales")).isEmpty();
+    }
+  }
+
+  private static int count(DataSource pool) throws SQLException {
+    try (Connection c = pool.getConnection();
+        Statement s = c.createStatement();
+        ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM orders")) {
+      rs.next();
+      return rs.getInt(1);
+    }
+  }
+
+  @Test
   void syncReportsAddedRemovedAndChangedTables() throws Exception {
     service.create("t1", "sam", draft("sales", db, "pw"));
     try (Statement s = keepAlive.createStatement()) {
@@ -294,21 +404,24 @@ class DataSourceServiceTest {
   @Test
   void poolsAreRebuiltLazilyAfterARestart() {
     service.create("t1", "sam", draft("sales", db, "pw"));
-    DataSourceService restarted =
-        new DataSourceService(
-            store,
-            new SecretCipher(Base64.getEncoder().encodeToString(new byte[32])),
-            new ConnectionTester(new HostPolicy(List.of(), true), Clock.systemUTC()),
-            new ConnectionPools(),
-            key -> List.of(),
-            DataSourceService.Options.defaults(),
-            Clock.systemUTC());
-    try (restarted) {
+    try (DataSourceService restarted = node()) {
       assertThat(restarted.pool("sales")).isPresent();
       assertThat(restarted.pool("nope")).isEmpty();
       assertThat(restarted.types()).doesNotContain(DataSourceType.H2);
       assertThat(service.types()).contains(DataSourceType.H2);
     }
+  }
+
+  /** Another instance of the platform on the same metadata store. */
+  private DataSourceService node() {
+    return new DataSourceService(
+        store,
+        new SecretCipher(Base64.getEncoder().encodeToString(new byte[32])),
+        new ConnectionTester(new HostPolicy(List.of(), true), Clock.systemUTC()),
+        new ConnectionPools(),
+        key -> List.of(),
+        DataSourceService.Options.defaults(),
+        Clock.systemUTC());
   }
 
   private void assertInvalid(DataSourceDraft d, String field) {

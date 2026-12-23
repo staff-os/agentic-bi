@@ -85,6 +85,8 @@ Standalone deployments sign in with username and password (`POST /api/v1/auth/lo
 | **`ada`** | Platform Admin | Unrestricted + Data Permissions console (L3) | Row rules, column masking & **impersonated permission preview** |
 | **`guest`** | Viewer | Read-only, East China public fields only (L0) | Read-only viewer experience and sensitive column hiding |
 
+Platform administrators manage these accounts under **Enterprise → System → Accounts** (`企业 → 系统管理 → 账号管理`): create, disable, change roles, reset passwords and lift locks. New accounts get a one-time temporary password that must be replaced at the first sign-in, and repeated wrong passwords lock an account for a while. A company identity provider can be added through OIDC. See [Accounts and sign-in](docs/design/accounts-and-sign-in.md) (Chinese).
+
 ### 3-Minute Demo Playbook
 
 1. **Deep Attribution + Isolated Verification**: Sign in as `sam`, ask `为什么上周华东GMV下滑了`, confirm the generated plan, and watch the 5-step DAG correlate the livestreaming outage (`INC-2041`) and pass `bi-review` verification.
@@ -168,7 +170,7 @@ Administrators can test and activate a tenant-specific embedding endpoint under 
 - [x] **v1 Core Platform**: Semantic layer + `sq/1` compiler (H2 / PostgreSQL / StarRocks / Doris), multi-turn NLQ, HITL DAG attribution + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, publish history with restore to draft), dual-review metric governance, row/column security & impersonation preview, freshness monitoring & per-recipient alerts, one-click local & Docker quickstart.
 - [x] **Phase two** adds draggable dashboard grids, pages and rotation, analysis calculations (also available in dashboard tables, recalculated for each viewer) and pivot subtotals, version comparison, ownership changes and scheduled multi-stage approvals. See the [guide](docs/design/phase-two.md).
 - [x] **Phase three** adds local and pgvector retrieval, Neo4j metric relationships, an embedded Java engine for forecasts, anomalies and permutation tests, and authenticated MCP tools. See the [setup guide](docs/design/intelligence.md). Both Java and Docker deployments provide forecasting without a separate worker.
-- [x] **Phase four** adds refreshable snapshots from ClickHouse, Hive, MaxCompute, Oracle, SQL Server and REST APIs, WeCom / DingTalk / Feishu / Webhook notifications, department membership approval, and mobile chat and dashboard navigation. See the [configuration guide](docs/design/phase-four.md).
+- [x] **Phase four** adds refreshable snapshots from ClickHouse, Hive, MaxCompute, Oracle, SQL Server and REST APIs, WeCom / DingTalk / Feishu / Webhook notifications, department membership approval, and mobile chat and dashboard navigation. See the [configuration guide](docs/design/phase-four.md). SQL Server and ClickHouse can also be [connected directly](docs/design/direct-sources.md) and queried live.
 
 ---
 

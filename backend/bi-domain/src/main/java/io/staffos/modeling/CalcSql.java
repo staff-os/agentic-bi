@@ -24,9 +24,9 @@ import java.util.Set;
 import java.util.StringJoiner;
 
 /**
- * Type-checks a calculated field and translates it to SQL for one dialect ({@code h2}, {@code
- * postgres}, {@code mysql}, {@code starrocks}). Literals are written as escaped constants, fields
- * as {@code alias.column}; other calculated fields are inlined, at most {@link #MAX_INLINE} deep.
+ * Type-checks a calculated field and translates it to SQL for one {@link CalcDialect}. Literals are
+ * written as escaped constants, fields as {@code alias.column}; other calculated fields are
+ * inlined, at most {@link #MAX_INLINE} deep.
  */
 public final class CalcSql {
   /** How deep calculated fields may refer to each other. */
@@ -69,7 +69,7 @@ public final class CalcSql {
   private record Typed(String sql, Type type) {}
 
   private final DatasetSpec spec;
-  private final String dialect;
+  private final CalcDialect dialect;
   private final Deque<String> stack = new ArrayDeque<>();
   private final Set<String> uses = new LinkedHashSet<>();
   private final Set<String> refs = new LinkedHashSet<>();
@@ -78,7 +78,7 @@ public final class CalcSql {
 
   private CalcSql(DatasetSpec spec, String dialect) {
     this.spec = spec;
-    this.dialect = dialect;
+    this.dialect = CalcDialect.of(dialect);
   }
 
   /** Translates a field of the spec (calculated or not) or throws {@link CalcError}. */
@@ -91,7 +91,16 @@ public final class CalcSql {
     String sql = t.sql();
     Type type = t.type();
     if (type == Type.BOOL) {
-      sql = "CASE WHEN " + sql + " THEN '是' WHEN NOT (" + sql + ") THEN '否' END";
+      sql =
+          "CASE WHEN "
+              + sql
+              + " THEN "
+              + c.dialect.literal("是")
+              + " WHEN NOT ("
+              + sql
+              + ") THEN "
+              + c.dialect.literal("否")
+              + " END";
       type = Type.TEXT;
     }
     return new Rendered(sql, type, List.copyOf(c.uses), c.sensitivity, List.copyOf(c.refs));
@@ -129,7 +138,9 @@ public final class CalcSql {
     if (calc == null) {
       uses.add(f.alias());
       sensitivity = Math.max(sensitivity, f.sensitivity());
-      return new Typed(f.alias() + "." + f.column(), typeOf(f.dataType()));
+      String column = f.alias() + "." + f.column();
+      Type type = typeOf(f.dataType());
+      return new Typed(top ? column : dialect.column(column, f.dataType(), type), type);
     }
     if (stack.contains(f.key())) {
       throw new CalcError(0, "计算字段循环引用：" + String.join(" → ", stack) + " → " + f.key());
@@ -180,15 +191,15 @@ public final class CalcSql {
   private Typed node(Node n) {
     return switch (n) {
       case CalcExpression.Num x -> new Typed(x.value().toPlainString(), Type.NUMBER);
-      case CalcExpression.Str x -> new Typed(literal(x.value()), Type.TEXT);
-      case CalcExpression.Bool x -> new Typed(x.value() ? "TRUE" : "FALSE", Type.BOOL);
+      case CalcExpression.Str x -> new Typed(dialect.literal(x.value()), Type.TEXT);
+      case CalcExpression.Bool x -> new Typed(dialect.constant(x.value()), Type.BOOL);
       case CalcExpression.Null x -> new Typed("NULL", Type.NULL);
       case Ref x -> ref(x);
       case Unary x -> unary(x);
       case Binary x -> binary(x);
       case IsNull x ->
           new Typed(
-              "(" + node(x.operand()).sql() + (x.negated() ? " IS NOT NULL)" : " IS NULL)"),
+              "(" + value(node(x.operand())) + (x.negated() ? " IS NOT NULL)" : " IS NULL)"),
               Type.BOOL);
       case In x -> in(x);
       case Call x -> call(x);
@@ -213,7 +224,7 @@ public final class CalcSql {
     Typed t = node(u.operand());
     if (u.op().equals("NOT")) {
       need(t, Type.BOOL, u.pos(), "NOT");
-      return new Typed("(NOT " + t.sql() + ")", Type.BOOL);
+      return new Typed("(NOT " + condition(t) + ")", Type.BOOL);
     }
     need(t, Type.NUMBER, u.pos(), "负号");
     return new Typed("(-" + t.sql() + ")", Type.NUMBER);
@@ -226,7 +237,7 @@ public final class CalcSql {
       case "AND", "OR" -> {
         need(l, Type.BOOL, b.pos(), b.op());
         need(r, Type.BOOL, b.pos(), b.op());
-        return new Typed("(" + l.sql() + " " + b.op() + " " + r.sql() + ")", Type.BOOL);
+        return new Typed("(" + condition(l) + " " + b.op() + " " + condition(r) + ")", Type.BOOL);
       }
       case "+", "-", "*" -> {
         if (b.op().equals("+") && (l.type() == Type.TEXT || r.type() == Type.TEXT)) {
@@ -234,37 +245,79 @@ public final class CalcSql {
         }
         need(l, Type.NUMBER, b.pos(), b.op());
         need(r, Type.NUMBER, b.pos(), b.op());
-        return new Typed("(" + l.sql() + " " + b.op() + " " + r.sql() + ")", Type.NUMBER);
+        return new Typed(
+            "(" + dialect.number(l.sql()) + " " + b.op() + " " + dialect.number(r.sql()) + ")",
+            Type.NUMBER);
       }
       case "/" -> {
         need(l, Type.NUMBER, b.pos(), "/");
         need(r, Type.NUMBER, b.pos(), "/");
-        return new Typed(
-            "(CAST(" + l.sql() + " AS " + doubleType() + ") / NULLIF(" + r.sql() + ", 0))",
-            Type.NUMBER);
+        return new Typed(dialect.divide(l.sql(), r.sql()), Type.NUMBER);
       }
       case "%" -> {
         need(l, Type.NUMBER, b.pos(), "%");
         need(r, Type.NUMBER, b.pos(), "%");
-        return new Typed("MOD(" + l.sql() + ", NULLIF(" + r.sql() + ", 0))", Type.NUMBER);
+        return new Typed(dialect.modulo(l.sql(), r.sql()), Type.NUMBER);
       }
       default -> {
         comparable(l, r, b.pos(), b.op());
-        return new Typed("(" + l.sql() + " " + b.op() + " " + r.sql() + ")", Type.BOOL);
+        boolean exact = integer(b.left()) || integer(b.right());
+        return new Typed(
+            "(" + compared(l, r, exact) + " " + b.op() + " " + compared(r, l, exact) + ")",
+            Type.BOOL);
       }
     }
   }
 
   private Typed in(In in) {
     Typed operand = node(in.operand());
-    StringJoiner list =
-        new StringJoiner(", ", "(" + operand.sql() + (in.negated() ? " NOT IN (" : " IN ("), "))");
+    boolean exact = in.values().stream().allMatch(CalcSql::integer);
+    List<String> list = new ArrayList<>();
+    Typed other = operand;
     for (Node v : in.values()) {
       Typed t = node(v);
       comparable(operand, t, v.pos(), "IN");
-      list.add(t.sql());
+      list.add(compared(t, operand, exact));
+      other = t;
     }
-    return new Typed(list.toString(), Type.BOOL);
+    return new Typed(
+        "("
+            + compared(operand, other, exact)
+            + (in.negated() ? " NOT IN (" : " IN (")
+            + CalcDialect.joined(list)
+            + "))",
+        Type.BOOL);
+  }
+
+  /** One side of a comparison, given the other. */
+  private String compared(Typed t, Typed other, boolean exact) {
+    if (t.type() == Type.TEXT && other.type() == Type.DATE) {
+      return dialect.dateText(t.sql());
+    }
+    return t.type() == Type.NUMBER && exact ? t.sql() : value(t);
+  }
+
+  private static boolean integer(Node n) {
+    return n instanceof CalcExpression.Num x && x.value().stripTrailingZeros().scale() <= 0;
+  }
+
+  /** An expression where its value is needed, also next to values of the same type. */
+  private String value(Typed t) {
+    return switch (t.type()) {
+      case BOOL -> dialect.flag(t.sql());
+      case NUMBER -> dialect.number(t.sql());
+      default -> t.sql();
+    };
+  }
+
+  /** An expression where a condition is needed. */
+  private String condition(Typed t) {
+    return t.type() == Type.NULL ? dialect.unknown() : t.sql();
+  }
+
+  /** The result of choosing among {@link #value}s of a type. */
+  private Typed chosen(String sql, Type type) {
+    return new Typed(type == Type.BOOL ? dialect.condition(sql) : sql, type);
   }
 
   private Typed caseWhen(Case c) {
@@ -275,15 +328,15 @@ public final class CalcSql {
       need(cond, Type.BOOL, w.condition().pos(), "WHEN");
       Typed value = node(w.value());
       type = unify(type, value.type(), w.value().pos());
-      sb.append(" WHEN ").append(cond.sql()).append(" THEN ").append(value.sql());
+      sb.append(" WHEN ").append(condition(cond)).append(" THEN ").append(value(value));
     }
     Node otherwise = c.otherwise();
     if (otherwise != null) {
       Typed value = node(otherwise);
       type = unify(type, value.type(), otherwise.pos());
-      sb.append(" ELSE ").append(value.sql());
+      sb.append(" ELSE ").append(value(value));
     }
-    return new Typed(sb.append(" END").toString(), type);
+    return chosen(sb.append(" END").toString(), type);
   }
 
   private Typed call(Call c) {
@@ -298,20 +351,20 @@ public final class CalcSql {
         arity(c, 3, 3);
         need(a.get(0), Type.BOOL, pos, "IF 的条件");
         Type t = unify(a.get(1).type(), a.get(2).type(), pos);
-        yield new Typed(
+        yield chosen(
             "CASE WHEN "
-                + a.get(0).sql()
+                + condition(a.get(0))
                 + " THEN "
-                + a.get(1).sql()
+                + value(a.get(1))
                 + " ELSE "
-                + a.get(2).sql()
+                + value(a.get(2))
                 + " END",
             t);
       }
       case "ABS", "FLOOR", "CEIL" -> {
         arity(c, 1, 1);
         need(a.get(0), Type.NUMBER, pos, name);
-        yield new Typed(name + "(" + a.get(0).sql() + ")", Type.NUMBER);
+        yield new Typed(dialect.numeric(name, a.get(0).sql()), Type.NUMBER);
       }
       case "ROUND" -> {
         arity(c, 1, 2);
@@ -320,8 +373,7 @@ public final class CalcSql {
           throw new CalcError(pos, "ROUND 的位数必须是数字常量");
         }
         yield new Typed(
-            "ROUND(" + a.get(0).sql() + ", " + (a.size() == 2 ? a.get(1).sql() : "0") + ")",
-            Type.NUMBER);
+            dialect.round(a.get(0).sql(), a.size() == 2 ? a.get(1).sql() : "0"), Type.NUMBER);
       }
       case "COALESCE", "GREATEST", "LEAST" -> {
         arity(c, 2, 10);
@@ -329,7 +381,12 @@ public final class CalcSql {
         for (Typed x : a) {
           t = unify(t, x.type(), pos);
         }
-        yield new Typed(name + "(" + join(a) + ")", t);
+        List<String> values = a.stream().map(this::value).toList();
+        yield chosen(
+            name.equals("COALESCE")
+                ? "COALESCE(" + CalcDialect.joined(values) + ")"
+                : dialect.extreme(name, values),
+            t);
       }
       case "CONCAT" -> {
         arity(c, 2, 10);
@@ -338,13 +395,12 @@ public final class CalcSql {
       case "UPPER", "LOWER", "TRIM" -> {
         arity(c, 1, 1);
         need(a.get(0), Type.TEXT, pos, name);
-        yield new Typed(name + "(" + a.get(0).sql() + ")", Type.TEXT);
+        yield new Typed(dialect.textFunction(name, a.get(0).sql()), Type.TEXT);
       }
       case "LENGTH" -> {
         arity(c, 1, 1);
         need(a.get(0), Type.TEXT, pos, name);
-        yield new Typed(
-            (mysqlLike() ? "CHAR_LENGTH(" : "LENGTH(") + a.get(0).sql() + ")", Type.NUMBER);
+        yield new Typed(dialect.length(a.get(0).sql()), Type.NUMBER);
       }
       case "SUBSTR" -> {
         arity(c, 2, 3);
@@ -352,77 +408,40 @@ public final class CalcSql {
         for (int i = 1; i < a.size(); i++) {
           need(a.get(i), Type.NUMBER, pos, name);
         }
-        yield new Typed("SUBSTR(" + join(a) + ")", Type.TEXT);
+        yield new Typed(dialect.slice(name, sqls(a)), Type.TEXT);
       }
       case "LEFT", "RIGHT" -> {
         arity(c, 2, 2);
         need(a.get(0), Type.TEXT, pos, name);
         need(a.get(1), Type.NUMBER, pos, name);
-        yield new Typed(name + "(" + join(a) + ")", Type.TEXT);
+        yield new Typed(dialect.slice(name, sqls(a)), Type.TEXT);
       }
       case "YEAR", "QUARTER", "MONTH", "DAY" -> {
         arity(c, 1, 1);
         need(a.get(0), Type.DATE, pos, name);
-        yield new Typed(datePart(name, a.get(0).sql()), Type.NUMBER);
+        yield new Typed(dialect.datePart(name, a.get(0).sql()), Type.NUMBER);
       }
       case "DATEDIFF" -> {
         arity(c, 2, 2);
         need(a.get(0), Type.DATE, pos, name);
         need(a.get(1), Type.DATE, pos, name);
-        yield new Typed(dateDiff(a.get(0).sql(), a.get(1).sql()), Type.NUMBER);
+        yield new Typed(dialect.dateDiff(a.get(0).sql(), a.get(1).sql()), Type.NUMBER);
       }
       default -> throw new CalcError(pos, "不支持的函数 " + name);
     };
   }
 
-  // ------------------------------------------------------------------ dialect
-
-  private boolean mysqlLike() {
-    return dialect.equals("mysql") || dialect.equals("starrocks");
-  }
-
-  private String doubleType() {
-    return switch (dialect) {
-      case "mysql" -> "DECIMAL(38, 10)";
-      case "starrocks" -> "DOUBLE";
-      default -> "DOUBLE PRECISION";
-    };
-  }
-
-  private String literal(String value) {
-    String v = value.replace("'", "''");
-    if (mysqlLike()) {
-      v = v.replace("\\", "\\\\");
-    }
-    return "'" + v + "'";
-  }
-
   private String concat(List<Typed> a) {
-    StringJoiner j = new StringJoiner(", ", "CONCAT(", ")");
+    List<String> parts = new ArrayList<>();
     for (Typed x : a) {
-      boolean cast = x.type() != Type.TEXT && !dialect.equals("postgres");
-      j.add(cast ? "CAST(" + x.sql() + " AS " + textType() + ")" : x.sql());
+      boolean plain = x.type() == Type.TEXT || dialect == CalcDialect.POSTGRES;
+      parts.add(plain ? x.sql() : text(x));
     }
-    return j.toString();
+    return "CONCAT(" + CalcDialect.joined(parts) + ")";
   }
 
-  String textType() {
-    return mysqlLike() ? "CHAR" : "VARCHAR";
-  }
-
-  private String datePart(String part, String expr) {
-    if (mysqlLike()) {
-      return part + "(" + expr + ")";
-    }
-    return "CAST(EXTRACT(" + part + " FROM " + expr + ") AS INTEGER)";
-  }
-
-  private String dateDiff(String end, String start) {
-    return switch (dialect) {
-      case "mysql", "starrocks" -> "DATEDIFF(" + end + ", " + start + ")";
-      case "postgres" -> "(CAST(" + end + " AS DATE) - CAST(" + start + " AS DATE))";
-      default -> "DATEDIFF('DAY', " + start + ", " + end + ")";
-    };
+  private String text(Typed t) {
+    return dialect.text(t.type() == Type.BOOL ? dialect.flag(t.sql()) : t.sql(), t.type());
   }
 
   // ------------------------------------------------------------------ groups
@@ -443,23 +462,30 @@ public final class CalcSql {
   }
 
   private Typed values(Typed s, Calc calc) {
+    String source = s.type() == Type.BOOL ? dialect.flagText(s.sql()) : s.sql();
+    if (s.type() == Type.NUMBER
+        && calc.groups().stream()
+            .flatMap(g -> g.values().stream())
+            .anyMatch(CalcDialect::fractional)) {
+      source = dialect.number(source);
+    }
     StringBuilder sb = new StringBuilder("CASE");
     for (Group g : calc.groups()) {
       if (g.values().isEmpty()) {
         continue;
       }
-      StringJoiner in = new StringJoiner(", ", " WHEN " + s.sql() + " IN (", ")");
+      StringJoiner in = new StringJoiner(", ", " WHEN " + source + " IN (", ")");
       for (String v : g.values()) {
-        in.add(s.type() == Type.NUMBER ? number(v) : literal(v));
+        in.add(s.type() == Type.NUMBER ? number(v) : dialect.literal(v));
       }
-      sb.append(in).append(" THEN ").append(literal(g.name()));
+      sb.append(in).append(" THEN ").append(dialect.literal(g.name()));
     }
     String other = calc.other();
     String rest;
     if (other != null) {
-      rest = literal(other);
+      rest = dialect.literal(other);
     } else {
-      rest = s.type() == Type.TEXT ? s.sql() : "CAST(" + s.sql() + " AS " + textType() + ")";
+      rest = s.type() == Type.TEXT ? s.sql() : text(s);
     }
     return new Typed(sb.append(" ELSE ").append(rest).append(" END").toString(), Type.TEXT);
   }
@@ -475,13 +501,15 @@ public final class CalcSql {
     StringBuilder sb = new StringBuilder("CASE WHEN " + s.sql() + " IS NULL THEN NULL");
     for (int i = 0; i < breaks.size(); i++) {
       sb.append(" WHEN ")
-          .append(s.sql())
+          .append(dialect.number(s.sql()))
           .append(" < ")
           .append(java.math.BigDecimal.valueOf(breaks.get(i)).stripTrailingZeros().toPlainString())
           .append(" THEN ")
-          .append(literal(calc.groups().get(i).name()));
+          .append(dialect.literal(calc.groups().get(i).name()));
     }
-    sb.append(" ELSE ").append(literal(calc.groups().get(breaks.size()).name())).append(" END");
+    sb.append(" ELSE ")
+        .append(dialect.literal(calc.groups().get(breaks.size()).name()))
+        .append(" END");
     return new Typed(sb.toString(), Type.TEXT);
   }
 
@@ -495,10 +523,8 @@ public final class CalcSql {
 
   // ------------------------------------------------------------------ typing
 
-  private static String join(List<Typed> a) {
-    StringJoiner j = new StringJoiner(", ");
-    a.forEach(x -> j.add(x.sql()));
-    return j.toString();
+  private static List<String> sqls(List<Typed> a) {
+    return a.stream().map(Typed::sql).toList();
   }
 
   private static void arity(Call c, int min, int max) {

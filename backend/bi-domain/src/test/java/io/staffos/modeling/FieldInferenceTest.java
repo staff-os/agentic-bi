@@ -114,4 +114,16 @@ class FieldInferenceTest {
     assertThat(SpecCompiler.dialect(DataSourceType.DORIS)).isEqualTo("starrocks");
     assertThat(SpecCompiler.dialect(DataSourceType.POSTGRESQL)).isEqualTo("postgres");
   }
+
+  @Test
+  void sqlServerNamesIgnoreCaseButNotKeywords() {
+    assertThat(FieldInference.usableColumn("OrderId", DataSourceType.SQLSERVER))
+        .contains("orderid");
+    assertThat(FieldInference.usableColumn("User", DataSourceType.SQLSERVER)).isEmpty();
+    assertThat(FieldInference.usableColumn("user", DataSourceType.CLICKHOUSE)).contains("user");
+    assertThat(FieldInference.usableColumn("OrderId", DataSourceType.CLICKHOUSE)).isEmpty();
+    assertThat(SpecValidator.safeTable("FactOrders", DataSourceType.SQLSERVER)).isTrue();
+    assertThat(SpecValidator.safeTable("Order", DataSourceType.SQLSERVER)).isFalse();
+    assertThat(SpecValidator.safeTable("FactOrders", DataSourceType.CLICKHOUSE)).isFalse();
+  }
 }

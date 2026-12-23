@@ -78,8 +78,7 @@ public final class CalcFieldService {
             + " AS v FROM "
             + SpecCompiler.from(c.dataset())
             + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
-            + " LIMIT "
-            + SAMPLES;
+            + CalcDialect.of(c.dialect()).limit(SAMPLES);
     TablePreview p = dataSources.select(tenant, c.source().key(), sql, params, Map.of(), SAMPLES);
     List<String> samples = p.rows().stream().map(row -> text(row.get(0))).toList();
     return new CalcCheck(r.type().label(), sensitivity, samples, false, own);
@@ -136,8 +135,8 @@ public final class CalcFieldService {
   private List<ValueCount> sqlBaseValues(
       String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
-    Dataset ds =
-        SpecCompiler.dataset(draft, SpecCompiler.dialect(ModelingService.modelable(source)));
+    String dialect = SpecCompiler.dialect(ModelingService.modelable(source));
+    Dataset ds = SpecCompiler.dataset(draft, dialect);
     String expr = field.alias() + "." + field.column();
     String sql =
         "SELECT "
@@ -148,8 +147,8 @@ public final class CalcFieldService {
             + expr
             + " IS NOT NULL GROUP BY "
             + expr
-            + " ORDER BY n DESC LIMIT "
-            + limit;
+            + " ORDER BY n DESC"
+            + CalcDialect.of(dialect).limit(limit);
     TablePreview p = dataSources.select(tenant, source.key(), sql, List.of(), Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
@@ -169,8 +168,8 @@ public final class CalcFieldService {
             + r.sql()
             + ") IS NOT NULL GROUP BY "
             + r.sql()
-            + " ORDER BY n DESC LIMIT "
-            + limit;
+            + " ORDER BY n DESC"
+            + CalcDialect.of(c.dialect()).limit(limit);
     TablePreview p = dataSources.select(tenant, c.source().key(), sql, List.of(), Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))

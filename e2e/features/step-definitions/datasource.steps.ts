@@ -22,6 +22,13 @@ When('I fill in the connection form:', async function (this: BiWorld, table: Dat
   }
 })
 
+Then('the connection form should start with:', async function (this: BiWorld, table: DataTable) {
+  await form(this).getByText('高级选项').click()
+  for (const [label, value] of table.raw()) {
+    await expect(form(this).getByLabel(label ?? '', { exact: true })).toHaveValue(value ?? '')
+  }
+})
+
 When('I test the connection', async function (this: BiWorld) {
   await form(this).getByRole('button', { name: '测试连接' }).click()
 })
@@ -128,6 +135,21 @@ When(
     await form(this).getByRole('button', { name: '保存' }).click()
   },
 )
+
+When(
+  'I change the account of the data source to {string}',
+  async function (this: BiWorld, user: string) {
+    await this.page.getByRole('button', { name: '编辑', exact: true }).click()
+    await form(this).getByLabel('用户名', { exact: true }).fill(user)
+  },
+)
+
+Then('the form should ask for the password again', async function (this: BiWorld) {
+  await expect(form(this).getByLabel('密码', { exact: true })).toHaveAttribute(
+    'placeholder',
+    '主机、端口或用户名已修改，请重新输入',
+  )
+})
 
 Then('the activity log should show {string}', async function (this: BiWorld, action: string) {
   await this.page.getByRole('tab', { name: '操作记录' }).click()

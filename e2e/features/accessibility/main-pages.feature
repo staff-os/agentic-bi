@@ -5,6 +5,15 @@ Feature: Automated WCAG AA scan of the main pages
     Then I should see the demo users to sign in with
     And the page should have no "AA" accessibility violations
 
+  Scenario: Accounts, a new account and changing the own password
+    Given I am signed in as "ada"
+    When I open the "账号管理" tab
+    Then the page should have no "AA" accessibility violations
+    When I create the account "e2e.axe" named "无障碍账号" with the role "分析师"
+    And "e2e.axe" signs in with the temporary password
+    Then I should have to set a new password
+    And the page should have no "AA" accessibility violations
+
   Scenario: Conversation with an answer
     Given I am signed in as "alice"
     When I ask "上周各大区GMV"

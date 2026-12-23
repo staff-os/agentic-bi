@@ -199,7 +199,8 @@ public final class DataSourceService implements AutoCloseable {
 
   /**
    * Tests settings before they are saved. On an edit form the password may be left empty: the
-   * stored one of {@code existingKey} is used then.
+   * stored one of {@code existingKey} is used then, unless the form points to another server or
+   * account.
    */
   public TestResult testDraft(String tenant, DataSourceDraft d, String existingKey) {
     DataSourceType type = requireType(d.type());
@@ -207,7 +208,7 @@ public final class DataSourceService implements AutoCloseable {
     String given = d.password();
     String password = given == null ? "" : given;
     if (password.isEmpty() && existingKey != null) {
-      password = secret(get(tenant, existingKey));
+      password = storedPassword(get(tenant, existingKey), s);
     }
     return tester.test(type, s, password);
   }
@@ -247,7 +248,6 @@ public final class DataSourceService implements AutoCloseable {
             now,
             1);
     store.insert(r);
-    pools.register(key, type, s, password);
     syncQuietly(r);
     return get(tenant, key);
   }
@@ -269,7 +269,7 @@ public final class DataSourceService implements AutoCloseable {
     ConnectionSettings s = settings(old.type(), d.settings());
     String given = d.password();
     boolean newPassword = given != null && !given.isEmpty();
-    String password = newPassword ? given : secret(old);
+    String password = newPassword ? given : storedPassword(old, s);
     boolean connectionChanged = newPassword || !s.equals(old.settings());
     TestResult test = old.lastTest();
     Status status = old.status();
@@ -302,7 +302,7 @@ public final class DataSourceService implements AutoCloseable {
           Map.of("currentVersion", get(tenant, key).version()));
     }
     if (connectionChanged) {
-      pools.register(key, old.type(), s, password);
+      pool(key);
       if (!s.sameTarget(old.settings())) {
         syncQuietly(r);
       }
@@ -336,11 +336,7 @@ public final class DataSourceService implements AutoCloseable {
     } else if (r.type() == DataSourceType.FILE) {
       result = tester.test(pool(key).orElseThrow(), Duration.ofSeconds(15));
     } else {
-      String password = secret(r);
-      result = tester.test(r.type(), r.settings(), password);
-      if (result.ok() && pools.get(key).isEmpty()) {
-        pools.register(key, r.type(), r.settings(), password);
-      }
+      result = tester.test(r.type(), r.settings(), secret(r));
     }
     store.saveTest(key, result);
     return result;
@@ -457,7 +453,7 @@ public final class DataSourceService implements AutoCloseable {
       throw new BiException(ErrorCode.INVALID_REQUEST, "关联键需要成对给出");
     }
     DataSourceRecord source = get(tenant, key);
-    SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()));
+    SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()), source.type());
     requireColumns(tenant, key, lookup, lookupColumns);
     try (Connection c = connection(source)) {
       return TableProfiler.checkJoinSql(
@@ -487,7 +483,7 @@ public final class DataSourceService implements AutoCloseable {
     DataSourceRecord source = get(tenant, key);
     List<TableMeta> synced = store.tables(source.key());
     try (Connection c = connection(source)) {
-      return SqlDatasetInspector.inspect(c, sql, synced);
+      return SqlDatasetInspector.inspect(c, sql, synced, source.type());
     } catch (SQLException e) {
       throw new BiException(
           ErrorCode.INVALID_REQUEST,
@@ -509,7 +505,7 @@ public final class DataSourceService implements AutoCloseable {
   public SqlShape sqlShape(String tenant, String key, String sql) {
     DataSourceRecord source = get(tenant, key);
     try {
-      SqlDatasetInspector.validateSyntaxAndTables(sql, store.tables(source.key()));
+      SqlDatasetInspector.validateSyntaxAndTables(sql, store.tables(source.key()), source.type());
     } catch (BiException e) {
       // With the table list cut short, a table that is not listed may still exist.
       SyncSummary last = source.lastSync();
@@ -579,26 +575,26 @@ public final class DataSourceService implements AutoCloseable {
     }
   }
 
-  /** The pool queries use for a source, if it has one. */
+  /**
+   * The pool queries use for a source, if it has one. The saved record is read every time, so a
+   * connection changed or removed on another node takes effect with the next query here.
+   */
   public Optional<DataSource> pool(String key) {
     BuiltIn b = builtIns.get(key);
     if (b != null) {
       return Optional.of(b.pool());
     }
-    Optional<DataSource> p = pools.get(key);
-    if (p.isPresent()) {
-      return p;
-    }
     Optional<DataSourceRecord> r = store.find(key);
     if (r.isEmpty() || r.get().builtIn()) {
+      pools.remove(key);
       return Optional.empty();
     }
     DataSourceRecord rec = r.get();
     if (rec.type() == DataSourceType.FILE) {
       return Optional.of(filePool.apply(rec.settings().database()));
     }
-    pools.register(key, rec.type(), rec.settings(), secret(rec));
-    return pools.get(key);
+    var target = new ConnectionPools.Target(rec.type(), rec.settings(), rec.secret());
+    return Optional.of(pools.get(key, target, () -> secret(rec)));
   }
 
   @Override
@@ -662,6 +658,18 @@ public final class DataSourceService implements AutoCloseable {
     Connection c = ds.getConnection();
     c.setReadOnly(true);
     return c;
+  }
+
+  /**
+   * The stored password for settings sent without one. It is only ever sent to the server and
+   * account it was saved for, so nobody can read it by pointing the source at a server of theirs.
+   */
+  private String storedPassword(DataSourceRecord r, ConnectionSettings s) {
+    String stored = secret(r);
+    if (!stored.isEmpty() && !s.sameAccount(r.settings())) {
+      throw invalid("password", "主机、端口或用户名已修改，请重新输入密码");
+    }
+    return stored;
   }
 
   private String secret(DataSourceRecord r) {

@@ -14,6 +14,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: dev
       SERVER_PORT: 8080
+      # The bundled Nginx is the only proxy in front; it appends the visitor's address.
+      BI_AUTH_TRUSTED_PROXIES: ${BI_AUTH_TRUSTED_PROXIES:-1}
+      BI_AUTH_BOOTSTRAP_PASSWORD: ${BI_AUTH_BOOTSTRAP_PASSWORD:-}
       BI_MCP_ORIGINS: ${BI_MCP_ORIGINS:-}
       BI_PLATFORM_LLM_ENABLED: ${BI_PLATFORM_LLM_ENABLED:-false}
       BI_LLM_BASE_URL: ${BI_LLM_BASE_URL:-}

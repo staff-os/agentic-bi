@@ -81,9 +81,52 @@ describe('api', () => {
     expect(auth.token()).toBe('jwt-1')
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/auth/login')
 
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    fetchMock.mockResolvedValueOnce(json({ token: 'jwt-2', userId: 'admin' }))
     await api.changePassword('Admin@123456', 'NewPass@2026')
     expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/v1/auth/password')
+    expect(auth.token()).toBe('jwt-2')
+    auth.clear()
+  })
+
+  it('signs in without the token that is still around', async () => {
+    auth.set('stale')
+    fetchMock
+      .mockResolvedValueOnce(json({ password: true, sso: '企业账号' }))
+      .mockResolvedValueOnce(json({ authorizationUrl: 'u', state: 's', transaction: 't' }))
+      .mockResolvedValueOnce(json({ token: 'sso-1' }))
+    expect((await api.signInOptions()).sso).toBe('企业账号')
+    await api.sso.start('http://localhost/')
+    await api.sso.finish('c', 's', 't')
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).has('Authorization')).toBe(false)
+    }
+    expect(auth.token()).toBe('sso-1')
+    auth.clear()
+  })
+
+  it('ends a session the server no longer accepts, but not a newer one', async () => {
+    const ended = vi.fn()
+    const stop = auth.whenEnded(ended)
+    auth.set('old')
+    fetchMock.mockResolvedValueOnce(json({}, 401))
+    await api.catalog().catch(() => undefined)
+    expect(ended).toHaveBeenCalledTimes(1)
+    expect(auth.token()).toBeNull()
+
+    auth.set('old')
+    fetchMock.mockImplementationOnce(() => {
+      auth.set('new')
+      return Promise.resolve(json({}, 401))
+    })
+    await api.catalog().catch(() => undefined)
+    expect(auth.token()).toBe('new')
+
+    // A wrong password on the sign-in page is not the end of a session.
+    fetchMock.mockResolvedValueOnce(json({ code: 'UNAUTHORIZED', message: '账号或密码错误' }, 401))
+    await expect(api.login('admin', 'x')).rejects.toThrow('账号或密码错误')
+    expect(ended).toHaveBeenCalledTimes(1)
+    stop()
+    auth.clear()
   })
 
   it('turns error bodies into ApiError with the stable code', async () => {

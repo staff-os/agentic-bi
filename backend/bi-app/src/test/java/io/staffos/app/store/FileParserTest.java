@@ -79,8 +79,15 @@ class FileParserTest {
           var s = b.createSheet();
           var head = s.createRow(0);
           var row = s.createRow(1);
-          var labels = new String[] {"合计", "名称", "日期", "达标"};
-          var formulas = new String[] {"0.1+0.2", "\"交换\"&\"机\"", "DATE(2026,12,10)", "1=1"};
+          var labels = new String[] {"合计", "名称", "日期", "达标", "时间"};
+          var formulas =
+              new String[] {
+                "0.1+0.2",
+                "\"交换\"&\"机\"",
+                "DATE(2026,12,10)",
+                "1=1",
+                "DATE(2026,12,10)+TIME(10,30,0)"
+              };
           for (int i = 0; i < labels.length; i++) {
             head.createCell(i).setCellValue(labels[i]);
             row.createCell(i).setCellFormula(formulas[i]);
@@ -88,10 +95,12 @@ class FileParserTest {
           var date = b.createCellStyle();
           date.setDataFormat(b.createDataFormat().getFormat("yyyy-mm-dd"));
           row.getCell(2).setCellStyle(date);
+          row.getCell(4).setCellStyle(date);
           b.getCreationHelper().createFormulaEvaluator().evaluateAll();
         });
     assertThat(FileSources.parse(file).rows().getFirst())
-        .containsExactly("0.3", "交换机", LocalDate.of(2026, 12, 10).toString(), "TRUE");
+        .containsExactly(
+            "0.3", "交换机", LocalDate.of(2026, 12, 10).toString(), "TRUE", "2026-12-10 10:30:00");
   }
 
   @Test

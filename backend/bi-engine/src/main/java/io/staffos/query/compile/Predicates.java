@@ -38,24 +38,27 @@ final class Predicates {
     return out;
   }
 
-  static Sql predicate(String expr, String op, List<Object> values) {
+  static Sql predicate(String expr, String op, List<Object> values, Dialect dialect) {
     Sql sql = new Sql();
     switch (op) {
-      case "eq" -> sql.add(expr + " = ").param(values.get(0));
-      case "ne" -> sql.add(expr + " <> ").param(values.get(0));
-      case "gt" -> sql.add(expr + " > ").param(values.get(0));
-      case "gte" -> sql.add(expr + " >= ").param(values.get(0));
-      case "lt" -> sql.add(expr + " < ").param(values.get(0));
-      case "lte" -> sql.add(expr + " <= ").param(values.get(0));
-      case "like" -> sql.add(expr + " LIKE ").param(values.get(0));
+      case "eq" -> sql.add(expr + " = ").param(values.get(0), dialect);
+      case "ne" -> sql.add(expr + " <> ").param(values.get(0), dialect);
+      case "gt" -> sql.add(expr + " > ").param(values.get(0), dialect);
+      case "gte" -> sql.add(expr + " >= ").param(values.get(0), dialect);
+      case "lt" -> sql.add(expr + " < ").param(values.get(0), dialect);
+      case "lte" -> sql.add(expr + " <= ").param(values.get(0), dialect);
+      case "like" -> sql.add(expr + " LIKE ").param(values.get(0), dialect);
       case "between" ->
-          sql.add(expr + " BETWEEN ").param(values.get(0)).add(" AND ").param(values.get(1));
+          sql.add(expr + " BETWEEN ")
+              .param(values.get(0), dialect)
+              .add(" AND ")
+              .param(values.get(1), dialect);
       case "is_null" ->
           sql.add(expr + (Boolean.TRUE.equals(values.get(0)) ? " IS NULL" : " IS NOT NULL"));
       case "in", "not_in" -> {
         sql.add(expr + ("in".equals(op) ? " IN (" : " NOT IN ("));
         for (int i = 0; i < values.size(); i++) {
-          sql.add(i == 0 ? "" : ", ").param(values.get(i));
+          sql.add(i == 0 ? "" : ", ").param(values.get(i), dialect);
         }
         sql.add(")");
       }
@@ -64,10 +67,10 @@ final class Predicates {
     return sql;
   }
 
-  static Sql inList(String expr, List<String> values) {
+  static Sql inList(String expr, List<String> values, Dialect dialect) {
     if (values.isEmpty()) {
       return new Sql().add("1 = 0");
     }
-    return predicate(expr, "in", new ArrayList<>(values));
+    return predicate(expr, "in", new ArrayList<>(values), dialect);
   }
 }

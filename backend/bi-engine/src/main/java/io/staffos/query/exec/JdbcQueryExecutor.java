@@ -8,11 +8,15 @@ import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import javax.sql.DataSource;
 import org.springframework.dao.DataAccessException;
@@ -108,6 +112,19 @@ public final class JdbcQueryExecutor implements QueryExecutor {
     }
     if (v instanceof java.time.LocalDate d) {
       return d.toString();
+    }
+    if (v instanceof LocalDateTime t) {
+      return t.toString();
+    }
+    if (v instanceof OffsetDateTime t) {
+      return t.toLocalDateTime().toString();
+    }
+    if (v instanceof ZonedDateTime t) {
+      return t.toLocalDateTime().toString();
+    }
+    // SQL Server's own datetimeoffset class has no place in a result either.
+    if (v instanceof UUID || v != null && v.getClass().getName().startsWith("microsoft.sql.")) {
+      return v.toString();
     }
     return v;
   }

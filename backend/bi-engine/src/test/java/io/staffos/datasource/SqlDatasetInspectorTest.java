@@ -105,7 +105,7 @@ class SqlDatasetInspectorTest {
       String sql =
           "SELECT dt, region_code, SUM(amount) AS total_amount "
               + "FROM fct_orders GROUP BY dt, region_code";
-      SqlDatasetCheck check = SqlDatasetInspector.inspect(c, sql, SYNCED);
+      SqlDatasetCheck check = SqlDatasetInspector.inspect(c, sql, SYNCED, DataSourceType.H2);
       assertThat(check.columns())
           .extracting(TableMeta.Column::name)
           .containsExactly("dt", "region_code", "total_amount");
@@ -128,16 +128,57 @@ class SqlDatasetInspectorTest {
       // Unnamed expression column must be rejected
       assertThatThrownBy(() ->
               SqlDatasetInspector.inspect(
-                  c, "SELECT dt, SUM(amount) FROM fct_orders GROUP BY dt", SYNCED))
+                  c,
+                  "SELECT dt, SUM(amount) FROM fct_orders GROUP BY dt",
+                  SYNCED,
+                  DataSourceType.H2))
           .isInstanceOf(BiException.class)
           .hasMessageContaining("别名");
 
       // Duplicate column alias must be rejected
       assertThatThrownBy(() ->
               SqlDatasetInspector.inspect(
-                  c, "SELECT dt AS x, region_code AS x FROM fct_orders", SYNCED))
+                  c, "SELECT dt AS x, region_code AS x FROM fct_orders", SYNCED, DataSourceType.H2))
           .isInstanceOf(BiException.class)
           .hasMessageContaining("重复列名");
     }
+  }
+
+  @Test
+  void sqlServerQueriesMustWorkAsASubquery() {
+    assertRejected(
+        DataSourceType.SQLSERVER, "SELECT dt FROM fct_orders ORDER BY dt", "去掉最外层的 ORDER BY");
+    assertRejected(
+        DataSourceType.SQLSERVER,
+        "WITH b AS (SELECT dt FROM fct_orders) SELECT dt FROM b",
+        "不允许在子查询中使用 WITH");
+    String paged = "SELECT dt FROM fct_orders ORDER BY dt OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY";
+    assertThat(SqlDatasetInspector.validateSyntaxAndTables(paged, SYNCED, DataSourceType.SQLSERVER))
+        .containsExactly("fct_orders");
+    assertThat(
+            SqlDatasetInspector.validateSyntaxAndTables(
+                "WITH b AS (SELECT dt FROM fct_orders) SELECT dt FROM b ORDER BY dt",
+                SYNCED,
+                DataSourceType.CLICKHOUSE))
+        .containsExactly("fct_orders");
+  }
+
+  @Test
+  void tableFunctionsCannotReadUnsyncedData() {
+    for (String sql :
+        List.of(
+            "SELECT o.dt FROM fct_orders o, url('http://10.0.0.1/x', 'CSV') u",
+            "SELECT dt FROM fct_orders UNION ALL SELECT dt FROM remote('h', 'db', 't')")) {
+      assertRejected(DataSourceType.CLICKHOUSE, sql, "不能使用表函数");
+      assertRejected(DataSourceType.SQLSERVER, sql, "不能使用表函数");
+    }
+    assertRejected(
+        DataSourceType.CLICKHOUSE, "SELECT file('/etc/passwd') AS x FROM fct_orders", "file()");
+  }
+
+  private static void assertRejected(DataSourceType type, String sql, String message) {
+    assertThatThrownBy(() -> SqlDatasetInspector.validateSyntaxAndTables(sql, SYNCED, type))
+        .isInstanceOf(BiException.class)
+        .hasMessageContaining(message);
   }
 }

@@ -22,6 +22,7 @@ Feature: Connecting a data source
     Then I should see the column "pay_amount"
     When I preview the data
     Then I should see sample rows
+    And the column "top_buyer_phone" should be masked
 
   Scenario: A wrong database name is explained before anything is saved
     Given I am signed in as "sam"
@@ -52,12 +53,43 @@ Feature: Connecting a data source
     Then the connection test should fail with "网络不通"
     And the hint should mention "白名单"
 
+  Scenario Outline: A steward can connect directly to <type>
+    Given I am signed in as "sam"
+    When I open the "数据源" tab
+    And I start creating a data source of type "<type>"
+    Then the connection form should start with:
+      | 端口     | <port> |
+      | SSL 模式 | <ssl>  |
+    When I fill in the connection form:
+      | 显示名称 | 直连库    |
+      | 标识     | direct_db |
+      | 主机     | 127.0.0.1 |
+      | 端口     | 1         |
+      | 数据库   | sales     |
+      | 用户名   | bi_reader |
+      | 密码     | secret    |
+    And I test the connection
+    Then the connection test should fail with "网络不通"
+    And saving should wait for a successful connection test
+
+    Examples:
+      | type       | port | ssl      |
+      | SQL Server | 1433 | REQUIRED |
+      | ClickHouse | 8123 | DISABLED |
+
   Scenario: Editing a source keeps its stored password
     Given I am signed in as "sam"
     And a data source "待编辑" with key "demo_edit" connected to "warehouse"
     When I edit the data source and rename it to "已改名"
     Then I should see the data source "已改名" with status "可用"
     And the activity log should show "修改"
+
+  Scenario: Another account needs its password typed again
+    Given I am signed in as "sam"
+    And a data source "换账号" with key "demo_account" connected to "warehouse"
+    When I change the account of the data source to "other"
+    Then the form should ask for the password again
+    And saving should wait for a successful connection test
 
   Scenario: A source nothing uses can be deleted
     Given I am signed in as "sam"

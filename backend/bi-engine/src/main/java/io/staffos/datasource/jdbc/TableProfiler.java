@@ -128,6 +128,7 @@ public final class TableProfiler {
       sampleCols.add(quoted(baseColumns.get(i), q) + " AS k" + i);
       on.add("b.k" + i + " = l." + quoted(lookupColumns.get(i), q));
     }
+    boolean top = "Microsoft SQL Server".equals(c.getMetaData().getDatabaseProductName());
     String probe = "l." + quoted(lookupColumns.get(0), q);
     String matchSql =
         "SELECT COUNT(*), COUNT("
@@ -135,11 +136,11 @@ public final class TableProfiler {
             + ")"
             + (summary ? ", COUNT(CASE WHEN " + missing + " THEN 1 END)" : "")
             + " FROM (SELECT "
+            + (top ? "TOP (" + sampleRows + ") " : "")
             + sampleCols
             + " FROM "
             + baseFrom
-            + " LIMIT "
-            + sampleRows
+            + (top ? "" : " LIMIT " + sampleRows)
             + ") b LEFT JOIN (SELECT DISTINCT "
             + keys
             + " FROM "

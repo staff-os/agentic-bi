@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  * @param host host name or IP address (network types)
  * @param port TCP port; empty means the type's default
  * @param database database name (for H2: the in-memory database name)
- * @param schema schema inside the database (PostgreSQL); empty means {@code public}
+ * @param schema schema inside the database (PostgreSQL, SQL Server); empty means the type's default
  * @param username account name
  * @param sslMode transport security
  * @param connectTimeoutSeconds how long to wait for a connection
@@ -76,9 +76,9 @@ public record ConnectionSettings(
         host,
         port == null && type.needsHost() ? Integer.valueOf(type.defaultPort()) : port,
         database,
-        schema == null && type.supportsSchema() ? "public" : schema,
+        schema == null ? type.defaultSchema() : schema,
         username,
-        sslMode == null && type.needsHost() ? SslMode.PREFERRED : sslMode,
+        sslMode == null && type.needsHost() ? type.sslModes().getFirst() : sslMode,
         connectTimeoutSeconds == null
             ? Integer.valueOf(DEFAULT_CONNECT_TIMEOUT)
             : connectTimeoutSeconds,
@@ -101,6 +101,13 @@ public record ConnectionSettings(
         && java.util.Objects.equals(port, other.port)
         && java.util.Objects.equals(database, other.database)
         && java.util.Objects.equals(schema, other.schema)
+        && java.util.Objects.equals(username, other.username);
+  }
+
+  /** The same account on the same server, so a password saved for one is meant for the other. */
+  public boolean sameAccount(ConnectionSettings other) {
+    return java.util.Objects.equals(host, other.host)
+        && java.util.Objects.equals(port, other.port)
         && java.util.Objects.equals(username, other.username);
   }
 

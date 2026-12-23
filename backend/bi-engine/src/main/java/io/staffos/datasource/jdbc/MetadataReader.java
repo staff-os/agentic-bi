@@ -17,9 +17,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Reads tables, views and columns through JDBC metadata, the same way for every driver. Columns are
- * read in one call for the whole schema; primary keys only for moderately sized schemas, since
- * drivers answer them one table at a time.
+ * Reads tables, views and columns through JDBC metadata, or from {@link SystemCatalog} where a
+ * driver's metadata falls short. Columns are read in one call for the whole schema; primary keys
+ * only for moderately sized schemas, since drivers answer them one table at a time.
  */
 public final class MetadataReader {
   private static final int PRIMARY_KEY_TABLE_LIMIT = 300;
@@ -38,6 +38,10 @@ public final class MetadataReader {
 
   public static Snapshot read(
       Connection c, DataSourceType type, ConnectionSettings s, int maxTables) throws SQLException {
+    if (SystemCatalog.covers(type)) {
+      String schema = type.supportsSchema() ? s.schema() : s.database();
+      return SystemCatalog.read(c, type, String.valueOf(schema), maxTables);
+    }
     DatabaseMetaData md = c.getMetaData();
     String catalog = type.protocol() == DataSourceType.Protocol.MYSQL ? s.database() : null;
     String schemaPattern = type.protocol() == DataSourceType.Protocol.MYSQL ? null : s.schema();

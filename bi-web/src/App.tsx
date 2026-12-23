@@ -6,6 +6,7 @@ import {
   Bell,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   LogOut,
   Moon,
@@ -14,6 +15,8 @@ import {
   User,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { AccountsView } from './components/account/AccountsView'
+import { PasswordDialog, PasswordForm } from './components/account/PasswordForm'
 import { AnalysisView } from './components/analysis/AnalysisView'
 import { ChatView } from './components/chat/ChatView'
 import { MyData } from './components/chat/MyData'
@@ -28,7 +31,7 @@ import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
-import { api, auth } from './lib/api'
+import { api, auth, type LoginResult, type SignInOptions } from './lib/api'
 import { currentTheme } from './lib/chartTheme'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
@@ -42,13 +45,22 @@ import {
   type PortalBridge,
   type PortalTheme,
 } from './lib/portal'
+import { leaveForSso } from './lib/sso'
 import type { SessionInfo } from './lib/types'
 import type { PinnedDataset } from './lib/workspace'
 
 type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
-const ORG_TABS: OrgTab[] = ['catalog', 'datasource', 'dataset', 'steward', 'permission', 'models']
+const ORG_TABS: OrgTab[] = [
+  'catalog',
+  'datasource',
+  'dataset',
+  'steward',
+  'permission',
+  'models',
+  'accounts',
+]
 
 const TAB_TITLES: Record<Tab, string> = {
   chat: '问数',
@@ -63,6 +75,7 @@ const TAB_TITLES: Record<Tab, string> = {
   steward: '口径治理',
   permission: '数据权限',
   models: '大模型管理',
+  accounts: '账号管理',
 }
 
 const THEME_CYCLE: PortalTheme[] = ['light', 'dark', 'blue-nssa']
@@ -91,16 +104,24 @@ function BrandMark({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
   )
 }
 
-/** Standard username/password sign-in page for standalone deployments. */
+/** Sign-in page for standalone deployments: built-in accounts, single sign-on, or both. */
 function SignIn({
   theme,
+  notice,
+  sso,
   onCycleTheme,
   onSignedIn,
 }: {
   theme: PortalTheme
+  /** Why the user is back here, if they did not sign out themselves. */
+  notice: string | null
+  /** The single sign-on that is just finishing, if the provider returned to this page. */
+  sso: Promise<LoginResult> | null
   onCycleTheme: () => void
-  onSignedIn: (userId: string, displayName: string) => void
+  onSignedIn: (session: LoginResult) => void
 }) {
+  const [options, setOptions] = useState<SignInOptions>({ password: true, sso: null })
+  const [finishing, setFinishing] = useState(sso !== null)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -108,6 +129,42 @@ function SignIn({
   const [submitting, setSubmitting] = useState(false)
 
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'blue-nssa' ? Palette : Sun
+
+  useEffect(() => {
+    // Without an answer the page stays as it is; signing in then says what is wrong.
+    api.signInOptions().then(setOptions, () => undefined)
+  }, [])
+
+  const signedIn = useRef(onSignedIn)
+  useEffect(() => {
+    signedIn.current = onSignedIn
+  })
+  useEffect(() => {
+    if (!sso) return
+    let active = true
+    sso.then(
+      (session) => {
+        if (active) signedIn.current(session)
+      },
+      (e: Error) => {
+        if (!active) return
+        setError(e.message)
+        setFinishing(false)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [sso])
+
+  const signInWithSso = () => {
+    setSubmitting(true)
+    setError(null)
+    leaveForSso(api.sso.start).catch((e: Error) => {
+      setError(e.message)
+      setSubmitting(false)
+    })
+  }
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -123,7 +180,7 @@ function SignIn({
     setSubmitting(true)
     setError(null)
     void api.login(trimmed, password).then(
-      (res) => onSignedIn(res.userId, res.displayName || res.userId),
+      (session) => onSignedIn(session),
       (err: Error) => {
         setError(err.message || '账号或密码错误')
         setSubmitting(false)
@@ -157,7 +214,22 @@ function SignIn({
             </div>
           </div>
 
-          <h2 className="mt-0 mb-5 text-base font-semibold text-foreground">账号登录</h2>
+          <h2 className="mt-0 mb-5 text-base font-semibold text-foreground">
+            {options.password ? '账号登录' : '登录'}
+          </h2>
+
+          {finishing && (
+            <p role="status" className="m-0 flex items-center gap-2.5 text-sm text-muted">
+              <Spinner size="sm" />
+              <span>正在完成单点登录…</span>
+            </p>
+          )}
+
+          {notice && !error && (
+            <p role="status" className="mt-0 mb-4 text-sm text-muted">
+              {notice}
+            </p>
+          )}
 
           {error && (
             <Alert
@@ -171,104 +243,176 @@ function SignIn({
             </Alert>
           )}
 
-          <form onSubmit={handleSubmit} className="grid gap-4" noValidate>
-            <div className="grid gap-1.5">
-              <label htmlFor="login-username" className="text-sm font-medium text-foreground">
-                账号
-              </label>
-              <div className="relative">
-                <User
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
-                />
-                <input
-                  id="login-username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  disabled={submitting}
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder="请输入账号"
-                  className="h-10 w-full rounded-xl border border-border bg-surface pr-3.5 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
-                />
+          {!finishing && options.password && (
+            <form onSubmit={handleSubmit} className="grid gap-4" noValidate>
+              <div className="grid gap-1.5">
+                <label htmlFor="login-username" className="text-sm font-medium text-foreground">
+                  账号
+                </label>
+                <div className="relative">
+                  <User
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
+                  />
+                  <input
+                    id="login-username"
+                    name="username"
+                    type="text"
+                    autoComplete="username"
+                    disabled={submitting}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="请输入账号"
+                    className="h-10 w-full rounded-xl border border-border bg-surface pr-3.5 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="grid gap-1.5">
-              <label htmlFor="login-password" className="text-sm font-medium text-foreground">
-                密码
-              </label>
-              <div className="relative">
-                <Lock
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
-                />
-                <input
-                  id="login-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  disabled={submitting}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="请输入密码"
-                  className="h-10 w-full rounded-xl border border-border bg-surface pr-10 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
-                />
-                <button
-                  type="button"
-                  tabIndex={0}
-                  aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  )}
-                </button>
+              <div className="grid gap-1.5">
+                <label htmlFor="login-password" className="text-sm font-medium text-foreground">
+                  密码
+                </label>
+                <div className="relative">
+                  <Lock
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted"
+                  />
+                  <input
+                    id="login-password"
+                    name="password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    disabled={submitting}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="请输入密码"
+                    className="h-10 w-full rounded-xl border border-border bg-surface pr-10 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    tabIndex={0}
+                    aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute top-1/2 right-2.5 flex h-7 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-muted transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              isDisabled={submitting}
-              className="mt-2 h-10 w-full rounded-xl font-medium"
-            >
-              {submitting ? (
-                <span className="inline-flex items-center gap-2">
-                  <Spinner size="sm" color="current" />
-                  <span>登录中…</span>
-                </span>
-              ) : (
-                '登录'
-              )}
-            </Button>
-          </form>
+              <Button
+                type="submit"
+                variant="primary"
+                isDisabled={submitting}
+                className="mt-2 h-10 w-full rounded-xl font-medium"
+              >
+                {submitting ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Spinner size="sm" color="current" />
+                    <span>登录中…</span>
+                  </span>
+                ) : (
+                  '登录'
+                )}
+              </Button>
+            </form>
+          )}
+
+          {!finishing && options.sso && (
+            <div className={options.password ? 'mt-5 border-t border-separator pt-5' : ''}>
+              <Button
+                type="button"
+                variant={options.password ? 'secondary' : 'primary'}
+                isDisabled={submitting}
+                className="h-10 w-full rounded-xl font-medium"
+                onPress={signInWithSso}
+              >
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+                {options.sso === '单点登录' ? options.sso : `使用${options.sso}登录`}
+              </Button>
+            </div>
+          )}
         </Card>
       </main>
     </div>
   )
 }
 
-export function App() {
+/** The only page an account with a temporary password gets to see. */
+function ReplacePassword({
+  username,
+  onChanged,
+  onSignOut,
+}: {
+  username: string
+  onChanged: (session: LoginResult) => void
+  onSignOut: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
+      <main className="signin w-full max-w-[420px]">
+        <Card className="rounded-2xl border border-border bg-surface p-8 shadow-lg">
+          <div className="mb-6 flex items-center gap-3.5">
+            <BrandMark size="lg" />
+            <div>
+              <h1 className="m-0 text-xl font-semibold tracking-tight text-foreground">
+                设置新密码
+              </h1>
+              <p className="mt-0.5 mb-0 text-xs text-muted">
+                当前是临时密码，修改后才能使用智析 BI
+              </p>
+            </div>
+          </div>
+          <PasswordForm
+            id="bi-first-password"
+            username={username}
+            onBusy={setBusy}
+            onChanged={onChanged}
+          />
+          <div className="mt-6 flex items-center justify-between gap-3">
+            <Button type="button" variant="ghost" isDisabled={busy} onPress={onSignOut}>
+              退出
+            </Button>
+            <Button type="submit" form="bi-first-password" isDisabled={busy}>
+              保存并继续
+            </Button>
+          </div>
+        </Card>
+      </main>
+    </div>
+  )
+}
+
+export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   const portalMode = isPortalContext()
   const embedded = isEmbeddedInPortal()
   const bridgeRef = useRef<PortalBridge | null>(null)
   const [theme, setTheme] = useState<PortalTheme>(() => currentTheme())
   // When embedded inside StaffOS Portal, hide the redundant top chrome by default.
   const [hideChrome, setHideChrome] = useState<boolean>(embedded)
-  const [user, setUser] = useState<string | null>(() =>
+  const [signedIn, setUser] = useState<string | null>(() =>
     auth.token() ? sessionStorage.getItem('bi.user') : null,
   )
+  const [mustChange, setMustChange] = useState(
+    () => auth.token() !== null && sessionStorage.getItem('bi.mustChange') !== null,
+  )
+  // Nothing may be loaded for an account that still has to replace its temporary password.
+  const user = mustChange ? null : signedIn
+  const [notice, setNotice] = useState<string | null>(null)
+  const [changingPassword, setChangingPassword] = useState(false)
+  // Roles that can be given to built-in accounts; null when the user cannot manage them.
+  const [accountRoles, setAccountRoles] = useState<string[] | null>(null)
   const [displayName, setDisplayName] = useState<string | null>(() =>
     auth.token()
       ? (sessionStorage.getItem('bi.displayName') ?? sessionStorage.getItem('bi.user'))
       : null,
   )
-  const [authMode, setAuthMode] = useState<'staffos' | 'jwt'>('jwt')
+  const [authMode, setAuthMode] = useState<string>('jwt')
   const [booting, setBooting] = useState(() => !auth.token() && portalMode)
   const [portalError, setPortalError] = useState<string | null>(null)
   // A shared dashboard link (?dashboard=…&view=…) opens that dashboard first.
@@ -334,7 +478,7 @@ export function App() {
   }, [tab])
 
   useEffect(() => {
-    if (user || !portalMode) return
+    if (signedIn || !portalMode) return
     let cancelled = false
     api
       .me()
@@ -342,7 +486,7 @@ export function App() {
         if (cancelled) return
         setUser(me.userId)
         setDisplayName(me.displayName || me.userId)
-        setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
+        setAuthMode(me.authMode)
         setPortalError(null)
         setBooting(false)
       })
@@ -354,7 +498,47 @@ export function App() {
     return () => {
       cancelled = true
     }
-  }, [user, portalMode])
+  }, [signedIn, portalMode])
+
+  const clearSession = () => {
+    auth.clear()
+    for (const key of ['bi.user', 'bi.displayName', 'bi.mustChange']) sessionStorage.removeItem(key)
+    setUser(null)
+    setDisplayName(null)
+    setMustChange(false)
+    setChangingPassword(false)
+    setAccountRoles(null)
+    setCanManage(false)
+    setSessions([])
+  }
+
+  const openSession = (session: LoginResult) => {
+    const name = session.displayName || session.userId
+    sessionStorage.setItem('bi.user', session.userId)
+    sessionStorage.setItem('bi.displayName', name)
+    if (session.mustChangePassword) sessionStorage.setItem('bi.mustChange', '1')
+    else sessionStorage.removeItem('bi.mustChange')
+    setNotice(null)
+    setUser(session.userId)
+    setDisplayName(name)
+    setMustChange(session.mustChangePassword)
+    setChangingPassword(false)
+  }
+
+  useEffect(() =>
+    auth.whenEnded(() => {
+      clearSession()
+      setNotice('登录已失效，请重新登录')
+    }),
+  )
+
+  useEffect(() => {
+    if (!user || !auth.token()) return
+    api.me().then(
+      (me) => setAuthMode(me.authMode),
+      () => undefined,
+    )
+  }, [user])
 
   useEffect(() => {
     if (!user) return
@@ -369,6 +553,10 @@ export function App() {
     api.permissions.capabilities().then(
       (c) => setCanManage(c.canManage),
       () => setCanManage(false),
+    )
+    api.accounts.capabilities().then(
+      (c) => setAccountRoles(c.canManage ? c.roles : null),
+      () => setAccountRoles(null),
     )
   }, [user])
 
@@ -451,6 +639,9 @@ export function App() {
     if (current === id) go('chat')
   }
 
+  if (signedIn && mustChange) {
+    return <ReplacePassword username={signedIn} onChanged={openSession} onSignOut={clearSession} />
+  }
   if (!user) {
     if (booting) {
       return (
@@ -493,7 +684,7 @@ export function App() {
                     .then((me) => {
                       setUser(me.userId)
                       setDisplayName(me.displayName || me.userId)
-                      setAuthMode(me.authMode === 'staffos' ? 'staffos' : 'jwt')
+                      setAuthMode(me.authMode)
                       setBooting(false)
                     })
                     .catch((e: Error) => {
@@ -513,13 +704,9 @@ export function App() {
       <SignIn
         theme={theme}
         onCycleTheme={cycleTheme}
-        onSignedIn={(u, name) => {
-          sessionStorage.setItem('bi.user', u)
-          sessionStorage.setItem('bi.displayName', name)
-          setUser(u)
-          setDisplayName(name)
-          setAuthMode('jwt')
-        }}
+        notice={notice}
+        sso={sso}
+        onSignedIn={openSession}
       />
     )
   }
@@ -535,6 +722,7 @@ export function App() {
           ['models', '大模型管理'],
         ] as [OrgTab, string][])
       : []),
+    ...(accountRoles ? ([['accounts', '账号管理']] as [OrgTab, string][]) : []),
   ]
   const session = sessions.find((x) => x.id === current) ?? null
   const userLabel = displayName ?? user
@@ -583,6 +771,7 @@ export function App() {
           onAsk={(q) => ask(q, true)}
         />
       )}
+      {tab === 'accounts' && accountRoles && <AccountsView key={visit} roles={accountRoles} />}
       {tab === 'models' && canManage && <ModelsView key={visit} />}
       {tab === 'permission' && canManage && <PermissionsView key={visit} />}
     </>
@@ -809,6 +998,19 @@ export function App() {
             </div>
             <span className="user text-xs font-medium text-muted sm:hidden">{userLabel}</span>
 
+            {authMode === 'local' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                aria-label="修改密码"
+                className="text-muted hover:text-foreground"
+                onPress={() => setChangingPassword(true)}
+              >
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            )}
             {!(authMode === 'staffos' && embedded) && (
               <Button
                 type="button"
@@ -816,11 +1018,10 @@ export function App() {
                 size="sm"
                 className="gap-1.5 px-2.5 text-muted hover:text-foreground"
                 onPress={() => {
-                  auth.clear()
-                  sessionStorage.removeItem('bi.user')
-                  sessionStorage.removeItem('bi.displayName')
-                  setUser(null)
-                  setDisplayName(null)
+                  clearSession()
+                  setNotice(null)
+                  // Whoever signs in next may not have the page that was open.
+                  go('chat')
                 }}
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
@@ -848,6 +1049,13 @@ export function App() {
           {org ? orgContent : mineContent}
         </div>
       </div>
+      {changingPassword && (
+        <PasswordDialog
+          username={user}
+          onClose={() => setChangingPassword(false)}
+          onChanged={openSession}
+        />
+      )}
       {report && (
         <ReportDialog
           id={report}

@@ -18,10 +18,10 @@ import io.staffos.datasource.Usage;
 import io.staffos.governance.audit.AuditRecord;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.modeling.PreviewMasks;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -76,10 +76,13 @@ public class DataSourceController {
    * @param group group id
    * @param groupLabel group display name
    * @param defaultPort default port; 0 when the type has none
-   * @param available a connector exists; otherwise shown as coming soon
+   * @param available a source can be created, by connecting or by importing a snapshot
+   * @param direct the platform connects to it and queries it live
    * @param versions supported versions
    * @param needsHost host and port are asked for
    * @param supportsSchema a schema is asked for
+   * @param defaultSchema the schema used when none is given
+   * @param sslModes transport security to choose from, the default first
    * @param params extra connection parameters users may set
    * @param grantExample least-privilege grant for a read-only account
    */
@@ -90,9 +93,12 @@ public class DataSourceController {
       String groupLabel,
       int defaultPort,
       boolean available,
+      boolean direct,
       String versions,
       boolean needsHost,
       boolean supportsSchema,
+      @Nullable String defaultSchema,
+      List<ConnectionSettings.SslMode> sslModes,
       List<String> params,
       String grantExample,
       List<io.staffos.app.store.ExternalSnapshots.SnapshotOption> snapshots) {}
@@ -174,9 +180,12 @@ public class DataSourceController {
                 t.group().label(),
                 t.defaultPort(),
                 t.available() || !snapshots.options(CurrentScope.get(), t).isEmpty(),
+                t.available(),
                 t.versions(),
                 t.needsHost(),
                 t.supportsSchema(),
+                t.defaultSchema(),
+                t.sslModes(),
                 t.allowedParams().stream().sorted().toList(),
                 t.grantExample(),
                 snapshots.options(CurrentScope.get(), t)))
@@ -359,23 +368,9 @@ public class DataSourceController {
       @PathVariable String key, @RequestParam String schema, @RequestParam String name) {
     Scope scope = CurrentScope.get();
     Access.requireSteward(scope);
-    Set<String> masked = new HashSet<>();
-    if (service.get(scope.tenant(), key).type() == DataSourceType.FILE) {
-      for (var column : service.table(scope.tenant(), key, schema, name).columns()) {
-        if (column.remarks() != null
-            && io.staffos.modeling.FieldInference.fileSensitivity(column.remarks())
-                > scope.clearance()) {
-          masked.add(column.name());
-        }
-      }
-    }
-    semantics
-        .current()
-        .table(key, name)
-        .ifPresent(t ->
-            t.columns().stream()
-                .filter(c -> c.sensitivity() > scope.clearance())
-                .forEach(c -> masked.add(c.name().toLowerCase(Locale.ROOT))));
+    var type = service.get(scope.tenant(), key).type();
+    var table = service.table(scope.tenant(), key, schema, name);
+    Set<String> masked = PreviewMasks.of(semantics.current(), key, type, table, scope.clearance());
     return service.preview(scope.tenant(), key, schema, name, masked);
   }
 
