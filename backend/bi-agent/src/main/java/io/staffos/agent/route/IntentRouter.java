@@ -35,6 +35,21 @@ public final class IntentRouter {
               + "|来源是|来自哪|来源于|取自哪|属于哪个数据集|在哪个数据集|是什么(意思)?[呀呢啊]?$|是啥|^什么是|介绍(一下|下)|解释(一下|下)"
               + "|(哪些|什么)(可用的?|可以用的?)?(指标|维度|字段|列)|指标列表|维度列表|支持.{0,6}(拆分|分组|维度)|能(否|不能).{0,8}(分组|拆分)"
               + "|可(以)?按.{0,8}(分析|拆分|分组)(吗|么)$");
+
+  /** 句尾「是什么」多在问口径，带时间、排名或原因时问的是数。 */
+  private static final Pattern WHAT = Pattern.compile("是(?:什么|啥)[呀呢啊]?$");
+
+  private static final Pattern FIGURE =
+      Pattern.compile(
+          "上周|本周|这周|上个?月|本月|这个?月|当日|今天|昨天|昨日|前天|去年|今年|季度"
+              + "|近[0-9一二两三四五六七八九十]+|[0-9]+[年月日周天]"
+              + "|最[高低多少大小好差快慢](?:的|.{0,5}[个名大家])|[前后][0-9一二两三四五六七八九十]|排名|排行"
+              + "|(?:下滑|下降|下跌|暴跌|减少|降低|上涨|上升|增长|增加|波动|变化|异常).{0,3}原因$");
+
+  /** 问指标说明的名词，带时间也不是在取数。 */
+  private static final Pattern ABOUT =
+      Pattern.compile("(?:范围|逻辑|规则|标准|依据|意义|作用|用途|名称|全称|维度|字段|更新时间|更新频率)$");
+
   private static final Pattern DATA =
       Pattern.compile(
           "上周|本周|这周|上个?月|本月|当日|今天|昨天|昨日|去年|今年|季度|近[0-9一二三四五六七八九十]+|[0-9]+[年月日周天]"
@@ -101,6 +116,17 @@ public final class IntentRouter {
     return Optional.empty();
   }
 
+  private static boolean asksForFigure(String m) {
+    var what = WHAT.matcher(m);
+    if (!what.find()) {
+      return false;
+    }
+    String about = m.substring(0, what.start());
+    return FIGURE.matcher(about).find()
+        && !DEFINITION.matcher(about).find()
+        && !ABOUT.matcher(about).find();
+  }
+
   public Intent route(String message) {
     String m = message.toLowerCase(Locale.ROOT).replaceAll("[\\s，,。！？!?~～]+", "");
     if (SOCIAL.matcher(m).matches() || m.matches("(你好|您好|嗨|哈喽)(你是谁|你叫什么|在吗|你好吗|智析助手|助手)")) {
@@ -116,7 +142,9 @@ public final class IntentRouter {
       return Intent.DISCOVERY;
     }
     if (m.matches("(有哪些|有什么|能看哪些|可用的?)?(指标|维度|字段)(有哪些|都有什么|呢)?")
-        || DEFINITION.matcher(m).find() && !m.matches(".*(推荐|相关指标|关联指标|有哪些数据集).*")) {
+        || DEFINITION.matcher(m).find()
+            && !asksForFigure(m)
+            && !m.matches(".*(推荐|相关指标|关联指标|有哪些数据集).*")) {
       return Intent.METADATA;
     }
     if (CATALOG.matcher(m).find() && !m.matches(".*(查询|统计|查看|上周|本月|昨天).*(多少|趋势|排名).*")) {
