@@ -75,7 +75,7 @@ class ImpactScaleTest {
         var input = SemanticQuery.MetricRef.of(j == 0 ? "gmv" : key);
         var q =
             new SemanticQuery(
-                "sq/1",
+                "semq/v1",
                 null,
                 List.of(input),
                 List.of(),

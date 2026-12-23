@@ -26,7 +26,7 @@ const widget = (id: string, kind: Widget['kind'], dimension?: string): Widget =>
   kind,
   title: id,
   query: {
-    version: 'sq/1',
+    version: 'semq/v1',
     metrics: [{ metric: 'gmv' }],
     dimensions: dimension ? [{ dimension }] : [],
   },

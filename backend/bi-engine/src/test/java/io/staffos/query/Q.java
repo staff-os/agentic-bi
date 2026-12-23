@@ -3,7 +3,7 @@ package io.staffos.query;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.protocol.SemanticQuery;
 
-/** Test helper: parses sq/1 JSON written with single quotes. */
+/** Test helper: parses semq/v1 JSON written with single quotes. */
 final class Q {
   private static final QueryParser PARSER = new QueryParser();
 
@@ -15,6 +15,6 @@ final class Q {
 
   static String json(String singleQuoted) {
     String body = singleQuoted.replace('\'', '"');
-    return "{\"version\":\"sq/1\"," + body.substring(1);
+    return "{\"version\":\"semq/v1\"," + body.substring(1);
   }
 }

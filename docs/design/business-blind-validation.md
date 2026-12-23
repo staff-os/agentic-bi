@@ -35,10 +35,10 @@
 {"id":"Q001","source_id":"R001","family":"F001","question":"昨日分店实收款合计多少","actor":"FINANCE","datasets":["orders"]}
 ```
 
-`gold.jsonl` 与问句按编号一一匹配。数值题提供完整 sq/1 查询、结果行 `rows` 及（如有）合计 `total`。保留筛选、排序、单位、时间、分组、复合指标与合计，空结果用空数组（若实际结果包含 `total`，须在标注中显式提供 `total`）。无排序时逐行比较且保留重复行。时间按冻结的业务日期约定，当前比较结构严格，等价表达差异需人工核对。澄清题可标注 `target`、`forbidden`、`contains`。权限拒答标注 `error` 及 `code`，对话或越界标注 `dialogue` 或 `out_of_scope` 和非空 `contains`。
+`gold.jsonl` 与问句按编号一一匹配。数值题提供完整语义查询协议（SemQ，`semq/v1`）查询、结果行 `rows` 及（如有）合计 `total`。保留筛选、排序、单位、时间、分组、复合指标与合计，空结果用空数组（若实际结果包含 `total`，须在标注中显式提供 `total`）。无排序时逐行比较且保留重复行。时间按冻结的业务日期约定，当前比较结构严格，等价表达差异需人工核对。澄清题可标注 `target`、`forbidden`、`contains`。权限拒答标注 `error` 及 `code`，对话或越界标注 `dialogue` 或 `out_of_scope` 和非空 `contains`。
 
 ```json
-{"id":"Q001","reference":"日报-复核行1","type":"answer","query":{"version":"sq/1","metrics":[{"metric":"paid"}],"derived":[],"dimensions":[],"time":{"range":{"relative":"yesterday"},"compare":[]},"order_by":[]},"rows":[{"paid":360}]}
+{"id":"Q001","reference":"日报-复核行1","type":"answer","query":{"version":"semq/v1","metrics":[{"metric":"paid"}],"derived":[],"dimensions":[],"time":{"range":{"relative":"yesterday"},"compare":[]},"order_by":[]},"rows":[{"paid":360}]}
 ```
 
 `models.jsonl` 使用原始建模草稿的编号和独立审核的全部预期关联。发现的 READY 关联按目标表与整组字段对比较，额外关联和遗漏单列。字段名与粒度检查不能替代金额、基数及行权限对账。

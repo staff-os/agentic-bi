@@ -14,7 +14,7 @@ const catalog = {
 } as unknown as Catalog
 
 const query = (over: Partial<SemanticQuery> = {}): SemanticQuery => ({
-  version: 'sq/1',
+  version: 'semq/v1',
   metrics: [{ metric: 'gmv' }],
   dimensions: [],
   time: { range: { relative: 'last_week' } },

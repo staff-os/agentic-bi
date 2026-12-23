@@ -40,7 +40,7 @@ import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Compiles {@code sq/1} queries to SQL.
+ * Compiles {@code semq/v1} queries to SQL.
  *
  * <p>Pipeline: bind names; resolve calibers (explicit, personal, default); check permissions;
  * resolve time; group metrics into branches by dataset, time field and additivity; aggregate each

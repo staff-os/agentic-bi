@@ -129,7 +129,7 @@ describe('alerts', () => {
     kind: 'kpi',
     title: '直播GMV',
     query: {
-      version: 'sq/1',
+      version: 'semq/v1',
       metrics: [{ metric: 'gmv' }],
       dimensions: [],
       filters: {
@@ -163,7 +163,7 @@ describe('alerts', () => {
       grain: 'week',
       conditions: [{ compare: 'wow' }],
     })
-    const q = kpi.query ?? { version: 'sq/1', metrics: [], dimensions: [] }
+    const q = kpi.query ?? { version: 'semq/v1', metrics: [], dimensions: [] }
     const monthly = alertFromWidget(
       { ...kpi, query: { ...q, time: { range: { relative: 'last_month' }, compare: ['wow'] } } },
       'a',

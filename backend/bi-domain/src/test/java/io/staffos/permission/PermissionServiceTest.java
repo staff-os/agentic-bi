@@ -44,7 +44,7 @@ class PermissionServiceTest {
 
   private List<Object> column(Scope who, String dim) {
     String json =
-        "{\"version\":\"sq/1\",\"metrics\":[\"order_cnt\"],\"dimensions\":[\""
+        "{\"version\":\"semq/v1\",\"metrics\":[\"order_cnt\"],\"dimensions\":[\""
             + dim
             + "\"],\"time\":{\"range\":{\"relative\":\"last_week\"}}}";
     return fx

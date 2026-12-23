@@ -58,7 +58,7 @@ class AnalysisApiTest extends ApiTestSupport {
                 post("/api/v1/analysis/from-query"),
                 alice,
                 q(
-                    "{'version':'sq/1','metrics':[{'metric':'gmv'}],'dimensions':[{'dimension':'channel'}],"
+                    "{'version':'semq/v1','metrics':[{'metric':'gmv'}],'dimensions':[{'dimension':'channel'}],"
                         + "'filters':{'field':'area','op':'eq','value':'华东'},"
                         + "'time':{'range':{'relative':'last_week'}}}")));
     List<String> openedRows = JsonPath.read(opened, "$.layout.rows");

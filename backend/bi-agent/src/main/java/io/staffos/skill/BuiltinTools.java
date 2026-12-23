@@ -24,8 +24,8 @@ public final class BuiltinTools implements ToolRegistry {
   public BuiltinTools() {
     add(
         SEMANTIC_QUERY,
-        "Run an sq/1 semantic query. Calibers, permissions and dates are handled by the engine.",
-        Map.of("query", Map.of("type", "object", "description", "sq/1 query")),
+        "Run an semq/v1 semantic query. Calibers, permissions and dates are handled by the engine.",
+        Map.of("query", Map.of("type", "object", "description", "semq/v1 query")),
         List.of("query"));
     add(
         METRIC_CHANGE,

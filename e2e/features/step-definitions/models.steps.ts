@@ -40,7 +40,7 @@ When(
         const content =
           request.messages[1]?.content === 'OK'
             ? 'OK'
-            : JSON.stringify({ version: 'sq/1', metrics: ['gmv'], time: { range: 'last_week' } })
+            : JSON.stringify({ version: 'semq/v1', metrics: ['gmv'], time: { range: 'last_week' } })
         res.setHeader('Content-Type', 'application/json')
         res.end(
           JSON.stringify({ choices: [{ message: { content } }], usage: { total_tokens: 31 } }),

@@ -117,7 +117,7 @@ class AutoModelApiTest extends ApiTestSupport {
     service.publish("t1", "ada", r.key(), saved.version());
     var query =
         new SemanticQuery(
-            "sq/1",
+            "semq/v1",
             null,
             List.of(SemanticQuery.MetricRef.of(metric.key())),
             List.of(),

@@ -38,7 +38,7 @@ import {
 } from './dashboard'
 
 const q = (over: Partial<SemanticQuery> = {}): SemanticQuery => ({
-  version: 'sq/1',
+  version: 'semq/v1',
   metrics: [{ metric: 'gmv' }],
   dimensions: [],
   time: { range: { relative: 'last_week' } },
@@ -252,7 +252,7 @@ describe('widget form', () => {
     )
     expect(w.title).toBe('各渠道')
     expect(w.query).toEqual({
-      version: 'sq/1',
+      version: 'semq/v1',
       metrics: [{ metric: 'gmv' }],
       dimensions: [{ dimension: 'channel' }],
       time: { range: { relative: 'last_week' } },

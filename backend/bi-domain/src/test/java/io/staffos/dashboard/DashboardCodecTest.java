@@ -108,7 +108,7 @@ class DashboardCodecTest {
   void calculationsRoundTripAndPlainWidgetsStayUnchanged() {
     String raw =
         "{'title':'占比','widgets':[{'id':'w1','kind':'table','title':'明细',"
-            + "'query':{'version':'sq/1','metrics':['gmv'],'dimensions':['area'],"
+            + "'query':{'version':'semq/v1','metrics':['gmv'],'dimensions':['area'],"
             + "'time':{'range':{'relative':'last_week'}},'limit':500},"
             + "'calculations':[{'label':'占比','metric':'gmv','op':'share','by':[]},"
             + "{'label':'均值','metric':'gmv','op':'moving','by':['area'],'window':2}]}]}";

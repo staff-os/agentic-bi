@@ -4,7 +4,7 @@
 
 ## 1. 仓库结构
 
-- `backend/`：Spring Boot 4（Java 21）模块化单体后端（语义层编译 `sq/1`、Apache Calcite、快慢双路径 Agent、隔离审查 `bi-review`、行列级权限引擎）
+- `backend/`：Spring Boot 4（Java 21）模块化单体后端（语义查询协议 SemQ / `semq/v1`、Apache Calcite、快慢双路径 Agent、隔离审查 `bi-review`、行列级权限引擎）
 - `bi-web/`：React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + ECharts 6 前端工作台
 - `bi-api-contract/`：前后端接口契约
 - `e2e/`：Playwright + Cucumber 端到端与 WCAG 2.1 AA 无障碍回归套件

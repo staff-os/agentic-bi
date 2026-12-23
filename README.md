@@ -21,7 +21,7 @@
 
 **agentic-bi（智析 BI）** 基于 Spring Boot 4.2（Java 21）模块化单体与 React 19 + TypeScript + HeroUI v3 + ECharts 6 构建，将「自然语言问数、对话分流与目录发现、深度异动归因、自助分析与时序预测、交互看板、按人算权订阅告警与经营周报、指标口径治理、业务概念持续进化、自动建模与行列级安全」统一在**确定性语义层**之上：
 
-- **绝不让 LLM 裸写 SQL**：大模型只产出受约束的语义查询协议（`sq/1`），由 Apache Calcite 语义编译器统一生成多方言 SQL 并强制注入行级权限、列级脱敏与密级控制。
+- **绝不让 LLM 裸写 SQL**：大模型只产出受约束的语义查询协议（SemQ，`semq/v1`），由 Apache Calcite 语义编译器统一生成多方言 SQL 并强制注入行级权限、列级脱敏与密级控制。
 - **快慢双路径 + 隔离审查**：普通对话与元数据咨询走对话分流，不触发查询；日常取数走多轮对话快路径（上下文追问、计量与业务要求澄清、图谱辅助条件筛选、单表明细与实体消歧、口径溯源）；复杂异常归因走 **「计划生成 → 自动并发执行（支持中途停止、调整维度与独立重跑）→ 隔离审查 Agent（`bi-review`）逐数核验」** 慢路径，审查不通过不直接放行。
 - **确定性边界与可控演进**：问数执行前逐项核对指标单位、筛选与排除条件，避免丢弃条件直接出数；业务词义概念、在线召回切换、已验证问句与知识缺口均须回放验证与双人审批后生效。
 - **零门槛本地开箱体验**：内置演示数仓与 6 个角色账号，**不配置任何大模型 API Key 也能完整体验**全部问数、归因、看板与治理闭环。
@@ -38,7 +38,7 @@
 
 | 维度 | 传统 BI | 普通 Text-to-SQL 工具 | **agentic-bi（智析 BI）** |
 | --- | --- | --- | --- |
-| **SQL 生成与口径一致** | 人工写表/写 SQL，易重复造轮子 | LLM 直接拼 SQL，口径易漂移、易幻觉 | **LLM 只产 `sq/1` 语义查询**，编译器按版本化指标口径生成确定性 SQL |
+| **SQL 生成与口径一致** | 人工写表/写 SQL，易重复造轮子 | LLM 直接拼 SQL，口径易漂移、易幻觉 | **LLM 只产语义查询协议（SemQ，`semq/v1`）**，编译器按版本化指标口径生成确定性 SQL |
 | **复杂异动归因** | 人工层层下钻，耗时长 | 单轮问答，难以多步拆解与交叉印证 | **计划 → 自动并发 DAG（可停可调）→ 隔离审查 Agent 逐数核验** |
 | **行级权限与敏感脱敏** | 分散在报表层或视图层 | 容易被 Prompt 绕过或漏加过滤条件 | **编译期强制下推**，对问数、看板、自助分析、订阅告警、MCP、SQL 网关一致生效 |
 | **指标治理与变更影响** | 缺乏评审与影响评估 | 无口径版本与变更管控 | **分级会签 + 定时生效 + 近 8 周试算对比 + 影响范围试编译 + 一键回滚** |
@@ -137,7 +137,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | 模块 | 内部包 | 职责 |
 | --- | --- | --- |
 | `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、关系图 |
-| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：`sq/1` 语义查询编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
+| `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：语义查询协议（SemQ，`semq/v1`）编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
 | `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐数核对研报中的数值与证据（0.5% 容差），编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
 | `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、图谱辅助问数、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.graph`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（自动建模、星型关联、计算/分组字段、SQL 视图）、指标分级会签与定时生效、自助分析（11 种计算函数、交叉表小计/转置、Java 内置时序预测与异常检测）、交互看板（自由画布/页签/轮播/版本历史）、订阅告警与经营周报、行列权限与部门树、新鲜度与影响分析 |
@@ -272,7 +272,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 ## Roadmap（路线图）
 
-- [x] **核心闭环（v1）**：统一语义层与 `sq/1` 编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
+- [x] **核心闭环（v1）**：统一语义层与语义查询协议（SemQ，`semq/v1`）编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
 - [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、[图谱辅助问数](docs/design/graph-assist.md)与[归因](docs/design/graph-attribution.md)（默认影子模式）、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
 - [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
