@@ -347,6 +347,8 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 支持[向量语义召回与本体校验](docs/design/vector-hints.md)，默认关闭，显式选择规则引擎不会调用远端嵌入。另有[业务词义建议与四组对照评测](docs/design/ontology-evaluation.md)。开发环境默认只统计建议差异。设置 `BI_HINTS_MODE=ACTIVE` 并重启后，可在演示租户新会话试问“上周各渠道退给顾客多少钱”。即使没有命中已配置的完整词组，也可组合业务动作和计量单位，确认退款口径后再取数。反馈驱动的词义提案沿用[本体治理设计](docs/design/ontology-roadmap.md)。
 
+[图谱辅助问数](docs/design/graph-assist.md)在没说清指标时，只推荐能同时满足已知渠道、大区、品类等条件的指标，并写明理由。默认只统计差异，设置 `BI_GRAPH_ASSIST=ACTIVE` 并重启后生效，不需要 Neo4j。
+
 <details>
 <summary>查看 v1 已知能力边界与设计文档差异详情</summary>
 

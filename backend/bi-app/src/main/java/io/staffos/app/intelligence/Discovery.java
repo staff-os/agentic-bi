@@ -31,6 +31,7 @@ public class Discovery {
   private final @Nullable Hints hints;
   private final @Nullable HintStore published;
   private final List<Hint> configured;
+  private final @Nullable GraphAssist assist;
 
   private record Hints(
       HintSettings.Mode mode,
@@ -79,7 +80,7 @@ public class Discovery {
   }
 
   public Discovery(SemanticRepository models, VectorIndex vectors, GraphIndex graphIndex) {
-    this(models, vectors, graphIndex, null, null, List.of());
+    this(models, vectors, graphIndex, null, null, List.of(), null);
   }
 
   public Discovery(
@@ -103,7 +104,6 @@ public class Discovery {
     this(models, vectors, graphIndex, settings, queries, meters, index, null);
   }
 
-  @Autowired
   public Discovery(
       SemanticRepository models,
       VectorIndex vectors,
@@ -113,6 +113,20 @@ public class Discovery {
       MeterRegistry meters,
       @Nullable SemanticHintIndex index,
       @Nullable HintStore published) {
+    this(models, vectors, graphIndex, settings, queries, meters, index, published, null);
+  }
+
+  @Autowired
+  public Discovery(
+      SemanticRepository models,
+      VectorIndex vectors,
+      GraphIndex graphIndex,
+      HintSettings settings,
+      QueryService queries,
+      MeterRegistry meters,
+      @Nullable SemanticHintIndex index,
+      @Nullable HintStore published,
+      @Nullable GraphAssist assist) {
     this(
         models,
         vectors,
@@ -122,7 +136,8 @@ public class Discovery {
             : new Hints(
                 settings.mode(), new HintResolver(settings.entries(), queries), meters, index),
         published,
-        settings.entries());
+        settings.entries(),
+        assist);
   }
 
   private Discovery(
@@ -131,7 +146,9 @@ public class Discovery {
       GraphIndex graphIndex,
       @Nullable Hints hints,
       @Nullable HintStore published,
-      List<Hint> configured) {
+      List<Hint> configured,
+      @Nullable GraphAssist assist) {
+    this.assist = assist;
     this.published = published;
     this.configured = configured;
     this.hints = hints;
@@ -275,7 +292,14 @@ public class Discovery {
     var graph = new CatalogGraph(model, scope);
     var matches = rank(graph, q, allowRemote, scope.tenant());
     var baseline = options(c, matches);
-    if (hints == null || !freshQuestion || c.modelMayAnswer()) {
+    if (!freshQuestion || c.modelMayAnswer()) {
+      return baseline;
+    }
+    // 先用图谱去掉不支持已知条件的指标。业务词义能确定目标时，仍以它的结论为准。
+    if (assist != null) {
+      baseline = assist.apply(baseline, q, model, scope, graph);
+    }
+    if (hints == null) {
       return baseline;
     }
     var current = hints;
