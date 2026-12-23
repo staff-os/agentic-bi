@@ -1,6 +1,6 @@
 # 功能设计：数据集与语义建模
 
-> 状态：v1 设计，随代码实现。上游功能：[数据源接入](../../README.md#数据源配置)。下游功能：问数、指标目录、口径治理、订阅。
+> 状态：已落地（含物理表/自定义 SQL 主表、自动建模、星型关联、行级计算与分组字段、发布前影响范围试编译）。上游功能：[数据源与安全配置](../../README.md#生产部署与安全配置)。下游功能：问数、指标目录、口径治理、订阅。
 
 ## 1. 目标
 
@@ -24,7 +24,7 @@
 | 多表关联 | 画布拖拽；关系模型（1:1/1:N/N:1/N:N，按查询字段决定是否关联）+ 物理关联 | 画布拖拽；inner / left / full | 画布拖拽；四种关联、自定义条件、跨源需抽取 | 星型：一张主表 + 多对一 / 一对一维表；inner / left；**不支持一对多**，避免放大。用“关系列表 + 星型示意图”代替自由画布 |
 | 防止关联放大 | 查询时按键先聚合 | 不处理 | 文档提示，用户自负 | **发布前关联检查**：维表键唯一性 + 匹配率抽样，不唯一则阻止发布 |
 | 字段属性 | 显示名、描述、类型、维度/度量、默认聚合、格式、空值显示、排序、隐藏、文件夹、层级、地理/日期角色 | 维度/度量、聚合、不可枚举维度、文件夹、隐藏 | 重命名、转类型、筛选、复制、隐藏 | 显示名、描述、角色（维度/时间/度量/标识）、敏感级别、隐藏、语义维度绑定、上级维度（层级）、主时间字段 |
-| 计算字段 | 函数库 + LOD | SQL 表达式 | 四则 + 聚合 + CASE WHEN | v1 不做字段级计算；**指标**支持聚合、比率、口径过滤条件（覆盖绝大多数“计算度量”诉求） |
+| 计算字段 | 函数库 + LOD | SQL 表达式 | 四则 + 聚合 + CASE WHEN | 建模支持**行级计算字段与分组字段**（见 [计算字段](calculated-fields.md)）；**指标**支持聚合、比率、口径过滤条件；分析台支持聚合/窗口/LOD 计算字段 |
 | 自定义 SQL | 支持，占位符 | 支持（视图） | 部分数据库 | 已支持自定义只读 SQL 主表，不支持参数化查询 |
 | 问数知识 | 知识库（业务规则、指标口径），预置数据资产 | — | — | 维度取值采集 + 别名、指标/维度同义词；发布后自动生成示例问题 |
 | 敏感数据 | 行列权限在高级配置 | 行权限 | 项目中心数据权限 | 字段敏感级别在建模时设置，**按名称推断疑似敏感列**；行级权限沿用全局规则并在界面上提示 |
@@ -48,7 +48,7 @@
 
 ## 4. 界面设计
 
-导航新增“数据集”页签，位于“数据源”之后。只有数据管理员和平台管理员能进入编辑；其他角色看到无权限提示（与数据源一致）。
+入口位于左侧栏「企业 → 数据集」。只有数据管理员和平台管理员能进入编辑；其他角色看到无权限提示（与数据源一致）。
 
 ### 4.1 数据集列表
 
@@ -106,7 +106,7 @@
 ```
 ← 数据集  流量渠道日汇总  ● 草稿                      [保存草稿] [发布]
 traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
-[表关系] [字段 9] [指标 2] [数据预览] [操作记录]
+[表关系] [字段 9] [指标 2] [数据更新] [数据预览] [操作记录]
 ```
 
 页签说明：
@@ -185,7 +185,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
                                                       [取消] [确认发布]
 ```
 
-有错误时“确认发布”不可用，错误逐条列出并定位到对应页签和字段。发布成功后显示示例问题，点击跳到“问数”并带上问题。
+有错误时“确认发布”不可用，错误逐条列出并定位到对应页签和字段。发布对话框同时集成 **「影响范围」**（`ImpactPanel.tsx`，见 [发布前影响分析](impact.md)），支持按需展开引用路径与只读试编译。发布成功后显示示例问题，点击跳到“问数”并带上问题。
 
 ## 5. 功能规则
 
@@ -301,7 +301,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 未隐藏字段 | `Dataset.fields`（`expr` = 列引用，角色、敏感级别、绑定维度、描述 = 显示名） |
 | dimensions | `Dimension`（新建的） |
 | metrics | `Metric` + `MetricCaliber`（`metric@v1`，生效） |
-| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql（新增方言），PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，H2 → h2 |
+| 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql，PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，H2 / CSV-Excel 文件快照 / 外部快照 → h2（运行于内存快照表 `uploaded_data`） |
 
 ## 7. 接口
 
@@ -311,18 +311,25 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | --- | --- | --- |
 | GET | `/datasets` | 列表（含代码管理的数据集） |
 | GET | `/datasets/options` | 可选业务域、可用数据源、已有维度、已有指标标识 |
-| POST | `/datasets` | 新建草稿，返回推断好的草稿 |
+| POST | `/datasets/sql/check` | 校验自定义只读 SQL 主表并返回推断列与 20 行预览 |
+| POST | `/datasets` | 新建草稿（物理表或 SQL 主表），返回推断好的草稿 |
 | GET | `/datasets/{key}` | 草稿、状态、已发布版本、只读标记 |
-| PUT | `/datasets/{key}` | 保存草稿（带 `version`，冲突返回 409） |
+| PUT | `/datasets/{key}?version=` | 保存草稿（乐观锁，冲突返回 409） |
 | DELETE | `/datasets/{key}` | 删除 |
-| POST | `/datasets/{key}/joins/suggest` | 给定维表，建议关联键和新字段 |
+| POST | `/datasets/{key}/model-suggestions?version=` | 自动建模分析（物理主表，见 [自动建模](auto-modeling.md)） |
+| POST | `/datasets/{key}/model-suggestions/apply` | 将复核后的自动建模建议采用到草稿 |
+| POST | `/datasets/{key}/joins/suggest?table=` | 给定维表，建议关联键和新字段 |
 | POST | `/datasets/{key}/joins/check` | 关联检查 |
 | POST | `/datasets/{key}/fields/{field}/values` | 采集维度取值 |
+| POST | `/datasets/{key}/calc/check` | 检查计算字段表达式并抽样 5 个示例值 |
+| POST | `/datasets/{key}/calc/groups` | 预览分组字段各组行数 |
 | POST | `/datasets/{key}/preview` | 按草稿预览数据 |
-| POST | `/datasets/{key}/metrics/trial` | 试算一个指标最近 7 天 |
+| POST | `/datasets/{key}/metrics/{metric}/trial` | 试算指定指标最近 7 天 |
 | POST | `/datasets/{key}/validate` | 发布前校验：错误、警告、变更、示例问题 |
-| POST | `/datasets/{key}/publish` | 发布 |
+| POST | `/datasets/{key}/publish?version=` | 发布 |
 | GET | `/datasets/{key}/activity` | 操作记录 |
+
+后端核心实现位于 `backend/bi-domain`（`io.staffos.modeling`）、`backend/bi-engine`（`io.staffos.datasource`）与 `backend/bi-app`（`DatasetController`）。
 
 ## 8. 测试计划
 

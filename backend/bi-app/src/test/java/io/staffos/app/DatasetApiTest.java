@@ -135,7 +135,7 @@ class DatasetApiTest extends ApiTestSupport {
                 post("/api/v1/query"),
                 token,
                 q(
-                    "{'version':'sq/1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
+                    "{'version':'semq/v1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
     assertThat(JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue()).isEqualTo(35);
     var scope =
         new io.staffos.common.Scope("t1", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
@@ -280,7 +280,7 @@ class DatasetApiTest extends ApiTestSupport {
                   post("/api/v1/dashboards/" + board + "/widgets"),
                   sam,
                   q(
-                      "{'kind':'kpi','query':{'version':'sq/1','metrics':['impact_total'],'time':{'range':{'relative':'last_week'}}}}")))
+                      "{'kind':'kpi','query':{'version':'semq/v1','metrics':['impact_total'],'time':{'range':{'relative':'last_week'}}}}")))
           .andExpect(status().is2xxSuccessful());
       var candidate = mapper.valueToTree(draft).deepCopy();
       ((tools.jackson.databind.node.ObjectNode) candidate).putArray("metrics");
@@ -385,7 +385,7 @@ class DatasetApiTest extends ApiTestSupport {
                 post("/api/v1/query"),
                 sam,
                 q(
-                    "{'version':'sq/1','metrics':[{'metric':'api_pv_total'}],'dimensions':[{'dimension':'channel'}],"
+                    "{'version':'semq/v1','metrics':[{'metric':'api_pv_total'}],'dimensions':[{'dimension':'channel'}],"
                         + "'time':{'range':{'relative':'last_week'}}}")));
     assertThat(JsonPath.<List<Object>>read(answer, "$.rows")).hasSize(4);
     String catalog = body(as(get("/api/v1/semantic/catalog"), sam));
@@ -405,7 +405,7 @@ class DatasetApiTest extends ApiTestSupport {
             post("/api/v1/dashboards/" + board + "/widgets"),
             sam,
             q(
-                "{'kind':'kpi','query':{'version':'sq/1','metrics':['api_pv_total'],"
+                "{'kind':'kpi','query':{'version':'semq/v1','metrics':['api_pv_total'],"
                     + "'time':{'range':{'relative':'last_week'}}}}")));
     mvc.perform(as(delete("/api/v1/datasets/traffic_api"), sam))
         .andExpect(status().isConflict())
@@ -709,7 +709,7 @@ class DatasetApiTest extends ApiTestSupport {
                 post("/api/v1/query"),
                 token,
                 q(
-                    "{'version':'sq/1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
+                    "{'version':'semq/v1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
     return JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue();
   }
 }

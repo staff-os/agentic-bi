@@ -5,10 +5,10 @@ Cucumber scenarios with Playwright as the browser layer.
 ## Commands (from `e2e`)
 
 - Install once: `npm install` and `npm run e2e:install`
-- Deterministic suite (builds the web app and jar if missing, starts the jar in the `e2e` profile): `npm run e2e`
+- Deterministic suite (builds the web app and jar if missing, starts the jar in the `e2e` profile on port `18080` by default): `npm run e2e`
 - Smoke only: `npm run e2e:smoke`
 - Accessibility scan (opt-in, not a merge gate): `npm run e2e:accessibility`
-- Against a running server: `E2E_REUSE_SERVER=1 E2E_BASE_URL=http://localhost:8080 npm run e2e`
+- Against a running server (e.g. local dev backend on `8080`): `E2E_REUSE_SERVER=1 E2E_BASE_URL=http://localhost:8080 npm run e2e`
 - Extra JVM flags for the server: `E2E_JAVA_OPTS="..."`. On Windows hosts where Tomcat fails with
   "Unable to establish loopback connection", use `E2E_JAVA_OPTS=-Djdk.net.unixdomain.tmpdir=C:\Windows\Temp`.
 - Validate Gherkin and step bindings without a browser: `npm run check:scenarios`

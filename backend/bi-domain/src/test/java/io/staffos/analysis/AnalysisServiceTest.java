@@ -235,6 +235,28 @@ class AnalysisServiceTest {
   }
 
   @Test
+  void openingAnAnswerNamesTheCalculationsLeftOut() {
+    SemanticQuery q =
+        new SemanticQuery(
+            SemanticQuery.VERSION,
+            null,
+            List.of(SemanticQuery.MetricRef.of("gmv")),
+            List.of(
+                new SemanticQuery.Derived("r", "ratio(gmv, gmv)"),
+                new SemanticQuery.Derived("s", "falls(gmv, 2)"),
+                new SemanticQuery.Derived("d", "delta(gmv)")),
+            List.of(SemanticQuery.DimensionRef.of("area")),
+            null,
+            null,
+            new TimeSpec(null, null, TimeRange.relative("last_week", null), List.of(), null, null),
+            List.of(),
+            null,
+            new SemanticQuery.Options("detail", null, "prefer", null));
+    assertThat(service.fromQuery(q, ALICE).dropped())
+        .containsExactly("派生计算（两个指标的比例、连续变化、变化量）", "逐条记录的明细（分析台显示汇总）");
+  }
+
+  @Test
   void filterValuesFollowTheRowPolicy() {
     assertThat(service.values("area", ALICE)).containsExactly("华东");
     assertThat(service.values("area", ADA)).contains("华东", "华南", "华北");

@@ -111,7 +111,10 @@ public final class SemanticSearch {
         contains(hits, Kind.DIMENSION, d.key(), d.name(), "", "synonym", syn, s);
       }
       for (var v : d.values()) {
-        contains(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "value", v.value(), s);
+        // 状态码「10」会误中「10月」，有名称的数字代码只按名称识别。
+        if (v.label() == null || !v.value().matches("[0-9]+")) {
+          contains(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "value", v.value(), s);
+        }
         for (String a : v.aliases()) {
           contains(hits, Kind.DIMENSION_VALUE, d.key(), d.name(), v.value(), "alias", a, s);
         }

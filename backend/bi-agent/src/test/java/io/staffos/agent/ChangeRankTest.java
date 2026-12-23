@@ -143,12 +143,10 @@ class ChangeRankTest {
     for (Map<String, Object> row : r.rows()) {
       double gmv = ((Number) row.get("gmv")).doubleValue();
       double before = ((Number) row.get("gmv_wow_prev")).doubleValue();
-      assertThat(((Number) row.get("gmv_change")).doubleValue())
+      assertThat(((Number) row.get("gmv_delta")).doubleValue())
           .isCloseTo(gmv - before, org.assertj.core.api.Assertions.within(0.01));
     }
-    assertThat(numbers(r, "gmv_change"))
-        .isNotEmpty()
-        .isSortedAccordingTo(Comparator.naturalOrder());
+    assertThat(numbers(r, "gmv_delta")).isNotEmpty().isSortedAccordingTo(Comparator.naturalOrder());
     assertThat(then(f, "按变化率").by()).isEqualTo("change");
   }
 
@@ -184,7 +182,7 @@ class ChangeRankTest {
   void aModelMayNotRankByTheMetricInstead() {
     String wrong =
         """
-        {"version":"sq/1","metrics":[{"metric":"gmv"}],"dimensions":[{"dimension":"province"}],
+        {"version":"semq/v1","metrics":[{"metric":"gmv"}],"dimensions":[{"dimension":"province"}],
          "time":{"range":{"relative":"last_week"},"compare":["wow"]},
          "order_by":[{"field":"gmv","desc":false}],"limit":5}
         """;

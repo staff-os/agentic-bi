@@ -295,7 +295,7 @@ class FollowUpTest {
     LlmQuestionParser llm =
         new LlmQuestionParser(
             (system, user) ->
-                "{\"version\":\"sq/1\",\"metrics\":[{\"metric\":\"order_cnt\"}],\"time\":{\"range\":\"this_month\"}}",
+                "{\"version\":\"semq/v1\",\"metrics\":[{\"metric\":\"order_cnt\"}],\"time\":{\"range\":\"this_month\"}}",
             F.queries,
             parser);
     QuestionFrame byArea = ask("上周各大区GMV");
@@ -309,7 +309,7 @@ class FollowUpTest {
     assertThat(fresh.frame().range()).isEqualTo("this_month");
     var missingTime =
         new LlmQuestionParser(
-            (sys, q) -> "{\"version\":\"sq/1\",\"metrics\":[\"order_cnt\"]}", F.queries, parser);
+            (sys, q) -> "{\"version\":\"semq/v1\",\"metrics\":[\"order_cnt\"]}", F.queries, parser);
     var safe = understood(missingTime.parse("本月订单数", model, sam, Turn.NEW));
     assertThat(safe.source()).isEqualTo("rule");
     assertThat(safe.frame().range()).isEqualTo("this_month");

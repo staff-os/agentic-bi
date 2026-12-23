@@ -23,7 +23,7 @@ export interface FilterNode {
   value?: unknown
 }
 
-/** A semantic query (sq/1) as the API returns it. */
+/** A semantic query (semq/v1) as the API returns it. */
 export interface SemanticQuery {
   version: string
   metrics: { metric: string; caliber?: string; alias?: string }[]
@@ -461,7 +461,7 @@ function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
 /** The columns that say how much a metric changed since the compared period. */
 function changeColumns(metric: string, compare: string): string[] {
   if (!metric || !compare) return []
-  return [`${metric}_${compare}`, `${metric}_${compare}_diff`, `${metric}_change`]
+  return [`${metric}_${compare}`, `${metric}_${compare}_diff`, `${metric}_delta`]
 }
 
 /** Whether a condition uses one of the fields. */
@@ -546,7 +546,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   }
   if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
   const query: SemanticQuery = {
-    version: 'sq/1',
+    version: 'semq/v1',
     metrics: f.metrics.map((metric) => ({ metric })),
     dimensions: f.dimensions.map((dimension) => ({ dimension })),
   }
@@ -574,11 +574,12 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   // A calculation goes away with its metric, and so do the conditions on it.
   const derived = f.keep?.derived ?? []
   const gone = derived.filter((d) => {
-    const used =
-      /^(?:share|daily|vs_average|rank_top|rank_bottom|change|ratio)\((\w+)(?:,\s*(\w+))?\)$/.exec(
+    const args =
+      /^(?:share|daily|vs_average|rank_top|rank_bottom|ratio|falls|rises|delta)\((.+)\)$/.exec(
         d.expr ?? '',
-      )
-    return used !== null && used.slice(1).some((m) => m !== undefined && !f.metrics.includes(m))
+      )?.[1]
+    const used = args?.split(',').map((a) => a.trim()) ?? []
+    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
   })
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
@@ -593,7 +594,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
 }
 
-/** What a result is about: the shares, daily averages or a ratio if asked for, else the metrics. */
+/** What a result is about: the shares, daily averages or ratio if asked for, else the metrics. */
 export function askedColumns(columns: Column[]): Column[] {
   const calculated = columns.filter(
     (c) => c.role === 'derived' && /^expr:(?:share|daily|ratio)\(/.test(c.ref ?? ''),

@@ -70,7 +70,7 @@
 
   <path d="M 715,150 L 715,180 L 445,180 L 445,196" fill="none" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4,3" stroke-opacity="0.6"/>
   <path d="M 715,150 L 715,184 L 835,184 L 835,392 L 445,392 L 445,442" fill="none" stroke="#34d399" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#arrow-emerald)"/>
-  <text x="723" y="176" fill="#94a3b8" font-size="8">Direct sq/1</text>
+  <text x="723" y="176" fill="#94a3b8" font-size="8">Direct SemQ</text>
 
   <line x1="985" y1="150" x2="985" y2="226" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
   <text x="994" y="186" fill="#94a3b8" font-size="8">Admin / Auth</text>
@@ -83,9 +83,9 @@
   <line x1="700" y1="278" x2="700" y2="304" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
 
   <!-- Layer 2 -> Layer 3 -->
-  <!-- Fast path sq/1 -> Semantic Compiler -->
+  <!-- Fast path SemQ (semq/v1) -> Semantic Compiler -->
   <path d="M 175,356 L 175,392 L 420,392 L 420,442" fill="none" stroke="#fb923c" stroke-width="1.8" marker-end="url(#arrow-orange)"/>
-  <text x="200" y="387" fill="#fb923c" font-size="8.5" font-weight="600">sq/1 语义查询 (无裸 SQL)</text>
+  <text x="200" y="387" fill="#fb923c" font-size="8.5" font-weight="600">SemQ 语义查询 (无裸 SQL)</text>
 
   <!-- Slow path DAG -> Semantic Compiler -->
   <path d="M 580,356 L 580,392 L 470,392 L 470,442" fill="none" stroke="#fbbf24" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
@@ -138,7 +138,7 @@
 
   <rect x="55" y="304" width="240" height="52" rx="6" fill="#0f172a"/>
   <rect x="55" y="304" width="240" height="52" rx="6" fill="rgba(251, 146, 60, 0.28)" stroke="#fb923c" stroke-width="1.5"/>
-  <text x="175" y="326" fill="#ffffff" font-size="11.5" font-weight="600" text-anchor="middle">sq/1 语义查询协议</text>
+  <text x="175" y="326" fill="#ffffff" font-size="11.5" font-weight="600" text-anchor="middle">语义查询协议（SemQ）</text>
   <text x="175" y="342" fill="#fed7aa" font-size="8.8" text-anchor="middle">约束 LLM 输出 · 彻底阻断幻觉 SQL</text>
 
   <!-- Layer 2B Boxes -->
@@ -266,7 +266,7 @@
     <text x="243" y="10" fill="#94a3b8" font-size="9">Slow Path Agent</text>
 
     <rect x="370" y="0" width="12" height="12" rx="2" fill="rgba(251,146,60,0.4)" stroke="#fb923c" stroke-width="1.5"/>
-    <text x="388" y="10" fill="#94a3b8" font-size="9">Semantic Protocol (sq/1)</text>
+    <text x="388" y="10" fill="#94a3b8" font-size="9">Semantic Query Protocol (SemQ)</text>
 
     <rect x="555" y="0" width="12" height="12" rx="2" fill="rgba(6,78,59,0.5)" stroke="#34d399" stroke-width="1.5"/>
     <text x="573" y="10" fill="#94a3b8" font-size="9">Deterministic Engine</text>

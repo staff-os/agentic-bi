@@ -62,6 +62,7 @@ record Ratio(
 
   private static final Pattern DIVIDED =
       Pattern.compile(named("a") + "\\s*(?<op>" + DIVIDE + ")\\s*" + GAP + named("b") + QUOTIENT);
+
   private static final Pattern PARTS =
       Pattern.compile(named("a") + "\\s*(?<op>" + PART + ")\\s*" + GAP + named("b") + OF);
   private static final Pattern PAIR =
@@ -112,6 +113,10 @@ record Ratio(
       List<Hit> hits,
       @Nullable QuestionFrame previous,
       LocalDate today) {
+    Ratio per = per(question, plain, hits, today);
+    if (per != null) {
+      return per;
+    }
     String marked = Arithmetic.mark(question, plain);
     boolean grouped = hits.stream().anyMatch(h -> h.kind() == Kind.DIMENSION);
     List<Pattern> patterns = new ArrayList<>(List.of(DIVIDED, PARTS, PAIR));
@@ -139,6 +144,29 @@ record Ratio(
         : null;
   }
 
+  /** 「每工时合格数量」是合格数量除以工时。两个指标名相连，只能按名称区分。 */
+  private static @Nullable Ratio per(
+      String question, String plain, List<Hit> hits, LocalDate today) {
+    List<Hit> metrics = hits.stream().filter(h -> h.kind() == Kind.METRIC).toList();
+    for (Hit below : metrics) {
+      for (Hit above : metrics) {
+        Matcher m =
+            Pattern.compile(
+                    "(?<op>每)(?<b>"
+                        + Pattern.quote(below.matchedText())
+                        + ")\\s*的?\\s*(?<gap>)(?<a>"
+                        + Pattern.quote(above.matchedText())
+                        + ")(?<tail>)",
+                    Pattern.CASE_INSENSITIVE)
+                .matcher(question);
+        if (!above.key().equals(below.key()) && m.find()) {
+          return of(m, question, plain, hits, above.key(), today);
+        }
+      }
+    }
+    return null;
+  }
+
   private static @Nullable Ratio of(
       Matcher m,
       String question,
@@ -147,14 +175,15 @@ record Ratio(
       @Nullable String above,
       LocalDate today) {
     String below = metric(question.substring(m.start("b"), m.end("b")), hits);
-    int end = Math.max(m.end("b"), m.end("tail"));
+    int start = Math.min(m.start("a"), m.start("op"));
+    int end = Math.max(Math.max(m.end("a"), m.end("b")), m.end("tail"));
     if (above == null
         || below == null
         || above.equals(below)
         || hits.stream()
             .filter(h -> h.kind() == Kind.METRIC)
             .anyMatch(h -> !h.key().equals(above) && !h.key().equals(below))
-        || MORE_BEFORE.matcher(question.substring(0, m.start("a"))).find()
+        || MORE_BEFORE.matcher(question.substring(0, start)).find()
         || MORE_AFTER.matcher(question.substring(end)).find()) {
       return null;
     }
@@ -185,7 +214,7 @@ record Ratio(
         above,
         below,
         part,
-        List.of(new Span(m.start("a"), end)),
+        List.of(new Span(start, end)),
         apart ? gap : null,
         own,
         goesOn,

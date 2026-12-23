@@ -22,7 +22,7 @@ final class OutputColumns {
   static boolean mayBeEmpty(OutputColumn c) {
     return "compare".equals(c.role())
         || c.ref().startsWith("expr:ratio(")
-        || c.ref().startsWith("expr:change(");
+        || c.ref().startsWith("expr:delta(");
   }
 
   static List<OutputColumn> outputColumns(
@@ -46,7 +46,11 @@ final class OutputColumns {
       out.add(metricColumn(m, m.column(), "metric", m.label(), null, m.metric().format()));
     }
     for (Derived d : q.derived()) {
-      out.add(derivedColumn(d, metrics, spec));
+      Calculation c = Ratio.matches(d.expr()) ? null : Calculation.parse(d.expr());
+      // 是否连续涨跌只用来筛选，不作为一列数字展示。
+      if (c == null || !c.kind().streak()) {
+        out.add(derivedColumn(d, metrics, spec));
+      }
     }
     for (String c : spec.compare()) {
       for (BoundMetric m : metrics) {
@@ -82,7 +86,7 @@ final class OutputColumns {
         "derived",
         source,
         c.label(
-            c.kind() == Calculation.Kind.CHANGE
+            c.kind() == Calculation.Kind.DELTA && spec.compare().size() == 1
                 ? m.label() + " " + compareLabel(spec.compare().getFirst())
                 : m.label()),
         m.caliber().id(),

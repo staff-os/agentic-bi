@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import io.staffos.agent.nlq.Dates;
+import io.staffos.agent.nlq.Extra;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.tool.Fmt;
 import io.staffos.common.BiException;
@@ -21,9 +22,15 @@ import org.jspecify.annotations.Nullable;
 /** 从当前可查询的业务模型生成指标和拆解参数，编译校验不执行取数。 */
 final class ReportPlanning {
   private final QueryService queries;
+  private volatile @Nullable AttributionGraph graph;
 
   ReportPlanning(QueryService queries) {
     this.queries = queries;
+  }
+
+  /** 启用按关系补全归因计划，默认不使用。 */
+  void use(AttributionGraph attribution) {
+    this.graph = attribution;
   }
 
   Map<String, Object> variables(
@@ -71,6 +78,7 @@ final class ReportPlanning {
       throw new BiException(ErrorCode.INVALID_REQUEST, "报告标题应为 1–100 个字符");
     }
     vars.put("title", title);
+    complete(skill, vars, f, model, scope, options.containsKey("dimensions"));
     return vars;
   }
 
@@ -90,6 +98,30 @@ final class ReportPlanning {
     vars.put("compare", compare);
     vars.put("compare_label", Fmt.compare(compare));
     return vars;
+  }
+
+  /** 按目录关系补充归因步骤。{@code chosen} 表示维度由用户选定，此时不再增加维度。 */
+  private void complete(
+      Skill skill,
+      Map<String, Object> vars,
+      @Nullable QuestionFrame f,
+      SemanticModel model,
+      Scope scope,
+      boolean chosen) {
+    AttributionGraph attribution = graph;
+    if (attribution == null || f == null || !skill.name().equals("anomaly-attribution")) {
+      return;
+    }
+    String metric = String.valueOf(vars.get("metric"));
+    var found =
+        attribution.additions(
+            vars,
+            f,
+            model,
+            scope,
+            chosen,
+            key -> canDrill(model, scope, metric, List.of(key), f.filters(), f.excluded()));
+    AttributionGraph.apply(vars, found, model);
   }
 
   private static Map<String, String> dimensionNames(SemanticModel model, List<String> dims) {
@@ -190,7 +222,8 @@ final class ReportPlanning {
             null,
             false,
             null,
-            List.of()),
+            List.of(),
+            Extra.NONE),
         model,
         scope);
   }

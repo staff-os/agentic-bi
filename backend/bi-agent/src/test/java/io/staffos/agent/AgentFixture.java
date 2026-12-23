@@ -6,8 +6,10 @@ import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.tool.DrilldownTool;
+import io.staffos.agent.tool.EventMatcher;
 import io.staffos.agent.tool.EventRecallTool;
 import io.staffos.agent.tool.MetricChangeTool;
+import io.staffos.agent.tool.MetricPartsTool;
 import io.staffos.agent.tool.SemanticQueryTool;
 import io.staffos.agent.tool.SqlExploreTool;
 import io.staffos.agent.tool.ToolBox;
@@ -47,6 +49,8 @@ final class AgentFixture {
       new InMemorySemanticRepository(DemoModel.load(ANCHOR));
   final TimeResolver time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1);
   final QueryService queries;
+  final JdbcDataSource warehouse = new JdbcDataSource();
+  final PermissionEngine permissions = new PermissionEngine();
   final SkillRegistry skills = new SkillRegistry(SkillRegistry.loadClasspath(), new BuiltinTools());
   final InMemorySessionEventStore events = new InMemorySessionEventStore(clock);
   final RuleBasedQuestionParser rules = new RuleBasedQuestionParser(() -> ANCHOR);
@@ -57,13 +61,12 @@ final class AgentFixture {
   }
 
   AgentFixture(QuestionParser parser) {
-    JdbcDataSource ds = new JdbcDataSource();
+    JdbcDataSource ds = warehouse;
     ds.setURL(
         "jdbc:h2:mem:agent"
             + System.identityHashCode(this)
             + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
     DemoWarehouse.load(ds, ANCHOR);
-    PermissionEngine permissions = new PermissionEngine();
     JdbcQueryExecutor executor = new JdbcQueryExecutor(Map.of("warehouse", ds));
     ResultStore store = new ResultStore(500);
     queries =
@@ -84,6 +87,7 @@ final class AgentFixture {
                 new SemanticQueryTool(queries),
                 new MetricChangeTool(queries, 0.03, 0.002),
                 new DrilldownTool(queries),
+                new MetricPartsTool(semantics, queries),
                 new EventRecallTool(semantics, time, permissions),
                 new WriteReportTool(),
                 new SqlExploreTool(gateway)));
@@ -99,5 +103,13 @@ final class AgentFixture {
             events,
             new InMemorySessionStore(),
             clock);
+  }
+
+  /** 切换图谱辅助归因，返回各次计划的统计结果。 */
+  java.util.List<AttributionGraph.Outcome> attribution(AttributionGraph.Mode mode) {
+    var outcomes = new java.util.concurrent.CopyOnWriteArrayList<AttributionGraph.Outcome>();
+    agent.useAttributionGraph(
+        new AttributionGraph(mode, new EventMatcher(permissions, time), queries, outcomes::add));
+    return outcomes;
   }
 }

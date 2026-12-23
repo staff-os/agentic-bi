@@ -241,7 +241,7 @@ public final class PermissionPreview {
       throw PermissionRules.invalid("metric", "指标 " + metric + " 不是基于这个数据集计算的");
     }
     ObjectNode q = json.createObjectNode();
-    q.put("version", "sq/1");
+    q.put("version", "semq/v1");
     q.putArray("metrics").add(metric);
     String dim = r.dimension();
     if (dim != null && !dim.isBlank()) {

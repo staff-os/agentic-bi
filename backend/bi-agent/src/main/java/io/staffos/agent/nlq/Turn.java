@@ -7,10 +7,15 @@ import org.jspecify.annotations.Nullable;
  *
  * @param previous the frame of the conversation's latest answer; null for a new question
  * @param choice the option picked on a clarification, if the message answers one
+ * @param lost whether the only questions so far were asked back, so there are no conditions to keep
  */
-public record Turn(@Nullable QuestionFrame previous, @Nullable Choice choice) {
+public record Turn(@Nullable QuestionFrame previous, @Nullable Choice choice, boolean lost) {
   /** A question without context. */
   public static final Turn NEW = new Turn(null, null);
+
+  public Turn(@Nullable QuestionFrame previous, @Nullable Choice choice) {
+    this(previous, choice, false);
+  }
 
   /**
    * An option picked on a clarification.

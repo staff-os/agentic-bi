@@ -11,6 +11,10 @@ BI_SNAPSHOT_REFRESH_TICK: PT1S
 bi:
   hints:
     mode: ACTIVE
+  graph-assist:
+    mode: ACTIVE
+  graph-attribution:
+    mode: ACTIVE
   enterprise:
     sources:
       - tenant: t1

@@ -38,7 +38,7 @@ import {
 } from './dashboard'
 
 const q = (over: Partial<SemanticQuery> = {}): SemanticQuery => ({
-  version: 'sq/1',
+  version: 'semq/v1',
   metrics: [{ metric: 'gmv' }],
   dimensions: [],
   time: { range: { relative: 'last_week' } },
@@ -252,7 +252,7 @@ describe('widget form', () => {
     )
     expect(w.title).toBe('各渠道')
     expect(w.query).toEqual({
-      version: 'sq/1',
+      version: 'semq/v1',
       metrics: [{ metric: 'gmv' }],
       dimensions: [{ dimension: 'channel' }],
       time: { range: { relative: 'last_week' } },
@@ -344,9 +344,9 @@ describe('widget form', () => {
     const falling = q({
       dimensions: [{ dimension: 'province' }],
       time: { range: { relative: 'last_week' }, compare: ['wow'] },
-      derived: [{ name: 'gmv_change', expr: 'change(gmv)' }],
+      derived: [{ name: 'gmv_delta', expr: 'delta(gmv)' }],
       having: { field: 'gmv_wow', op: 'lt', value: 0 },
-      order_by: [{ field: 'gmv_change', desc: false }],
+      order_by: [{ field: 'gmv_delta', desc: false }],
       limit: 5,
     })
     const ranked = widgetToForm(widget('w6', { kind: 'bar', query: falling }))
@@ -354,6 +354,21 @@ describe('widget form', () => {
     expect(again?.time?.compare).toEqual(['wow'])
     expect(again?.order_by).toEqual(falling.order_by)
     expect(again?.having).toEqual(falling.having)
+    const ratio = widgetToForm(
+      widget('w7', {
+        query: q({
+          metrics: [{ metric: 'refund' }, { metric: 'gmv' }],
+          derived: [
+            { name: 'r', expr: 'ratio(refund, gmv)' },
+            { name: 's', expr: 'falls(gmv, 2)' },
+          ],
+        }),
+      }),
+    )
+    expect(formToWidget(ratio, 'w7').query?.derived).toHaveLength(2)
+    expect(formToWidget({ ...ratio, metrics: ['gmv'] }, 'w7').query?.derived).toEqual([
+      { name: 's', expr: 'falls(gmv, 2)' },
+    ])
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),

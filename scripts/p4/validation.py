@@ -65,7 +65,7 @@ def validate_gold(gold):
         )
     if kind == "answer":
         q = gold.get("query", {})
-        require(q.get("version") == "sq/1" and q.get("metrics"), "缺少标准语义查询")
+        require(q.get("version") == "semq/v1" and q.get("metrics"), "缺少标准语义查询")
         require(
             isinstance(gold.get("rows"), list)
             and all(isinstance(r, dict) and r for r in gold["rows"]),

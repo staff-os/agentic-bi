@@ -10,7 +10,7 @@
   </parent>
   <artifactId>bi-engine</artifactId>
   <name>bi-engine</name>
-  <description>Query engine and data sources: sq/1 semantic compiler, permission injection, SQL gateway, data source connections and metadata sync</description>
+  <description>Query engine and data sources: semq/v1 semantic compiler, permission injection, SQL gateway, data source connections and metadata sync</description>
 
   <dependencies>
     <dependency>

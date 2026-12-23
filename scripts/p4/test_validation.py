@@ -105,7 +105,7 @@ class InputTests(unittest.TestCase):
 
 class ScoringTests(unittest.TestCase):
     def setUp(self):
-        self.query = dict(version="sq/1", metrics=[{"metric": "pay"}])
+        self.query = dict(version="semq/v1", metrics=[{"metric": "pay"}])
         self.rows = [{"store": "A", "pay": 12}, {"store": "B", "pay": 24}]
         self.gold = dict(type="answer", query=self.query, rows=self.rows)
         self.response = dict(

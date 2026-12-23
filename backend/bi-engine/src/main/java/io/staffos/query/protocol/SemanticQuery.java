@@ -6,10 +6,10 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A semantic query, protocol {@code sq/1}. Models produce this instead of SQL; the compiler turns
- * it into SQL with calibers, joins, time ranges and permissions applied.
+ * A semantic query, protocol {@code semq/v1}. Models produce this instead of SQL; the compiler
+ * turns it into SQL with calibers, joins, time ranges and permissions applied.
  *
- * @param version protocol version, {@code sq/1}
+ * @param version protocol version, {@code semq/v1}
  * @param dataset optional dataset key; derived when absent
  * @param metrics at least one metric
  * @param derived computations over this query's metrics
@@ -35,7 +35,7 @@ public record SemanticQuery(
     @Nullable Integer limit,
     @Nullable Options options) {
 
-  public static final String VERSION = "sq/1";
+  public static final String VERSION = "semq/v1";
 
   public SemanticQuery {
     metrics = io.staffos.common.Copies.list(metrics);
@@ -103,8 +103,8 @@ public record SemanticQuery(
    *
    * @param name output column name
    * @param expr arithmetic over metrics of this query, one of {@code share(m)}, {@code daily(m)},
-   *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)} and {@code change(m)}
-   *     over a single metric, or {@code ratio(a, b)}
+   *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)}, {@code falls(m, 3)},
+   *     {@code rises(m, 3)} and {@code delta(m)} over a single metric, or {@code ratio(a, b)}
    */
   public record Derived(String name, String expr) {}
 

@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -114,6 +115,11 @@ public final class AutoModeler {
     return new RelationFinder(tenant, sources, source, draft, base, keys, tables, published);
   }
 
+  /** 尚未采用、但结构上可以关联的维表。 */
+  List<TableMeta> unusedLookups() {
+    return finder().unused();
+  }
+
   static AutoModeler open(
       Scope scope,
       DatasetRecord stored,
@@ -130,7 +136,7 @@ public final class AutoModeler {
     if (!stored.key().equals(draft.key()) || draft.base().customSql()) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请选择当前数据集的物理主表");
     }
-    ModelingService.modelable(source);
+    SqlDatasets.modelable(source);
     return new AutoModeler(scope.tenant(), draft, sources, source, model, store);
   }
 
@@ -163,14 +169,14 @@ public final class AutoModeler {
     if (!file && !keys.current()) {
       throw new BiException(ErrorCode.CONFLICT, "无法核实主表结构和键，请同步元数据并检查驱动权限");
     }
+    var ideas = new MetricIdeas(draft, base, keys.primary(), model, kind);
     var metrics =
         fields.stream()
             .filter(f -> !file)
             .filter(f ->
                 draft.field(f.key()).orElseThrow().sensitivity() <= scope.clearance()
                     || scope.isAdmin())
-            .map(f -> ModelConcepts.metric(draft, f, model, kind))
-            .flatMap(java.util.Optional::stream)
+            .flatMap(f -> ideas.of(f).stream())
             .toList();
     var signature =
         Hashing.sha256(
@@ -218,6 +224,7 @@ public final class AutoModeler {
       time = plan.timeField();
     }
     var next = draft;
+    var tables = tableUses(plan, ids);
     for (var f : plan.fields()) {
       if (f.rename() && ids.remove("field:" + f.key())) {
         next = next.withField(ModelConcepts.rename(next.field(f.key()).orElseThrow(), f.name()));
@@ -225,7 +232,7 @@ public final class AutoModeler {
     }
     for (var r : plan.relations()) {
       if ("READY".equals(r.status()) && ids.remove("join:" + r.id())) {
-        next = append(next, r, scope);
+        next = append(next, r, scope, tables.get(r.table()) > 1);
       }
     }
     List<MetricSpec> metrics = new ArrayList<>(next.metrics());
@@ -253,18 +260,34 @@ public final class AutoModeler {
         metrics);
   }
 
+  /** 采用后每张表被关联几次；同一张表关联多次时，字段名要带上角色。 */
+  private Map<String, Long> tableUses(Advice plan, Set<String> ids) {
+    return java.util.stream.Stream.concat(
+            draft.joins().stream().map(JoinSpec::table),
+            plan.relations().stream()
+                .filter(r -> "READY".equals(r.status()) && ids.contains("join:" + r.id()))
+                .map(Relation::table))
+        .collect(Collectors.groupingBy(t -> t, Collectors.counting()));
+  }
+
   private static BiException invalid() {
     return new BiException(ErrorCode.INVALID_REQUEST, "请选择当前可采用的建议");
   }
 
-  private DatasetSpec append(DatasetSpec spec, Relation r, Scope scope) {
+  private DatasetSpec append(DatasetSpec spec, Relation r, Scope scope, boolean several) {
     var lookup =
         tables.stream()
             .filter(t -> t.name().equals(r.table()) && t.schema().equals(base.schema()))
             .findFirst()
             .orElseThrow();
     String alias = FieldInference.alias(lookup.name(), new HashSet<>(spec.aliases()));
-    var hidden = r.keys().stream().map(KeyPair::lookupColumn).collect(Collectors.toSet());
+    var hidden =
+        r.keys().stream()
+            .map(KeyPair::lookupColumn)
+            .filter(k ->
+                lookup.columns().stream()
+                    .noneMatch(c -> c.name().equalsIgnoreCase(k) && FieldInference.businessCode(c)))
+            .collect(Collectors.toSet());
     var taken = spec.fields().stream().map(FieldSpec::key).collect(Collectors.toSet());
     var safe =
         new TableMeta(
@@ -275,7 +298,15 @@ public final class AutoModeler {
             lookup.columns().stream().filter(c -> !ModelConcepts.sensitive(c)).toList());
     var fields =
         FieldInference.infer(
-            safe, source.type(), alias, hidden, taken, model, spec.dimensions(), draft.key());
+            safe,
+            source.type(),
+            alias,
+            hidden,
+            taken,
+            model,
+            spec.dimensions(),
+            draft.key(),
+            naming(lookup, r, several));
     List<FieldSpec> nextFields = new ArrayList<>(spec.fields());
     Set<String> used = new HashSet<>();
     for (var f : fields.fields()) {
@@ -304,6 +335,44 @@ public final class AutoModeler {
             r.keys(),
             r.evidence()));
     return spec.withModel(joins, nextFields, dims);
+  }
+
+  /** 同一张维表承担多个角色时，字段名带上角色，且不与单一角色的维度合并。 */
+  private FieldInference.Lookup naming(TableMeta lookup, Relation r, boolean several) {
+    String noun = FieldNames.noun(lookup.remarks());
+    var key = r.keys().getLast();
+    String role = "";
+    if (several) {
+      role =
+          FieldNames.role(
+              FieldNames.remarks(base, key.baseColumn()),
+              FieldNames.remarks(lookup, key.lookupColumn()),
+              noun);
+      if (role.isEmpty()) {
+        role = key.baseColumn() + "·";
+      }
+    }
+    var shared = new java.util.HashMap<String, String>();
+    var foreign = new HashSet<String>();
+    for (var spec : published) {
+      for (var f : spec.fields()) {
+        String dimension = f.dimension();
+        if (dimension == null || f.calculated()) {
+          continue;
+        }
+        boolean origin =
+            spec.dataSource().equals(source.key())
+                && spec.tableOf(f.alias()).filter(lookup.name()::equals).isPresent();
+        if (!origin && spec.dimension(dimension).isPresent()) {
+          foreign.add(dimension);
+        } else if (origin
+            && role.isEmpty()
+            && spec.joins().stream().filter(j -> j.table().equals(lookup.name())).count() <= 1) {
+          shared.putIfAbsent(f.column(), dimension);
+        }
+      }
+    }
+    return new FieldInference.Lookup(noun, role, shared, foreign);
   }
 
   JoinCheck verify(JoinSpec join) {

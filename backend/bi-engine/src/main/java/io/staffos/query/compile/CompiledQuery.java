@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
  * @param aclFingerprint hash of the permissions in force
  * @param modelVersion semantic model version
  * @param masks result columns shown masked to this user, with how they are masked
+ * @param labels words to show for stored codes, by result column
  * @param metricTraces structured caliber traces for queried metrics and composite components
  * @param fieldTraces structured field-level lineage across measures, filters, time, dims and ACLs
  * @param rowFilters human-readable row-level security predicates injected into the query
@@ -51,6 +52,7 @@ public record CompiledQuery(
     String aclFingerprint,
     long modelVersion,
     Map<String, MaskPattern> masks,
+    Map<String, Map<String, String>> labels,
     List<Lineage.MetricTrace> metricTraces,
     List<Lineage.FieldTrace> fieldTraces,
     List<String> rowFilters,
@@ -63,6 +65,7 @@ public record CompiledQuery(
     datasets = List.copyOf(datasets);
     warnings = List.copyOf(warnings);
     masks = Map.copyOf(masks);
+    labels = Map.copyOf(labels);
     metricTraces = metricTraces == null ? List.of() : List.copyOf(metricTraces);
     fieldTraces = fieldTraces == null ? List.of() : List.copyOf(fieldTraces);
     rowFilters = rowFilters == null ? List.of() : List.copyOf(rowFilters);

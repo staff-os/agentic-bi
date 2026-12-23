@@ -1,0 +1,64 @@
+# 开发题：可以反复查看和调试。格式见 UnfamiliarBusinessTest。
+# 编号|问题（>> 分隔多轮，只给最后一轮评分）|标准答案 SQL
+@charging
+m01|上周充电量一共多少|select sum(charge_kwh) from o where d @lw
+m02|昨天有多少充电订单|select count(*) from o where d @yd
+m03|上个月服务费多少钱|select sum(service_fee) from o where d @lm
+m04|近7天维修费用|select sum(repair_cost) from f where d @n7
+m05|上月电费和服务费分别多少|select sum(elec_fee), sum(service_fee) from o where d @lm
+m06|上个月故障工单有几张|select count(*) from f where d @lm
+m07|上月平均充电时长是多少分钟|select avg(duration_min) from o where d @lm
+m08|本季度充电量|select sum(charge_kwh) from o where d @tq
+g01|上月各城市的充电量|select city, sum(charge_kwh) from o where d @lm group by city
+g02|上周按运营商看服务费|select operator_name, sum(service_fee) from o where d @lw group by operator_name
+g03|上月充电量前3的场站|select station_name, sum(charge_kwh) from o where d @lm group by station_name order by 2 desc limit 3
+g04|上月哪个城市维修费用最高|^select city, sum(repair_cost) from f where d @lm group by city order by 2 desc limit 1
+g05|今年每个月的电费|select month(d), sum(elec_fee) from o where d @ytd group by month(d)
+g06|上月各车辆品牌订单数|select car_brand, count(*) from o where d @lm group by car_brand
+e01|上月上海的充电量|select sum(charge_kwh) from o where d @lm and city='上海市'
+e02|特来电上月的服务费|select sum(service_fee) from o where d @lm and operator_name like '特来电%'
+e03|虹桥枢纽站上周有多少订单|select count(*) from o where d @lw and station_name like '虹桥枢纽%'
+e04|场站CZ0003上月电费|select sum(elec_fee) from o where d @lm and station_code='CZ0003'
+e05|上月比亚迪的充电量|select sum(charge_kwh) from o where d @lm and car_brand='比亚迪'
+e06|星星充电上月维修费用|select sum(repair_cost) from f where d @lm and operator_name like '星星%'
+e07|上月极氪的充电量|!
+s01|上月已支付的订单数|select count(*) from o where d @lm and pay_status=1
+s02|上周未支付订单有多少|select count(*) from o where d @lw and pay_status=0
+s03|上月已退款订单的服务费|select sum(service_fee) from o where d @lm and pay_status=2
+s04|上月各支付状态的订单数|select pay_status, count(*) from o where d @lm group by pay_status
+s05|上月快充站的充电量|select sum(charge_kwh) from o where d @lm and station_type='快充站'
+r01|上月服务费占电费的比例|select sum(service_fee)/sum(elec_fee) from o where d @lm
+r02|上月每单平均服务费|select sum(service_fee)*1.0/count(*) from o where d @lm
+r03|上月各城市充电量占比|select city, sum(charge_kwh)/sum(sum(charge_kwh)) over () from o where d @lm group by city
+r04|上月充电量环比|select a.v, a.v/b.v-1 from (select sum(charge_kwh) v from o where d @lm) a, (select sum(charge_kwh) v from o where d @pm) b
+r05|上月各城市维修费用与服务费的比值|select b.city, a.v/b.v from (select city, sum(repair_cost) v from f where d @lm group by city) a right join (select city, sum(service_fee) v from o where d @lm group by city) b on a.city=b.city
+r06|上月日均充电量|select sum(charge_kwh)/30.0 from o where d @lm
+t01|哪些场站电费连续3个月下降|~select station_name from (select station_name, sum(case when month(d)=8 then elec_fee end) a, sum(case when month(d)=9 then elec_fee end) b, sum(case when month(d)=10 then elec_fee end) c, sum(case when month(d)=11 then elec_fee end) e from o where d between date '2026-08-01' and date '2026-11-30' group by station_name) where a>b and b>c and c>e
+t02|最近连续两个月充电量上涨的城市|~select city from (select city, sum(case when month(d)=9 then charge_kwh end) b, sum(case when month(d)=10 then charge_kwh end) c, sum(case when month(d)=11 then charge_kwh end) e from o where d between date '2026-09-01' and date '2026-11-30' group by city) where b<c and c<e
+t03|上月充电量环比下降最多的3个城市|~select a.city from (select city, sum(charge_kwh) v from o where d @lm group by city) a join (select city, sum(charge_kwh) v from o where d @pm group by city) b on a.city=b.city order by a.v/b.v limit 3
+c01|上月上海和杭州的充电量|select sum(charge_kwh) from o where d @lm and city in ('上海市','杭州市')
+c02|上月上海快充站的服务费|select sum(service_fee) from o where d @lm and city='上海市' and station_type='快充站'
+c03|上月上海或者特来电的充电量|select sum(charge_kwh) from o where d @lm and (city='上海市' or operator_name like '特来电%')
+c04|上月充电量超过50度的订单有多少|select count(*) from o where d @lm and charge_kwh>50
+c05|上月服务费超过1000且电费低于3000的场站|~select station_name from o where d @lm group by station_name having sum(service_fee)>1000 and sum(elec_fee)<3000
+c06|上月除了广州以外各城市的充电量|select city, sum(charge_kwh) from o where d @lm and city<>'广州市' group by city
+c07|上月充电时长大于60分钟且已支付的服务费|select sum(service_fee) from o where d @lm and duration_min>60 and pay_status=1
+j01|上月各城市的充电量和维修费用|select a.city, a.v, b.v from (select city, sum(charge_kwh) v from o where d @lm group by city) a left join (select city, sum(repair_cost) v from f where d @lm group by city) b on a.city=b.city
+j02|上月各故障类型的充电量|!
+j03|上月上海的服务费和故障工单数|select (select sum(service_fee) from o where d @lm and city='上海市'), (select count(*) from f where d @lm and city='上海市')
+f01|上月充电量>>那上海呢|select sum(charge_kwh) from o where d @lm and city='上海市'
+f02|上月上海的充电量>>维修费用呢|select sum(repair_cost) from f where d @lm and city='上海市'
+f03|上月各城市充电量>>换成上周|select city, sum(charge_kwh) from o where d @lw group by city
+f04|上月上海充电量>>按场站拆开|select station_name, sum(charge_kwh) from o where d @lm and city='上海市' group by station_name
+f05|昨天服务费>>看下明细|#select count(*) from o where d @yd
+f06|昨天特来电的服务费>>列出明细>>只看上海的|#select count(*) from o where d @yd and operator_name like '特来电%' and city='上海市'
+f07|上月充电量超过50度的订单有多少>>那上周呢|select count(*) from o where d @lw and charge_kwh>50
+f08|昨天服务费明细>>一共多少钱|select sum(service_fee) from o where d @yd
+d01|列出昨天的充电订单明细|#select count(*) from o where d @yd
+d02|昨天上海的服务费明细|#select count(*) from o where d @yd and city='上海市'
+x01|上月毛利是多少|!
+x02|上周VIP用户的充电量|!
+x03|上月费用是多少|!
+x04|上月各区县的充电量|!
+x05|上月充电桩利用率|!
+x06|上月电费不含税是多少|!

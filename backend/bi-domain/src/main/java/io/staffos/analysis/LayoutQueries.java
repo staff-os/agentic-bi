@@ -144,6 +144,9 @@ public final class LayoutQueries {
         q.orderBy().isEmpty() || byDerived
             ? null
             : new LayoutSort(q.orderBy().get(0).field(), q.orderBy().get(0).desc());
+    if (q.detailRows()) {
+      dropped.add("逐条记录的明细（分析台显示汇总）");
+    }
     boolean total = "total".equals(q.effectiveOptions().rollup());
     AnalysisLayout layout =
         new AnalysisLayout(
@@ -164,19 +167,17 @@ public final class LayoutQueries {
 
   private static String says(SemanticQuery.Derived d) {
     String expr = d.expr();
-    return expr.startsWith("share(")
-        ? "占比"
-        : expr.startsWith("daily(")
-            ? "日均值"
-            : expr.startsWith("vs_average(")
-                ? "与平均值比较"
-                : expr.startsWith("rank_top(")
-                    ? "排名百分比"
-                    : expr.startsWith("rank_bottom(")
-                        ? "倒数排名百分比"
-                        : expr.startsWith("change(")
-                            ? "变化量"
-                            : expr.startsWith("ratio(") ? "两个指标的比例" : d.name();
+    return switch (expr.replaceFirst("(?s)\\(.*", "")) {
+      case "share" -> "占比";
+      case "daily" -> "日均值";
+      case "vs_average" -> "与平均值比较";
+      case "rank_top" -> "排名百分比";
+      case "rank_bottom" -> "倒数排名百分比";
+      case "ratio" -> "两个指标的比例";
+      case "falls", "rises" -> "连续变化";
+      case "delta" -> "变化量";
+      default -> d.name();
+    };
   }
 
   private static String condition(FilterNode leaf, SemanticQuery q) {

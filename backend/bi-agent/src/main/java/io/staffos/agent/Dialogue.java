@@ -14,6 +14,7 @@ import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** 会话分流只结束非取数轮次。混合请求先解释口径，再交由原有问数引擎完成。 */
@@ -22,26 +23,40 @@ record Dialogue(
     QuestionParser parser,
     IntentRouter router,
     SessionEventStore events) {
-  record Result(Intent intent, String text, @Nullable QuestionFrame previous) {}
+  record Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
+    Result(Intent intent, String text, @Nullable QuestionFrame previous) {
+      this(intent, text, previous, false);
+    }
+  }
 
-  /** 分别保留最近的分析条件和用户在目录中明确了解的对象，寒暄不重置任何一项。 */
-  private record Context(@Nullable QuestionFrame previous, String metric, String dataset) {}
+  /**
+   * 分别保留最近的分析条件和用户在目录中明确了解的对象，寒暄不重置任何一项。
+   *
+   * @param lost 之前只有追问、没有任何结果
+   */
+  private record Context(
+      @Nullable QuestionFrame previous, String metric, String dataset, boolean lost) {}
+
+  private static final Pattern ASKS_ABOUT =
+      Pattern.compile("(?!.*(?:你|我|咱|觉得|怎么|什么|如何|干嘛))\\s*[^，,。？?\\s]{2,12}呢\\s*[？?]?\\s*");
 
   private Context context(String sessionId, Scope scope, boolean fresh) {
     if (fresh) {
-      return new Context(null, "", "");
+      return new Context(null, "", "", false);
     }
     var all = events.after(sessionId, 0);
     String metric = "";
     String dataset = "";
     boolean focused = false;
+    boolean asked = false;
     for (int i = all.size() - 1; i >= 0; i--) {
       var event = all.get(i);
       var p = event.payload();
       if (EventType.ANSWER.equals(event.type())) {
         var frame = QuestionFrame.fromMap(p.get("frame"));
-        return new Context(frame, metric, dataset);
+        return new Context(frame, metric, dataset, false);
       }
+      asked |= EventType.CLARIFICATION.equals(event.type());
       if (!focused
           && EventType.DIALOGUE.equals(event.type())
           && (p.containsKey("metric") || p.containsKey("dataset"))) {
@@ -55,7 +70,7 @@ record Dialogue(
         break;
       }
     }
-    return new Context(null, metric, dataset);
+    return new Context(null, metric, dataset, asked);
   }
 
   /** 回放时按当前权限校验目录快照，避免撤权后从旧卡片读取业务定义。 */
@@ -112,6 +127,13 @@ record Dialogue(
 
     var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
     Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
+    Context context = context(sid, scope, how.fresh());
+    if (intent == Intent.UNKNOWN
+        && context.previous() != null
+        && ASKS_ABOUT.matcher(text).matches()) {
+      // 「国网呢」里的简称要到取数时才能核对，认不出时仍会追问。
+      intent = Intent.QUERY;
+    }
     events.append(
         sid,
         EventType.INTENT,
@@ -126,11 +148,10 @@ record Dialogue(
       events.append(sid, EventType.TURN_DONE, Map.of());
       return new Result(intent, text, null);
     }
-    var context = context(sid, scope, how.fresh());
     var previous = context.previous();
     String focus = context.metric();
     if (intent == Intent.QUERY && focus.isBlank()) {
-      return new Result(intent, text, previous);
+      return new Result(intent, text, previous, context.lost());
     }
     var limited = DatasetLimits.limitTo(model, how.datasets());
     if (intent != Intent.QUERY) {

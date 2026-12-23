@@ -83,7 +83,7 @@ class AutoModelerTest {
     fx.service.publish("acme", "sam", r.key(), saved.version());
     var query =
         new SemanticQuery(
-            "sq/1",
+            "semq/v1",
             null,
             List.of(SemanticQuery.MetricRef.of(draft.metrics().getFirst().key())),
             List.of(),
@@ -151,6 +151,64 @@ class AutoModelerTest {
     assertThat(a.relations()).noneMatch(x -> x.table().startsWith("new_"));
     db.execute("COMMENT ON COLUMN dim_customer.label IS '修改备注'");
     assertThatThrownBy(() -> apply(r, a, "join:" + customer.id())).isInstanceOf(BiException.class);
+  }
+
+  @Test
+  void entityTablesWithoutThePrefixKeepTheirRoles() {
+    db.execute(
+        "CREATE TABLE t_site(site_id INT PRIMARY KEY COMMENT '网点ID', site_name VARCHAR(20) COMMENT '网点名称', city VARCHAR(20) COMMENT '城市')");
+    db.execute(
+        "CREATE TABLE t_bill(bill_id INT PRIMARY KEY, from_site_id INT COMMENT '始发网点ID', to_site_id INT COMMENT '到达网点ID', amount DECIMAL, dt DATE)");
+    db.execute("INSERT INTO t_site VALUES(1,'甲','上海'),(2,'乙','成都')");
+    db.execute("INSERT INTO t_bill VALUES(1,1,2,10,CURRENT_DATE),(2,2,1,20,CURRENT_DATE)");
+    var r = create("t_bill");
+    var a = plan(r);
+    var edges = a.relations().stream().filter(x -> x.table().equals("t_site")).toList();
+    assertThat(edges).hasSize(2).allMatch(e -> e.status().equals("READY"));
+    var d = apply(r, a, edges.stream().map(e -> "join:" + e.id()).toArray(String[]::new));
+    assertThat(d.dimensions().stream().map(DatasetSpec.DimensionSpec::name))
+        .contains("始发城市", "到达城市", "始发网点名称", "到达网点名称");
+
+    db.execute("INSERT INTO t_bill VALUES(3,99,1,5,CURRENT_DATE)");
+    assertThat(plan(create2("t_bill")).relations())
+        .filteredOn(e -> e.keys().equals(List.of(new KeyPair("from_site_id", "site_id"))))
+        .allMatch(e -> e.status().equals("REVIEW"));
+  }
+
+  private DatasetRecord create2(String table) {
+    return fx.service.create(
+        "acme",
+        "sam",
+        new ModelingService.CreateRequest(
+            "again_" + table, "再次建模", null, "trade", "warehouse", table));
+  }
+
+  @Test
+  void questionsSuggestARelationOnlyToStewards() {
+    db.execute(
+        "CREATE TABLE shop(shop_id INT PRIMARY KEY, landlord VARCHAR(20) COMMENT '房东名称', phone VARCHAR(20) COMMENT '联系电话')");
+    db.execute("COMMENT ON TABLE shop IS '门店资料'");
+    db.execute("CREATE TABLE rent(rent_id INT PRIMARY KEY, shop_id INT, amount DECIMAL, dt DATE)");
+    db.execute("INSERT INTO shop VALUES(1,'张三','1')");
+    db.execute("INSERT INTO rent VALUES(1,1,10,CURRENT_DATE)");
+    var r = create("rent");
+    var a = plan(r);
+    var saved =
+        fx.service.save(
+            "acme",
+            "sam",
+            r.key(),
+            apply(r, a, a.metrics().stream().map(m -> "metric:" + m.key()).toArray(String[]::new)),
+            r.version());
+    fx.service.publish("acme", "sam", r.key(), saved.version());
+    long version = fx.semantics.current().version();
+    var hints = fx.service.relationHints(ModelingFixture.SAM, List.of(r.key()), "上月各房东的金额");
+    assertThat(hints).containsExactly(new RelationHints.Hint("测试表", "门店资料", "房东名称"));
+    assertThat(RelationHints.text(hints)).contains("门店资料", "核对并采用").doesNotContain("张三");
+    assertThat(fx.service.relationHints(ModelingFixture.SAM, List.of(r.key()), "上月联系电话")).isEmpty();
+    var analyst = io.staffos.query.demo.DemoModel.analyst("a1", "华东");
+    assertThat(fx.service.relationHints(analyst, List.of(r.key()), "上月各房东的金额")).isEmpty();
+    assertThat(fx.semantics.current().version()).isEqualTo(version);
   }
 
   @Test

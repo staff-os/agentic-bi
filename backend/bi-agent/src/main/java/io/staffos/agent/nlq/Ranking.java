@@ -26,10 +26,11 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
   private static final Pattern BOTTOM =
       Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9.%％])");
   private static final Pattern MOST =
-      Pattern.compile("最([高多大好低少小差])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家])?");
+      Pattern.compile(
+          "最([高多大好低少小差])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家位条种款类座台辆所只支张笔单项]?(?!\\s*[0-9天日周月年季]))?");
   private static final Pattern FIRST = Pattern.compile("(?:排名?|排行)?第一名?(?![个次周季月天步])");
 
-  static final List<Pattern> PATTERNS = List.of(TOP, BOTTOM, MOST, FIRST);
+  private static final List<Pattern> PATTERNS = List.of(TOP, BOTTOM, MOST, FIRST);
 
   /** 「下降最多的十个」里的「最多」说的是降幅，方向和默认条数以变化为准。 */
   Ranking by(Limits.@Nullable Rank change) {
@@ -66,6 +67,15 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
     }
     Matcher first = FIRST.matcher(q);
     return first.find() ? new Ranking(1, false, first.start()) : new Ranking(null, false, -1);
+  }
+
+  /** The text with 前三名 and the like replaced by spaces. */
+  static String unranked(String text) {
+    String s = text;
+    for (Pattern p : PATTERNS) {
+      s = p.matcher(s).replaceAll(m -> " ".repeat(m.group().length()));
+    }
+    return s;
   }
 
   /** The metric named just before a ranking first, as results are ordered by the first one. */

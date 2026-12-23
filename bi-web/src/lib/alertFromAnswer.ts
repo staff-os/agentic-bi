@@ -79,7 +79,9 @@ export function alertFromAnswer(
   for (const leaf of conditionsOf(q.filters)) {
     const values = valuesOf(leaf)
     const known = leaf.field ? dim(leaf.field) : undefined
-    const text = filterText(leaf, (key) => dim(key)?.name ?? key)
+    // 对单条记录的条件引用原始字段，字段没有显示名称，改用回答里的条件标签。
+    const written = filterText(leaf, (key) => dim(key)?.name ?? key)
+    const text = leaf.field && !known ? (said('threshold') ?? written) : written
     if (!leaf.field || !known || !values || leaf.field in where) {
       dropped.push(`筛选「${text}」：告警的范围只支持维度等于指定取值`)
     } else if (Object.keys(where).length >= MAX_WHERE) {
@@ -125,11 +127,14 @@ export function alertFromAnswer(
   }
   // 平均值、排名和变化量的计算列只服务于数值条件和前 N 名，已单独列出。
   const shown = (q.derived ?? []).filter(
-    (d) => !/^(?:vs_average|rank_top|rank_bottom|change)\(/.test(d.expr ?? ''),
+    (d) => !/^(?:vs_average|rank_top|rank_bottom|delta)\(/.test(d.expr ?? ''),
   )
   if (shown.length > 0) {
     const calc = said('calc')
     dropped.push(`${calc ? `「${calc}」` : '计算列'}：告警只判断指标本身`)
+  }
+  if (q.options?.rollup === 'detail') {
+    dropped.push('「明细」：告警判断汇总后的指标，不逐条检查记录')
   }
   if (q.limit !== undefined && q.dimensions.length > 0) {
     dropped.push(`「${said('top') ?? `前 ${q.limit} 行`}」：告警会判断拆分出的每个取值，最多 20 个`)

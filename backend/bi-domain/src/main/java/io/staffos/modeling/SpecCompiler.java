@@ -213,7 +213,7 @@ public final class SpecCompiler {
               d.type(),
               d.parent(),
               d.values().stream()
-                  .map(v -> new Dimension.DimensionValue(v.value(), v.aliases()))
+                  .map(v -> new Dimension.DimensionValue(v.value(), v.aliases(), v.label()))
                   .toList()));
     }
     b.putDataset(dataset(spec, dialect(type)));

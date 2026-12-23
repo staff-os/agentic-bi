@@ -8,6 +8,8 @@ import io.staffos.query.compile.SemanticCompiler.Branch;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Enums.Cardinality;
+import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +18,7 @@ import java.util.Map;
 final class DetailQueries {
   private DetailQueries() {}
 
-  /** 只投影已授权的、单表可加指标的原字段。口径内筛选、脱敏和复合计算不能被展开。 */
+  /** 只投影已授权的可加指标原字段。口径内筛选、脱敏和复合计算不能被展开。 */
   static void validate(
       SemanticQuery q,
       List<Branch> branches,
@@ -28,7 +30,10 @@ final class DetailQueries {
         || !masks.isEmpty()
         || q.having() != null
         || !q.derived().isEmpty()
-        || detailTime != null && (detailTime.grain() != null || !detailTime.compare().isEmpty())
+        // 明细按天查询时显示原始时间，更粗的粒度会改写时间。
+        || detailTime != null
+            && (detailTime.grain() != null && !"day".equals(detailTime.grain())
+                || !detailTime.compare().isEmpty())
         || q.effectiveOptions().nullFill() != null) {
       throw invalid();
     }
@@ -39,7 +44,7 @@ final class DetailQueries {
         || a.fn() != AggFunction.SUM
         || c.additivity() != Additivity.ADDITIVE
         || !c.filters().isEmpty()
-        || !m.dataset().joins().isEmpty()
+        || !keepsRows(m)
         || m.dataset().customSql()) {
       throw invalid();
     }
@@ -49,7 +54,13 @@ final class DetailQueries {
     }
   }
 
+  /** 左关联维表不会减少原始记录。内关联会丢行，一对多会重复，都不能称为明细。 */
+  private static boolean keepsRows(BoundMetric m) {
+    return m.dataset().joins().stream()
+        .allMatch(j -> j.type() == JoinType.LEFT && j.cardinality() != Cardinality.ONE_TO_MANY);
+  }
+
   private static BiException invalid() {
-    return new BiException(ErrorCode.INVALID_QUERY, "明细只支持单表、无内置筛选且可直接展示的原子度量");
+    return new BiException(ErrorCode.INVALID_QUERY, "明细只支持无内置筛选且可直接展示的原子度量");
   }
 }

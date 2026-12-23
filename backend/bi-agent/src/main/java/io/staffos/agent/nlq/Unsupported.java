@@ -31,7 +31,7 @@ final class Unsupported {
   /** Words after 按 or 各 that do not name a dimension. */
   private static final Pattern NOT_A_GROUP =
       Pattern.compile(
-          "^[项种类自位方级]|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
+          "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
 
   /** A limit in a yes-or-no question needs no filter: the figure answers it. */
   private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
@@ -163,8 +163,11 @@ final class Unsupported {
       throw new BiException(
           ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(calc) + "，请改为指标本身后重试");
     }
-    if (!f.thresholds().isEmpty()) {
+    if (!f.thresholds().isEmpty() || !f.extra().rows().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
+    }
+    if (!f.extra().none()) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
     }
   }
 

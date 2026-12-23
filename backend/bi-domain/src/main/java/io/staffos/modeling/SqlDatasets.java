@@ -206,7 +206,7 @@ public final class SqlDatasets {
       }
       if (!Objects.equals(draft.base().sql(), cur.base().sql())) {
         DataSourceRecord source = dataSources.get(tenant, cur.dataSource());
-        ModelingService.modelable(source);
+        SqlDatasets.modelable(source);
         SqlDatasetCheck check =
             dataSources.checkSql(tenant, source.key(), Objects.requireNonNull(draft.base().sql()));
         verifyColumnsStillPresent(draft, current.published(), check);
@@ -254,5 +254,20 @@ public final class SqlDatasets {
 
   private static BiException invalid(String field, String message) {
     return new BiException(ErrorCode.INVALID_REQUEST, message, Map.of("field", field));
+  }
+
+  /** 能建模的数据源类型；连接失败或不支持的数据源会说明原因。 */
+  static DataSourceType modelable(DataSourceRecord source) {
+    DataSourceType type = source.type();
+    try {
+      SpecCompiler.dialect(type);
+    } catch (IllegalArgumentException e) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 数据源暂不支持建模");
+    }
+    if (source.status() == DataSourceRecord.Status.FAILED) {
+      throw new BiException(
+          ErrorCode.INVALID_REQUEST, "数据源 " + source.name() + " 最近一次连接测试失败，请先修复连接");
+    }
+    return type;
   }
 }

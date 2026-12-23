@@ -118,7 +118,7 @@ public final class DrilldownTool implements AnalysisTool {
     data.put("topDelta", top.get("delta"));
     data.put("topContribution", top.get("contribution"));
     String deltaText =
-        points
+        "percent".equals(format)
             ? Fmt.points((double) top.get("delta"))
             : Fmt.number((double) top.get("delta"), format);
     String summary =

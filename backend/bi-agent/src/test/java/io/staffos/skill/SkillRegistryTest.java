@@ -22,8 +22,9 @@ class SkillRegistryTest {
     assertThat(attribution.requiresConfirmation()).isFalse();
     assertThat(attribution.plan())
         .extracting(PlanStep::id)
-        .containsExactly("confirm", "drill", "events", "report");
-    assertThat(attribution.plan().get(1).forEach()).isEqualTo("dimensions");
+        .containsExactly("confirm", "parts", "drill", "events", "report");
+    assertThat(attribution.plan().get(1).forEach()).isEqualTo("composed");
+    assertThat(attribution.plan().get(2).forEach()).isEqualTo("dimensions");
     assertThat(attribution.body()).contains("异动归因");
   }
 

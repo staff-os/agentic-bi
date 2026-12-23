@@ -308,13 +308,11 @@ function DimensionPanel({
       .collectValues(ctx.datasetKey, draft, field.key)
       .then(
         (r) => {
-          const aliases = new Map(own.values.map((v) => [v.value, v.aliases]))
+          const known = new Map(own.values.map((v) => [v.value, v]))
           setDraft(
             updateDimension(draft, own.key, {
-              values: r.values.map((v) => ({
-                value: v.value,
-                aliases: aliases.get(v.value) ?? [],
-              })),
+              // 采集只更新取值，已有的别名和编码含义保持不变。
+              values: r.values.map((v) => known.get(v.value) ?? { value: v.value, aliases: [] }),
             }),
           )
           setNote(
@@ -445,7 +443,7 @@ function DimensionPanel({
               <tbody>
                 {own.values.map((v) => (
                   <tr key={v.value}>
-                    <td>{v.value}</td>
+                    <td>{v.label ? `${v.value}（${v.label}）` : v.value}</td>
                     <td>
                       <input
                         aria-label={`${v.value} 的别名`}

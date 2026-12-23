@@ -41,7 +41,19 @@ record Ratio(BoundMetric numerator, BoundMetric denominator) {
             Map.of("metric", bm.metric().key()));
       }
     }
+    if (!comparable(r.numerator.metric().unit(), r.denominator.metric().unit())) {
+      throw new BiException(
+          ErrorCode.INVALID_QUERY,
+          "「" + r.numerator.label() + "」和「" + r.denominator.label() + "」的单位数量级不同，不能直接相除");
+    }
     return r;
+  }
+
+  /** 「万元」除以「元」会差一万倍。单位本身不同（元和度）可以相除。 */
+  static boolean comparable(String one, String other) {
+    String scale = "^[十百千万亿]+";
+    return one.strip().equals(other.strip())
+        || !one.strip().replaceFirst(scale, "").equals(other.strip().replaceFirst(scale, ""));
   }
 
   String sql(String m) {

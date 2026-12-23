@@ -82,6 +82,8 @@ export interface Calc {
 export interface ValueSpec {
   value: string
   aliases: string[]
+  /** What a stored code stands for; answers show it instead of the code. */
+  label?: string
 }
 
 export interface DimensionSpec {

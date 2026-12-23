@@ -73,7 +73,7 @@ public class GraphProjector {
               .toList();
       var query =
           new SemanticQuery(
-              "sq/1", null, metrics, List.of(), dims, null, null, null, List.of(), null, null);
+              "semq/v1", null, metrics, List.of(), dims, null, null, null, List.of(), null, null);
       assets.add(
           new Asset(
               new GraphRef("schedule", s.id()),

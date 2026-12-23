@@ -48,13 +48,18 @@ final class Limits {
     }
   }
 
-  private static final String OP =
+  static final String OP =
       "("
           + OPS.keySet().stream()
               .sorted(Comparator.comparingInt(String::length).reversed())
               .map(w -> w.equals("过") ? "(?<![通经去度])过" : Pattern.quote(w))
               .collect(Collectors.joining("|"))
           + ")了?\\s*";
+
+  /** The operator a word stands for, or null. */
+  static @Nullable String op(@Nullable String word) {
+    return word == null ? null : OPS.get(word);
+  }
 
   /** 环比为负: always a condition, unlike 环比下降, which may only describe what to show. */
   private static final Pattern SIGN =
@@ -102,11 +107,11 @@ final class Limits {
       Pattern.compile(
           "(?:(?:环比|同比)的?)?"
               + Change.WORDS
-              + "+了?得?\\s*最[多大高快猛少小慢低](?:的?\\s*"
+              + "+了?(?:幅度|比例|百分比|(?<size>金?额|数?量|绝对值))?得?\\s*(?:最[多大高快猛少小慢低]|最厉害)(?:的?\\s*"
               + "(?<count>"
               + COUNT
               + ")"
-              + "\\s*[个名家位](?!月))?|最[多大快猛慢]的?\\s*[增降涨跌]幅|(?:(?:环比|同比)的?)?(?:"
+              + "\\s*[个名家位座条种](?!月))?|最[多大快猛慢]的?\\s*[增降涨跌]幅|(?:(?:环比|同比)的?)?(?:"
               + Change.MOVES
               + "|[增降涨跌]幅|增速|增长率|变化率)了?(?=的?(?:前|top)\\s*"
               + COUNT
@@ -164,6 +169,7 @@ final class Limits {
   private @Nullable Rank rank;
   private @Nullable String measure;
   private int at;
+  private String saying = "";
 
   /**
    * @param rest the question with time phrases, metric names and exclusions blanked out; limits are
@@ -221,14 +227,13 @@ final class Limits {
           Conditions.blank(rest, m.start(), m.end());
           continue;
         }
+        saying = m.group();
+        if (p == MOST_CHANGED && m.group("size") != null) {
+          measure = QuestionFrame.AMOUNT;
+        }
         List<Threshold> read = metric == null ? List.of() : limits(p, m, metric, phrase);
-        if (!read.isEmpty() && read.getFirst().ofChange() && p != MOST_CHANGED) {
-          List<Threshold> all = new ArrayList<>();
-          for (String other : listedBefore(m.start()).reversed()) {
-            all.addAll(limits(p, m, other, phrase));
-          }
-          all.addAll(read);
-          read = all;
+        if (p != MOST_CHANGED) {
+          read = shared(read, p, m, phrase);
         }
         boolean told = !read.isEmpty() || rank != null && rank.at() == m.start();
         add(read, told, phrase.text(), m.start(), m.end());
@@ -239,6 +244,19 @@ final class Limits {
     }
     either();
     return this;
+  }
+
+  /** 「GMV和订单数都下降超过5%」的变化条件也用于并列在前面的指标。 */
+  private List<Threshold> shared(List<Threshold> read, Pattern p, Matcher m, Phrase phrase) {
+    if (read.isEmpty() || !read.getFirst().ofChange()) {
+      return read;
+    }
+    List<Threshold> all = new ArrayList<>();
+    for (String other : listedBefore(m.start()).reversed()) {
+      all.addAll(limits(p, m, other, phrase));
+    }
+    all.addAll(read);
+    return all;
   }
 
   List<Threshold> thresholds() {
@@ -513,7 +531,7 @@ final class Limits {
     }
     BigDecimal part = v.movePointLeft(sign.equals("倍") ? 0 : sign.equals("成") ? 1 : 2);
     if (phrase.change() != Change.NONE) {
-      return fits(sign, metric, phrase) ? part : null;
+      return fitsChange(sign, metric, phrase) ? part : null;
     }
     boolean share =
         phrase.share() || QuestionFrame.SHARE.equals(calc) && !sign.isEmpty() && !percent(metric);
@@ -521,11 +539,18 @@ final class Limits {
       return !sign.matches("倍|.*百分点") && (share || percent(metric)) ? part : null;
     }
     // 「转化率高于5」说不清是 5% 还是 500%。
-    return share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0 ? null : v;
+    if (share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0) {
+      return null;
+    }
+    // 指标以万元计时，「超过500万」是 500，不是 5000000。
+    BigDecimal scale = Threshold.scale(model.metric(metric).map(x -> x.unit().strip()).orElse(""));
+    return digits.matches(".*[万亿wW].*") || saying.contains("元")
+        ? v.divide(scale, java.math.MathContext.DECIMAL64)
+        : v;
   }
 
-  /** Whether a change of the metric is said in this unit. */
-  private boolean fits(String sign, String metric, Phrase phrase) {
+  /** 变化的单位和指标是否一致：比率的变化用百分点，其他指标用百分比。 */
+  private boolean fitsChange(String sign, String metric, Phrase phrase) {
     boolean inPoints = changeKind(metric).equals(Threshold.POINTS);
     if (inPoints && sign.matches("[%％]") && instead == null) {
       // 转化率从 10% 降到 9%，是下降 1 个百分点，也是下降 10%。

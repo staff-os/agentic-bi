@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class PermissionApiTest extends ApiTestSupport {
   private static final String GMV_BY =
-      "{'version':'sq/1','metrics':['order_cnt'],'dimensions':['%s'],"
+      "{'version':'semq/v1','metrics':['order_cnt'],'dimensions':['%s'],"
           + "'time':{'range':{'relative':'last_week'}}}";
   private static final String OPEN =
       q("{'rowsEnabled':false,'unmatched':'NONE','rules':[],'columns':[]}");

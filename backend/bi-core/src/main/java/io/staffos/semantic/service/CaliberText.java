@@ -4,6 +4,7 @@ import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
@@ -129,6 +130,11 @@ public final class CaliberText {
     }
     Aggregation a = c.aggregation();
     return a == null ? "—" : agg(a, ds);
+  }
+
+  /** 比率中一项的显示名称。求和直接用字段名称，其他聚合写明算法。 */
+  public static String part(Aggregation a, @Nullable Dataset ds) {
+    return a.fn() == AggFunction.SUM ? field(a.field(), ds) : agg(a, ds);
   }
 
   private static String agg(Aggregation a, @Nullable Dataset ds) {

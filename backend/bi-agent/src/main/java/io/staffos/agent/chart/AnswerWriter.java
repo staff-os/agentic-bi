@@ -150,14 +150,18 @@ public final class AnswerWriter {
           "共 %d 个%s，最近一期（%s）%s %s。",
           r.rowCount(), d.label(), last.get(d.name()), m.label(), value(last.get(m.name()), m));
     }
-    Map<String, Object> best = end(r.rows(), m, lowest).orElse(r.rows().get(0));
+    var peak = end(r.rows(), m, lowest);
+    if (peak.isEmpty()) {
+      return String.format("共 %d 个%s，%s没有可比较的数值。", r.rowCount(), d.label(), m.label());
+    }
+    Map<String, Object> best = peak.get();
     return String.format(
         "共 %d 个%s，%s%s的是「%s」（%s）。",
         r.rowCount(),
         d.label(),
         m.label(),
         lowest ? "最低" : "最高",
-        best.get(d.name()),
+        java.util.Objects.toString(best.get(d.name()), "未分类"),
         value(best.get(m.name()), m));
   }
 

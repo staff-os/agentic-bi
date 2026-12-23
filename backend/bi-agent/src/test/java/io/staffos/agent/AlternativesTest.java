@@ -116,7 +116,8 @@ class AlternativesTest {
             null,
             false,
             null,
-            List.of());
+            List.of(),
+            io.staffos.agent.nlq.Extra.NONE);
     var advice = advise(frame.toQuery(), frame, model);
     assertThat(advice.reason()).isEqualTo("「GMV」没有「品类」维度，「期末库存」没有「渠道」维度");
     assertThat(advice.questions()).containsExactly("上周按大区的GMV和期末库存", "上周按渠道的GMV", "上周按品类的期末库存");

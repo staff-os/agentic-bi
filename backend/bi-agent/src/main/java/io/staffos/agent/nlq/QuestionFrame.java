@@ -39,6 +39,8 @@ import org.jspecify.annotations.Nullable;
  * @param by what a ranking goes by when it is not the metric itself: {@link Threshold#CHANGE},
  *     {@link Threshold#POINTS} or {@link #AMOUNT}, the change since the compared period
  * @param understood what was recognized, shown to the user
+ * @param extra requirements beyond the plain conditions: 或者, limits on single records, 连续变化 and
+ *     details
  */
 public record QuestionFrame(
     List<String> metrics,
@@ -55,7 +57,8 @@ public record QuestionFrame(
     @Nullable Integer top,
     boolean ascending,
     @Nullable String by,
-    List<String> understood) {
+    List<String> understood,
+    Extra extra) {
 
   /** Each group's part of the total. */
   static final String SHARE = "share";
@@ -92,6 +95,13 @@ public record QuestionFrame(
             .filter(t -> t.fits(kept))
             .toList();
     understood = io.staffos.common.Copies.list(understood);
+    // 去掉它们依赖的条件后，这些要求也不再成立。
+    extra =
+        new Extra(
+            extra.either() && filters.size() == 2,
+            extra.rows(),
+            metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
+            extra.detail());
   }
 
   /** Every dimension the figures are limited by. */
@@ -127,7 +137,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another comparison, or none. */
@@ -147,7 +158,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another calculation, or none. */
@@ -167,7 +179,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another time grain, or none. */
@@ -187,7 +200,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with other limits. */
@@ -207,7 +221,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        List.of());
+        List.of(),
+        extra);
   }
 
   /** The same frame with another ranking. */
@@ -227,7 +242,8 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        understood);
+        understood,
+        extra);
   }
 
   /** Whether the period is 近 N 天、周、月 with several of them. */
@@ -241,7 +257,7 @@ public record QuestionFrame(
     return time == null ? null : time.range();
   }
 
-  /** The filters as an sq/1 filter tree, or null. */
+  /** The filters as an semq/v1 filter tree, or null. */
   public @Nullable FilterNode filterNode() {
     List<FilterNode> leaves = new ArrayList<>();
     filters.forEach((dim, values) ->
@@ -249,11 +265,17 @@ public record QuestionFrame(
             values.size() == 1
                 ? FilterNode.leaf(dim, "eq", values.get(0))
                 : FilterNode.leaf(dim, "in", values)));
+    if (extra.either()) {
+      FilterNode any = FilterNode.or(List.copyOf(leaves));
+      leaves.clear();
+      leaves.add(any);
+    }
     excluded.forEach((dim, values) ->
         leaves.add(
             values.size() == 1
                 ? FilterNode.leaf(dim, "ne", values.get(0))
                 : FilterNode.leaf(dim, "not_in", values)));
+    extra.rows().forEach(r -> leaves.add(r.node()));
     return all(leaves);
   }
 
@@ -264,8 +286,12 @@ public record QuestionFrame(
     return leaves.size() == 1 ? leaves.get(0) : FilterNode.and(leaves);
   }
 
-  /** Builds the sq/1 query. */
+  /** Builds the semq/v1 query. */
   public SemanticQuery toQuery() {
+    Extra.Detail detail = extra.detail();
+    if (detail != null) {
+      return listed(detail);
+    }
     TimeSpec time =
         range == null && dates == null && grain == null && compare == null
             ? null
@@ -291,11 +317,46 @@ public record QuestionFrame(
         derived(),
         dimensions.stream().map(DimensionRef::of).toList(),
         filterNode(),
-        all(thresholds.stream().map(t -> t.node(compare)).toList()),
+        all(having()),
         time,
         order,
         top,
         null);
+  }
+
+  /** 逐条列出原始记录，最近发生的在前。 */
+  private SemanticQuery listed(Extra.Detail detail) {
+    return new SemanticQuery(
+        SemanticQuery.VERSION,
+        null,
+        List.of(MetricRef.of(detail.measure())),
+        List.of(),
+        detail.columns().stream().map(DimensionRef::of).toList(),
+        filterNode(),
+        null,
+        new TimeSpec(
+            null,
+            "day",
+            dates != null
+                ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                : range == null ? null : TimeSpec.TimeRange.relative(range, n),
+            List.of(),
+            null,
+            null),
+        List.of(
+            top == null ? new OrderBy("period", true) : new OrderBy(detail.measure(), !ascending)),
+        top,
+        new SemanticQuery.Options("detail", null, "prefer", null));
+  }
+
+  private List<FilterNode> having() {
+    List<FilterNode> out = new ArrayList<>();
+    thresholds.forEach(t -> out.add(t.node(compare)));
+    Extra.Streak streak = extra.streak();
+    if (streak != null) {
+      out.add(FilterNode.leaf(streak.column(metrics.getFirst()), "eq", 1));
+    }
+    return out;
   }
 
   /** The column a ranking goes by. */
@@ -310,7 +371,7 @@ public record QuestionFrame(
   }
 
   private static Derived amount(String metric) {
-    return new Derived(metric + "_change", "change(" + metric + ")");
+    return new Derived(metric + "_delta", "delta(" + metric + ")");
   }
 
   /** The column of the first metric divided by the second. */
@@ -331,6 +392,11 @@ public record QuestionFrame(
       out.add(amount(metrics.getFirst()));
     }
     thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
+    Extra.Streak streak = extra.streak();
+    if (streak != null) {
+      String metric = metrics.getFirst();
+      out.add(new Derived(streak.column(metric), streak.expr(metric)));
+    }
     return List.copyOf(out);
   }
 
@@ -369,7 +435,29 @@ public record QuestionFrame(
         top,
         ascending,
         by,
-        text);
+        text,
+        extra);
+  }
+
+  /** The same frame with other requirements beyond the plain conditions. */
+  QuestionFrame extended(Extra extra) {
+    return new QuestionFrame(
+        metrics,
+        dimensions,
+        filters,
+        excluded,
+        thresholds,
+        dates,
+        range,
+        n,
+        grain,
+        compare,
+        calc,
+        top,
+        ascending,
+        by,
+        understood,
+        extra);
   }
 
   /** The frame as plain values, stored on answer events as the next turn's context. */
@@ -410,6 +498,9 @@ public record QuestionFrame(
     if (by != null) {
       m.put("by", by);
     }
+    if (!extra.none()) {
+      m.put("extra", extra.toMap());
+    }
     return m;
   }
 
@@ -418,24 +509,39 @@ public record QuestionFrame(
     if (!(raw instanceof Map<?, ?> m) || !(m.get("metrics") instanceof List<?> ms)) {
       return null;
     }
+    // 合并前的会话把比例和变化排名存在 extra 里。
+    Map<?, ?> old = m.get("extra") instanceof Map<?, ?> x ? x : Map.of();
+    String by = m.get("by") instanceof String b ? b : Extra.oldRanking(old.get("ranked"));
+    boolean ascending = Boolean.TRUE.equals(m.get("ascending"));
+    List<Threshold> thresholds = new ArrayList<>(Threshold.fromMaps(m.get("thresholds")));
+    if (old.get("ranked") != null) {
+      thresholds.add(
+          Change.moved(
+              String.valueOf(ms.getFirst()),
+              Threshold.POINTS.equals(by) ? Threshold.POINTS : Threshold.CHANGE,
+              ascending));
+    }
     return new QuestionFrame(
         strings(ms),
         strings(m.get("dimensions")),
         values(m.get("filters")),
         values(m.get("excluded")),
-        Threshold.fromMaps(m.get("thresholds")),
+        thresholds,
         m.get("start") instanceof String s && m.get("end") instanceof String e
             ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
             : null,
         m.get("range") instanceof String r ? r : null,
-        m.get("n") instanceof Number x ? Integer.valueOf(x.intValue()) : null,
+        m.get("n") instanceof Number c ? Integer.valueOf(c.intValue()) : null,
         m.get("grain") instanceof String g ? g : null,
         m.get("compare") instanceof String c ? c : null,
-        m.get("calc") instanceof String k ? k : null,
+        m.get("calc") instanceof String k
+            ? k
+            : Boolean.TRUE.equals(old.get("ratio")) ? RATIO : null,
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
-        Boolean.TRUE.equals(m.get("ascending")),
-        m.get("by") instanceof String b ? b : null,
-        List.of());
+        ascending,
+        by,
+        List.of(),
+        Extra.fromMap(m.get("extra")));
   }
 
   private static Map<String, List<String>> values(@Nullable Object raw) {
@@ -557,6 +663,7 @@ public record QuestionFrame(
         ranked ? q.limit() : null,
         ranked && q.limit() != null && !order.get(0).desc(),
         by,
-        understood);
+        understood,
+        Extra.NONE);
   }
 }

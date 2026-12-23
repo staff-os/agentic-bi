@@ -82,11 +82,11 @@ class CompilerSnapshotTest {
             new String[] {
               "ranked_by_amount_of_change",
               "{'metrics':['gmv','pay_cvr'],"
-                  + "'derived':[{'name':'gmv_change','expr':'change(gmv)'}],"
+                  + "'derived':[{'name':'gmv_delta','expr':'delta(gmv)'}],"
                   + "'dimensions':['province'],'having':{'and':[{'field':'gmv_wow','op':'lt','value':0},"
                   + "{'field':'pay_cvr_wow_diff','op':'gt','value':0}]},"
                   + "'time':{'range':{'relative':'last_week'},'compare':['wow']},"
-                  + "'order_by':[{'field':'gmv_change','desc':false}],'limit':5}"
+                  + "'order_by':[{'field':'gmv_delta','desc':false}],'limit':5}"
             },
             new String[] {
               "ranked_by_rate_of_change",

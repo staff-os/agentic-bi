@@ -14,6 +14,7 @@ public final class BuiltinTools implements ToolRegistry {
   public static final String SEMANTIC_QUERY = "semantic_query";
   public static final String METRIC_CHANGE = "metric_change";
   public static final String DIMENSION_DRILLDOWN = "dimension_drilldown";
+  public static final String METRIC_PARTS = "metric_parts";
   public static final String EVENT_RECALL = "event_recall";
   public static final String WRITE_REPORT = "write_report";
   public static final String SQL_EXPLORE = "sql_explore";
@@ -28,8 +29,8 @@ public final class BuiltinTools implements ToolRegistry {
   public BuiltinTools() {
     add(
         SEMANTIC_QUERY,
-        "Run an sq/1 semantic query. Calibers, permissions and dates are handled by the engine.",
-        Map.of("query", Map.of("type", "object", "description", "sq/1 query")),
+        "Run an semq/v1 semantic query. Calibers, permissions and dates are handled by the engine.",
+        Map.of("query", Map.of("type", "object", "description", "semq/v1 query")),
         List.of("query"));
     add(
         METRIC_CHANGE,
@@ -61,6 +62,14 @@ public final class BuiltinTools implements ToolRegistry {
             "end", DAY,
             "compare", str("wow | mom | yoy | dod | pop")),
         List.of("metric", "dimension"));
+    add(
+        METRIC_PARTS,
+        "Compare the inputs a ratio or composite metric is computed from, with each one's effect.",
+        Map.of(
+            "metric", str("metric key"),
+            "range", str("relative range"),
+            "compare", str("wow | mom | yoy | dod")),
+        List.of("metric"));
     add(
         EVENT_RECALL,
         "Find business events (campaigns, incidents, releases) that overlap a period and metric.",

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -20,6 +21,9 @@ import org.jspecify.annotations.Nullable;
  * node per value, with ids {@code step:value}; a dependency on a step means all of its nodes.
  */
 public final class Planner {
+  /** 可以为空的列表变量，为空时不生成对应步骤。 */
+  private static final Set<String> OPTIONAL = Set.of("dimensions", "composed");
+
   private static final Pattern VAR = Pattern.compile("\\$\\{([a-z_]+)}");
 
   public TaskGraph plan(Skill skill, Map<String, Object> variables) {
@@ -44,7 +48,7 @@ public final class Planner {
       } else {
         Object items = vars.get(step.forEach());
         if (!(items instanceof List<?> list)
-            || (list.isEmpty() && !"dimensions".equals(step.forEach()))) {
+            || (list.isEmpty() && !OPTIONAL.contains(step.forEach()))) {
           throw new BiException(
               ErrorCode.INVALID_QUERY,
               "Plan variable " + step.forEach() + " must be a non-empty list");
@@ -79,16 +83,14 @@ public final class Planner {
       titleVars = new LinkedHashMap<>(vars);
       titleVars.put("item", label);
     }
+    String title = String.valueOf(fill(step.title(), titleVars));
+    if ("dimensions".equals(step.forEach())
+        && vars.get("dimension_notes") instanceof Map<?, ?> notes
+        && notes.get(vars.get("item")) instanceof String note) {
+      title += note;
+    }
     return new TaskNode(
-        id,
-        step.id(),
-        String.valueOf(fill(step.title(), titleVars)),
-        step.tool(),
-        params,
-        deps,
-        NodeStatus.TODO,
-        null,
-        null);
+        id, step.id(), title, step.tool(), params, deps, NodeStatus.TODO, null, null);
   }
 
   static @Nullable Object fill(Object value, Map<String, Object> vars) {

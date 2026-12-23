@@ -271,7 +271,7 @@ final class Scorer {
   private static String changed(String metric, Question.Answer want, JsonNode got) {
     if ("amount".equals(want.rank())) {
       for (JsonNode d : got.path("derived")) {
-        if (d.path("expr").asString("").equals("change(" + metric + ")")) {
+        if (d.path("expr").asString("").equals("delta(" + metric + ")")) {
           return d.path("name").asString("");
         }
       }

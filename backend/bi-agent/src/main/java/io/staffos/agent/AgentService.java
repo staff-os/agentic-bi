@@ -9,6 +9,7 @@ import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
+import io.staffos.agent.nlq.EntityLookup;
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
@@ -40,12 +41,10 @@ import io.staffos.review.ReviewResult;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
-import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.skill.Skill;
 import io.staffos.skill.SkillRegistry;
 import io.staffos.skill.SkillTier;
 import java.time.Clock;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +70,7 @@ public final class AgentService {
   private final ChartAdvisor charts = new ChartAdvisor();
   private final AnswerWriter answers = new AnswerWriter();
   private final RuleBasedQuestionParser rules;
+  private final EntityLookup lookup;
   private final Suggestions suggestions;
   private final Alternatives alternatives;
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
@@ -97,6 +97,8 @@ public final class AgentService {
   }
 
   /** The intent router is built from the skill registry's meta skill. */
+  private volatile RelationAdvice relations = (scope, datasets, question) -> "";
+
   public AgentService(
       SemanticRepository semantics,
       QueryService queries,
@@ -111,6 +113,7 @@ public final class AgentService {
     this.queries = queries;
     this.planning = new ReportPlanning(queries);
     this.rules = new RuleBasedQuestionParser(queries::today);
+    this.lookup = new EntityLookup(queries);
     this.suggestions = new Suggestions(rules);
     this.alternatives = new Alternatives(rules);
     this.parser = parser;
@@ -123,6 +126,10 @@ public final class AgentService {
     this.events = events;
     this.sessions = sessions;
     this.clock = clock;
+  }
+
+  public void useAttributionGraph(AttributionGraph graph) {
+    planning.use(graph);
   }
 
   public boolean isAttribution(String text) {
@@ -230,7 +237,7 @@ public final class AgentService {
             user,
             result.text(),
             scope,
-            new Turn(result.previous(), choice),
+            new Turn(result.previous(), choice, choice == null && result.lost()),
             how.datasets(),
             how.modelId());
       } else if (result.intent() == Intent.REPORT || result.intent() == Intent.ANALYSIS) {
@@ -258,39 +265,7 @@ public final class AgentService {
    * not exist or that the user may not see.
    */
   public List<Map<String, String>> limitedTo(List<String> keys, Scope scope) {
-    if (keys.size() > Ask.MAX_DATASETS) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "最多限定 " + Ask.MAX_DATASETS + " 个数据集");
-    }
-    SemanticModel model = semantics.current(scope);
-    if (keys.isEmpty()) {
-      return List.of();
-    }
-    // 与分析字段面板一致，只计算当前身份可见且存在默认口径的指标。
-    var available = new java.util.HashSet<String>();
-    for (var metric : model.metrics()) {
-      String caliber = metric.defaultCaliber();
-      if (caliber != null
-          && model.caliber(caliber).isPresent()
-          && SemanticSearch.queryable(model, metric, scope)) {
-        List<String> dependencies = model.datasetsOf(metric.key());
-        if (keys.containsAll(dependencies)) {
-          available.addAll(dependencies);
-        }
-      }
-    }
-    List<Map<String, String>> out = new ArrayList<>();
-    for (String key : keys) {
-      var ds = model.dataset(key).orElse(null);
-      if (ds == null || !SemanticSearch.visible(model, ds.domain(), scope)) {
-        throw new BiException(ErrorCode.INVALID_QUERY, "数据集 " + key + " 不存在或你无权访问");
-      }
-      if (!available.contains(key)) {
-        throw new BiException(
-            ErrorCode.INVALID_QUERY, "「" + ds.name() + "」在当前范围内暂无可用指标，请切换数据集，或联系数据管理员检查指标配置和权限");
-      }
-      out.add(Map.of("key", ds.key(), "name", ds.name()));
-    }
-    return out;
+    return DatasetLimits.named(keys, semantics.current(scope), scope);
   }
 
   private void answer(
@@ -301,18 +276,28 @@ public final class AgentService {
       List<String> datasets,
       String modelId) {
     String sessionId = user.sessionId();
-    SemanticModel model = semantics.current(scope);
+    if (turn.lost() && RuleBasedQuestionParser.incomplete(message, queries.today())) {
+      clarify(
+          sessionId,
+          message,
+          new ParseOutcome.Clarify(
+              "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。", "replace", message, List.of()));
+      return;
+    }
+    var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
+    ParseOutcome.Clarify which = entities.clarify();
+    if (which != null) {
+      clarify(sessionId, message, which);
+      return;
+    }
+    SemanticModel model = entities.model();
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
     if (local != null) {
       List<String> outside = DatasetLimits.outsideMetrics(local, model, datasets);
       if (!outside.isEmpty()) {
-        Map<String, Object> p = new LinkedHashMap<>();
-        p.put("text", "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。");
-        p.put("question", message);
-        p.put("metrics", outside);
-        events.append(sessionId, EventType.OUT_OF_SCOPE, p);
+        events.append(sessionId, EventType.OUT_OF_SCOPE, DatasetLimits.refusal(message, outside));
         events.append(sessionId, EventType.TURN_DONE, Map.of());
         return;
       }
@@ -326,7 +311,7 @@ public final class AgentService {
     ParseOutcome outcome =
         TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local);
     if (outcome instanceof ParseOutcome.Clarify c) {
-      clarify(sessionId, message, c);
+      clarify(sessionId, message, relations.added(c, message, model, scope));
       return;
     }
     ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
@@ -335,7 +320,7 @@ public final class AgentService {
       r = queries.execute(u.query(), scope);
     } catch (BiException e) {
       if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
-        clarify(sessionId, message, fromAmbiguity(e));
+        clarify(sessionId, message, DatasetLimits.ambiguous(e));
         return;
       }
       if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
@@ -344,6 +329,15 @@ public final class AgentService {
       }
       throw e;
     }
+    var answer = events.append(sessionId, EventType.ANSWER, answered(message, u, r, model, scope));
+    if (turn.choice() != null) {
+      events.recordSelection(user, answer, turn.choice());
+    }
+    events.append(sessionId, EventType.TURN_DONE, Map.of());
+  }
+
+  private Map<String, Object> answered(
+      String message, ParseOutcome.Understood u, QueryResult r, SemanticModel model, Scope scope) {
     Map<String, Object> payload = new LinkedHashMap<>();
     boolean table = "table".equals(u.source()) || "table-model".equals(u.source());
     payload.put(
@@ -361,8 +355,8 @@ public final class AgentService {
     payload.put("result", withSqlVisibility(r, scope));
     payload.put("chart", charts.advise(r, u.query()));
     QuestionFrame frame = u.frame();
-    // 明细和行级阈值无法沿用旧式聚合追问帧，避免重放时丢失条件。
-    if (!table && !u.query().detailRows()) {
+    // 单表识别的明细没有完整的追问条件，不保存，避免下一轮丢失限制。
+    if (!table && (!u.query().detailRows() || frame.extra().detail() != null)) {
       payload.put("frame", frame.toMap());
     }
     payload.put("standalone", table ? message : FrameText.standalone(frame, model));
@@ -377,11 +371,7 @@ public final class AgentService {
             ? List.of()
             : suggestions.forAnswer(
                 frame, model, scope, f -> planning.answerable(f, model, scope)));
-    var answer = events.append(sessionId, EventType.ANSWER, payload);
-    if (turn.choice() != null) {
-      events.recordSelection(user, answer, turn.choice());
-    }
-    events.append(sessionId, EventType.TURN_DONE, Map.of());
+    return payload;
   }
 
   /** 指标、分组和筛选不能组合时说明原因，并给出当前用户可以直接执行的完整改问。 */
@@ -395,8 +385,17 @@ public final class AgentService {
     clarify(
         sessionId,
         message,
-        alternatives.clarify(
-            message, u, model, limited, scope, f -> planning.answerable(f, model, scope)));
+        relations.added(
+            alternatives.clarify(
+                message, u, model, limited, scope, f -> planning.answerable(f, model, scope)),
+            message,
+            model,
+            scope));
+  }
+
+  /** 接入建模模块的关联建议。 */
+  public void advise(RelationAdvice advice) {
+    this.relations = advice;
   }
 
   private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
@@ -413,21 +412,6 @@ public final class AgentService {
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
   }
 
-  private static ParseOutcome.Clarify fromAmbiguity(BiException e) {
-    String field = String.valueOf(e.details().get("field"));
-    List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
-    Object candidates = e.details().get("candidates");
-    if (candidates instanceof List<?> list) {
-      for (Object c : list) {
-        if (c instanceof Map<?, ?> m) {
-          String name = String.valueOf(m.get("name"));
-          options.add(new ParseOutcome.Clarify.Option(name, name));
-        }
-      }
-    }
-    return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
-  }
-
   private void propose(
       String sessionId,
       String message,
@@ -437,7 +421,13 @@ public final class AgentService {
       Turn.@Nullable Choice choice,
       String modelId,
       boolean preview) {
-    SemanticModel full = semantics.current(scope);
+    var entities = lookup.within(message, semantics.current(scope), datasets, scope, Turn.NEW);
+    ParseOutcome.Clarify which = entities.clarify();
+    if (which != null) {
+      clarify(sessionId, message, which);
+      return;
+    }
+    SemanticModel full = entities.model();
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
     if (local != null) {

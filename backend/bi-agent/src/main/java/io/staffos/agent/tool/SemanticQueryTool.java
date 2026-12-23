@@ -10,7 +10,7 @@ import io.staffos.skill.BuiltinTools;
 import java.util.List;
 import java.util.Map;
 
-/** Runs a semantic query: a full sq/1 query in {@code query}, or a metric trend from params. */
+/** Runs a semantic query: a full semq/v1 query in {@code query}, or a metric trend from params. */
 public final class SemanticQueryTool implements AnalysisTool {
   private final QueryService queries;
 

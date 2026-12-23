@@ -44,7 +44,7 @@ class TenantIsolationTest extends ApiTestSupport {
   private static final String METRIC = "iso_views";
   private static final String NAME = "隔离浏览量";
   private static final String QUERY =
-      "{'version':'sq/1','metrics':['iso_views'],'time':{'range':{'relative':'last_week'}}}";
+      "{'version':'semq/v1','metrics':['iso_views'],'time':{'range':{'relative':'last_week'}}}";
   private static final List<String> SECRETS = List.of(DATASET, METRIC, NAME, "隔离流量");
 
   @Autowired JsonMapper mapper;

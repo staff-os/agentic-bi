@@ -255,7 +255,12 @@ public final class ModelingService {
   public SqlDatasets.SqlCheckResult checkSql(String tenant, String dataSource, String sql) {
     DataSourceRecord source = dataSources.get(tenant, dataSource);
     return SqlDatasets.check(
-        dataSources, semantics.forTenant(tenant), tenant, source, modelable(source), sql);
+        dataSources,
+        semantics.forTenant(tenant),
+        tenant,
+        source,
+        SqlDatasets.modelable(source),
+        sql);
   }
 
   /**
@@ -276,7 +281,7 @@ public final class ModelingService {
       throw invalid("domain", "业务域 " + req.domain() + " 不存在");
     }
     DataSourceRecord source = dataSources.get(tenant, req.dataSource());
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     SqlDatasets.ResolvedBase resolved =
         SqlDatasets.resolveCreateBase(dataSources, tenant, source, type, req);
     FieldInference.Result inferred =
@@ -354,7 +359,7 @@ public final class ModelingService {
   /** Suggests keys and fields for adding {@code table} to the (unsaved) draft. */
   public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     TableMeta base = SqlDatasets.baseMeta(dataSources, tenant, source, draft);
     TableMeta lookup = SqlDatasets.synced(dataSources, tenant, source, table);
     if (!SpecValidator.safeTable(lookup.name(), type)) {
@@ -395,6 +400,11 @@ public final class ModelingService {
     return AutoModeler.open(scope, r, draft, source, dataSources, semantics.current(scope), store);
   }
 
+  /** 按问题里提到的字段推荐还没有采用的关联，见 {@link RelationHints}。 */
+  public List<RelationHints.Hint> relationHints(Scope scope, List<String> datasets, String text) {
+    return new RelationHints(dataSources, store, semantics).find(scope, datasets, text);
+  }
+
   /** 关联检查始终基于当前源数据。 */
   public JoinCheck checkJoin(String tenant, String key, DatasetSpec draft, JoinSpec join) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
@@ -432,7 +442,7 @@ public final class ModelingService {
   /** The first rows of the (unsaved) draft, with hidden fields left out and policies applied. */
   public TablePreview preview(String tenant, String key, DatasetSpec draft, Scope scope) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
     List<Issue> structural =
         SpecValidator.validate(
@@ -499,7 +509,7 @@ public final class ModelingService {
   public QueryResult trial(
       String tenant, String key, DatasetSpec draft, String metric, Scope scope) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     MetricSpec m =
         draft
             .metric(metric)
@@ -566,7 +576,7 @@ public final class ModelingService {
     DatasetRecord r = editable(tenant, key);
     DatasetSpec draft = unsaved == null ? r.draft() : unsaved;
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
     List<Issue> issues = new ArrayList<>();
     TableMeta sqlBase =
@@ -625,7 +635,7 @@ public final class ModelingService {
       throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
     }
     DataSourceRecord source = dataSources.get(tenant, r.draft().dataSource());
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
     LocalDate today = LocalDate.now(clock);
     SemanticModel published;
@@ -691,7 +701,7 @@ public final class ModelingService {
       String error = null;
       try {
         DataSourceRecord source = dataSources.get(r.tenant(), spec.dataSource());
-        DataSourceType type = modelable(source);
+        DataSourceType type = SqlDatasets.modelable(source);
         List<TableMeta> tables = dataSources.tables(r.tenant(), source.key());
         LocalDate day =
             r.publishedAt() == null
@@ -733,7 +743,7 @@ public final class ModelingService {
     if (version != r.version()) {
       throw conflict(r);
     }
-    var type = modelable(sourceOf(scope.tenant(), key, r.draft()));
+    var type = SqlDatasets.modelable(sourceOf(scope.tenant(), key, r.draft()));
     var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
     return SpecCompiler.candidate(
         current, r.draft(), r.published(), type, tables, r.tenant(), scope.userId(), clock);
@@ -768,20 +778,6 @@ public final class ModelingService {
     DatasetRecord r = editable(tenant, key);
     SqlDatasets.checkSourceCompatible(r.draft(), draft);
     return dataSources.get(tenant, draft.dataSource());
-  }
-
-  static DataSourceType modelable(DataSourceRecord source) {
-    DataSourceType type = source.type();
-    try {
-      SpecCompiler.dialect(type);
-    } catch (IllegalArgumentException e) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 数据源暂不支持建模");
-    }
-    if (source.status() == DataSourceRecord.Status.FAILED) {
-      throw new BiException(
-          ErrorCode.INVALID_REQUEST, "数据源 " + source.name() + " 最近一次连接测试失败，请先修复连接");
-    }
-    return type;
   }
 
   private static BiException conflict(DatasetRecord current) {

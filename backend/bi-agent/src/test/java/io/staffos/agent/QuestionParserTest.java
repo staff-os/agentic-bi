@@ -13,6 +13,7 @@ import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.VerifiedQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -127,7 +128,7 @@ class QuestionParserTest {
         new LlmQuestionParser(
             (s, u) -> {
               assertThat(s).doesNotContain("category");
-              return "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"}}";
+              return "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"}}";
             },
             F.queries,
             parser);
@@ -140,6 +141,31 @@ class QuestionParserTest {
     ParseOutcome o = parser.parse("上周各渠道的 GMV？", F.semantics.current(), alice);
     assertThat(((ParseOutcome.Understood) o).source())
         .isEqualTo("verified:vq_channel_gmv_last_week");
+  }
+
+  @Test
+  void verifiedQuestionsSavedUnderTheFormerProtocolNameStillMatch() {
+    var model = F.semantics.current();
+    var now = model.verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
+    var saved =
+        new VerifiedQuery(
+            now.id(),
+            now.question(),
+            now.questionHash(),
+            now.query().replace("semq/v1", "sq/1"),
+            now.metrics(),
+            now.dimensions(),
+            now.verifiedBy(),
+            now.hitCount(),
+            now.lastVerified(),
+            now.status(),
+            now.tenant());
+    assertThat(saved.query()).contains("sq/1");
+    var former = model.toBuilder().putVerifiedQuery(saved).build();
+    var hit = (ParseOutcome.Understood) parser.parse("上周各渠道的 GMV？", former, alice);
+    var usual = (ParseOutcome.Understood) parser.parse("上周各渠道的 GMV？", model, alice);
+    assertThat(hit.source()).isEqualTo("verified:vq_channel_gmv_last_week");
+    assertThat(hit.query()).isEqualTo(usual.query());
   }
 
   @Test
@@ -186,8 +212,8 @@ class QuestionParserTest {
         new LlmQuestionParser(
             (system, user) ->
                 calls.incrementAndGet() == 1
-                    ? "```json {\"version\":\"sq/1\",\"metrics\":[\"gmvv\"]} ```"
-                    : "{\"version\":\"sq/1\",\"metrics\":[\"refund_amount\"],\"time\":{\"range\":\"last_month\"}}",
+                    ? "```json {\"version\":\"semq/v1\",\"metrics\":[\"gmvv\"]} ```"
+                    : "{\"version\":\"semq/v1\",\"metrics\":[\"refund_amount\"],\"time\":{\"range\":\"last_month\"}}",
             F.queries,
             parser);
     ParseOutcome o = repaired.parse("上个月退了多少钱", F.semantics.current(), alice);
@@ -242,7 +268,7 @@ class QuestionParserTest {
     var llm =
         new LlmQuestionParser(
             (s, u) ->
-                "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"province\"],\"time\":{\"range\":\"last_week\",\"compare\":\"wow\"},\"having\":{\"field\":\"gmv_wow\",\"op\":\"lt\",\"value\":-0.1}}",
+                "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"dimensions\":[\"province\"],\"time\":{\"range\":\"last_week\",\"compare\":\"wow\"},\"having\":{\"field\":\"gmv_wow\",\"op\":\"lt\",\"value\":-0.1}}",
             F.queries,
             parser);
     for (String q : List.of("上周销售表现如何", "上周卖得怎么样", "上周GMV下降超过10%的省份", "上周GMV波动超过10%的省份")) {
@@ -296,7 +322,7 @@ class QuestionParserTest {
   void totalMustNotBeSplitByDayOrArea() {
     for (String extra : List.of(",\"dimensions\":[\"area\"]", "")) {
       var response =
-          "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],\"filters\":{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"},\"time\":{\"range\":\"last_week\""
+          "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"filters\":{\"field\":\"area\",\"op\":\"eq\",\"value\":\"华东\"},\"time\":{\"range\":\"last_week\""
               + (extra.isEmpty() ? ",\"grain\":\"day\"" : "")
               + "}"
               + extra

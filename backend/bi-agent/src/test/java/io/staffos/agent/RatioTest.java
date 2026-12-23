@@ -327,7 +327,7 @@ class RatioTest {
 
   @Test
   void aModelCannotSwapOrReplaceTheRatio() {
-    String head = "{\"version\":\"sq/1\",\"metrics\":";
+    String head = "{\"version\":\"semq/v1\",\"metrics\":";
     String tail = ",\"time\":{\"range\":\"last_week\"}}";
     String swapped =
         head
@@ -348,7 +348,7 @@ class RatioTest {
         F.queries
             .parser()
             .parse(
-                "{\"version\":\"sq/1\",\"metrics\":[\"gmv\",\"pay_cvr\"],\"derived\":"
+                "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\",\"pay_cvr\"],\"derived\":"
                     + "[{\"name\":\"metric_ratio\",\"expr\":\"ratio(gmv, pay_cvr)\"}],"
                     + "\"time\":{\"range\":\"last_week\"}}");
     assertThatThrownBy(() -> F.queries.execute(q, F.semantics.current(), sam))

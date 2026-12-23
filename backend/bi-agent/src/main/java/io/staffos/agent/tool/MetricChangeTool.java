@@ -16,7 +16,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Compares a metric with its comparison period. Additive metrics change by ratio; ratio metrics
+ * Compares a metric with its comparison period. Metrics change by ratio, except percentages, which
  * change by difference (percentage points). Below the threshold the change is "not significant"
  * and, when the step asks for it, the plan stops there.
  */
@@ -59,10 +59,16 @@ public final class MetricChangeTool implements AnalysisTool {
     OutputColumn mcol =
         r.columns().stream().filter(c -> c.name().equals(metric)).findFirst().orElseThrow();
     String format = mcol.format() == null ? "number" : mcol.format();
-    boolean points = row.containsKey(metric + "_" + compare + "_diff");
+    boolean diff = row.containsKey(metric + "_" + compare + "_diff");
+    // 不可加的指标不都是百分比，客单价、去重人数仍按比例比较。
+    boolean points = diff && "percent".equals(format);
     double current = num(row.get(metric));
     double previous = num(row.get(metric + "_" + compare + "_prev"));
-    double change = num(row.get(metric + "_" + compare + (points ? "_diff" : "")));
+    String column = metric + "_" + compare;
+    double change =
+        points
+            ? num(row.get(column + "_diff"))
+            : diff ? rate(current, previous) : num(row.get(column));
     Baseline.Gap gap = Baseline.gap(queries, q, metric, compare, r, call.scope());
     boolean significant =
         gap == null && Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
@@ -123,6 +129,10 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("freshness", r.freshness());
     boolean halt = !significant && Boolean.parseBoolean(call.param("halt_if_flat", "false"));
     return new ToolOutput(summary, evidence, data, halt);
+  }
+
+  private static double rate(double current, double previous) {
+    return previous == 0 ? 0 : (current - previous) / Math.abs(previous);
   }
 
   private static String dates(LocalDate start, LocalDate end) {

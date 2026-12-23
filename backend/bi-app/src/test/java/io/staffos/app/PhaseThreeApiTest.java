@@ -214,7 +214,7 @@ class PhaseThreeApiTest extends ApiTestSupport {
     var args =
         Map.<String, Object>of(
             "query",
-            Map.of("version", "sq/1", "metrics", List.of("gmv"), "dimensions", List.of("area")));
+            Map.of("version", "semq/v1", "metrics", List.of("gmv"), "dimensions", List.of("area")));
     var result = tool(token("alice"), "semantic_query", args);
     assertThat(result.at("/result/structuredContent/rows").toString())
         .contains("华东")

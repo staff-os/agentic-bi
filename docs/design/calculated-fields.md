@@ -1,6 +1,6 @@
 # 功能设计：计算字段、分组字段与 SQL 数据集
 
-> 第二阶段增量功能见[操作说明](phase-two.md)。以下 v1 描述保留原始版本的设计取舍。
+> 状态：已落地。分析级的聚合、窗口与固定粒度（LOD）计算见 [自助分析](self-service-analysis.md)。
 
 ## 1. 目标
 
@@ -157,7 +157,7 @@ POST /api/v1/datasets/{key}/calc/check   {draft, field} → {type, samples[], is
 POST /api/v1/datasets/{key}/calc/groups  {draft, field} → [{group, rows}]   分组预览
 POST /api/v1/datasets/sql/check          {dataSource, sql} → {columns[], rows[]}
 POST /api/v1/datasets                    新增 {…, sql} 与 {…, table} 二选一
-PUT  /api/v1/datasets/{key}/draft        可修改 base.sql（选表的主表仍不可改）
+PUT  /api/v1/datasets/{key}?version=     可修改 base.sql（选表的主表仍不可改，乐观锁）
 ```
 
 语义层 `DatasetField` 新增 `uses`（表达式用到的表别名），查询编译按它决定关联哪些维表；普通字段的 `uses` 为它自己的别名。存储无新表（草稿与发布内容本来就是 JSON）。
@@ -166,12 +166,11 @@ PUT  /api/v1/datasets/{key}/draft        可修改 base.sql（选表的主表仍
 
 | 模块 | 内容 |
 | --- | --- |
-| `bi-modeling` | `CalcExpression`（词法、语法、类型检查 → 语法树）、`CalcSql`（按方言翻译，内联计算字段）、`GroupRule`（分组 → 表达式）、`SqlDatasets`（Calcite 解析检查、引用表检查）、校验与发布规则、检查与预览接口 |
-| `bi-semantic` | `DatasetField.uses` |
-| `bi-query-engine` | 关联裁剪使用 `uses`；行权限字段必须是物理列（已有检查） |
-| `bi-datasource` | 只读执行用户 SQL 的检查入口（限行、超时） |
-| `bi-app` | REST、审计 |
-| `bi-web` | 字段页按钮与标记、计算字段对话框、分组字段对话框、新建数据集的「写 SQL」、模型页修改 SQL |
+| `backend/bi-domain`（`io.staffos.modeling`） | `CalcExpression`（词法、语法、类型检查 → 语法树）、`CalcSql`（按方言翻译，内联计算字段）、`GroupRule`（分组 → 表达式）、`SqlDatasets`、`CalcFieldService`、`CalcChecks` |
+| `backend/bi-core`（`io.staffos.semantic`） | `DatasetField.uses`、`DatasetType.SQL_VIEW` |
+| `backend/bi-engine`（`io.staffos.query`, `io.staffos.datasource`） | `SqlDatasetInspector`（Calcite 只读校验与 20 行抽样）、`TableProfiler.checkJoinSql`、关联裁剪使用 `uses`、行权限字段物理列检查 |
+| `backend/bi-app` | REST（`DatasetController`）、审计 |
+| `bi-web` | 字段页按钮与标记、计算字段对话框、分组字段对话框、新建数据集的「写 SQL」、表关系页修改 SQL |
 
 ## 8. 测试计划
 
@@ -184,13 +183,12 @@ PUT  /api/v1/datasets/{key}/draft        可修改 base.sql（选表的主表仍
   4. 表达式错误（未知字段、聚合）给出位置和原因；包含 `DELETE` 的 SQL 被拒绝。
 - 无障碍：计算字段对话框、分组字段对话框、写 SQL 的新建表单。
 
-## 9. v1 不做
+## 9. 能力边界
 
-- 建模公式不嵌入数据库原生函数。聚合、LOD 和窗口计算在分析台提供。
-- 跨数据源的 SQL、带参数的 SQL、SQL 数据集的增量或物化。
-- 分析员在自助分析中临时建计算字段（v1 只在建模中）。
-- 多字段组合分组（用 `CASE WHEN` 计算字段）；分组字段的层级。
-- 计算字段作为时间字段或行权限字段。
+- 建模公式不嵌入数据库原生函数；聚合、LOD 和窗口计算在 [自助分析](self-service-analysis.md) 提供。
+- 不支持跨数据源的 SQL、带参数的 SQL 或 SQL 数据集的增量/物化。
+- 不支持多字段组合分组（可用 `CASE WHEN` 计算字段替代）及分组字段的层级。
+- 计算字段不能作为主时间字段或行级权限规则字段。
 
 ## 10. 实现说明
 

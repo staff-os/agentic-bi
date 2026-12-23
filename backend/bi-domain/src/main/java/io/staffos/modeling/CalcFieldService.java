@@ -135,7 +135,7 @@ public final class CalcFieldService {
   private List<ValueCount> sqlBaseValues(
       String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
-    String dialect = SpecCompiler.dialect(ModelingService.modelable(source));
+    String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     Dataset ds = SpecCompiler.dataset(draft, dialect);
     String expr = field.alias() + "." + field.column();
     String sql =
@@ -188,7 +188,7 @@ public final class CalcFieldService {
       throw invalid("字段 " + field.key() + " 不是计算字段");
     }
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
-    String dialect = SpecCompiler.dialect(ModelingService.modelable(source));
+    String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     DatasetSpec spec = draft.withField(field);
     DatasetSpec previous = modeling.find(tenant, key).map(DatasetRecord::published).orElse(null);
     return new Context(source, dialect, spec, previous, SpecCompiler.dataset(spec, dialect));
