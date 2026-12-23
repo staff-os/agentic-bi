@@ -117,12 +117,17 @@ function DatasetList({
   const [status, setStatus] = useState<DatasetStatus | ''>('')
   const [error, setError] = useState<string | null>(null)
   const [freshness, setFreshness] = useState<Map<string, DatasetFreshness>>(new Map())
+  const [failing, setFailing] = useState<Map<string, number>>(new Map())
 
   useEffect(() => {
     api.datasets.list().then(setDatasets, (e: Error) => setError(e.message))
     api.freshness.list().then(
       (list) => setFreshness(new Map(list.map((f) => [f.dataset, f]))),
       () => setFreshness(new Map()),
+    )
+    api.quality.list().then(
+      (list) => setFailing(new Map(list.map((x) => [x.dataset, x.failing]))),
+      () => setFailing(new Map()),
     )
   }, [])
 
@@ -241,6 +246,11 @@ function DatasetList({
                   </td>
                   <td>
                     <FreshnessCell f={freshness.get(d.key)} />
+                    {(failing.get(d.key) ?? 0) > 0 && (
+                      <StatusChip color="warning" className="status-bad">
+                        质量 {failing.get(d.key)} 项未通过
+                      </StatusChip>
+                    )}
                   </td>
                   <td className="bi-num text-sm">{d.fields}</td>
                   <td className="bi-num text-sm">{d.metrics}</td>

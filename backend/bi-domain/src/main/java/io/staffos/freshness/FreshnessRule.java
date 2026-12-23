@@ -153,7 +153,7 @@ public record FreshnessRule(
   }
 
   /** The last hour of a day that has data; null for a daily rule. */
-  @Nullable LocalDateTime endOf(LocalDate day) {
+  public @Nullable LocalDateTime endOf(LocalDate day) {
     return hours == null ? null : day.atTime(hours.last(), 0);
   }
 

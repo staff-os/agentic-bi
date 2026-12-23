@@ -53,3 +53,15 @@ Feature: Data freshness
     And I look up what a delay affects
     Then the affected metrics should include "GMV"
     And the page should have no "AA" accessibility violations
+
+  Scenario: A steward checks the quality of a dataset
+    Given I am signed in as "sam"
+    When I open the "数据集" tab
+    And I open the dataset "交易渠道日汇总"
+    And I open the editor tab "数据更新"
+    And I check "支付金额（元）" for missing values and "成交渠道" as the key
+    Then the quality check "主键（成交渠道）" should be "未通过"
+    And the quality check "支付金额（元）的空值率" should be "通过"
+    And the page should have no "AA" accessibility violations
+    When I turn the quality checks off
+    Then I should be told the quality checks were saved

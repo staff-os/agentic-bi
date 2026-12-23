@@ -32,6 +32,7 @@ import type {
   SaveAnalysis,
 } from './analysis'
 import { fileNameOf } from './dashboardView'
+import type { DatasetQuality, QualityRule, QualitySummary } from './quality'
 import type { DatasetFreshness, DelayImpact, SyncScheduleView, SyncTiming } from './freshness'
 import type {
   AtomicDatasetOption,
@@ -454,6 +455,7 @@ export const api = {
   schedules: scheduleApi(),
   datasets: datasetApi(),
   freshness: freshnessApi(),
+  quality: qualityApi(),
   metrics: metricApi(),
   dashboards: dashboardApi(),
   analysis: analysisApi(),
@@ -854,6 +856,18 @@ function freshnessApi() {
     impact: (key: string) => call<DelayImpact>(`${one(key)}/impact`),
     check: (key: string) => call<DatasetFreshness>(`${one(key)}/check`, { method: 'POST' }),
     updated: (key: string) => call<DatasetFreshness>(`${one(key)}/updated`, { method: 'POST' }),
+  }
+}
+
+function qualityApi() {
+  const base = '/api/v1/quality/datasets'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  return {
+    list: () => call<QualitySummary[]>(base),
+    get: (key: string) => call<DatasetQuality>(one(key)),
+    save: (key: string, rule: QualityRule) =>
+      call<DatasetQuality>(one(key), { method: 'PUT', body: JSON.stringify(rule) }),
+    check: (key: string) => call<DatasetQuality>(`${one(key)}/check`, { method: 'POST' }),
   }
 }
 

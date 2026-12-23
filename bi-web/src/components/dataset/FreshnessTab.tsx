@@ -14,6 +14,7 @@ import {
 } from '../../lib/freshness'
 import type { EditorContext } from './DatasetEditor'
 import { DelayImpactPanel } from './DelayImpactPanel'
+import { QualityPanel } from './QualityPanel'
 
 const LAGS = [0, 1, 2, 3, 4, 5, 6, 7]
 const HOURS = Array.from({ length: 24 }, (_, i) => i + 1)
@@ -266,6 +267,13 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
       )}
 
       {state && <DelayImpactPanel key={datasetKey} datasetKey={datasetKey} />}
+
+      {state && (
+        <>
+          <h3>数据质量</h3>
+          <QualityPanel key={datasetKey} datasetKey={datasetKey} />
+        </>
+      )}
 
       <h3>数据更新通知</h3>
       <p className="muted small">

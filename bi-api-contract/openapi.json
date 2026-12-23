@@ -1767,6 +1767,29 @@
         },
         "type" : "object"
       },
+      "DatasetQuality" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "dated" : {
+            "type" : "boolean"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/QualityField"
+            },
+            "type" : "array"
+          },
+          "result" : {
+            "$ref" : "#/components/schemas/QualityResult"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/QualityRule"
+          }
+        },
+        "type" : "object"
+      },
       "DatasetSpec" : {
         "properties" : {
           "base" : {
@@ -2479,6 +2502,24 @@
           },
           "time" : {
             "$ref" : "#/components/schemas/TimeFilter"
+          }
+        },
+        "type" : "object"
+      },
+      "Finding" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "enum" : [ "PASS", "FAIL", "UNKNOWN" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -4658,6 +4699,18 @@
         },
         "type" : "object"
       },
+      "NullLimit" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "maxPercent" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "OpenedAnalysis" : {
         "properties" : {
           "description" : {
@@ -5298,6 +5351,89 @@
           },
           "validation" : {
             "$ref" : "#/components/schemas/ValidationView"
+          }
+        },
+        "type" : "object"
+      },
+      "QualityField" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "QualityResult" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "day" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "failing" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "findings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Finding"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QualityRule" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "keys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "nulls" : {
+            "items" : {
+              "$ref" : "#/components/schemas/NullLimit"
+            },
+            "type" : "array"
+          },
+          "rowChange" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QualitySummary" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "failing" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -13052,6 +13188,113 @@
           }
         },
         "tags" : [ "plan-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets" : {
+      "get" : {
+        "operationId" : "listQuality",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/QualitySummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets/{key}" : {
+      "get" : {
+        "operationId" : "getQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QualityRule"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets/{key}/check" : {
+      "post" : {
+        "operationId" : "checkQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
       }
     },
     "/api/v1/query" : {
