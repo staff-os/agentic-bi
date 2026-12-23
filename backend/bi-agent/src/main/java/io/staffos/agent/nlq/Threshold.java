@@ -140,7 +140,7 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     return new Derived(metric + "_" + function, function + "(" + metric + ")");
   }
 
-  /** The condition as an sq/1 leaf. */
+  /** The condition as an semq/v1 leaf. */
   FilterNode node(@Nullable String compare) {
     return FilterNode.leaf(
         column(compare),
@@ -148,7 +148,7 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
         value.scale() == 0 && value.precision() < 19 ? value.longValueExact() : value);
   }
 
-  /** Reads a leaf written as sq/1; null when it is another kind of condition. */
+  /** Reads a leaf written as semq/v1; null when it is another kind of condition. */
   static @Nullable Threshold of(FilterNode leaf, SemanticQuery q) {
     String field = leaf.field();
     String op = leaf.op();

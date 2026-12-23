@@ -20,12 +20,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class DashboardVersionApiTest extends ApiTestSupport {
   private static final String BASE = "/api/v1/dashboards/";
   private static final String BY_AREA =
-      "{'id':'w1','kind':'table','title':'大区占比','query':{'version':'sq/1','metrics':['gmv'],"
+      "{'id':'w1','kind':'table','title':'大区占比','query':{'version':'semq/v1','metrics':['gmv'],"
           + "'dimensions':['area'],'time':{'range':{'relative':'last_week'}},"
           + "'order_by':[{'field':'gmv','desc':true}],'limit':50},"
           + "'calculations':[{'label':'占比','metric':'gmv','op':'share','by':[]}]}";
   private static final String ORDERS =
-      "{'id':'w2','kind':'kpi','title':'订单','query':{'version':'sq/1','metrics':['order_cnt'],"
+      "{'id':'w2','kind':'kpi','title':'订单','query':{'version':'semq/v1','metrics':['order_cnt'],"
           + "'time':{'range':{'relative':'last_week'}}}}";
 
   @Autowired JdbcClient jdbc;

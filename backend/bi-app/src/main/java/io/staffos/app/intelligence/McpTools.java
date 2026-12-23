@@ -26,7 +26,7 @@ public class McpTools {
           tool("metric_graph", "查找指标依赖、数据集和可分组维度。", Map.of("metric", STRING), "metric"),
           tool(
               "semantic_query",
-              "执行 sq/1 语义查询，返回有权查看的预览行。禁止 SQL。",
+              "执行语义查询协议（SemQ，semq/v1）查询，返回有权查看的预览行。禁止 SQL。",
               Map.of(
                   "query",
                   Map.of(
@@ -35,7 +35,7 @@ public class McpTools {
                       "properties",
                       Map.of(
                           "version",
-                          Map.of("const", "sq/1"),
+                          Map.of("const", "semq/v1"),
                           "metrics",
                           Map.of("type", "array", "items", STRING)),
                       "required",
@@ -192,7 +192,7 @@ public class McpTools {
     if (!input.isObject()
         || !input.path("metrics").isArray()
         || input.path("metrics").size() > 10) {
-      throw new IllegalArgumentException("请提供 sq/1 查询对象和 1 至 10 个指标");
+      throw new IllegalArgumentException("请提供语义查询协议（SemQ，semq/v1）查询对象和 1 至 10 个指标");
     }
     var model = models.current();
     for (var m : input.path("metrics")) {

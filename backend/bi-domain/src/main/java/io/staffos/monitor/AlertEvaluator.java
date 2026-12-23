@@ -115,7 +115,7 @@ final class AlertEvaluator {
   /** The semantic query of a rule. */
   SemanticQuery query(AlertSpec a) {
     ObjectNode q = mapper.createObjectNode();
-    q.put("version", "sq/1");
+    q.put("version", "semq/v1");
     q.putArray("metrics").add(a.metric());
     String split = a.splitBy();
     if (split != null) {

@@ -108,7 +108,7 @@ Given(
         kind: row.kind,
         title: row.title,
         query: {
-          version: 'sq/1',
+          version: 'semq/v1',
           metrics: [{ metric: 'gmv' }],
           dimensions: row.kind === 'line' ? [] : [{ dimension: 'area' }, { dimension: 'channel' }],
           time: { grain: 'day', range: { relative: 'last_n_days', n: Number(row.days) } },

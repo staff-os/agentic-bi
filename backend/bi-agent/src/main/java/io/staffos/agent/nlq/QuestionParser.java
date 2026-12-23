@@ -5,7 +5,7 @@ import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.List;
 
-/** Turns a question into an sq/1 query, or asks for clarification. */
+/** Turns a question into an semq/v1 query, or asks for clarification. */
 public interface QuestionParser {
   ParseOutcome parse(String question, SemanticModel model, Scope scope);
 

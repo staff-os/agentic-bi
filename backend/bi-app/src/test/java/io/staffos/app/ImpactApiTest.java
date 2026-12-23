@@ -86,7 +86,7 @@ class ImpactApiTest extends ApiTestSupport {
                   post(url + "/widgets"),
                   alice,
                   q(
-                      "{'kind':'kpi','query':{'version':'sq/1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}}")))
+                      "{'kind':'kpi','query':{'version':'semq/v1','metrics':['gmv'],'time':{'range':{'relative':'last_week'}}}}")))
           .andExpect(status().is2xxSuccessful());
       assertThat(body(json(post(PREVIEW), sam, FIELD))).doesNotContain("私有影响分析", id);
       var otherTenant =

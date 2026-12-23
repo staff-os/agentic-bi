@@ -74,7 +74,7 @@ class ImpactPathsTest {
         id,
         "图表" + id,
         new SemanticQuery(
-            "sq/1",
+            "semq/v1",
             null,
             List.of(ref),
             List.of(),

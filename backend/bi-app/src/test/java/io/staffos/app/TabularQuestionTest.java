@@ -210,7 +210,7 @@ class TabularQuestionTest extends ApiTestSupport {
     for (String id : List.of("outlet_count", "fees_avg", "pay_cvr", "gmv")) {
       var query =
           new SemanticQuery(
-              "sq/1",
+              "semq/v1",
               null,
               List.of(SemanticQuery.MetricRef.of(id)),
               List.of(),

@@ -196,7 +196,7 @@ class CalculationsTest {
 
   @Test
   void aModelCannotDropTheCalculationOrTheLimit() {
-    String head = "{\"version\":\"sq/1\",\"metrics\":[\"gmv\"],";
+    String head = "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],";
     String share = "\"derived\":[{\"name\":\"gmv_share\",\"expr\":\"share(gmv)\"}],";
     String byChannel = "\"dimensions\":[\"channel\"],\"time\":{\"range\":\"last_week\"}}";
     assertThat(modelled("上周各渠道GMV占比", head + share + byChannel).source()).isEqualTo("model");

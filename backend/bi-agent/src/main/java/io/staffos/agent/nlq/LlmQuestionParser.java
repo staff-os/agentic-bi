@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * Model-based parser: the model writes sq/1 from a catalog of the metrics and dimensions the user
+ * Model-based parser: the model writes semq/v1 from a catalog of the metrics and dimensions the user
  * can see, never SQL. The output is parsed and compiled before it is accepted; on an error the
  * model gets one repair attempt with the error message. Anything still wrong falls back to the
  * rule-based parser, so the model can only make answers more complete, never unchecked.
@@ -104,7 +104,7 @@ public final class LlmQuestionParser implements QuestionParser {
         if (attempt == 0) {
           answer =
               llm.complete(
-                  system, question + "\n\n上一次输出有误：" + e.getMessage() + "\n只输出修正后的 sq/1 JSON。");
+                  system, question + "\n\n上一次输出有误：" + e.getMessage() + "\n只输出修正后的 semq/v1 JSON。");
         }
       }
     }
@@ -269,8 +269,8 @@ public final class LlmQuestionParser implements QuestionParser {
             .map(LlmQuestionParser::describe)
             .collect(Collectors.joining("\n"));
     return """
-    你只负责把业务问题翻译成 sq/1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
-    必填 version 固定为 "sq/1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
+    你只负责把业务问题翻译成 semq/v1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
+    必填 version 固定为 "semq/v1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
     只填问题要求的字段，禁止填充示例以外的默认值，不要用 null、空对象或空字符串占位。
     - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
     - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
@@ -281,7 +281,7 @@ public final class LlmQuestionParser implements QuestionParser {
     - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
     - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
     - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。只有排名才输出 order_by 和 limit。
-    结构示例（用实际目录替换 key）：{"version":"sq/1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
+    结构示例（用实际目录替换 key）：{"version":"semq/v1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
 
     指标：
     {{metrics}}

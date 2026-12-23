@@ -47,7 +47,7 @@ class MetricApiTest extends ApiTestSupport {
                 post("/api/v1/query"),
                 guest,
                 q(
-                    "{'version':'sq/1','metrics':[{'metric':'gmv'}],'time':{'range':{'relative':'last_week'}}}")))
+                    "{'version':'semq/v1','metrics':[{'metric':'gmv'}],'time':{'range':{'relative':'last_week'}}}")))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("PERMISSION_DENIED"))
         .andExpect(jsonPath("$.details.field").doesNotExist());
