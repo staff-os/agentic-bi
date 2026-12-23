@@ -27,6 +27,10 @@ public record FilterNode(
     return new FilterNode(null, null, field, op, value);
   }
 
+  public static FilterNode or(List<FilterNode> children) {
+    return new FilterNode(null, children, null, null, null);
+  }
+
   public static FilterNode and(List<FilterNode> children) {
     return new FilterNode(List.copyOf(children), null, null, null, null);
   }

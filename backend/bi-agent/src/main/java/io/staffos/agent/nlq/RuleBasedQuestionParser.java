@@ -32,28 +32,18 @@ import org.jspecify.annotations.Nullable;
  * else is kept.
  */
 public final class RuleBasedQuestionParser implements QuestionParser {
-  private static final Pattern TOP =
-      Pattern.compile(
-          "(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年%％]|个?月|个?星期)");
-  private static final Pattern BOTTOM =
-      Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9.%％])");
-  private static final Pattern MOST =
-      Pattern.compile("最([高多大好低少小差])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家])?");
-  private static final Pattern FIRST = Pattern.compile("(?:排名?|排行)?第一名?(?![个次周季月天步])");
   private static final Pattern SIDE_BY_SIDE = Pattern.compile("对比|比较|相比|分别|各自|比");
   private static final Pattern GROUP_HINT = Pattern.compile("(按|分|各|每个|每一个|不同)");
   private static final Pattern FOLLOW_UP =
       Pattern.compile(
           "^\\s*(那|那么|换成|改成|改为|再|只看|去掉|去除|取消|不按|不看|不分|不对比|不排名|不限|全部|也|同时)" + "|呢[\\s？?。!！]*$");
-  private static final Pattern ADD_DIMS = Pattern.compile("(再|同时|也)按");
-  private static final Pattern ADD_METRICS = Pattern.compile("(也|同时)再?(看|加)|再加");
+  private static final Pattern PARTIAL =
+      Pattern.compile("^\\s*(?:和|跟|与|还|只|仅|换|按|加上|合计|明细|看明细)|一起|呢");
   private static final Pattern NO_COMPARE = Pattern.compile("不(要)?(对比|比较|看环比|看同比)|取消对比");
   private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
   private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
   private static final String DROP_DIM = "(不按|不看|不分|不拆)";
   private static final Pattern NO_LIMIT = Pattern.compile("去掉数值条件|不限(?:数值|大小)");
-  private static final Pattern MORE_LIMITS = Pattern.compile("(再|也|同时|并且)");
-  private static final Pattern TAKE_AWAY = Pattern.compile("去掉|去除|不看|不要");
   private final Supplier<LocalDate> today;
   private final SemanticSearch search = new SemanticSearch();
   private final QueryParser queryParser = new QueryParser();
@@ -66,7 +56,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   }
 
   /** What one message mentions, before it is combined with any context. */
-  private record Mentions(
+  record Mentions(
       Unsupported.Asked said,
       List<String> metrics,
       Map<String, List<String>> filters,
@@ -80,7 +70,27 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       boolean noCompare,
       boolean noTop,
       boolean noLimit,
-      boolean trendOrCompare) {
+      boolean trendOrCompare,
+      Extra extra) {
+
+    Mentions with(Extra next) {
+      return new Mentions(
+          said,
+          metrics,
+          filters,
+          dims,
+          dropFilters,
+          dropDims,
+          groupHint,
+          range,
+          top,
+          ascending,
+          noCompare,
+          noTop,
+          noLimit,
+          trendOrCompare,
+          next);
+    }
 
     boolean saysAnything() {
       return !metrics.isEmpty()
@@ -93,6 +103,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
           || said.calc().calc() != null
           || said.calc().none()
           || noLimit
+          || !extra.none()
           || range != null
           || top != null
           || noCompare
@@ -128,9 +139,13 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     }
     Mentions m = (Mentions) recognized;
     QuestionFrame previous = turn.previous();
-    if (previous != null && isFollowUp(question, m)) {
+    if (previous != null
+        && (isFollowUp(question, m)
+            || m.metrics().isEmpty() && ExtraRules.totals(question, previous))) {
       ParseOutcome.Clarify unsupported = unsupported(m, previous, model, scope);
-      return unsupported != null ? unsupported : followUp(question, m, previous, model, scope);
+      return unsupported != null
+          ? unsupported
+          : FollowUps.merge(question, m, previous, model, scope);
     }
     if (turn.choice() == null) {
       ParseOutcome verified = verified(question, model, scope);
@@ -236,6 +251,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return (m.metrics().isEmpty() || m.metrics().equals(actual.metrics()))
         && actual.dimensions().equals(m.dims())
         && actual.filters().equals(m.filters())
+        && actual.extra().equals(m.extra())
         && actual.thresholds().equals(m.said().conditions().thresholds())
         && java.util.Objects.equals(TimePhrases.grain(m.said().plain(), m.range()), actual.grain())
         && (top == null || top.equals(actual.top()) && m.ascending() == actual.ascending())
@@ -262,6 +278,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
   /** Whether the words alone mark a follow-up; such a message never reaches a verified query. */
   public static boolean wordedAsFollowUp(String question) {
     return FOLLOW_UP.matcher(question).find();
+  }
+
+  /** 说法像追问，又没有写明时间。上一轮没有结果时，这样的问题缺少条件。 */
+  public static boolean incomplete(String question, LocalDate today) {
+    return (wordedAsFollowUp(question) || PARTIAL.matcher(question).find())
+        && TimePhrases.range(question, today) == null;
   }
 
   /** A follow-up starts or ends like one, or names conditions but no metric. */
@@ -308,9 +330,111 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     return null;
   }
 
-  /** The mentions of a message, or a clarification when a word means several things. */
+  /** 先试「逐条列出」和「对单条记录的条件」两种理解，只有指标所在的表支持时才采用。不成立时按原文重新识别，这些词会作为未识别内容向用户确认。 */
   private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
-    List<Hit> found = search.mentions(model, question, scope);
+    List<RecordTable> tables = RecordTable.of(model, scope);
+    List<String> dimensions =
+        search.mentions(model, question, scope).stream()
+            .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
+            .map(Hit::matchedText)
+            .toList();
+    List<Reading> readings = new ArrayList<>();
+    boolean detail = RecordWords.detail(question, tables);
+    for (RowConditions r : RowConditions.find(question, tables, dimensions)) {
+      if (detail) {
+        readings.add(new Reading(question, r.text(), r, true, tables));
+      }
+      readings.add(new Reading(question, r.text(), r, false, tables));
+    }
+    if (detail) {
+      readings.add(new Reading(question, question, null, true, tables));
+    }
+    for (Reading r : readings) {
+      if (recognize(r, model, scope, turn) instanceof Mentions m) {
+        Mentions fit = fitted(m, r, model, scope, turn);
+        if (fit != null) {
+          return fit;
+        }
+      }
+    }
+    Object plain =
+        recognize(new Reading(question, question, null, false, tables), model, scope, turn);
+    ParseOutcome.Clarify kept =
+        detail ? RecordWords.unlisted(question, plain, tables, model) : null;
+    return kept != null ? kept : plain;
+  }
+
+  /**
+   * 对问题的一种理解。
+   *
+   * @param text 去掉单条记录条件后的问题，与原文等长
+   * @param detail 是否逐条列出
+   */
+  private record Reading(
+      String question,
+      String text,
+      @Nullable RowConditions rows,
+      boolean detail,
+      List<RecordTable> tables) {
+
+    /** 要解析的文字。逐条列出时，「明细」等词已经识别，换成等长的空格。 */
+    String asked() {
+      return detail
+          ? RecordWords.DETAIL.matcher(text).replaceAll(m -> " ".repeat(m.group().length()))
+          : text;
+    }
+  }
+
+  /** 指标不在同一张明细表，或者这种理解与其他条件冲突时返回 null。 */
+  private static @Nullable Mentions fitted(
+      Mentions m, Reading r, SemanticModel model, Scope scope, Turn turn) {
+    List<String> metrics = m.said().metrics();
+    QuestionFrame previous = turn.previous();
+    Extra extra = m.extra();
+    RowConditions rows = r.rows();
+    if (rows != null) {
+      boolean lists =
+          m.said().lists()
+              || m.metrics().isEmpty()
+                  && previous != null
+                  && (!previous.dimensions().isEmpty() || previous.grain() != null);
+      // 「运费超过2500且运单数少于15的客户」两个条件说的都是客户的合计。
+      if (m.said().conditions().limit() != null || !rows.fits(metrics, lists, model)) {
+        return null;
+      }
+      extra = extra.withRows(rows.limits());
+    }
+    if (r.detail()) {
+      Unsupported.Asked a = m.said();
+      var table = r.tables().stream().filter(t -> t.holds(metrics, model)).findFirst();
+      if (table.isEmpty()
+          || metrics.size() != 1
+          || a.lists()
+          || a.compare() != null
+          || a.calc().calc() != null
+          || a.conditions().limit() != null
+          || extra.ratio()
+          || extra.streak() != null
+          || extra.ranked() != null) {
+        return null;
+      }
+      Extra.Detail detail = table.get().detail(metrics, model, scope);
+      if (detail == null) {
+        return null;
+      }
+      extra = extra.withDetail(detail);
+    }
+    return m.with(extra);
+  }
+
+  /** The mentions of a message, or a clarification when a word means several things. */
+  private Object recognize(Reading reading, SemanticModel model, Scope scope, Turn turn) {
+    String question = reading.asked();
+    List<Hit> found =
+        RecordWords.narrowed(
+            RecordWords.counted(
+                question, search.mentions(model, question, scope), model, scope, reading.detail()),
+            model);
     ParseOutcome.Clarify several = severalMetrics(found, model);
     if (several != null) {
       return several;
@@ -321,15 +445,18 @@ public final class RuleBasedQuestionParser implements QuestionParser {
       return resolved.clarification();
     }
     List<Hit> hits = resolved.hits();
-    List<String> asked =
-        hits.stream().filter(h -> h.kind() == SemanticSearch.Kind.METRIC).map(Hit::key).toList();
     QuestionFrame context = turn.previous();
-    if (asked.isEmpty() && context != null) {
-      asked = context.metrics();
-    }
+    List<String> asked = metricsOf(hits, context);
     LocalDate day = today.get();
     // 「平均每天」「占比」不是趋势，也不是对比，先认出来再看时间。
-    String said = TimePhrases.compared(without(question, hits, SemanticSearch.Kind.METRIC), day);
+    Compound compound =
+        Compound.read(
+            question,
+            without(question, hits, SemanticSearch.Kind.METRIC),
+            hits,
+            soleMetric(context),
+            day);
+    String said = TimePhrases.compared(compound.rest(), day);
     Calculations.Said calc = Calculations.read(said, TimePhrases.without(said, day));
     String plain = calc.rest();
     String timeless = TimePhrases.without(plain, day);
@@ -343,64 +470,51 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             model,
             scope);
     String rest = conditions.rest().toLowerCase(Locale.ROOT);
-    Set<String> metrics = new LinkedHashSet<>();
-    Map<String, List<String>> filters = new LinkedHashMap<>();
-    Set<String> dims = new LinkedHashSet<>();
-    Set<String> dropFilters = new LinkedHashSet<>();
-    Set<String> dropDims = new LinkedHashSet<>();
-    for (Hit h : hits) {
-      String quoted = Pattern.quote(h.matchedText());
-      switch (h.kind()) {
-        case METRIC -> metrics.add(h.key());
-        case DIMENSION_VALUE -> {
-          if (!rest.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
-            continue;
-          }
-          if (Pattern.compile("(去掉|去除)" + quoted).matcher(question).find()) {
-            dropFilters.add(h.key());
-            continue;
-          }
-          List<String> values = filters.computeIfAbsent(h.key(), k -> new ArrayList<>());
-          if (!values.contains(h.value())) {
-            values.add(h.value());
-          }
-        }
-        default -> {
-          if (!rest.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
-            continue;
-          }
-          if (Pattern.compile(DROP_DIM + quoted).matcher(question).find()) {
-            dropDims.add(h.key());
-          } else if (Pattern.compile(DROP_FILTER + quoted + "|" + quoted + "不限")
-              .matcher(question)
-              .find()) {
-            dropFilters.add(h.key());
-          } else {
-            dims.add(h.key());
-          }
-        }
-      }
-    }
+    Picked picked = Picked.of(question, rest, hits);
+    var filters = picked.filters();
+    var dims = picked.dims();
     // A dimension that only appears as the parent of a filtered value is a filter, not a group.
     boolean groupHint = GROUP_HINT.matcher(question).find();
-    dims.removeIf(d -> filters.containsKey(d) && !groupHint);
+    if (!groupHint) {
+      dims.removeAll(filters.keySet());
+    }
+    dims.removeAll(
+        ObjectNouns.modifiers(
+            question,
+            hits,
+            model,
+            conditions.limit() != null || compound.streak() != null || compound.ranked() != null));
     // 「华东和华南对比」要分开看，不能加在一起。
     if (SIDE_BY_SIDE.matcher(rest).find() && TimePhrases.compare(plain, null, day) == null) {
-      filters.forEach((d, values) -> {
-        if (values.size() > 1) {
-          dims.add(d);
-        }
-      });
+      filters.keySet().stream().filter(d -> filters.get(d).size() > 1).forEach(dims::add);
+    }
+    Compound.Or or =
+        Compound.or(
+            question,
+            filters,
+            hits,
+            conditions.limit() != null
+                || reading.rows() != null
+                || !conditions.excluded().isEmpty());
+    if (or == Compound.Or.UNCLEAR) {
+      return new ParseOutcome.Clarify(
+          "「或」只能连接同一类取值，或者两个不同维度的取值。请拆成几个问题分别提问，或换个说法。", "replace", reading.question(), List.of());
     }
     // 「前三季度」是时间，不是排名。
-    Ranking ranking = ranking(timeless.toLowerCase(Locale.ROOT));
+    Ranking ranking = Ranking.read(timeless.toLowerCase(Locale.ROOT));
     TimePhrases.Range range = TimePhrases.range(plain, day);
     boolean trend = TimePhrases.grain(plain, null) != null;
     return new Mentions(
         new Unsupported.Asked(
-            question,
+            reading.question(),
             plain,
-            unranked(without(conditions.rest(), found, null)),
+            unread(
+                question,
+                Ranking.unranked(without(conditions.rest(), found, null)),
+                hits,
+                asked,
+                reading,
+                model),
             hits,
             asked,
             conditions,
@@ -410,46 +524,112 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             !dims.isEmpty() || trend,
             false,
             day),
-        rankedFirst(metrics, hits, question.toLowerCase(Locale.ROOT), ranking.at()),
+        compound.numerator() == null
+            ? rankedFirst(picked.metrics(), hits, question.toLowerCase(Locale.ROOT), ranking.at())
+            : ratioFirst(picked.metrics(), compound),
         filters,
         List.copyOf(dims),
-        dropFilters,
-        dropDims,
+        picked.dropFilters(),
+        picked.dropDims(),
         groupHint,
         range,
-        ranking.top(),
-        ranking.ascending(),
+        compound.top() != null ? compound.top() : ranking.top(),
+        compound.ranked() == null ? ranking.ascending() : compound.falls(),
         NO_COMPARE.matcher(question).find(),
         NO_TOP.matcher(question).find(),
         NO_LIMIT.matcher(question).find(),
-        trend || TimePhrases.compare(plain, null, day) != null);
+        trend || TimePhrases.compare(plain, null, day) != null,
+        new Extra(
+            or == Compound.Or.EITHER,
+            List.of(),
+            compound.numerator() != null,
+            compound.streak(),
+            compound.ranked(),
+            null));
   }
 
-  /**
-   * The ranking asked for.
-   *
-   * @param at where its words start; -1 when there are none
-   */
-  private record Ranking(@Nullable Integer top, boolean ascending, int at) {}
+  /** 说到的指标；没有说到时沿用上一轮的。 */
+  private static List<String> metricsOf(List<Hit> hits, @Nullable QuestionFrame previous) {
+    List<String> said =
+        hits.stream().filter(h -> h.kind() == SemanticSearch.Kind.METRIC).map(Hit::key).toList();
+    return said.isEmpty() && previous != null ? previous.metrics() : said;
+  }
 
-  private static Ranking ranking(String q) {
-    Matcher t = TOP.matcher(q);
-    if (t.find()) {
-      return new Ranking(TimePhrases.number(t.group(1)), false, t.start());
+  private static @Nullable String soleMetric(@Nullable QuestionFrame previous) {
+    return previous != null && previous.metrics().size() == 1
+        ? previous.metrics().getFirst()
+        : null;
+  }
+
+  /** 问题里说到的指标、筛选和分组，以及要求去掉的筛选和分组。 */
+  private record Picked(
+      Set<String> metrics,
+      Map<String, List<String>> filters,
+      Set<String> dims,
+      Set<String> dropFilters,
+      Set<String> dropDims) {
+    static Picked of(String question, String rest, List<Hit> hits) {
+      Set<String> metrics = new LinkedHashSet<>();
+      Map<String, List<String>> filters = new LinkedHashMap<>();
+      Set<String> dims = new LinkedHashSet<>();
+      Set<String> dropFilters = new LinkedHashSet<>();
+      Set<String> dropDims = new LinkedHashSet<>();
+      for (Hit h : hits) {
+        String quoted = Pattern.quote(h.matchedText());
+        switch (h.kind()) {
+          case METRIC -> metrics.add(h.key());
+          case DIMENSION_VALUE -> {
+            if (!rest.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
+              continue;
+            }
+            if (Pattern.compile("(去掉|去除)" + quoted).matcher(question).find()) {
+              dropFilters.add(h.key());
+              continue;
+            }
+            List<String> values = filters.computeIfAbsent(h.key(), k -> new ArrayList<>());
+            if (!values.contains(h.value())) {
+              values.add(h.value());
+            }
+          }
+          default -> {
+            if (!rest.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
+              continue;
+            }
+            if (Pattern.compile(DROP_DIM + quoted).matcher(question).find()) {
+              dropDims.add(h.key());
+            } else if (Pattern.compile(DROP_FILTER + quoted + "|" + quoted + "不限")
+                .matcher(question)
+                .find()) {
+              dropFilters.add(h.key());
+            } else {
+              dims.add(h.key());
+            }
+          }
+        }
+      }
+      return new Picked(metrics, filters, dims, dropFilters, dropDims);
     }
-    Matcher b = BOTTOM.matcher(q);
-    if (b.find()) {
-      return new Ranking(TimePhrases.number(b.group(1)), true, b.start());
-    }
-    Matcher most = MOST.matcher(q);
-    if (most.find()) {
-      return most.group(2) == null
-          ? new Ranking(null, false, most.start())
-          : new Ranking(
-              TimePhrases.number(most.group(2)), "低少小差".contains(most.group(1)), most.start());
-    }
-    Matcher first = FIRST.matcher(q);
-    return first.find() ? new Ranking(1, false, first.start()) : new Ranking(null, false, -1);
+  }
+
+  /** 没有识别的文字，去掉了只重复已知内容的词。 */
+  private static String unread(
+      String question,
+      String rest,
+      List<Hit> hits,
+      List<String> metrics,
+      Reading reading,
+      SemanticModel model) {
+    String left = RecordWords.neutral(rest, metrics, reading.tables(), model);
+    return ObjectNouns.qualified(
+        question, ObjectNouns.repeated(question, left, hits, model), hits, model);
+  }
+
+  private static List<String> ratioFirst(Set<String> metrics, Compound c) {
+    List<String> out = new ArrayList<>();
+    out.add(java.util.Objects.requireNonNull(c.numerator()));
+    out.add(java.util.Objects.requireNonNull(c.denominator()));
+    metrics.stream().filter(m -> !out.contains(m)).forEach(out::add);
+    return List.copyOf(out);
   }
 
   /** The metric named just before a ranking first, as results are ordered by the first one. */
@@ -469,15 +649,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
           out.addFirst(h.key());
         });
     return List.copyOf(out);
-  }
-
-  /** The text with 前三名 and the like replaced by spaces. */
-  private static String unranked(String text) {
-    String s = text;
-    for (Pattern p : List.of(TOP, BOTTOM, MOST, FIRST)) {
-      s = p.matcher(s).replaceAll(m -> " ".repeat(m.group().length()));
-    }
-    return s;
   }
 
   /** The text with the names of a kind, or of every kind, replaced by spaces. */
@@ -507,7 +678,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     boolean asc = m.ascending();
     // 「排名前10%」已经当作条件，不再另外排名。
     String q = said.conditions().rest().toLowerCase(Locale.ROOT);
-    if (top == null && !m.dims().isEmpty() && q.matches(".*(最高|最多|最大|最好|排名|排行).*")) {
+    if (top == null && m.extra().ranked() != null) {
+      top = 10;
+    } else if (top == null && !m.dims().isEmpty() && q.matches(".*(最高|最多|最大|最好|排名|排行).*")) {
       top = 10;
     } else if (top == null && !m.dims().isEmpty() && q.matches(".*(最低|最少|最小|最差).*")) {
       top = 10;
@@ -528,165 +701,19 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             said.calc().calc(),
             top,
             asc,
-            List.of());
+            List.of(),
+            m.extra());
+    ParseOutcome settled = ExtraRules.settle(question, m.extra(), frame, said, model, scope);
+    if (!(settled instanceof ParseOutcome.Understood extended)) {
+      return settled;
+    }
+    frame = extended.frame();
     ParseOutcome.Clarify wrong = Calculations.check(question, frame, said.calc(), model, scope);
     if (wrong != null) {
       return wrong;
     }
     frame = frame.withUnderstood(FrameText.understood(frame, model));
     return new ParseOutcome.Understood(frame.toQuery(), frame, "rule");
-  }
-
-  // ------------------------------------------------------------------ follow-ups
-
-  private static ParseOutcome followUp(
-      String question, Mentions m, QuestionFrame prev, SemanticModel model, Scope scope) {
-    List<String> metrics = metrics(question, m, prev);
-    Unsupported.Asked said = m.said();
-    Map<String, List<String>> filters = new LinkedHashMap<>(prev.filters());
-    Map<String, List<String>> excluded = new LinkedHashMap<>(prev.excluded());
-    Set<String> dims = new LinkedHashSet<>(prev.dimensions());
-    said.conditions()
-        .excluded()
-        .forEach((d, values) -> exclude(question, d, values, filters, excluded));
-    m.filters()
-        .forEach((d, values) -> {
-          filters.put(d, values);
-          excluded.remove(d);
-          if (!m.groupHint()) {
-            dims.remove(d);
-          }
-        });
-    if (!m.dims().isEmpty()) {
-      if (!ADD_DIMS.matcher(question).find()) {
-        dims.clear();
-      }
-      dims.addAll(m.dims());
-    }
-    m.dropFilters().forEach(filters::remove);
-    m.dropFilters().forEach(excluded::remove);
-    m.dropDims().forEach(dims::remove);
-    TimePhrases.Range range = m.range() != null ? m.range() : TimePhrases.Range.of(prev);
-    String grain = TimePhrases.grain(said.plain(), range);
-    if (grain == null) {
-      grain = prev.grain();
-    }
-    String compare = m.noCompare() ? null : comparison(m, prev, range);
-    String calc = said.calc().calc();
-    if (QuestionFrame.DAILY.equals(calc)) {
-      // 日均不能再按时间拆分或对比，以刚说的为准。
-      grain = TimePhrases.grain(said.plain(), range);
-      compare = said.compare();
-    }
-    Integer top = m.top();
-    boolean asc = m.ascending();
-    if (top == null && !m.noTop()) {
-      top = prev.top();
-      asc = prev.ascending();
-    }
-    QuestionFrame frame =
-        new QuestionFrame(
-            metrics,
-            List.copyOf(dims),
-            filters,
-            excluded,
-            dims.isEmpty() && grain == null ? List.of() : limits(question, m, prev, metrics),
-            range == null ? null : range.dates(),
-            range == null ? null : range.relative(),
-            range == null ? null : range.n(),
-            grain,
-            compare,
-            said.calc().after(prev.calc()),
-            top,
-            top != null && asc,
-            List.of());
-    ParseOutcome.Clarify wrong = Calculations.check(question, frame, said.calc(), model, scope);
-    if (wrong != null && calc == null) {
-      // 沿用的占比或日均在新条件下没有意义，回到指标本身。
-      frame = frame.calculated(null);
-      wrong = Calculations.check(question, frame, said.calc(), model, scope);
-    }
-    if (wrong != null) {
-      return wrong;
-    }
-    frame = frame.withUnderstood(FrameText.understood(frame, model));
-    return new ParseOutcome.Understood(
-        frame.toQuery(), frame, "rule", difference(prev, frame, model));
-  }
-
-  /** The metrics of a follow-up: the ones it names, added to the earlier ones when it says so. */
-  private static List<String> metrics(String question, Mentions m, QuestionFrame prev) {
-    if (m.metrics().isEmpty()) {
-      return prev.metrics();
-    }
-    if (!ADD_METRICS.matcher(question).find()) {
-      return m.metrics();
-    }
-    Set<String> both = new LinkedHashSet<>(prev.metrics());
-    both.addAll(m.metrics());
-    return List.copyOf(both);
-  }
-
-  private static @Nullable String comparison(
-      Mentions m, QuestionFrame prev, TimePhrases.@Nullable Range range) {
-    LocalDate day = m.said().today();
-    String said = TimePhrases.compare(m.said().plain(), range, day);
-    if (said != null || prev.compare() == null) {
-      return said;
-    }
-    // 换了时间后，环比的上一期也跟着换。没有上一期可比时不再对比。
-    return m.range() == null || "yoy".equals(prev.compare())
-        ? prev.compare()
-        : TimePhrases.previous(range, day);
-  }
-
-  /** 去掉华东 first undoes a filter on 华东; anything else leaves the values out. */
-  private static void exclude(
-      String question,
-      String dimension,
-      List<String> values,
-      Map<String, List<String>> filters,
-      Map<String, List<String>> excluded) {
-    List<String> chosen = filters.getOrDefault(dimension, List.of());
-    List<String> left = chosen.stream().filter(v -> !values.contains(v)).toList();
-    filters.remove(dimension);
-    if (!left.isEmpty()) {
-      filters.put(dimension, left);
-      return;
-    }
-    if (!chosen.isEmpty() && TAKE_AWAY.matcher(question).find()) {
-      return;
-    }
-    Set<String> all = new LinkedHashSet<>();
-    if (MORE_LIMITS.matcher(question).find()) {
-      all.addAll(excluded.getOrDefault(dimension, List.of()));
-    }
-    all.addAll(values);
-    excluded.put(dimension, List.copyOf(all));
-  }
-
-  private static List<Threshold> limits(
-      String question, Mentions m, QuestionFrame prev, List<String> metrics) {
-    List<Threshold> said = m.said().conditions().thresholds();
-    List<Threshold> out = new ArrayList<>();
-    if (!m.noLimit() && (said.isEmpty() || MORE_LIMITS.matcher(question).find())) {
-      out.addAll(prev.thresholds());
-    }
-    out.addAll(said);
-    return out.stream().filter(t -> metrics.contains(t.metric())).distinct().toList();
-  }
-
-  /** What the follow-up kept, brought and took away, as condition labels. */
-  static ParseOutcome.FollowUp difference(
-      QuestionFrame prev, QuestionFrame next, SemanticModel model) {
-    List<String> before =
-        FrameText.conditions(prev, model).stream().map(FrameText.Condition::label).toList();
-    List<String> after =
-        FrameText.conditions(next, model).stream().map(FrameText.Condition::label).toList();
-    return new ParseOutcome.FollowUp(
-        after.stream().filter(before::contains).toList(),
-        after.stream().filter(x -> !before.contains(x)).toList(),
-        before.stream().filter(x -> !after.contains(x)).toList());
   }
 
   // ------------------------------------------------------------------ clarifications

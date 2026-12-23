@@ -184,7 +184,7 @@ public final class LlmQuestionParser implements QuestionParser {
           next.toQuery(),
           next.withUnderstood(labels),
           "model",
-          RuleBasedQuestionParser.difference(prev, next, model));
+          FollowUps.difference(prev, next, model));
     } catch (RuntimeException ex) {
       return ruled;
     }
@@ -215,6 +215,7 @@ public final class LlmQuestionParser implements QuestionParser {
     if (!next.filters().equals(base.filters())
         || !next.excluded().equals(base.excluded())
         || !next.thresholds().equals(base.thresholds())
+        || !next.extra().equals(base.extra())
         || !java.util.Objects.equals(next.calc(), base.calc())) {
       return false;
     }

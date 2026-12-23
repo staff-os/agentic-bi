@@ -1,0 +1,334 @@
+# 盲测题：在实现之前写定并记录摘要，首轮结果出来以前不得据此调试。
+# 编号|问题（>> 分隔多轮，只给最后一轮评分）|标准答案 SQL
+@logistics
+m01|上周运费总共多少|select sum(freight_amt) from w where d @lw
+m02|昨天发了多少运单|select count(*) from w where d @yd
+m03|上个月的计费重量是多少|select sum(weight_kg) from w where d @lm
+m04|近30天理赔金额|select sum(claim_amt) from c where d @n30
+m05|本月代收货款多少钱|select sum(cod_amt) from w where d @tm
+m06|上季度运单数|select count(*) from w where d @lq
+m07|上周理赔单有多少|select count(*) from c where d @lw
+m08|上月平均运费|select avg(freight_amt) from w where d @lm
+m09|10月份的运费和重量|select sum(freight_amt), sum(weight_kg) from w where d between date '2026-10-01' and date '2026-10-31'
+m10|今年运费一共是多少钱|select sum(freight_amt) from w where d @ytd
+g01|上月各运输方式的运费|select trans_type, sum(freight_amt) from w where d @lm group by trans_type
+g02|上月按客户等级看运单数|select cust_level, count(*) from w where d @lm group by cust_level
+g03|上月运费前5的客户|select cust_name, sum(freight_amt) from w where d @lm group by cust_name order by 2 desc limit 5
+g04|上月理赔金额最高的行业|^select industry, sum(claim_amt) from c where d @lm group by industry order by 2 desc limit 1
+g05|近6个月每月运费|select month(d), sum(freight_amt) from w where d @m6 group by month(d)
+g06|上月各始发大区的运单数|select fregion, count(*) from w where d @lm group by fregion
+g07|上月到达城市运费排名前3|select tcity, sum(freight_amt) from w where d @lm group by tcity order by 2 desc limit 3
+g08|上周每天的运单数|select d, count(*) from w where d @lw group by d
+g09|上月各理赔原因的理赔单数|select claim_reason, count(*) from c where d @lm group by claim_reason
+g10|上月各省份、各运输方式的运费|select province, trans_type, sum(freight_amt) from w where d @lm group by province, trans_type
+e01|上月华兴电子的运费|select sum(freight_amt) from w where d @lm and cust_name='华兴电子科技有限公司'
+e02|上月华兴的运费|!
+e03|客户KH00005上月运单数|select count(*) from w where d @lm and cust_code='KH00005'
+e04|上月恒通医药股份有限公司理赔了多少钱|select sum(claim_amt) from c where d @lm and cust_name='恒通医药股份有限公司'
+e05|广东客户上月的运费|select sum(freight_amt) from w where d @lm and province='广东省'
+e06|上月从上海发出的运单数|select count(*) from w where d @lm and fcity='上海'
+e07|上月到达成都的重量|select sum(weight_kg) from w where d @lm and tcity='成都'
+e08|上月白云分拨中心始发的运费|select sum(freight_amt) from w where d @lm and fsite='白云分拨中心'
+e09|上月瑞丰服饰和宏图服饰的运费|select sum(freight_amt) from w where d @lm and cust_name in ('瑞丰服饰有限公司','宏图服饰有限公司')
+e10|上月京东物流的运费|!
+s01|上月已签收的运单数|select count(*) from w where d @lm and sign_status=1
+s02|上月拒收的运单有多少|select count(*) from w where d @lm and sign_status=2
+s03|上月丢失运单的代收货款|select sum(cod_amt) from w where d @lm and sign_status=3
+s04|上月超时的运单数|select count(*) from w where d @lm and is_late=1
+s05|上月各签收状态的运单数|select sign_status, count(*) from w where d @lm group by sign_status
+s06|上月航空运输的运费|select sum(freight_amt) from w where d @lm and trans_type='航空'
+s07|上月A级客户的运费|select sum(freight_amt) from w where d @lm and cust_level='A'
+s08|上月因破损理赔的金额|select sum(claim_amt) from c where d @lm and claim_reason='破损'
+r01|上月理赔金额占运费的比例|select (select sum(claim_amt) from c where d @lm)/(select sum(freight_amt) from w where d @lm)
+r02|上月每单平均运费|select sum(freight_amt)/count(*) from w where d @lm
+r03|上月各运输方式运费占比|select trans_type, sum(freight_amt)/sum(sum(freight_amt)) over () from w where d @lm group by trans_type
+r04|上月运费环比|select a.v, a.v/b.v-1 from (select sum(freight_amt) v from w where d @lm) a, (select sum(freight_amt) v from w where d @pm) b
+r05|上月运单数同比|select a.v, a.v/b.v-1 from (select count(*)*1.0 v from w where d @lm) a, (select count(*)*1.0 v from w where d @ylm) b
+r06|上周日均运单量|select count(*)/7.0 from w where d @lw
+r07|上月每公斤运费是多少|select sum(freight_amt)/sum(weight_kg) from w where d @lm
+r08|上月各行业理赔金额与运费的比值|select a.industry, a.v/b.v from (select industry, sum(claim_amt) v from c where d @lm group by industry) a join (select industry, sum(freight_amt) v from w where d @lm group by industry) b on a.industry=b.industry
+t01|哪些运输方式的运费连续3个月下降|~select trans_type from (select trans_type, sum(case when month(d)=8 then freight_amt end) a, sum(case when month(d)=9 then freight_amt end) b, sum(case when month(d)=10 then freight_amt end) c, sum(case when month(d)=11 then freight_amt end) e from w where d between date '2026-08-01' and date '2026-11-30' group by trans_type) where a>b and b>c and c>e
+t02|运单数连续两个月增长的省份有哪些|~select province from (select province, count(case when month(d)=9 then 1 end) b, count(case when month(d)=10 then 1 end) c, count(case when month(d)=11 then 1 end) e from w where d between date '2026-09-01' and date '2026-11-30' group by province) where b<c and c<e
+t03|上月运费环比下降的运输方式|~select a.trans_type from (select trans_type, sum(freight_amt) v from w where d @lm group by trans_type) a join (select trans_type, sum(freight_amt) v from w where d @pm group by trans_type) b on a.trans_type=b.trans_type where a.v<b.v
+t04|上月理赔金额环比增长最多的省份|^select a.province from (select province, sum(claim_amt) v from c where d @lm group by province) a join (select province, sum(claim_amt) v from c where d @pm group by province) b on a.province=b.province order by a.v/b.v desc limit 1
+c01|上月广东和浙江客户的运费|select sum(freight_amt) from w where d @lm and province in ('广东省','浙江省')
+c02|上月公路运输且已签收的运单数|select count(*) from w where d @lm and trans_type='公路' and sign_status=1
+c03|上月航空或者A级客户的运费|select sum(freight_amt) from w where d @lm and (trans_type='航空' or cust_level='A')
+c04|上月重量超过300公斤的运单有多少|select count(*) from w where d @lm and weight_kg>300
+c05|上月运费超过200元的运单数|select count(*) from w where d @lm and freight_amt>200
+c06|上月运费超过2500且运单数少于15的客户|~select cust_name from w where d @lm group by cust_name having sum(freight_amt)>2500 and count(*)<15
+c07|上月除海运以外各运输方式的重量|select trans_type, sum(weight_kg) from w where d @lm and trans_type<>'海运' group by trans_type
+c08|上月不是广东的客户理赔了多少钱|select sum(claim_amt) from c where d @lm and province<>'广东省'
+c09|上月重量在100到200公斤之间的运单运费|select sum(freight_amt) from w where d @lm and weight_kg between 100 and 200
+j01|上月各行业的运费和理赔金额|select a.industry, a.v, b.v from (select industry, sum(freight_amt) v from w where d @lm group by industry) a join (select industry, sum(claim_amt) v from c where d @lm group by industry) b on a.industry=b.industry
+j02|上月各理赔原因的运费|!
+j03|上月A级客户的运单数和理赔单数|select (select count(*) from w where d @lm and cust_level='A'), (select count(*) from c where d @lm and cust_level='A')
+j04|上月理赔金额前3的客户，运费分别是多少|~select cust_name from c where d @lm group by cust_name order by sum(claim_amt) desc limit 3
+j05|上月各运输方式的理赔金额|!
+f01|上月运费>>那航空呢|select sum(freight_amt) from w where d @lm and trans_type='航空'
+f02|上月广东客户的运费>>理赔金额呢|select sum(claim_amt) from c where d @lm and province='广东省'
+f03|上月各运输方式运费>>只看已签收的|select trans_type, sum(freight_amt) from w where d @lm and sign_status=1 group by trans_type
+f04|上月华兴电子的运费>>按运输方式拆开|select trans_type, sum(freight_amt) from w where d @lm and cust_name='华兴电子科技有限公司' group by trans_type
+f05|昨天运费>>列出明细|#select count(*) from w where d @yd
+f06|昨天公路运费明细>>只看重量超过200公斤的|#select count(*) from w where d @yd and trans_type='公路' and weight_kg>200
+f07|上月重量超过300公斤的运单有多少>>那上周呢|select count(*) from w where d @lw and weight_kg>300
+f08|上周理赔金额>>看明细>>合计多少|select sum(claim_amt) from c where d @lw
+f09|上月各行业理赔金额>>这些行业的运费呢|select industry, sum(freight_amt) from w where d @lm group by industry
+d01|列出昨天的运单明细|#select count(*) from w where d @yd
+d02|昨天超时的运单明细|#select count(*) from w where d @yd and is_late=1
+d03|上周破损的理赔单有哪些，逐笔列出来|#select count(*) from c where d @lw and claim_reason='破损'
+x01|上月运输毛利|!
+x02|上月各大区的运费|!
+x03|上月新客户的运费|!
+x04|上月司机人数|!
+x05|上月冷链运输的运费|!
+x06|上月运费含税金额|!
+x07|上月签收及时率|!
+@hospital
+m01|上周门诊总费用|select sum(total_fee) from v where d @lw
+m02|昨天看诊了多少人次|!select count(*) from v where d @yd
+m03|上月就诊记录数|select count(*) from v where d @lm
+m04|上个月药费多少|select sum(drug_fee) from v where d @lm
+m05|近7天发药金额|select sum(amount) from p where d @n7
+m06|本月检查费|select sum(exam_fee) from v where d @tm
+m07|上月平均候诊时长|select avg(wait_minutes) from v where d @lm
+m08|上季度发药数量|select sum(qty) from p where d @lq
+m09|上月总费用和自付金额各是多少|select sum(total_fee), sum(self_pay_amount) from v where d @lm
+m10|上月有多少患者就诊|select count(distinct patient_id) from v where d @lm
+g01|上月各科室总费用|select dept_name, sum(total_fee) from v where d @lm group by dept_name
+g02|上月各院区的检查费|select campus, sum(exam_fee) from v where d @lm group by campus
+g03|上月自付金额最高的5位医生|select doctor_name, sum(self_pay_amount) from v where d @lm group by doctor_name order by 2 desc limit 5
+g04|上月按医保类型统计总费用|select insurance_type, sum(total_fee) from v where d @lm group by insurance_type
+g05|今年每月发药金额|select month(d), sum(amount) from p where d @ytd group by month(d)
+g06|上月发药数量前3的药品|select drug_name, sum(qty) from p where d @lm group by drug_name order by 2 desc limit 3
+g07|上月哪个科室候诊时长平均最久|^select dept_name, avg(wait_minutes) from v where d @lm group by dept_name order by 2 desc limit 1
+g08|上月各药品分类的发药金额|select drug_class, sum(amount) from p where d @lm group by drug_class
+g09|上周每天的总费用|select d, sum(total_fee) from v where d @lw group by d
+g10|上月不同职称医生的总费用|select doctor_title, sum(total_fee) from v where d @lm group by doctor_title
+e01|上月心内科总费用|select sum(total_fee) from v where d @lm and dept_name='心内科'
+e02|王建国医生上月的总费用|select sum(total_fee) from v where d @lm and doctor_name='王建国'
+e03|上月阿莫西林发了多少盒|select sum(qty) from p where d @lm and drug_name='阿莫西林胶囊'
+e04|药品编码YP0003上月发药金额|select sum(amount) from p where d @lm and drug_code='YP0003'
+e05|上月东院区的药费|select sum(drug_fee) from v where d @lm and campus='东院区'
+e06|上月骨科和眼科的检查费|select sum(exam_fee) from v where d @lm and dept_name in ('骨科','眼科')
+e07|上月抗生素类药品的发药金额|select sum(amount) from p where d @lm and drug_class='抗生素'
+e08|上月肿瘤科的总费用|!
+e09|二甲双胍上周发药金额|select sum(amount) from p where d @lw and drug_name='二甲双胍片'
+e10|科室KS04上月的总费用|select sum(total_fee) from v where d @lm and dept_code='KS04'
+s01|上月初诊的就诊记录数|select count(*) from v where d @lm and visit_type='初诊'
+s02|上月自费患者的总费用|select sum(total_fee) from v where d @lm and insurance_type='自费'
+s03|上月职工医保的自付金额|select sum(self_pay_amount) from v where d @lm and insurance_type='职工医保'
+s04|上月主任医师的检查费|select sum(exam_fee) from v where d @lm and doctor_title='主任医师'
+s05|上月复诊的药费|select sum(drug_fee) from v where d @lm and visit_type='复诊'
+s06|上月居民医保就诊记录数|select count(*) from v where d @lm and insurance_type='居民医保'
+r01|上月药费占总费用的比例|select sum(drug_fee)/sum(total_fee) from v where d @lm
+r02|上月自付金额占总费用多少|select sum(self_pay_amount)/sum(total_fee) from v where d @lm
+r03|上月各院区总费用占比|select campus, sum(total_fee)/sum(sum(total_fee)) over () from v where d @lm group by campus
+r04|上月总费用环比|select a.v, a.v/b.v-1 from (select sum(total_fee) v from v where d @lm) a, (select sum(total_fee) v from v where d @pm) b
+r05|上月检查费同比|select a.v, a.v/b.v-1 from (select sum(exam_fee) v from v where d @lm) a, (select sum(exam_fee) v from v where d @ylm) b
+r06|上月日均总费用|select sum(total_fee)/30.0 from v where d @lm
+r07|上月每盒药平均金额|select sum(amount)/sum(qty) from p where d @lm
+r08|上月各科室药费占总费用的比例|select dept_name, sum(drug_fee)/sum(total_fee) from v where d @lm group by dept_name
+r09|上月次均费用|select sum(total_fee)/count(*) from v where d @lm
+t01|哪些科室自付金额连续3个月上升|~select dept_name from (select dept_name, sum(case when month(d)=8 then self_pay_amount end) a, sum(case when month(d)=9 then self_pay_amount end) b, sum(case when month(d)=10 then self_pay_amount end) c, sum(case when month(d)=11 then self_pay_amount end) e from v where d between date '2026-08-01' and date '2026-11-30' group by dept_name) where a<b and b<c and c<e
+t02|发药金额连续两个月下滑的药品|~select drug_name from (select drug_name, sum(case when month(d)=9 then amount end) b, sum(case when month(d)=10 then amount end) c, sum(case when month(d)=11 then amount end) e from p where d between date '2026-09-01' and date '2026-11-30' group by drug_name) where b>c and c>e
+t03|上月总费用环比增长的科室|~select a.dept_name from (select dept_name, sum(total_fee) v from v where d @lm group by dept_name) a join (select dept_name, sum(total_fee) v from v where d @pm group by dept_name) b on a.dept_name=b.dept_name where a.v>b.v
+t04|上月发药金额环比下降最多的药品分类|^select a.drug_class from (select drug_class, sum(amount) v from p where d @lm group by drug_class) a join (select drug_class, sum(amount) v from p where d @pm group by drug_class) b on a.drug_class=b.drug_class order by a.v/b.v limit 1
+c01|上月骨科自费患者的总费用|select sum(total_fee) from v where d @lm and dept_name='骨科' and insurance_type='自费'
+c02|上月总费用超过500元的就诊记录数|select count(*) from v where d @lm and total_fee>500
+c03|上月候诊超过60分钟的就诊记录数|select count(*) from v where d @lm and wait_minutes>60
+c04|上月急诊科或者自费的总费用|select sum(total_fee) from v where d @lm and (dept_name='急诊科' or insurance_type='自费')
+c05|上月除急诊科外各科室的总费用|select dept_name, sum(total_fee) from v where d @lm and dept_name<>'急诊科' group by dept_name
+c06|上月药费高于5000而检查费低于3000的科室|~select dept_name from v where d @lm group by dept_name having sum(drug_fee)>5000 and sum(exam_fee)<3000
+c07|上月东院区初诊且自付金额大于80元的就诊记录数|select count(*) from v where d @lm and campus='东院区' and visit_type='初诊' and self_pay_amount>80
+c08|上月不含抗生素的发药金额|select sum(amount) from p where d @lm and drug_class<>'抗生素'
+c09|上月发药金额低于平均值的药品|~select drug_name from (select drug_name, sum(amount) v, avg(sum(amount)) over () a from p where d @lm group by drug_name) where v<a
+j01|上月各科室的总费用和发药金额|select a.dept_name, a.v, b.v from (select dept_name, sum(total_fee) v from v where d @lm group by dept_name) a join (select dept_name, sum(amount) v from p where d @lm group by dept_name) b on a.dept_name=b.dept_name
+j02|上月心内科的检查费和发药数量|select (select sum(exam_fee) from v where d @lm and dept_name='心内科'), (select sum(qty) from p where d @lm and dept_name='心内科')
+j03|上月各医保类型的发药金额|!
+j04|上月各医生的发药数量|!
+j05|上月各院区发药金额占总费用的比例|select a.campus, b.v/a.v from (select campus, sum(total_fee) v from v where d @lm group by campus) a join (select campus, sum(amount) v from p where d @lm group by campus) b on a.campus=b.campus
+f01|上月总费用>>那骨科呢|select sum(total_fee) from v where d @lm and dept_name='骨科'
+f02|上月儿科的总费用>>发药金额呢|select sum(amount) from p where d @lm and dept_name='儿科'
+f03|上月各科室总费用>>改成上周|select dept_name, sum(total_fee) from v where d @lw group by dept_name
+f04|上月心内科总费用>>按医生拆开|select doctor_name, sum(total_fee) from v where d @lm and dept_name='心内科' group by doctor_name
+f05|昨天眼科的总费用>>看明细|#select count(*) from v where d @yd and dept_name='眼科'
+f06|昨天总费用明细>>只要自费的|#select count(*) from v where d @yd and insurance_type='自费'
+f07|上月候诊超过60分钟的就诊记录数>>自费患者呢|select count(*) from v where d @lm and wait_minutes>60 and insurance_type='自费'
+f08|上周药费>>和总费用一起看|select sum(drug_fee), sum(total_fee) from v where d @lw
+f09|上月药费占总费用的比例>>上周呢|select sum(drug_fee)/sum(total_fee) from v where d @lw
+d01|列出昨天骨科的就诊明细|#select count(*) from v where d @yd and dept_name='骨科'
+d02|昨天总费用超过600元的就诊明细|#select count(*) from v where d @yd and total_fee>600
+d03|昨天发药金额明细|#select count(*) from p where d @yd
+x01|上月住院费用|!
+x02|上月药占比|!select sum(drug_fee)/sum(total_fee) from v where d @lm
+x03|上月手术量|!
+x04|上月各病种的总费用|!
+x05|上月外地患者的总费用|!
+x06|上月医生满意度|!
+x07|上月费用是多少|!
+@factory
+m01|上周合格数量是多少|select sum(good_qty) from r where d @lw
+m02|昨天报废了多少件|select sum(scrap_qty) from r where d @yd
+m03|上月计划产量|select sum(plan_qty) from r where d @lm
+m04|上个月停机时长一共多少分钟|select sum(down_minutes) from e where d @lm
+m05|近7天耗电量|select sum(energy_kwh) from r where d @n7
+m06|本月维修费用|select sum(repair_cost) from e where d @tm
+m07|上季度工时|select sum(work_hours) from r where d @lq
+m08|上月停机多少次|!select count(*) from e where d @lm
+m09|11月计划产量和合格数量|select sum(plan_qty), sum(good_qty) from r where d @lm
+m10|上月平均停机时长|select avg(down_minutes) from e where d @lm
+g01|上月各工厂的合格数量|select plant, sum(good_qty) from r where d @lm group by plant
+g02|上月每个车间停机时长|select workshop, sum(down_minutes) from e where d @lm group by workshop
+g03|上月报废数量最多的3个产品|select product_name, sum(scrap_qty) from r where d @lm group by product_name order by 2 desc limit 3
+g04|上月各停机原因的停机时长|select reason_type, sum(down_minutes) from e where d @lm group by reason_type
+g05|上月耗电量最高的产线|^select line_name, sum(energy_kwh) from r where d @lm group by line_name order by 2 desc limit 1
+g06|今年各月合格数量趋势|select month(d), sum(good_qty) from r where d @ytd group by month(d)
+g07|上月各产品系列的工时|select series, sum(work_hours) from r where d @lm group by series
+g08|上月各班次合格数量|select shift, sum(good_qty) from r where d @lm group by shift
+g09|上月维修费用最低的两条产线|select line_name, sum(repair_cost) from e where d @lm group by line_name order by 2 limit 2
+g10|上周每日耗电量|select d, sum(energy_kwh) from r where d @lw group by d
+e01|上月苏州工厂的合格数量|select sum(good_qty) from r where d @lm and plant='苏州工厂'
+e02|涂装线上月停机时长|select sum(down_minutes) from e where d @lm and line_name='涂装线'
+e03|上月引擎盖报废了多少件|select sum(scrap_qty) from r where d @lm and product_name='引擎盖'
+e04|产品P1003上月合格数量|select sum(good_qty) from r where d @lm and product_code='P1003'
+e05|上月L07产线的维修费用|select sum(repair_cost) from e where d @lm and line_code='L07'
+e06|上月重庆的计划产量|select sum(plan_qty) from r where d @lm and plant='重庆工厂'
+e07|上月左前车门和右前车门的合格数量|select sum(good_qty) from r where d @lm and product_name in ('左前车门','右前车门')
+e08|上月武汉工厂的合格数量|!
+e09|上月总装车间的耗电量|select sum(energy_kwh) from r where d @lm and workshop='总装车间'
+e10|上月保险杠的合格数量|!select sum(good_qty) from r where d @lm and product_name like '%保险杠'
+s01|上月夜班的合格数量|select sum(good_qty) from r where d @lm and shift='N'
+s02|上月白班报废数量|select sum(scrap_qty) from r where d @lm and shift='D'
+s03|上月因设备故障的停机时长|select sum(down_minutes) from e where d @lm and reason_type='设备故障'
+s04|上月缺料停机时长|select sum(down_minutes) from e where d @lm and reason_type='缺料'
+s05|上月底盘件的计划产量|select sum(plan_qty) from r where d @lm and series='底盘件'
+s06|上月夜班耗电量|select sum(energy_kwh) from r where d @lm and shift='N'
+r01|上月报废数量占合格数量的比例|select sum(scrap_qty)*1.0/sum(good_qty) from r where d @lm
+r02|上月每件合格品的耗电量|!select sum(energy_kwh)/sum(good_qty) from r where d @lm
+r03|上月各工厂合格数量占比|select plant, sum(good_qty)*1.0/sum(sum(good_qty)) over () from r where d @lm group by plant
+r04|上月合格数量环比|select a.v, a.v/b.v-1 from (select sum(good_qty)*1.0 v from r where d @lm) a, (select sum(good_qty)*1.0 v from r where d @pm) b
+r05|上周停机时长环比|select a.v, a.v/b.v-1 from (select sum(down_minutes)*1.0 v from e where d @lw) a, (select sum(down_minutes)*1.0 v from e where d @pw) b
+r06|上月日均合格数量|select sum(good_qty)/30.0 from r where d @lm
+r07|上月合格数量除以计划产量|select sum(good_qty)*1.0/sum(plan_qty) from r where d @lm
+r08|上月各产线合格数量占计划产量的比例|select line_name, sum(good_qty)*1.0/sum(plan_qty) from r where d @lm group by line_name
+r09|上月每工时合格数量|select sum(good_qty)/sum(work_hours) from r where d @lm
+t01|合格数量连续3个月下降的产线有哪些|~select line_name from (select line_name, sum(case when month(d)=8 then good_qty end) a, sum(case when month(d)=9 then good_qty end) b, sum(case when month(d)=10 then good_qty end) c, sum(case when month(d)=11 then good_qty end) e from r where d between date '2026-08-01' and date '2026-11-30' group by line_name) where a>b and b>c and c>e
+t02|哪些工厂耗电量连续2个月增长|~select plant from (select plant, sum(case when month(d)=9 then energy_kwh end) b, sum(case when month(d)=10 then energy_kwh end) c, sum(case when month(d)=11 then energy_kwh end) e from r where d between date '2026-09-01' and date '2026-11-30' group by plant) where b<c and c<e
+t03|上月报废数量环比上升的车间|~select a.workshop from (select workshop, sum(scrap_qty) v from r where d @lm group by workshop) a join (select workshop, sum(scrap_qty) v from r where d @pm group by workshop) b on a.workshop=b.workshop where a.v>b.v
+t04|上月停机时长环比降幅最大的产线|^select a.line_name from (select line_name, sum(down_minutes)*1.0 v from e where d @lm group by line_name) a join (select line_name, sum(down_minutes)*1.0 v from e where d @pm group by line_name) b on a.line_name=b.line_name order by a.v/b.v limit 1
+c01|上月苏州工厂夜班的合格数量|select sum(good_qty) from r where d @lm and plant='苏州工厂' and shift='N'
+c02|上月停机超过120分钟的记录有多少条|select count(*) from e where d @lm and down_minutes>120
+c03|上月涂装车间或者夜班的耗电量|select sum(energy_kwh) from r where d @lm and (workshop='涂装车间' or shift='N')
+c04|上月除计划保养以外的停机时长|select sum(down_minutes) from e where d @lm and reason_type<>'计划保养'
+c05|上月报废数量大于200且工时少于600的产线|~select line_name from r where d @lm group by line_name having sum(scrap_qty)>200 and sum(work_hours)<600
+c06|上月设备故障停机中维修费用超过2000元的有多少条|select count(*) from e where d @lm and reason_type='设备故障' and repair_cost>2000
+c07|上月佛山工厂和苏州工厂的停机时长分别是多少|select plant, sum(down_minutes) from e where d @lm and plant in ('佛山工厂','苏州工厂') group by plant
+c08|上月合格数量高于平均水平的产品|~select product_name from (select product_name, sum(good_qty) v, avg(sum(good_qty)) over () a from r where d @lm group by product_name) where v>a
+c09|上月单次停机30到60分钟的维修费用|!select sum(repair_cost) from e where d @lm and down_minutes between 30 and 60
+j01|上月各车间的合格数量和停机时长|select a.workshop, a.v, b.v from (select workshop, sum(good_qty) v from r where d @lm group by workshop) a join (select workshop, sum(down_minutes) v from e where d @lm group by workshop) b on a.workshop=b.workshop
+j02|上月涂装线的耗电量和维修费用|select (select sum(energy_kwh) from r where d @lm and line_name='涂装线'), (select sum(repair_cost) from e where d @lm and line_name='涂装线')
+j03|上月各产品的停机时长|!
+j04|上月各停机原因的报废数量|!
+j05|上月各工厂维修费用与合格数量的比值|select a.plant, a.v/b.v from (select plant, sum(repair_cost) v from e where d @lm group by plant) a join (select plant, sum(good_qty) v from r where d @lm group by plant) b on a.plant=b.plant
+f01|上月合格数量>>苏州工厂呢|select sum(good_qty) from r where d @lm and plant='苏州工厂'
+f02|上月涂装线合格数量>>停机时长呢|select sum(down_minutes) from e where d @lm and line_name='涂装线'
+f03|上月各产线合格数量>>只看夜班|select line_name, sum(good_qty) from r where d @lm and shift='N' group by line_name
+f04|上月引擎盖合格数量>>按产线拆分|select line_name, sum(good_qty) from r where d @lm and product_name='引擎盖' group by line_name
+f05|昨天停机时长>>列一下明细|#select count(*) from e where d @yd
+f06|上周停机时长明细>>只看设备故障的|#select count(*) from e where d @lw and reason_type='设备故障'
+f07|上月停机超过120分钟的记录有多少条>>换成设备故障的|select count(*) from e where d @lm and down_minutes>120 and reason_type='设备故障'
+f08|上月各工厂合格数量>>再看看耗电量|select plant, sum(good_qty), sum(energy_kwh) from r where d @lm group by plant
+f09|上月合格数量连续3个月下降的产线有哪些>>换成报废数量|~!select line_name from (select line_name, sum(case when month(d)=8 then scrap_qty end) a, sum(case when month(d)=9 then scrap_qty end) b, sum(case when month(d)=10 then scrap_qty end) c, sum(case when month(d)=11 then scrap_qty end) e from r where d between date '2026-08-01' and date '2026-11-30' group by line_name) where a>b and b>c and c>e
+d01|列出昨天的停机记录明细|#select count(*) from e where d @yd
+d02|昨天苏州工厂夜班的合格数量明细|#select count(*) from r where d @yd and plant='苏州工厂' and shift='N'
+d03|上周停机超过150分钟的明细|#select count(*) from e where d @lw and down_minutes>150
+x01|上月良品率|!select sum(good_qty)*1.0/(sum(good_qty)+sum(scrap_qty)) from r where d @lm
+x02|上月设备综合效率OEE|!
+x03|上月外协产量|!
+x04|上月各班组的合格数量|!
+x05|上月返工数量|!
+x06|上月产量是多少|!
+x07|上月原材料成本|!
+@contracts
+m01|上月合同金额多少|select sum(amount) from c where d @lm
+m02|上周回款金额是多少|select sum(amount) from p where d @lw
+m03|昨天签了几份合同|!select count(*) from c where d @yd
+m04|上月合同数|select count(*) from c where d @lm
+m05|本季度回款金额|select sum(amount) from p where d @tq
+m06|近30天新增席位数|!select sum(seats) from c where d @n30
+m07|上季度席位数|select sum(seats) from c where d @lq
+m08|今年合同金额|select sum(amount) from c where d @ytd
+m09|上月平均合同金额|select avg(amount) from c where d @lm
+m10|上月有多少家企业签约|!select count(distinct company_id) from c where d @lm
+g01|上月各产品线的合同金额|select product_line, sum(amount) from c where d @lm group by product_line
+g02|上月各销售团队回款金额|select team, sum(amount) from p where d @lm group by team
+g03|上月合同金额前5的销售|select sales_name, sum(amount) from c where d @lm group by sales_name order by 2 desc limit 5
+g04|上月回款金额按行业分布|select industry, sum(amount) from p where d @lm group by industry
+g05|上月回款最多的企业是哪家|^select company_name, sum(amount) from p where d @lm group by company_name order by 2 desc limit 1
+g06|近6个月每月合同金额|select month(d), sum(amount) from c where d @m6 group by month(d)
+g07|上月各城市合同数|select city, count(*) from c where d @lm group by city
+g08|上月不同企业规模的席位数|select scale, sum(seats) from c where d @lm group by scale
+g09|上月各回款方式的回款金额|select pay_method, sum(amount) from p where d @lm group by pay_method
+g10|上月合同金额最低的3个城市|select city, sum(amount) from c where d @lm group by city order by 2 limit 3
+e01|上月星河信息的合同金额|select sum(amount) from c where d @lm and company_name='星河信息技术有限公司'
+e02|星河上月合同金额|!
+e03|上月云帆能源集团有限公司回款金额|select sum(amount) from p where d @lm and company_name='云帆能源集团有限公司'
+e04|沈佳宜上月签了多少合同金额|select sum(amount) from c where d @lm and sales_name='沈佳宜'
+e05|上月北京客户的回款金额|select sum(amount) from p where d @lm and city='北京'
+e06|信用代码913100000000007919的企业今年合同金额|select sum(amount) from c where d @ytd and credit_code='913100000000007919'
+e07|上月蓝海教育和启明教育的回款金额|select sum(amount) from p where d @lm and company_name in ('蓝海教育科技股份有限公司','启明教育科技股份有限公司')
+e08|上月大客户部的合同金额|select sum(amount) from c where d @lm and team='大客户部'
+e09|上月腾讯的合同金额|!
+e10|顾北和韩梅上月的回款金额|select sum(amount) from p where d @lm and sales_name in ('顾北','韩梅')
+s01|上月生效的合同金额|select sum(amount) from c where d @lm and status='ACTIVE'
+s02|上月草稿状态的合同数|select count(*) from c where d @lm and status='DRAFT'
+s03|上月已终止合同的席位数|select sum(seats) from c where d @lm and status='END'
+s04|上月各合同状态的合同数|select status, count(*) from c where d @lm group by status
+s05|上月安全服务的合同金额|select sum(amount) from c where d @lm and product_line='安全服务'
+s06|上月承兑汇票回款金额|select sum(amount) from p where d @lm and pay_method='承兑汇票'
+s07|上月大型企业的合同金额|select sum(amount) from c where d @lm and scale='大型'
+r01|上月回款金额占合同金额的比例|!select (select sum(amount) from p where d @lm)/10000/(select sum(amount) from c where d @lm)
+r02|上月每份合同平均金额|select sum(amount)/count(*) from c where d @lm
+r03|上月各产品线合同金额占比|select product_line, sum(amount)/sum(sum(amount)) over () from c where d @lm group by product_line
+r04|上月合同金额环比|select a.v, a.v/b.v-1 from (select sum(amount) v from c where d @lm) a, (select sum(amount) v from c where d @pm) b
+r05|上月回款金额同比|select a.v, a.v/b.v-1 from (select sum(amount) v from p where d @lm) a, (select sum(amount) v from p where d @ylm) b
+r06|上月每席位合同金额|select sum(amount)/sum(seats) from c where d @lm
+r07|上月日均回款金额|select sum(amount)/30.0 from p where d @lm
+t01|哪些产品线的合同金额连续3个月下降|~select product_line from (select product_line, sum(case when month(d)=8 then amount end) a, sum(case when month(d)=9 then amount end) b, sum(case when month(d)=10 then amount end) c, sum(case when month(d)=11 then amount end) e from c where d between date '2026-08-01' and date '2026-11-30' group by product_line) where a>b and b>c and c>e
+t02|回款金额连续两个月增长的销售团队|~select team from (select team, sum(case when month(d)=9 then amount end) b, sum(case when month(d)=10 then amount end) c, sum(case when month(d)=11 then amount end) e from p where d between date '2026-09-01' and date '2026-11-30' group by team) where b<c and c<e
+t03|上月合同金额环比下降的城市|~select a.city from (select city, sum(amount) v from c where d @lm group by city) a join (select city, sum(amount) v from c where d @pm group by city) b on a.city=b.city where a.v<b.v
+t04|上月回款金额环比增长最快的行业|^select a.industry from (select industry, sum(amount) v from p where d @lm group by industry) a join (select industry, sum(amount) v from p where d @pm group by industry) b on a.industry=b.industry order by a.v/b.v desc limit 1
+c01|上月上海和北京企业的合同金额|select sum(amount) from c where d @lm and city in ('上海','北京')
+c02|上月金额超过50万的合同有多少份|select count(*) from c where d @lm and amount>50
+c03|上月数据平台或者大型企业的合同金额|select sum(amount) from c where d @lm and (product_line='数据平台' or scale='大型')
+c04|上月生效且席位数大于100的合同数|select count(*) from c where d @lm and status='ACTIVE' and seats>100
+c05|上月回款金额超过5万元的回款有多少笔|select count(*) from p where d @lm and amount>50000
+c06|上月合同金额超过500万且席位数低于2000的销售|~select sales_name from c where d @lm group by sales_name having sum(amount)>500 and sum(seats)<2000
+c07|上月除草稿外的合同金额|select sum(amount) from c where d @lm and status<>'DRAFT'
+c08|上月渠道部除上海以外的回款金额|select sum(amount) from p where d @lm and team='渠道部' and city<>'上海'
+c09|上月互联网行业中型企业的席位数|select sum(seats) from c where d @lm and industry='互联网' and scale='中型'
+j01|上月各销售团队的合同金额和回款金额|select a.team, a.v, b.v from (select team, sum(amount) v from c where d @lm group by team) a join (select team, sum(amount) v from p where d @lm group by team) b on a.team=b.team
+j02|上月沈佳宜的席位数和回款金额|select (select sum(seats) from c where d @lm and sales_name='沈佳宜'), (select sum(amount) from p where d @lm and sales_name='沈佳宜')
+j03|上月各产品线的回款金额|!
+j04|上月各回款方式的合同数|!
+j05|上月教育行业的合同数和回款金额|select (select count(*) from c where d @lm and industry='教育'), (select sum(amount) from p where d @lm and industry='教育')
+f01|上月合同金额>>那能源行业呢|select sum(amount) from c where d @lm and industry='能源'
+f02|上月北京的合同金额>>回款金额呢|select sum(amount) from p where d @lm and city='北京'
+f03|上月各产品线合同金额>>只看生效的|select product_line, sum(amount) from c where d @lm and status='ACTIVE' group by product_line
+f04|上月大客户部回款金额>>按销售拆开|select sales_name, sum(amount) from p where d @lm and team='大客户部' group by sales_name
+f05|昨天回款金额>>看明细|#select count(*) from p where d @yd
+f06|上周合同金额明细>>只看数据平台的|#select count(*) from c where d @lw and product_line='数据平台'
+f07|上月金额超过50万的合同有多少份>>那上季度呢|select count(*) from c where d @lq and amount>50
+f08|上月星河信息的合同金额>>它的回款金额呢|select sum(amount) from p where d @lm and company_name='星河信息技术有限公司'
+f09|上周回款金额明细>>合计多少|select sum(amount) from p where d @lw
+d01|列出上周大客户部的合同明细|#select count(*) from c where d @lw and team='大客户部'
+d02|昨天的回款明细|#select count(*) from p where d @yd
+d03|上周金额超过80万的合同明细|#select count(*) from c where d @lw and amount>80
+x01|上月金额是多少|!
+x02|上月合同利润|!
+x03|上月续约率|!
+x04|上月海外客户的合同金额|!
+x05|上月各事业部的合同金额|!
+x06|上月逾期回款金额|!
+x07|上月开票金额|!

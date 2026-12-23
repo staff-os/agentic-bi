@@ -17,15 +17,44 @@ public final class AnswerWriter {
    * As {@link #write(QueryResult, io.staffos.query.QueryService, io.staffos.common.Scope)}.
    *
    * @param limited whether groups were left out by a limit on a metric
+   * @param lowest 问的是最少、最低的分组
    */
   public String write(
       QueryResult r,
       io.staffos.query.QueryService queries,
       io.staffos.common.Scope scope,
-      boolean limited) {
-    return limited && r.rows().isEmpty()
-        ? "没有符合数值条件的数据（也可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。"
-        : write(r, queries, scope);
+      boolean limited,
+      boolean lowest) {
+    if (limited && r.rows().isEmpty()) {
+      return "没有符合数值条件的数据（也可能是时间范围内无数据，或你的数据权限不覆盖这些数据）。";
+    }
+    String text = lowest ? lowest(r) : null;
+    return text != null ? text : write(r, queries, scope);
+  }
+
+  /** 问「最少的是哪个」时说最小值。不是单一分组时返回 null，按一般写法描述。 */
+  private static @org.jspecify.annotations.Nullable String lowest(QueryResult r) {
+    List<OutputColumn> dims =
+        r.columns().stream()
+            .filter(c -> "dimension".equals(c.role()) || "time".equals(c.role()))
+            .toList();
+    if (dims.size() != 1 || "time".equals(dims.getFirst().role())) {
+      return null;
+    }
+    OutputColumn m = ChartAdvisor.asked(r).getFirst();
+    OutputColumn d = dims.getFirst();
+    return r.rows().stream()
+        .filter(row -> row.get(m.name()) instanceof Number)
+        .min(java.util.Comparator.comparingDouble(row -> num(row.get(m.name()))))
+        .map(row ->
+            String.format(
+                "共 %d 个%s，%s最低的是「%s」（%s）。",
+                r.rowCount(),
+                d.label(),
+                m.label(),
+                java.util.Objects.toString(row.get(d.name()), "未分类"),
+                value(row.get(m.name()), m)))
+        .orElse(null);
   }
 
   /** 预览只保留前若干行。统计分组时优先使用已按调用人权限过滤并脱敏的完整结果。 */
@@ -104,6 +133,9 @@ public final class AnswerWriter {
       if (num(row.get(m.name())) > num(best.get(m.name()))) {
         best = row;
       }
+    }
+    if (!(best.get(m.name()) instanceof Number)) {
+      return String.format("共 %d 个%s，%s没有可比较的数值。", r.rowCount(), d.label(), m.label());
     }
     return String.format(
         "共 %d 个%s，%s最高的是「%s」（%s）。",

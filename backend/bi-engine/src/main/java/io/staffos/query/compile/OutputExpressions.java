@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,7 +56,19 @@ record OutputExpressions(Map<String, String> columns, String source) {
     Map<String, String> windows = new TreeMap<>();
     // 没有分组时，各期之间互相比较，例如高于平均值的几天。
     boolean perPeriod = detail && grain != null && !dims.isEmpty();
-    derived(q, time, m, metrics, detail && grain != null, perPeriod, exprs, windows);
+    String groups = dims.stream().map(d -> m + "." + d.column()).collect(Collectors.joining(", "));
+    if (detail) {
+      streaks(q, time, grain);
+    }
+    String compared = spec.compare().size() == 1 ? "__prev_" + spec.compare().getFirst() : null;
+    derived(
+        q,
+        time,
+        m,
+        metrics,
+        new Rows(detail, detail && grain != null, perPeriod, groups, compared),
+        exprs,
+        windows);
     for (String c : spec.compare()) {
       for (BoundMetric bm : metrics) {
         String cur = MetricBinding.value(bm, m, "");
@@ -76,13 +89,59 @@ record OutputExpressions(Map<String, String> columns, String source) {
     return new OutputExpressions(exprs, source + " FROM " + m + ") " + m);
   }
 
+  /**
+   * What the calculations run over.
+   *
+   * @param detail false for the total row
+   * @param byPeriod whether there is a row per period
+   * @param perPeriod whether groups are compared within each period
+   * @param groups the group columns, separated by commas
+   * @param compared suffix of the compared period's values, or null
+   */
+  private record Rows(
+      boolean detail,
+      boolean byPeriod,
+      boolean perPeriod,
+      String groups,
+      @Nullable String compared) {}
+
+  /** 连续 N 期变化需要恰好 N+1 个完整周期。缺一期的分组取不到最早一期的值，不会被误判。 */
+  private static void streaks(SemanticQuery q, ResolvedTime time, @Nullable String grain) {
+    for (Derived d : q.derived()) {
+      Calculation c = Calculation.parse(d.expr());
+      if (c == null || !c.kind().streak()) {
+        continue;
+      }
+      java.time.LocalDate end = time.end().plusDays(1);
+      java.time.LocalDate start =
+          switch (String.valueOf(grain)) {
+            case "day" -> end.minusDays(c.periods() + 1L);
+            case "week" -> end.minusWeeks(c.periods() + 1L);
+            case "month" -> end.minusMonths(c.periods() + 1L);
+            case "quarter" -> end.minusMonths(3L * (c.periods() + 1));
+            default -> end;
+          };
+      boolean whole =
+          switch (String.valueOf(grain)) {
+            case "month" -> end.getDayOfMonth() == 1;
+            case "quarter" -> end.getDayOfMonth() == 1 && end.getMonthValue() % 3 == 1;
+            case "week" -> end.getDayOfWeek() == java.time.DayOfWeek.MONDAY;
+            default -> true;
+          };
+      if (!whole || !start.equals(time.start()) || start.equals(end)) {
+        throw new BiException(
+            ErrorCode.INVALID_QUERY,
+            "连续 " + c.periods() + " 期变化需要恰好 " + (c.periods() + 1) + " 个完整周期");
+      }
+    }
+  }
+
   private static void derived(
       SemanticQuery q,
       ResolvedTime time,
       String m,
       List<BoundMetric> metrics,
-      boolean byPeriod,
-      boolean perPeriod,
+      Rows rows,
       Map<String, String> exprs,
       Map<String, String> windows) {
     Map<String, String> all = metricNames(metrics);
@@ -101,13 +160,55 @@ record OutputExpressions(Map<String, String> columns, String source) {
         continue;
       }
       BoundMetric bm = metric(c, metrics);
-      check(c, bm, byPeriod);
+      check(c, bm, rows.byPeriod());
+      if (c.kind().streak()) {
+        if (!rows.detail()) {
+          // 合计行没有前后各期可比。
+          exprs.put(d.name(), "0");
+          continue;
+        }
+        windows.putAll(
+            c.windows(
+                MetricBinding.value(bm, m, ""),
+                rows.groups().isEmpty() ? "" : "PARTITION BY " + rows.groups(),
+                bm.column()));
+      }
       String value = MetricBinding.value(bm, m, "");
-      windows.putAll(
-          c.windows(value, perPeriod ? "PARTITION BY " + m + ".period" : "", bm.column()));
+      if (!c.kind().streak()) {
+        windows.putAll(
+            c.windows(value, rows.perPeriod() ? "PARTITION BY " + m + ".period" : "", bm.column()));
+      }
       long days = time.end().toEpochDay() - time.start().toEpochDay() + 1;
-      exprs.put(d.name(), c.sql(value, m, bm.column(), days));
+      exprs.put(d.name(), c.sql(value, m, bm.column(), days, than(c, bm, metrics, m, rows)));
     }
+  }
+
+  private static String than(
+      Calculation c, BoundMetric bm, List<BoundMetric> metrics, String m, Rows rows) {
+    if (c.kind() == Calculation.Kind.RATIO) {
+      BoundMetric other =
+          metric(new Calculation(c.kind(), String.valueOf(c.other()), null), metrics);
+      if (!comparable(bm.metric().unit(), other.metric().unit())) {
+        throw new BiException(
+            ErrorCode.INVALID_QUERY, "「" + bm.label() + "」和「" + other.label() + "」的单位数量级不同，不能直接相除");
+      }
+      return MetricBinding.value(other, m, "");
+    }
+    if (c.kind() == Calculation.Kind.DELTA) {
+      String compared = rows.compared();
+      if (compared == null) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "变化量需要一个对比时期");
+      }
+      return MetricBinding.value(bm, m, compared);
+    }
+    return "";
+  }
+
+  /** 「万元」除以「元」会差一万倍。单位本身不同（元和度）可以相除。 */
+  static boolean comparable(String one, String other) {
+    String scale = "^[十百千万亿]+";
+    return one.strip().equals(other.strip())
+        || !one.strip().replaceFirst(scale, "").equals(other.strip().replaceFirst(scale, ""));
   }
 
   /** The metric a calculation is over, by key or display name. */
@@ -130,7 +231,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         switch (c.kind()) {
           case SHARE, VS_AVERAGE -> sums;
           case DAILY -> sums && a == Additivity.ADDITIVE;
-          case RANK_TOP -> true;
+          case RANK_TOP, RATIO, FALLS, RISES, DELTA -> true;
         };
     if (!ok) {
       throw new BiException(
@@ -148,7 +249,12 @@ record OutputExpressions(Map<String, String> columns, String source) {
     boolean across =
         q.derived().stream()
             .map(d -> Calculation.parse(d.expr()))
-            .anyMatch(c -> c != null && c.kind() != Calculation.Kind.DAILY);
+            .filter(java.util.Objects::nonNull)
+            .map(Calculation::kind)
+            .anyMatch(k ->
+                k == Calculation.Kind.SHARE
+                    || k == Calculation.Kind.VS_AVERAGE
+                    || k == Calculation.Kind.RANK_TOP);
     if (across) {
       warnings.add("占比、平均值和排名按当前筛选条件和你有权查看的数据计算");
     }

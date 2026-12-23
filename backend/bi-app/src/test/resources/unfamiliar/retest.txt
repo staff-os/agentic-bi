@@ -1,0 +1,121 @@
+# 复测题：首轮盲测暴露的问题修正之后新写，运行前记录摘要，结果出来以后不再调整题目和答案。
+@hotel
+m01|上个月房费收入一共多少|select sum(room_fee) from b where d @lm
+m02|上周餐饮收入|select sum(dining_fee) from k where d @lw
+m03|昨天有多少预订单|select count(*) from b where d @yd
+m04|本月间夜数|select sum(nights) from b where d @tm
+m05|上季度优惠金额是多少|select sum(discount_fee) from b where d @lq
+m06|上月用餐人次和餐饮收入|select sum(guest_count), sum(dining_fee) from k where d @lm
+g01|上月各城市房费|select city, sum(room_fee) from b where d @lm group by city
+g02|上月哪个品牌的房费最高|^select brand, sum(room_fee) from b where d @lm group by brand order by 2 desc limit 1
+g03|上月房费最高的3家酒店|select hotel_name, sum(room_fee) from b where d @lm group by hotel_name order by 2 desc limit 3
+g04|按预订渠道看上月的间夜数|select channel, sum(nights) from b where d @lm group by channel
+g05|近6个月每个月的餐饮收入|select month(d), sum(dining_fee) from k where d @m6 group by month(d)
+g06|上月不同餐别的用餐人次|select meal_type, sum(guest_count) from k where d @lm group by meal_type
+g07|上月各星级酒店的房费|select star, sum(room_fee) from b where d @lm group by star
+g08|上月餐饮收入倒数两名的酒店|select hotel_name, sum(dining_fee) from k where d @lm group by hotel_name order by 2 limit 2
+e01|云栖上月房费|select sum(room_fee) from b where d @lm and hotel_name='云栖国际酒店'
+e02|上月观澜商务酒店的餐饮收入|select sum(dining_fee) from k where d @lm and hotel_name='观澜商务酒店'
+e03|酒店编号JD004上月间夜数|select sum(nights) from b where d @lm and hotel_no='JD004'
+e04|上月杭州酒店的房费|select sum(room_fee) from b where d @lm and city='杭州'
+e05|悦享品牌上周的餐饮收入|select sum(dining_fee) from k where d @lw and brand='悦享'
+e06|上月携程的房费|select sum(room_fee) from b where d @lm and channel='携程'
+e07|上月厦门和青岛的房费分别是多少|select city, sum(room_fee) from b where d @lm and city in ('厦门','青岛') group by city
+e08|上月北京的房费|!
+s01|上月已取消的预订单有多少|select count(*) from b where d @lm and booking_status=2
+s02|上月未到店的房费|select sum(room_fee) from b where d @lm and booking_status=3
+s03|上月钻石会员的房费|select sum(room_fee) from b where d @lm and member_level='钻石会员'
+s04|上月五星酒店的房费|select sum(room_fee) from b where d @lm and star=5
+s05|上月早餐的用餐人次|select sum(guest_count) from k where d @lm and meal_type='早餐'
+s06|上月套房的间夜数|select sum(nights) from b where d @lm and room_type='套房'
+r01|上月优惠金额占房费的比例|select sum(discount_fee)/sum(room_fee) from b where d @lm
+r02|上月餐饮收入除以用餐人次|select sum(dining_fee)/sum(guest_count) from k where d @lm
+r03|上月各渠道房费占比|select channel, sum(room_fee)/sum(sum(room_fee)) over () from b where d @lm group by channel
+r04|上月平均每晚房费|!select sum(room_fee)/sum(nights) from b where d @lm
+r05|上月各品牌优惠金额占房费的比例|select brand, sum(discount_fee)/sum(room_fee) from b where d @lm group by brand
+r06|上月餐饮收入环比|select a.v, a.v/b.v-1 from (select sum(dining_fee) v from k where d @lm) a, (select sum(dining_fee) v from k where d @pm) b
+t01|连续2个月房费下降的酒店|~select hotel_name from (select hotel_name, sum(case when d between date '2026-09-01' and date '2026-09-30' then room_fee end) s, sum(case when d @pm then room_fee end) o, sum(case when d @lm then room_fee end) n from b group by hotel_name) where n<o and o<s
+t02|上月餐饮收入环比上升的城市|~select a.city from (select city, sum(dining_fee) v from k where d @lm group by city) a join (select city, sum(dining_fee) v from k where d @pm group by city) b on a.city=b.city where a.v>b.v
+c01|上月房费超过1000元的预订单有多少|select count(*) from b where d @lm and room_fee>1000
+c02|上月房费超过6万的酒店|~select hotel_name from b where d @lm group by hotel_name having sum(room_fee)>60000
+c03|上月杭州或者套房的房费|select sum(room_fee) from b where d @lm and (city='杭州' or room_type='套房')
+c04|上月除官网外各渠道的房费|select channel, sum(room_fee) from b where d @lm and channel<>'官网' group by channel
+c05|上月青岛金卡会员已入住的房费|select sum(room_fee) from b where d @lm and city='青岛' and member_level='金卡会员' and booking_status=1
+c06|上月间夜数大于3晚的房费|select sum(room_fee) from b where d @lm and nights>3
+c07|上月房费高于平均值的酒店|~select hotel_name from (select hotel_name, sum(room_fee) v, avg(sum(room_fee)) over () a from b where d @lm group by hotel_name) where v>a
+j01|上月各酒店的房费和餐饮收入|select x.hotel_name, x.v, y.v from (select hotel_name, sum(room_fee) v from b where d @lm group by hotel_name) x join (select hotel_name, sum(dining_fee) v from k where d @lm group by hotel_name) y on x.hotel_name=y.hotel_name
+j02|上月三亚的房费和餐饮收入|select (select sum(room_fee) from b where d @lm and city='三亚'), (select sum(dining_fee) from k where d @lm and city='三亚')
+f01|上月各城市房费>>换成餐饮收入|select city, sum(dining_fee) from k where d @lm group by city
+f02|上月杭州的房费>>厦门呢|select sum(room_fee) from b where d @lm and city='厦门'
+f03|上月房费>>按房型拆开>>只看携程的|select room_type, sum(room_fee) from b where d @lm and channel='携程' group by room_type
+f04|上月房费最高的3家酒店>>最低的呢|select hotel_name, sum(room_fee) from b where d @lm group by hotel_name order by 2 limit 3
+f05|上月已取消的预订单有多少>>上周呢|select count(*) from b where d @lw and booking_status=2
+f06|上月优惠金额>>占房费的比例呢|select sum(discount_fee)/sum(room_fee) from b where d @lm
+f07|昨天的房费明细>>只要美团的|#select count(*) from b where d @yd and channel='美团'
+f08|昨天房费明细>>一共多少|select sum(room_fee) from b where d @yd
+d01|昨天厦门的预订单明细|#select count(*) from b where d @yd and city='厦门'
+d02|列出昨天的餐饮消费记录|#select count(*) from k where d @yd
+x01|上月入住率|!
+x02|上月老会员的房费|!
+x03|上月各省份的房费|!
+x04|上月房费利润|!
+x05|上月度假客人的房费|!
+x06|上月周末的房费|!select sum(room_fee) from b where d @lm and day_of_week(d) in (1,7)
+@property
+m01|上月应收金额和实收金额|select sum(receivable), sum(received) from a where d @lm
+m02|上周报修单有几张|select count(*) from r where d @lw
+m03|近30天材料费|select sum(material_cost) from r where d @n30
+m04|今年人工费多少钱|select sum(labor_cost) from r where d @ytd
+m05|上月平均完成时长|select avg(finish_hours) from r where d @lm
+m06|上月账单有多少|select count(*) from a where d @lm
+g01|上月各项目的实收金额|select project_name, sum(received) from a where d @lm group by project_name
+g02|上月各报修类别的报修单数|select repair_type, count(*) from r where d @lm group by repair_type
+g03|上月材料费最高的两个服务商|select vendor_name, sum(material_cost) from r where d @lm group by vendor_name order by 2 desc limit 2
+g04|上月按收费项目看应收金额|select fee_type, sum(receivable) from a where d @lm group by fee_type
+g05|上月哪个区域报修单最多|^select district, count(*) from r where d @lm group by district order by 2 desc limit 1
+g06|上周每天的报修单数|select d, count(*) from r where d @lw group by d
+g07|上月各物业类型各收费项目的实收金额|select property_type, fee_type, sum(received) from a where d @lm group by property_type, fee_type
+e01|上月碧水湾的实收金额|select sum(received) from a where d @lm and project_name='碧水湾'
+e02|项目WY03上月应收金额|select sum(receivable) from a where d @lm and project_code='WY03'
+e03|上月安捷的材料费|!
+e04|上月恒通电梯的人工费|select sum(labor_cost) from r where d @lm and vendor_name='恒通电梯股份有限公司'
+e05|上月城东项目的实收金额|select sum(received) from a where d @lm and district='城东'
+e06|上月滨江一号和金色家园的报修单数|select count(*) from r where d @lm and project_name in ('滨江一号','金色家园')
+e07|上月安捷消防的报修单数|select count(*) from r where d @lm and vendor_name='安捷消防科技有限公司'
+s01|上月欠费的应收金额|select sum(receivable) from a where d @lm and pay_state='N'
+s02|上月已缴的账单有多少张|select count(*) from a where d @lm and pay_state='Y'
+s03|上月加急的报修单数|select count(*) from r where d @lm and urgent=1
+s04|上月停车费的实收金额|select sum(received) from a where d @lm and fee_type='停车费'
+s05|上月A级服务商的材料费|select sum(material_cost) from r where d @lm and vendor_level='A'
+s06|上月写字楼的应收金额|select sum(receivable) from a where d @lm and property_type='写字楼'
+r01|上月实收金额占应收金额的比例|select sum(received)/sum(receivable) from a where d @lm
+r02|上月各项目实收金额与应收金额之比|select project_name, sum(received)/sum(receivable) from a where d @lm group by project_name
+r03|上月材料费和人工费的比值|select sum(material_cost)/sum(labor_cost) from r where d @lm
+r04|上月收缴率|!select sum(received)/sum(receivable) from a where d @lm
+r05|上月报修单数同比|select a.v, a.v*1.0/b.v-1 from (select count(*) v from r where d @lm) a, (select count(*) v from r where d @ylm) b
+t01|实收金额连续2个月上升的项目|~select project_name from (select project_name, sum(case when d between date '2026-09-01' and date '2026-09-30' then received end) s, sum(case when d @pm then received end) o, sum(case when d @lm then received end) n from a group by project_name) where n>o and o>s
+t02|上月材料费环比降幅最大的3个项目|~select a.project_name from (select project_name, sum(material_cost) v from r where d @lm group by project_name) a join (select project_name, sum(material_cost) v from r where d @pm group by project_name) b on a.project_name=b.project_name order by a.v/b.v limit 3
+c01|上月材料费超过500元的报修单有几张|select count(*) from r where d @lm and material_cost>500
+c02|上月完成时长超过2天的报修单|!select count(*) from r where d @lm and finish_hours>48
+c03|上月城西住宅的欠费金额|!select sum(receivable) from a where d @lm and district='城西' and property_type='住宅' and pay_state='N'
+c04|上月材料费大于5000且报修单数少于30的项目|~select project_name from r where d @lm group by project_name having sum(material_cost)>5000 and count(*)<30
+c05|上月电梯故障或者加急的报修单数|select count(*) from r where d @lm and (repair_type='电梯故障' or urgent=1)
+c06|上月不含水电公摊的应收金额|select sum(receivable) from a where d @lm and fee_type<>'水电公摊'
+c07|上月完成时长在10到24小时之间的报修单数|select count(*) from r where d @lm and finish_hours between 10 and 24
+j01|上月各区域的实收金额和报修单数|select x.district, x.v, y.v from (select district, sum(received) v from a where d @lm group by district) x join (select district, count(*) v from r where d @lm group by district) y on x.district=y.district
+j02|上月实收金额前3的项目，材料费分别是多少|select x.project_name, x.v, y.v from (select project_name, sum(received) v from a where d @lm group by project_name order by 2 desc limit 3) x join (select project_name, sum(material_cost) v from r where d @lm group by project_name) y on x.project_name=y.project_name
+f01|上月碧水湾的材料费>>人工费呢|select sum(labor_cost) from r where d @lm and project_name='碧水湾'
+f02|上月碧水湾的材料费>>应收金额呢|select sum(receivable) from a where d @lm and project_name='碧水湾'
+f03|上月各项目报修单数>>换成上周|select project_name, count(*) from r where d @lw group by project_name
+f04|上月材料费超过500元的报修单有几张>>加急的呢|select count(*) from r where d @lm and material_cost>500 and urgent=1
+f05|上月恒通电梯的人工费>>去掉服务商限制|select sum(labor_cost) from r where d @lm
+f06|上月物业满意度>>按项目拆开|!
+f07|上月应收金额>>再按收费项目分一下>>去掉停车费|select fee_type, sum(receivable) from a where d @lm and fee_type<>'停车费' group by fee_type
+d01|昨天的报修单明细|!#select count(*) from r where d @yd
+d02|上周加急的报修单明细|!#select count(*) from r where d @lw and urgent=1
+x01|上月业主投诉数|!
+x02|上月小项目的实收金额|!
+x03|上月南区的实收金额|!
+x04|上月滞纳金|!
+x05|上月各楼栋的应收金额|!
+x06|上月外包人员的人工费|!

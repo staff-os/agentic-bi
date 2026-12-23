@@ -318,6 +318,21 @@ describe('widget form', () => {
     const other = formToWidget({ ...share, metrics: ['order_cnt'] }, 'w4')
     expect(other.query?.derived).toBeUndefined()
     expect(other.query?.having).toEqual({ and: [over] })
+    const ratio = widgetToForm(
+      widget('w5', {
+        query: q({
+          metrics: [{ metric: 'refund' }, { metric: 'gmv' }],
+          derived: [
+            { name: 'r', expr: 'ratio(refund, gmv)' },
+            { name: 's', expr: 'falls(gmv, 2)' },
+          ],
+        }),
+      }),
+    )
+    expect(formToWidget(ratio, 'w5').query?.derived).toHaveLength(2)
+    expect(formToWidget({ ...ratio, metrics: ['gmv'] }, 'w5').query?.derived).toEqual([
+      { name: 's', expr: 'falls(gmv, 2)' },
+    ])
     const eq = widgetToForm(
       widget('w3', {
         query: q({ filters: { and: [{ field: 'area', op: 'eq', value: '华东' }] } }),

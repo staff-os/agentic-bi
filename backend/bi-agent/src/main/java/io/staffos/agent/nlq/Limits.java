@@ -47,13 +47,18 @@ final class Limits {
     }
   }
 
-  private static final String OP =
+  static final String OP =
       "("
           + OPS.keySet().stream()
               .sorted(Comparator.comparingInt(String::length).reversed())
               .map(w -> w.equals("过") ? "(?<![通经去度])过" : Pattern.quote(w))
               .collect(Collectors.joining("|"))
           + ")了?\\s*";
+
+  /** The operator a word stands for, or null. */
+  static @Nullable String op(@Nullable String word) {
+    return word == null ? null : OPS.get(word);
+  }
 
   /** 环比为负: always a condition, unlike 环比下降, which may only describe what to show. */
   private static final Pattern SIGN =
@@ -128,6 +133,7 @@ final class Limits {
   private @Nullable String instead;
   private @Nullable String first;
   private int at;
+  private String saying = "";
 
   /**
    * @param rest the question with time phrases, metric names and exclusions blanked out; limits are
@@ -167,6 +173,7 @@ final class Limits {
           Conditions.blank(rest, m.start(), m.end());
           continue;
         }
+        saying = m.group();
         List<Threshold> read = metric == null ? List.of() : limits(p, m, metric, phrase);
         add(read, phrase.text(), m.start(), m.end());
       }
@@ -375,13 +382,7 @@ final class Limits {
     boolean points = sign.endsWith("百分点");
     BigDecimal part = v.movePointLeft(sign.equals("成") ? 1 : 2);
     if (phrase.change() != Change.NONE) {
-      boolean inPoints = changeKind(metric).equals(Threshold.POINTS);
-      if (inPoints && sign.matches("[%％]") && instead == null) {
-        // 转化率从 10% 降到 9%，是下降 1 个百分点，也是下降 10%。
-        instead = phrase.text().replaceAll("\\s*[%％]", "个百分点");
-      }
-      // 「10个点」两种说法都常用。
-      return sign.equals("个点") || !sign.isEmpty() && inPoints == points ? part : null;
+      return fitsChange(sign, metric, phrase) ? part : null;
     }
     boolean share =
         phrase.share() || QuestionFrame.SHARE.equals(calc) && !sign.isEmpty() && !percent(metric);
@@ -389,7 +390,25 @@ final class Limits {
       return !points && (share || percent(metric)) ? part : null;
     }
     // 「转化率高于5」说不清是 5% 还是 500%。
-    return share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0 ? null : v;
+    if (share || percent(metric) && v.compareTo(BigDecimal.ONE) > 0) {
+      return null;
+    }
+    // 指标以万元计时，「超过500万」是 500，不是 5000000。
+    BigDecimal scale = Threshold.scale(model.metric(metric).map(x -> x.unit().strip()).orElse(""));
+    return digits.matches(".*[万亿wW].*") || saying.contains("元")
+        ? v.divide(scale, java.math.MathContext.DECIMAL64)
+        : v;
+  }
+
+  /** 变化的单位和指标是否一致：比率的变化用百分点，其他指标用百分比。 */
+  private boolean fitsChange(String sign, String metric, Phrase phrase) {
+    boolean inPoints = changeKind(metric).equals(Threshold.POINTS);
+    if (inPoints && sign.matches("[%％]") && instead == null) {
+      // 转化率从 10% 降到 9%，是下降 1 个百分点，也是下降 10%。
+      instead = phrase.text().replaceAll("\\s*[%％]", "个百分点");
+    }
+    // 「10个点」两种说法都常用。
+    return sign.equals("个点") || !sign.isEmpty() && inPoints == sign.endsWith("百分点");
   }
 
   private boolean percent(String metric) {

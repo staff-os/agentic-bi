@@ -68,7 +68,8 @@ public final class FrameText {
   private static String limit(Threshold t, QuestionFrame f, SemanticModel model) {
     boolean percent =
         model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent();
-    return t.text(percent, compare(String.valueOf(f.compare())));
+    String unit = model.metric(t.metric()).map(m -> m.unit().strip()).orElse("");
+    return t.text(percent, compare(String.valueOf(f.compare())), unit);
   }
 
   /** A metric with its calculation: GMV占比, 日均GMV. */
@@ -104,9 +105,15 @@ public final class FrameText {
   public static List<String> understood(QuestionFrame f, SemanticModel model) {
     List<String> out = new ArrayList<>();
     f.metrics().forEach(m -> out.add("指标：" + metricName(model, m)));
-    f.filters().forEach((d, v) -> out.add(dimName(model, d) + "：" + String.join("、", v)));
-    f.excluded().forEach((d, v) -> out.add(dimName(model, d) + "：不含" + String.join("、", v)));
+    if (f.extra().either()) {
+      out.add(either(f, model));
+    } else {
+      f.filters().forEach((d, v) -> out.add(dimName(model, d) + "：" + values(model, d, v)));
+    }
+    f.excluded().forEach((d, v) -> out.add(dimName(model, d) + "：不含" + values(model, d, v)));
+    f.extra().rows().forEach(r -> out.add("单条" + r.noun() + "：" + r.text()));
     f.dimensions().forEach(d -> out.add("按" + dimName(model, d) + "拆分"));
+    out.addAll(extras(f, model));
     String time = period(f);
     if (time != null) {
       out.add("时间：" + time);
@@ -130,6 +137,45 @@ public final class FrameText {
     return out;
   }
 
+  private static String values(SemanticModel model, String dimension, List<String> values) {
+    return model
+        .dimension(dimension)
+        .map(d -> String.join("、", values.stream().map(d::text).toList()))
+        .orElseGet(() -> String.join("、", values));
+  }
+
+  private static String either(QuestionFrame f, SemanticModel model) {
+    List<String> parts = new ArrayList<>();
+    f.filters().forEach((d, v) -> parts.add(dimName(model, d) + "：" + values(model, d, v)));
+    return String.join(" 或 ", parts);
+  }
+
+  /** 比值、连续变化、变化排名和明细的说明，写明比较的时期和方法。 */
+  private static List<String> extras(QuestionFrame f, SemanticModel model) {
+    List<String> out = new ArrayList<>();
+    Extra x = f.extra();
+    if (x.ratio()) {
+      out.add(
+          "计算："
+              + metricName(model, f.metrics().getFirst())
+              + " ÷ "
+              + metricName(model, f.metrics().getLast()));
+    }
+    Extra.Streak streak = x.streak();
+    if (streak != null) {
+      out.add("条件：" + streak.text() + "，比较最近 " + (streak.n() + 1) + " 个完整周期");
+    }
+    String ranked = x.ranked();
+    if (ranked != null) {
+      out.add(
+          "排序：" + compare(String.valueOf(f.compare())) + Extra.rankedText(ranked, f.ascending()));
+    }
+    if (x.detail() != null) {
+      out.add("逐条列出原始记录");
+    }
+    return out;
+  }
+
   /** The chips of an answer; filters, splits, comparison and ranking can be taken away. */
   public static List<Condition> conditions(QuestionFrame f, SemanticModel model) {
     List<Condition> out = new ArrayList<>();
@@ -146,16 +192,21 @@ public final class FrameText {
     if (g != null) {
       out.add(new Condition("grain", grain(g), null));
     }
-    f.filters()
-        .forEach((d, v) -> {
-          String name = dimName(model, d);
-          out.add(new Condition("filter", name + "：" + String.join("、", v), "去掉" + name + "筛选"));
-        });
+    if (f.extra().either()) {
+      out.add(new Condition("filter", either(f, model), null));
+    } else {
+      f.filters()
+          .forEach((d, v) -> {
+            String name = dimName(model, d);
+            out.add(new Condition("filter", name + "：" + values(model, d, v), "去掉" + name + "筛选"));
+          });
+    }
     f.excluded()
         .forEach((d, v) -> {
           String name = dimName(model, d);
-          out.add(new Condition("filter", name + "：不含" + String.join("、", v), "去掉" + name + "筛选"));
+          out.add(new Condition("filter", name + "：不含" + values(model, d, v), "去掉" + name + "筛选"));
         });
+    f.extra().rows().forEach(r -> out.add(new Condition("threshold", r.text(), "去掉数值条件")));
     f.dimensions()
         .forEach(d -> {
           String name = dimName(model, d);
@@ -168,8 +219,29 @@ public final class FrameText {
     if (!f.thresholds().isEmpty()) {
       out.add(new Condition("threshold", limits(f, model), "去掉数值条件"));
     }
+    Extra x = f.extra();
+    if (x.ratio()) {
+      out.add(
+          new Condition(
+              "calc",
+              metricName(model, f.metrics().getFirst())
+                  + "/"
+                  + metricName(model, f.metrics().getLast()),
+              null));
+    }
+    Extra.Streak streak = x.streak();
+    if (streak != null) {
+      out.add(new Condition("threshold", streak.text(), null));
+    }
+    if (x.detail() != null) {
+      out.add(new Condition("calc", "明细", null));
+    }
     Integer t = f.top();
-    if (t != null) {
+    String ranked = x.ranked();
+    if (ranked != null) {
+      String text = compare(String.valueOf(c)) + Extra.rankedText(ranked, f.ascending());
+      out.add(new Condition("top", t == null ? text : text + "的前" + t + "名", "不排名"));
+    } else if (t != null) {
       out.add(new Condition("top", top(t, f.ascending()), "不排名"));
     }
     return out;
@@ -181,53 +253,87 @@ public final class FrameText {
    */
   public static String standalone(QuestionFrame f, SemanticModel model) {
     StringBuilder s = new StringBuilder();
-    String time = period(f);
-    if (time != null) {
-      s.append(time);
-    }
-    List<String> values = new ArrayList<>();
-    f.filters().values().forEach(values::addAll);
-    s.append(String.join("、", values));
-    List<String> without = new ArrayList<>();
-    f.excluded().values().forEach(without::addAll);
-    if (!without.isEmpty()) {
-      s.append("不含").append(String.join("、", without));
-    }
-    f.dimensions().forEach(d -> s.append("按").append(dimName(model, d)));
-    if (!s.isEmpty()) {
-      s.append("的");
-    }
+    Extra x = f.extra();
+    range(s, f, model);
     String c = f.compare();
     String calc = f.calc();
     // 「占比环比」说的是占比的变化，因此同时对比时占比放在后面。
     boolean shareLast = c != null && QuestionFrame.SHARE.equals(calc);
-    String names = String.join("和", f.metrics().stream().map(m -> metricName(model, m)).toList());
-    s.append(shareLast ? names : named(names, calc));
-    String g = f.grain();
+    String names =
+        String.join(
+            x.ratio() ? "占" : "和", f.metrics().stream().map(m -> metricName(model, m)).toList());
+    s.append(shareLast ? names : named(names, calc)).append(x.ratio() ? "的比例" : "");
+    if (x.detail() != null) {
+      s.append("明细");
+    }
+    Extra.Streak streak = x.streak();
+    if (streak != null) {
+      s.append(streak.text());
+    }
+    String g = streak == null ? f.grain() : null;
     if (g != null) {
       s.append(grain(g));
     }
     if (c != null) {
       s.append(compare(c)).append(shareLast ? "和占比" : "");
     }
+    String ranked = x.ranked();
+    if (ranked != null) {
+      s.append(Extra.rankedText(ranked, f.ascending()));
+    }
+    limited(s, f, model, g);
+    return s.toString();
+  }
+
+  /** 数值条件和名次，写在最后。 */
+  private static void limited(
+      StringBuilder s, QuestionFrame f, SemanticModel model, @Nullable String grain) {
+    Extra x = f.extra();
     if (!f.thresholds().isEmpty()) {
       Threshold only = f.thresholds().getFirst();
       boolean plain =
           f.thresholds().size() == 1
-              && g == null
-              && c == null
-              && Objects.equals(only.calc(), calc)
+              && grain == null
+              && f.compare() == null
+              && Objects.equals(only.calc(), f.calc())
               && only.metric().equals(f.metrics().getLast());
       s.append(plain ? limit(only, f, model) : "，" + limits(f, model));
     }
     Integer t = f.top();
-    if (t != null) {
-      if (f.metrics().size() > 1) {
+    if (t != null && x.ranked() != null) {
+      s.append("前").append(t).append("名");
+    } else if (t != null) {
+      if (f.metrics().size() > 1 && !x.ratio()) {
         s.append("，").append(metricName(model, f.metrics().getFirst()));
       }
       s.append(top(t, f.ascending()));
     }
-    return s.toString();
+  }
+
+  /** 时间、筛选和分组，写在指标前面。 */
+  private static void range(StringBuilder s, QuestionFrame f, SemanticModel model) {
+    Extra x = f.extra();
+    String time = x.streak() == null ? period(f) : null;
+    if (time != null) {
+      s.append(time);
+    }
+    List<String> values = new ArrayList<>();
+    f.filters().forEach((d, v) -> values.add(values(model, d, v)));
+    s.append(String.join(x.either() ? "或者" : "、", values));
+    List<String> without = new ArrayList<>();
+    f.excluded().forEach((d, v) -> without.add(values(model, d, v)));
+    if (!without.isEmpty()) {
+      s.append("不含").append(String.join("、", without));
+    }
+    if (!x.rows().isEmpty()) {
+      s.append(String.join("且", x.rows().stream().map(Extra.RowLimit::text).toList()))
+          .append("的")
+          .append(x.rows().getFirst().noun());
+    }
+    f.dimensions().forEach(d -> s.append("按").append(dimName(model, d)));
+    if (!s.isEmpty()) {
+      s.append("的");
+    }
   }
 
   static String metricName(SemanticModel model, String key) {

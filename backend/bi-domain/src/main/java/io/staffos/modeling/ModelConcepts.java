@@ -1,22 +1,15 @@
 package io.staffos.modeling;
 
-import io.staffos.common.Hashing;
 import io.staffos.datasource.TableMeta;
-import io.staffos.modeling.DatasetSpec.AggSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
-import io.staffos.modeling.DatasetSpec.MetricSpec;
-import io.staffos.semantic.model.Enums.Additivity;
-import io.staffos.semantic.model.Enums.AggFunction;
-import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /** 只解释列名、注释和既有绑定。指标定义是待确认建议，不推断货币币种、过滤条件或去重口径。 */
 final class ModelConcepts {
@@ -209,13 +202,19 @@ final class ModelConcepts {
         || fields.stream().anyMatch(f -> f.name().contains("库存"))) {
       return "快照表";
     }
-    if (name.startsWith("dim_") || name.startsWith("d_")) {
+    if (name.startsWith("dim_") || name.startsWith("d_") || dictionary(table.remarks())) {
       return "维表";
     }
     if (fields.stream().anyMatch(f -> f.role() == SemanticType.MEASURE && !f.protectedField())) {
-      return name.endsWith("_di") || name.contains("daily") ? "日汇总事实表" : "明细事实表";
+      return name.endsWith("_di") || name.contains("daily") || FieldNames.summary(table.remarks())
+          ? "日汇总事实表"
+          : "明细事实表";
     }
     return "待确认";
+  }
+
+  private static boolean dictionary(@Nullable String remarks) {
+    return remarks != null && remarks.strip().matches(".*(?:字典|维表|维度表)");
   }
 
   static boolean historical(String table) {
@@ -254,82 +253,12 @@ final class ModelConcepts {
   }
 
   private static boolean ambiguous(FieldSpec f) {
-    return lower(f.column() + " " + f.name())
-        .matches(
-            ".*(ratio|rate|price|avg|percent|visitor|user|distinct|balance|unit_cost|均价|平均|比例|比率|单价|人数|用户|访客|去重|余额|百分|折扣).*");
-  }
-
-  static Optional<MetricSpec> metric(
-      DatasetSpec d, AutoModeler.BusinessField concept, SemanticModel model, String kind) {
-    var f = d.field(concept.key()).orElseThrow();
-    if (!f.dataType().equalsIgnoreCase(concept.dataType())
-        || concept.protectedField()
-        || f.hidden()
-        || f.role() != SemanticType.MEASURE
-        || ambiguous(f)) {
-      return Optional.empty();
-    }
-    String column = lower(f.column());
-    String text = column + " " + concept.name();
-    boolean stock = text.matches(".*(stock_qty|inventory_qty|库存件数|库存量).*");
-    boolean amount = text.matches(".*(_amount|^amount |金额|销售额|交易额).*");
-    boolean count = text.matches(".*(page_view|quantity|order_cnt|_qty|浏览量|数量|订单数|销量|点击量).*");
-    if (!stock && !amount && !count
-        || stock && d.timeField() == null
-        || kind.equals("快照表") && !stock
-        || Set.of("历史版本表", "桥表", "维表").contains(kind)) {
-      return Optional.empty();
-    }
-    if (d.metrics().stream()
-        .map(m -> m.aggregation())
-        .anyMatch(m -> m != null && f.key().equals(m.field()))) {
-      return Optional.empty();
-    }
-    return buildMetric(d, concept, model, stock, amount, f, column);
-  }
-
-  private static Optional<MetricSpec> buildMetric(
-      DatasetSpec d,
-      AutoModeler.BusinessField concept,
-      SemanticModel model,
-      boolean stock,
-      boolean amount,
-      FieldSpec f,
-      String column) {
-    String key = d.key() + "_" + f.key();
-    if (key.length() > 63) {
-      key = key.substring(0, 45) + "_" + Hashing.shortSha256(key);
-    }
-    if (model.metric(key).isPresent() || d.metric(key).isPresent()) {
-      return Optional.empty();
-    }
-    String raw = stock ? "期末" + concept.name() : concept.name();
-    String name = raw;
-    if (d.metrics().stream().anyMatch(m -> m.name().equals(raw))
-        || model.metrics().stream().anyMatch(m -> m.name().equals(raw))) {
-      name = d.name() + "·" + name;
-    }
-    if (name.length() > 64) {
-      return Optional.empty();
-    }
-    String unit =
-        stock ? "件" : column.equals("order_cnt") ? "单" : column.equals("page_view") ? "次" : "";
-    String definition =
-        stock ? "取周期末有数据当天的合计，不跨日累加" : "按主表原始记录求和，无额外过滤" + (amount ? "，请核对币种与单位" : "");
-    return Optional.of(
-        new MetricSpec(
-            key,
-            name,
-            List.of(),
-            definition,
-            new AggSpec(AggFunction.SUM, f.key()),
-            null,
-            null,
-            List.of(),
-            stock ? Additivity.SEMI_ADDITIVE : Additivity.ADDITIVE,
-            unit,
-            "number",
-            Polarity.HIGHER_BETTER));
+    // 英文按整词判断，避免 duration 被当成 ratio。
+    return List.of(lower(f.column()).split("_")).stream()
+            .anyMatch(w ->
+                w.matches("ratio|rate|price|avg|percent|visitor|user|distinct|balance|discount"))
+        || lower(f.column()).contains("unit_cost")
+        || f.name().matches(".*(均价|平均|比例|比率|单价|人数|用户|访客|去重|余额|百分|折扣).*");
   }
 
   static FieldSpec rename(FieldSpec f, String name) {

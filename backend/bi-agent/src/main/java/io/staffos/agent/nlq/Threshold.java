@@ -67,6 +67,32 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
    * @param compare 环比 or 同比
    */
   String text(boolean percent, String compare) {
+    return text(percent, compare, "");
+  }
+
+  /** 单位本身带「万」时不再把数值写成几万，否则读回来会相差一万倍。 */
+  static BigDecimal scale(String unit) {
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(百万|千万|[百千万亿])").matcher(unit);
+    if (!m.find()) {
+      return BigDecimal.ONE;
+    }
+    return switch (m.group(1)) {
+      case "百" -> BigDecimal.valueOf(100);
+      case "千" ->
+          unit.startsWith("千克") || unit.startsWith("千米") || unit.startsWith("千瓦")
+              ? BigDecimal.ONE
+              : BigDecimal.valueOf(1000);
+      case "万" -> WAN;
+      case "百万" -> BigDecimal.valueOf(1_000_000);
+      case "千万" -> BigDecimal.valueOf(10_000_000);
+      default -> YI;
+    };
+  }
+
+  /**
+   * @param unit 指标单位；只有自带数量级的单位会写出来
+   */
+  String text(boolean percent, String compare, String unit) {
     if (VS_AVERAGE.equals(kind)) {
       return THAN_AVERAGE.get(op) + "平均值";
     }
@@ -80,6 +106,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
       return WORDS.get(op) + percent(value);
     }
     String number;
+    if (kind == null && scale(unit).compareTo(BigDecimal.ONE) > 0) {
+      return WORDS.get(op) + plain(value) + unit;
+    }
     if (value.abs().compareTo(YI) >= 0) {
       number = plain(value.movePointLeft(8)) + "亿";
     } else if (value.abs().compareTo(WAN) >= 0) {
@@ -142,10 +171,11 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
 
   /** The condition as an sq/1 leaf. */
   FilterNode node(@Nullable String compare) {
-    return FilterNode.leaf(
-        column(compare),
-        op,
-        value.scale() == 0 && value.precision() < 19 ? value.longValueExact() : value);
+    return FilterNode.leaf(column(compare), op, number(value));
+  }
+
+  static Number number(BigDecimal value) {
+    return value.scale() == 0 && value.precision() < 19 ? (Number) value.longValueExact() : value;
   }
 
   /** Reads a leaf written as sq/1; null when it is another kind of condition. */

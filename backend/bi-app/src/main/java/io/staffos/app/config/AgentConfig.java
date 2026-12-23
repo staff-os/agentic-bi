@@ -135,17 +135,22 @@ public class AgentConfig {
       PlanExecutor planExecutor,
       SessionEventStore events,
       SessionStore sessions,
+      io.staffos.modeling.ModelingService modeling,
       Clock clock) {
-    return new AgentService(
-        semantics,
-        queries,
-        parser,
-        skills,
-        planExecutor,
-        new ReviewAgent(),
-        events,
-        sessions,
-        clock);
+    AgentService agent =
+        new AgentService(
+            semantics,
+            queries,
+            parser,
+            skills,
+            planExecutor,
+            new ReviewAgent(),
+            events,
+            sessions,
+            clock);
+    agent.advise((scope, datasets, question) ->
+        io.staffos.modeling.RelationHints.text(modeling.relationHints(scope, datasets, question)));
+    return agent;
   }
 
   @Bean

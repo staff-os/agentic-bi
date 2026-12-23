@@ -42,8 +42,30 @@ public record Dimension(
     return values.stream()
         .filter(v ->
             v.value().toLowerCase(Locale.ROOT).equals(needle)
-                || v.aliases().stream().anyMatch(a -> a.toLowerCase(Locale.ROOT).equals(needle)))
+                || v.aliases().stream().anyMatch(a -> a.toLowerCase(Locale.ROOT).equals(needle))
+                || v.text().toLowerCase(Locale.ROOT).equals(needle))
         .findFirst();
+  }
+
+  /** The text to show for a stored value: the label of a code, else the value itself. */
+  public String text(String value) {
+    return values.stream()
+        .filter(v -> v.value().equals(value))
+        .map(DimensionValue::text)
+        .findFirst()
+        .orElse(value);
+  }
+
+  /** Stored codes with labels, for showing results in words. */
+  public java.util.Map<String, String> labels() {
+    java.util.Map<String, String> out = new java.util.LinkedHashMap<>();
+    for (DimensionValue v : values) {
+      String label = v.label();
+      if (label != null) {
+        out.put(v.value(), label);
+      }
+    }
+    return out;
   }
 
   /** The same dimension with one more alias on a value (creates the value when missing). */
@@ -69,10 +91,20 @@ public record Dimension(
    *
    * @param value canonical value
    * @param aliases other spellings
+   * @param label what a stored code stands for, shown in results; null shows the value itself
    */
-  public record DimensionValue(String value, List<String> aliases) {
+  public record DimensionValue(String value, List<String> aliases, @Nullable String label) {
     public DimensionValue {
       aliases = io.staffos.common.Copies.list(aliases);
+    }
+
+    public DimensionValue(String value, List<String> aliases) {
+      this(value, aliases, null);
+    }
+
+    /** The text to show for this value. */
+    public String text() {
+      return label == null ? value : label;
     }
 
     DimensionValue withAlias(String alias) {
@@ -81,7 +113,7 @@ public record Dimension(
       }
       List<String> next = new java.util.ArrayList<>(aliases);
       next.add(alias);
-      return new DimensionValue(value, next);
+      return new DimensionValue(value, next, label);
     }
   }
 }

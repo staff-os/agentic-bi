@@ -15,7 +15,8 @@ public final class IntentRouter {
   private static final Pattern PICKS =
       Pattern.compile(
           "(?:上涨|下滑|下跌|暴跌|波动)了?[^，,。的]{0,5}[0-9.]+\\s*(?:[%％]|个?百分点)"
-              + "|(?:环比|同比)(?:上涨|下滑|下跌)了?的");
+              + "|(?:环比|同比)(?:上涨|下滑|下跌)了?的"
+              + "|连续\\s*[0-9一二两三四五六七八九十]+\\s*(?:个?月|个?季度|周|个?星期|天|日)");
   private static final Pattern WHY = Pattern.compile("为什么|为何|原因|归因|怎么回事|诊断|异常|分析");
 
   private static final Pattern SOCIAL =
@@ -39,7 +40,7 @@ public final class IntentRouter {
       Pattern.compile(
           "上周|本周|这周|上个?月|本月|当日|今天|昨天|昨日|去年|今年|季度|近[0-9一二三四五六七八九十]+|[0-9]+[年月日周天]"
               + "|多少|几单|合计|总计|平均|趋势|同比|环比|增长|排名|排行|前[0-9一二三四五六七八九十]|占比|对比|拆开|按.{1,10}(看|拆|分)"
-              + "|分别怎样|分别如何|查询|换成|去掉|不按|前者|后者|分别是|总额|统计一下|超过|低于|高于|只看|^那.+呢|取消|前[几多少]|日均|售价|收入|销量|卖了|卖得");
+              + "|分别怎样|分别如何|查询|换成|去掉|不含|不包括|排除|剔除|不按|前者|后者|分别是|总额|统计一下|超过|低于|高于|只[看要]|明细|逐[条笔]|连续|^那.+呢|取消|前[几多少]|日均|售价|收入|销量|卖了|卖得");
   private static final Pattern SPLIT =
       Pattern.compile("[，,。；;？?]+\\s*|(?:然后|并且|同时|顺便|再帮我|并|再)(?=看|查|统计|分析|解释|说|给|帮|展示|告诉)");
   private static final Pattern NO_QUERY =
@@ -133,11 +134,15 @@ public final class IntentRouter {
 
   public Intent dataRoute(String message) {
     String m = message.toLowerCase(Locale.ROOT);
-    if (report.stream().anyMatch(m::contains)) {
+    // 「上月报废数量」里没有月报。
+    String reports = m.replaceAll("[日周月]报(?=[废修名工价警销错税关损])", "");
+    if (report.stream().anyMatch(reports::contains)) {
       return Intent.REPORT;
     }
     // 「退款原因数」是在数有几种，不是在问原因。
-    String asked = m.replaceAll("原因个?数", "");
+    // 「各停机原因的时长」是按原因分组。
+    String asked =
+        m.replaceAll("原因个?数", "").replaceAll("(?:各|按|每个|每种|每类|不同)(?:个|种|类)?[^，,。？?的]{0,8}原因", "");
     if (analysis.stream().anyMatch(asked::contains) && !picksByChange(m)) {
       return Intent.ANALYSIS;
     }

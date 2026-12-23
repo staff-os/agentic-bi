@@ -107,18 +107,28 @@ final class Leftover {
           && !WHOLE.matcher(s).region(from, to).lookingAt()) {
         from++;
       }
-      while (to > from && EDGES.indexOf(s.charAt(to - 1)) >= 0) {
+      while (to > from && EDGES.indexOf(s.charAt(to - 1)) >= 0 && !classified(s, from, to)) {
         to--;
       }
       Matcher narrowing =
           NARROWING.matcher(unread).region(from, m.end()).useTransparentBounds(true);
       if (to - from < 2 && narrowing.lookingAt()) {
         out.add(new Word(from, narrowing.group()));
-      } else if (to - from >= 2) {
+      } else if (to - from >= 2 || to > from && Character.isDigit(s.charAt(from))) {
+        // 单个数字也是条件，漏掉「5所医院」里的 5 会多给结果。
         out.add(new Word(from, s.substring(from, to)));
       }
     }
     return out;
+  }
+
+  /** 「席位」里的位不是量词。 */
+  private static boolean classified(String s, int from, int to) {
+    char last = s.charAt(to - 1);
+    return (last == '位' || last == '名')
+        && to - from >= 2
+        && s.substring(to - 2, to - 1).matches("\\p{IsHan}")
+        && !s.substring(from, to - 1).matches("[一二两三四五六七八九十几哪每各这那多]+");
   }
 
   private static final class Everyday {
@@ -129,7 +139,7 @@ final class Leftover {
             查看 查询 查一下 查下 查查 一下 显示 展示 列出 列一下 统计 汇总 计算 算一下 算算 输出 拉一下 拉取 导出 获取 生成 出一份
             整体 总体 总计 总共 全部 所有 合计 累计 全公司 公司 我们 咱们 我司 目前 当前 现在 截至 截止 为止 以来 至今 期间
             当天 那天 当日 当月 当周 同期 全年 全月 整月 整周 整年 一共 共计 分别 各自 各项 各类 每天 每日 每周 每月 每个 每一个 逐日 逐周 逐月 按天 按日 按周 按月 时间
-            哪个 哪些 哪家 哪几个 哪几天 哪天 哪一天 哪周 哪月 什么 多少 几个 如何 怎么样 怎样 怎么 咋样 情况 数据 指标 数值 数字 结果 表现 水平 规模 走势 趋势 曲线 变化
+            哪个 哪些 不同 哪位 哪家 哪几个 哪几天 哪天 哪一天 哪周 哪月 什么 多少 几个 如何 怎么样 怎样 怎么 咋样 情况 数据 指标 数值 数字 结果 表现 水平 规模 走势 趋势 曲线 变化
             日趋势 周趋势 月趋势 环比 同比 对比 比较 相比 相较 比一比 不对比 不排名 不排序 取消 去掉 去除 筛选 限制 条件 数值条件 大小 不限 不按 不看 不分 不拆 不要 拆分 拆开 拆解 拆成 细分
             分布 构成 排名 排行 排行榜 排序 排列 从高到低 从低到高 降序 升序 最高 最低 最多 最少 最大 最小 最好 最差 较高 较低 偏高 偏低 倒数 名列 前几 TOP
             换成 改成 改为 换为 只看 仅看 只要 单看 单独 同时 以及 还有 另外 然后 接着 继续 那么 那个 这个 这些 那些 其中 刚才 上面 前者 后者 前一个 后一个 第一个 第二个 最后一个 首个
