@@ -75,13 +75,13 @@ public class QueryController {
   @Audited("result.read")
   @GetMapping("/results/{id}")
   public ResultStore.Stored result(@PathVariable String id) {
-    return queries.result(id, CurrentScope.get());
+    return queries.stored(id, CurrentScope.get());
   }
 
   @Audited("result.download")
   @GetMapping(path = "/results/{id}/csv", produces = "text/csv")
   public ResponseEntity<String> csv(@PathVariable String id) {
-    ResultStore.Stored s = queries.result(id, CurrentScope.get());
+    ResultStore.Stored s = queries.stored(id, CurrentScope.get());
     List<String> cols = s.rows().isEmpty() ? List.of() : List.copyOf(s.rows().get(0).keySet());
     StringBuilder sb =
         new StringBuilder(

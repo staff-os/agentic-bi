@@ -216,6 +216,7 @@ describe('group forms', () => {
       attrs: { area: ['华东', '华南'], channel: ['直播'] },
       clearance: 1,
       seenAt: '2026-12-16T00:00:00Z',
+      temporary: [],
     }
     expect(attrSources(u)).toEqual([
       { name: 'area', value: '华东', from: '身份源' },

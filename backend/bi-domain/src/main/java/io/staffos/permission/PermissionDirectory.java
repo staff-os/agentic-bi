@@ -39,6 +39,7 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
    * @param revision the revision they were loaded at
    * @param checked when the revision was last compared with the store
    * @param groups groups by name
+   * @param timed 有期限的成员，使用前须按当前时间判断
    * @param grants personal grants by user id
    * @param policies dataset policies by dataset key
    */
@@ -46,8 +47,20 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
       long revision,
       Instant checked,
       List<UserGroup> groups,
+      List<TimedMembership> timed,
       Map<String, UserGrant> grants,
-      Map<String, PolicyRecord> policies) {}
+      Map<String, PolicyRecord> policies) {
+
+    /** 用户此刻所在的组，临时成员只在有效期内计入。 */
+    List<UserGroup> groupsOf(String user, Instant now) {
+      var direct = new LinkedHashSet<String>();
+      groups.stream().filter(g -> g.members().contains(user)).forEach(g -> direct.add(g.id()));
+      timed.stream()
+          .filter(m -> m.userId().equals(user) && m.activeAt(now))
+          .forEach(m -> direct.add(m.groupId()));
+      return withAncestors(groups, direct);
+    }
+  }
 
   public PermissionDirectory(PermissionStore store, Clock clock, Duration recheck) {
     this.store = store;
@@ -69,25 +82,32 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
     long revision = store.revision(tenant);
     Snapshot fresh;
     if (s != null && s.revision() == revision) {
-      fresh = new Snapshot(revision, now, s.groups(), s.grants(), s.policies());
+      fresh = new Snapshot(revision, now, s.groups(), s.timed(), s.grants(), s.policies());
     } else {
       Map<String, UserGrant> grants = new LinkedHashMap<>();
       store.grants(tenant).forEach(g -> grants.put(g.userId(), g));
       Map<String, PolicyRecord> policies = new LinkedHashMap<>();
       store.policies(tenant).forEach(p -> policies.put(p.dataset(), p));
-      fresh = new Snapshot(revision, now, store.groups(tenant), grants, policies);
+      fresh =
+          new Snapshot(
+              revision,
+              now,
+              store.groups(tenant),
+              store.memberships(tenant, now),
+              grants,
+              policies);
     }
     cache.put(tenant, fresh);
     return fresh;
   }
 
   /** 祖先节点也参与规则匹配，多个路径命中同一组时只合并一次。 */
-  static List<UserGroup> memberships(List<UserGroup> groups, String user) {
+  private static List<UserGroup> withAncestors(List<UserGroup> groups, Set<String> direct) {
     var byId = new LinkedHashMap<String, UserGroup>();
     groups.forEach(g -> byId.put(g.id(), g));
     var included = new LinkedHashSet<String>();
     for (var group : groups) {
-      if (!group.members().contains(user)) {
+      if (!direct.contains(group.id())) {
         continue;
       }
       UserGroup current = group;
@@ -101,7 +121,7 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
   @Override
   public Scope resolve(Scope identity) {
     Snapshot s = snapshot(identity.tenant());
-    List<UserGroup> groups = memberships(s.groups(), identity.userId());
+    List<UserGroup> groups = s.groupsOf(identity.userId(), clock.instant());
     return effective(identity, groups, s.grants().get(identity.userId()));
   }
 

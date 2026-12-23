@@ -17,6 +17,7 @@ import io.staffos.semantic.model.RowPolicy;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -395,6 +396,7 @@ public final class PermissionService {
    * @param attrs effective attributes
    * @param clearance effective clearance
    * @param seenAt last sign-in
+   * @param temporary 尚未到期的临时用户组
    */
   public record PermissionUser(
       String userId,
@@ -407,7 +409,8 @@ public final class PermissionService {
       @Nullable Integer grantClearance,
       Map<String, List<String>> attrs,
       int clearance,
-      Instant seenAt) {}
+      Instant seenAt,
+      List<TimedMembership> temporary) {}
 
   /**
    * A personal grant, as submitted.
@@ -421,12 +424,12 @@ public final class PermissionService {
   public List<PermissionUser> users(Scope s) {
     requireAdmin(s);
     PermissionDirectory.Snapshot snap = directory.snapshot(s.tenant());
-    return users.list(s.tenant()).stream().map(p -> user(p, snap)).toList();
+    return users.list(s.tenant()).stream().map(p -> user(p, snap, clock.instant())).toList();
   }
 
   public PermissionUser user(Scope s, String userId) {
     requireAdmin(s);
-    return user(profile(s.tenant(), userId), directory.snapshot(s.tenant()));
+    return user(profile(s.tenant(), userId), directory.snapshot(s.tenant()), clock.instant());
   }
 
   /** Sets a user's personal grant; an empty grant removes it. */
@@ -442,7 +445,55 @@ public final class PermissionService {
           new UserGrant(s.tenant(), userId, attrs, clearance, s.userId(), clock.instant()));
     }
     changed(s.tenant());
-    return user(p, directory.snapshot(s.tenant()));
+    return user(p, directory.snapshot(s.tenant()), clock.instant());
+  }
+
+  /** 尚未到期的临时成员记录。 */
+  public Optional<TimedMembership> temporary(String tenant, String groupId, String userId) {
+    return store.memberships(tenant, clock.instant()).stream()
+        .filter(m -> m.groupId().equals(groupId) && m.userId().equals(userId))
+        .findFirst();
+  }
+
+  /** 临时加入用户组。已有未到期的记录时在原到期时间上顺延，否则从现在开始计算。 */
+  public TimedMembership grantTemporary(Scope s, String groupId, String userId, int days) {
+    requireAdmin(s);
+    findGroup(s.tenant(), groupId);
+    checkDays(days);
+    Instant now = clock.instant();
+    var current = temporary(s.tenant(), groupId, userId);
+    Instant from = current.map(TimedMembership::endsAt).orElse(now);
+    Instant end = from.plus(Duration.ofDays(days));
+    if (end.isAfter(now.plus(Duration.ofDays(PermissionRules.MAX_DAYS)))) {
+      throw PermissionRules.invalid("days", "临时权限的到期时间最多到 " + PermissionRules.MAX_DAYS + " 天以后");
+    }
+    var m =
+        new TimedMembership(
+            s.tenant(),
+            groupId,
+            userId,
+            current.map(TimedMembership::startsAt).orElse(now),
+            end,
+            s.userId());
+    store.saveMembership(m);
+    changed(s.tenant());
+    return m;
+  }
+
+  /** 天数须为 1 到上限之间的整数。 */
+  public static void checkDays(int days) {
+    if (days < 1 || days > PermissionRules.MAX_DAYS) {
+      throw PermissionRules.invalid("days", "期限须为 1 到 " + PermissionRules.MAX_DAYS + " 天");
+    }
+  }
+
+  /** 提前收回临时权限，下一次请求起失效。 */
+  public void revokeTemporary(Scope s, String groupId, String userId) {
+    requireAdmin(s);
+    if (!store.deleteMembership(s.tenant(), groupId, userId)) {
+      throw new BiException(ErrorCode.NOT_FOUND, "临时权限不存在或已收回");
+    }
+    changed(s.tenant());
   }
 
   UserProfile profile(String tenant, String userId) {
@@ -451,9 +502,9 @@ public final class PermissionService {
         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "用户 " + userId + " 不存在或从未登录过"));
   }
 
-  static PermissionUser user(UserProfile p, PermissionDirectory.Snapshot snap) {
+  static PermissionUser user(UserProfile p, PermissionDirectory.Snapshot snap, Instant now) {
     Scope id = p.scope();
-    List<UserGroup> groups = PermissionDirectory.memberships(snap.groups(), id.userId());
+    List<UserGroup> groups = snap.groupsOf(id.userId(), now);
     UserGrant grant = snap.grants().get(id.userId());
     Scope eff = PermissionDirectory.effective(id, groups, grant);
     return new PermissionUser(
@@ -467,7 +518,10 @@ public final class PermissionService {
         grant == null ? null : grant.clearance(),
         eff.attributes(),
         eff.clearance(),
-        p.seenAt());
+        p.seenAt(),
+        snap.timed().stream()
+            .filter(m -> m.userId().equals(id.userId()) && m.endsAt().isAfter(now))
+            .toList());
   }
 
   // ---------------------------------------------------------------- helpers

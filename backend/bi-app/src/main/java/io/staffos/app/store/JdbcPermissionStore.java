@@ -2,12 +2,14 @@ package io.staffos.app.store;
 
 import io.staffos.permission.PermissionStore;
 import io.staffos.permission.PolicyRecord;
+import io.staffos.permission.TimedMembership;
 import io.staffos.permission.UserGrant;
 import io.staffos.permission.UserGroup;
 import io.staffos.query.acl.DatasetPolicy;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -95,6 +97,61 @@ public class JdbcPermissionStore implements PermissionStore {
   @Override
   public void deleteGroup(String tenant, String id) {
     jdbc.sql("DELETE FROM perm_group WHERE tenant = ? AND id = ?").params(tenant, id).update();
+  }
+
+  @Override
+  public List<TimedMembership> memberships(String tenant, Instant now) {
+    return jdbc.sql(
+            "SELECT tenant, group_id, user_id, starts_at, ends_at, granted_by"
+                + " FROM perm_membership WHERE tenant = ? AND ends_at > ? ORDER BY ends_at")
+        .params(tenant, Timestamp.from(now))
+        .query((rs, n) ->
+            new TimedMembership(
+                rs.getString("tenant"),
+                rs.getString("group_id"),
+                rs.getString("user_id"),
+                rs.getTimestamp("starts_at").toInstant(),
+                rs.getTimestamp("ends_at").toInstant(),
+                rs.getString("granted_by")))
+        .list();
+  }
+
+  /** 替换时清空提醒标记，续期后会按新的到期时间再提醒一次。 */
+  @Override
+  public void saveMembership(TimedMembership m) {
+    int updated =
+        jdbc.sql(
+                "UPDATE perm_membership SET starts_at = ?, ends_at = ?, granted_by = ?,"
+                    + " notified_at = NULL WHERE tenant = ? AND group_id = ? AND user_id = ?")
+            .params(
+                Timestamp.from(m.startsAt()),
+                Timestamp.from(m.endsAt()),
+                m.grantedBy(),
+                m.tenant(),
+                m.groupId(),
+                m.userId())
+            .update();
+    if (updated == 0) {
+      jdbc.sql(
+              "INSERT INTO perm_membership (tenant, group_id, user_id, starts_at, ends_at,"
+                  + " granted_by) VALUES (?, ?, ?, ?, ?, ?)")
+          .params(
+              m.tenant(),
+              m.groupId(),
+              m.userId(),
+              Timestamp.from(m.startsAt()),
+              Timestamp.from(m.endsAt()),
+              m.grantedBy())
+          .update();
+    }
+  }
+
+  @Override
+  public boolean deleteMembership(String tenant, String groupId, String userId) {
+    return jdbc.sql("DELETE FROM perm_membership WHERE tenant = ? AND group_id = ? AND user_id = ?")
+            .params(tenant, groupId, userId)
+            .update()
+        == 1;
   }
 
   @Override

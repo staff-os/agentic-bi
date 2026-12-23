@@ -151,7 +151,14 @@ export interface MessageBlock {
 }
 
 export interface MessageAction {
-  kind: 'open_dashboard' | 'ask' | 'open_item' | 'open_dataset' | 'open_datasource' | 'open_metric'
+  kind:
+    | 'open_dashboard'
+    | 'ask'
+    | 'open_item'
+    | 'open_dataset'
+    | 'open_datasource'
+    | 'open_metric'
+    | 'renew_access'
   label: string
   target: string
 }

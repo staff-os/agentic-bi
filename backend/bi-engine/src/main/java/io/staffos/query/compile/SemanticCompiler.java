@@ -757,6 +757,11 @@ public final class SemanticCompiler {
 
   // ---------------------------------------------------------------- lineage
 
+  /** 用户此刻的权限指纹，和编译结果中记录的 {@code aclFingerprint} 用同一算法。 */
+  public String accessFingerprint(SemanticModel model, Scope scope) {
+    return permissions.fingerprint(model, scope);
+  }
+
   private String fingerprint(
       SemanticQuery q, List<BoundMetric> metrics, List<BoundDim> dims, ResolvedTime time) {
     Map<String, Object> canon = new TreeMap<>();

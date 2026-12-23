@@ -1,5 +1,6 @@
 package io.staffos.permission;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,6 +24,15 @@ public interface PermissionStore {
   boolean updateGroup(UserGroup g, long expected);
 
   void deleteGroup(String tenant, String id);
+
+  /** 尚未到期的临时成员，包括还没开始的。 */
+  List<TimedMembership> memberships(String tenant, Instant now);
+
+  /** 新增或替换一个用户在一个组里的临时成员记录。 */
+  void saveMembership(TimedMembership m);
+
+  /** 删除临时成员记录，返回是否存在。 */
+  boolean deleteMembership(String tenant, String groupId, String userId);
 
   /** The tenant's personal grants. */
   List<UserGrant> grants(String tenant);

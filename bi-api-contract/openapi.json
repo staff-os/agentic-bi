@@ -4521,6 +4521,10 @@
       },
       "Option" : {
         "properties" : {
+          "endsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "id" : {
             "type" : "string"
           },
@@ -4819,6 +4823,12 @@
           "seenAt" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "temporary" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TimedMembership"
+            },
+            "type" : "array"
           },
           "userId" : {
             "type" : "string"
@@ -5451,6 +5461,10 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -5462,6 +5476,9 @@
           },
           "reason" : {
             "type" : "string"
+          },
+          "renewal" : {
+            "type" : "boolean"
           },
           "reviewer" : {
             "type" : "string"
@@ -6238,6 +6255,10 @@
       },
       "Submission" : {
         "properties" : {
+          "days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -6669,6 +6690,31 @@
           },
           "start" : {
             "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TimedMembership" : {
+        "properties" : {
+          "endsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "grantedBy" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "startsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "userId" : {
             "type" : "string"
           }
         },
@@ -12208,6 +12254,32 @@
               }
             },
             "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/groups/{id}/temporary/{userId}" : {
+      "delete" : {
+        "operationId" : "revokeTemporaryAccess",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
           }
         },
         "tags" : [ "permission-controller" ]

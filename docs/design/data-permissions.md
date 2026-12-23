@@ -140,9 +140,18 @@ alice（华东分析师）
 2. 找出包含该用户的用户组，以及他的个人授权。
 3. 属性：对每个属性名，身份源取值 ∪ 各组授予取值 ∪ 个人授予取值（保持首次出现顺序，去重）。
 4. 密级：max(身份源, 各组授予, 个人授予)，上限 3。
+   - 用户组成员分长期和临时两种。临时成员按当前时间判断，到期时间一到就不再计入，不依赖定时任务。
 5. 用户组集合写入 Scope；权限指纹包含属性、密级、用户组。
 
 授权数据按租户缓存在内存中，写入时递增租户的权限版本号；读取时最多每 5 秒检查一次版本号，变了就重新加载（多实例部署下延迟不超过 5 秒）。
+
+### 临时权限
+
+- 申请入组时可选 7、30、90、180 天或长期，页面默认 30 天。接口不传 `days` 表示长期。天数从审批通过时开始计算，最长 365 天。
+- 已有临时权限的人可以再次申请同一用户组，通过后从原到期时间顺延。改为长期时原记录一并删除。
+- 到期前 3 天在消息中心提醒本人一次，消息可以直接进入续期申请。续期后按新的到期时间重新提醒。检查间隔为 `bi.platform.access-expiry-tick`，默认 10 分钟，只影响提醒，不影响失效时间。
+- 管理员在「用户与用户组」中能看到每个人的临时权限和到期时间，可以提前收回。
+- 到期或收回后，下一次请求就按新的范围计算：问数、看板和缓存命中都重新核对权限指纹，订阅、告警和周报在下一次运行时生效，之前查出的结果也不能再下载（提示重新查询）。已经发到邮箱或群里的内容无法收回。
 
 后台任务（订阅、告警、定时报表）以用户目录中记录的身份源为基础，运行时再叠加当前授权，因此授权变更对下一次运行立即生效。
 
@@ -194,11 +203,11 @@ alice（华东分析师）
 
 ### 审计
 
-`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）。
+`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）、`permission.temporary.revoke`（提前收回临时权限）。
 
 ## 数据模型
 
-Flyway V6（基础表）+ V19（`perm_group.parent_id` 部门层级与 `perm_request` 部门入组申请表）：
+Flyway V6（基础表）+ V19（`perm_group.parent_id` 部门层级与 `perm_request` 部门入组申请表）+ V34（`perm_membership` 临时成员，`perm_request` 增加期限和续期标记）：
 
 ```sql
 perm_group(tenant, id, parent_id NULL, name, description, members JSON, attrs JSON,
@@ -208,7 +217,9 @@ perm_user_grant(tenant, user_id, attrs JSON, clearance NULL, updated_by, updated
 perm_dataset_policy(tenant, dataset, body JSON, version, updated_by, updated_at)
                                                             -- PK (tenant, dataset)
 perm_revision(tenant, revision)                             -- PK tenant
-perm_request(id, tenant, user_id, group_id, reason, status, reviewed_by, reviewed_at, ...)
+perm_membership(tenant, group_id, user_id, starts_at, ends_at, granted_by, notified_at)
+                                                            -- PK (tenant, group_id, user_id)
+perm_request(id, tenant, applicant, group_id, reason, days NULL, renewal, state, reviewer, decided_at, ...)
 ```
 
 `perm_dataset_policy.body`：
@@ -244,6 +255,7 @@ GET    /api/v1/permissions/groups                      用户组/部门树
 POST   /api/v1/permissions/groups                      新建
 PUT    /api/v1/permissions/groups/{id}?version=        修改
 DELETE /api/v1/permissions/groups/{id}                 删除（被引用时 409 并列出）
+DELETE /api/v1/permissions/groups/{id}/temporary/{userId}  提前收回临时权限
 GET    /api/v1/permissions/users                       用户与生效权限
 PUT    /api/v1/permissions/users/{userId}/grant        个人授权
 GET    /api/v1/permissions/explain?user=&dataset=      权限说明

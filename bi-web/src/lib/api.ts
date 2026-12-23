@@ -634,11 +634,16 @@ function permissionApi() {
       call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),
     saveDataset: (key: string, version: number, policy: DatasetPolicy) =>
       put<PolicyRecord>(`${base}/datasets/${encodeURIComponent(key)}?version=${version}`, policy),
-    groupOptions: () => call<{ id: string; name: string }[]>(base + '/requests/options'),
+    groupOptions: () => call<import('./permissions').GroupOption[]>(base + '/requests/options'),
     requests: (review: boolean) =>
       call<import('./permissions').AccessRequest[]>(base + '/requests?review=' + String(review)),
-    apply: (groupId: string, reason: string) =>
-      post<undefined>(base + '/requests', { groupId, reason }),
+    apply: (groupId: string, reason: string, days: number | null) =>
+      post<undefined>(base + '/requests', { groupId, reason, days }),
+    revokeTemporary: (groupId: string, userId: string) =>
+      call<undefined>(
+        `${base}/groups/${encodeURIComponent(groupId)}/temporary/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' },
+      ),
     decide: (id: string, approve: boolean) =>
       post<undefined>(
         base + '/requests/' + encodeURIComponent(id) + '?approve=' + String(approve),

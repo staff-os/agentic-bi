@@ -108,8 +108,7 @@ public final class PermissionPreview {
     SemanticModel m = semantics.current(s);
     Dataset ds = PermissionService.dataset(m, key);
     UserProfile p = admin.profile(s.tenant(), userId);
-    PermissionService.PermissionUser user =
-        PermissionService.user(p, directory.snapshot(s.tenant()));
+    PermissionService.PermissionUser user = admin.user(s, userId);
     Scope eff = directory.resolve(p.scope());
     return new PermissionExplanation(
         user, ds.key(), ds.name(), rows(m, ds, eff), columns(m, ds, eff));

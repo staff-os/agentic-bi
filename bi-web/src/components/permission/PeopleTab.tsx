@@ -51,6 +51,20 @@ export function PeopleTab({
     }
   }
 
+  const revoke = async (u: PermissionUser, group: string) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      await api.permissions.revokeTemporary(group, u.userId)
+      setNotice({ ok: true, text: `已收回 ${u.userId} 在「${groupName(group)}」的临时权限` })
+      onChanged()
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="people-tab">
       {notice && (
@@ -164,7 +178,23 @@ export function PeopleTab({
                     {u.roles.includes('admin') && ' · 平台管理员'}
                   </div>
                 </td>
-                <td>{u.groups.length ? u.groups.map(groupName).join('、') : '—'}</td>
+                <td>
+                  {u.groups.length ? u.groups.map(groupName).join('、') : '—'}
+                  {u.temporary.map((t) => (
+                    <div key={t.groupId} className="muted small">
+                      {groupName(t.groupId)}：临时，到 {new Date(t.endsAt).toLocaleString()}{' '}
+                      <button
+                        type="button"
+                        className="link danger"
+                        aria-label={`收回 ${u.userId} 在 ${groupName(t.groupId)} 的临时权限`}
+                        disabled={busy}
+                        onClick={() => void revoke(u, t.groupId)}
+                      >
+                        收回
+                      </button>
+                    </div>
+                  ))}
+                </td>
                 <td>
                   {attrSources(u).length === 0
                     ? '—'

@@ -126,6 +126,30 @@ export interface PermissionUser {
   attrs: Attrs
   clearance: number
   seenAt: string
+  /** 尚未到期的临时用户组 */
+  temporary: TimedMembership[]
+}
+
+export interface TimedMembership {
+  groupId: string
+  startsAt: string
+  endsAt: string
+  grantedBy: string
+}
+
+/** 可以申请的期限。空值表示长期。 */
+export const ACCESS_DAYS: { value: string; label: string }[] = [
+  { value: '7', label: '7 天' },
+  { value: '30', label: '30 天' },
+  { value: '90', label: '90 天' },
+  { value: '180', label: '180 天' },
+  { value: '', label: '长期' },
+]
+
+/** 申请记录里的期限说明。 */
+export function accessTerm(r: { days?: number | null; renewal?: boolean }): string {
+  const term = r.days == null ? '长期' : `${r.days} 天`
+  return r.renewal ? `续期 ${term}` : term
 }
 
 export interface RowExplanation {
@@ -438,6 +462,16 @@ export type AccessRequest = {
   state: 'PENDING' | 'APPROVED' | 'REJECTED'
   reviewer: string | null
   createdAt: string
+  /** 申请的天数，空表示长期 */
+  days?: number | null
+  renewal?: boolean
+}
+
+export interface GroupOption {
+  id: string
+  name: string
+  /** 已有临时权限时为到期时间，此时申请的是续期 */
+  endsAt?: string | null
 }
 export function departmentTree(groups: UserGroup[]) {
   const result: { group: UserGroup; path: string; depth: number }[] = []

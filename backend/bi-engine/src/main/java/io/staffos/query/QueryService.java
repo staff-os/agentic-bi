@@ -352,4 +352,16 @@ public final class QueryService implements Today {
   public ResultStore.Stored result(String resultId, Scope scope) {
     return store.get(resultId, scope);
   }
+
+  /** 供之后单独读取或下载。本人权限变化（包括临时权限到期）后，之前查出的行不再给出。 */
+  public ResultStore.Stored stored(String resultId, Scope scope) {
+    ResultStore.Stored s = store.get(resultId, scope);
+    if (s.owner().equals(scope.userId())
+        && !s.lineage()
+            .aclFingerprint()
+            .equals(compiler.accessFingerprint(semantics.current(scope), scope))) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在查询后有调整，请重新查询");
+    }
+    return s;
+  }
 }

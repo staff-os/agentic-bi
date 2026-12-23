@@ -94,8 +94,34 @@ When('I request membership of {string}', async function (this: BiWorld, name: st
   await page.getByLabel('申请加入').selectOption({ label: name })
   await page.getByLabel('申请理由').fill('需要了解南区销售情况')
   await page.getByRole('button', { name: '提交申请' }).click()
-  await expect(page.locator('.bi-access-panel')).toContainText('待审批')
+  await expect(page.locator('.bi-access-panel')).toContainText('30 天 · 待审批')
 })
+
+const accessRow = (page: Page, user: string) =>
+  page.getByRole('table', { name: '用户', exact: true }).getByRole('row').filter({ hasText: user })
+
+Then(
+  '{string} should have temporary access to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await expect(accessRow(this.page, user)).toContainText(`${group}：临时，到`)
+  },
+)
+When(
+  'I take back the temporary access of {string} to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await this.page.getByRole('button', { name: `收回 ${user} 在 ${group} 的临时权限` }).click()
+  },
+)
+Then(
+  '{string} should have no temporary access to {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    await expect(this.page.locator('.people-tab')).toContainText(
+      `已收回 ${user} 在「${group}」的临时权限`,
+    )
+    await expect(accessRow(this.page, user)).not.toContainText(group)
+    await expect(accessRow(this.page, user)).not.toContainText('华南')
+  },
+)
 When('I approve the application for {string}', async function (this: BiWorld, name: string) {
   const page = this.page
   await page.getByText('部门权限审批', { exact: true }).click()

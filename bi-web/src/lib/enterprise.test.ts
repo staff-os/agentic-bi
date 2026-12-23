@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addMembers, departmentTree, groupForm, groupInput } from './permissions'
+import { accessTerm, addMembers, departmentTree, groupForm, groupInput } from './permissions'
 import { commonRoutes } from './monitor'
 
 describe('部门权限与投递', () => {
@@ -26,6 +26,11 @@ describe('部门权限与投递', () => {
       'alice',
     ])
     expect(() => addMembers([], 'sam,bob', ['sam'])).toThrow('bob')
+  })
+  it('写明申请的期限和是否续期', () => {
+    expect(accessTerm({ days: 30, renewal: false })).toBe('30 天')
+    expect(accessTerm({ days: 7, renewal: true })).toBe('续期 7 天')
+    expect(accessTerm({ days: null })).toBe('长期')
   })
   it('仅启用所有收件人的共同渠道', () => {
     const people = [

@@ -1,5 +1,6 @@
 package io.staffos.permission;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -12,6 +13,7 @@ final class MemoryPermissionStore implements PermissionStore {
   private final Map<String, UserGroup> groups = new ConcurrentHashMap<>();
   private final Map<String, UserGrant> grants = new ConcurrentHashMap<>();
   private final Map<String, PolicyRecord> policies = new ConcurrentHashMap<>();
+  private final Map<String, TimedMembership> timed = new ConcurrentHashMap<>();
   private final Map<String, Long> revisions = new ConcurrentHashMap<>();
   int revisionReads;
 
@@ -50,6 +52,23 @@ final class MemoryPermissionStore implements PermissionStore {
   @Override
   public void deleteGroup(String tenant, String id) {
     groups.remove(key(tenant, id));
+  }
+
+  @Override
+  public List<TimedMembership> memberships(String tenant, Instant now) {
+    return timed.values().stream()
+        .filter(m -> m.tenant().equals(tenant) && m.endsAt().isAfter(now))
+        .toList();
+  }
+
+  @Override
+  public void saveMembership(TimedMembership m) {
+    timed.put(key(m.tenant(), m.groupId() + "/" + m.userId()), m);
+  }
+
+  @Override
+  public boolean deleteMembership(String tenant, String groupId, String userId) {
+    return timed.remove(key(tenant, groupId + "/" + userId)) != null;
   }
 
   @Override

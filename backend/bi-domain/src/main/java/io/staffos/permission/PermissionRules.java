@@ -33,6 +33,7 @@ final class PermissionRules {
   static final int MAX_DESCRIPTION = 200;
   static final int MAX_VALUE = 128;
   static final int MAX_ATTRIBUTES = 20;
+  static final int MAX_DAYS = 365;
   private static final Pattern ATTRIBUTE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,31}");
 
   private PermissionRules() {}

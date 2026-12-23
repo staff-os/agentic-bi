@@ -109,6 +109,14 @@ public class PermissionController {
     return service.deleteGroup(CurrentScope.get(), id);
   }
 
+  /** 提前收回一个用户的临时权限。 */
+  @DeleteMapping("/groups/{id}/temporary/{userId}")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  @Audited("permission.temporary.revoke")
+  public void revokeTemporaryAccess(@PathVariable String id, @PathVariable String userId) {
+    service.revokeTemporary(CurrentScope.get(), id, userId);
+  }
+
   @GetMapping("/users")
   public List<PermissionUser> listPermissionUsers() {
     return service.users(CurrentScope.get());

@@ -47,3 +47,6 @@ Feature: Enterprise integration and mobile use
     And I open the permission tab "用户与用户组"
     And I approve the application for "第四阶段运营"
     Then the user "alice" should have "area：华南" from "用户组"
+    And "alice" should have temporary access to "第四阶段运营"
+    When I take back the temporary access of "alice" to "第四阶段运营"
+    Then "alice" should have no temporary access to "第四阶段运营"

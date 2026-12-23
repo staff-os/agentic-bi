@@ -60,6 +60,57 @@ class PermissionServiceTest {
     return fx.service.createGroup(ROOT, new GroupInput(name, null, members, attrs, null));
   }
 
+  @Test
+  void temporaryAccessEndsByTheClockAlone() {
+    var root = group("华南支援", List.of(), Map.of("area", List.of("华南")));
+    var child =
+        fx.service.createGroup(
+            ROOT, new GroupInput("支援一队", null, List.of(), Map.of(), null, root.id()));
+    var before = fx.directory.resolve(ALICE);
+    assertThat(column(ALICE, "area")).containsExactly("华东");
+    var granted = fx.service.grantTemporary(ROOT, child.id(), "alice", 7);
+    assertThat(granted.endsAt()).isEqualTo(fx.clock.now.plus(Duration.ofDays(7)));
+    // 上级部门的属性随临时加入的下级部门一起生效
+    assertThat(column(ALICE, "area")).containsExactlyInAnyOrder("华东", "华南");
+    assertThat(fx.service.user(ROOT, "alice").temporary()).containsExactly(granted);
+
+    fx.clock.now = granted.endsAt().minusMillis(1);
+    assertThat(column(ALICE, "area")).containsExactlyInAnyOrder("华东", "华南");
+    // 不重新读取存储，只有时间走到到期时刻
+    int reads = fx.store.revisionReads;
+    fx.clock.now = granted.endsAt();
+    assertThat(fx.directory.resolve(ALICE).permissionFingerprint())
+        .isEqualTo(before.permissionFingerprint());
+    assertThat(fx.store.revisionReads).isEqualTo(reads);
+    assertThat(column(ALICE, "area")).containsExactly("华东");
+    assertThat(fx.service.user(ROOT, "alice").temporary()).isEmpty();
+  }
+
+  @Test
+  void renewalExtendsFromTheCurrentEndAndRevocationIsImmediate() {
+    var g = group("华南支援", List.of(), Map.of("area", List.of("华南")));
+    var first = fx.service.grantTemporary(ROOT, g.id(), "alice", 7);
+    fx.clock.now = fx.clock.now.plus(Duration.ofDays(5));
+    var renewed = fx.service.grantTemporary(ROOT, g.id(), "alice", 30);
+    assertThat(renewed.startsAt()).isEqualTo(first.startsAt());
+    assertThat(renewed.endsAt()).isEqualTo(first.endsAt().plus(Duration.ofDays(30)));
+    fails(
+        () -> fx.service.grantTemporary(ROOT, g.id(), "alice", 365),
+        ErrorCode.INVALID_REQUEST,
+        "365 天以后");
+    fails(
+        () -> fx.service.grantTemporary(ROOT, g.id(), "alice", 0),
+        ErrorCode.INVALID_REQUEST,
+        "1 到 365 天");
+    fails(
+        () -> fx.service.grantTemporary(ALICE, g.id(), "alice", 7),
+        ErrorCode.PERMISSION_DENIED,
+        "管理员");
+    fx.service.revokeTemporary(ROOT, g.id(), "alice");
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    fails(() -> fx.service.revokeTemporary(ROOT, g.id(), "alice"), ErrorCode.NOT_FOUND, "已收回");
+  }
+
   private static DatasetPolicy rules(Unmatched unmatched, RowRule... rules) {
     return new DatasetPolicy(true, unmatched, Targets.NOBODY, List.of(rules), List.of());
   }
