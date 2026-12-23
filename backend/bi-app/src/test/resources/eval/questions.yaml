@@ -167,6 +167,23 @@ questions:
   - {id: rolling-07, group: 滚动周期对比, q: 近30天GMV周环比, answer: {m: [gmv], range: last_n_days, n: 30, compare: wow}}
   - {id: rolling-08, group: 滚动周期对比, q: 上周GMV环比, answer: {m: [gmv], range: last_week, compare: wow}}
 
+  # ---------------------------------------------------------------- 指标运算
+  # 两个指标的加减乘除还不能计算，只列出原始数值等于没回答，必须先说明
+  - {id: arith-01, group: 指标运算, q: 上个月退款金额除以GMV是多少, ask: {says: 除以}}
+  - {id: arith-02, group: 指标运算, q: 上周退款金额/GMV, ask: {says: 不能}}
+  - {id: arith-03, group: 指标运算, q: 上周各渠道GMV÷订单数, ask: {says: 不能}}
+  - {id: arith-04, group: 指标运算, q: 上周GMV减去退款金额, ask: {says: 减去}}
+  - {id: arith-05, group: 指标运算, q: 上周GMV与订单数之比, ask: {says: 之比}}
+  - {id: arith-06, group: 指标运算, q: 上周GMV和退款金额之和是多少, ask: {says: 之和}}
+  - {id: arith-07, group: 指标运算, q: 上周各渠道/省份GMV, answer: {m: [gmv], by: [channel, province], range: last_week}}
+  - {id: arith-08, group: 指标运算, q: 12/1到12/7的GMV, answer: {m: [gmv], start: 2026-12-01, end: 2026-12-07}}
+
+  # ---------------------------------------------------------------- 句尾是什么
+  - {id: what-01, group: 句尾是什么, q: 上周GMV环比下降最多的十个渠道是什么, ask: {}}
+  - {id: what-02, group: 句尾是什么, q: 上周GMV最高的渠道是什么, answer: {m: [gmv], by: [channel], range: last_week, top: any}}
+  - {id: what-03, group: 句尾是什么, q: GMV排名前三的省份是什么, answer: {m: [gmv], by: [province], top: 3}}
+  - {id: what-04, group: 句尾是什么, q: 上周GMV下滑的原因是什么, route: plan, window: {range: last_week}}
+
   # ---------------------------------------------------------------- 同名维度（「类型」是渠道和品类，「归属」是渠道和省份）
   - {id: same-01, group: 同名维度, model: same_name, q: 上周GMV按类型拆开, answer: {m: [gmv], by: [channel], range: last_week}}
   - {id: same-02, group: 同名维度, model: same_name, q: 上周期末库存按类型拆开, answer: {m: [stock_qty], by: [category], range: last_week}}

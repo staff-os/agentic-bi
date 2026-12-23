@@ -49,7 +49,7 @@
 
 ### 2.3 本次新发现的缺陷
 
-> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，滚动周期的环比已由 W0-2 修复，其余仍待处理。
+> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，滚动周期的环比已由 W0-2 修复，「是什么」和「除以」已由 W0-4、W0-5 修复，其余仍待处理。
 
 以下问法在演示库上用规则引擎实际运行，演示时钟的「今天」为 2026-12-15。
 
@@ -79,15 +79,15 @@
 | --- | --- | --- | --- |
 | W0-1（已完成） | 归因保留完整时间范围。计划参数增加 `n`，三个工具统一用 `ToolCall.range` 还原时间，缺少 N 时报错；滚动周期的摘要写出具体天数，以及本期和对比期的起止日期 | `ReportPlanning`、`Planner`、`ToolCall`、`MetricChangeTool`、`DrilldownTool`、`EventRecallTool`、`Fmt` | S |
 | W0-2（已完成） | `sq/1` 新增对比 `pop`（上一个等长周期），作为滚动周期环比和归因的默认值，原有四种含义不变。对比期早于数据起点时，归因停止并说明，问数注明仅供参考 | `TimeResolver`、`QueryParser`、`TimePhrases`、`FrameText`、`ReportPlanning`、`Baseline`、看板与分析校验、`bi-web` 标签 | M |
-| W0-3 | 审查增加时间窗核对：问题要求的起止日期必须等于证据血缘中的 `resolvedTime`，不一致则不通过 | `bi-review`、`AnalysisReport` | S |
-| W0-4 | 句尾「是什么」与时间、排名、对比等取数线索同时出现时按取数处理 | `IntentRouter`、`DialogueTest` | S |
-| W0-5 | 「除以」「比上」等运算词未被理解时先澄清 | `MetricRequirements`、`Leftover` | S |
+| W0-3（已完成） | 审查核对日期：问题要求的起止日期必须等于证据血缘中的 `resolvedTime`，不一致则不通过；问题没说时间时各项证据必须一致 | `bi-review`、`PlanRunner`、归因工具 | S |
+| W0-4（已完成） | 句尾「是什么」与时间、排名或涨跌原因同时出现时按取数或归因处理 | `IntentRouter`、`DialogueTest` | S |
+| W0-5（已完成） | 两个指标的加减乘除（含「/」「÷」「之比」「之和」）先说明不能计算，再给出分别查看的问法 | `Arithmetic`、`Unsupported` | S |
 | W0-6 | 对比期没有数据时，回答写明哪段日期没有数据 | `AnswerWriter`、`MetricChangeTool` | S |
 
 **验收**
 
 - 近 3 天、近 30 天、近两周、近 3 个月的归因，血缘起止日期与问法一致；同一时间窗下，归因总量等于直接问数的结果。
-- 第 2.3 节七个问法全部进入评测集。归因时间窗已加入 5 题，并核对计划每一步的起止日期。
+- 第 2.3 节七个问法全部进入评测集。归因时间窗已加入 5 题，并核对计划每一步的起止日期；指标运算 8 题和句尾是什么 4 题已加入。
 - 原有题目成绩不下降，错误执行保持 0。
 - 回归 AgentServiceTest、AgentApiTest、QuestionEvaluationTest、DialogueTest、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@dialogue`。
 

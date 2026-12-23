@@ -75,6 +75,10 @@ final class Unsupported {
 
   /** The question to ask about the first such condition, or null when there is none. */
   static ParseOutcome.@Nullable Clarify find(Asked a, SemanticModel model, Scope scope) {
+    Arithmetic sum = Arithmetic.find(a.question(), a.plain());
+    if (sum != null) {
+      return questions("还不能直接计算「" + sum.said() + "」，可以先看原始数值：", a, List.of(sum.listed()));
+    }
     ParseOutcome.Clarify time =
         Leftover.leftOut(a.question(), a.unread()) != null ? unread(a, model, scope) : time(a);
     if (time != null) {
@@ -96,7 +100,8 @@ final class Unsupported {
   static boolean stated(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
     Conditions c = a.conditions();
     // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
-    if (c.unclear() != null
+    if (Arithmetic.find(a.question(), a.plain()) != null
+        || c.unclear() != null
         || (a.compare() == null && c.thresholds().stream().anyMatch(Threshold::ofChange))) {
       return false;
     }

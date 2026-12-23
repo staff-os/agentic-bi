@@ -40,6 +40,15 @@ Feature: Multi-turn question answering
     When I remove the condition "渠道：不含直播"
     Then the answer should not be understood as "渠道：不含直播"
 
+  @question-calculations
+  Scenario: Dividing two metrics is explained instead of listing them silently
+    Given I am signed in as "sam"
+    When I ask "上周退款金额除以GMV是多少"
+    Then I should be told "还不能直接计算「退款金额除以GMV」" and offered:
+      | 上周退款金额和GMV是多少 |
+    When I pick "上周退款金额和GMV是多少"
+    Then I should get an answer table with the column "退款金额"
+
   @rolling-compare
   Scenario: A rolling period is compared with the period just before it
     Given I am signed in as "sam"
