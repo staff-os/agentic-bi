@@ -34,6 +34,14 @@ public class EnterprisePush {
     return Optional.of(matches.getFirst()).filter(r -> r.url() != null && !r.url().isBlank());
   }
 
+  /** 机器人是否还绑定了其他用户。发到这里的消息，绑定同一机器人的人都能看到。 */
+  boolean shared(String tenant, String user, Channel channel) {
+    String url = route(tenant, user, channel).orElseThrow().url();
+    return settings.routes().stream()
+        .anyMatch(
+            r -> url.equals(r.url()) && !(tenant.equals(r.tenant()) && user.equals(r.recipient())));
+  }
+
   /** 打开周报全文的站内链接。未配置访问地址时为空。 */
   Optional<String> reportLink(String report) {
     String base = settings.publicUrl();

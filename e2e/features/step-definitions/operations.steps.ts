@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
-import { pushPort } from '../../test-env.ts'
+import { baseURL, pushPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
 import { openTab, signInWithPassword } from './session.steps.ts'
 
@@ -44,7 +44,10 @@ When('I manage a weekly report in {string}', async function (this: BiWorld, them
   await page.getByLabel('周报标题').fill('测试周报' + theme)
   await page.getByRole('checkbox', { name: 'GMV', exact: true }).check()
   await page.getByRole('checkbox', { name: '渠道', exact: true }).check()
-  await page.getByLabel('收件邮箱').fill('test@example.org')
+  // 默认按收件人自己的权限生成，接收人只能是账号，不能填写邮箱。
+  await expect(page.getByLabel('数据权限')).toHaveValue('recipient')
+  await expect(page.getByLabel('收件邮箱')).toHaveCount(0)
+  await page.getByLabel('添加收件人').selectOption('sam')
   await verifyForm(page, theme, '新建周报')
   await page.getByRole('button', { name: '保存周报' }).click()
   const row = page.getByRole('article').filter({ hasText: '测试周报' + theme })
@@ -228,6 +231,7 @@ When(
     await form.getByLabel('周报标题').fill(name)
     await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
     await form.getByRole('checkbox', { name: '渠道', exact: true }).check()
+    await form.getByLabel('数据权限').selectOption('owner')
     // 渠道只在所有接收人都已绑定时可选。
     await expect(form.getByRole('checkbox', { name: '企业微信' })).toBeDisabled()
     await form.getByLabel('添加收件人').selectOption('bob')
@@ -319,5 +323,58 @@ Then(
     await expect(this.page.getByRole('dialog', { name: '周报全文' })).toContainText(
       '周报不存在、已删除或无权查看',
     )
+  },
+)
+
+// ------------------------------------------------------------------ one report per recipient
+
+When(
+  'I schedule the weekly report {string} by {string} for {string} and {string}',
+  async function (this: BiWorld, name: string, dimension: string, one: string, other: string) {
+    const page = this.page
+    await openTab(this, '订阅与告警')
+    await page.getByRole('tab', { name: '经营周报' }).click()
+    await page.getByRole('button', { name: '新建周报' }).click()
+    const form = page.getByRole('form', { name: '新建周报' })
+    await form.getByLabel('周报标题').fill(name)
+    await form.getByRole('checkbox', { name: 'GMV', exact: true }).check()
+    await form.getByRole('checkbox', { name: dimension, exact: true }).check()
+    for (const user of [one, other]) await form.getByLabel('添加收件人').selectOption(user)
+    await page.getByRole('button', { name: '保存周报' }).click()
+    await expect(reportRow(this, name)).toContainText('按每位接收人自己的权限生成')
+  },
+)
+
+Then(
+  'the run of {string} should list these recipients without a report I can open:',
+  async function (this: BiWorld, name: string, table: DataTable) {
+    const row = reportRow(this, name)
+    const list = row.getByRole('list', { name: '各接收人的结果' })
+    const [response] = await Promise.all([
+      this.page.waitForResponse((r) => r.url().endsWith('/deliveries')),
+      row.getByRole('button', { name: '刷新记录' }).click(),
+    ])
+    const [latest] = (await response.json()) as {
+      recipients: { user: string; reportId: string }[]
+    }[]
+    for (const [user, state] of table.rows()) {
+      await expect(list.getByRole('listitem').filter({ hasText: user })).toContainText(state ?? '')
+      const own = latest?.recipients.find((r) => r.user === user)
+      this.notes.set(`report of ${user ?? ''}`, `${baseURL}/?report=${own?.reportId ?? ''}`)
+    }
+    await expect(list.getByRole('button', { name: '查看我的周报' })).toHaveCount(0)
+  },
+)
+
+Then(
+  "{string} should see {string} but not {string} from the link of {string}'s report",
+  async function (this: BiWorld, user: string, shown: string, hidden: string, whose: string) {
+    await this.actor(user)
+    await this.page.goto(this.notes.get(`report of ${whose}`) ?? '')
+    await signInWithPassword(this, user)
+    const report = this.page.getByRole('dialog', { name: '周报全文' })
+    await expect(report).toContainText(`按 ${user} 的数据权限计算`)
+    await expect(report).toContainText(shown)
+    await expect(report).not.toContainText(hidden)
   },
 )

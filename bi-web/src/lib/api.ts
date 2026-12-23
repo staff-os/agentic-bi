@@ -457,6 +457,7 @@ function query(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : ''
 }
 
+export type ReportBasis = 'recipient' | 'owner'
 export interface Schedule {
   id: string
   name: string
@@ -467,8 +468,13 @@ export interface Schedule {
   recipients: string[]
   /** Where the report goes: email and the enterprise channels. */
   channels: ChannelKey[]
-  /** Users who get the enterprise messages. */
+  /** Users who get their own report, or the enterprise messages about the creator's. */
   members: string[]
+  /** Whose data permissions the numbers use. */
+  basis: ReportBasis
+  /** Addresses without an account that an administrator still has to approve. */
+  unapproved: string[]
+  canApprove: boolean
   variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
 }
 export interface ReviewItem {
@@ -484,13 +490,23 @@ export interface ReviewItem {
   note?: string
   decisionAt?: string
   canReview: boolean
+  /** Whose own report it is; absent for the creator's. */
+  recipient?: string | null
+}
+/** How one recipient fared in a run that computes a report per recipient. */
+export interface RecipientRun {
+  user: string
+  state: 'PENDING' | 'RUNNING' | 'DELIVERED' | 'WITHHELD' | 'SKIPPED' | 'FAILED'
+  detail: string
+  reportId?: string | null
 }
 export interface ReportRun {
   firedAt: string
   status: string
   detail: string
-  /** The full report, when one was delivered. */
+  /** The full report everybody got, when one was delivered. */
   reportId?: string | null
+  recipients?: RecipientRun[]
 }
 export interface ReportText {
   id: string
@@ -528,13 +544,18 @@ function scheduleApi() {
     options: () => call<{ push: boolean }>(base + '/options'),
     report: (id: string) => call<ReportText>(base + '/reports/' + encodeURIComponent(id)),
     create: (
-      s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients' | 'channels' | 'members'>,
+      s: Pick<
+        Schedule,
+        'name' | 'cron' | 'variables' | 'recipients' | 'channels' | 'members' | 'basis'
+      >,
     ) =>
       call<Schedule>(base, {
         method: 'POST',
         body: JSON.stringify({ ...s, zone: 'Asia/Shanghai', skill: 'weekly-business-report' }),
       }),
     run: (id: string) => call<ReportRun>(one(id) + '/run', { method: 'POST' }),
+    perRecipient: (id: string) => call<Schedule>(one(id) + '/per-recipient', { method: 'POST' }),
+    approve: (id: string) => call<Schedule>(one(id) + '/approve', { method: 'POST' }),
     enable: (id: string, enabled: boolean) =>
       call<undefined>(one(id) + '/enabled?enabled=' + String(enabled), { method: 'POST' }),
     remove: (id: string) => call<{ deleted: string }>(one(id), { method: 'DELETE' }),

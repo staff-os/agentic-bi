@@ -47,7 +47,7 @@ class GovernanceApiTest extends ApiTestSupport {
                 alice,
                 q(
                     "{'name':'华东周报','skill':'weekly-business-report','cron':'0 0 9 * * MON',"
-                        + "'variables':{},'recipients':['east@example.com']}")));
+                        + "'variables':{},'recipients':['alice@example.com'],'basis':'owner'}")));
     String id = JsonPath.read(body, "$.id");
     mvc.perform(as(post("/api/v1/schedules/" + id + "/run"), token("bob")))
         .andExpect(status().isForbidden());
@@ -80,11 +80,12 @@ class GovernanceApiTest extends ApiTestSupport {
                     post(path),
                     owner,
                     q(
-                        "{'name':'需要复核','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['test@example.org']}"))),
+                        "{'name':'需要复核','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['sam@example.com'],'basis':'owner'}"))),
             "$.id");
     reports.withhold(
         plan,
         java.time.Instant.now(),
+        null,
         new io.staffos.scheduler.ReportOutcome(false, "周报", "原始待审数据", "LOW", List.of("缺少依据")));
     String queue = path + "/reviews";
     assertThat(body(as(get(queue), owner))).doesNotContain("原始待审数据");

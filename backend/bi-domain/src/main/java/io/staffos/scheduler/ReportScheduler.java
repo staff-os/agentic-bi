@@ -3,25 +3,45 @@ package io.staffos.scheduler;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import org.jspecify.annotations.Nullable;
 import org.springframework.scheduling.support.CronExpression;
 
 /**
  * Fires due schedules. {@link #tick()} is called every minute (by a ShedLock-guarded task in the
  * app, so one instance runs it); each schedule runs at most once per fire time, missed fire times
  * collapse into one run. A report that fails review is withheld, never delivered.
+ *
+ * <p>A schedule on the recipients' permissions computes one report per recipient. Their progress is
+ * stored, so a run that was interrupted continues at the next tick with those who are left, and one
+ * recipient's failure does not affect the others.
  */
 public final class ReportScheduler {
+  /** How long a manual run computes before it leaves the remaining recipients to the next tick. */
+  private static final Duration MANUAL = Duration.ofSeconds(20);
+
+  /** A recipient's report that was started this long ago was interrupted. */
+  private static final Duration ABANDONED = Duration.ofMinutes(15);
+
   public interface Store {
     void create(ReportSchedule s);
+
+    /**
+     * Replaces a schedule's definition.
+     *
+     * @param cursor count fire times from here on; null keeps the last run
+     */
+    void update(ReportSchedule s, @Nullable Instant cursor);
 
     void remove(String id);
 
@@ -35,12 +55,49 @@ public final class ReportScheduler {
 
     void log(Delivery delivery);
 
-    void withhold(String plan, Instant at, ReportOutcome outcome);
+    /**
+     * Puts a report up for review, and records that as the member's result.
+     *
+     * @param member whose report it is; null for the owner's
+     */
+    void withhold(String plan, Instant at, @Nullable String member, ReportOutcome outcome);
 
     List<Delivery> history(String id);
+
+    /**
+     * Records a run with every member still to do, all at once.
+     *
+     * @param previous claim the cursor from here first; null for a run outside the cron
+     * @return false when another node has claimed the run
+     */
+    boolean begin(ReportSchedule s, @Nullable Instant previous, Instant firedAt);
+
+    /** Members whose report is still to be computed, oldest run first. */
+    List<Todo> todo(Instant abandoned);
+
+    /** Claims a member's report for this node; false when somebody else has it or it is done. */
+    boolean take(Todo item, Instant now, Instant abandoned);
+
+    /** Claims a withheld report of a member again after its review. */
+    boolean reopen(Todo item, Instant now);
+
+    /** Records a member's result, unless one has been recorded since the report was claimed. */
+    void settle(Todo item, RecipientRun result);
+
+    /** A run's members and how far each is. */
+    List<RecipientRun> progress(String plan, Instant firedAt);
   }
 
-  private final Store store;
+  /**
+   * One member's report in one run.
+   *
+   * @param plan schedule
+   * @param firedAt the run
+   * @param member the recipient
+   */
+  public record Todo(String plan, Instant firedAt, String member) {}
+
+  private final @Nullable Store store;
   private final Clock clock;
   private final ReportRunner runner;
   private final DeliveryChannel channel;
@@ -52,7 +109,8 @@ public final class ReportScheduler {
     this(clock, runner, channel, null);
   }
 
-  public ReportScheduler(Clock clock, ReportRunner runner, DeliveryChannel channel, Store store) {
+  public ReportScheduler(
+      Clock clock, ReportRunner runner, DeliveryChannel channel, @Nullable Store store) {
     this.store = store;
     this.clock = clock;
     this.runner = runner;
@@ -74,6 +132,23 @@ public final class ReportScheduler {
       schedules.put(s.id(), s);
     }
     return s;
+  }
+
+  /** Replaces a stored schedule's definition; a run in progress keeps the one it started with. */
+  public void update(ReportSchedule s) {
+    stored().update(s, null);
+  }
+
+  /** Lets a schedule run that waited for its addresses to be approved, from the next fire time. */
+  public void approve(ReportSchedule s) {
+    stored().update(s.approved(), clock.instant());
+  }
+
+  private Store stored() {
+    if (store == null) {
+      throw new IllegalStateException("This needs a store");
+    }
+    return store;
   }
 
   public void enable(String id, boolean enabled) {
@@ -127,8 +202,9 @@ public final class ReportScheduler {
   public List<Delivery> tick() {
     Instant now = clock.instant();
     List<Delivery> ran = new ArrayList<>();
+    Map<String, Instant> begun = new java.util.LinkedHashMap<>();
     for (ReportSchedule s : schedules()) {
-      if (!s.enabled()) {
+      if (!s.enabled() || !s.unapproved().isEmpty()) {
         continue;
       }
       Instant previous = cursor(s);
@@ -144,6 +220,12 @@ public final class ReportScheduler {
         latest = n;
         n = cron.next(latest);
       }
+      if (s.perRecipient()) {
+        if (stored().begin(s, previous, latest.toInstant())) {
+          begun.put(s.id(), latest.toInstant());
+        }
+        continue;
+      }
       if (store != null) {
         if (!store.claim(s.id(), previous, latest.toInstant())) {
           continue;
@@ -152,6 +234,10 @@ public final class ReportScheduler {
         lastFired.put(s.id(), latest.toInstant());
       }
       ran.add(run(s, latest.toInstant()));
+    }
+    if (store != null) {
+      work(store.todo(clock.instant().minus(ABANDONED)), null);
+      begun.forEach((id, firedAt) -> ran.add(summary(id, firedAt)));
     }
     return ran;
   }
@@ -162,16 +248,91 @@ public final class ReportScheduler {
     if (s == null) {
       throw new BiException(ErrorCode.NOT_FOUND, "No schedule " + id);
     }
-    return run(s, clock.instant());
+    if (!s.unapproved().isEmpty()) {
+      throw new BiException(ErrorCode.CONFLICT, "站外收件邮箱还在等待管理员批准，批准前不会运行");
+    }
+    // stored times keep microseconds; members are looked up by this one
+    Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
+    if (!s.perRecipient()) {
+      return run(s, now);
+    }
+    stored().begin(s, null, now);
+    work(s.members().stream().map(m -> new Todo(s.id(), now, m)).toList(), now.plus(MANUAL));
+    return summary(s.id(), now);
+  }
+
+  /**
+   * Computes one member's withheld report again after its review. Nobody else gets anything.
+   *
+   * @return the member's new result
+   */
+  public RecipientRun recheck(String id, Instant firedAt, String member) {
+    Todo item = new Todo(id, firedAt, member);
+    ReportSchedule s =
+        schedules().stream()
+            .filter(x -> x.id().equals(id))
+            .findFirst()
+            .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No schedule " + id));
+    if (!stored().reopen(item, clock.instant())) {
+      throw new BiException(ErrorCode.CONFLICT, "这位收件人的周报已重新生成，请刷新记录");
+    }
+    compute(s, item);
+    return stored().progress(id, firedAt).stream()
+        .filter(r -> r.user().equals(member))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private Delivery summary(String id, Instant firedAt) {
+    return Delivery.of(id, firedAt, stored().progress(id, firedAt));
+  }
+
+  /** Computes the reports nobody else has taken, starting none after the deadline. */
+  private void work(List<Todo> items, @Nullable Instant deadline) {
+    Map<String, ReportSchedule> known = new java.util.HashMap<>();
+    schedules().forEach(s -> known.put(s.id(), s));
+    for (Todo item : items) {
+      Instant now = clock.instant();
+      if (deadline != null && now.isAfter(deadline)) {
+        return;
+      }
+      ReportSchedule s = known.get(item.plan());
+      if (s != null && stored().take(item, now, now.minus(ABANDONED))) {
+        compute(s, item);
+      }
+    }
+  }
+
+  private void compute(ReportSchedule s, Todo item) {
+    String member = item.member();
+    try {
+      ReportOutcome outcome = runner.run(s, member);
+      if (outcome.passed()) {
+        channel.deliver(s, member, outcome, item.firedAt());
+      } else {
+        stored().withhold(s.id(), item.firedAt(), member, outcome);
+      }
+    } catch (ReportSkipped e) {
+      stored()
+          .settle(
+              item,
+              new RecipientRun(
+                  member, RecipientRun.State.SKIPPED, String.valueOf(e.getMessage()), null));
+    } catch (RuntimeException e) {
+      // The owner reads this, and the message could tell what the member may see.
+      stored()
+          .settle(
+              item, new RecipientRun(member, RecipientRun.State.FAILED, "生成或投递失败，请稍后重新运行", null));
+    }
   }
 
   private Delivery run(ReportSchedule s, Instant firedAt) {
     Delivery d;
     try {
-      ReportOutcome outcome = runner.run(s);
+      ReportOutcome outcome = runner.run(s, null);
       if (!outcome.passed()) {
         if (store != null) {
-          store.withhold(s.id(), firedAt, outcome);
+          store.withhold(s.id(), firedAt, null, outcome);
         }
         d =
             new Delivery(
@@ -181,7 +342,7 @@ public final class ReportScheduler {
                 "审查未通过，已转人工复核：" + String.join("；", outcome.issues()),
                 null);
       } else {
-        DeliveryChannel.Receipt receipt = channel.deliver(s, outcome, firedAt);
+        DeliveryChannel.Receipt receipt = channel.deliver(s, null, outcome, firedAt);
         d =
             new Delivery(
                 s.id(),

@@ -2,23 +2,30 @@ package io.staffos.app.config;
 
 import io.staffos.agent.AgentService;
 import io.staffos.agent.SkillRun;
+import io.staffos.app.store.ReportRecipients;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.common.ScopeResolver;
 import io.staffos.governance.security.LocalAccount;
 import io.staffos.governance.security.LocalAccountStore;
+import io.staffos.query.acl.PermissionEngine;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.ReviewResult;
 import io.staffos.scheduler.DeliveryChannel;
 import io.staffos.scheduler.ReportOutcome;
+import io.staffos.scheduler.ReportSchedule;
 import io.staffos.scheduler.ReportScheduler;
+import io.staffos.scheduler.ReportSkipped;
+import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.util.List;
 import javax.sql.DataSource;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -26,6 +33,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /** Scheduled reports run through the agent and are delivered only after review passes. */
 @Configuration
 public class SchedulerConfig {
+  private static final Logger LOG = LoggerFactory.getLogger(SchedulerConfig.class);
 
   @Bean
   ReportScheduler reportScheduler(
@@ -34,40 +42,70 @@ public class SchedulerConfig {
       DeliveryChannel channel,
       ScopeResolver grants,
       ReportScheduler.Store store,
-      LocalAccountStore accounts) {
+      LocalAccountStore accounts,
+      ReportRecipients recipients,
+      PermissionEngine permissions,
+      SemanticRepository semantics) {
     return new ReportScheduler(
         clock,
-        schedule -> {
-          SkillRun run =
-              agent.runSkill(
-                  schedule.skill(),
-                  schedule.variables(),
-                  grants.resolve(current(accounts, schedule.owner())));
-          AnalysisReport report = run.report();
-          ReviewResult review = run.review();
-          if (report == null || review == null) {
-            return new ReportOutcome(false, schedule.name(), "", "LOW", List.of("报告没有生成"));
+        (schedule, member) -> {
+          Scope identity =
+              member == null ? schedule.owner() : recipients.identity(schedule, member);
+          Scope scope = grants.resolve(current(accounts, identity));
+          if (member != null) {
+            requireMetrics(agent, schedule, scope);
           }
-          StringBuilder body = new StringBuilder(report.conclusion());
-          for (Claim c : report.claims()) {
-            body.append("\n- ").append(c.text());
+          // read before computing: a change made meanwhile makes the report outdated, not current
+          String access = permissions.fingerprint(semantics.current(scope), scope);
+          try {
+            return report(agent, schedule, scope, access);
+          } catch (RuntimeException e) {
+            LOG.warn("Weekly report {} failed for one identity", schedule.id(), e);
+            throw e;
           }
-          return new ReportOutcome(
-              review.passed(),
-              report.title(),
-              body.toString(),
-              review.credibility().name(),
-              review.issues().stream().map(ReviewResult.Issue::problem).toList());
         },
         channel,
         store);
   }
 
-  /** The owner as their built-in account is now: a disabled one runs nothing, roles may differ. */
-  private static Scope current(LocalAccountStore accounts, Scope owner) {
-    LocalAccount account = accounts.findByUsername(owner.tenant(), owner.userId()).orElse(null);
+  /** The metrics were chosen by the creator, who may see more than this recipient. */
+  private static void requireMetrics(AgentService agent, ReportSchedule schedule, Scope scope) {
+    try {
+      agent.reportVariables(schedule.variables(), scope);
+    } catch (BiException e) {
+      if (e.code() == ErrorCode.INVALID_QUERY || e.code() == ErrorCode.PERMISSION_DENIED) {
+        throw new ReportSkipped("无权查看周报所选的指标或维度，或它们已下线");
+      }
+      throw e;
+    }
+  }
+
+  private static ReportOutcome report(
+      AgentService agent, ReportSchedule schedule, Scope scope, String access) {
+    SkillRun run = agent.runSkill(schedule.skill(), schedule.variables(), scope);
+    AnalysisReport report = run.report();
+    ReviewResult review = run.review();
+    if (report == null || review == null) {
+      return new ReportOutcome(false, schedule.name(), "", "LOW", List.of("报告没有生成"), access);
+    }
+    StringBuilder body = new StringBuilder(report.conclusion());
+    for (Claim c : report.claims()) {
+      body.append("\n- ").append(c.text());
+    }
+    return new ReportOutcome(
+        review.passed(),
+        report.title(),
+        body.toString(),
+        review.credibility().name(),
+        review.issues().stream().map(ReviewResult.Issue::problem).toList(),
+        access);
+  }
+
+  /** A user as their built-in account is now: a disabled one runs nothing, roles may differ. */
+  private static Scope current(LocalAccountStore accounts, Scope user) {
+    LocalAccount account = accounts.findByUsername(user.tenant(), user.userId()).orElse(null);
     if (account == null) {
-      return owner;
+      return user;
     }
     if (!account.enabled()) {
       throw new BiException(ErrorCode.PERMISSION_DENIED, "创建人的账号已停用");

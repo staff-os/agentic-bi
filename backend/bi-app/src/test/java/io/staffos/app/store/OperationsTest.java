@@ -5,9 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.common.directory.UserProfile;
 import io.staffos.monitor.Channel;
 import io.staffos.scheduler.Delivery;
+import io.staffos.scheduler.RecipientRun;
 import io.staffos.scheduler.ReportOutcome;
+import io.staffos.scheduler.ReportRunner;
 import io.staffos.scheduler.ReportSchedule;
 import io.staffos.scheduler.ReportScheduler;
 import java.io.BufferedReader;
@@ -45,14 +48,18 @@ class OperationsTest {
     new ResourceDatabasePopulator(
             new ClassPathResource("db/migration/V1__platform.sql"),
             new ClassPathResource("db/migration/V2__datasource.sql"),
+            new ClassPathResource("db/migration/V5__monitor.sql"),
             new ClassPathResource("db/migration/V11__session_pin.sql"),
+            new ClassPathResource("db/migration/V13__local_accounts.sql"),
             new ClassPathResource("db/migration/V14__operations.sql"),
             new ClassPathResource("db/migration/V15__workflows.sql"),
             new ClassPathResource("db/migration/V6__permissions.sql"),
             new ClassPathResource("db/migration/V7__freshness.sql"),
             new ClassPathResource("db/migration/V19__enterprise.sql"),
             new ClassPathResource("db/migration/V22__report_push.sql"),
-            new ClassPathResource("db/migration/V28__datasource_upkeep.sql"))
+            new ClassPathResource("db/migration/V27__account_admin_and_login_attempts.sql"),
+            new ClassPathResource("db/migration/V28__datasource_upkeep.sql"),
+            new ClassPathResource("db/migration/V31__report_recipient.sql"))
         .execute(db);
     return JdbcClient.create(db);
   }
@@ -67,13 +74,13 @@ class OperationsTest {
         jdbc,
         new OutboxMail(jdbc, clock, push),
         new JdbcReportStore(jdbc, json),
-        new ReportRecipients(new JdbcUserDirectory(jdbc), push, clock));
+        new ReportRecipients(new JdbcUserDirectory(jdbc), push, clock, List.of()));
   }
 
   private ReportScheduler scheduler() {
     return new ReportScheduler(
         clock,
-        s -> new ReportOutcome(true, s.name(), "正文", "HIGH", List.of()),
+        (s, m) -> new ReportOutcome(true, s.name(), "正文", "HIGH", List.of()),
         outbox(),
         new JdbcReportStore(jdbc, JsonMapper.builder().build()));
   }
@@ -93,6 +100,8 @@ class OperationsTest {
             true,
             clock.instant().minusSeconds(7200),
             List.of(Channel.EMAIL),
+            List.of(),
+            ReportSchedule.Basis.OWNER,
             List.of());
     scheduler().register(s);
     var node = scheduler();
@@ -123,6 +132,9 @@ class OperationsTest {
     var plan = node.schedules().getFirst();
     assertThat(plan.channels()).containsExactly(Channel.EMAIL);
     assertThat(plan.members()).isEmpty();
+    // 升级前的任务维持按创建者权限生成
+    assertThat(plan.perRecipient()).isFalse();
+    assertThat(plan.unapproved()).isEmpty();
     assertThat(node.runNow("old").detail()).isEqualTo("已提交发件箱，收件人数  1（可信度 HIGH）");
     assertThat(
             jdbc.sql("SELECT channel||':'||recipients||':'||body FROM report_outbox")
@@ -146,19 +158,163 @@ class OperationsTest {
             true,
             clock.instant(),
             List.of(Channel.EMAIL),
+            List.of(),
+            ReportSchedule.Basis.OWNER,
             List.of());
     scheduler().register(plan);
     var outbox = outbox();
     var report = new ReportOutcome(true, "周报", "正文", "HIGH", List.of());
-    var receipt = outbox.deliver(plan, report, clock.instant());
-    assertThatThrownBy(() -> outbox.deliver(plan, report, clock.instant()))
+    var receipt = outbox.deliver(plan, null, report, clock.instant());
+    assertThatThrownBy(() -> outbox.deliver(plan, null, report, clock.instant()))
         .isInstanceOf(BiException.class)
         .hasMessageContaining("未重复发送");
     assertThat(outbox.queued("p")).isEqualTo(1);
     var store = new JdbcReportStore(jdbc, JsonMapper.builder().build());
     assertThat(store.report(receipt.reportId()).orElseThrow().outcome()).isEqualTo(report);
-    outbox.deliver(plan, report, clock.instant().plusSeconds(1));
+    outbox.deliver(plan, null, report, clock.instant().plusSeconds(1));
     assertThat(outbox.queued("p")).isEqualTo(2);
+  }
+
+  private static final List<String> PEOPLE = List.of("ann", "ben", "cat");
+
+  /** A schedule that computes one report per person, all of whom have an address. */
+  private ReportSchedule perRecipient(ReportScheduler node) {
+    var directory = new JdbcUserDirectory(jdbc);
+    for (String user : PEOPLE) {
+      directory.record(
+          new UserProfile(
+              new Scope("t", "w", user, Set.of("analyst"), Map.of(), 1),
+              user,
+              user + "@example.org",
+              clock.instant()));
+    }
+    return node.register(
+        new ReportSchedule(
+            "p",
+            "周报",
+            new Scope("t", "w", "owner", Set.of("analyst"), Map.of(), 1),
+            "weekly-business-report",
+            "0 0 9 * * MON",
+            "UTC",
+            Map.of(),
+            List.of(),
+            true,
+            clock.instant().minusSeconds(7200),
+            List.of(Channel.EMAIL),
+            PEOPLE,
+            ReportSchedule.Basis.RECIPIENT,
+            List.of()));
+  }
+
+  private ReportScheduler node(ReportRunner runner) {
+    return node(clock, runner);
+  }
+
+  private ReportScheduler node(Clock time, ReportRunner runner) {
+    return new ReportScheduler(
+        time, runner, outbox(), new JdbcReportStore(jdbc, JsonMapper.builder().build()));
+  }
+
+  private static ReportOutcome good(String member) {
+    return new ReportOutcome(true, "周报", member + " 的数字", "HIGH", List.of(), "access-" + member);
+  }
+
+  private List<String> mails() {
+    return jdbc.sql("SELECT recipients||':'||body FROM report_outbox ORDER BY id")
+        .query(String.class)
+        .list();
+  }
+
+  @Test
+  void oneWithheldReportHoldsBackNobodyElseAndItsRecheckReachesOnlyItsRecipient() {
+    var fixed = new java.util.concurrent.atomic.AtomicBoolean();
+    var node =
+        node((s, member) -> {
+          if ("ben".equals(member) && !fixed.get()) {
+            return new ReportOutcome(false, "周报", "ben 的原文", "LOW", List.of("ben 的 123 不一致"));
+          }
+          if ("cat".equals(member)) {
+            throw new IllegalStateException("cat 的明细");
+          }
+          return good(String.valueOf(member));
+        });
+    perRecipient(node);
+    var run = node.tick().getFirst();
+    assertThat(run.status()).isEqualTo(Delivery.Status.DELIVERED);
+    assertThat(run.reportId()).isNull();
+    assertThat(run.recipients())
+        .extracting(r -> r.user() + ":" + r.state())
+        .containsExactly("ann:DELIVERED", "ben:WITHHELD", "cat:FAILED");
+    assertThat(node.deliveries("p")).containsExactly(run);
+    assertThat(mails()).containsExactly("ann@example.org:ann 的数字");
+    // 创建者能看到进度，但看不到收件人的数字和原始报错
+    assertThat(run.toString()).doesNotContain("123", "明细", "的数字");
+
+    var owner = new Scope("t", "w", "owner", Set.of("analyst"), Map.of(), 1);
+    var admin = new Scope("t", "w", "admin", Set.of("admin"), Map.of(), 3);
+    var reviews = new ReportReviews(jdbc, JsonMapper.builder().build(), node, clock);
+    assertThat(reviews.list(owner).getFirst().toString()).doesNotContain("原文", "123");
+    var item = reviews.list(admin).getFirst();
+    assertThat(item.recipient()).isEqualTo("ben");
+    assertThat(item.body()).isEqualTo("ben 的原文");
+    fixed.set(true);
+    assertThat(reviews.decide(admin, item.id(), true, "重算")).containsEntry("state", "DELIVERED");
+    assertThat(mails()).containsExactly("ann@example.org:ann 的数字", "ben@example.org:ben 的数字");
+    assertThat(node.tick()).isEmpty();
+    assertThat(node.deliveries("p").getFirst().recipients().get(1).state())
+        .isEqualTo(RecipientRun.State.DELIVERED);
+    assertThat(node.deliveries("p")).hasSize(1);
+    assertThat(mails()).hasSize(2);
+  }
+
+  @Test
+  void anInterruptedRunContinuesWithThoseWhoAreLeft() {
+    class Killed extends Error {
+      private static final long serialVersionUID = 1L;
+    }
+    var dying =
+        node((s, member) -> {
+          if ("ben".equals(member)) {
+            throw new Killed();
+          }
+          return good(String.valueOf(member));
+        });
+    perRecipient(dying);
+    assertThatThrownBy(dying::tick).isInstanceOf(Killed.class);
+    assertThat(mails()).hasSize(1);
+
+    // 其他节点立即处理未开始的收件人，正在处理的那位等到确认中断后再接手
+    ReportRunner healthy = (s, member) -> good(String.valueOf(member));
+    node(healthy).tick();
+    assertThat(mails()).containsExactly("ann@example.org:ann 的数字", "cat@example.org:cat 的数字");
+    assertThat(node(healthy).deliveries("p").getFirst().status())
+        .isEqualTo(Delivery.Status.RUNNING);
+    var later = Clock.offset(clock, java.time.Duration.ofMinutes(16));
+    node(later, healthy).tick();
+    node(later, healthy).tick();
+    assertThat(mails()).hasSize(3).last().isEqualTo("ben@example.org:ben 的数字");
+    assertThat(node(healthy).deliveries("p"))
+        .singleElement()
+        .satisfies(d -> assertThat(d.status()).isEqualTo(Delivery.Status.DELIVERED));
+  }
+
+  @Test
+  void aNodeThatWasOvertakenDoesNotSendAgain() {
+    var store = new JdbcReportStore(jdbc, JsonMapper.builder().build());
+    var later = Clock.offset(clock, java.time.Duration.ofMinutes(16));
+    ReportRunner quick = (s, member) -> good(String.valueOf(member));
+    var slow =
+        node((s, member) -> {
+          if ("ann".equals(member)) {
+            node(later, quick).tick();
+          }
+          return good(String.valueOf(member));
+        });
+    perRecipient(slow);
+    slow.tick();
+    assertThat(mails()).hasSize(3).doesNotHaveDuplicates();
+    assertThat(store.history("p").getFirst().recipients())
+        .allMatch(r -> r.state() == RecipientRun.State.DELIVERED);
   }
 
   @Test
@@ -427,7 +583,7 @@ class OperationsTest {
     var failed =
         new ReportScheduler(
             clock,
-            s -> new ReportOutcome(false, "周报", "待校验正文", "LOW", List.of("数字不一致")),
+            (s, m) -> new ReportOutcome(false, "周报", "待校验正文", "LOW", List.of("数字不一致")),
             outbox,
             store);
     failed.register(
@@ -443,6 +599,8 @@ class OperationsTest {
             true,
             clock.instant(),
             List.of(Channel.EMAIL),
+            List.of(),
+            ReportSchedule.Basis.OWNER,
             List.of()));
     failed.runNow("p");
     var reviews = new ReportReviews(jdbc, json, scheduler(), clock);

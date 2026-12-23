@@ -1792,6 +1792,12 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "recipients" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecipientRun"
+            },
+            "type" : "array"
+          },
           "reportId" : {
             "type" : "string"
           },
@@ -1799,7 +1805,7 @@
             "type" : "string"
           },
           "status" : {
-            "enum" : [ "DELIVERED", "WITHHELD", "FAILED" ],
+            "enum" : [ "RUNNING", "DELIVERED", "WITHHELD", "FAILED" ],
             "type" : "string"
           }
         },
@@ -2898,6 +2904,9 @@
             "type" : "string"
           },
           "owner" : {
+            "type" : "string"
+          },
+          "recipient" : {
             "type" : "string"
           },
           "reviewer" : {
@@ -4280,6 +4289,9 @@
       },
       "NewSchedule" : {
         "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
           "channels" : {
             "items" : {
               "type" : "string"
@@ -5086,6 +5098,24 @@
         },
         "type" : "object"
       },
+      "RecipientRun" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "reportId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "PENDING", "RUNNING", "DELIVERED", "WITHHELD", "SKIPPED", "FAILED" ],
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RefreshView" : {
         "properties" : {
           "automatic" : {
@@ -5567,6 +5597,12 @@
       },
       "ScheduleView" : {
         "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "canApprove" : {
+            "type" : "boolean"
+          },
           "channels" : {
             "items" : {
               "type" : "string"
@@ -5605,6 +5641,12 @@
           },
           "skill" : {
             "type" : "string"
+          },
+          "unapproved" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "variables" : {
             "additionalProperties" : { },
@@ -12934,6 +12976,32 @@
         "tags" : [ "schedule-controller" ]
       }
     },
+    "/api/v1/schedules/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
     "/api/v1/schedules/{id}/deliveries" : {
       "get" : {
         "operationId" : "deliveries",
@@ -13040,6 +13108,32 @@
         "responses" : {
           "204" : {
             "description" : "No Content"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
+    "/api/v1/schedules/{id}/per-recipient" : {
+      "post" : {
+        "operationId" : "perRecipient",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
           }
         },
         "tags" : [ "schedule-controller" ]

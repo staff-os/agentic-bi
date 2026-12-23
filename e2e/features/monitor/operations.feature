@@ -38,3 +38,16 @@ Feature: File sources and weekly reports
       | theme |
       | light |
       | dark  |
+
+  @report-recipient
+  Scenario: Each recipient opens only their own weekly report
+    Given I am signed in as "sam"
+    When I schedule the weekly report "分大区周报" by "大区" for "alice" and "bob"
+    And I run the weekly report "分大区周报"
+    Then the run of "分大区周报" should list these recipients without a report I can open:
+      | user  | state  |
+      | alice | 已入队 |
+      | bob   | 已入队 |
+    And the page should have no "AA" accessibility violations
+    And "alice" should see "华东" but not "华南" from the link of "alice"'s report
+    And "bob" should see "华南" but not "华东" from the link of "alice"'s report

@@ -252,7 +252,7 @@ Java 后端统一收拢在 `backend/` 目录下，按架构边界划分为 6 个
 
 1. 在「企业 → 数据源 → 新建数据源 → Excel / CSV 上传」导入 CSV（UTF-8 或 GBK）或 Excel 文件，多个工作表时可选择其一。第一行写列名，日期使用 `YYYY-MM-DD`，带时间时使用 `YYYY-MM-DD HH:mm:ss`。在 `uploaded_data` 预览后新建数据集。
 2. 确认业务域、时间列、维度、密级和指标，发布后在问数工作台用 `@` 选中该数据集。归因会校验指标来源并从可查询的维度中选择拆解方向。
-3. 在「我的 → 我的订阅 → 经营周报」选择摘要或维度拆解，设置指标、时间、渠道和收件人。可立即运行、暂停、恢复、删除，并按渠道查看投递状态、重试失败的消息。**周报以创建者权限生成一份报告，收件人会看到相同内容。** 看板订阅和指标告警仍按收件人分别计算。
+3. 在「我的 → 我的订阅 → 经营周报」选择摘要或维度拆解，设置指标、时间、渠道和收件人。可立即运行、暂停、恢复、删除，并按渠道查看投递状态、重试失败的消息。**新建的周报默认按每位收件人自己的数据权限生成，也可以选择按创建者权限生成同一份。升级前的任务维持后者，可在列表中切换。** 看板订阅和指标告警仍按收件人分别计算。
 4. 需要实际发信时配置 `BI_SMTP_HOST`、`BI_SMTP_FROM` 等变量。未配置时邮件留在发件箱。启用前请检查历史待发记录并停用同一发件箱的外部中继。推送到企业消息渠道需由部署人员绑定机器人并设置访问地址，见[企业消息](docs/design/phase-four.md#企业消息)。
 
 已有文件可以在数据源详情中追加或覆盖，也可以从管理员指定的目录定期刷新。经营周报未通过审查时，管理员可在「我的订阅 → 经营周报 → 人工复核」查看原因、驳回或批准重新生成。待确认的归因计划支持跨实例领取和重启后继续确认。
@@ -286,6 +286,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `bi.security.staffos.gateway-url` / `BI_SECURITY_STAFFOS_GATEWAY_URL` | 内部网关地址（如 `http://platform-gateway:20000`） |
 | `bi.security.staffos.product-key` / `BI_SECURITY_STAFFOS_PRODUCT_KEY` | 校验用户授权的产品标识（默认 `bi`） |
 | `bi.security.staffos.cache-ttl` / `BI_SECURITY_STAFFOS_CACHE_TTL` | 已校验会话上下文的短期缓存时长（默认 `15s`） |
+| `bi.reports.mail-domains` / `BI_REPORT_MAIL_DOMAINS` | 周报可以发往的站外邮箱域名，逗号分隔。只用于按创建者权限生成的周报，且须由管理员批准。不设置则只能发给有账号的用户 |
 | `bi.platform.shared-editor` / `BI_PLATFORM_SHARED_EDITOR` | 多租户共用部署时，唯一可以修改共用指标的租户。不设置则任一租户的数据管理员都能改，改动影响所有租户，见[租户归属](docs/design/tenant-ownership.md) |
 | `bi.platform.demo.enabled` / `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`，演示/验收环境可设为 `true`） |
 

@@ -36,7 +36,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 经营周报的多渠道投递。机器人和 SMTP 均为回环地址上的替身。 */
+/** 按创建者权限生成的经营周报的多渠道投递。机器人和 SMTP 均为回环地址上的替身。 */
 class ReportPushApiTest extends ApiTestSupport {
   private static final String BASE = "/api/v1/schedules";
   private static final String OK = "{\"errcode\":0,\"code\":0}";
@@ -161,7 +161,7 @@ class ReportPushApiTest extends ApiTestSupport {
   void oneRunReachesEveryChannelOnceAndTheLinkOpensTheFullReport() throws Exception {
     String sam = token("sam");
     String plan =
-        create(sam, "['email','wecom','dingtalk','feishu']", "['ops@example.org']", "['sam']");
+        create(sam, "['email','wecom','dingtalk','feishu']", "['sam@example.com']", "['sam']");
     REJECTING.add("dingtalk/sam");
     String run = body(as(post(BASE + "/" + plan + "/run"), sam));
     assertThat((String) JsonPath.read(run, "$.status")).isEqualTo("DELIVERED");
@@ -176,7 +176,7 @@ class ReportPushApiTest extends ApiTestSupport {
     assertThat(wecom).contains("推送周报", "GMV", "查看完整周报：" + link);
     assertThat(text("feishu/sam", "/content/text")).isEqualTo(wecom);
     assertThat(MAILS).hasSize(1);
-    assertThat(MAILS.getFirst()).contains("RCPT TO:<ops@example.org>").doesNotContain(link);
+    assertThat(MAILS.getFirst()).contains("RCPT TO:<sam@example.com>").doesNotContain(link);
     assertThat(states(sam, plan))
         .containsEntry("EMAIL", "SENT")
         .containsEntry("WECOM", "SENT")
@@ -255,7 +255,7 @@ class ReportPushApiTest extends ApiTestSupport {
     String ada = token("ada");
     String plan = create(sam, "['wecom','feishu']", "[]", "['sam']");
     reports.withhold(
-        plan, Instant.now(), new ReportOutcome(false, "周报", "待审原文", "LOW", List.of("缺少依据")));
+        plan, Instant.now(), null, new ReportOutcome(false, "周报", "待审原文", "LOW", List.of("缺少依据")));
     queue.dispatch();
     assertThat(PUSHED).isEmpty();
     List<String> pending =
@@ -304,7 +304,7 @@ class ReportPushApiTest extends ApiTestSupport {
                 post(BASE),
                 sam,
                 q(
-                    "{'name':'旧版','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['ops@example.org']}")));
+                    "{'name':'旧版','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['sam@example.com'],'basis':'owner'}")));
     assertThat((List<String>) JsonPath.read(old, "$.channels")).containsExactly("email");
     assertThat((List<String>) JsonPath.read(old, "$.members")).isEmpty();
     String plan = JsonPath.read(old, "$.id");
@@ -315,7 +315,7 @@ class ReportPushApiTest extends ApiTestSupport {
 
   private String request(String channels, String emails, String members) {
     return q(
-        "{'name':'推送周报','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv'],'title':'推送周报'},'channels':"
+        "{'name':'推送周报','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv'],'title':'推送周报'},'basis':'owner','channels':"
             + channels
             + ",'recipients':"
             + emails

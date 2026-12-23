@@ -224,6 +224,8 @@ class AccountApiTest extends ApiTestSupport {
                 true,
                 clock.instant(),
                 List.of(),
+                List.of(),
+                ReportSchedule.Basis.OWNER,
                 List.of()));
     try {
       assertThat(scheduler.runNow(plan.id()).detail()).contains("创建人的账号已停用");

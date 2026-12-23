@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MailStatus } from './api'
 import type { Recipient } from './monitor'
-import { byChannel, channelLabel, reportTarget, targetProblem } from './reports'
+import { byChannel, channelLabel, decisionText, reportTarget, targetProblem } from './reports'
 
 const message = (id: number, channel: string, state: string): MailStatus => ({
   id,
@@ -49,6 +49,21 @@ describe('weekly report delivery', () => {
     expect(targetProblem(['wecom', 'feishu'], ['sam', 'bob'], people)).toBe(
       '部分接收人未绑定飞书，请调整接收人或渠道',
     )
+  })
+
+  it('needs accounts that every channel reaches when each recipient gets their own', () => {
+    const some = [...people, { user: 'eve', name: '新同事', email: false, routes: [] }]
+    expect(targetProblem(['email'], [], some, 'recipient')).toBe('请选择接收人')
+    expect(targetProblem(['email'], ['bob', 'eve'], some, 'recipient')).toBe(
+      'eve 没有邮箱，请调整接收人或渠道',
+    )
+    expect(targetProblem(['email', 'wecom'], ['sam', 'bob'], some, 'recipient')).toBeNull()
+    expect(targetProblem(['wecom'], ['eve'], some, 'recipient')).toContain('未绑定企业微信')
+  })
+
+  it('says what became of a review', () => {
+    expect(decisionText('RUNNING')).toBe('已批准，正在重新生成')
+    expect(decisionText('REJECTED')).toBe('已驳回，周报未发送')
   })
 
   it('reads the report a link asks for', () => {

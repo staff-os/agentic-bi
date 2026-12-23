@@ -4,13 +4,16 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.monitor.Channel;
 import io.staffos.scheduler.DeliveryChannel;
+import io.staffos.scheduler.RecipientRun;
 import io.staffos.scheduler.ReportOutcome;
 import io.staffos.scheduler.ReportSchedule;
+import io.staffos.scheduler.ReportScheduler;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,8 +41,12 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
 
   @Override
   @Transactional
-  public Receipt deliver(ReportSchedule schedule, ReportOutcome outcome, Instant firedAt) {
-    String report = reports.save(schedule.id(), firedAt, outcome);
+  public Receipt deliver(
+      ReportSchedule schedule, @Nullable String member, ReportOutcome outcome, Instant firedAt) {
+    String report = reports.save(schedule.id(), firedAt, member, outcome);
+    if (member != null) {
+      return own(schedule, member, outcome, report, firedAt);
+    }
     List<String> queued = new ArrayList<>();
     List<String> notes = new ArrayList<>();
     for (Channel c : schedule.channels()) {
@@ -73,6 +80,47 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
             : "已提交发件箱：" + String.join("、", queued) + left);
   }
 
+  /** A member's own report goes to that member only, on every channel that reaches them. */
+  private Receipt own(
+      ReportSchedule schedule,
+      String member,
+      ReportOutcome outcome,
+      String report,
+      Instant firedAt) {
+    String tenant = schedule.owner().tenant();
+    List<String> queued = new ArrayList<>();
+    List<String> notes = new ArrayList<>();
+    for (Channel c : schedule.channels()) {
+      String why = recipients.problem(tenant, member, c);
+      if (why != null) {
+        notes.add(why + "，未投递" + c.label());
+        continue;
+      }
+      boolean mail = !c.external();
+      // Everybody bound to a shared robot reads its messages, so they must not carry figures.
+      boolean shared = !mail && recipients.sharesRobot(tenant, member, c);
+      outbox.enqueue(
+          new OutboxMail.Entry(
+              schedule.id(),
+              c,
+              mail ? null : tenant,
+              mail ? recipients.email(tenant, member) : member,
+              outcome.title(),
+              mail ? outcome.body() : shared ? member + " 的周报已生成，请登录智析 BI 查看。" : summary(outcome),
+              report));
+      queued.add(shared ? c.label() + "（多人共用机器人，只发提醒）" : c.label());
+    }
+    String left = String.join("，", notes);
+    if (queued.isEmpty()) {
+      throw new BiException(ErrorCode.CONFLICT, "没有可用的投递渠道：" + left);
+    }
+    String text = String.join("、", queued) + (left.isEmpty() ? "" : "；" + left);
+    reports.settle(
+        new ReportScheduler.Todo(schedule.id(), firedAt, member),
+        new RecipientRun(member, RecipientRun.State.DELIVERED, text, report));
+    return new Receipt(report, text);
+  }
+
   /** Every member gets the same text, so members who share a robot get one message. */
   private int push(
       ReportSchedule schedule,
@@ -83,8 +131,7 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
     String tenant = schedule.owner().tenant();
     Map<String, String> robots = new LinkedHashMap<>();
     for (String user : schedule.members()) {
-      String why =
-          recipients.pushReady() ? recipients.problem(tenant, user, channel) : "未配置站内链接的访问地址";
+      String why = recipients.problem(tenant, user, channel);
       if (why != null) {
         notes.add(user + " " + why + "，未投递" + channel.label());
         continue;

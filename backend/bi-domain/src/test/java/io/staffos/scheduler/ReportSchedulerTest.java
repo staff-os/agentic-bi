@@ -44,8 +44,8 @@ class ReportSchedulerTest {
   private final ReportScheduler scheduler =
       new ReportScheduler(
           clock,
-          s -> next.get(),
-          (s, o, at) -> {
+          (s, m) -> next.get(),
+          (s, m, o, at) -> {
             sent.add(s.id() + ":" + o.title());
             runs.add(at);
             return new DeliveryChannel.Receipt("rep_1", "已入队");
@@ -69,6 +69,8 @@ class ReportSchedulerTest {
         true,
         created,
         List.of(Channel.EMAIL),
+        List.of(),
+        ReportSchedule.Basis.OWNER,
         List.of());
   }
 
@@ -117,10 +119,10 @@ class ReportSchedulerTest {
     ReportScheduler broken =
         new ReportScheduler(
             clock,
-            s -> {
+            (s, m) -> {
               throw new IllegalStateException("warehouse down");
             },
-            (s, o, at) -> new DeliveryChannel.Receipt(null, ""));
+            (s, m, o, at) -> new DeliveryChannel.Receipt(null, ""));
     broken.register(weekly("s4", at(14, 10, 0)));
     assertThat(broken.runNow("s4").status()).isEqualTo(Delivery.Status.FAILED);
     assertThat(broken.deliveries("s4")).hasSize(1);
@@ -142,6 +144,8 @@ class ReportSchedulerTest {
             false,
             paused.createdAt(),
             List.of(Channel.EMAIL),
+            List.of(),
+            ReportSchedule.Basis.OWNER,
             List.of()));
     now.set(at(21, 12, 0));
     assertThat(scheduler.tick()).isEmpty();
@@ -159,6 +163,8 @@ class ReportSchedulerTest {
                     true,
                     at(1, 0, 0),
                     List.of(Channel.EMAIL),
+                    List.of(),
+                    ReportSchedule.Basis.OWNER,
                     List.of())))
         .hasMessageContaining("cron");
   }

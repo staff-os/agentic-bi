@@ -88,6 +88,9 @@ bi:
       - 100.100.100.200
     max-tables: 5000
     preview-rows: 50
+  reports:
+    # Domains of addresses without an account that weekly reports may go to, after an admin approves.
+    mail-domains: ${BI_REPORT_MAIL_DOMAINS:}
   platform:
     timezone: Asia/Shanghai
     fiscal-start-month: 4
