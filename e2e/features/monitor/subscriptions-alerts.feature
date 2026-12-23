@@ -39,6 +39,18 @@ Feature: Subscriptions, alerts and messages
     And I follow "分析原因" in the message "【告警】E2E GMV 周环比 · 华东"
     Then I should see an analysis plan running automatically
 
+  @attribution-alert @alert-analysis
+  Scenario: An alert can say why the metric moved
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new alert "E2E 自动分析" on "GMV" split by "大区" when it drops more than "5" percent
+    And I ask the alert to analyze what it finds
+    And I save the alert
+    And I run "E2E 自动分析" now
+    Then I should be told "「E2E 自动分析」检查完成：触发 1 人"
+    When I open the messages
+    Then the message "【告警】E2E 自动分析 · 华东" should show "同期发生，待核实：「直播推流平台故障" but not "主要原因"
+
   @alert-conditions
   Scenario: An alert with several conditions says which of them held
     Given I am signed in as "alice"

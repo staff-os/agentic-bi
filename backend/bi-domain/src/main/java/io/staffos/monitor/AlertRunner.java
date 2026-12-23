@@ -28,18 +28,31 @@ final class AlertRunner {
 
   private final AlertEvaluator evaluator;
   private final Deliverer deliverer;
+  private volatile @Nullable AlertAnalyses analyses;
 
   AlertRunner(AlertEvaluator evaluator, Deliverer deliverer) {
     this.evaluator = evaluator;
     this.deliverer = deliverer;
   }
 
+  void use(AlertAnalyses automatic) {
+    this.analyses = automatic;
+  }
+
+  /**
+   * Runs a rule.
+   *
+   * @param late whether the data may be incomplete; figures are sent with a warning, not analyzed
+   */
   RunOutcome run(
       MonitorItem item,
       Function<String, UserProfile> recipients,
       LocalDate today,
-      List<MessageBlock> footer) {
+      List<MessageBlock> footer,
+      boolean late) {
     AlertSpec spec = (AlertSpec) item.spec();
+    AlertAnalyses automatic = analyses;
+    AlertAnalyses.Batch batch = automatic == null ? null : automatic.batch(spec, late);
     List<RecipientResult> results = new ArrayList<>();
     for (String user : spec.recipients()) {
       UserProfile p;
@@ -49,7 +62,7 @@ final class AlertRunner {
         results.add(new RecipientResult(user, Status.SKIPPED, e.getMessage()));
         continue;
       }
-      results.add(check(item, spec, p, today, footer));
+      results.add(check(item, spec, p, today, footer, batch));
     }
     RunOutcome out = RunOutcome.of(results, true);
     boolean unjudged =
@@ -60,7 +73,12 @@ final class AlertRunner {
   }
 
   private RecipientResult check(
-      MonitorItem item, AlertSpec spec, UserProfile p, LocalDate today, List<MessageBlock> footer) {
+      MonitorItem item,
+      AlertSpec spec,
+      UserProfile p,
+      LocalDate today,
+      List<MessageBlock> footer,
+      AlertAnalyses.@Nullable Batch batch) {
     Outcome o;
     try {
       o = evaluator.evaluate(spec, p.scope(), today);
@@ -81,6 +99,12 @@ final class AlertRunner {
       String key =
           "alert:" + item.id() + ":" + o.start() + ":" + (c.member() == null ? "*" : c.member());
       String title = "【告警】" + item.name() + (c.member() == null ? "" : " · " + c.member());
+      List<MessageBlock> more = new ArrayList<>();
+      MessageBlock why = batch == null ? null : batch.block(p, o, c);
+      if (why != null) {
+        more.add(why);
+      }
+      more.addAll(footer);
       deliverer.deliver(
           p,
           spec.channels(),
@@ -88,7 +112,7 @@ final class AlertRunner {
           item.id(),
           key,
           title,
-          withFooter(body(item, spec, o, c), footer));
+          withFooter(body(item, spec, o, c), more));
       names.add(describe(spec, o.metric(), c));
     }
     String unjudged = unjudged(o);

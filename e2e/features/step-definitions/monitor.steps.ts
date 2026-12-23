@@ -158,6 +158,10 @@ When(
   },
 )
 
+When('I ask the alert to analyze what it finds', async function (this: BiWorld) {
+  await this.page.getByRole('dialog').getByLabel('触发后自动分析原因').check()
+})
+
 When('I try the alert', async function (this: BiWorld) {
   await this.page.getByRole('dialog').getByRole('button', { name: '试运行' }).click()
 })

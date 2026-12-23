@@ -55,7 +55,8 @@ public final class MonitorCodec {
           "time",
           "recipients",
           "channels",
-          "readiness");
+          "readiness",
+          "analyze");
   private static final Set<String> READINESS_KEYS = Set.of("wait", "maxHours", "onTimeout");
   private static final Set<String> CADENCE_KEYS = Set.of("every", "days", "day", "time");
   private static final Set<String> CONDITION_KEYS =
@@ -120,6 +121,10 @@ public final class MonitorCodec {
         g.items().forEach(c -> condition(items.addObject(), c));
       }
       n.put("time", hhmm(a.time()));
+      if (a.analyze()) {
+        // 未启用时不写，已有规则的存储格式不变。
+        n.put("analyze", true);
+      }
     }
     strings(n.putArray("recipients"), spec.recipients());
     strings(
@@ -242,7 +247,19 @@ public final class MonitorCodec {
         time(n, "time"),
         list(n.path("recipients"), "recipients"),
         channels(n.path("channels")),
-        readiness(n.path("readiness")));
+        readiness(n.path("readiness")),
+        flag(n, "analyze"));
+  }
+
+  private static boolean flag(JsonNode n, String field) {
+    JsonNode v = n.path(field);
+    if (v.isMissingNode() || v.isNull()) {
+      return false;
+    }
+    if (!v.isBoolean()) {
+      throw invalid(field, "「" + field + "」只能是 true 或 false");
+    }
+    return v.asBoolean();
   }
 
   /** Missing means the item predates readiness and never waits. */

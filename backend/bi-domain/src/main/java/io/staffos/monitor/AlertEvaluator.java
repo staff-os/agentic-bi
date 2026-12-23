@@ -105,8 +105,10 @@ final class AlertEvaluator {
    * @param metric the metric column (label, unit, format)
    * @param start first day of the period
    * @param end last day of the period
+   * @param masked whether the split values are masked, so they cannot be used to query again
    */
-  record Outcome(List<Check> checks, OutputColumn metric, LocalDate start, LocalDate end) {
+  record Outcome(
+      List<Check> checks, OutputColumn metric, LocalDate start, LocalDate end, boolean masked) {
     List<Check> fired() {
       return checks.stream().filter(Check::fired).toList();
     }
@@ -187,7 +189,8 @@ final class AlertEvaluator {
               : findings.stream().anyMatch(Finding::met);
       checks.add(new Check(member == null ? null : String.valueOf(raw), value, findings, fired));
     }
-    return new Outcome(checks, metric, period[0], period[1]);
+    boolean masked = member != null && !r.lineage().maskedFields().isEmpty();
+    return new Outcome(checks, metric, period[0], period[1], masked);
   }
 
   private Map<@Nullable Object, Judgement> judge(

@@ -568,6 +568,33 @@ class AgentServiceTest {
   }
 
   @Test
+  void anAlertIsExplainedWithoutASessionAndEventsStayUnverified() {
+    int sessions = F.agent.sessions(alice).size();
+    SkillRun run =
+        F.agent.attribute("gmv", "last_week", "wow", Map.of("area", List.of("华东")), alice);
+    assertThat(run.review().passed()).isTrue();
+    // 与会话中的归因同一口径，只是不把同期事件写成原因。
+    assertThat(run.report().conclusion())
+        .contains("GMV", "变化集中在「", "「直播」", "同期发生，待核实：「直播推流平台故障")
+        .doesNotContain("主要原因", "可能原因");
+    assertThat(run.report().evidence())
+        .allMatch(e -> e.period() == null || e.period().start().getDayOfWeek().getValue() == 1);
+    assertThat(F.agent.sessions(alice)).hasSize(sessions);
+  }
+
+  @Test
+  void anAlertIsExplainedWithTheRecipientsOwnRows() {
+    Scope south = DemoModel.analyst("south", "华南");
+    SkillRun all = F.agent.attribute("gmv", "last_week", "wow", Map.of(), alice);
+    SkillRun run = F.agent.attribute("gmv", "last_week", "wow", Map.of(), south);
+    assertThat(all.report()).isNotNull();
+    // 华南没有明显变化：停在第一步，没有结论，也看不到华东的事件。
+    assertThat(run.report()).isNull();
+    assertThat(run.review()).isNull();
+    assertThat(run.nodes().toString()).contains("变化不显著").doesNotContain("直播推流平台故障");
+  }
+
+  @Test
   void eventsReplayFromAnySequenceNumber() {
     String sid = F.agent.createSession(alice, "回放").id();
     List<SessionEvent> live = new ArrayList<>();

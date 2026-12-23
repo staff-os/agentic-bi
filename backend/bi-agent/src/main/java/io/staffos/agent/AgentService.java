@@ -17,10 +17,8 @@ import io.staffos.agent.nlq.Suggestions;
 import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.plan.PlanExecutor;
-import io.staffos.agent.plan.PlanListener;
 import io.staffos.agent.plan.Planner;
 import io.staffos.agent.plan.TaskGraph;
-import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.ToolOutput;
@@ -740,10 +738,17 @@ public final class AgentService {
                 ? reportVariables(variables, scope)
                 : variables);
     Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
-    executor.run(graph, outputs, scope, null, NO_OP);
+    executor.run(graph, outputs, scope, null, PlanRunner.SILENT);
     AnalysisReport report = PlanRunner.report(outputs);
     ReviewResult review = report == null ? null : reviewer.review(report);
     return new SkillRun(graph.id(), graph.nodes(), report, review);
+  }
+
+  /** 按告警规则归因，不经过会话；以 {@code scope} 的权限取数。 */
+  public SkillRun attribute(
+      String metric, String range, String compare, Map<String, List<String>> where, Scope scope) {
+    return new UnattendedAttribution(semantics, queries, planning, skills, executor, reviewer)
+        .run(metric, range, compare, where, scope);
   }
 
   private void error(String sessionId, BiException e) {
@@ -759,19 +764,4 @@ public final class AgentService {
             e.details()));
     events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
   }
-
-  private static final PlanListener NO_OP =
-      new PlanListener() {
-        @Override
-        public void started(TaskNode node) {}
-
-        @Override
-        public void done(TaskNode node, ToolOutput output) {}
-
-        @Override
-        public void failed(TaskNode node, String error) {}
-
-        @Override
-        public void abandoned(List<String> nodeIds, String why) {}
-      };
 }

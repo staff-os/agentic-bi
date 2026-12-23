@@ -72,13 +72,19 @@ public final class WriteReportTool implements AnalysisTool {
     if (significant) {
       conclusion += composition;
     }
+    // 无人查看过程的告警分析只陈述同期事件，不判断它是否为原因。
+    boolean alert = "alert".equals(kind);
+    if (significant && (alert || eventsId == null)) {
+      conclusion += concentrated(drillTops);
+    }
     if (eventsId != null && significant) {
       Claim cause =
-          causeClaim(eventsId, eventsData, topByDimension, drillTops, drillIds, change, aligned);
+          alert
+              ? coincidence(eventsId, eventsData, change)
+              : causeClaim(
+                  eventsId, eventsData, topByDimension, drillTops, drillIds, change, aligned);
       claims.add(cause);
       conclusion += cause.text();
-    } else if (significant && !drillTops.isEmpty()) {
-      conclusion += "变化集中在「" + String.join("」「", drillTops) + "」。";
     }
     String title = "weekly".equals(kind) ? call.param("title", "经营周报") : "异动归因报告";
     AnalysisReport report = new AnalysisReport(title, conclusion, claims, evidence);
@@ -138,6 +144,37 @@ public final class WriteReportTool implements AnalysisTool {
     return names.size() == 1 ? "按算式拆开看，变化主要来自「" + joined + "」。" : "按算式拆开看，「" + joined + "」都有影响。";
   }
 
+  private static String concentrated(List<String> tops) {
+    return tops.isEmpty() ? "" : "变化集中在「" + String.join("」「", tops) + "」。";
+  }
+
+  private static List<Map<?, ?>> events(Map<String, Object> data) {
+    List<Map<?, ?>> events = new ArrayList<>();
+    if (data.get("events") instanceof List<?> raw) {
+      for (Object o : raw) {
+        if (o instanceof Map<?, ?> m) {
+          events.add(m);
+        }
+      }
+    }
+    return events;
+  }
+
+  /** 告警里的事件：最多列三项，一律写成待核实。故障不能解释上涨，不列出。 */
+  private static Claim coincidence(String eventsId, Map<String, Object> data, double change) {
+    List<String> names =
+        events(data).stream()
+            .filter(ev -> change < 0 || !"incident".equals(ev.get("type")))
+            .limit(3)
+            .map(ev ->
+                String.format(
+                    "「%s」（%s ~ %s，来源：%s）",
+                    ev.get("name"), ev.get("start"), ev.get("end"), ev.get("source")))
+            .toList();
+    String text = names.isEmpty() ? "没有找到同期的业务事件。" : "同期发生，待核实：" + String.join("、", names) + "。";
+    return new Claim(text, Claim.Kind.INFERENCE, List.of(), List.of(eventsId));
+  }
+
   /**
    * An event explains the change when, on every dimension its scope covers, the drill-down's top
    * value lies inside the scope, and it covers at least one drilled dimension. Dimensions the event
@@ -151,14 +188,7 @@ public final class WriteReportTool implements AnalysisTool {
       List<String> drillIds,
       double change,
       boolean aligned) {
-    List<Map<?, ?>> events = new ArrayList<>();
-    if (eventsData.get("events") instanceof List<?> raw) {
-      for (Object o : raw) {
-        if (o instanceof Map<?, ?> m) {
-          events.add(m);
-        }
-      }
-    }
+    List<Map<?, ?>> events = events(eventsData);
     List<String> cites = new ArrayList<>(drillIds);
     cites.add(eventsId);
     for (Map<?, ?> ev : events) {

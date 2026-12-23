@@ -52,6 +52,14 @@ public enum Grain {
     return compares;
   }
 
+  /**
+   * What a change of this period is measured against when the rule does not say; days repeat
+   * weekly.
+   */
+  String usual() {
+    return this == MONTH ? "mom" : "wow";
+  }
+
   History history() {
     return history;
   }

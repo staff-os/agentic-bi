@@ -69,6 +69,7 @@ public final class MonitorService implements DependentAssetProvider {
   private volatile Instant lastPurge = Instant.EPOCH;
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm");
   private volatile DataReadiness readiness = DataReadiness.ALWAYS;
+  private volatile @Nullable AnalysisLog analysisLog;
 
   public MonitorService(
       MonitorStore store,
@@ -98,6 +99,16 @@ public final class MonitorService implements DependentAssetProvider {
   /** Where scheduled sends learn whether their data is updated; by default it always is. */
   public void useReadiness(DataReadiness check) {
     this.readiness = check;
+  }
+
+  /**
+   * Lets alert rules that ask for it explain what they found.
+   *
+   * @param perDay automatic analyses each person gets a day
+   */
+  public void useAnalyst(AlertAnalyst analyst, AnalysisLog log, int perDay) {
+    this.analysisLog = log;
+    alerts.use(new AlertAnalyses(analyst, log, perDay, clock, zone));
   }
 
   /**
@@ -629,6 +640,10 @@ public final class MonitorService implements DependentAssetProvider {
     if (Duration.between(lastPurge, now).toHours() >= 1) {
       lastPurge = now;
       inbox.purge(now.minus(INBOX_KEEP));
+      AnalysisLog log = analysisLog;
+      if (log != null) {
+        log.purge(now.minus(INBOX_KEEP));
+      }
     }
     return ran;
   }
@@ -656,7 +671,7 @@ public final class MonitorService implements DependentAssetProvider {
     RunOutcome out;
     try {
       if (item.spec() instanceof AlertSpec) {
-        out = alerts.run(item, people, today(), footer);
+        out = alerts.run(item, people, today(), footer, late != null);
       } else {
         UserProfile owner = recipient(item.tenant(), item.owner());
         out = subscriptions.run(item, owner, people, firedAt, footer);

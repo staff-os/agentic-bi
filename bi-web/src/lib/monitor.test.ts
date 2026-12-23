@@ -233,6 +233,11 @@ describe('alerts', () => {
     })
     expect(alertForm('GMV', spec)).toMatchObject({ ...f, recipients: ['alice'] })
     expect(alertForm('GMV', { ...spec, readiness: undefined }).readiness.wait).toBe(false)
+    // 未启用自动分析时不写字段，已有规则的内容不变。
+    expect(spec).not.toHaveProperty('analyze')
+    const analyzed = alertSpec({ ...alertForm('GMV', spec), analyze: true })
+    expect(analyzed.analyze).toBe(true)
+    expect(alertForm('GMV', analyzed).analyze).toBe(true)
     const t = alertSpec({
       ...setCondition(f, 0, { kind: 'threshold', op: '>=', value: '1000' }),
       splitBy: '',

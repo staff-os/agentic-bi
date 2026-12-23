@@ -65,6 +65,8 @@ export type AlertSpec = AlertConditions & {
   recipients: string[]
   channels: ChannelKey[]
   readiness?: Readiness
+  /** Whether a fired alert is analyzed automatically; left out when it is not. */
+  analyze?: boolean
 }
 
 export type MonitorSpec = SubscriptionSpec | AlertSpec
@@ -434,6 +436,7 @@ export interface AlertForm {
   recipients: string[]
   channels: ChannelKey[]
   readiness: Readiness
+  analyze: boolean
 }
 
 /** A change condition: down more than 10% against the period's usual comparison. */
@@ -479,6 +482,7 @@ export function newAlert(metric: string, me: string): AlertForm {
     recipients: [me],
     channels: ['inbox'],
     readiness: DEFAULT_READINESS,
+    analyze: false,
   }
 }
 
@@ -503,6 +507,7 @@ export function alertForm(name: string, a: AlertSpec): AlertForm {
     recipients: a.recipients,
     channels: a.channels,
     readiness: a.readiness ?? NO_WAIT,
+    analyze: a.analyze ?? false,
   }
 }
 
@@ -633,6 +638,7 @@ export function alertSpec(f: AlertForm): AlertSpec {
     readiness: f.readiness,
   }
   if (f.splitBy) spec.splitBy = f.splitBy
+  if (f.analyze) spec.analyze = true
   return spec
 }
 

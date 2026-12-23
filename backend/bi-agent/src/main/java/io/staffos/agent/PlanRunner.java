@@ -267,4 +267,20 @@ final class PlanRunner {
       }
     };
   }
+
+  /** 不在会话中执行时没有进度可通知。 */
+  static final PlanListener SILENT =
+      new PlanListener() {
+        @Override
+        public void started(TaskNode node) {}
+
+        @Override
+        public void done(TaskNode node, ToolOutput output) {}
+
+        @Override
+        public void failed(TaskNode node, String error) {}
+
+        @Override
+        public void abandoned(List<String> nodeIds, String why) {}
+      };
 }
