@@ -80,6 +80,8 @@
 
 修改图谱辅助问数、`CatalogGraph` 或 `Discovery` 的候选时，回归 GraphAssistTest、QuestionEvaluationTest（核对 `graph.md`）、PhaseThreeApiTest、@graph-assist、@hints 和 @metric-access。问句还有没读懂的话时，图谱只能删减原选项，不得新增或提前。影子模式须保留原回复，`graph-questions.txt` 不得按结果修改。见[图谱辅助问数](docs/design/graph-assist.md)。
 
+修改图谱辅助归因、事件召回、指标构成或报告结论时，回归 AttributionGraphTest（核对 `attribution-eval.md`）、AgentServiceTest、MetricExpressionTest、AgentApiTest、OperationsTest、@graph-attribution、@auto-analysis、@plan-isolation 和 @attribution-alert。错误归因必须为 0，`AttributionCases` 的标注不得按结果修改。构成是算术关系，组成指标的事件只能写成待验证线索。生成计划和召回事件都经 `EventMatcher`，不得透露用户看不到的事件。见[图谱辅助归因](docs/design/graph-attribution.md)。
+
 修改向量语义建议时回归 SemanticHintIndexTest、HintResolverTest、QuestionEvaluationTest 和 @hints。真实向量对照只用隔离 H2 与本机回环服务，按[向量联合评测](docs/design/vector-hints.md)运行 @vector-hints 和核对 dense.md。
 
 修改向量模型时回归 EmbeddingApiTest、PhaseThreeApiTest、ModelApiTest 和 @embedding。常规浏览器回归用本地替身。真实服务联调使用隔离元数据库和演示目录，核对返回维度、实际检索引擎和访问范围。

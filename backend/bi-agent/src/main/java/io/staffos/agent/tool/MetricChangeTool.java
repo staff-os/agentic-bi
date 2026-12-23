@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Compares a metric with its comparison period. Additive metrics change by ratio; ratio metrics
+ * Compares a metric with its comparison period. Metrics change by ratio, except percentages, which
  * change by difference (percentage points). Below the threshold the change is "not significant"
  * and, when the step asks for it, the plan stops there.
  */
@@ -57,10 +57,17 @@ public final class MetricChangeTool implements AnalysisTool {
     OutputColumn mcol =
         r.columns().stream().filter(c -> c.name().equals(metric)).findFirst().orElseThrow();
     String format = mcol.format() == null ? "number" : mcol.format();
-    boolean points = row.containsKey(metric + "_" + compare + "_diff");
+    boolean diff = row.containsKey(metric + "_" + compare + "_diff");
+    // 不可加的指标不都是百分比，客单价、去重人数仍按比例比较。
+    boolean points = diff && "percent".equals(format);
     double current = num(row.get(metric));
     double previous = num(row.get(metric + "_" + compare + "_prev"));
-    double change = num(row.get(metric + "_" + compare + (points ? "_diff" : "")));
+    double change =
+        points
+            ? num(row.get(metric + "_" + compare + "_diff"))
+            : diff
+                ? previous == 0 ? 0 : (current - previous) / Math.abs(previous)
+                : num(row.get(metric + "_" + compare));
     boolean significant = Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
     String changeText = points ? Fmt.points(change) : Fmt.change(change);

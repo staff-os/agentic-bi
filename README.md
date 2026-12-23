@@ -156,7 +156,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 - **双栏研报工作台**：左侧安静对话流 + 零遮挡停靠式输入栏（支持 `@` 限定最多 3 份有可用指标的数据集、按会话切换问数模型）；右侧可收起研报画布（`归因研报` / `明细数据` / `口径溯源`），集成三层渐进式 `CaliberLineageView`（指标口径与权限时间边界 → 字段级物理表列溯源 → 分步链路与折叠编译 SQL）。移动端（`≤ 760px` / `≤ 1120px`）自动适配抽屉导航与对话/研报切换。
 - **对话分流与图谱辅助问数**：寒暄、帮助、数据发现与口径咨询直接返回对话与目录卡片，不执行查询；混合请求单轮完成并只结束一次。未说清指标时，[图谱辅助问数](docs/design/graph-assist.md)（`BI_GRAPH_ASSIST=ACTIVE`，无需 Neo4j）只推荐能同时满足已知渠道、大区、品类等条件的指标并说明理由。
 - **多轮追问、计量校验与单表问数**：自动继承上文并标明变更，支持具体日期、排除、数值条件、占比、日均、变化幅度、均值对比、前 N% 与按季度汇总；单位冲突或未识别业务词先澄清不瞎猜；单数据集支持明细读取（`rollup=detail`）、实体简称消歧与执行前逐项核对。
-- **连续归因与工作台动作**：问题明确时自动并发执行归因 DAG，支持中途「停止分析」、结束后「调整计划」（增删最多 5 个拆解维度）或「重新分析」（独立新轮次，保留原结果）；支持单指标回答一键「设为告警」（显式列出无法带入的条件）、按下载人权限导出 Markdown 归因报告、侧栏会话搜索与常用问题收藏（每人 50 条）。
+- **连续归因与工作台动作**：问题明确时自动并发执行归因 DAG，支持中途「停止分析」、结束后「调整计划」（增删最多 5 个拆解维度）或「重新分析」（独立新轮次，保留原结果）；支持单指标回答一键「设为告警」（显式列出无法带入的条件）、按下载人权限导出 Markdown 归因报告、侧栏会话搜索与常用问题收藏（每人 50 条）。[图谱辅助归因](docs/design/graph-attribution.md)（`BI_GRAPH_ATTRIBUTION=ACTIVE` 启用，默认影子统计）会补拆同期事件涉及的维度，并检查比率与复合指标由哪一项带动。
 
 </details>
 
@@ -230,7 +230,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`） |
 | `BI_DATASOURCE_SECRET_KEY` | AES-256-GCM 密钥（Base64，32 字节），统一加密数据源密码、对话模型与向量模型密钥，生产必须设置 |
 | `BI_SMTP_HOST` / `BI_SMTP_FROM` | 启用内置 SMTP 发信（默认仅写入 `report_outbox`；启用前检查历史待发记录并停用外部中继） |
-| `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_GRAPH_ASSIST` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析、图谱辅助问数与 MCP CORS 白名单 |
+| `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_GRAPH_ASSIST` / `BI_GRAPH_ATTRIBUTION` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析、图谱辅助问数与归因、MCP CORS 白名单 |
 | `BI_HINTS_MODE` | 业务词义建议部署级默认开关：`OFF` / `SHADOW`（通用默认）/ `ACTIVE`（开发环境默认，租户可在线覆盖） |
 
 数据源仅对数据管理员与平台管理员开放：连接参数按类型白名单校验，强制禁用 MySQL 本地文件读取、自动反序列化与多语句执行，默认拦截链路本地地址（`169.254.0.0/16`）与云元数据主机；预览按密级脱敏（未建模列按列名与注释推断密级）；已保存密码绑定原主机/端口/用户名，修改任一项须重填密码，连接变更后多节点从下一次查询生效（运行中查询最长保留 10 分钟）；所有操作写入审计日志。
@@ -241,7 +241,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 | 领域 | 文档 |
 | --- | --- |
-| **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [图谱辅助问数](docs/design/graph-assist.md) · [大模型管理与切换](docs/design/model-management.md) |
+| **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [图谱辅助问数](docs/design/graph-assist.md) · [图谱辅助归因](docs/design/graph-attribution.md) · [大模型管理与切换](docs/design/model-management.md) |
 | **分析与看板** | [自助分析](docs/design/self-service-analysis.md) · [交互式看板](docs/design/dashboards.md) · [智能检索、时序预测与 MCP](docs/design/intelligence.md) |
 | **数据源与建模治理** | [直连数据源（SQL Server / ClickHouse）](docs/design/direct-sources.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
 | **本体与持续进化** | [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
@@ -274,12 +274,12 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 - [x] **核心闭环（v1）**：统一语义层与 `sq/1` 编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
-- [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、图谱辅助问数、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
+- [x] **语义智能与图谱（第三阶段）**：本地/远程 Embedding 与 pgvector 语义检索、两层指标关系图谱与发布前 Neo4j 影响分析、[图谱辅助问数](docs/design/graph-assist.md)与[归因](docs/design/graph-attribution.md)（默认影子模式）、Java 内置时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP
 - [x] **企业集成与演进（第四阶段 & 本体闭环）**：SQL Server / ClickHouse 直连与外部快照定时刷新、账号管理与 OIDC 单点登录、企微/钉钉/飞书/Webhook 推送与经营周报人工复核、部门层级树与入组审批、移动端阅读、业务词义组合/向量召回与在线管理、概念治理双人审批、自动建模、知识缺口持续进化与单表实体消歧
 - [ ] **陌生业务数据问数与泛化增强**：多数据集自动选择、跨表与多轮明细追问、复杂业务计算（跨指标比例、占比环比、连续涨跌、节假日/工作日等自然语言时间与嵌套筛选）、跨表业务实体消歧，以及企业真实业务 300+ 题独立盲测闭环
 - [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多表/多事实表与历史拉链关联识别，打通图谱辅助选表/选指标与运行时字段级血缘
 - [ ] **企业级权限与安全闭环**：经营周报按收件人算权与历史全文权限复核、多租户语义模型隔离、带有效期的临时授权与自动回收、复杂行权限表达式（规则内 OR / 排除条件）以及敏感导出审批与水印管控
-- [ ] **主动智能分析与深度归因**：打通「异常检测 → 自动归因 → 证据核验 → 推送责任人 → 恢复跟踪」主动闭环，扩展任意自定义日期、比率/计算指标、数值筛选及多层递进下钻归因，支持图谱辅助归因与情景模拟
+- [ ] **主动智能分析与深度归因**：打通「异常检测 → 自动归因 → 证据核验 → 推送责任人 → 恢复跟踪」主动闭环，扩展任意自定义日期、比率/计算指标、数值筛选及多层递进下钻归因，支持情景模拟
 - [ ] **数据接入、同步与质量治理**：外部 API 分页与增量快照同步、大文件分析扩展（突破单文件 5 MB / 1 万行上限）、数据质量检查（空值/重复/一致性）、分区级与小时级数据新鲜度及上游延迟影响追踪
 - [ ] **专业 BI 可视化与企业产品化**：计算字段图表化与交叉表完整上看板/原样导出、自由下钻与跨看板联动、多维嵌套告警与日报/月报/季报自定义模板、地图/漏斗/桑基/瀑布图、嵌入式 BI、外部组织架构同步及移动端编辑交互完善
 

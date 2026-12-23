@@ -1,6 +1,7 @@
 package io.staffos.app.config;
 
 import io.staffos.agent.AgentService;
+import io.staffos.agent.AttributionGraph;
 import io.staffos.agent.QuestionService;
 import io.staffos.agent.SessionStore;
 import io.staffos.agent.VerifiedQuestionService;
@@ -14,8 +15,10 @@ import io.staffos.agent.nlq.SpringAiLlmClient;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.DrilldownTool;
+import io.staffos.agent.tool.EventMatcher;
 import io.staffos.agent.tool.EventRecallTool;
 import io.staffos.agent.tool.MetricChangeTool;
+import io.staffos.agent.tool.MetricPartsTool;
 import io.staffos.agent.tool.SemanticQueryTool;
 import io.staffos.agent.tool.SqlExploreTool;
 import io.staffos.agent.tool.ToolBox;
@@ -72,6 +75,7 @@ public class AgentConfig {
             new SemanticQueryTool(queries),
             new MetricChangeTool(queries, a.ratioThreshold(), a.pointThreshold()),
             new DrilldownTool(queries),
+            new MetricPartsTool(semantics, queries),
             new EventRecallTool(semantics, time, permissions),
             new WriteReportTool(),
             new SqlExploreTool(gateway)));
@@ -126,8 +130,32 @@ public class AgentConfig {
         tools, agentExecutor, limits.maxQueryTimeout().plus(Duration.ofSeconds(30)));
   }
 
+  /** 图谱辅助归因，统计中不记录指标、问句和用户。 */
+  @Bean
+  AttributionGraph attributionGraph(
+      GraphAttributionSettings settings,
+      QueryService queries,
+      TimeResolver time,
+      io.staffos.query.acl.PermissionEngine permissions,
+      io.micrometer.core.instrument.MeterRegistry meters) {
+    return new AttributionGraph(
+        settings.mode(),
+        new EventMatcher(permissions, time),
+        queries,
+        outcome ->
+            meters
+                .counter(
+                    "bi.graph.attribution.plans",
+                    "mode",
+                    settings.mode().name().toLowerCase(java.util.Locale.ROOT),
+                    "outcome",
+                    outcome.name().toLowerCase(java.util.Locale.ROOT))
+                .increment());
+  }
+
   @Bean
   AgentService agentService(
+      AttributionGraph attribution,
       SemanticRepository semantics,
       QueryService queries,
       QuestionParser parser,
@@ -136,16 +164,19 @@ public class AgentConfig {
       SessionEventStore events,
       SessionStore sessions,
       Clock clock) {
-    return new AgentService(
-        semantics,
-        queries,
-        parser,
-        skills,
-        planExecutor,
-        new ReviewAgent(),
-        events,
-        sessions,
-        clock);
+    var service =
+        new AgentService(
+            semantics,
+            queries,
+            parser,
+            skills,
+            planExecutor,
+            new ReviewAgent(),
+            events,
+            sessions,
+            clock);
+    service.useAttributionGraph(attribution);
+    return service;
   }
 
   @Bean

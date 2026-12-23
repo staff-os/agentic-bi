@@ -78,6 +78,9 @@ bi:
   # 图谱辅助问数：OFF 关闭，SHADOW 只统计差异，ACTIVE 才改变澄清选项。
   graph-assist:
     mode: ${BI_GRAPH_ASSIST:SHADOW}
+  # 图谱辅助归因：OFF 关闭，SHADOW 只统计差异，ACTIVE 才会在归因计划里增加步骤。
+  graph-attribution:
+    mode: ${BI_GRAPH_ATTRIBUTION:SHADOW}
   datasource:
     # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
     secret-key: ${BI_DATASOURCE_SECRET_KEY:}
