@@ -153,29 +153,7 @@ public class ExternalSnapshots {
             : password.isBlank() ? Map.of() : Map.of("Authorization", "Bearer " + password);
     byte[] body =
         click ? (select(s) + " FORMAT JSON").getBytes(StandardCharsets.UTF_8) : new byte[0];
-    var root = mapper.readTree(EnterpriseHttp.request(s.url(), headers, body, LIMIT));
-    var data = root.isArray() ? root : root.path("data");
-    if (!data.isArray() || data.isEmpty() || !data.get(0).isObject()) {
-      throw invalid("请返回非空对象数组或 data 数组");
-    }
-    var rows = new ArrayList<List<String>>();
-    var keys = List.copyOf(data.get(0).propertyNames());
-    FileSources.append(rows, keys);
-    for (var item : data) {
-      if (!item.isObject() || item.size() != keys.size()) {
-        throw invalid("各行字段必须一致");
-      }
-      var row = new ArrayList<String>();
-      for (String key : keys) {
-        var value = item.path(key);
-        if (value.isMissingNode() || value.isContainer()) {
-          throw invalid("请提供字段一致的平铺数据");
-        }
-        row.add(value.isNull() ? "" : value.asString());
-      }
-      FileSources.append(rows, row);
-    }
-    return FileSources.validated(rows);
+    return new SnapshotPages(mapper, headers, LIMIT).read(s.url(), body, s.paging());
   }
 
   private static String select(Source s) {

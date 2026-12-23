@@ -5,6 +5,7 @@ import io.staffos.monitor.Channel;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
@@ -41,6 +42,7 @@ public record EnterpriseProperties(
    * 一个外部快照来源。
    *
    * @param refresh 定时刷新周期，例如 PT1H。留空或为 0 时只能手动刷新
+   * @param paging 接口的分页方式，仅用于 API。留空时只取一次响应
    */
   public record Source(
       String tenant,
@@ -51,8 +53,12 @@ public record EnterpriseProperties(
       String username,
       String password,
       String query,
-      @Nullable Duration refresh) {
+      @Nullable Duration refresh,
+      @Nullable Paging paging) {
     public Source {
+      if (paging != null && type != DataSourceType.API) {
+        throw new IllegalArgumentException("只有 API 类型的快照可以设置分页");
+      }
       if (refresh != null && refresh.isNegative()) {
         throw new IllegalArgumentException("快照刷新周期不能为负数");
       }
@@ -65,6 +71,44 @@ public record EnterpriseProperties(
     @Override
     public String toString() {
       return "Source[" + key + "]";
+    }
+  }
+
+  public enum PageMode {
+    PAGE,
+    CURSOR
+  }
+
+  /**
+   * 外部接口的分页方式。
+   *
+   * @param mode 按页码或游标翻页
+   * @param param 页码或游标的参数名，默认 page 和 cursor
+   * @param start 第一页的页码，默认 1
+   * @param sizeParam 每页条数的参数名，留空时不发送
+   * @param size 每页条数
+   * @param next 响应中下一页游标的位置，例如 paging.next
+   * @param total 响应中总条数的位置，例如 paging.total。留空时读到空页为止
+   */
+  public record Paging(
+      PageMode mode,
+      @Nullable String param,
+      @Nullable Integer start,
+      @Nullable String sizeParam,
+      @Nullable Integer size,
+      @Nullable String next,
+      @Nullable String total) {
+    public Paging {
+      if (mode == null) {
+        throw new IllegalArgumentException("请设置分页方式 PAGE 或 CURSOR");
+      }
+      if (mode == PageMode.CURSOR && (next == null || next.isBlank())) {
+        throw new IllegalArgumentException("游标分页需要设置 next");
+      }
+      if ((sizeParam == null) != (size == null) || size != null && size < 1) {
+        throw new IllegalArgumentException("size-param 与 size 需同时设置，且 size 大于 0");
+      }
+      param = param == null || param.isBlank() ? mode.name().toLowerCase(Locale.ROOT) : param;
     }
   }
 

@@ -56,7 +56,7 @@ class EnterpriseTest {
 
   @Test
   void snapshots() throws Exception {
-    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null);
+    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null, null);
     var click =
         new Source(
             "t",
@@ -67,6 +67,7 @@ class EnterpriseTest {
             "reader",
             "",
             "SELECT * FROM orders",
+            null,
             null);
     var reader =
         new ExternalSnapshots(
@@ -102,7 +103,7 @@ class EnterpriseTest {
   }
 
   private static Source refreshing(Duration every) {
-    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every);
+    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every, null);
   }
 
   @Test
