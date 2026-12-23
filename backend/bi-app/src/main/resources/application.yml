@@ -75,6 +75,9 @@ bi:
     max-query-timeout: 120s
     requests-per-minute: 120
     plan-parallelism: 8
+  # 图谱辅助问数：OFF 关闭，SHADOW 只统计差异，ACTIVE 才改变澄清选项。
+  graph-assist:
+    mode: ${BI_GRAPH_ASSIST:SHADOW}
   datasource:
     # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
     secret-key: ${BI_DATASOURCE_SECRET_KEY:}

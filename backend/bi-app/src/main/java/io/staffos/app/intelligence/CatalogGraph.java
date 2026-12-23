@@ -111,6 +111,20 @@ public final class CatalogGraph {
     return docs;
   }
 
+  /** 每个可见指标直接支持其中哪些维度或数据集。按目录顺序返回，一个都不支持的指标对应空集合。 */
+  Map<String, Set<String>> supports(Set<String> targets) {
+    Map<String, Set<String>> out = new LinkedHashMap<>();
+    for (Document doc : docs) {
+      out.put(doc.key(), new java.util.LinkedHashSet<>());
+    }
+    for (Edge edge : edges) {
+      if (edge.source().startsWith("metric:") && targets.contains(edge.target())) {
+        out.get(nodes.get(edge.source()).key()).add(edge.target());
+      }
+    }
+    return out;
+  }
+
   List<Edge> neighborhood(String root, int depth) {
     var frontier = new java.util.LinkedHashSet<>(Set.of(root));
     var result = new java.util.LinkedHashSet<Edge>();
