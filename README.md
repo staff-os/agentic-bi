@@ -349,6 +349,8 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 [图谱辅助问数](docs/design/graph-assist.md)在没说清指标时，只推荐能同时满足已知渠道、大区、品类等条件的指标，并写明理由。默认只统计差异，设置 `BI_GRAPH_ASSIST=ACTIVE` 并重启后生效，不需要 Neo4j。
 
+[图谱辅助归因](docs/design/graph-attribution.md)会补拆同期事件涉及的维度，并检查比率和复合指标由哪一项带动，减少把别处的故障误写成主要原因。默认只统计差异，设置 `BI_GRAPH_ATTRIBUTION=ACTIVE` 并重启后生效。
+
 <details>
 <summary>查看 v1 已知能力边界与设计文档差异详情</summary>
 

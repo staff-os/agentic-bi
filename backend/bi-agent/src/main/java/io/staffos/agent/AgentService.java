@@ -123,6 +123,10 @@ public final class AgentService {
     this.clock = clock;
   }
 
+  public void useAttributionGraph(AttributionGraph graph) {
+    planning.use(graph);
+  }
+
   public boolean isAttribution(String text) {
     return router.route(text) == Intent.ANALYSIS;
   }

@@ -3,6 +3,7 @@ package io.staffos.semantic.model;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,11 +28,7 @@ public final class MetricExpression {
    */
   public static List<String> metrics(String expression) {
     List<String> tokens = tokens(expression);
-    Parser p = new Parser(tokens);
-    p.expression();
-    if (p.pos != tokens.size()) {
-      throw new IllegalArgumentException("表达式在「" + tokens.get(p.pos) + "」处无法理解");
-    }
+    new Parser(tokens, Map.of()).parse();
     Set<String> out = new LinkedHashSet<>();
     for (String t : tokens) {
       if (Character.isLetter(t.charAt(0))) {
@@ -42,6 +39,16 @@ public final class MetricExpression {
       throw new IllegalArgumentException("表达式至少要用到一个指标");
     }
     return List.copyOf(out);
+  }
+
+  /** 用给定的指标值计算表达式，除数为 0 时返回 NaN 或无穷大，由调用方判断是否可用。 */
+  public static double evaluate(String expression, Map<String, Double> values) {
+    for (String key : metrics(expression)) {
+      if (!values.containsKey(key)) {
+        throw new IllegalArgumentException("缺少指标 " + key + " 的值");
+      }
+    }
+    return new Parser(tokens(expression), values).parse();
   }
 
   private static List<String> tokens(String expression) {
@@ -76,44 +83,64 @@ public final class MetricExpression {
    */
   private static final class Parser {
     private final List<String> tokens;
+    private final Map<String, Double> values;
     private int pos;
 
-    Parser(List<String> tokens) {
+    Parser(List<String> tokens, Map<String, Double> values) {
       this.tokens = tokens;
+      this.values = values;
     }
 
-    void expression() {
-      term();
+    double parse() {
+      double value = expression();
+      if (pos != tokens.size()) {
+        throw new IllegalArgumentException("表达式在「" + tokens.get(pos) + "」处无法理解");
+      }
+      return value;
+    }
+
+    private double expression() {
+      double left = term();
       while (pos < tokens.size() && ("+".equals(peek()) || "-".equals(peek()))) {
-        pos++;
-        term();
+        boolean plus = "+".equals(tokens.get(pos++));
+        double right = term();
+        left = plus ? left + right : left - right;
       }
+      return left;
     }
 
-    private void term() {
-      factor();
+    private double term() {
+      double left = factor();
       while (pos < tokens.size() && ("*".equals(peek()) || "/".equals(peek()))) {
-        pos++;
-        factor();
+        boolean times = "*".equals(tokens.get(pos++));
+        double right = factor();
+        left = times ? left * right : left / right;
       }
+      return left;
     }
 
-    private void factor() {
+    private double factor() {
       if (pos >= tokens.size()) {
         throw new IllegalArgumentException("表达式不完整");
       }
       String t = tokens.get(pos++);
       if ("(".equals(t)) {
-        expression();
+        double inner = expression();
         if (pos >= tokens.size() || !")".equals(tokens.get(pos))) {
           throw new IllegalArgumentException("括号不配对");
         }
         pos++;
-      } else if ("-".equals(t)) {
-        factor();
-      } else if (!Character.isLetterOrDigit(t.charAt(0))) {
+        return inner;
+      }
+      if ("-".equals(t)) {
+        return -factor();
+      }
+      if (!Character.isLetterOrDigit(t.charAt(0))) {
         throw new IllegalArgumentException("表达式在「" + t + "」处无法理解");
       }
+      return Character.isDigit(t.charAt(0))
+          ? Double.parseDouble(t)
+          : values.getOrDefault(t, Double.NaN);
     }
 
     private String peek() {

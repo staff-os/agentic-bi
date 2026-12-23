@@ -29,7 +29,7 @@
 | `SHADOW`（默认） | 只统计差异，对话与原来一致 |
 | `ACTIVE` | 改变澄清选项和提示 |
 
-修改后重启 API 实例。它与影响分析的 `BI_GRAPH_MODE` 无关，也不需要数据库迁移，改回 `OFF` 即可停用。
+修改后重启 API 实例。它与影响分析的 `BI_GRAPH_MODE` 和[图谱辅助归因](graph-attribution.md)无关，也不需要数据库迁移，改回 `OFF` 即可停用。
 
 影子期间在 `/actuator/prometheus` 查看 `bi_graph_assist_decisions_total`，按 `status` 和 `changed` 区分结果，`bi_graph_assist_failures_total` 应为 0。指标里不含问句、用户和指标名。
 

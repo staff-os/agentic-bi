@@ -8,6 +8,7 @@ import io.staffos.skill.BuiltinTools;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Writes the report from earlier steps' outputs. Every number in a fact cites its evidence cell, so
@@ -36,6 +37,7 @@ public final class WriteReportTool implements AnalysisTool {
     boolean aligned = true;
     Map<String, Object> eventsData = null;
     String eventsId = null;
+    String composition = "";
     for (Map.Entry<String, ToolOutput> e : call.upstream().entrySet()) {
       ToolOutput out = e.getValue();
       if (out.evidence() != null) {
@@ -58,12 +60,18 @@ public final class WriteReportTool implements AnalysisTool {
         topByDimension.putIfAbsent(
             String.valueOf(d.get("dimension")), String.valueOf(d.get("top")));
         drillIds.add(e.getKey());
+      } else if (d.get("parts") instanceof List<?> parts) {
+        claims.add(partsClaim(e.getKey(), out, parts));
+        composition = composition(d.get("drivers"));
       } else if (d.containsKey("events")) {
         eventsData = d;
         eventsId = e.getKey();
       }
     }
     String conclusion = headline == null ? "" : headline + "。";
+    if (significant) {
+      conclusion += composition;
+    }
     if (eventsId != null && significant) {
       Claim cause =
           causeClaim(eventsId, eventsData, topByDimension, drillTops, drillIds, change, aligned);
@@ -100,6 +108,32 @@ public final class WriteReportTool implements AnalysisTool {
     return new Claim(out.summary(), Claim.Kind.FACT, figures, List.of());
   }
 
+  private static Claim partsClaim(String nodeId, ToolOutput out, List<?> parts) {
+    List<Figure> figures = new ArrayList<>();
+    for (Object o : parts) {
+      if (!(o instanceof Map<?, ?> p)) {
+        continue;
+      }
+      String name = String.valueOf(p.get("part"));
+      Map<String, Object> row = Map.of("part", name);
+      for (var column : Map.of("current", "本期", "previous", "对比期", "change", "变化").entrySet()) {
+        if (p.get(column.getKey()) instanceof Double v) {
+          figures.add(new Figure(name + " " + column.getValue(), v, nodeId, row, column.getKey()));
+        }
+      }
+    }
+    return new Claim(out.summary(), Claim.Kind.FACT, figures, List.of());
+  }
+
+  /** 构成变化是算术结果，用词与业务原因分开。 */
+  private static String composition(@Nullable Object drivers) {
+    if (!(drivers instanceof List<?> names) || names.isEmpty()) {
+      return "";
+    }
+    String joined = String.join("」「", names.stream().map(String::valueOf).toList());
+    return names.size() == 1 ? "按算式拆开看，变化主要来自「" + joined + "」。" : "按算式拆开看，「" + joined + "」都有影响。";
+  }
+
   /**
    * An event explains the change when, on every dimension its scope covers, the drill-down's top
    * value lies inside the scope, and it covers at least one drilled dimension. Dimensions the event
@@ -124,6 +158,9 @@ public final class WriteReportTool implements AnalysisTool {
     List<String> cites = new ArrayList<>(drillIds);
     cites.add(eventsId);
     for (Map<?, ?> ev : events) {
+      if (ev.containsKey("via")) {
+        continue;
+      }
       Map<?, ?> scope = ev.get("scope") instanceof Map<?, ?> m ? m : Map.of();
       List<String> matched = new ArrayList<>();
       boolean conflict = false;
@@ -156,6 +193,14 @@ public final class WriteReportTool implements AnalysisTool {
     events.removeIf(ev -> "incident".equals(ev.get("type")) && change >= 0);
     if (!events.isEmpty()) {
       Map<?, ?> ev = events.get(0);
+      if (ev.get("via") instanceof List<?> inputs) {
+        String names = String.join("」「", inputs.stream().map(String::valueOf).toList());
+        return new Claim(
+            String.format("待验证线索：同期有「%s」，它涉及组成指标「%s」，现有数据不能说明它就是原因。", ev.get("name"), names),
+            Claim.Kind.INFERENCE,
+            List.of(),
+            cites);
+      }
       return new Claim(
           String.format("可能原因：同期有「%s」，但其范围与下钻结果不完全吻合，需要进一步核实。", ev.get("name")),
           Claim.Kind.INFERENCE,

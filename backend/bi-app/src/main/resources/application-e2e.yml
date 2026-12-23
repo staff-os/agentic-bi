@@ -13,6 +13,8 @@ bi:
     mode: ACTIVE
   graph-assist:
     mode: ACTIVE
+  graph-attribution:
+    mode: ACTIVE
   enterprise:
     sources:
       - tenant: t1
