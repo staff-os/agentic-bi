@@ -10,6 +10,8 @@ import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.skill.Skill;
@@ -79,7 +81,27 @@ final class ReportPlanning {
     }
     vars.put("title", title);
     complete(skill, vars, f, model, scope, options.containsKey("dimensions"));
+    if (skill.name().equals("anomaly-attribution") && canGoDeeper(model, metric, vars)) {
+      vars.put("layered", List.of(metric));
+    }
     return vars;
+  }
+
+  /** 只有可加指标的贡献能逐层相乘，并且至少要有第二个维度或下级维度可拆。 */
+  private static boolean canGoDeeper(SemanticModel model, String metric, Map<String, Object> vars) {
+    boolean additive =
+        model
+            .metric(metric)
+            .map(Metric::defaultCaliber)
+            .flatMap(model::caliber)
+            .filter(c -> c.additivity() == Additivity.ADDITIVE)
+            .isPresent();
+    if (!additive || !(vars.get("dimensions") instanceof List<?> dims) || dims.isEmpty()) {
+      return false;
+    }
+    return dims.size() > 1
+        || model.dimensions().stream()
+            .anyMatch(d -> d.parent() != null && dims.contains(d.parent()));
   }
 
   /** 时间范围与对比方式。相对时间和起止日期只给一种，Planner 会省略值为空的参数。 */

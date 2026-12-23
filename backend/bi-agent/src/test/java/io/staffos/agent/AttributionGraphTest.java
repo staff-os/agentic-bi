@@ -72,7 +72,7 @@ class AttributionGraphTest {
   }
 
   /** 上周复制前一周的数据，再按样例制造变化。 */
-  private static AgentFixture fixture(List<Effect> effects, List<BusinessEvent> events) {
+  static AgentFixture fixture(List<Effect> effects, List<BusinessEvent> events) {
     AgentFixture f = new AgentFixture();
     var jdbc = new JdbcTemplate(f.warehouse);
     var from = AttributionCases.MONDAY;
@@ -187,7 +187,13 @@ class AttributionGraphTest {
     Run r = run(f, c.question(), steward);
     assertThat(r.ids())
         .containsExactly(
-            "confirm", "drill:area", "drill:channel", "drill:province", "events", "report");
+            "confirm",
+            "drill:area",
+            "drill:channel",
+            "drill:province",
+            "path:gmv",
+            "events",
+            "report");
     assertThat(r.nodes().get(3).title()).contains("省份").contains("同期事件涉及");
     assertThat(r.nodes().get(1).title()).doesNotContain("同期事件");
     assertThat(outcomes).containsExactly(Outcome.DIMENSIONS);

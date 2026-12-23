@@ -17,6 +17,7 @@ import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.DrilldownTool;
 import io.staffos.agent.tool.EventMatcher;
 import io.staffos.agent.tool.EventRecallTool;
+import io.staffos.agent.tool.LayeredDrillTool;
 import io.staffos.agent.tool.MetricChangeTool;
 import io.staffos.agent.tool.MetricPartsTool;
 import io.staffos.agent.tool.SemanticQueryTool;
@@ -75,6 +76,7 @@ public class AgentConfig {
             new SemanticQueryTool(queries),
             new MetricChangeTool(queries, a.ratioThreshold(), a.pointThreshold()),
             new DrilldownTool(queries),
+            new LayeredDrillTool(semantics, queries, a.ratioThreshold()),
             new MetricPartsTool(semantics, queries),
             new EventRecallTool(semantics, time, permissions),
             new WriteReportTool(),

@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Planner {
   /** 可以为空的列表变量，为空时不生成对应步骤。 */
-  private static final Set<String> OPTIONAL = Set.of("dimensions", "composed");
+  private static final Set<String> OPTIONAL = Set.of("dimensions", "composed", "layered");
 
   private static final Pattern VAR = Pattern.compile("\\$\\{([a-z_]+)}");
 

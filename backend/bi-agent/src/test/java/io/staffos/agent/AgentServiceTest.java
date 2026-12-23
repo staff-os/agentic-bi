@@ -114,7 +114,8 @@ class AgentServiceTest {
     // The question filters on 华东, so the area drill becomes a province drill.
     assertThat(nodes)
         .extracting(TaskNode::id)
-        .containsExactly("confirm", "drill:province", "drill:channel", "events", "report");
+        .containsExactly(
+            "confirm", "drill:province", "drill:channel", "path:gmv", "events", "report");
     String planId = (String) plan.get("planId");
     List<SessionEvent> run = proposed;
     assertThat(types(run))
@@ -155,7 +156,7 @@ class AgentServiceTest {
             .filter(e -> e.type().equals(EventType.NODE_STARTED))
             .map(e -> (String) e.payload().get("node"))
             .toList();
-    assertThat(rerun).containsExactly("drill:channel", "report");
+    assertThat(rerun).containsExactly("drill:channel", "path:gmv", "report");
   }
 
   @Test
@@ -182,7 +183,7 @@ class AgentServiceTest {
         .containsOnlyOnce(EventType.NODE_DONE, EventType.NODE_ABANDONED, EventType.TURN_DONE);
     assertThat(last(log, EventType.TURN_DONE).payload()).containsEntry("stopped", true);
     var original = F.agent.plan(id, alice).nodes();
-    assertThat(original).filteredOn(n -> n.status() == NodeStatus.ABANDONED).hasSize(4);
+    assertThat(original).filteredOn(n -> n.status() == NodeStatus.ABANDONED).hasSize(5);
     String next = F.agent.reanalyze(id, List.of("channel"), alice, Runnable::run);
     assertThat(next).isNotEqualTo(id);
     assertThat(F.agent.plan(next, alice).nodes())
@@ -229,8 +230,11 @@ class AgentServiceTest {
     F.agent.confirm(planId, new PlanEdits(List.of("province"), List.of("drill:area")), alice);
     assertThat(F.agent.plan(planId, alice).nodes())
         .extracting(TaskNode::id)
-        .containsExactly("confirm", "drill:channel", "events", "report", "drill:province");
+        .containsExactly(
+            "confirm", "drill:channel", "path:gmv", "events", "report", "drill:province");
     assertThat(F.agent.plan(planId, alice).node("report").dependsOn()).contains("drill:province");
+    assertThat(F.agent.plan(planId, alice).node("path:gmv").dependsOn())
+        .containsExactly("drill:channel", "drill:province");
   }
 
   /** 归因的每一步都用问题里的完整时间范围，本期总量与直接问数一致。 */

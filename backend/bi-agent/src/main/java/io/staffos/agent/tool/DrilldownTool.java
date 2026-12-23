@@ -106,6 +106,7 @@ public final class DrilldownTool implements AnalysisTool {
     data.put("column", dimCol);
     data.put("dimensionLabel", dimLabel);
     data.put("points", points);
+    data.put("masked", !r.lineage().maskedFields().isEmpty());
     data.put("format", format);
     data.put("lineage", r.lineage());
     data.put("sql", r.sql());
