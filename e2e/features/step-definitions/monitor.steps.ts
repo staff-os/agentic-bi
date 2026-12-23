@@ -277,6 +277,33 @@ Then('I should not be offered to create an alert', async function (this: BiWorld
   await expect(this.page.getByRole('button', { name: '新建告警' })).toHaveCount(0)
 })
 
+const anomaly = (w: BiWorld, rule: string): Locator =>
+  w.page.getByRole('table', { name: '异常' }).getByRole('row').filter({ hasText: rule })
+
+Then(
+  'the anomaly of {string} should be {string} and {string}',
+  async function (this: BiWorld, rule: string, state: string, handling: string) {
+    const row = anomaly(this, rule)
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText(state)
+    await expect(row.getByLabel('处理状态').locator('option:checked')).toHaveText(handling)
+  },
+)
+
+When(
+  'I handle the anomaly of {string} as {string} with the note {string}',
+  async function (this: BiWorld, rule: string, handling: string, note: string) {
+    const row = anomaly(this, rule)
+    await row.getByLabel('处理状态').selectOption({ label: handling })
+    await row.getByLabel('处理备注').fill(note)
+    const saved = this.page.waitForResponse('**/api/v1/monitor/incidents')
+    await row.getByRole('button', { name: '保存' }).click()
+    expect((await saved).ok()).toBe(true)
+    await expect(row.getByLabel('处理备注')).toHaveValue(note)
+    await expect(row.getByRole('button', { name: '保存' })).toBeDisabled()
+  },
+)
+
 // ------------------------------------------------------------------ messages
 
 When('I open the messages', async function (this: BiWorld) {

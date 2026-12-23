@@ -2666,6 +2666,18 @@
         },
         "type" : "object"
       },
+      "HandlingRequest" : {
+        "properties" : {
+          "handling" : {
+            "enum" : [ "NEW", "ACKNOWLEDGED", "WORKING", "CLOSED" ],
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "HintReplay" : {
         "properties" : {
           "after" : {
@@ -3011,6 +3023,60 @@
             "type" : "string"
           },
           "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "IncidentView" : {
+        "properties" : {
+          "figure" : {
+            "type" : "string"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "handling" : {
+            "enum" : [ "NEW", "ACKNOWLEDGED", "WORKING", "CLOSED" ],
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "latest" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "periods" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recovered" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "rule" : {
+            "type" : "string"
+          },
+          "started" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "OPEN", "RECOVERED", "ENDED" ],
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
             "type" : "string"
           }
         },
@@ -11759,6 +11825,56 @@
           }
         },
         "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/incidents" : {
+      "get" : {
+        "operationId" : "listIncidents",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/IncidentView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "incident-controller" ]
+      }
+    },
+    "/api/v1/monitor/incidents/{id}" : {
+      "put" : {
+        "operationId" : "handleIncident",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HandlingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "incident-controller" ]
       }
     },
     "/api/v1/monitor/items" : {

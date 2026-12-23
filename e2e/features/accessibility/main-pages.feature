@@ -134,7 +134,9 @@ Feature: Automated WCAG AA scan of the main pages
     And the page should have no "AA" accessibility violations
     When I save the alert
     And I run "无障碍告警" now
-    And I open the messages
+    And I open the list "异常跟踪"
+    Then the page should have no "AA" accessibility violations
+    When I open the messages
     Then I should see the message "【告警】无障碍告警"
     And the page should have no "AA" accessibility violations
 

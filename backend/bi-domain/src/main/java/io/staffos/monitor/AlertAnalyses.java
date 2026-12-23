@@ -8,7 +8,6 @@ import io.staffos.monitor.AlertAnalyst.Result;
 import io.staffos.monitor.AlertEvaluator.Check;
 import io.staffos.monitor.AlertEvaluator.Finding;
 import io.staffos.monitor.AlertEvaluator.Outcome;
-import io.staffos.monitor.MessageBody.MessageBlock;
 import io.staffos.monitor.MonitorSpec.AlertSpec;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -46,6 +45,21 @@ final class AlertAnalyses {
     this.zone = zone;
   }
 
+  /**
+   * What the message says.
+   *
+   * @param done whether an analysis was made, now or before; otherwise a later check may try
+   */
+  record Explained(String text, boolean done) {}
+
+  private static Explained skipped(String text) {
+    return new Explained(text, false);
+  }
+
+  void purge(java.time.Instant before) {
+    log.purge(before);
+  }
+
   /** The analyses of one run of a rule. */
   Batch batch(AlertSpec spec, boolean late) {
     return new Batch(spec, late);
@@ -61,44 +75,40 @@ final class AlertAnalyses {
       this.late = late;
     }
 
-    /** What the message says about why a value fired; null when the rule does not ask for it. */
-    @Nullable MessageBlock block(UserProfile person, Outcome o, Check c) {
-      return spec.analyze() ? MessageBlock.text(TITLE, text(person, o, c)) : null;
-    }
-
-    private String text(UserProfile person, Outcome o, Check c) {
+    /** What the message says about why a value fired. */
+    Explained explain(UserProfile person, Outcome o, Check c) {
       if (late) {
-        return "数据可能未更新，本次没有自动分析。";
+        return skipped("数据可能未更新，本次没有自动分析。");
       }
       if (o.masked()) {
-        return "拆分维度已脱敏，无法自动分析。";
+        return skipped("拆分维度已脱敏，无法自动分析。");
       }
       Request request = request(spec, c);
       String finding = finding(request, o, c, person);
       var known = log.find(person.tenant(), person.userId(), finding);
       if (known.isPresent()) {
         String text = known.get().text();
-        return text == null ? "同一异常正在分析，本次不重复执行。" : text;
+        return text == null ? skipped("同一异常正在分析，本次不重复执行。") : new Explained(text, true);
       }
       if (used >= MAX_PER_RUN) {
-        return "本次触发较多，没有逐一自动分析。" + MANUAL;
+        return skipped("本次触发较多，没有逐一自动分析。" + MANUAL);
       }
       LocalDate day = LocalDate.ofInstant(clock.instant(), zone);
       if (!log.begin(person.tenant(), person.userId(), finding, day, clock.instant(), perDay)) {
-        return "今天的自动分析已达上限（每人每天 " + perDay + " 次）。" + MANUAL;
+        return skipped("今天的自动分析已达上限（每人每天 " + perDay + " 次）。" + MANUAL);
       }
       used++;
       return analyze(request, person, finding);
     }
 
-    private String analyze(Request request, UserProfile person, String finding) {
+    private Explained analyze(Request request, UserProfile person, String finding) {
       String why;
       try {
         Result r = analyst.analyze(request, person.scope());
         String text = says(r);
         if (text != null) {
           log.finish(person.tenant(), person.userId(), finding, text);
-          return text;
+          return new Explained(text, true);
         }
         why = "";
       } catch (BiException e) {
@@ -107,7 +117,7 @@ final class AlertAnalyses {
         why = "";
       }
       log.drop(person.tenant(), person.userId(), finding);
-      return "自动分析没有完成" + why + "。" + MANUAL;
+      return skipped("自动分析没有完成" + why + "。" + MANUAL);
     }
   }
 

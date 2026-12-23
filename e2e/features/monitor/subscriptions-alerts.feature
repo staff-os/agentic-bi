@@ -51,6 +51,19 @@ Feature: Subscriptions, alerts and messages
     When I open the messages
     Then the message "【告警】E2E 自动分析 · 华东" should show "同期发生，待核实：「直播推流平台故障" but not "主要原因"
 
+  @alert-analysis
+  Scenario: A recipient follows an anomaly from the message
+    Given I am signed in as "alice"
+    When I open the "订阅与告警" tab
+    And I start a new alert "E2E 异常跟踪" on "GMV" split by "大区" when it drops more than "5" percent
+    And I save the alert
+    And I run "E2E 异常跟踪" now
+    And I open the messages
+    And I follow "跟踪处理" in the message "【告警】E2E 异常跟踪 · 华东"
+    Then the anomaly of "E2E 异常跟踪" should be "持续中" and "待确认"
+    When I handle the anomaly of "E2E 异常跟踪" as "处理中" with the note "等待直播团队确认"
+    Then the anomaly of "E2E 异常跟踪" should be "持续中" and "处理中"
+
   @alert-conditions
   Scenario: An alert with several conditions says which of them held
     Given I am signed in as "alice"

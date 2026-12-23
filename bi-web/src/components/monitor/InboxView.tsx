@@ -19,6 +19,7 @@ export function InboxView({
   onAsk,
   onOpenDashboard,
   onOpenItem,
+  onOpenIncident,
   onOpenDataset,
   onOpenDataSource,
   onOpenMetric,
@@ -31,6 +32,7 @@ export function InboxView({
   onOpenDataSource: (key: string) => void
   onOpenMetric: (key: string) => void
   onOpenItem: (id: string) => void
+  onOpenIncident: (id: string) => void
   /** Called after messages were marked read, so the unread count can refresh. */
   onRead: () => void
 }) {
@@ -85,6 +87,7 @@ export function InboxView({
     void markRead(m)
     if (a.kind === 'ask') onAsk(a.target)
     else if (a.kind === 'open_dashboard') onOpenDashboard(a.target)
+    else if (a.kind === 'open_incident') onOpenIncident(a.target)
     else if (a.kind === 'open_dataset') onOpenDataset(a.target)
     else if (a.kind === 'open_datasource') onOpenDataSource(a.target)
     else if (a.kind === 'open_metric') onOpenMetric(a.target)

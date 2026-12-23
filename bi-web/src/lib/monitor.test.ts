@@ -12,6 +12,8 @@ import {
   cadenceLabel,
   conditionLabel,
   conditionState,
+  handlingChoices,
+  incidentSpan,
   inFilters,
   itemState,
   messagePreview,
@@ -27,6 +29,7 @@ import {
   subscriptionSpec,
   toggleDay,
   withGrain,
+  type Incident,
   type InboxMessage,
   type MonitorItemView,
 } from './monitor'
@@ -340,5 +343,35 @@ describe('recipients, states and messages', () => {
       },
     } as unknown as InboxMessage
     expect(messagePreview(m)).toBe('GMV：¥1万 · 各大区 · 说明')
+  })
+})
+
+describe('anomalies', () => {
+  const incident: Incident = {
+    id: 'inc1',
+    itemId: 'al1',
+    rule: '日 GMV',
+    subject: '华东 GMV',
+    grain: 'day',
+    status: 'OPEN',
+    handling: 'NEW',
+    started: '2026-12-08',
+    latest: '2026-12-10',
+    periods: 3,
+    figure: '¥45.00万',
+    updatedAt: '2026-12-11T01:00:00Z',
+  }
+
+  it('says how long one lasted and when it recovered', () => {
+    expect(incidentSpan(incident)).toBe('12-08 起，触发 3 天')
+    expect(incidentSpan({ ...incident, recovered: '2026-12-11' })).toBe(
+      '12-08 起，触发 3 天，12-11 恢复',
+    )
+    expect(incidentSpan({ ...incident, grain: 'month', periods: 1 })).toContain('1 个月')
+  })
+
+  it('does not offer to make a handled one new again', () => {
+    expect(handlingChoices('NEW')).toContain('NEW')
+    expect(handlingChoices('CLOSED')).toEqual(['ACKNOWLEDGED', 'WORKING', 'CLOSED'])
   })
 })

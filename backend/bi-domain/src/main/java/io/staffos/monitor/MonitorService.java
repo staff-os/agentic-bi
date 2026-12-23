@@ -69,7 +69,6 @@ public final class MonitorService implements DependentAssetProvider {
   private volatile Instant lastPurge = Instant.EPOCH;
   private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm");
   private volatile DataReadiness readiness = DataReadiness.ALWAYS;
-  private volatile @Nullable AnalysisLog analysisLog;
 
   public MonitorService(
       MonitorStore store,
@@ -107,8 +106,12 @@ public final class MonitorService implements DependentAssetProvider {
    * @param perDay automatic analyses each person gets a day
    */
   public void useAnalyst(AlertAnalyst analyst, AnalysisLog log, int perDay) {
-    this.analysisLog = log;
     alerts.use(new AlertAnalyses(analyst, log, perDay, clock, zone));
+  }
+
+  /** Follows anomalies from the first alert to the recovery. */
+  public void useIncidents(AlertIncidents followed) {
+    alerts.follow(followed);
   }
 
   /**
@@ -387,11 +390,13 @@ public final class MonitorService implements DependentAssetProvider {
         store
             .update(i.withSpec(MonitorRules.name(name), spec, clock.instant()))
             .orElseThrow(MonitorService::conflict);
+    alerts.changed(i, spec);
     return view(saved, s);
   }
 
   public void delete(Scope s, String id) {
     store.delete(editable(s, id).id());
+    alerts.deleted(id);
   }
 
   public ItemView setEnabled(Scope s, String id, boolean on) {
@@ -640,10 +645,7 @@ public final class MonitorService implements DependentAssetProvider {
     if (Duration.between(lastPurge, now).toHours() >= 1) {
       lastPurge = now;
       inbox.purge(now.minus(INBOX_KEEP));
-      AnalysisLog log = analysisLog;
-      if (log != null) {
-        log.purge(now.minus(INBOX_KEEP));
-      }
+      alerts.purge(now.minus(INBOX_KEEP));
     }
     return ran;
   }

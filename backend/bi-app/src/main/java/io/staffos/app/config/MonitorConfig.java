@@ -12,9 +12,11 @@ import io.staffos.dashboard.DashboardService;
 import io.staffos.monitor.AlertAnalyst.Request;
 import io.staffos.monitor.AlertAnalyst.Result;
 import io.staffos.monitor.AlertAnalyst.State;
+import io.staffos.monitor.AlertIncidents;
 import io.staffos.monitor.AnalysisLog;
 import io.staffos.monitor.InboxService;
 import io.staffos.monitor.InboxStore;
+import io.staffos.monitor.IncidentStore;
 import io.staffos.monitor.MailOutbox;
 import io.staffos.monitor.MonitorCodec;
 import io.staffos.monitor.MonitorService;
@@ -62,6 +64,16 @@ public class MonitorConfig {
       ZoneId zone) {
     return new MonitorService(
         store, inbox, directory.directory(), mail, dashboards, queries, semantics, clock, zone);
+  }
+
+  @Bean
+  AlertIncidents alertIncidents(IncidentStore store, MonitorStore items, Clock clock) {
+    return new AlertIncidents(store, items, clock);
+  }
+
+  @Bean
+  SmartInitializingSingleton alertFollowUp(MonitorService monitors, AlertIncidents incidents) {
+    return () -> monitors.useIncidents(incidents);
   }
 
   /** Alerts may explain what they found, unless the deployment turns it off. */

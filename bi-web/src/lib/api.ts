@@ -114,6 +114,8 @@ import type {
   Recipient,
   AlertSpec,
   Trial,
+  Handling,
+  Incident,
 } from './monitor'
 import type {
   Catalog,
@@ -620,6 +622,12 @@ function monitorApi() {
       post<undefined>(item(id) + '/mail/' + String(mailId) + '/retry'),
     runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
     tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
+    incidents: () => call<Incident[]>(`${base}/incidents`),
+    handleIncident: (id: string, handling: Handling, note: string | null) =>
+      call<undefined>(`${base}/incidents/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ handling, note }),
+      }),
   }
 }
 
