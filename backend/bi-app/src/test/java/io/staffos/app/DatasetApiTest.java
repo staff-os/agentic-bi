@@ -138,8 +138,7 @@ class DatasetApiTest extends ApiTestSupport {
                     "{'version':'sq/1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
     assertThat(JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue()).isEqualTo(35);
     var scope =
-        new io.staffos.common.Scope(
-            "default", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
+        new io.staffos.common.Scope("t1", "default", "sam", java.util.Set.of("admin"), Map.of(), 3);
     var run =
         agent.runSkill(
             "weekly-business-report",

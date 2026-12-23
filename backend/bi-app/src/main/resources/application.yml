@@ -91,6 +91,7 @@ bi:
   platform:
     timezone: Asia/Shanghai
     fiscal-start-month: 4
+    shared-editor: ${BI_PLATFORM_SHARED_EDITOR:}
     semantic-models:
       - classpath*:semantic/*.yaml
     demo:

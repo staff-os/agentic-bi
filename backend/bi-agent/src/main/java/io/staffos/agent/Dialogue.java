@@ -63,7 +63,7 @@ record Dialogue(
     if (EventType.DIALOGUE.equals(e.type())
         && e.payload().containsKey("visibility")
         && (!scope.permissionFingerprint().equals(e.payload().get("visibility"))
-            || !String.valueOf(semantics.current().version())
+            || !String.valueOf(semantics.current(scope).version())
                 .equals(e.payload().get("catalogVersion")))) {
       return new SessionEvent(
           e.sessionId(), e.seq(), e.type(), Map.of("text", "数据目录或权限已更新，请重新提问。"), e.at());
@@ -108,7 +108,7 @@ record Dialogue(
   }
 
   Result handle(String sid, String text, Scope scope, Ask how) {
-    var model = semantics.current();
+    var model = semantics.current(scope);
 
     var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
     Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;

@@ -4,10 +4,14 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticRepository;
 
 /** Module boundaries from the design: these fail the build when broken. */
 @AnalyzeClasses(packages = "io.staffos", importOptions = ImportOption.DoNotIncludeTests.class)
@@ -81,4 +85,51 @@ class ArchitectureTest {
               "io.staffos.query.demo..",
               "io.staffos.datasource.jdbc..",
               "io.staffos.datasource.crypto..");
+
+  /**
+   * What is done for a user reads the tenant's view of the semantic layer. Only publishing,
+   * governance and maintenance that covers every tenant may read the whole snapshot.
+   */
+  @ArchTest
+  static final ArchRule READERS_USE_THE_TENANT_VIEW =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("io.staffos.semantic..")
+          .and()
+          .doNotHaveFullyQualifiedName("io.staffos.modeling.ModelingService")
+          .and()
+          .doNotHaveFullyQualifiedName("io.staffos.metrics.MetricService")
+          .and()
+          .doNotHaveFullyQualifiedName("io.staffos.dashboard.DashboardService")
+          .and()
+          .doNotHaveFullyQualifiedName("io.staffos.evolution.EvolutionService")
+          .and()
+          .resideOutsideOfPackage("io.staffos.freshness..")
+          .and()
+          .resideOutsideOfPackage("io.staffos.app.store..")
+          .and()
+          .resideOutsideOfPackage("io.staffos.app.config..")
+          .and()
+          .doNotHaveFullyQualifiedName("io.staffos.app.web.DataSourceController")
+          .should()
+          .callMethodWhere(wholeSnapshot());
+
+  /** Only checks that must cover every tenant look behind a view. */
+  @ArchTest
+  static final ArchRule VIEWS_STAY_CLOSED =
+      noClasses()
+          .that()
+          .resideOutsideOfPackages(
+              "io.staffos.semantic..", "io.staffos.modeling..", "io.staffos.metrics..")
+          .should()
+          .callMethod(SemanticModel.class, "unfiltered");
+
+  private static DescribedPredicate<JavaMethodCall> wholeSnapshot() {
+    return DescribedPredicate.describe(
+        "read the snapshot of every tenant",
+        call ->
+            call.getTarget().getName().equals("current")
+                && call.getTarget().getRawParameterTypes().isEmpty()
+                && call.getTargetOwner().isAssignableTo(SemanticRepository.class));
+  }
 }

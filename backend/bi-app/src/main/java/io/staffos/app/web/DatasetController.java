@@ -209,7 +209,7 @@ public class DatasetController {
   @GetMapping("/options")
   public Options datasetOptions() {
     Scope scope = steward();
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Map<String, String> policies = new LinkedHashMap<>();
     m.rowPolicies().forEach(p -> policies.put(p.dimension(), p.attribute()));
     return new Options(
@@ -279,11 +279,11 @@ public class DatasetController {
     Scope scope = steward();
     // Dashboards keep queries, not data: removing metrics they use would break them silently.
     List<String> users =
-        semantics.current().calibers().stream()
+        semantics.current(scope).calibers().stream()
             .filter(c -> c.dataset().equals(key))
             .map(c -> c.metric())
             .distinct()
-            .flatMap(m -> dashboards.assetsUsing(m).stream())
+            .flatMap(m -> dashboards.assetsUsing(m, scope.tenant()).stream())
             .distinct()
             .toList();
     if (!users.isEmpty()) {

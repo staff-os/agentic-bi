@@ -220,7 +220,7 @@ public class SnapshotRefresh {
         continue;
       }
       try {
-        freshness.updated(dataset.key());
+        freshness.updated(dataset);
       } catch (RuntimeException ex) {
         LOG.warn("数据集 {} 未能更新新鲜度，错误类型 {}", dataset.key(), ex.getClass().getSimpleName());
       }

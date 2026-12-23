@@ -19,6 +19,7 @@ import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.FieldFilter;
+import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.DependentAssetProvider.AssetUse;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.util.List;
@@ -52,6 +53,71 @@ class MetricServiceTest {
         Polarity.HIGHER_BETTER,
         "gmv / order_cnt",
         "经营周报需要客单价");
+  }
+
+  private static final io.staffos.common.Scope OTHER =
+      new io.staffos.common.Scope(
+          "other",
+          "w",
+          "ada",
+          java.util.Set.of(io.staffos.common.Scope.ADMIN),
+          java.util.Map.of(),
+          3);
+
+  /** 同名用户在另一租户既看不到也不能处理本租户的指标和口径评审。 */
+  @Test
+  void newMetricsAndReviewsStayInTheirTenant() {
+    f.service.createComposite(SAM, aov(), null);
+    assertThat(f.service.read().reviews(ADA)).hasSize(1);
+    assertThat(f.service.read().reviews(OTHER)).isEmpty();
+    assertThat(f.service.read().catalog(OTHER)).noneMatch(r -> r.key().equals("aov"));
+    assertThatThrownBy(() -> f.service.read().detail(OTHER, "aov")).hasMessageContaining("不存在");
+    assertThatThrownBy(() -> f.service.approve(OTHER, "aov", 1, null)).hasMessageContaining("不存在");
+
+    f.service.approve(ADA, "aov", 1, null);
+    assertThat(f.semantics.current().owner(SemanticModel.Owned.METRIC, "aov"))
+        .contains(SAM.tenant());
+    assertThat(f.semantics.current(OTHER).metric("aov")).isEmpty();
+    assertThat(f.semantics.current(ALICE).metric("aov")).isPresent();
+
+    var fresh = new InMemorySemanticRepository(DemoModel.load(MetricFixture.ANCHOR));
+    f.restarted(fresh).restore();
+    assertThat(fresh.forTenant("other").metric("aov")).as("after a restart").isEmpty();
+    assertThat(fresh.current(ALICE).metric("aov")).isPresent();
+  }
+
+  /** 升级前的定义没有租户，归属沿用来源数据集。 */
+  @Test
+  void aDefinitionWithoutATenantBelongsToTheOwnerOfItsSource() {
+    f.service.createComposite(SAM, aov(), null);
+    f.service.approve(ADA, "aov", 1, null);
+    var d = f.store.composite("aov").orElseThrow();
+    f.store.saveComposite(
+        new CompositeDefinition(
+            d.key(),
+            d.name(),
+            d.synonyms(),
+            d.description(),
+            d.domain(),
+            d.unit(),
+            d.format(),
+            d.polarity(),
+            d.owner(),
+            d.active(),
+            d.createdBy(),
+            d.createdAt(),
+            d.type(),
+            null));
+    var shared = new InMemorySemanticRepository(DemoModel.load(MetricFixture.ANCHOR));
+    f.restarted(shared).restore();
+    assertThat(shared.current().owner(SemanticModel.Owned.METRIC, "aov")).isEmpty();
+    var owned =
+        new InMemorySemanticRepository(
+            DemoModel.load(MetricFixture.ANCHOR).toBuilder()
+                .own(SemanticModel.Owned.METRIC, "order_cnt", "acme")
+                .build());
+    f.restarted(owned).restore();
+    assertThat(owned.current().owner(SemanticModel.Owned.METRIC, "aov")).contains("acme");
   }
 
   @Test
@@ -387,7 +453,8 @@ class MetricServiceTest {
             null,
             null,
             null,
-            java.time.Instant.EPOCH));
+            java.time.Instant.EPOCH,
+            null));
     f.store.insert(
         new CaliberChange(
             "refund_amount@v2",
@@ -404,7 +471,8 @@ class MetricServiceTest {
             null,
             null,
             null,
-            java.time.Instant.EPOCH));
+            java.time.Instant.EPOCH,
+            null));
     f.store.savePointer(
         new DefaultPointer(
             "refund_amount", "refund_amount@v2", "ada", java.time.Instant.EPOCH, null));

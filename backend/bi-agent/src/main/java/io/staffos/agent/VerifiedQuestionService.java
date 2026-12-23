@@ -159,7 +159,7 @@ public final class VerifiedQuestionService {
   /** The tenant's own entries, latest first, then the shared ones. */
   public List<VerifiedQuestion> list(Scope scope) {
     requireSteward(scope);
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     return model.verifiedQueries(scope.tenant()).stream()
         .filter(q -> visible(q, model, scope))
         .sorted(
@@ -180,7 +180,7 @@ public final class VerifiedQuestionService {
     if (router.route(question) != Intent.QUERY) {
       throw invalid("归因和周报类问题由分析计划处理，不能设为已验证问句，请改成查询指标的问句");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     ParseOutcome outcome = parser.parse(question, model, scope, Turn.NEW, "", false);
     if (outcome instanceof ParseOutcome.Clarify c) {
       String options =
@@ -220,7 +220,7 @@ public final class VerifiedQuestionService {
     List<String> ids = new ArrayList<>();
     SemanticModel next =
         semantics.update(b -> {
-          SemanticModel model = unchanged(draft.modelVersion());
+          SemanticModel model = unchanged(draft.modelVersion(), scope);
           Bound bound = bind(draft.query(), model, scope, null);
           for (String kind : new java.util.LinkedHashSet<>(draft.wordings())) {
             String text = texts.get(kind);
@@ -253,7 +253,7 @@ public final class VerifiedQuestionService {
   /** Computes an existing entry under the current calibers, to decide whether it still holds. */
   public VerifiedTrial review(Scope scope, String id) {
     requireSteward(scope);
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     VerifiedQuery q = own(id, model, scope);
     return trial(q.question(), bind(q.query(), model, scope, null), model, scope, null, List.of());
   }
@@ -268,7 +268,7 @@ public final class VerifiedQuestionService {
           if (q.status() == VerifiedQueryStatus.ACTIVE) {
             throw new BiException(ErrorCode.CONFLICT, "这条问句已经生效");
           }
-          unchanged(modelVersion);
+          unchanged(modelVersion, scope);
           bind(q.query(), model, scope, null);
           requireNew(q, model, scope);
           if (q.disabled()) {
@@ -290,7 +290,7 @@ public final class VerifiedQuestionService {
       java.util.function.BiFunction<VerifiedQuery, SemanticModel, VerifiedQuery> to) {
     SemanticModel next =
         semantics.update(b -> {
-          SemanticModel model = semantics.current();
+          SemanticModel model = semantics.current(scope);
           return b.putVerifiedQuery(to.apply(own(id, model, scope), model));
         });
     return view(next.verifiedQuery(id).orElseThrow(), next);
@@ -378,8 +378,8 @@ public final class VerifiedQuestionService {
   }
 
   /** The current model, when it is still the one the steward saw results of. */
-  private SemanticModel unchanged(long version) {
-    SemanticModel model = semantics.current();
+  private SemanticModel unchanged(long version, Scope scope) {
+    SemanticModel model = semantics.current(scope);
     if (model.version() != version) {
       throw new BiException(ErrorCode.CONFLICT, "语义模型已更新，请重新试算后再确认");
     }

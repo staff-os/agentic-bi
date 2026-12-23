@@ -55,20 +55,21 @@ public class FreshnessController {
 
   @GetMapping("/freshness/datasets")
   public List<DatasetFreshness> listFreshness() {
-    return freshness.list();
+    return freshness.list(CurrentScope.get().tenant());
   }
 
   @GetMapping("/freshness/datasets/{key}")
   public DatasetFreshness getFreshness(@PathVariable String key) {
-    return freshness.get(key);
+    return freshness.get(CurrentScope.get().tenant(), key);
   }
 
   /** Probes the dataset now. */
   @PostMapping("/freshness/datasets/{key}/check")
   @Audited("freshness.check")
   public DatasetFreshness checkFreshness(@PathVariable String key) {
-    Access.requireSteward(CurrentScope.get());
-    return freshness.check(key);
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return freshness.check(scope.tenant(), key);
   }
 
   /**
@@ -78,8 +79,9 @@ public class FreshnessController {
   @PostMapping("/freshness/datasets/{key}/updated")
   @Audited("freshness.updated")
   public DatasetFreshness notifyUpdated(@PathVariable String key) {
-    Access.requireSteward(CurrentScope.get());
-    return freshness.updated(key);
+    Scope scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return freshness.updated(scope.tenant(), key);
   }
 
   /** Starts reading the source's tables and columns again; the outcome is polled. */

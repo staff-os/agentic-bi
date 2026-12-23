@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
  * A question and the semantic query a person verified for it. Used as few-shot examples and as a
  * regression set when calibers change.
  *
- * <p>Metrics are shared by every tenant, the words of a question are not: an entry a steward added
- * belongs to that tenant and is neither matched for nor shown to any other. Entries of the deployed
- * YAML catalog have no tenant and are shared.
+ * <p>A metric may be shared by every tenant, the words of a question are not: an entry a steward
+ * added belongs to that tenant and is neither matched for nor shown to any other. Entries of the
+ * deployed YAML catalog have no tenant and are shared.
  *
  * @param id stable id
  * @param question question text

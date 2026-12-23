@@ -260,7 +260,7 @@ public class DashboardService implements DependentAssetProvider {
 
   private Map<String, List<String>> rowFiltered(DashboardSpec spec, Scope s) {
     Map<String, List<String>> out = new java.util.LinkedHashMap<>();
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     for (DimensionFilter f : spec.filters().dimensions()) {
       allowedValues(model, f.dimension(), s).ifPresent(v -> out.put(f.dimension(), v));
     }
@@ -336,7 +336,7 @@ public class DashboardService implements DependentAssetProvider {
 
   /** What stops this content from being published as it is, in the caller's words. */
   private List<String> problems(Scope s, DashboardSpec spec) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     List<String> out = new ArrayList<>();
     for (DimensionFilter f : spec.filters().dimensions()) {
       if (model.dimension(f.dimension()).isEmpty()) {
@@ -363,7 +363,7 @@ public class DashboardService implements DependentAssetProvider {
   public DashboardRecord create(Scope s, String title, @Nullable String description) {
     requireCreate(s);
     DashboardSpec spec = DashboardSpec.empty(title == null ? "" : title.strip(), description);
-    DashboardRules.validate(spec, semantics.current());
+    DashboardRules.validate(spec, semantics.current(s));
     Instant now = clock.instant();
     DashboardRecord r =
         new DashboardRecord(
@@ -455,7 +455,7 @@ public class DashboardService implements DependentAssetProvider {
    * {@code previous} is null) with the editor's permissions.
    */
   private DashboardSpec check(Scope s, DashboardSpec spec, @Nullable DashboardSpec previous) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     DashboardRules.validate(spec, model);
     List<Widget> widgets = new ArrayList<>();
     for (Widget w : spec.widgets()) {
@@ -593,14 +593,14 @@ public class DashboardService implements DependentAssetProvider {
     java.time.ZonedDateTime at = java.time.ZonedDateTime.now(clock);
     byte[] bytes =
         XlsxWriter.write(
-            DashboardExport.sheets(spec, plain, parts, semantics.current(), s.userId(), at));
+            DashboardExport.sheets(spec, plain, parts, semantics.current(s), s.userId(), at));
     return new ExportFile(DashboardExport.fileName(spec, at), bytes, parts.size(), failed);
   }
 
   /** Data for a widget that is not saved yet, without dashboard filters (editor preview). */
   public WidgetData preview(Scope s, Widget widget) {
     requireCreate(s);
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     Widget w = widget.withId("preview");
     DashboardRules.validateWidget(w);
     Widget n = DashboardRules.normalize(w, model);
@@ -608,7 +608,7 @@ public class DashboardService implements DependentAssetProvider {
   }
 
   private WidgetData run(DashboardSpec spec, Widget w, FilterState state, Scope s) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     if (w.query() == null) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "文本组件没有数据");
     }
@@ -651,7 +651,7 @@ public class DashboardService implements DependentAssetProvider {
     if (!onDashboard) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "看板没有「" + dimension + "」筛选器");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(s);
     Dimension d =
         model
             .dimension(dimension)
@@ -677,13 +677,13 @@ public class DashboardService implements DependentAssetProvider {
   // ------------------------------------------------------------------ impact
 
   @Override
-  public List<String> assetsUsing(String metricKey) {
-    SemanticModel model = semantics.current();
+  public List<String> assetsUsing(String metricKey, String tenant) {
+    SemanticModel model = semantics.forTenant(tenant);
     Set<String> names = new HashSet<>();
     names.add(metricKey);
     model.metric(metricKey).ifPresent(m -> names.addAll(namesOf(m)));
     List<String> out = new ArrayList<>();
-    for (DashboardRecord r : store.list("*")) {
+    for (DashboardRecord r : store.list(tenant)) {
       boolean uses =
           r.draft().metricRefs().stream().anyMatch(names::contains)
               || (r.published() != null

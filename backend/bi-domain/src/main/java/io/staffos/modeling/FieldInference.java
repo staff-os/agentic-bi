@@ -377,10 +377,10 @@ public final class FieldInference {
   private static String uniqueDimensionKey(
       String fieldKey, String datasetKey, SemanticModel model, Set<String> taken) {
     String key = fieldKey;
-    if (model.dimension(key).isPresent() || taken.contains(key)) {
+    if (model.unfiltered().dimension(key).isPresent() || taken.contains(key)) {
       key = datasetKey + "_" + fieldKey;
     }
-    for (int n = 2; model.dimension(key).isPresent() || taken.contains(key); n++) {
+    for (int n = 2; model.unfiltered().dimension(key).isPresent() || taken.contains(key); n++) {
       key = datasetKey + "_" + fieldKey + n;
     }
     return key.length() > 63 ? key.substring(0, 63) : key;

@@ -22,7 +22,7 @@ final class MetricReadiness implements DataReadiness {
 
   @Override
   public Check check(String tenant, List<String> metrics, @Nullable LocalDate through) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.forTenant(tenant);
     Set<String> datasets = new LinkedHashSet<>();
     for (String key : metrics) {
       datasets.addAll(model.datasetsOf(key));

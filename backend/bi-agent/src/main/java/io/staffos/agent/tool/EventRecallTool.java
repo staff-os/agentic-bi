@@ -72,7 +72,7 @@ public final class EventRecallTool implements AnalysisTool {
       }
     }
     List<Map<String, Object>> rows = new ArrayList<>();
-    var model = semantics.current();
+    var model = semantics.current(call.scope());
     // 只看主指标的显著性，避免周报里其他指标的变化触发错误归因。
     var primary =
         call.upstream().values().stream()

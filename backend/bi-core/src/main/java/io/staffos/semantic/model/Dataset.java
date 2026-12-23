@@ -69,6 +69,24 @@ public record Dataset(
     return fields.stream().filter(f -> f.key().equals(fieldKey)).findFirst();
   }
 
+  /** The same dataset with other fields. */
+  Dataset withFields(List<DatasetField> next) {
+    return new Dataset(
+        key,
+        name,
+        domain,
+        type,
+        grain,
+        dataSource,
+        baseTable,
+        baseAlias,
+        joins,
+        timeField,
+        freshnessSla,
+        next,
+        baseSql);
+  }
+
   /** The field bound to a dimension in this dataset. */
   public Optional<DatasetField> fieldForDimension(String dimensionKey) {
     return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
@@ -134,6 +152,12 @@ public record Dataset(
         @Nullable String dimension,
         String description) {
       this(key, expr, dataType, semanticType, sensitivity, dimension, description, List.of());
+    }
+
+    /** The same field without its dimension. */
+    DatasetField unbound() {
+      return new DatasetField(
+          key, expr, dataType, semanticType, sensitivity, null, description, uses);
     }
 
     /** Whether the field is an expression over columns rather than one {@code alias.column}. */

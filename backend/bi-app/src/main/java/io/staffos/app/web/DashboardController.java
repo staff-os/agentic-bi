@@ -290,7 +290,7 @@ public class DashboardController {
     if (question.isEmpty() || question.length() > 500) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请用一句话描述想看的数据（最多 500 字）");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     ParseOutcome outcome = parser.parse(question, model, scope);
     if (outcome instanceof ParseOutcome.Clarify c) {
       return new QuestionWidget(null, c.question(), c.questions(question));

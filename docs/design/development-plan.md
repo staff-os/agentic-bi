@@ -8,7 +8,7 @@
 
 1. 归因按「近 N 天」「近 N 周」提问时丢失 N，只算 1 天或 1 周，报告仍显示「近 N 天」（W0-1 已修复）。直接问滚动周期的环比时，对比期也只平移 1 天，两段几乎重合（W0-2 已修复）。
 2. 部分计算类问法被静默改成别的问题，307 题评测没有覆盖。
-3. 语义层没有租户归属，指标和数据集的可见性只由业务域和角色决定。多租户共用一套部署时，这不只是「指标定义共享」。
+3. 语义层没有租户归属，指标和数据集的可见性只由业务域和角色决定。多租户共用一套部署时，这不只是「指标定义共享」（W1-1 已修复）。
 
 | 迭代 | 主题 | 解决什么 | 规模 | 前置 |
 | --- | --- | --- | --- | --- |
@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | 跨指标比例、按变化排序「支持不足」 | 编译器已支持。`refund_amount / gmv`、按 `gmv_wow` 排序都能直接编译并取数，缺的是问数帧和解析器 | 工作量小于预期，提前到 W2 |
 | 占比环比同属一类 | 编译器只返回本期占比，没有对比期占比 | 需要改引擎，单独估算 |
-| 多租户只是「指标模型共享」 | [SemanticSearch](../../backend/bi-core/src/main/java/io/staffos/semantic/service/SemanticSearch.java) 的 `queryable`、`visible` 和 [QueryService](../../backend/bi-engine/src/main/java/io/staffos/query/QueryService.java) 都没有租户条件，数据集行规则又按查询者的租户读取 | 从「业务独立性」升级为访问边界，提前到 W1 |
+| 多租户只是「指标模型共享」 | [SemanticSearch](../../backend/bi-core/src/main/java/io/staffos/semantic/service/SemanticSearch.java) 的 `queryable`、`visible` 和 [QueryService](../../backend/bi-engine/src/main/java/io/staffos/query/QueryService.java) 在基线版本都没有租户条件，数据集行规则又按查询者的租户读取 | 从「业务独立性」升级为访问边界，提前到 W1，W1-1 已修复 |
 | 单客户部署时租户隔离可降为 P1 | 成立。内置账号只有一个租户，但 OIDC 的 `tenant` 声明和 StaffOS 网关都会带来多个租户 | 按部署方式决定是否阻塞上线，见第 6 节 |
 | 告警触发后需要自动归因 | 消息里已有「分析原因」入口，点击后自动执行归因 | W5 只补「无人点击时也执行」和推送 |
 | 自动选择数据集「不够可靠」 | 单表解析只在用户恰好限定一个数据集时启用，没有自动选择这一步 | 是新增能力，不是调优 |
@@ -97,22 +97,19 @@ W0-2 改变了滚动周期环比和归因的数字，发布说明中需要写明
 
 ### W1 租户与周报权限
 
-#### W1-1 语义对象的租户归属（L）
+#### W1-1 语义对象的租户归属（L，已完成）
 
-**现状。** 语义快照全局一份。已验证问句已经有 `tenant` 字段和 `visibleTo`，指标、数据集、维度和业务事件没有。个人口径偏好只按用户标识保存，不同租户的同名用户会共用。
+**已完成。** 发布数据集、批准新指标时记录所属租户，部署 YAML 中的对象由所有租户共用。规则、升级影响和配置见[租户归属](tenant-ownership.md)。与原方案的差别：
 
-**做法**
-
-1. `Dataset`、`Metric`、`Dimension`、`BusinessEvent` 增加可空 `tenant`，空值表示由部署 YAML 共享，与 `VerifiedQuery` 一致。`UserMemory` 的键加入租户。
-2. `SpecCompiler.apply` 发布时写入数据集记录的租户，标记为全部租户的记录写空值。
-3. 引擎层强制检查：[SemanticCompiler](../../backend/bi-engine/src/main/java/io/staffos/query/compile/SemanticCompiler.java) 校验数据集业务域的位置和 [SqlGateway](../../backend/bi-engine/src/main/java/io/staffos/query/gateway/SqlGateway.java) 的表可见性检查各加一处，不受管理员角色豁免。这一步先合入，后面的目录过滤即使遗漏也取不到数。
-4. 目录过滤：`queryable` 加入归属判断，新增按数据集判断的 `visible` 重载。目前约有 35 个文件直接调用 `visible`、`queryable` 或 `requireDomain`，逐一替换，再用 `ArchitectureTest` 禁止直接拿数据集的业务域判断可见性。
-5. 指标管理、口径评审、上下线和影响分析只能操作本租户对象，共享对象保持只读或仅平台管理员可改。
-6. 旧快照回填：按 `dataset_model.tenant` 补齐，规则与 `GraphProjector` 判断归属的方式相同。找不到归属的对象不对任何租户开放，并在管理员页面列出。
+1. 归属记在语义快照的一张表里，不在 `Dataset`、`Metric`、`Dimension` 上各加字段。每个租户得到一份过滤后的语义模型，目录、问数和看板等都从它读取，不必逐个替换可见性判断。
+2. 编译器和 SQL 网关自己再过滤一次，调用方传入完整模型也取不到其他租户的数据，管理员角色不豁免。`ArchitectureTest` 限定哪些类可以读取完整模型。
+3. 共用对象由谁修改改为部署配置 `BI_PLATFORM_SHARED_EDITOR`。不设置时维持原状，任一租户的数据管理员都能改，改动影响所有租户。
+4. 业务事件和个人口径偏好只来自部署 YAML，没有写入入口，仍按共享处理。开放写入前要先加租户。
+5. 找不到归属的旧对象不对任何租户开放，目前只写入启动日志，没有管理员页面。
 
 **暂不做。** 数据集和指标标识仍全局唯一，两个租户不能使用相同标识；重名提示不得透露对方信息。每租户独立命名空间等确定做多租户 SaaS 后再设计。
 
-**验收。** 两个租户、同角色、同业务域，分别以分析员和管理员身份验证 `/query`、问数、澄清候选、推荐、分析台、看板、指标详情、SQL 网关、MCP、向量检索、告警和周报，均不出现对方的名称、数量或数据。新增 `TenantIsolationTest` 汇总这些入口。编译快照不变。回归 SharedResultsApiTest、ImpactApiTest、HintGovernanceApiTest、VerifiedQuestionApiTest。
+**验收。** 两个租户、同角色、同业务域，分别以分析员和管理员身份验证 `/query`、问数、澄清候选、推荐、分析台、看板、指标详情、SQL 网关、MCP、向量检索、告警和周报，均不出现对方的名称或数据。`TenantIsolationTest` 覆盖主要接口，告警与看板在试算时验证，周报在新建时验证；外部向量服务没有单独的跨租户用例，它的候选取自同一份过滤后的目录。编译快照不变。回归 SharedResultsApiTest、ImpactApiTest、HintGovernanceApiTest、VerifiedQuestionApiTest。
 
 #### W1-2 周报按收件人算权（L）
 
@@ -265,7 +262,7 @@ W6 各项按需插入
 
 | 问题 | 本计划的默认处理 | 如果不同 |
 | --- | --- | --- |
-| 近期是否有多个租户共用一套部署 | 按会有处理，W1-1 排在前面 | 只做单客户独立部署时，W1-1 可移到 W4 之前，W1-2 仍不能延后 |
+| 近期是否有多个租户共用一套部署 | 已确认会共用，W1-1 已完成 | 上线前需决定共用指标由哪个租户维护（`BI_PLATFORM_SHARED_EDITOR`） |
 | 已有周报任务是否强制改为按收件人算权 | 不强制，显示提示由创建者切换 | 强制切换更安全，但没有账号的外部邮箱会停止收到周报 |
 | 真实业务盲测的题目和标注由谁提供 | W3-6 等待业务方，其他任务不受阻 | 没有真实题目时，只能报告公开数据集成绩 |
 

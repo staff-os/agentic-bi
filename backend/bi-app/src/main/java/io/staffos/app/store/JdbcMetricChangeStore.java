@@ -29,10 +29,10 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
   private static final String CHANGE =
       "caliber_id, metric_key, version, dataset, definition, reason, status, proposed_by,"
           + " proposed_at, submitted_at, reviewed_by, reviewed_at, review_comment, replay,"
-          + " updated_at";
+          + " updated_at, tenant";
   private static final String DEFINITION =
       "metric_key, name, synonyms, description, domain, unit, format, polarity, owner, active,"
-          + " created_by, created_at, metric_type";
+          + " created_by, created_at, metric_type, tenant";
   private static final TypeReference<List<String>> STRINGS = new TypeReference<>() {};
 
   private final JdbcClient jdbc;
@@ -74,7 +74,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
             "INSERT INTO metric_caliber_change ("
                 + CHANGE
                 + ")"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .params(
             c.caliberId(),
             c.metric(),
@@ -90,7 +90,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
             timestamp(c.reviewedAt()),
             c.reviewComment(),
             replay(c.replay()),
-            Timestamp.from(c.updatedAt()))
+            Timestamp.from(c.updatedAt()),
+            c.tenant())
         .update();
   }
 
@@ -146,20 +147,22 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
       d.createdBy(),
       Timestamp.from(d.createdAt()),
       d.type().name(),
+      d.tenant(),
       d.key()
     };
     int n =
         jdbc.sql(
                 "UPDATE metric_definition SET name = ?, synonyms = ?, description = ?, domain = ?,"
                     + " unit = ?, format = ?, polarity = ?, owner = ?, active = ?, created_by = ?,"
-                    + " created_at = ?, metric_type = ? WHERE metric_key = ?")
+                    + " created_at = ?, metric_type = ?, tenant = ? WHERE metric_key = ?")
             .params(values)
             .update();
     if (n == 0) {
       jdbc.sql(
               "INSERT INTO metric_definition (name, synonyms, description, domain, unit, format,"
-                  + " polarity, owner, active, created_by, created_at, metric_type, metric_key)"
-                  + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                  + " polarity, owner, active, created_by, created_at, metric_type, tenant,"
+                  + " metric_key)"
+                  + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
           .params(values)
           .update();
     }
@@ -222,7 +225,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
         instant(rs.getTimestamp(12)),
         rs.getString(13),
         replay == null ? null : json.readValue(replay, Replay.class),
-        rs.getTimestamp(15).toInstant());
+        rs.getTimestamp(15).toInstant(),
+        rs.getString(16));
   }
 
   private CompositeDefinition definitionRow(ResultSet rs, int row) throws SQLException {
@@ -239,7 +243,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
         rs.getBoolean(10),
         rs.getString(11),
         rs.getTimestamp(12).toInstant(),
-        MetricType.valueOf(rs.getString(13)));
+        MetricType.valueOf(rs.getString(13)),
+        rs.getString(14));
   }
 
   private @Nullable String replay(@Nullable Replay r) {

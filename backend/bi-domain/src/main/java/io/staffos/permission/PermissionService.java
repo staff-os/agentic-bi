@@ -86,7 +86,7 @@ public final class PermissionService {
   /** The datasets of the semantic model with a summary of their permissions. */
   public List<DatasetPermissionSummary> datasets(Scope s) {
     requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     PermissionDirectory.Snapshot snap = directory.snapshot(s.tenant());
     List<DatasetPermissionSummary> out = new ArrayList<>();
     for (Dataset ds : m.datasets()) {
@@ -178,7 +178,7 @@ public final class PermissionService {
 
   public DatasetPermissions dataset(Scope s, String key) {
     requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = dataset(m, key);
     PolicyRecord p = directory.snapshot(s.tenant()).policies().get(key);
     List<PermissionField> fields = new ArrayList<>();
@@ -231,7 +231,7 @@ public final class PermissionService {
   /** Saves a dataset's permissions; they apply at once. */
   public PolicyRecord savePolicy(Scope s, String key, long version, @Nullable DatasetPolicy in) {
     requireAdmin(s);
-    Dataset ds = dataset(semantics.current(), key);
+    Dataset ds = dataset(semantics.current(s), key);
     DatasetPolicy policy =
         PermissionRules.policy(in, ds, knownUsers(s.tenant()), groupIds(s.tenant()));
     PolicyRecord record =
@@ -307,7 +307,7 @@ public final class PermissionService {
       throw PermissionRules.invalid("parentId", "请先移走下级部门");
     }
     List<String> uses = new ArrayList<>();
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     for (PolicyRecord p : store.policies(s.tenant())) {
       String ds = m.dataset(p.dataset()).map(Dataset::name).orElse(p.dataset());
       if (p.policy().exempt().groups().contains(id)) {
@@ -475,7 +475,7 @@ public final class PermissionService {
   /** Attribute names used anywhere in the tenant: policies, identities, grants. */
   List<String> attributes(String tenant) {
     Set<String> out = new TreeSet<>();
-    semantics.current().rowPolicies().forEach(p -> out.add(p.attribute()));
+    semantics.forTenant(tenant).rowPolicies().forEach(p -> out.add(p.attribute()));
     users.list(tenant).forEach(p -> out.addAll(p.scope().attributes().keySet()));
     PermissionDirectory.Snapshot snap = directory.snapshot(tenant);
     snap.groups().forEach(g -> out.addAll(g.attrs().keySet()));

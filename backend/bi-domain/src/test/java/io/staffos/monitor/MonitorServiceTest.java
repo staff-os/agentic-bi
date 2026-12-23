@@ -463,8 +463,9 @@ class MonitorServiceTest {
     service.runNow(ALICE, id);
     assertThat(service.runs(ALICE, id)).hasSize(1);
     assertThat(service.get(ALICE, id).last()).isNotNull();
-    assertThat(service.assetsUsing("gmv")).containsExactly("告警：GMV 下滑（" + id + "）");
-    assertThat(service.assetsUsing("order_cnt")).isEmpty();
+    assertThat(service.assetsUsing("gmv", MonitorFixture.TENANT))
+        .containsExactly("告警：GMV 下滑（" + id + "）");
+    assertThat(service.assetsUsing("order_cnt", MonitorFixture.TENANT)).isEmpty();
 
     service.delete(ADMIN, id);
     assertThat(service.list(ALICE, null)).isEmpty();

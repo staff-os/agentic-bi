@@ -286,6 +286,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `bi.security.staffos.gateway-url` / `BI_SECURITY_STAFFOS_GATEWAY_URL` | 内部网关地址（如 `http://platform-gateway:20000`） |
 | `bi.security.staffos.product-key` / `BI_SECURITY_STAFFOS_PRODUCT_KEY` | 校验用户授权的产品标识（默认 `bi`） |
 | `bi.security.staffos.cache-ttl` / `BI_SECURITY_STAFFOS_CACHE_TTL` | 已校验会话上下文的短期缓存时长（默认 `15s`） |
+| `bi.platform.shared-editor` / `BI_PLATFORM_SHARED_EDITOR` | 多租户共用部署时，唯一可以修改共用指标的租户。不设置则任一租户的数据管理员都能改，改动影响所有租户，见[租户归属](docs/design/tenant-ownership.md) |
 | `bi.platform.demo.enabled` / `BI_PLATFORM_DEMO_ENABLED` | 是否加载内置演示数仓与语义模型（默认 `false`，演示/验收环境可设为 `true`） |
 
 前端 `bi-web` 基于 HeroUI v3 与 Tailwind CSS v4 语义设计系统（详见 [docs/design/ui-design-system.md](docs/design/ui-design-system.md)），使用相对资源路径（`base: './'`），在 `/apps/<productKey>/` 下自动将 `/api/...` 请求路由至 `/api/<productKey>/api/...`，并通过同源 `postMessage`（频道 `staffos-platform-portal-v1`）与 StaffOS 门户联动浅色 / 深色 / `blue-nssa` 三套主题（同步驱动页面与 ECharts 主题）、浏览器标题（`ROUTE_SYNC`）和会话过期（`SESSION_EXPIRED`）。

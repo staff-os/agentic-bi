@@ -56,7 +56,7 @@ public class SeriesService {
         || req.metric().isBlank()) {
       throw invalid("请选择指标和日、周或月粒度，使用 8–180 个历史周期并预测 1–12 期");
     }
-    var model = semantics.current();
+    var model = semantics.current(scope);
     if (model
         .metric(req.metric())
         .filter(m -> SemanticSearch.queryable(model, m, scope))

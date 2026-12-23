@@ -178,7 +178,7 @@ public class Discovery {
     if (text == null || text.isBlank() || text.length() > 300) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请输入 1–300 字的检索词");
     }
-    return rank(new CatalogGraph(models.current(), scope), text, true, scope.tenant());
+    return rank(new CatalogGraph(models.current(scope), scope), text, true, scope.tenant());
   }
 
   /** 使用本轮已限定的数据目录。以指标为中心时，补充同源和有依赖关系的指标，避免仅共享大区就推荐无关业务。 */
@@ -354,7 +354,7 @@ public class Discovery {
     if (depth < 1 || depth > 2) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "关系深度应为 1 或 2");
     }
-    var g = new CatalogGraph(models.current(), scope);
+    var g = new CatalogGraph(models.current(scope), scope);
     String root = "metric:" + key;
     if (!g.nodes().containsKey(root)) {
       throw new BiException(ErrorCode.NOT_FOUND, "指标不存在或不可见");

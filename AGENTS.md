@@ -95,3 +95,5 @@
 问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。
 
 账号、登录或单点登录相关改动回归 AuthLoginApiTest、AccountApiTest、LoginGuardTest、LoginAddressTest、SsoApiTest、StaffosAuthenticationFilterTest、accounts.test.ts、sso.test.ts、api.test.ts 与 @accounts。登录失败提示不得透露账号是否存在。停用账号、重置密码须立即使已有会话失效。临时密码只返回一次，不得写入审计或日志（首次启动自动生成的 admin 密码除外）。身份系统只用回环地址上的替身。详见[账号与登录](docs/design/accounts-and-sign-in.md)。
+
+修改语义模型读取、数据集或指标发布、口径评审、可见性判断时，回归 TenantIsolationTest、TenantViewTest、TenantOwnershipTest、ArchitectureTest、ModelingServiceTest、MetricServiceTest、SharedResultsApiTest 和 @metric-access。为用户执行的代码须经 `SemanticRepository.current(scope)` 或 `forTenant` 读取语义模型，不得用无参 `current()`；管理员角色不得跨租户。标识冲突、引用检查和错误提示不得带出其他租户的名称。新增语义对象时同时确定归属。见[租户归属](docs/design/tenant-ownership.md)。

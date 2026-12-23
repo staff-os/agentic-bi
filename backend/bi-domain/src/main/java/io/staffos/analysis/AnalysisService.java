@@ -136,12 +136,12 @@ public final class AnalysisService implements DependentAssetProvider {
 
   /** The field panel. */
   public AnalysisFields.FieldPanel fields(Scope scope) {
-    return AnalysisFields.of(semantics.current(), scope);
+    return AnalysisFields.of(semantics.current(scope), scope);
   }
 
   /** Runs a layout. */
   public AnalysisRun run(AnalysisLayout layout, Scope scope) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     LayoutCheck.validate(layout, model, scope);
     SemanticQuery q = LayoutQueries.toQuery(layout);
     if (layout.column() == null && layout.calculations().isEmpty()) {
@@ -154,7 +154,7 @@ public final class AnalysisService implements DependentAssetProvider {
   /** The layout for a query, such as an answer's, trimmed to what the viewer can use. */
   public FromQuery fromQuery(SemanticQuery query, Scope scope) {
     FromQuery raw = LayoutQueries.fromQuery(query);
-    FromQuery pruned = LayoutCheck.prune(raw.layout(), semantics.current(), scope);
+    FromQuery pruned = LayoutCheck.prune(raw.layout(), semantics.current(scope), scope);
     List<String> dropped = new java.util.ArrayList<>(raw.dropped());
     dropped.addAll(pruned.dropped());
     return new FromQuery(pruned.layout(), dropped);
@@ -162,7 +162,7 @@ public final class AnalysisService implements DependentAssetProvider {
 
   /** Values to pick from for a dimension filter, limited by the viewer's row policy. */
   public List<String> values(String dimension, Scope scope) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     Dimension d =
         model
             .dimension(dimension)
@@ -207,7 +207,7 @@ public final class AnalysisService implements DependentAssetProvider {
   /** Opens a saved analysis the viewer may read. */
   public OpenedAnalysis open(String id, Scope scope) {
     AnalysisRecord r = readable(id, scope);
-    FromQuery pruned = LayoutCheck.prune(r.layout(), semantics.current(), scope);
+    FromQuery pruned = LayoutCheck.prune(r.layout(), semantics.current(scope), scope);
     return new OpenedAnalysis(
         r.id(),
         r.title(),
@@ -291,9 +291,10 @@ public final class AnalysisService implements DependentAssetProvider {
   // ------------------------------------------------------------------ impact
 
   @Override
-  public List<String> assetsUsing(String metricKey) {
+  public List<String> assetsUsing(String metricKey, String tenant) {
     return store.all().stream()
-        .filter(r -> r.shared() && r.layout().metrics().contains(metricKey))
+        .filter(r -> r.tenant().equals(tenant) && r.shared())
+        .filter(r -> r.layout().metrics().contains(metricKey))
         .map(r -> "分析：" + r.title() + "（" + r.id() + "）")
         .toList();
   }
@@ -325,7 +326,7 @@ public final class AnalysisService implements DependentAssetProvider {
     if (taken) {
       throw new BiException(ErrorCode.CONFLICT, "你已经有一个叫「" + s.title() + "」的分析");
     }
-    LayoutCheck.validate(s.layout(), semantics.current(), scope);
+    LayoutCheck.validate(s.layout(), semantics.current(scope), scope);
   }
 
   private AnalysisRecord readable(String id, Scope scope) {

@@ -8,6 +8,7 @@ import io.staffos.common.directory.UserProfile;
 import io.staffos.metrics.CaliberChange;
 import io.staffos.metrics.MetricChangeStore;
 import io.staffos.metrics.MetricService;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.service.SemanticRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -123,6 +124,7 @@ public class MetricGovernance {
       throw denied();
     }
     metrics.read().detail(scope, key);
+    semantics.requireEditable(Owned.METRIC, key, scope);
     if (op.reason() == null || op.reason().isBlank() || op.reason().length() > 500) {
       throw invalid("请填写 1–500 字的变更原因");
     }

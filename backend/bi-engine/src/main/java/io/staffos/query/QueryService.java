@@ -106,7 +106,7 @@ public final class QueryService {
 
   /** Compiles without executing; used for explain, replay verification and tests. */
   public CompiledQuery compile(SemanticQuery query, Scope scope) {
-    return compile(query, semantics.current(), scope);
+    return compile(query, semantics.current(scope), scope);
   }
 
   /** Compiles against a given model snapshot (for verifying a candidate change). */

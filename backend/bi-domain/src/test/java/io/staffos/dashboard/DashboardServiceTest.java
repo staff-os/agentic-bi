@@ -325,8 +325,11 @@ class DashboardServiceTest {
   @Test
   void impactListsDashboardsUsingAMetric() {
     published(weekly(fx.widget("w1", "kpi", GMV_LAST_WEEK)));
-    assertThat(service.assetsUsing("gmv")).singleElement().asString().startsWith("看板：经营周报");
-    assertThat(service.assetsUsing("stock_qty")).isEmpty();
+    assertThat(service.assetsUsing("gmv", DashboardFixture.TENANT))
+        .singleElement()
+        .asString()
+        .startsWith("看板：经营周报");
+    assertThat(service.assetsUsing("stock_qty", DashboardFixture.TENANT)).isEmpty();
   }
 
   @Test

@@ -63,9 +63,11 @@ public final class MetricQueries {
 
   /** Metrics the user may see; for data stewards also new composite metrics under review. */
   public List<MetricEntry> catalog(Scope scope) {
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Map<String, CaliberChange> open = new LinkedHashMap<>();
-    store.changes().stream().filter(CaliberChange::open).forEach(c -> open.put(c.metric(), c));
+    store.changes().stream()
+        .filter(c -> c.open() && known(c, m, scope))
+        .forEach(c -> open.put(c.metric(), c));
     List<MetricEntry> out = new ArrayList<>();
     for (Metric x : m.metrics()) {
       if (!inspectable(m, x, scope)) {
@@ -92,7 +94,7 @@ public final class MetricQueries {
     }
     if (Access.steward(scope)) {
       for (CompositeDefinition d : store.composites()) {
-        if (d.active() || m.metric(d.key()).isPresent()) {
+        if (d.active() || m.metric(d.key()).isPresent() || !open.containsKey(d.key())) {
           continue;
         }
         CaliberChange first = open.get(d.key());
@@ -119,12 +121,15 @@ public final class MetricQueries {
 
   /** A metric's detail page. */
   public MetricDetail detail(Scope scope, String key) {
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Metric metric = metric(m, key, scope);
     CaliberChange open =
-        store.changes(key).stream().filter(CaliberChange::open).findFirst().orElse(null);
+        store.changes(key).stream()
+            .filter(c -> c.open() && known(c, m, scope))
+            .findFirst()
+            .orElse(null);
     MetricCaliber current = current(m, metric);
-    List<CaliberVersion> versions = versions(m, metric, current, open);
+    List<CaliberVersion> versions = versions(m, metric, current, open, scope);
     CaliberVersion currentView =
         versions.stream().filter(v -> "current".equals(v.status())).findFirst().orElse(null);
     boolean steward = Access.steward(scope);
@@ -177,7 +182,7 @@ public final class MetricQueries {
 
   /** The metric's last weeks under its current caliber, with the viewer's permissions. */
   public List<Replay.Compared> trend(Scope scope, String key) {
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Metric metric = metric(m, key, scope);
     if (Boolean.TRUE.equals(metric.offline()) || current(m, metric) == null) {
       return List.of();
@@ -188,7 +193,7 @@ public final class MetricQueries {
   /** Visible datasets and their fields/dimensions for creating an atomic metric. */
   public List<AtomicDatasetOption> atomicOptions(Scope scope) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     List<AtomicDatasetOption> out = new ArrayList<>();
     for (Dataset ds : m.datasets()) {
       if (!SemanticSearch.visible(m, ds.domain(), scope)) {
@@ -220,10 +225,10 @@ public final class MetricQueries {
   /** Versions waiting for review, oldest submission first. */
   public List<CaliberReview> reviews(Scope scope) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     List<CaliberReview> out = new ArrayList<>();
     for (CaliberChange c : store.changes()) {
-      if (c.status() != CaliberChange.Status.REVIEW) {
+      if (c.status() != CaliberChange.Status.REVIEW || !known(c, m, scope)) {
         continue;
       }
       Optional<Metric> metric = m.metric(c.metric());
@@ -263,12 +268,28 @@ public final class MetricQueries {
     }
     if (Access.steward(scope)) {
       Optional<CompositeDefinition> d = store.composite(key).filter(x -> !x.active());
-      Optional<CaliberChange> first = store.changes(key).stream().findFirst();
+      Optional<CaliberChange> first =
+          store.changes(key).stream().findFirst().filter(c -> known(c, m, scope));
       if (d.isPresent() && first.isPresent()) {
         return d.get().toMetric(first.get().caliberId(), first.get().definition().expression());
       }
     }
     throw new BiException(ErrorCode.NOT_FOUND, "指标 " + key + " 不存在或你没有权限查看");
+  }
+
+  /**
+   * Whether the user's tenant may know of a proposed version: it proposed it, or, for one stored
+   * without a tenant, it can see what the version is computed from.
+   */
+  static boolean known(CaliberChange c, SemanticModel m, Scope scope) {
+    String tenant = c.tenant();
+    if (tenant != null) {
+      return tenant.equals(scope.tenant());
+    }
+    String expression = c.definition().expression();
+    return expression == null
+        ? m.dataset(c.dataset()).isPresent()
+        : MetricExpression.metrics(expression).stream().allMatch(k -> m.metric(k).isPresent());
   }
 
   private static boolean inspectable(SemanticModel m, Metric x, Scope scope) {
@@ -279,7 +300,7 @@ public final class MetricQueries {
   }
 
   public Replay compare(Scope scope, String key, int left, int right) {
-    var model = semantics.current();
+    var model = semantics.current(scope);
     metric(model, key, scope);
     if (left == right) {
       throw DefinitionCheck.invalid("请选择两个不同版本");
@@ -294,7 +315,7 @@ public final class MetricQueries {
         var pending =
             store
                 .change(id)
-                .filter(CaliberChange::open)
+                .filter(c -> c.open() && known(c, model, scope))
                 .orElseThrow(() -> DefinitionCheck.invalid("口径版本不存在"));
         caliber =
             pending
@@ -319,9 +340,20 @@ public final class MetricQueries {
       SemanticModel m,
       Metric metric,
       @Nullable MetricCaliber current,
-      @Nullable CaliberChange open) {
+      @Nullable CaliberChange open,
+      Scope scope) {
     Map<String, CaliberChange> stored = new LinkedHashMap<>();
-    store.changes(metric.key()).forEach(c -> stored.put(c.caliberId(), c));
+    // Who proposed a shared metric's version in another tenant, and its test run, stay there.
+    Set<String> elsewhere = new LinkedHashSet<>();
+    store
+        .changes(metric.key())
+        .forEach(c -> {
+          if (known(c, m, scope)) {
+            stored.put(c.caliberId(), c);
+          } else {
+            elsewhere.add(c.caliberId());
+          }
+        });
     List<MetricCaliber> calibers = new ArrayList<>(m.calibersOf(metric.key()));
     if (open != null && m.caliber(open.caliberId()).isEmpty()) {
       calibers.add(
@@ -334,6 +366,7 @@ public final class MetricQueries {
     MetricCaliber previous = null;
     for (MetricCaliber c : calibers) {
       CaliberChange s = stored.get(c.id());
+      String approver = elsewhere.contains(c.id()) ? null : c.approver();
       boolean pending = c.status() == CaliberStatus.DRAFT || c.status() == CaliberStatus.REVIEW;
       MetricCaliber base = pending ? current : previous;
       String status =
@@ -349,10 +382,10 @@ public final class MetricQueries {
               CaliberText.describe(c, m),
               CaliberText.diff(base, c, m),
               s == null ? c.scenario() : s.reason(),
-              s == null ? c.approver() : s.proposedBy(),
+              s == null ? approver : s.proposedBy(),
               s == null ? null : s.proposedAt(),
               s == null ? null : s.submittedAt(),
-              s == null ? c.approver() : s.reviewedBy(),
+              s == null ? approver : s.reviewedBy(),
               s == null ? null : s.reviewedAt(),
               s == null ? null : s.reviewComment(),
               s == null ? null : s.replay()));

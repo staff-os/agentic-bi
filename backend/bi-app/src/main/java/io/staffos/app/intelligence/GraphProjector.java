@@ -104,7 +104,7 @@ public class GraphProjector {
               null,
               List.of()));
     }
-    return build(view.model(), specs, allowed, assets);
+    return build(view.model().forTenant(tenant), specs, allowed, assets);
   }
 
   private static List<String> strings(Object value) {

@@ -75,6 +75,11 @@ public final class DataSourceService implements AutoCloseable {
   @FunctionalInterface
   public interface UsageLookup {
     List<Usage> of(String key);
+
+    /** The users a tenant may know of: shared ones and its own. */
+    default List<Usage> of(String key, String tenant) {
+      return of(key);
+    }
   }
 
   private final DataSourceStore store;
@@ -194,7 +199,7 @@ public final class DataSourceService implements AutoCloseable {
 
   public List<Usage> usage(String tenant, String key) {
     get(tenant, key);
-    return usage.of(key);
+    return usage.of(key, tenant);
   }
 
   /**
@@ -321,7 +326,7 @@ public final class DataSourceService implements AutoCloseable {
       throw new BiException(
           ErrorCode.CONFLICT,
           "仍有 " + users.size() + " 个数据集在使用该数据源，请先解除引用",
-          Map.of("usages", users.stream().map(Usage::name).toList()));
+          Map.of("usages", usage.of(key, tenant).stream().map(Usage::name).toList()));
     }
     store.delete(key);
     pools.remove(key);

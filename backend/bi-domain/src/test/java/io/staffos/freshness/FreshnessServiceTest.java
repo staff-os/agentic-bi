@@ -28,7 +28,7 @@ class FreshnessServiceTest {
   }
 
   private DatasetFreshness sales() {
-    return f.service.get("ds_sales");
+    return f.service.get("default", "ds_sales");
   }
 
   @Test
@@ -46,7 +46,9 @@ class FreshnessServiceTest {
     assertThat(s.probeable()).isTrue();
     assertThat(s.note()).isNull();
     assertThat(s.checkedAt()).isEqualTo(f.clock.instant());
-    assertThat(f.service.list()).extracting(DatasetFreshness::dataset).contains("ds_sales");
+    assertThat(f.service.list("default"))
+        .extracting(DatasetFreshness::dataset)
+        .contains("ds_sales");
     // Nothing bumped yet: the hour stands in.
     assertThat(f.service.version("sales")).startsWith("h");
   }
@@ -54,7 +56,7 @@ class FreshnessServiceTest {
   @Test
   void aStricterRuleMakesItLateUntilTheDataArrives() throws Exception {
     f.declare("T+0 00:00");
-    f.service.check("ds_sales");
+    f.service.check("default", "ds_sales");
     DatasetFreshness late = sales();
     assertThat(late.status()).isEqualTo(FreshnessStatus.LATE);
     assertThat(late.note()).isEqualTo("销售日汇总应于 12-15 00:00 前更新至 12-15，目前截至 12-14");
@@ -90,14 +92,14 @@ class FreshnessServiceTest {
   @Test
   void anUpdateNotificationInvalidatesCachesOnceWithinTheWindow() {
     f.service.tick();
-    f.service.updated("ds_sales");
+    f.service.updated("default", "ds_sales");
     assertThat(f.service.version("sales")).isEqualTo("v1");
     assertThat(sales().notifiedAt()).isEqualTo(f.clock.instant());
     f.clock.now = f.clock.now.plusSeconds(5);
-    f.service.updated("ds_sales");
+    f.service.updated("default", "ds_sales");
     assertThat(f.service.version("sales")).isEqualTo("v1");
     f.clock.now = f.clock.now.plus(FreshnessService.NOTIFY_WINDOW);
-    f.service.updated("ds_sales");
+    f.service.updated("default", "ds_sales");
     assertThat(f.service.version("sales")).isEqualTo("v2");
     assertThat(sales().changedAt()).isEqualTo(f.clock.instant());
   }
@@ -119,7 +121,7 @@ class FreshnessServiceTest {
     f.service.tick();
     f.sql("DROP TABLE fct");
     for (int i = 0; i < 3; i++) {
-      f.service.check("ds_sales");
+      f.service.check("default", "ds_sales");
     }
     DatasetFreshness s = sales();
     assertThat(s.status()).isEqualTo(FreshnessStatus.UNKNOWN);
@@ -131,7 +133,7 @@ class FreshnessServiceTest {
   @Test
   void undeclaredDatasetsStillShowTheirLatestDate() {
     f.declare("");
-    f.service.check("ds_sales");
+    f.service.check("default", "ds_sales");
     DatasetFreshness s = sales();
     assertThat(s.status()).isEqualTo(FreshnessStatus.UNDECLARED);
     assertThat(s.latest()).isEqualTo(DEC14);
@@ -144,7 +146,7 @@ class FreshnessServiceTest {
 
   @Test
   void unknownDatasetsAreNotFound() {
-    assertThatThrownBy(() -> f.service.get("nope"))
+    assertThatThrownBy(() -> f.service.get("default", "nope"))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
   }

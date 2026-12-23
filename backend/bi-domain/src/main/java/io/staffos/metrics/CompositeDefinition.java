@@ -4,6 +4,8 @@ import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricExpression;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +27,7 @@ import org.jspecify.annotations.Nullable;
  * @param createdBy who created it
  * @param createdAt when
  * @param type atomic or composite
+ * @param tenant the tenant it belongs to; null for definitions from before this was kept
  */
 public record CompositeDefinition(
     String key,
@@ -39,7 +42,8 @@ public record CompositeDefinition(
     boolean active,
     String createdBy,
     Instant createdAt,
-    MetricType type) {
+    MetricType type,
+    @Nullable String tenant) {
 
   public CompositeDefinition {
     synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
@@ -83,6 +87,25 @@ public record CompositeDefinition(
         true,
         createdBy,
         createdAt,
-        type);
+        type,
+        tenant);
+  }
+
+  /**
+   * Whom a metric made here belongs to. A definition stored without a tenant belongs to the owner
+   * of what it is computed from, and stays shared when that is shared.
+   */
+  @Nullable String ownerFor(CaliberChange c, SemanticModel model) {
+    if (tenant != null) {
+      return tenant;
+    }
+    String expression = c.definition().expression();
+    if (expression == null) {
+      return model.owner(Owned.DATASET, c.dataset()).orElse(null);
+    }
+    return MetricExpression.metrics(expression).stream()
+        .flatMap(k -> model.owner(Owned.METRIC, k).stream())
+        .findFirst()
+        .orElse(null);
   }
 }

@@ -107,8 +107,12 @@ public final class SemanticCompiler {
       String suffix,
       List<BoundMetric> metrics) {}
 
-  /** Compiles a query for a user. */
-  public CompiledQuery compile(SemanticQuery q, SemanticModel model, Scope scope, Limits limits) {
+  /**
+   * Compiles a query for a user. Whatever model is passed in, only shared objects and those of the
+   * user's tenant exist here; no role, administrators included, reaches another tenant's.
+   */
+  public CompiledQuery compile(SemanticQuery q, SemanticModel source, Scope scope, Limits limits) {
+    SemanticModel model = source.forTenant(scope.tenant());
     List<String> warnings = new ArrayList<>();
     MetricBinding.Bound bound = metricBinding.bind(q, model, scope, warnings);
     List<BoundMetric> metrics = bound.visible();

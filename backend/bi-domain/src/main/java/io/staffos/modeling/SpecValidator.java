@@ -14,6 +14,7 @@ import io.staffos.semantic.model.Enums.Cardinality;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -49,6 +50,9 @@ public final class SpecValidator {
           Map.entry("is_null", new int[] {0, 0}));
   private static final int MAX_NAME = 64;
 
+  /** How a use in another tenant is described. */
+  private static final String HIDDEN = "其他租户的内容";
+
   private SpecValidator() {}
 
   /**
@@ -56,7 +60,7 @@ public final class SpecValidator {
    *
    * @param spec the draft
    * @param previous what is published now, or null
-   * @param model the current semantic layer
+   * @param model the current semantic layer as the tenant sees it
    * @param type the data source's type
    * @param tables the data source's synced tables
    */
@@ -250,6 +254,7 @@ public final class SpecValidator {
 
   private static void dimensions(
       DatasetSpec spec, @Nullable DatasetSpec previous, SemanticModel model, List<Issue> out) {
+    SemanticModel whole = model.unfiltered();
     Set<String> keys = new HashSet<>();
     for (DimensionSpec d : spec.dimensions()) {
       String target = "dimension:" + d.key();
@@ -260,7 +265,11 @@ public final class SpecValidator {
         out.add(Issue.error(target, "维度标识 " + d.key() + " 重复"));
       }
       boolean ownedBefore = previous != null && previous.dimension(d.key()).isPresent();
-      if (model.dimension(d.key()).isPresent() && !ownedBefore) {
+      if (!ownedBefore
+          && model.dimension(d.key()).isEmpty()
+          && whole.has(Owned.DIMENSION, d.key())) {
+        out.add(Issue.error(target, "维度标识 " + d.key() + " 已被占用，请换一个标识"));
+      } else if (!ownedBefore && model.dimension(d.key()).isPresent()) {
         out.add(Issue.error(target, "维度标识 " + d.key() + " 已被其他数据集使用：请复用该维度，或换一个标识"));
       }
       if (d.name().isBlank()) {
@@ -298,6 +307,11 @@ public final class SpecValidator {
           previous == null ? Optional.empty() : previous.metric(m.key());
       if (published.isEmpty() && model.metric(m.key()).isPresent()) {
         out.add(Issue.error(target, "指标标识 " + m.key() + " 已存在。要给已有指标增加口径，请到口径治理中操作"));
+      }
+      if (published.isEmpty()
+          && model.metric(m.key()).isEmpty()
+          && model.unfiltered().metric(m.key()).isPresent()) {
+        out.add(Issue.error(target, "指标标识 " + m.key() + " 已被占用，请换一个标识"));
       }
       if (published.isPresent() && !published.get().computation().equals(m.computation())) {
         out.add(Issue.error(target, "指标 " + m.name() + " 已发布，计算方式不能在这里修改，请到口径治理中新建口径版本"));
@@ -346,7 +360,7 @@ public final class SpecValidator {
 
   /**
    * What would break if the published version were replaced by {@code spec}, or deleted when {@code
-   * spec} is null.
+   * spec} is null. Uses by other tenants count too, but are not named.
    */
   public static List<Issue> removals(
       @Nullable DatasetSpec spec, DatasetSpec previous, SemanticModel model) {
@@ -367,13 +381,14 @@ public final class SpecValidator {
       if (spec != null && spec.metric(m.key()).isPresent()) {
         continue;
       }
-      for (var other : model.metrics()) {
+      for (var other : model.unfiltered().metrics()) {
         if (other.dependsOn().contains(m.key())) {
-          out.add(Issue.error("dataset", "不能移除指标 " + m.name() + "：派生指标 " + other.name() + " 依赖它"));
+          String who = model.metric(other.key()).isPresent() ? "派生指标 " + other.name() : HIDDEN;
+          out.add(Issue.error("dataset", "不能移除指标 " + m.name() + "：" + who + " 依赖它"));
         }
       }
       boolean own = false;
-      for (var q : model.verifiedQueries()) {
+      for (var q : model.unfiltered().verifiedQueries()) {
         if (q.disabled() || !q.metrics().contains(m.key())) {
           continue;
         }
@@ -397,9 +412,10 @@ public final class SpecValidator {
       if (spec != null && spec.dimension(d.key()).isPresent()) {
         continue;
       }
-      for (var ds : model.datasets()) {
+      for (var ds : model.unfiltered().datasets()) {
         if (!ds.key().equals(previous.key()) && ds.fieldForDimension(d.key()).isPresent()) {
-          out.add(Issue.error("dataset", "不能移除维度 " + d.name() + "：数据集 " + ds.name() + " 使用它"));
+          String who = model.dataset(ds.key()).isPresent() ? "数据集 " + ds.name() : HIDDEN;
+          out.add(Issue.error("dataset", "不能移除维度 " + d.name() + "：" + who + " 使用它"));
         }
       }
       if (model.rowPolicies().stream().anyMatch(p -> p.dimension().equals(d.key()))) {
@@ -411,15 +427,17 @@ public final class SpecValidator {
   /** Metrics of other owners whose default caliber is computed on the dataset being deleted. */
   private static void metricsOnDeletedDataset(
       DatasetSpec previous, SemanticModel model, List<Issue> out) {
-    for (var m : model.metrics()) {
+    SemanticModel whole = model.unfiltered();
+    for (var m : whole.metrics()) {
       boolean own = previous.metric(m.key()).isPresent();
       boolean onThis =
-          model
+          whole
               .caliber(String.valueOf(m.defaultCaliber()))
               .map(c -> c.dataset().equals(previous.key()))
               .orElse(false);
       if (!own && onThis) {
-        out.add(Issue.error("dataset", "不能删除：指标 " + m.name() + " 的口径建在这个数据集上"));
+        String who = model.metric(m.key()).isPresent() ? "指标 " + m.name() : HIDDEN;
+        out.add(Issue.error("dataset", "不能删除：" + who + " 的口径建在这个数据集上"));
       }
     }
   }
@@ -428,7 +446,7 @@ public final class SpecValidator {
   private static void fieldsCalibersUse(DatasetSpec spec, SemanticModel model, List<Issue> out) {
     Set<String> published = new HashSet<>();
     SpecCompiler.dataset(spec).fields().forEach(f -> published.add(f.key()));
-    for (MetricCaliber c : model.calibers()) {
+    for (MetricCaliber c : model.unfiltered().calibers()) {
       if (!c.dataset().equals(spec.key()) || spec.metric(c.metric()).isEmpty()) {
         continue;
       }

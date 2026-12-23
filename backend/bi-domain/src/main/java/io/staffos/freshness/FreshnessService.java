@@ -101,21 +101,21 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
    */
   public record Readiness(boolean ready, String reason, @Nullable LocalDate latest) {}
 
-  /** Every published dataset, by name. */
-  public List<DatasetFreshness> list() {
-    return semantics.current().datasets().stream()
+  /** The published datasets a tenant may know, by name. */
+  public List<DatasetFreshness> list(String tenant) {
+    return semantics.forTenant(tenant).datasets().stream()
         .sorted(Comparator.comparing(Dataset::name))
         .map(this::view)
         .toList();
   }
 
-  public DatasetFreshness get(String key) {
-    return view(dataset(key));
+  public DatasetFreshness get(String tenant, String key) {
+    return view(dataset(tenant, key));
   }
 
   /** Probes a dataset now. */
-  public DatasetFreshness check(String key) {
-    Dataset ds = dataset(key);
+  public DatasetFreshness check(String tenant, String key) {
+    Dataset ds = dataset(tenant, key);
     probe(ds);
     return view(ds);
   }
@@ -125,8 +125,12 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
    * when the latest date did not change (a backfill). Repeats within {@link #NOTIFY_WINDOW} are
    * ignored.
    */
-  public DatasetFreshness updated(String key) {
-    Dataset ds = dataset(key);
+  public DatasetFreshness updated(String tenant, String key) {
+    return updated(dataset(tenant, key));
+  }
+
+  /** The same for a dataset whose source the platform itself refreshed. */
+  public DatasetFreshness updated(Dataset ds) {
     Instant now = clock.instant();
     FreshnessState s = state(ds);
     Instant last = s.notifiedAt();
@@ -196,7 +200,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
     List<DataFreshness> out = new ArrayList<>();
     for (String key : datasets) {
       semantics
-          .current()
+          .forTenant(tenant)
           .dataset(key)
           .map(this::view)
           .ifPresent(f ->
@@ -220,9 +224,9 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
 
   // ------------------------------------------------------------------ internals
 
-  private Dataset dataset(String key) {
+  private Dataset dataset(String tenant, String key) {
     return semantics
-        .current()
+        .forTenant(tenant)
         .dataset(key)
         .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在或尚未发布"));
   }

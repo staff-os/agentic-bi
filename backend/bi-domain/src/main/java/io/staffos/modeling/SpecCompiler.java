@@ -21,6 +21,7 @@ import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.PhysicalTable;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -52,10 +53,19 @@ public final class SpecCompiler {
       @Nullable DatasetSpec previous,
       DataSourceType type,
       List<TableMeta> tables,
+      String tenant,
       String user,
       Clock clock) {
     return apply(
-            current.toBuilder(), current, draft, previous, type, tables, user, LocalDate.now(clock))
+            current.toBuilder(),
+            current,
+            draft,
+            previous,
+            type,
+            tables,
+            tenant,
+            user,
+            LocalDate.now(clock))
         .build();
   }
 
@@ -172,6 +182,7 @@ public final class SpecCompiler {
    * @param previous the version published before, whose dimensions and metrics are replaced
    * @param type the data source's type
    * @param tables synced tables of the data source, for physical table metadata
+   * @param tenant whom the dataset, its dimensions and metrics belong to; {@code *} for everyone
    * @param owner recorded as metric owner and caliber approver
    * @param today first effective day of new calibers
    */
@@ -182,13 +193,15 @@ public final class SpecCompiler {
       @Nullable DatasetSpec previous,
       DataSourceType type,
       List<TableMeta> tables,
+      String tenant,
       String owner,
       LocalDate today) {
     if (previous != null) {
       remove(b, current, previous, spec);
     }
     if (!b.hasDataSource(spec.dataSource())) {
-      b.putDataSource(new DataSource(spec.dataSource(), dialect(type), ""));
+      b.putDataSource(new DataSource(spec.dataSource(), dialect(type), ""))
+          .own(Owned.DATA_SOURCE, spec.dataSource(), tenant);
     }
     for (DimensionSpec d : spec.dimensions()) {
       b.putDimension(
@@ -207,8 +220,37 @@ public final class SpecCompiler {
     for (MetricSpec m : spec.metrics()) {
       putMetric(b, current, spec, m, owner, today);
     }
-    putTables(b, spec, tables);
+    putTables(b, spec, tables, tenant);
+    own(b, current, spec, previous, tenant);
     return b;
+  }
+
+  /** Records the tenant; a key the deployed catalog already defines stays shared. */
+  private static void own(
+      SemanticModel.Builder b,
+      SemanticModel current,
+      DatasetSpec spec,
+      @Nullable DatasetSpec previous,
+      String tenant) {
+    if (previous != null || !shared(current, Owned.DATASET, spec.key())) {
+      b.own(Owned.DATASET, spec.key(), tenant);
+    }
+    for (DimensionSpec d : spec.dimensions()) {
+      if (previous != null && previous.dimension(d.key()).isPresent()
+          || !shared(current, Owned.DIMENSION, d.key())) {
+        b.own(Owned.DIMENSION, d.key(), tenant);
+      }
+    }
+    for (MetricSpec m : spec.metrics()) {
+      if (previous != null && previous.metric(m.key()).isPresent()
+          || !shared(current, Owned.METRIC, m.key())) {
+        b.own(Owned.METRIC, m.key(), tenant);
+      }
+    }
+  }
+
+  private static boolean shared(SemanticModel model, Owned kind, String key) {
+    return model.has(kind, key) && model.owner(kind, key).isEmpty();
   }
 
   /** Removes everything a published version created, keeping what {@code next} still defines. */
@@ -298,7 +340,8 @@ public final class SpecCompiler {
   }
 
   /** Registers column sensitivity for the tables used, unless the YAML model defines them. */
-  private static void putTables(SemanticModel.Builder b, DatasetSpec spec, List<TableMeta> tables) {
+  private static void putTables(
+      SemanticModel.Builder b, DatasetSpec spec, List<TableMeta> tables, String tenant) {
     for (String alias : spec.aliases()) {
       if (alias.equals(spec.base().alias()) && spec.base().customSql()) {
         continue;
@@ -331,7 +374,8 @@ public final class SpecCompiler {
                   Objects.toString(c.remarks(), "")));
         }
       }
-      b.putTable(new PhysicalTable(spec.dataSource(), meta.name(), MODELED, cols, Map.of()));
+      b.putTable(new PhysicalTable(spec.dataSource(), meta.name(), MODELED, cols, Map.of()))
+          .own(Owned.TABLE, spec.dataSource() + "." + meta.name(), tenant);
     }
   }
 

@@ -328,7 +328,7 @@ class AnalysisServiceTest {
   void savedAnalysesTakePartInMetricImpact() {
     OpenedAnalysis a = save("GMV 分析", true);
     save("私有", false);
-    assertThat(service.assetsUsing("gmv")).containsExactly("分析：GMV 分析（" + a.id() + "）");
+    assertThat(service.assetsUsing("gmv", "default")).containsExactly("分析：GMV 分析（" + a.id() + "）");
     assertThat(service.usesOf("gmv"))
         .extracting(AssetUse::kind, AssetUse::owner, AssetUse::shared)
         .containsExactlyInAnyOrder(

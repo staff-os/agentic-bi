@@ -105,7 +105,7 @@ public final class PermissionPreview {
 
   public PermissionExplanation explain(Scope s, String userId, String key) {
     PermissionService.requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = PermissionService.dataset(m, key);
     UserProfile p = admin.profile(s.tenant(), userId);
     PermissionService.PermissionUser user =
@@ -227,7 +227,7 @@ public final class PermissionPreview {
   /** Computes a metric of the dataset, optionally by one dimension, as the user would. */
   public QueryResult query(Scope s, PreviewRequest r) {
     PermissionService.requireAdmin(s);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(s);
     Dataset ds = PermissionService.dataset(m, required(r.dataset(), "dataset", "数据集"));
     String metric = required(r.metric(), "metric", "指标");
     boolean onDataset =
@@ -261,7 +261,7 @@ public final class PermissionPreview {
   public TablePreview rows(Scope s, PreviewRequest r) {
     PermissionService.requireAdmin(s);
     String key = required(r.dataset(), "dataset", "数据集");
-    PermissionService.dataset(semantics.current(), key);
+    PermissionService.dataset(semantics.current(s), key);
     return modeling.rows(s.tenant(), key, as(s, r));
   }
 

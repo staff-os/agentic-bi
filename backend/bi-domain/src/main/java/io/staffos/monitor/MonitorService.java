@@ -247,8 +247,8 @@ public final class MonitorService implements DependentAssetProvider {
     String condition = null;
     if (spec instanceof AlertSpec a) {
       target =
-          semantics.current().metric(a.metric()).map(m -> m.name()).orElse(a.metric())
-              + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy()));
+          semantics.current(s).metric(a.metric()).map(m -> m.name()).orElse(a.metric())
+              + (a.splitBy() == null ? "" : " · 按" + dimensionName(a.splitBy(), s));
       condition = a.conditions().label(Values::number);
     } else {
       SubscriptionSpec sub = (SubscriptionSpec) spec;
@@ -325,8 +325,8 @@ public final class MonitorService implements DependentAssetProvider {
     }
   }
 
-  private String dimensionName(String key) {
-    return semantics.current().dimension(key).map(d -> d.name()).orElse(key);
+  private String dimensionName(String key, Scope scope) {
+    return semantics.current(scope).dimension(key).map(d -> d.name()).orElse(key);
   }
 
   // ------------------------------------------------------------------ changes
@@ -456,7 +456,8 @@ public final class MonitorService implements DependentAssetProvider {
     board.filters().dimensions().forEach(f -> dims.add(f.dimension()));
     for (String d : sub.filters().dimensions().keySet()) {
       if (!dims.contains(d)) {
-        throw MonitorRules.invalid("filters.dimensions", "看板没有「" + dimensionName(d) + "」筛选器");
+        throw MonitorRules.invalid(
+            "filters.dimensions", "看板没有「" + dimensionName(d, owner) + "」筛选器");
       }
     }
     List<String> blind = new ArrayList<>();
@@ -480,7 +481,7 @@ public final class MonitorService implements DependentAssetProvider {
   }
 
   private void checkAlert(Scope owner, AlertSpec a) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(owner);
     if (model.metric(a.metric()).isEmpty()) {
       throw MonitorRules.invalid("metric", "指标不存在：" + a.metric());
     }
@@ -743,9 +744,9 @@ public final class MonitorService implements DependentAssetProvider {
   // ------------------------------------------------------------------ impact
 
   @Override
-  public List<String> assetsUsing(String metricKey) {
+  public List<String> assetsUsing(String metricKey, String tenant) {
     List<String> out = new ArrayList<>();
-    for (MonitorItem i : store.list("*")) {
+    for (MonitorItem i : store.list(tenant)) {
       if (i.spec() instanceof AlertSpec a && a.metric().equals(metricKey)) {
         out.add("告警：" + i.name() + "（" + i.id() + "）");
       }

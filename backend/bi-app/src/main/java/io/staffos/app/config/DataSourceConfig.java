@@ -59,7 +59,17 @@ public class DataSourceConfig {
                     blockLinkLocal == null || blockLinkLocal),
                 clock),
             new ConnectionPools(),
-            key -> usages(semantic.current(), datasets, key),
+            new DataSourceService.UsageLookup() {
+              @Override
+              public List<Usage> of(String key) {
+                return usages(semantic.current(), datasets, "*", key);
+              }
+
+              @Override
+              public List<Usage> of(String key, String tenant) {
+                return usages(semantic.forTenant(tenant), datasets, tenant, key);
+              }
+            },
             options,
             clock);
     service.filePool(files::pool);
@@ -96,13 +106,13 @@ public class DataSourceConfig {
     }
   }
 
-  /** Published datasets in the semantic layer and modeled drafts that read from a source. */
-  static List<Usage> usages(SemanticModel model, DatasetStore datasets, String key) {
+  /** Published datasets in the model and the tenant's drafts that read from a source. */
+  static List<Usage> usages(SemanticModel model, DatasetStore datasets, String tenant, String key) {
     Map<String, Usage> out = new LinkedHashMap<>();
     model.datasets().stream()
         .filter(d -> key.equals(d.dataSource()))
         .forEach(d -> out.put(d.key(), new Usage("dataset", d.key(), d.name())));
-    datasets.list("*").stream()
+    datasets.list(tenant).stream()
         .filter(d -> key.equals(d.draft().dataSource()))
         .forEach(d -> out.putIfAbsent(d.key(), new Usage("dataset", d.key(), d.draft().name())));
     return List.copyOf(out.values());

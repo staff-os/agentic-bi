@@ -22,6 +22,7 @@ import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -102,6 +103,37 @@ class ModelingServiceTest {
             draft.dimensions(),
             List.of(sum("page_view_total", "浏览量", "page_view"), bounceRate()));
     return fx.service.save(ModelingFixture.TENANT, "sam", "traffic_daily", draft, r.version());
+  }
+
+  /** 发布内容归发布租户，重启后归属不变。占用提示和删除限制都不带出其他租户的名称。 */
+  @Test
+  void whatATenantPublishesBelongsToIt() {
+    modeled();
+    fx.service.publish(
+        ModelingFixture.TENANT,
+        "sam",
+        "traffic_daily",
+        fx.store.find("traffic_daily").orElseThrow().version());
+    for (int round = 0; round < 2; round++) {
+      SemanticModel all = fx.semantics.current();
+      assertThat(all.owner(SemanticModel.Owned.DATASET, "traffic_daily"))
+          .contains(ModelingFixture.TENANT);
+      assertThat(all.owner(SemanticModel.Owned.DATASET, "ds_trade")).isEmpty();
+      DatasetSpec spec = fx.store.find("traffic_daily").orElseThrow().published();
+      spec.metrics()
+          .forEach(m -> assertThat(all.forTenant("other").metric(m.key())).as(m.key()).isEmpty());
+      spec.metrics()
+          .forEach(
+              m -> assertThat(all.forTenant(ModelingFixture.TENANT).metric(m.key())).isPresent());
+      spec.dimensions()
+          .forEach(d -> assertThat(all.forTenant("other").dimension(d.key())).isEmpty());
+      fx.restart();
+      fx.service.loadPublished();
+    }
+    assertThat(fx.service.list("other")).noneMatch(d -> d.key().equals("traffic_daily"));
+    assertThatThrownBy(() -> fx.service.get("other", "traffic_daily")).hasMessageContaining("不存在");
+    assertThatThrownBy(() -> fx.service.delete("other", "traffic_daily"))
+        .hasMessageContaining("不存在");
   }
 
   @Test

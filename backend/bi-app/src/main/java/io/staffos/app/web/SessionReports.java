@@ -80,7 +80,7 @@ public class SessionReports {
 
   private void requireSameAccess(JsonNode payload, Scope scope) {
     boolean same = scope.permissionFingerprint().equals(payload.path("accessVersion").asString(""));
-    String now = permissions.fingerprint(semantics.current(), scope);
+    String now = permissions.fingerprint(semantics.current(scope), scope);
     for (JsonNode step : payload.path("stepLineages")) {
       same &= now.equals(step.path("lineage").path("aclFingerprint").asString(""));
     }

@@ -64,6 +64,11 @@ public record Dimension(
     return new Dimension(key, name, synonyms, domain, type, parent, next);
   }
 
+  /** The same dimension without a coarser level. */
+  Dimension withoutParent() {
+    return new Dimension(key, name, synonyms, domain, type, null, values);
+  }
+
   /**
    * A known value with aliases.
    *

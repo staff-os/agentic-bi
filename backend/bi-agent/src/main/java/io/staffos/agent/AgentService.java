@@ -261,7 +261,7 @@ public final class AgentService {
     if (keys.size() > Ask.MAX_DATASETS) {
       throw new BiException(ErrorCode.INVALID_QUERY, "最多限定 " + Ask.MAX_DATASETS + " 个数据集");
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     if (keys.isEmpty()) {
       return List.of();
     }
@@ -301,7 +301,7 @@ public final class AgentService {
       List<String> datasets,
       String modelId) {
     String sessionId = user.sessionId();
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
@@ -437,7 +437,7 @@ public final class AgentService {
       Turn.@Nullable Choice choice,
       String modelId,
       boolean preview) {
-    SemanticModel full = semantics.current();
+    SemanticModel full = semantics.current(scope);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
     if (local != null) {
@@ -591,7 +591,7 @@ public final class AgentService {
   public PlanOptions planOptions(String id, Scope scope) {
     Analysis a = ownedAnalysis(id, scope);
     limitedTo(a.datasets(), scope);
-    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    var model = DatasetLimits.limitTo(semantics.current(scope), a.datasets());
     return new PlanOptions(a.dimensions(), planning.choices(a.frame(), model, scope));
   }
 
@@ -607,7 +607,7 @@ public final class AgentService {
       throw new BiException(ErrorCode.CONFLICT, "请先停止分析或等待执行结束");
     }
     var limited = limitedTo(a.datasets(), scope);
-    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    var model = DatasetLimits.limitTo(semantics.current(scope), a.datasets());
     var skill = skills.skill("anomaly-attribution").orElseThrow();
     List<String> selected = dimensions == null ? a.dimensions() : List.copyOf(dimensions);
     if (selected.stream().distinct().count() != selected.size()) {
@@ -633,7 +633,7 @@ public final class AgentService {
     return planning.variables(
         skills.skill("weekly-business-report").orElseThrow(),
         null,
-        semantics.current(),
+        semantics.current(scope),
         scope,
         options);
   }
@@ -658,7 +658,8 @@ public final class AgentService {
     // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
     limitedTo(st.datasets(), scope);
     TaskGraph g =
-        edits.apply(planId, st.graph(), DatasetLimits.limitTo(semantics.current(), st.datasets()));
+        edits.apply(
+            planId, st.graph(), DatasetLimits.limitTo(semantics.current(scope), st.datasets()));
     PlanState accepted = st.confirmed(g);
     if (!sessions.claim(planId)) {
       throw notPending();

@@ -170,7 +170,7 @@ public class McpTools {
     if (args.has("q")) {
       return discovery.search(scope, text(args, "q"));
     }
-    var model = models.current();
+    var model = models.current(scope);
     return Map.of(
         "items",
         model.metrics().stream()
@@ -194,7 +194,7 @@ public class McpTools {
         || input.path("metrics").size() > 10) {
       throw new IllegalArgumentException("请提供 sq/1 查询对象和 1 至 10 个指标");
     }
-    var model = models.current();
+    var model = models.current(scope);
     for (var m : input.path("metrics")) {
       if (!m.isString()
           || model
@@ -274,7 +274,7 @@ public class McpTools {
     }
     var data = json.valueToTree(report.get().payload());
     if (!scope.permissionFingerprint().equals(data.path("accessVersion").asString(""))
-        || models.current().version() != data.path("modelVersion").asLong(-1)) {
+        || models.current(scope).version() != data.path("modelVersion").asLong(-1)) {
       throw new BiException(ErrorCode.PERMISSION_DENIED, "访问范围或口径已变化，请重新分析");
     }
     var review =

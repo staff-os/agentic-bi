@@ -146,7 +146,7 @@ public final class SqlGateway {
 
   /** Rewrites SQL for the user without running it. */
   public String rewrite(String sql, String dataSource, Scope scope) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     String dialectName =
         model
             .dataSource(dataSource)
@@ -168,7 +168,7 @@ public final class SqlGateway {
     String rewritten = rewrite(sql, dataSource, scope);
     RowSet rs =
         executor.execute(dataSource, rewritten, List.of(), limits.timeout(), limits.defaultLimit());
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     Lineage lineage =
         new Lineage(
             Hashing.shortSha256(sql),

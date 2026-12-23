@@ -97,7 +97,7 @@ final class PlanRunner {
     ReviewResult review;
     try {
       if (!st.datasets().isEmpty()) {
-        var model = semantics.current();
+        var model = semantics.current(st.scope());
         for (var node : st.graph().nodes()) {
           if (node.params().get("metric") instanceof String metric
               && (model.metric(metric).isEmpty()
@@ -137,7 +137,7 @@ final class PlanRunner {
       reportPayload.put("planId", planId);
       reportPayload.put("report", report);
       reportPayload.put("accessVersion", st.scope().permissionFingerprint());
-      reportPayload.put("modelVersion", semantics.current().version());
+      reportPayload.put("modelVersion", semantics.current(st.scope()).version());
       List<Map<String, Object>> steps = stepLineages(st.graph(), st.outputs(), st.scope());
       if (!steps.isEmpty()) {
         reportPayload.put("stepLineages", steps);

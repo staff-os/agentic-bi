@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -101,8 +102,9 @@ public class CoreConfig {
       JdbcClient jdbc,
       tools.jackson.databind.json.JsonMapper json)
       throws IOException {
+    String sharedEditor = Objects.requireNonNullElse(props.sharedEditor(), "").strip();
     if (props.demo() != null && props.demo().enabled()) {
-      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json);
+      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json, sharedEditor);
     }
     List<InputStream> docs = new ArrayList<>();
     PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
@@ -113,7 +115,7 @@ public class CoreConfig {
     }
     try {
       SemanticModel model = new SemanticModelLoader().load(docs);
-      return new SharedSemantics(model, jdbc, json);
+      return new SharedSemantics(model, jdbc, json, sharedEditor);
     } finally {
       for (InputStream in : docs) {
         in.close();
