@@ -36,6 +36,14 @@ class RowSqlTest {
   }
 
   @Test
+  void excludedValuesAreNegated() {
+    List<Object> params = new ArrayList<>();
+    var in = new RowFilter.In(CHANNEL, List.of("直播", "搜索"), true);
+    assertThat(RowSql.where(List.of(in), params)).isEqualTo("f.channel NOT IN (?, ?)");
+    assertThat(params).containsExactly("直播", "搜索");
+  }
+
+  @Test
   void emptyValuesAndNoBranchesMeanNoRows() {
     List<Object> params = new ArrayList<>();
     assertThat(

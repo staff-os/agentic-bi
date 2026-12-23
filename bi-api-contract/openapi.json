@@ -5620,6 +5620,9 @@
           "attribute" : {
             "type" : "string"
           },
+          "excluded" : {
+            "type" : "boolean"
+          },
           "field" : {
             "type" : "string"
           },
@@ -5655,6 +5658,10 @@
             "type" : "array"
           },
           "id" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "GRANT", "RESTRICT" ],
             "type" : "string"
           },
           "name" : {

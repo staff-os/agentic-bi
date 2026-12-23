@@ -42,7 +42,7 @@ final class RowSql {
     if (in.values().isEmpty()) {
       return "1 = 0";
     }
-    StringJoiner list = new StringJoiner(", ", in.field().expr() + " IN (", ")");
+    StringJoiner list = new StringJoiner(", ", in.field().expr() + in.operator() + "(", ")");
     for (String v : in.values()) {
       list.add("?");
       params.add(v);

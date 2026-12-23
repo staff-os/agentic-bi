@@ -9,6 +9,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.DatasetPolicy.RowCondition;
 import io.staffos.query.acl.DatasetPolicy.RowRule;
+import io.staffos.query.acl.DatasetPolicy.RuleMode;
 import io.staffos.query.acl.DatasetPolicy.Targets;
 import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
@@ -157,16 +158,17 @@ public final class PermissionPreview {
     }
     Map<String, String> groupNames = admin.groupNames(eff.tenant());
     List<RowRule> matched = policy.rules().stream().filter(r -> r.targets().includes(eff)).toList();
-    if (matched.isEmpty()) {
+    long grants = matched.stream().filter(r -> r.mode() == RuleMode.GRANT).count();
+    if (grants == 0) {
       boolean all = policy.unmatched() == DatasetPolicy.Unmatched.ALL;
-      out.add(new RowExplanation("unmatched", all ? "没有命中任何规则：看到全部数据" : "没有命中任何规则：看不到数据", !all));
-      return out;
+      String none = matched.isEmpty() ? "没有命中任何规则：" : "没有命中放行规则：";
+      out.add(new RowExplanation("unmatched", none + (all ? "看到全部数据" : "看不到数据"), !all));
     }
     for (RowRule r : matched) {
       out.add(
           new RowExplanation(
               "rule",
-              "命中规则「"
+              (r.mode() == RuleMode.RESTRICT ? "命中限制规则「" : "命中规则「")
                   + r.name()
                   + "」（"
                   + why(r.targets(), eff, groupNames)
@@ -174,8 +176,11 @@ public final class PermissionPreview {
                   + conditions(m, ds, r, eff),
               true));
     }
-    if (matched.size() > 1) {
+    if (grants > 1) {
       out.add(new RowExplanation("union", "命中多条规则，看到的是各规则数据的并集", false));
+    }
+    if (matched.size() > grants) {
+      out.add(new RowExplanation("restrict", "限制规则在以上范围内逐条收窄，必须全部满足", false));
     }
     return out;
   }
@@ -193,22 +198,24 @@ public final class PermissionPreview {
   }
 
   private static String conditions(SemanticModel m, Dataset ds, RowRule r, Scope eff) {
+    String broken = r.mode() == RuleMode.RESTRICT ? "因此看不到数据" : "此规则不生效";
     List<String> parts = new ArrayList<>();
     for (RowCondition c : r.conditions()) {
       Optional<DatasetField> f = ds.field(c.field());
       if (f.isEmpty()) {
-        return "字段 " + c.field() + " 已不存在，此规则不生效";
+        return "字段 " + c.field() + " 已不存在，" + broken;
       }
       String label = PermissionService.label(m, f.get());
       String attr = c.attribute();
-      List<String> vs = c.allowed(eff);
+      String equal = c.excludes() ? " 不等于用户属性 " : " 等于用户属性 ";
+      List<String> vs = c.named(eff);
       if (attr != null && vs.isEmpty()) {
-        return label + " 等于用户属性 " + attr + "，但该用户没有这个属性，此规则不生效";
+        return label + equal + attr + "，但该用户没有这个属性，" + broken;
       }
       parts.add(
           attr == null
-              ? label + " 属于 " + String.join("、", vs)
-              : label + " 等于用户属性 " + attr + "（" + String.join("、", vs) + "）");
+              ? label + (c.excludes() ? " 不属于 " : " 属于 ") + String.join("、", vs)
+              : label + equal + attr + "（" + String.join("、", vs) + "）");
     }
     return String.join("，并且 ", parts);
   }

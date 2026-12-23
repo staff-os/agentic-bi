@@ -195,7 +195,7 @@ final class PermissionRules {
       while (id.isEmpty() || !ids.add(id)) {
         id = "r" + next++;
       }
-      rules.add(new RowRule(id, name, t, conditions));
+      rules.add(new RowRule(id, name, t, conditions, r.mode()));
     }
     List<ColumnMask> columns = new ArrayList<>();
     Set<String> masked = new HashSet<>();
@@ -242,13 +242,13 @@ final class PermissionRules {
       throw invalid(field, "规则「" + rule + "」的条件要么填固定值，要么选用户属性");
     }
     if (attr != null) {
-      return new RowCondition(f.key(), null, attribute(attr, field + ".attribute"));
+      return new RowCondition(f.key(), null, attribute(attr, field + ".attribute"), c.excludes());
     }
     List<String> values = values(vs, field + ".values");
     if (values.isEmpty()) {
       throw invalid(field + ".values", "规则「" + rule + "」的条件「" + label(f) + "」没有取值");
     }
-    return new RowCondition(f.key(), values, null);
+    return new RowCondition(f.key(), values, null, c.excludes());
   }
 
   private static DatasetField field(Dataset ds, @Nullable String key, String field) {

@@ -155,6 +155,32 @@ When('I turn on the dataset row permissions', async function (this: BiWorld) {
   await this.page.getByLabel('开启数据集行权限').check()
 })
 
+When('I show everyone all rows unless a rule applies', async function (this: BiWorld) {
+  await this.page.getByLabel('看到全部数据，仍受限制规则约束').check()
+})
+
+When(
+  'I add the restricting rule {string} for {string} where {string} is not {string}',
+  async function (this: BiWorld, name: string, user: string, field: string, value: string) {
+    await this.page.getByRole('button', { name: '新建规则' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建规则' })
+    await dialog.getByLabel('规则名称').fill(name)
+    await dialog.getByLabel(/^限制：/).check()
+    await dialog.getByLabel('适用对象：添加用户', { exact: true }).selectOption(user)
+    await dialog.getByLabel('条件 1 字段').selectOption({ label: field })
+    await dialog.getByLabel('条件 1 方式').selectOption({ label: '不属于' })
+    await dialog.getByLabel('条件 1 取值').fill(value)
+    await dialog.getByRole('button', { name: '确定' }).click()
+    await expect(dialog).toBeHidden()
+    const row = this.page
+      .getByRole('table', { name: '行权限规则' })
+      .getByRole('row')
+      .filter({ hasText: name })
+    await expect(row).toContainText('限制')
+    await expect(row).toContainText(`${field} 不属于 ${value}`)
+  },
+)
+
 When(
   'I add the row rule {string} for {string} where {string} is {string}',
   async function (this: BiWorld, name: string, user: string, field: string, value: string) {

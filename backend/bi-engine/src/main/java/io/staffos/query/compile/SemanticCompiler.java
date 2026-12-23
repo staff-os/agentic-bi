@@ -272,7 +272,7 @@ public final class SemanticCompiler {
     Set<String> aliases = new LinkedHashSet<>(f.uses());
     Sql where = new Sql().add(" WHERE " + f.expr() + " IS NOT NULL");
     if (!only.isEmpty()) {
-      where.add(" AND ").add(Predicates.inList(f.expr(), only, dialect));
+      where.add(" AND ").add(Predicates.inList(f.expr(), only, false, dialect));
     }
     List<RowFilter> rows = permissions.rowFilters(model, ds, scope);
     for (RowFilter rf : rows) {

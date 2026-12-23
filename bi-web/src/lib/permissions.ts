@@ -16,13 +16,19 @@ export interface RowCondition {
   field: string
   values: string[] | null
   attribute: string | null
+  /** 为 true 时取值不在其中才满足 */
+  excluded?: boolean | null
 }
+
+/** GRANT 放行，命中的规则取并集；RESTRICT 限制，命中的每一条都必须满足 */
+export type RuleMode = 'GRANT' | 'RESTRICT'
 
 export interface RowRule {
   id: string
   name: string
   targets: Targets
   conditions: RowCondition[]
+  mode?: RuleMode
 }
 
 export interface ColumnMask {
@@ -259,8 +265,8 @@ export function targetsLabel(
 /** A row condition as it reads. */
 export function conditionLabel(c: RowCondition, fieldLabel: (key: string) => string): string {
   const f = fieldLabel(c.field)
-  if (c.attribute) return `${f} 等于用户属性 ${c.attribute}`
-  return `${f} 属于 ${(c.values ?? []).join('、')}`
+  if (c.attribute) return `${f} ${c.excluded ? '不等于' : '等于'}用户属性 ${c.attribute}`
+  return `${f} ${c.excluded ? '不属于' : '属于'} ${(c.values ?? []).join('、')}`
 }
 
 // ------------------------------------------------------------------ rule form
@@ -268,6 +274,7 @@ export function conditionLabel(c: RowCondition, fieldLabel: (key: string) => str
 export interface ConditionForm {
   field: string
   mode: 'values' | 'attribute'
+  excluded: boolean
   values: string
   attribute: string
 }
@@ -279,10 +286,11 @@ export interface RuleForm {
   users: string[]
   groups: string[]
   conditions: ConditionForm[]
+  mode: RuleMode
 }
 
 export function newCondition(field: string): ConditionForm {
-  return { field, mode: 'values', values: '', attribute: '' }
+  return { field, mode: 'values', excluded: false, values: '', attribute: '' }
 }
 
 export function newRule(field: string): RuleForm {
@@ -293,6 +301,7 @@ export function newRule(field: string): RuleForm {
     users: [],
     groups: [],
     conditions: [newCondition(field)],
+    mode: 'GRANT',
   }
 }
 
@@ -303,11 +312,14 @@ export function ruleForm(r: RowRule): RuleForm {
     everyone: r.targets.everyone,
     users: [...r.targets.users],
     groups: [...r.targets.groups],
-    conditions: r.conditions.map((c) =>
-      c.attribute
-        ? { field: c.field, mode: 'attribute', values: '', attribute: c.attribute }
-        : { field: c.field, mode: 'values', values: (c.values ?? []).join('、'), attribute: '' },
-    ),
+    mode: r.mode ?? 'GRANT',
+    conditions: r.conditions.map((c) => ({
+      field: c.field,
+      mode: c.attribute ? 'attribute' : 'values',
+      excluded: c.excluded === true,
+      values: c.attribute ? '' : (c.values ?? []).join('、'),
+      attribute: c.attribute ?? '',
+    })),
   }
 }
 
@@ -337,10 +349,11 @@ export function ruleFromForm(f: RuleForm): RowRule {
     targets: f.everyone
       ? { everyone: true, users: [], groups: [] }
       : { everyone: false, users: f.users, groups: f.groups },
+    mode: f.mode,
     conditions: f.conditions.map((c) =>
       c.mode === 'attribute'
-        ? { field: c.field, values: null, attribute: c.attribute.trim() }
-        : { field: c.field, values: splitValues(c.values), attribute: null },
+        ? { field: c.field, values: null, attribute: c.attribute.trim(), excluded: c.excluded }
+        : { field: c.field, values: splitValues(c.values), attribute: null, excluded: c.excluded },
     ),
   }
 }

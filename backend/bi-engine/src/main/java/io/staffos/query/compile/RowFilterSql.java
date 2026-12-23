@@ -14,7 +14,7 @@ final class RowFilterSql {
   static Sql of(RowFilter rf, Set<String> aliases, Dialect dialect) {
     if (rf instanceof RowFilter.In in) {
       aliases.addAll(in.field().uses());
-      return Predicates.inList(in.field().expr(), in.values(), dialect);
+      return Predicates.inList(in.field().expr(), in.values(), in.exclude(), dialect);
     }
     RowFilter.AnyOf any = (RowFilter.AnyOf) rf;
     if (any.branches().isEmpty()) {
@@ -28,7 +28,7 @@ final class RowFilterSql {
         RowFilter.In in = branch.get(j);
         aliases.addAll(in.field().uses());
         or.add(j == 0 ? "" : " AND ")
-            .add(Predicates.inList(in.field().expr(), in.values(), dialect));
+            .add(Predicates.inList(in.field().expr(), in.values(), in.exclude(), dialect));
       }
       or.add(")");
     }

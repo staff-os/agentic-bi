@@ -12,6 +12,7 @@ import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.DatasetPolicy.ColumnMask;
 import io.staffos.query.acl.DatasetPolicy.RowCondition;
 import io.staffos.query.acl.DatasetPolicy.RowRule;
+import io.staffos.query.acl.DatasetPolicy.RuleMode;
 import io.staffos.query.acl.DatasetPolicy.Targets;
 import io.staffos.query.acl.DatasetPolicy.Unmatched;
 import io.staffos.query.demo.DemoModel;
@@ -156,6 +157,77 @@ class DatasetPolicyTest {
     assertThat(f.permissions.allowsEvent(m, "gmv", east, event)).isTrue();
     assertThat(f.permissions.allowsEvent(m, "gmv", member("other", Set.of(), Map.of()), event))
         .isFalse();
+  }
+
+  private static RowRule restrict(String id, Targets targets, RowCondition... conditions) {
+    return new RowRule(id, id, targets, List.of(conditions), RuleMode.RESTRICT);
+  }
+
+  private static RowCondition not(String field, String... values) {
+    return new RowCondition(field, List.of(values), null, true);
+  }
+
+  @Test
+  void excludingConditionsHideTheNamedValues() {
+    policies.put(
+        "ds_trade",
+        rows(Unmatched.NONE, Targets.NOBODY, rule("x", EVERYONE, not("channel", "直播"))));
+    Scope s = member("u", Set.of(), Map.of());
+    assertThat(channels(s)).hasSize(3).doesNotContain("直播");
+    assertThat(f.gateway.rewrite("select count(*) from fct_trade_di", "warehouse", s))
+        .contains("NOT IN ('直播')");
+    assertThat(f.service.execute(Q.of(BY_CHANNEL), s).lineage().rowFilters())
+        .anyMatch(x -> x.endsWith(" ∉ {直播}"));
+    // 用户没有对应属性时按看不到处理，不能当作没有限制
+    policies.put(
+        "ds_trade",
+        rows(
+            Unmatched.NONE,
+            Targets.NOBODY,
+            rule("x", EVERYONE, new RowCondition("channel", null, "hidden", true))));
+    assertThat(channels(s)).isEmpty();
+    assertThat(channels(member("v", Set.of(), Map.of("hidden", List.of("搜索")))))
+        .hasSize(3)
+        .doesNotContain("搜索");
+  }
+
+  @Test
+  void restrictingRulesNarrowWhatTheOthersGrant() {
+    RowRule live =
+        rule("live", groups("g"), new RowCondition("channel", List.of("直播", "搜索"), null));
+    RowRule noLive = restrict("no-live", EVERYONE, not("channel", "直播"));
+    policies.put("ds_trade", rows(Unmatched.NONE, Targets.NOBODY, live, noLive));
+    assertThat(channels(member("u", Set.of("g"), Map.of()))).containsExactly("搜索");
+    // 只命中限制规则不算放行
+    assertThat(channels(member("v", Set.of(), Map.of()))).isEmpty();
+    policies.put("ds_trade", rows(Unmatched.ALL, Targets.NOBODY, live, noLive));
+    assertThat(channels(member("v", Set.of(), Map.of()))).hasSize(3).doesNotContain("直播");
+    policies.put(
+        "ds_trade",
+        rows(
+            Unmatched.ALL,
+            Targets.NOBODY,
+            restrict("gone", EVERYONE, new RowCondition("no_such_field", List.of("x"), null))));
+    assertThat(channels(member("v", Set.of(), Map.of()))).isEmpty();
+  }
+
+  @Test
+  void eventsMustAvoidEveryExcludedValue() {
+    var m = f.semantics.current();
+    Scope s = member("u", Set.of(), Map.of());
+    policies.put(
+        "ds_trade",
+        rows(Unmatched.ALL, Targets.NOBODY, restrict("x", EVERYONE, not("channel", "直播"))));
+    var area = List.of("华东");
+    assertThat(
+            f.permissions.allowsEvent(m, "gmv", s, Map.of("area", area, "channel", List.of("搜索"))))
+        .isTrue();
+    assertThat(
+            f.permissions.allowsEvent(
+                m, "gmv", s, Map.of("area", area, "channel", List.of("搜索", "直播"))))
+        .isFalse();
+    // 没有写明渠道的事件可能涉及被排除的渠道
+    assertThat(f.permissions.allowsEvent(m, "gmv", s, Map.of("area", area))).isFalse();
   }
 
   @Test

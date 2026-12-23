@@ -77,10 +77,10 @@ final class Predicates {
     return sql;
   }
 
-  static Sql inList(String expr, List<String> values, Dialect dialect) {
+  static Sql inList(String expr, List<String> values, boolean exclude, Dialect dialect) {
     if (values.isEmpty()) {
       return new Sql().add("1 = 0");
     }
-    return predicate(expr, "in", new ArrayList<>(values), dialect);
+    return predicate(expr, exclude ? "not_in" : "in", new ArrayList<>(values), dialect);
   }
 }

@@ -7,14 +7,25 @@ import java.util.List;
 public sealed interface RowFilter permits RowFilter.In, RowFilter.AnyOf {
 
   /**
-   * The field's value is one of the values; no values means no rows.
+   * The field's value is one of the values, or none of them when excluded. No values means no rows,
+   * and so does an empty field value either way.
    *
    * @param field dataset field
-   * @param values allowed values
+   * @param values allowed or excluded values
+   * @param exclude 取值不在列表中的行才可见
    */
-  record In(DatasetField field, List<String> values) implements RowFilter {
+  record In(DatasetField field, List<String> values, boolean exclude) implements RowFilter {
     public In {
       values = List.copyOf(values);
+    }
+
+    public In(DatasetField field, List<String> values) {
+      this(field, values, false);
+    }
+
+    /** SQL 中的比较写法，前后带空格。 */
+    public String operator() {
+      return exclude ? " NOT IN " : " IN ";
     }
   }
 
