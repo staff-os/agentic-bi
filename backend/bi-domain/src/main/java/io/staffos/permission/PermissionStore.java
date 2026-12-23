@@ -53,6 +53,12 @@ public interface PermissionStore {
    */
   boolean savePolicy(PolicyRecord p, long expected);
 
+  /** 租户的导出权限设置，没有时为空。 */
+  Optional<ExportSetting> export(String tenant);
+
+  /** 已保存的版本等于 {@code expected}（0 表示没有）时保存，否则返回 false。 */
+  boolean saveExport(String tenant, ExportSetting setting, long expected);
+
   /** A number that grows with every change to the tenant's permissions. */
   long revision(String tenant);
 

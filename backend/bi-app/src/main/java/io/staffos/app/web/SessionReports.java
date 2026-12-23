@@ -6,9 +6,12 @@ import io.staffos.agent.event.SessionEventStore;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.semantic.service.SemanticRepository;
+import java.time.Clock;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,13 +30,19 @@ public class SessionReports {
   private final PermissionEngine permissions;
   private final JsonMapper json;
   private final ZoneId zone;
+  private final ExportGuard exports;
+  private final Clock clock;
 
   public SessionReports(
       SessionEventStore events,
       SemanticRepository semantics,
       PermissionEngine permissions,
       JsonMapper json,
+      ExportGuard exports,
+      Clock clock,
       ZoneId zone) {
+    this.exports = exports;
+    this.clock = clock;
     this.events = events;
     this.semantics = semantics;
     this.permissions = permissions;
@@ -58,7 +67,9 @@ public class SessionReports {
             .findFirst()
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "没有找到这份报告"));
     JsonNode payload = json.valueToTree(report.payload());
+    exports.require(scope);
     requireSameAccess(payload, scope);
+    requireExportable(payload, scope);
     String planId = payload.path("planId").asString("");
     List<SessionEvent> run =
         log.stream().filter(e -> planId.equals(e.payload().get("planId"))).toList();
@@ -70,7 +81,14 @@ public class SessionReports {
             .orElseGet(json::missingNode);
     String text =
         ReportMarkdown.write(
-            new ReportMarkdown.Source(question(log, run), report.at(), payload, review, steps(run)),
+            new ReportMarkdown.Source(
+                question(log, run),
+                report.at(),
+                scope.userId(),
+                clock.instant(),
+                payload,
+                review,
+                steps(run)),
             zone,
             scope.hasRole(Access.SQL_EXPLORER));
     String title = payload.path("report").path("title").asString("").strip();
@@ -87,6 +105,26 @@ public class SessionReports {
     if (!same) {
       throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在报告生成后有调整，请重新分析后再下载");
     }
+  }
+
+  /** 报告里每一步用到的字段都须允许导出。 */
+  private void requireExportable(JsonNode payload, Scope scope) {
+    List<ExportGuard.Used> fields = new ArrayList<>();
+    List<String> untraced = new ArrayList<>();
+    for (JsonNode step : payload.path("stepLineages")) {
+      JsonNode lineage = step.path("lineage");
+      if (lineage.path("fields").isEmpty()) {
+        lineage.path("datasets").forEach(d -> untraced.add(d.asString("")));
+      }
+      for (JsonNode f : lineage.path("fields")) {
+        if (ExportGuard.Used.shown(f.path("role").asString(""), f.path("masked").asBoolean())) {
+          fields.add(
+              new ExportGuard.Used(
+                  f.path("dataset").asString(""), f.path("fieldKey").asString("")));
+        }
+      }
+    }
+    exports.check(fields, untraced, false, scope);
   }
 
   /** What the user asked: the last message before the plan was proposed. */

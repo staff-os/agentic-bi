@@ -16,17 +16,29 @@ import org.jspecify.annotations.Nullable;
  * @param exempt users and groups the row rules do not restrict
  * @param rules row rules; a user sees the union of the rows of every rule that targets them
  * @param columns fields shown masked, instead of denied, to users below their sensitivity
+ * @param exportLevel 可以导出的最高字段密级，空表示不限制
  */
 public record DatasetPolicy(
     boolean rowsEnabled,
     Unmatched unmatched,
     Targets exempt,
     List<RowRule> rules,
-    List<ColumnMask> columns) {
+    List<ColumnMask> columns,
+    @Nullable Integer exportLevel) {
 
   /** A policy that changes nothing. */
   public static final DatasetPolicy OPEN =
       new DatasetPolicy(false, Unmatched.NONE, Targets.NOBODY, List.of(), List.of());
+
+  /** 不限制导出密级的设置。 */
+  public DatasetPolicy(
+      boolean rowsEnabled,
+      Unmatched unmatched,
+      Targets exempt,
+      List<RowRule> rules,
+      List<ColumnMask> columns) {
+    this(rowsEnabled, unmatched, exempt, rules, columns, null);
+  }
 
   public DatasetPolicy {
     unmatched = unmatched == null ? Unmatched.NONE : unmatched;

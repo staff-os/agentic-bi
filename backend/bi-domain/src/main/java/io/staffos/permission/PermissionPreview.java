@@ -10,6 +10,7 @@ import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.DatasetPolicy.RowCondition;
 import io.staffos.query.acl.DatasetPolicy.RowRule;
 import io.staffos.query.acl.DatasetPolicy.Targets;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Dataset;
@@ -81,13 +82,15 @@ public final class PermissionPreview {
    * @param datasetName dataset name
    * @param rows the row reasons, in the order they apply
    * @param columns each field's access
+   * @param export 能否导出，以及可以导出的最高密级
    */
   public record PermissionExplanation(
       PermissionService.PermissionUser user,
       String dataset,
       String datasetName,
       List<RowExplanation> rows,
-      List<ColumnExplanation> columns) {}
+      List<ColumnExplanation> columns,
+      String export) {}
 
   /**
    * A preview request.
@@ -111,7 +114,15 @@ public final class PermissionPreview {
     PermissionService.PermissionUser user = admin.user(s, userId);
     Scope eff = directory.resolve(p.scope());
     return new PermissionExplanation(
-        user, ds.key(), ds.name(), rows(m, ds, eff), columns(m, ds, eff));
+        user, ds.key(), ds.name(), rows(m, ds, eff), columns(m, ds, eff), export(ds, eff));
+  }
+
+  private String export(Dataset ds, Scope eff) {
+    if (!new ExportGuard(directory, semantics).allowed(eff)) {
+      return "没有导出权限";
+    }
+    Integer level = directory.exports(eff.tenant()).levels().get(ds.key());
+    return level == null ? "可以导出能看到的数据" : "可以导出密级不高于 " + level + " 的字段";
   }
 
   private List<RowExplanation> rows(SemanticModel m, Dataset ds, Scope eff) {

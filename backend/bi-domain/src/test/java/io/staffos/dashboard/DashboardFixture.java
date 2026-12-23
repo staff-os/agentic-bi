@@ -6,6 +6,8 @@ import io.staffos.dashboard.DashboardSpec.Layout;
 import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.DatasetPolicies;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -72,7 +74,9 @@ final class DashboardFixture {
             new ResultStore(100),
             QueryLimits.DEFAULTS,
             ObservationRegistry.NOOP);
-    service = new DashboardService(store, semantics, queries, clock);
+    service =
+        new DashboardService(
+            store, semantics, queries, new ExportGuard(DatasetPolicies.NONE, semantics), clock);
   }
 
   SemanticQuery query(String json) {

@@ -150,6 +150,10 @@ export function PreviewTab({
               </tbody>
             </table>
           </section>
+          <section className="perm-block" aria-labelledby="pv-export">
+            <h3 id="pv-export">导出</h3>
+            <p>{explained.export}</p>
+          </section>
           <section className="perm-block" aria-labelledby="pv-data">
             <h3 id="pv-data">以该用户身份查看数据</h3>
             <div className="target-row">

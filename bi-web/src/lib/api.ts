@@ -66,11 +66,13 @@ import type {
   DatasetPermissionSummary,
   DatasetPermissions,
   DatasetPolicy,
+  ExportSetting,
   GroupInput,
   PermissionExplanation,
   PermissionUser,
   PolicyRecord,
   PreviewRequest,
+  Targets,
   UserGroup,
 } from './permissions'
 import type {
@@ -628,12 +630,15 @@ function permissionApi() {
   const post = <T>(path: string, body: unknown) =>
     call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   return {
-    capabilities: () => call<{ canManage: boolean }>(`${base}/capabilities`),
+    capabilities: () => call<{ canManage: boolean; canExport: boolean }>(`${base}/capabilities`),
     datasets: () => call<DatasetPermissionSummary[]>(`${base}/datasets`),
     dataset: (key: string) =>
       call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),
     saveDataset: (key: string, version: number, policy: DatasetPolicy) =>
       put<PolicyRecord>(`${base}/datasets/${encodeURIComponent(key)}?version=${version}`, policy),
+    exportAccess: () => call<ExportSetting>(`${base}/export`),
+    saveExportAccess: (version: number, restricted: boolean, allowed: Targets) =>
+      put<ExportSetting>(`${base}/export?version=${version}`, { restricted, allowed }),
     groupOptions: () => call<import('./permissions').GroupOption[]>(base + '/requests/options'),
     requests: (review: boolean) =>
       call<import('./permissions').AccessRequest[]>(base + '/requests?review=' + String(review)),

@@ -130,8 +130,14 @@ final class PermissionRules {
     return out;
   }
 
-  private static Targets targets(
-      @Nullable Targets t, Set<String> users, Set<String> groups, String field) {
+  private static @Nullable Integer exportLevel(@Nullable Integer level) {
+    if (level != null && (level < 0 || level > PermissionDirectory.MAX_CLEARANCE)) {
+      throw invalid("exportLevel", "可导出密级只能是 0 到 " + PermissionDirectory.MAX_CLEARANCE);
+    }
+    return level;
+  }
+
+  static Targets targets(@Nullable Targets t, Set<String> users, Set<String> groups, String field) {
     if (t == null) {
       return Targets.NOBODY;
     }
@@ -214,7 +220,8 @@ final class PermissionRules {
         in.unmatched(),
         targets(in.exempt(), users, groups, "exempt"),
         rules,
-        columns);
+        columns,
+        exportLevel(in.exportLevel()));
   }
 
   private static RowCondition condition(

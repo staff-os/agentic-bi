@@ -34,6 +34,16 @@ After({ tags: '@permissions' }, async function () {
       if (Object.keys(u.grantAttrs).length === 0 && u.grantClearance === null) continue
       await send(api, token, 'put', `/api/v1/permissions/users/${u.userId}/grant`, { attrs: {} })
     }
+    const exporting = await send<{ version: number; restricted: boolean }>(
+      api,
+      token,
+      'get',
+      '/api/v1/permissions/export',
+    )
+    if (exporting.restricted) {
+      const path = `/api/v1/permissions/export?version=${exporting.version}`
+      await send(api, token, 'put', path, { restricted: false })
+    }
     const datasets = await send<{ key: string }[]>(
       api,
       token,
@@ -112,6 +122,22 @@ Then(
       .getByRole('row')
       .filter({ hasText: user })
     await expect(row.getByText(`${attr}（来自${source}）`)).toBeAttached()
+  },
+)
+
+When('I limit exporting to {string}', async function (this: BiWorld, user: string) {
+  const panel = this.page.getByRole('region', { name: '导出权限' })
+  await panel.getByLabel('仅指定的人和平台管理员').check()
+  await panel.getByLabel('可以导出：添加用户', { exact: true }).selectOption(user)
+  await panel.getByRole('button', { name: '保存导出权限' }).click()
+})
+
+Then(
+  'exporting the dashboard should be refused with {string}',
+  async function (this: BiWorld, text: string) {
+    await this.page.getByRole('button', { name: /^导出(\s*▾)?$/ }).click()
+    await this.page.getByRole('menuitem', { name: '导出 Excel' }).click()
+    await expect(this.page.getByRole('alert').filter({ hasText: text })).toBeVisible()
   },
 )
 

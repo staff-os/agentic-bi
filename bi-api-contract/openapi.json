@@ -1735,6 +1735,10 @@
           "exempt" : {
             "$ref" : "#/components/schemas/Targets"
           },
+          "exportLevel" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "rowsEnabled" : {
             "type" : "boolean"
           },
@@ -2205,6 +2209,39 @@
           "value" : {
             "format" : "double",
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "ExportInput" : {
+        "properties" : {
+          "allowed" : {
+            "$ref" : "#/components/schemas/Targets"
+          },
+          "restricted" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ExportSetting" : {
+        "properties" : {
+          "allowed" : {
+            "$ref" : "#/components/schemas/Targets"
+          },
+          "restricted" : {
+            "type" : "boolean"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -4699,6 +4736,9 @@
       },
       "PermissionCapabilities" : {
         "properties" : {
+          "canExport" : {
+            "type" : "boolean"
+          },
           "canManage" : {
             "type" : "boolean"
           }
@@ -4717,6 +4757,9 @@
             "type" : "string"
           },
           "datasetName" : {
+            "type" : "string"
+          },
+          "export" : {
             "type" : "string"
           },
           "rows" : {
@@ -12135,6 +12178,59 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PermissionExplanation"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/export" : {
+      "get" : {
+        "operationId" : "getExportAccess",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExportSetting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveExportAccess",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExportInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExportSetting"
                 }
               }
             },

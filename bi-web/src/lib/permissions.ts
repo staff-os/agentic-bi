@@ -36,6 +36,17 @@ export interface DatasetPolicy {
   exempt: Targets
   rules: RowRule[]
   columns: ColumnMask[]
+  /** 可以导出的最高字段密级，空表示不限制 */
+  exportLevel?: number | null
+}
+
+/** 谁可以导出数据 */
+export interface ExportSetting {
+  restricted: boolean
+  allowed: Targets
+  version: number
+  updatedBy: string | null
+  updatedAt: string | null
 }
 
 export interface DatasetPermissionSummary {
@@ -172,6 +183,8 @@ export interface PermissionExplanation {
   datasetName: string
   rows: RowExplanation[]
   columns: ColumnExplanation[]
+  /** 能否导出，以及可以导出的最高密级 */
+  export: string
 }
 
 export interface PreviewRequest {

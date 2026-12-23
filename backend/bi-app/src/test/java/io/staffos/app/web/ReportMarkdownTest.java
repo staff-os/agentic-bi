@@ -47,6 +47,8 @@ class ReportMarkdownTest {
     return new Source(
         "为什么下滑了",
         Instant.parse("2026-12-15T02:03:00Z"),
+        "alice",
+        Instant.parse("2026-12-15T03:05:00Z"),
         payload,
         review,
         List.of(new Step("整体变化", "下降 9.64%"), new Step("分渠道下钻", null)));
@@ -61,6 +63,7 @@ class ReportMarkdownTest {
 
             - 提问：为什么下滑了
             - 生成时间：2026-12-15 10:03
+            - 下载：alice，2026-12-15 11:05
             - 审查：未通过，可信度中，核对数字 3 处
               - 待复核：缺少证据
 

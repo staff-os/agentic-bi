@@ -14,6 +14,7 @@ final class MemoryPermissionStore implements PermissionStore {
   private final Map<String, UserGrant> grants = new ConcurrentHashMap<>();
   private final Map<String, PolicyRecord> policies = new ConcurrentHashMap<>();
   private final Map<String, TimedMembership> timed = new ConcurrentHashMap<>();
+  private final Map<String, ExportSetting> exports = new ConcurrentHashMap<>();
   private final Map<String, Long> revisions = new ConcurrentHashMap<>();
   int revisionReads;
 
@@ -100,6 +101,20 @@ final class MemoryPermissionStore implements PermissionStore {
       return false;
     }
     policies.put(key(p.tenant(), p.dataset()), p);
+    return true;
+  }
+
+  @Override
+  public Optional<ExportSetting> export(String tenant) {
+    return Optional.ofNullable(exports.get(tenant));
+  }
+
+  @Override
+  public synchronized boolean saveExport(String tenant, ExportSetting setting, long expected) {
+    if (export(tenant).orElse(ExportSetting.NONE).version() != expected) {
+      return false;
+    }
+    exports.put(tenant, setting);
     return true;
   }
 

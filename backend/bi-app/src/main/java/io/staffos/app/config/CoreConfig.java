@@ -11,6 +11,7 @@ import io.staffos.governance.limits.ResourceLimits;
 import io.staffos.permission.PermissionDirectory;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -165,6 +166,11 @@ public class CoreConfig {
   @Bean
   PermissionEngine permissionEngine(PermissionDirectory permissions) {
     return new PermissionEngine(permissions);
+  }
+
+  @Bean
+  ExportGuard exportGuard(PermissionDirectory permissions, SharedSemantics semantics) {
+    return new ExportGuard(permissions, semantics);
   }
 
   @Bean

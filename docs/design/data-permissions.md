@@ -185,6 +185,17 @@ alice（华东分析师）
 
 空值保持为空。数据集预览中的脱敏列同样按模式显示。
 
+### 导出权限
+
+查看和带走分开控制。问数结果下载、自助分析导出、看板导出和分析报告下载都经过 `ExportGuard`，规则如下：
+
+1. 租户可以只允许指定的用户和用户组导出，平台管理员始终可以。没有设置时，能看到数据的人都可以导出，与之前一致。
+2. 数据集可以设置「可以导出的最高密级」。结果里作为指标或分组出现的字段超出时不能下载，提示写明是哪些字段。对所有人生效，包括平台管理员；脱敏后的字段、只用于筛选的字段和时间不受影响。看板导出时只跳过超出限制的组件，在说明页写明原因。
+3. 没有字段记录的结果无法核对。租户内有数据集限制了导出密级时，探索式 SQL 的结果不能下载。
+4. 导出的 Excel 和报告写明导出人和时间。CSV 没有可以附加说明的位置，不带标记，下载记录在审计 `result.download` 中。
+
+订阅、告警和周报按收件人权限计算后发送，不算导出，不受这项设置限制。页面上能看到的内容仍可以复制或截图。
+
 ### 探索式 SQL
 
 - 字段（列）超出密级：从表视图中去掉（已有行为），脱敏字段同样去掉。
@@ -203,7 +214,7 @@ alice（华东分析师）
 
 ### 审计
 
-`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）、`permission.temporary.revoke`（提前收回临时权限）。
+`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）、`permission.temporary.revoke`（提前收回临时权限）、`permission.export.update`（导出权限）。
 
 ## 数据模型
 
@@ -216,6 +227,7 @@ perm_user_grant(tenant, user_id, attrs JSON, clearance NULL, updated_by, updated
                                                             -- PK (tenant, user_id)
 perm_dataset_policy(tenant, dataset, body JSON, version, updated_by, updated_at)
                                                             -- PK (tenant, dataset)
+perm_export(tenant, restricted, allowed JSON, version, updated_by, updated_at)  -- PK tenant，V35
 perm_revision(tenant, revision)                             -- PK tenant
 perm_membership(tenant, group_id, user_id, starts_at, ends_at, granted_by, notified_at)
                                                             -- PK (tenant, group_id, user_id)
@@ -237,11 +249,12 @@ perm_request(id, tenant, applicant, group_id, reason, days NULL, renewal, state,
      "targets": {"everyone": true, "users": [], "groups": []},
      "conditions": [{"field": "channel", "attribute": "channel"}]}
   ],
-  "columns": [{"field": "top_buyer_phone", "mask": "KEEP_ENDS"}]
+  "columns": [{"field": "top_buyer_phone", "mask": "KEEP_ENDS"}],
+  "exportLevel": 1
 }
 ```
 
-条件二选一：`values`（固定值）或 `attribute`（等于用户属性）。`columns` 只列设成脱敏的字段，未列出即禁止查看。
+条件二选一：`values`（固定值）或 `attribute`（等于用户属性）。`columns` 只列设成脱敏的字段，未列出即禁止查看。`exportLevel` 为空表示不限制导出密级。
 
 ## 模块与接口
 
@@ -251,6 +264,8 @@ perm_request(id, tenant, applicant, group_id, reason, days NULL, renewal, state,
 GET    /api/v1/permissions/datasets                    数据集列表与权限摘要
 GET    /api/v1/permissions/datasets/{key}              设置（含字段、全局策略、值建议）
 PUT    /api/v1/permissions/datasets/{key}?version=     保存
+GET    /api/v1/permissions/export                      导出权限
+PUT    /api/v1/permissions/export?version=             保存导出权限
 GET    /api/v1/permissions/groups                      用户组/部门树
 POST   /api/v1/permissions/groups                      新建
 PUT    /api/v1/permissions/groups/{id}?version=        修改

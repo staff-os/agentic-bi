@@ -4,6 +4,7 @@ import io.staffos.common.Scope;
 import io.staffos.common.ScopeResolver;
 import io.staffos.query.acl.DatasetPolicies;
 import io.staffos.query.acl.DatasetPolicy;
+import io.staffos.query.acl.ExportAccess;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,6 +43,7 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
    * @param timed 有期限的成员，使用前须按当前时间判断
    * @param grants personal grants by user id
    * @param policies dataset policies by dataset key
+   * @param exports 导出限制
    */
   record Snapshot(
       long revision,
@@ -49,7 +51,8 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
       List<UserGroup> groups,
       List<TimedMembership> timed,
       Map<String, UserGrant> grants,
-      Map<String, PolicyRecord> policies) {
+      Map<String, PolicyRecord> policies,
+      ExportAccess exports) {
 
     /** 用户此刻所在的组，临时成员只在有效期内计入。 */
     List<UserGroup> groupsOf(String user, Instant now) {
@@ -82,7 +85,8 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
     long revision = store.revision(tenant);
     Snapshot fresh;
     if (s != null && s.revision() == revision) {
-      fresh = new Snapshot(revision, now, s.groups(), s.timed(), s.grants(), s.policies());
+      fresh =
+          new Snapshot(revision, now, s.groups(), s.timed(), s.grants(), s.policies(), s.exports());
     } else {
       Map<String, UserGrant> grants = new LinkedHashMap<>();
       store.grants(tenant).forEach(g -> grants.put(g.userId(), g));
@@ -95,7 +99,8 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
               store.groups(tenant),
               store.memberships(tenant, now),
               grants,
-              policies);
+              policies,
+              exports(store.export(tenant).orElse(ExportSetting.NONE), policies));
     }
     cache.put(tenant, fresh);
     return fresh;
@@ -116,6 +121,22 @@ public final class PermissionDirectory implements ScopeResolver, DatasetPolicies
       }
     }
     return groups.stream().filter(g -> included.contains(g.id())).toList();
+  }
+
+  private static ExportAccess exports(ExportSetting setting, Map<String, PolicyRecord> policies) {
+    Map<String, Integer> levels = new LinkedHashMap<>();
+    policies.forEach((dataset, p) -> {
+      Integer level = p.policy().exportLevel();
+      if (level != null) {
+        levels.put(dataset, level);
+      }
+    });
+    return new ExportAccess(setting.restricted(), setting.allowed(), levels);
+  }
+
+  @Override
+  public ExportAccess exports(String tenant) {
+    return snapshot(tenant).exports();
   }
 
   @Override

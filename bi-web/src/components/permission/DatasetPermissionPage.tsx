@@ -332,6 +332,33 @@ export function DatasetPermissionPage({
         </table>
       </section>
 
+      <section className="perm-block" aria-labelledby="perm-export-level">
+        <h3 id="perm-export-level">导出</h3>
+        <label>
+          可以导出的最高密级{' '}
+          <select
+            aria-label="可以导出的最高密级"
+            value={policy.exportLevel ?? ''}
+            onChange={(e) =>
+              edit({
+                ...policy,
+                exportLevel: e.target.value === '' ? null : Number(e.target.value),
+              })
+            }
+          >
+            <option value="">不限制</option>
+            {[0, 1, 2].map((n) => (
+              <option key={n} value={n}>
+                {n} · {SENSITIVITY_LABEL[n]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="muted small">
+          结果中有超出这一密级的字段时不能下载，对所有人生效，包括平台管理员。脱敏后的字段不受影响。谁可以导出在「用户与用户组」中设置。
+        </p>
+      </section>
+
       {editing && (
         <RuleDialog
           initial={

@@ -16,6 +16,7 @@ import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.DatasetPolicies;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -101,7 +102,13 @@ final class MonitorFixture {
             new ResultStore(100),
             QueryLimits.DEFAULTS,
             ObservationRegistry.NOOP);
-    dashboards = new DashboardService(new MemoryDashboards(), semantics, queries, clock);
+    dashboards =
+        new DashboardService(
+            new MemoryDashboards(),
+            semantics,
+            queries,
+            new ExportGuard(DatasetPolicies.NONE, semantics),
+            clock);
     dashboardCodec = new DashboardCodec(queries.parser());
     for (Scope s : List.of(ALICE, BOB, GUEST, SAM, ADMIN)) {
       directory.record(

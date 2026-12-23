@@ -7,6 +7,7 @@ import io.staffos.common.Scope;
 import io.staffos.common.directory.UserDirectory;
 import io.staffos.common.directory.UserProfile;
 import io.staffos.query.acl.DatasetPolicy;
+import io.staffos.query.acl.DatasetPolicy.Targets;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
@@ -244,6 +245,28 @@ public final class PermissionService {
     return record;
   }
 
+  // ---------------------------------------------------------------- export
+
+  /** 谁可以导出数据。 */
+  public ExportSetting export(Scope s) {
+    requireAdmin(s);
+    return store.export(s.tenant()).orElse(ExportSetting.NONE);
+  }
+
+  /** 保存导出权限，立即生效。 */
+  public ExportSetting saveExport(
+      Scope s, long version, boolean restricted, @Nullable Targets allowed) {
+    requireAdmin(s);
+    Targets checked =
+        PermissionRules.targets(allowed, knownUsers(s.tenant()), groupIds(s.tenant()), "allowed");
+    var saved = new ExportSetting(restricted, checked, version + 1, s.userId(), clock.instant());
+    if (!store.saveExport(s.tenant(), saved, version)) {
+      throw conflict();
+    }
+    changed(s.tenant());
+    return saved;
+  }
+
   // ---------------------------------------------------------------- groups
 
   /**
@@ -317,6 +340,9 @@ public final class PermissionService {
       p.policy().rules().stream()
           .filter(r -> r.targets().groups().contains(id))
           .forEach(r -> uses.add(ds + " 的规则「" + r.name() + "」"));
+    }
+    if (store.export(s.tenant()).orElse(ExportSetting.NONE).allowed().groups().contains(id)) {
+      uses.add("导出权限");
     }
     if (!uses.isEmpty()) {
       throw new BiException(

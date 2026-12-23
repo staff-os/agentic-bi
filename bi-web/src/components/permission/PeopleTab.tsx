@@ -9,6 +9,7 @@ import {
   type PermissionUser,
   type UserGroup,
 } from '../../lib/permissions'
+import { ExportPanel } from './ExportPanel'
 import { GrantDialog } from './GrantDialog'
 import { GroupDialog } from './GroupDialog'
 
@@ -73,6 +74,7 @@ export function PeopleTab({
         </p>
       )}
       <AccessPanel groups={groups} onChanged={onChanged} />
+      <ExportPanel users={users} groups={groups} />
       <section aria-labelledby="perm-groups">
         <div className="perm-subhead">
           <h3 id="perm-groups">用户组</h3>

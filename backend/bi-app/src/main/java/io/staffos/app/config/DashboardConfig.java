@@ -4,6 +4,7 @@ import io.staffos.dashboard.DashboardCodec;
 import io.staffos.dashboard.DashboardService;
 import io.staffos.dashboard.DashboardStore;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import org.springframework.context.annotation.Bean;
@@ -20,7 +21,11 @@ public class DashboardConfig {
 
   @Bean
   DashboardService dashboardService(
-      DashboardStore store, SemanticRepository semantics, QueryService queries, Clock clock) {
-    return new DashboardService(store, semantics, queries, clock);
+      DashboardStore store,
+      SemanticRepository semantics,
+      QueryService queries,
+      ExportGuard exports,
+      Clock clock) {
+    return new DashboardService(store, semantics, queries, exports, clock);
   }
 }

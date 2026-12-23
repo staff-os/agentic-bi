@@ -9,6 +9,7 @@ import io.staffos.dashboard.DashboardRecord.Visibility;
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
 import io.staffos.dashboard.DashboardSpec.Widget;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
@@ -39,14 +40,20 @@ public class DashboardService implements DependentAssetProvider {
   private final DashboardStore store;
   private final SemanticRepository semantics;
   private final QueryService queries;
+  private final ExportGuard exports;
   private final Clock clock;
   private final SecureRandom random = new SecureRandom();
 
   public DashboardService(
-      DashboardStore store, SemanticRepository semantics, QueryService queries, Clock clock) {
+      DashboardStore store,
+      SemanticRepository semantics,
+      QueryService queries,
+      ExportGuard exports,
+      Clock clock) {
     this.store = store;
     this.semantics = semantics;
     this.queries = queries;
+    this.exports = exports;
     this.clock = clock;
   }
 
@@ -567,6 +574,7 @@ public class DashboardService implements DependentAssetProvider {
   public ExportFile export(
       Scope s, String id, FilterState state, Map<String, List<DrillStep>> drills) {
     DashboardRecord r = viewable(s, id);
+    exports.require(s);
     DashboardSpec spec = shown(r, s, state.draft());
     for (String widgetId : drills.keySet()) {
       if (spec.widget(widgetId).isEmpty()) {
@@ -584,6 +592,7 @@ public class DashboardService implements DependentAssetProvider {
       }
       try {
         WidgetData d = run(spec, w, plain.withDrill(drills.getOrDefault(w.id(), List.of())), s);
+        exports.check(d.result().lineage(), s);
         parts.add(new DashboardExport.Part(w, d, null));
       } catch (BiException e) {
         parts.add(new DashboardExport.Part(w, null, e.getMessage()));

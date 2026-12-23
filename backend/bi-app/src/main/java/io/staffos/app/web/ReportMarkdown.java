@@ -34,11 +34,20 @@ final class ReportMarkdown {
    *
    * @param question the question it answers
    * @param at when it was written
+   * @param by 下载人
+   * @param downloadedAt 下载时间
    * @param payload the report event's payload
    * @param review the review of it; a missing node when there is none
    * @param steps the plan's steps in the order they ran
    */
-  record Source(String question, Instant at, JsonNode payload, JsonNode review, List<Step> steps) {}
+  record Source(
+      String question,
+      Instant at,
+      String by,
+      Instant downloadedAt,
+      JsonNode payload,
+      JsonNode review,
+      List<Step> steps) {}
 
   private final StringBuilder out = new StringBuilder();
 
@@ -55,6 +64,7 @@ final class ReportMarkdown {
       m.line("- 提问：" + escape(s.question()));
     }
     m.line("- 生成时间：" + MINUTE.format(s.at().atZone(zone)));
+    m.line("- 下载：" + escape(s.by()) + "，" + MINUTE.format(s.downloadedAt().atZone(zone)));
     m.review(s.review());
     m.section("结论");
     m.line(paragraph(report.path("conclusion").asString("")));

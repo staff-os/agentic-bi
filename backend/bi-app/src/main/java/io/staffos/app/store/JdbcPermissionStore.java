@@ -1,17 +1,20 @@
 package io.staffos.app.store;
 
+import io.staffos.permission.ExportSetting;
 import io.staffos.permission.PermissionStore;
 import io.staffos.permission.PolicyRecord;
 import io.staffos.permission.TimedMembership;
 import io.staffos.permission.UserGrant;
 import io.staffos.permission.UserGroup;
 import io.staffos.query.acl.DatasetPolicy;
+import io.staffos.query.acl.DatasetPolicy.Targets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -245,6 +248,46 @@ public class JdbcPermissionStore implements PermissionStore {
                 "UPDATE perm_dataset_policy SET body = ?, version = ?, updated_by = ?, updated_at = ?"
                     + " WHERE tenant = ? AND dataset = ? AND version = ?")
             .params(body, p.version(), p.updatedBy(), at, p.tenant(), p.dataset(), expected)
+            .update()
+        == 1;
+  }
+
+  @Override
+  public Optional<ExportSetting> export(String tenant) {
+    return jdbc.sql(
+            "SELECT restricted, allowed, version, updated_by, updated_at FROM perm_export"
+                + " WHERE tenant = ?")
+        .param(tenant)
+        .query((rs, n) ->
+            new ExportSetting(
+                rs.getBoolean("restricted"),
+                json.readValue(rs.getString("allowed"), Targets.class),
+                rs.getLong("version"),
+                rs.getString("updated_by"),
+                rs.getTimestamp("updated_at").toInstant()))
+        .optional();
+  }
+
+  @Override
+  public boolean saveExport(String tenant, ExportSetting s, long expected) {
+    String allowed = json.writeValueAsString(s.allowed());
+    Timestamp at = Timestamp.from(Objects.requireNonNull(s.updatedAt()));
+    if (expected == 0) {
+      try {
+        jdbc.sql(
+                "INSERT INTO perm_export (tenant, restricted, allowed, version, updated_by,"
+                    + " updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+            .params(tenant, s.restricted(), allowed, s.version(), s.updatedBy(), at)
+            .update();
+        return true;
+      } catch (DuplicateKeyException e) {
+        return false;
+      }
+    }
+    return jdbc.sql(
+                "UPDATE perm_export SET restricted = ?, allowed = ?, version = ?, updated_by = ?,"
+                    + " updated_at = ? WHERE tenant = ? AND version = ?")
+            .params(s.restricted(), allowed, s.version(), s.updatedBy(), at, tenant, expected)
             .update()
         == 1;
   }

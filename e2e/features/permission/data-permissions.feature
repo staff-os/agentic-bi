@@ -44,3 +44,22 @@ Feature: Data permissions
     Then I should get an answer table with the column "GMV"
     And the answer should only contain the rows:
       | 直播 |
+
+  Scenario: Only chosen people take data out of the platform
+    Given "sam" has shared a dashboard "E2E 导出权限" filtered by "area" with the widgets:
+      | title     | question        |
+      | 各大区GMV | 上周各大区的GMV |
+    And I am signed in as "ada"
+    When I open the "数据权限" tab
+    And I open the permission tab "用户与用户组"
+    And I limit exporting to "sam"
+    Then I should be told "导出权限已保存"
+    Given I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 导出权限"
+    Then exporting the dashboard should be refused with "你没有导出权限"
+    Given I am signed in as "sam"
+    When I open the "看板" tab
+    And I open the dashboard "E2E 导出权限"
+    And I export the dashboard to Excel
+    Then a file named like "E2E 导出权限_*.xlsx" should be downloaded
