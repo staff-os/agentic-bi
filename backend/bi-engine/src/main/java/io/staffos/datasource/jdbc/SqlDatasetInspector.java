@@ -3,9 +3,9 @@ package io.staffos.datasource.jdbc;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.datasource.DataSourceType;
-import io.staffos.datasource.DataSourceType.Protocol;
 import io.staffos.datasource.SqlDatasetCheck;
 import io.staffos.datasource.TableMeta;
+import io.staffos.dialect.DialectId;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -60,7 +60,6 @@ public final class SqlDatasetInspector {
   /** Timeout for probing a SQL dataset query. */
   public static final Duration CHECK_TIMEOUT = Duration.ofSeconds(30);
 
-  private static final String FILE_FUNCTION = "file";
   private static final Pattern SAFE_COLUMN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
   private static final Pattern FOR_UPDATE =
       Pattern.compile("(?i)\\bFOR\\s+(UPDATE|SHARE|NO\\s+KEY\\s+UPDATE|KEY\\s+SHARE)\\b");
@@ -81,43 +80,16 @@ public final class SqlDatasetInspector {
    */
   public static List<String> validateSyntaxAndTables(
       String rawSql, List<TableMeta> syncedTables, DataSourceType type) {
-    List<String> refs = validateSyntaxAndTables(rawSql, syncedTables);
-    if (type.protocol() == Protocol.SQLSERVER || type.protocol() == Protocol.CLICKHOUSE) {
-      checkDialect(parseSingleQuery(rawSql.strip()), type);
-    }
-    return refs;
+    return validateQuery(rawSql, syncedTables, DatasetSqlRules.forDialect(type.dialectId()));
   }
 
-  private static void checkDialect(SqlNode root, DataSourceType type) {
-    boolean sqlServer = type.protocol() == Protocol.SQLSERVER;
-    if (sqlServer && root instanceof SqlOrderBy o && o.fetch == null && o.offset == null) {
-      throw sqlError("SQL Server 不允许子查询只带 ORDER BY，请去掉最外层的 ORDER BY");
-    }
-    root.accept(
-        new SqlBasicVisitor<Void>() {
-          @Override
-          public Void visit(SqlCall call) {
-            if (sqlServer && call instanceof SqlWith) {
-              throw sqlError("SQL Server 不允许在子查询中使用 WITH，请把它改写为 FROM 中的子查询");
-            }
-            // Table functions such as url(), remote() and OPENQUERY read data that was never
-            // synced.
-            if (call.getKind() == SqlKind.COLLECTION_TABLE) {
-              throw sqlError("SQL 只能读取已同步的数据表，不能使用表函数");
-            }
-            if (FILE_FUNCTION.equalsIgnoreCase(call.getOperator().getName())) {
-              throw sqlError("SQL 不能使用读取服务器文件的函数 file()");
-            }
-            return super.visit(call);
-          }
-        });
-  }
-
-  /**
-   * Parses and validates {@code rawSql} against {@code syncedTables}, returning referenced physical
-   * table names. Throws {@link BiException} with {@code details.field = "sql"} on any violation.
-   */
+  /** 无数据源上下文时仅做通用语法和已同步表范围校验。 */
   public static List<String> validateSyntaxAndTables(String rawSql, List<TableMeta> syncedTables) {
+    return validateQuery(rawSql, syncedTables, DatasetSqlRules.COMMON);
+  }
+
+  private static List<String> validateQuery(
+      String rawSql, List<TableMeta> syncedTables, DatasetSqlRules rules) {
     if (rawSql == null || rawSql.isBlank()) {
       throw sqlError("请填写 SQL 查询语句");
     }
@@ -161,6 +133,7 @@ public final class SqlDatasetInspector {
       }
       matched.add(ref);
     }
+    rules.validate(root);
     return matched;
   }
 
@@ -484,6 +457,51 @@ public final class SqlDatasetInspector {
     }
     int nl = msg.indexOf('\n');
     return nl < 0 ? msg : msg.substring(0, nl);
+  }
+
+  /** 自定义 SQL 作为子查询执行，使用独立于网关分页的限制。 */
+  private interface DatasetSqlRules {
+    DatasetSqlRules COMMON = root -> {};
+    DatasetSqlRules CLICKHOUSE = root -> root.accept(new RestrictedCalls());
+    DatasetSqlRules SQLSERVER =
+        root -> {
+          if (root instanceof SqlOrderBy o && o.fetch == null && o.offset == null) {
+            throw sqlError("SQL Server 不允许子查询只带 ORDER BY，请去掉最外层的 ORDER BY");
+          }
+          root.accept(
+              new RestrictedCalls() {
+                @Override
+                public Void visit(SqlCall call) {
+                  if (call instanceof SqlWith) {
+                    throw sqlError("SQL Server 不允许在子查询中使用 WITH，请把它改写为 FROM 中的子查询");
+                  }
+                  return super.visit(call);
+                }
+              });
+        };
+
+    void validate(SqlNode root);
+
+    static DatasetSqlRules forDialect(DialectId id) {
+      return switch (id) {
+        case SQLSERVER -> SQLSERVER;
+        case CLICKHOUSE -> CLICKHOUSE;
+        case H2, MYSQL, POSTGRES, STARROCKS -> COMMON;
+      };
+    }
+  }
+
+  private static class RestrictedCalls extends SqlBasicVisitor<Void> {
+    @Override
+    public Void visit(SqlCall call) {
+      if (call.getKind() == SqlKind.COLLECTION_TABLE) {
+        throw sqlError("SQL 只能读取已同步的数据表，不能使用表函数");
+      }
+      if ("file".equalsIgnoreCase(call.getOperator().getName())) {
+        throw sqlError("SQL 不能使用读取服务器文件的函数 file()");
+      }
+      return super.visit(call);
+    }
   }
 
   private static BiException sqlError(String message) {

@@ -2,7 +2,8 @@ package io.staffos.query.gateway;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
-import java.util.Locale;
+import io.staffos.dialect.DialectId;
+import io.staffos.dialect.SqlText;
 import org.apache.calcite.sql.SqlDialect;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
@@ -28,7 +29,7 @@ final class GatewayDialects {
       new MysqlSqlDialect(MysqlSqlDialect.DEFAULT_CONTEXT) {
         @Override
         public void quoteStringLiteral(StringBuilder buf, @Nullable String charset, String val) {
-          escaped(buf, val);
+          buf.append(SqlText.BACKSLASH.quote(val));
         }
       };
 
@@ -36,7 +37,7 @@ final class GatewayDialects {
       new StarRocksSqlDialect(StarRocksSqlDialect.DEFAULT_CONTEXT) {
         @Override
         public void quoteStringLiteral(StringBuilder buf, @Nullable String charset, String val) {
-          escaped(buf, val);
+          buf.append(SqlText.BACKSLASH.quote(val));
         }
       };
 
@@ -44,7 +45,7 @@ final class GatewayDialects {
       new ClickHouseSqlDialect(ClickHouseSqlDialect.DEFAULT_CONTEXT) {
         @Override
         public void quoteStringLiteral(StringBuilder buf, @Nullable String charset, String val) {
-          escaped(buf, val);
+          buf.append(SqlText.BACKSLASH.quote(val));
         }
       };
 
@@ -53,7 +54,7 @@ final class GatewayDialects {
         @Override
         public void quoteStringLiteral(StringBuilder buf, @Nullable String charset, String val) {
           // Without N the text is converted to the database's code page and Chinese may be lost.
-          buf.append("N'").append(val.replace("'", "''")).append('\'');
+          buf.append(SqlText.UNICODE.quote(val));
         }
 
         @Override
@@ -71,31 +72,53 @@ final class GatewayDialects {
 
   private GatewayDialects() {}
 
-  /** The dialect of a data source's semantic dialect name. */
-  static SqlDialect of(String name) {
-    return switch (name.toLowerCase(Locale.ROOT)) {
-      case "postgres", "postgresql" -> PostgresqlSqlDialect.DEFAULT;
-      case "starrocks", "doris" -> STARROCKS;
-      case "mysql" -> MYSQL;
-      case "sqlserver" -> SQLSERVER;
-      case "clickhouse" -> CLICKHOUSE;
-      default -> H2SqlDialect.DEFAULT;
+  private static final GatewayWriter SQL_SERVER_WRITER =
+      new GatewayWriter(SQLSERVER) {
+        @Override
+        void validate(SqlNode root) {
+          if (root instanceof SqlOrderBy o && o.orderList.equals(SqlNodeList.EMPTY)) {
+            throw new BiException(
+                ErrorCode.UNSAFE_SQL, "SQL Server needs ORDER BY together with LIMIT or FETCH");
+          }
+        }
+      };
+
+  static GatewayWriter of(String name) {
+    return switch (DialectId.fromName(name)) {
+      case SQLSERVER -> SQL_SERVER_WRITER;
+      case H2 -> H2_WRITER;
+      case POSTGRES -> POSTGRES_WRITER;
+      case MYSQL -> MYSQL_WRITER;
+      case CLICKHOUSE -> CLICKHOUSE_WRITER;
+      case STARROCKS -> STARROCKS_WRITER;
     };
   }
 
-  /** The checked query as SQL of the data source. */
+  private static final GatewayWriter H2_WRITER = new GatewayWriter(H2SqlDialect.DEFAULT);
+  private static final GatewayWriter POSTGRES_WRITER =
+      new GatewayWriter(PostgresqlSqlDialect.DEFAULT);
+  private static final GatewayWriter MYSQL_WRITER = new GatewayWriter(MYSQL);
+  private static final GatewayWriter CLICKHOUSE_WRITER = new GatewayWriter(CLICKHOUSE);
+  private static final GatewayWriter STARROCKS_WRITER = new GatewayWriter(STARROCKS);
+
   static String write(SqlNode root, String name) {
-    SqlDialect dialect = of(name);
-    if (dialect == SQLSERVER
-        && root instanceof SqlOrderBy o
-        && o.orderList.equals(SqlNodeList.EMPTY)) {
-      throw new BiException(
-          ErrorCode.UNSAFE_SQL, "SQL Server needs ORDER BY together with LIMIT or FETCH");
-    }
-    return root.toSqlString(dialect).getSql();
+    return of(name).write(root);
   }
 
-  private static void escaped(StringBuilder buf, String val) {
-    buf.append('\'').append(val.replace("\\", "\\\\").replace("'", "''")).append('\'');
+  static class GatewayWriter {
+    private final SqlDialect dialect;
+
+    GatewayWriter(SqlDialect dialect) {
+      this.dialect = dialect;
+    }
+
+    void validate(SqlNode root) {
+      // 默认沿用网关的通用校验。
+    }
+
+    final String write(SqlNode root) {
+      validate(root);
+      return root.toSqlString(dialect).getSql();
+    }
   }
 }
