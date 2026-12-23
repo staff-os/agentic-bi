@@ -49,8 +49,8 @@ record Question(
   /** What a clarification or refusal has to offer and say. */
   record Ask(@Nullable String first, @Nullable String says) {}
 
-  /** The period an attribution plan has to cover, relative like {@link Answer#range()}. */
-  record Window(String range, @Nullable Integer n) {}
+  /** The period and comparison of an attribution plan, written like in {@link Answer}. */
+  record Window(String range, @Nullable Integer n, @Nullable String compare) {}
 
   private record File(List<Question> questions) {}
 

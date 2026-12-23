@@ -265,6 +265,11 @@ describe('widget form', () => {
       'k',
     )
     expect(kpi.query?.time).toEqual({ range: { relative: 'last_week' }, compare: ['wow'] })
+    const rolling = formToWidget(
+      valid({ kind: 'kpi', dimensions: [], compare: 'pop', time: 'last_30' }),
+      'r',
+    )
+    expect(rolling.query?.time?.compare).toEqual(['pop'])
     const line = formToWidget(valid({ kind: 'line', grain: 'week', time: 'last_8w' }), 'l')
     expect(line.query?.time).toEqual({ range: { relative: 'last_n_weeks', n: 8 }, grain: 'week' })
     expect(line.query?.order_by).toBeUndefined()

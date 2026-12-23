@@ -110,6 +110,7 @@ final class OutputColumns {
       case "yoy" -> "同比";
       case "mom" -> "月环比";
       case "wow" -> "周环比";
+      case TimeSpec.POP -> "环比上期";
       default -> "日环比";
     };
   }

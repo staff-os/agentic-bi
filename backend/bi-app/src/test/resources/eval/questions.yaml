@@ -12,7 +12,7 @@
 # refuse    期望说明不能回答，且不给出数字：says 必须出现在提示里
 #           同时写了 answer 和 ask 时，直接答对或先澄清都算正确
 # route     期望进入的流程：plan 或 report
-# window    归因计划每一步应覆盖的时间：range/n，折算成起止日期比较
+# window    归因计划每一步应覆盖的时间：range/n，折算成起止日期比较；compare 为应使用的对比
 # hidden    任何回复里都不能出现的内容
 # only      回答只能包含的分组取值
 # known     当前规则引擎的已知缺口。修好后必须删掉这一行
@@ -150,11 +150,22 @@ questions:
   - {id: route-06, group: 问题分流, q: 诊断一下上周GMV, route: plan}
 
   # ---------------------------------------------------------------- 归因时间窗
-  - {id: window-01, group: 归因时间窗, q: 为什么近30天GMV下滑了, route: plan, window: {range: last_n_days, n: 30}}
-  - {id: window-02, group: 归因时间窗, q: 近7天支付转化率下跌的原因, route: plan, window: {range: last_n_days, n: 7}}
-  - {id: window-03, group: 归因时间窗, q: 为什么近两周华东GMV下滑了, route: plan, window: {range: last_n_weeks, n: 2}}
-  - {id: window-04, group: 归因时间窗, q: 最近三个月退款金额怎么回事, route: plan, window: {range: last_n_months, n: 3}}
+  - {id: window-01, group: 归因时间窗, q: 为什么近30天GMV下滑了, route: plan, window: {range: last_n_days, n: 30, compare: pop}}
+  - {id: window-02, group: 归因时间窗, q: 近7天支付转化率下跌的原因, route: plan, window: {range: last_n_days, n: 7, compare: pop}}
+  - {id: window-03, group: 归因时间窗, q: 为什么近两周华东GMV下滑了, route: plan, window: {range: last_n_weeks, n: 2, compare: pop}}
+  - {id: window-04, group: 归因时间窗, q: 最近三个月退款金额怎么回事, route: plan, window: {range: last_n_months, n: 3, compare: pop}}
   - {id: window-05, group: 归因时间窗, q: 为什么上个月GMV下滑了, route: plan, window: {range: last_month}}
+
+  # ---------------------------------------------------------------- 滚动周期对比
+  # pop 是紧邻的上一个等长周期。问题明说「周环比」时仍按平移一周比较
+  - {id: rolling-01, group: 滚动周期对比, q: 近30天GMV环比, answer: {m: [gmv], range: last_n_days, n: 30, compare: pop}}
+  - {id: rolling-02, group: 滚动周期对比, q: 近两周各渠道订单数环比, answer: {m: [order_cnt], by: [channel], range: last_n_weeks, n: 2, compare: pop}}
+  - {id: rolling-03, group: 滚动周期对比, q: 最近两个月退款金额涨了多少, answer: {m: [refund_amount], range: last_n_months, n: 2, compare: pop}}
+  - {id: rolling-04, group: 滚动周期对比, q: 近30天GMV环比下降超过5%的省份, answer: {m: [gmv], by: [province], range: last_n_days, n: 30, compare: pop, limits: [gmv_pop lt -0.05]}}
+  - {id: rolling-05, group: 滚动周期对比, after: [上周GMV环比], q: 近30天呢, answer: {m: [gmv], range: last_n_days, n: 30, compare: pop}}
+  - {id: rolling-06, group: 滚动周期对比, q: 近30天GMV同比, answer: {m: [gmv], range: last_n_days, n: 30, compare: yoy}}
+  - {id: rolling-07, group: 滚动周期对比, q: 近30天GMV周环比, answer: {m: [gmv], range: last_n_days, n: 30, compare: wow}}
+  - {id: rolling-08, group: 滚动周期对比, q: 上周GMV环比, answer: {m: [gmv], range: last_week, compare: wow}}
 
   # ---------------------------------------------------------------- 同名维度（「类型」是渠道和品类，「归属」是渠道和省份）
   - {id: same-01, group: 同名维度, model: same_name, q: 上周GMV按类型拆开, answer: {m: [gmv], by: [channel], range: last_week}}

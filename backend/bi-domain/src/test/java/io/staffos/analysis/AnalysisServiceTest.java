@@ -171,6 +171,22 @@ class AnalysisServiceTest {
             "table",
             java.util.List.of());
     assertThat(service.run(yoy, SAM).result().rows().get(0)).containsKey("gmv_wow");
+    AnalysisLayout rolling =
+        new AnalysisLayout(
+            null,
+            List.of("gmv"),
+            List.of("area"),
+            null,
+            new LayoutTime(null, TimeRange.relative("last_n_days", 30), "pop"),
+            List.of(),
+            List.of(),
+            null,
+            100,
+            false,
+            "table",
+            java.util.List.of());
+    assertThat(service.run(rolling, SAM).result().rows().get(0))
+        .containsKeys("gmv_pop", "gmv_pop_prev");
 
     AnalysisLayout pivot =
         new AnalysisLayout(

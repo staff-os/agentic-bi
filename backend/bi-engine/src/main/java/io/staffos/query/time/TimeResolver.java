@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -39,7 +40,8 @@ public final class TimeResolver {
     Period p = range(spec.range(), today, "fiscal".equals(calendar));
     Map<String, Period> compare = new LinkedHashMap<>();
     for (String c : spec.compare()) {
-      compare.put(c, shift(p, c));
+      boolean days = TimeSpec.POP.equals(c) && countsDays(spec.range());
+      compare.put(c, days ? daysBefore(p) : shift(p, c));
     }
     return new ResolvedTime(p.start(), p.end(), compare, zone.getId(), calendar);
   }
@@ -90,17 +92,41 @@ public final class TimeResolver {
 
   private LocalDate quarterStart(LocalDate d, boolean fiscal) {
     LocalDate ys = yearStart(d, fiscal);
-    long months = java.time.temporal.ChronoUnit.MONTHS.between(ys, d.withDayOfMonth(1));
+    long months = ChronoUnit.MONTHS.between(ys, d.withDayOfMonth(1));
     return ys.plusMonths(months - months % 3);
   }
 
-  /** The comparison period: the same span one day, week, month or year earlier. */
+  /** 近 N 天 and 近 N 周 stay a number of days, even when they happen to fill a calendar month. */
+  private static boolean countsDays(@Nullable TimeRange r) {
+    return r == null || "last_n_days".equals(r.relative()) || "last_n_weeks".equals(r.relative());
+  }
+
+  private static Period daysBefore(Period p) {
+    LocalDate end = p.start().minusDays(1);
+    return new Period(end.minusDays(ChronoUnit.DAYS.between(p.start(), p.end())), end);
+  }
+
+  /** The period just before: as many calendar months for whole months, as many days otherwise. */
+  private static Period before(Period p) {
+    LocalDate next = p.end().plusDays(1);
+    if (p.start().getDayOfMonth() != 1 || next.getDayOfMonth() != 1) {
+      return daysBefore(p);
+    }
+    long months = ChronoUnit.MONTHS.between(p.start(), next);
+    return new Period(p.start().minusMonths(months), p.start().minusDays(1));
+  }
+
+  /**
+   * The comparison period: the same span one day, week, month or year earlier, or the period just
+   * before.
+   */
   public static Period shift(Period p, String compare) {
     return switch (compare) {
       case "dod" -> new Period(p.start().minusDays(1), p.end().minusDays(1));
       case "wow" -> new Period(p.start().minusWeeks(1), p.end().minusWeeks(1));
       case "mom" -> new Period(p.start().minusMonths(1), shiftEnd(p.end(), 1));
       case "yoy" -> new Period(p.start().minusYears(1), shiftEnd(p.end(), 12));
+      case TimeSpec.POP -> before(p);
       default -> throw new IllegalArgumentException("Unknown compare " + compare);
     };
   }

@@ -1,6 +1,7 @@
 package io.staffos.dashboard;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.dashboard.DashboardSpec.DimensionFilter;
@@ -96,6 +97,18 @@ class DashboardRulesTest {
     assertThatThrownBy(
             () -> DashboardRules.validate(new DashboardSpec("看板", "", badTime, List.of()), model))
         .hasMessageContaining("不支持的时间范围");
+  }
+
+  @Test
+  void aCardCanCompareWithThePreviousPeriod() {
+    Widget card =
+        fx.widget(
+            "w1",
+            "kpi",
+            "{'metrics':['gmv'],'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']}}");
+    var spec = new DashboardSpec("看板", "", null, List.of(card));
+    assertThatCode(() -> DashboardRules.validate(spec, model)).doesNotThrowAnyException();
+    assertThat(io.staffos.monitor.Condition.compareLabel("pop")).isEqualTo("环比上期");
   }
 
   @Test

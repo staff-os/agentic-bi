@@ -6,6 +6,7 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -75,7 +76,7 @@ final class ReportPlanning {
   /** 时间范围与对比方式。固定周期没有数量，Planner 会省略值为空的参数。 */
   private static Map<String, Object> period(@Nullable QuestionFrame f) {
     String range = f == null || f.range() == null ? "last_week" : f.range();
-    String compare = f == null || f.compare() == null ? defaultCompare(range) : f.compare();
+    String compare = f == null || f.compare() == null ? defaultCompare(f, range) : f.compare();
     Map<String, Object> vars = new LinkedHashMap<>();
     vars.put("range", range);
     vars.put("n", f == null ? null : f.n());
@@ -195,7 +196,10 @@ final class ReportPlanning {
     return values.stream().map(String::valueOf).distinct().toList();
   }
 
-  private static String defaultCompare(String range) {
+  private static String defaultCompare(@Nullable QuestionFrame f, String range) {
+    if (f != null && f.rolling()) {
+      return TimeSpec.POP;
+    }
     if (range.contains("month")) {
       return "mom";
     }

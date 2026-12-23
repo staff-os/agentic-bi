@@ -31,12 +31,13 @@ public final class BuiltinTools implements ToolRegistry {
         List.of("query"));
     add(
         METRIC_CHANGE,
-        "Compare a metric between a period and its comparison period (wow, mom, yoy, dod).",
+        "Compare a metric between a period and its comparison period (wow, mom, yoy, dod, or pop for"
+            + " the period of equal length just before).",
         Map.of(
             "metric", str("metric key"),
             "range", str("relative range, e.g. last_week"),
             "n", COUNT,
-            "compare", str("wow | mom | yoy | dod")),
+            "compare", str("wow | mom | yoy | dod | pop")),
         List.of("metric"));
     add(
         DIMENSION_DRILLDOWN,
@@ -46,7 +47,7 @@ public final class BuiltinTools implements ToolRegistry {
             "dimension", str("dimension key"),
             "range", str("relative range"),
             "n", COUNT,
-            "compare", str("wow | mom | yoy | dod")),
+            "compare", str("wow | mom | yoy | dod | pop")),
         List.of("metric", "dimension"));
     add(
         EVENT_RECALL,

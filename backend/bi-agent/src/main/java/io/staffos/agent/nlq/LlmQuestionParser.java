@@ -280,7 +280,7 @@ public final class LlmQuestionParser implements QuestionParser {
     - 高于或低于平均值：derived 用 _vs_average 和 vs_average()，having 对该列与 0 比较。前10%：derived 用 _rank_top 和 rank_top()，having 为该列 lt 0.1。
     - 环比、同比的变化幅度在 having 里用“指标key_对比方式”作 field，例如下降超过 10% 是 {"field":"指标key_wow","op":"lt","value":-0.1}。比率指标用“指标key_对比方式_diff”，1 个百分点是 0.01。
     - 问题里有目录无法表达的限定或计算时，输出 {}，不要忽略它。
-    - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。只有排名才输出 order_by 和 limit。
+    - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。最近 N 天/周/月（N 大于 1）的环比为 "pop"，即紧邻的上一个等长周期，除非问题明说日、周或月环比。只有排名才输出 order_by 和 limit。
     结构示例（用实际目录替换 key）：{"version":"sq/1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
 
     指标：

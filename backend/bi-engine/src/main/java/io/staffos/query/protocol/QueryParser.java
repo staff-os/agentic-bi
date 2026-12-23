@@ -42,7 +42,7 @@ public final class QueryParser {
   static final Set<String> OPS =
       Set.of("eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "between", "like", "is_null");
   static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
-  static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod");
+  static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod", TimeSpec.POP);
   static final Set<String> RELATIVE =
       Set.of(
           "today",

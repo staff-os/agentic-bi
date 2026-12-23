@@ -150,6 +150,8 @@ describe('alert from an answer', () => {
     expect(from({ time: { range: { relative: 'last_week' }, compare: ['mom'] } }).dropped).toEqual([
       '对比「月环比」：不适用于这个检查周期',
     ])
+    const rolling = { range: { relative: 'last_n_days', n: 30 }, compare: ['pop'] }
+    expect(from({ time: rolling }).dropped).toContain('对比「环比上期」：不适用于这个检查周期')
     const ranked = from({
       metrics: [{ metric: 'gmv', caliber: 'gmv@v1' }],
       dimensions: [{ dimension: 'area' }],

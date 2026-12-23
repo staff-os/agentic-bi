@@ -145,7 +145,12 @@ export const GRAIN_LABEL: Record<string, string> = {
   year: '年',
 }
 
-export const COMPARE_LABEL: Record<string, string> = { yoy: '同比', mom: '月环比', wow: '周环比' }
+export const COMPARE_LABEL: Record<string, string> = {
+  yoy: '同比',
+  mom: '月环比',
+  wow: '周环比',
+  pop: '环比上期',
+}
 
 export const FILTER_OP_LABEL: Record<FilterOp, string> = {
   in: '属于',

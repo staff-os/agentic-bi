@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 final class ReportMarkdown {
   private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
   private static final Map<String, String> COMPARE =
-      Map.of("dod", "日环比", "wow", "周环比", "mom", "月环比", "yoy", "同比");
+      Map.of("dod", "日环比", "wow", "周环比", "mom", "月环比", "yoy", "同比", "pop", "环比");
   private static final Map<String, String> SOURCE =
       Map.of("DEFAULT", "默认口径", "PERSONAL", "个人口径", "EXPLICIT", "指定口径");
   private static final Map<String, String> LEVEL = Map.of("HIGH", "高", "MEDIUM", "中", "LOW", "低");

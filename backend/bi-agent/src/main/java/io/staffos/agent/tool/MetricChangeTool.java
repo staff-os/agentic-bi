@@ -63,7 +63,9 @@ public final class MetricChangeTool implements AnalysisTool {
     double current = num(row.get(metric));
     double previous = num(row.get(metric + "_" + compare + "_prev"));
     double change = num(row.get(metric + "_" + compare + (points ? "_diff" : "")));
-    boolean significant = Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
+    String gap = Baseline.gap(queries, metric, r.lineage().resolvedTime(), call.scope());
+    boolean significant =
+        gap == null && Math.abs(change) >= (points ? pointThreshold : ratioThreshold);
     String label = mcol.label();
     String changeText = points ? Fmt.points(change) : Fmt.change(change);
     // 滚动周期没有约定俗成的起止日，写明实际比较的两段日期。
@@ -81,11 +83,21 @@ public final class MetricChangeTool implements AnalysisTool {
             Fmt.compare(compare),
             changeText,
             significant ? "" : "（变化不显著）");
+    if (gap != null) {
+      summary =
+          String.format(
+              "%s%s%s为 %s，%s，无法判断变化",
+              Fmt.range(range),
+              rolling ? dates(time.start(), time.end()) : "",
+              label,
+              Fmt.number(current, format),
+              gap);
+    }
     Map<String, Object> evidenceRow = new LinkedHashMap<>();
     evidenceRow.put("metric", metric);
     evidenceRow.put("current", current);
     evidenceRow.put("previous", previous);
-    evidenceRow.put("change", change);
+    evidenceRow.put("change", gap == null ? change : null);
     Evidence evidence =
         new Evidence(
             call.nodeId(),
@@ -95,6 +107,7 @@ public final class MetricChangeTool implements AnalysisTool {
             false,
             r.lineage().queryFingerprint());
     Map<String, Object> data = new LinkedHashMap<>(evidenceRow);
+    data.put("change", change);
     data.put("label", label);
     data.put("format", format);
     data.put("points", points);

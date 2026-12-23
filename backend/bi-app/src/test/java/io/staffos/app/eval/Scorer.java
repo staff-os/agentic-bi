@@ -98,6 +98,10 @@ final class Scorer {
                     params.path("range").asString(""),
                     params.hasNonNull("n") ? params.path("n").asInt() : null));
         same(node.path("id").asString("") + " 的时间", expected, got, diff);
+        if (want.compare() != null && params.hasNonNull("compare")) {
+          String compare = params.path("compare").asString("");
+          same(node.path("id").asString("") + " 的对比", want.compare(), compare, diff);
+        }
       }
     }
     if (checked == 0) {

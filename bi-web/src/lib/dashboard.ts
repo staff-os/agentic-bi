@@ -205,6 +205,8 @@ export const COMPARE_LABEL: Record<string, string> = {
   wow: '周环比',
   mom: '月环比',
   yoy: '同比',
+  /** 紧邻的上一个等长周期，滚动周期的默认环比。 */
+  pop: '环比上期',
 }
 
 export const GRAIN_LABEL: Record<string, string> = {

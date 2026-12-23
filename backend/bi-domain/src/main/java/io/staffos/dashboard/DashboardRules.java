@@ -41,7 +41,7 @@ public final class DashboardRules {
   static final Set<Integer> WIDTHS = Set.of(3, 4, 6, 8, 12);
   static final Set<String> HEIGHTS = Set.of("S", "M", "L");
   static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter");
-  static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy");
+  static final Set<String> COMPARES = Set.of("dod", "wow", "mom", "yoy", "pop");
   static final Set<String> RELATIVE =
       Set.of(
           "today",

@@ -6,7 +6,7 @@
 
 **先修已经会给出错误结果的地方，再补权限边界，最后扩展问数能力。** 外部梳理把「陌生数据问数」排在第一位，方向正确，但复核时发现了三类它没有列出、而且更紧急的问题：
 
-1. 归因按「近 N 天」「近 N 周」提问时丢失 N，只算 1 天或 1 周，报告仍显示「近 N 天」（W0-1 已修复）。直接问滚动周期的环比时，对比期也只平移 1 天，两段几乎重合。
+1. 归因按「近 N 天」「近 N 周」提问时丢失 N，只算 1 天或 1 周，报告仍显示「近 N 天」（W0-1 已修复）。直接问滚动周期的环比时，对比期也只平移 1 天，两段几乎重合（W0-2 已修复）。
 2. 部分计算类问法被静默改成别的问题，307 题评测没有覆盖。
 3. 语义层没有租户归属，指标和数据集的可见性只由业务域和角色决定。多租户共用一套部署时，这不只是「指标定义共享」。
 
@@ -49,7 +49,7 @@
 
 ### 2.3 本次新发现的缺陷
 
-> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，其余仍待处理。
+> 下表记录修复前的结果。前两项的时间窗已由 W0-1 修复，滚动周期的环比已由 W0-2 修复，其余仍待处理。
 
 以下问法在演示库上用规则引擎实际运行，演示时钟的「今天」为 2026-12-15。
 
@@ -78,7 +78,7 @@
 | 编号 | 任务 | 改动位置 | 规模 |
 | --- | --- | --- | --- |
 | W0-1（已完成） | 归因保留完整时间范围。计划参数增加 `n`，三个工具统一用 `ToolCall.range` 还原时间，缺少 N 时报错；滚动周期的摘要写出具体天数，以及本期和对比期的起止日期 | `ReportPlanning`、`Planner`、`ToolCall`、`MetricChangeTool`、`DrilldownTool`、`EventRecallTool`、`Fmt` | S |
-| W0-2 | 新增「上一个等长周期」对比，作为滚动周期环比和归因的默认值。现在近 30 天归因默认平移 7 天，直接问环比则平移 1 天，两段大部分重叠。`sq/1` 的对比取值会增加一种，解析器、编译器、契约、看板、告警和前端标签同步处理，原有四种含义不变 | `QueryParser`、`TimeResolver`、`Dates`、`TimePhrases`、`ReportPlanning`、`bi-api-contract`、`bi-web` | M |
+| W0-2（已完成） | `sq/1` 新增对比 `pop`（上一个等长周期），作为滚动周期环比和归因的默认值，原有四种含义不变。对比期早于数据起点时，归因停止并说明，问数注明仅供参考 | `TimeResolver`、`QueryParser`、`TimePhrases`、`FrameText`、`ReportPlanning`、`Baseline`、看板与分析校验、`bi-web` 标签 | M |
 | W0-3 | 审查增加时间窗核对：问题要求的起止日期必须等于证据血缘中的 `resolvedTime`，不一致则不通过 | `bi-review`、`AnalysisReport` | S |
 | W0-4 | 句尾「是什么」与时间、排名、对比等取数线索同时出现时按取数处理 | `IntentRouter`、`DialogueTest` | S |
 | W0-5 | 「除以」「比上」等运算词未被理解时先澄清 | `MetricRequirements`、`Leftover` | S |
@@ -91,7 +91,7 @@
 - 原有题目成绩不下降，错误执行保持 0。
 - 回归 AgentServiceTest、AgentApiTest、QuestionEvaluationTest、DialogueTest、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@dialogue`。
 
-W0-2 会改变滚动周期环比和归因的数字，发布说明中需要写明。
+W0-2 改变了滚动周期环比和归因的数字，发布说明中需要写明。`pop` 的数据起点检查只覆盖问数和归因，W0-6 将它扩展到其他对比方式。
 
 已保存的看板、告警和分析继续使用原来的对比取值，不自动改写。另回归 CompilerSnapshotTest、ApiContractTest、DashboardCodecTest、MonitorCodecTest。
 

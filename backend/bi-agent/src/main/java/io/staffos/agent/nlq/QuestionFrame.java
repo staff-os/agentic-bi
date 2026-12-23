@@ -204,6 +204,11 @@ public record QuestionFrame(
         understood);
   }
 
+  /** Whether the period is 近 N 天、周、月 with several of them. */
+  public boolean rolling() {
+    return TimePhrases.rolling(range, n);
+  }
+
   /** The filters as an sq/1 filter tree, or null. */
   public @Nullable FilterNode filterNode() {
     List<FilterNode> leaves = new ArrayList<>();

@@ -81,6 +81,45 @@ class TimeResolverTest {
     assertThat(t.compare().get(compare).end()).isEqualTo(end);
   }
 
+  /** 上一个等长周期与本期首尾相接。按月的范围按自然月数，其他按天数。 */
+  @ParameterizedTest
+  @CsvSource({
+    "last_n_days, 30, 2026-10-16, 2026-11-14",
+    "last_n_days, 7, 2026-12-01, 2026-12-07",
+    "last_n_weeks, 2, 2026-11-16, 2026-11-29",
+    "last_n_months, 3, 2026-06-01, 2026-08-31",
+    "last_month,, 2026-10-01, 2026-10-31",
+    "last_quarter,, 2026-04-01, 2026-06-30",
+    "last_week,, 2026-11-30, 2026-12-06",
+    "this_month,, 2026-11-16, 2026-11-30",
+    "yesterday,, 2026-12-13, 2026-12-13",
+  })
+  void thePreviousPeriodIsAsLongAndEndsTheDayBefore(
+      String relative, Integer n, LocalDate start, LocalDate end) {
+    ResolvedTime t = resolve(relative, n, "pop");
+    assertThat(t.compare().get("pop")).isEqualTo(new ResolvedTime.Period(start, end));
+    assertThat(end.plusDays(1)).isEqualTo(t.start());
+  }
+
+  /** 近 30 天、近 4 周恰好是整月时，仍按天数往前推。 */
+  @ParameterizedTest
+  @CsvSource({
+    "2026-12-01, last_n_days, 30, 2026-10-02, 2026-10-31",
+    "2027-03-01, last_n_weeks, 4, 2027-01-04, 2027-01-31",
+  })
+  void rollingDaysStayDaysEvenWhenTheyFillAMonth(
+      LocalDate today, String relative, int n, LocalDate start, LocalDate end) {
+    var at =
+        new TimeResolver(
+            Clock.fixed(today.atTime(12, 0).toInstant(ZoneOffset.UTC), ZoneOffset.UTC),
+            ZoneOffset.UTC,
+            1);
+    var t =
+        at.resolve(
+            new TimeSpec(null, null, TimeRange.relative(relative, n), List.of("pop"), null, null));
+    assertThat(t.compare().get("pop")).isEqualTo(new ResolvedTime.Period(start, end));
+  }
+
   @ParameterizedTest
   @CsvSource({"2026-03-31, 2026-02-28", "2024-03-31, 2024-02-29", "2026-03-15, 2026-02-15"})
   void monthShiftsRespectMonthEnds(LocalDate day, LocalDate expected) {

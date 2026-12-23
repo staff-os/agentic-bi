@@ -46,6 +46,12 @@ class CompilerSnapshotTest {
                   + "'options':{'rollup':'total'}}"
             },
             new String[] {
+              "rolling_days_with_previous_period",
+              "{'metrics':['gmv','pay_cvr'],'dimensions':['area'],"
+                  + "'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']},"
+                  + "'having':{'field':'gmv_pop','op':'lt','value':-0.05}}"
+            },
+            new String[] {
               "drill_across_semi_additive",
               "{'metrics':['gmv','stock_qty'],'dimensions':['area'],"
                   + "'time':{'grain':'month','range':{'relative':'last_n_months','n':2}}}"

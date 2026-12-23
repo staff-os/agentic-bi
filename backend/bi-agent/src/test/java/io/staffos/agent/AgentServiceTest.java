@@ -277,8 +277,34 @@ class AgentServiceTest {
     String text =
         (String) last(turn(sid, "为什么近30天GMV下滑了", alice), EventType.ANSWER).payload().get("text");
     assertThat(text)
-        .contains("近30天（2026-11-15 ~ 2026-12-14）", "对比期（2026-11-08 ~ 2026-12-07）")
+        .contains("近30天（2026-11-15 ~ 2026-12-14）", "对比期（2026-10-16 ~ 2026-11-14）", "环比上期")
         .doesNotContain("近 N 天");
+  }
+
+  /** 演示数据从 2026-08-17 开始，近 3 个月的上一期只有半个月，不能当作大涨。 */
+  @Test
+  void aBaselineBeforeTheDataBeginsIsNotCompared() {
+    String sid = F.agent.createSession(alice, "对比期不完整").id();
+    List<SessionEvent> run = turn(sid, "为什么近3个月GMV下滑了", alice);
+    assertThat(types(run)).contains(EventType.NODE_ABANDONED).doesNotContain(EventType.REPORT);
+    assertThat((String) last(run, EventType.ANSWER).payload().get("text"))
+        .contains("2026-06-01 ~ 2026-08-31", "从 2026-08-17 才有数据", "无法判断变化")
+        .doesNotContain("%");
+
+    String asked = F.agent.createSession(alice, "对比期不完整").id();
+    assertThat(
+            (String) last(turn(asked, "近3个月GMV环比", alice), EventType.ANSWER).payload().get("text"))
+        .contains("从 2026-08-17 才有数据", "仅供参考");
+    String older = F.agent.createSession(alice, "没有对比期").id();
+    assertThat(
+            (String) last(turn(older, "近4个月订单数环比", alice), EventType.ANSWER).payload().get("text"))
+        .contains("2026-04-01 ~ 2026-07-31", "没有数据");
+    String complete = F.agent.createSession(alice, "对比期完整").id();
+    assertThat(
+            (String)
+                last(turn(complete, "近30天GMV环比", alice), EventType.ANSWER).payload().get("text"))
+        .contains("GMV 环比上期")
+        .doesNotContain("才有数据", "没有数据");
   }
 
   /** 修复前保存的计划没有天数，重新执行时必须报错，不能按 1 天计算。 */

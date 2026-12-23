@@ -1,8 +1,7 @@
 import type { Condition } from './conversation'
-import type { FilterNode, SemanticQuery } from './dashboard'
+import { COMPARE_LABEL, type FilterNode, type SemanticQuery } from './dashboard'
 import {
   COMPARES,
-  COMPARE_LABEL,
   MAX_NAME,
   newAlert,
   newCondition,
@@ -122,7 +121,7 @@ export function alertFromAnswer(
   const compares = q.time?.compare ?? []
   const compare = compares.find((c): c is Compare => (COMPARES[grain] as string[]).includes(c))
   for (const c of compares.filter((x) => x !== compare)) {
-    dropped.push(`对比「${COMPARE_LABEL[c as Compare] ?? c}」：不适用于这个检查周期`)
+    dropped.push(`对比「${COMPARE_LABEL[c] ?? c}」：不适用于这个检查周期`)
   }
   // 平均值和排名的计算列只服务于数值条件，上面已经列出。
   const shown = (q.derived ?? []).filter((d) => !/^(?:vs_average|rank_top)\(/.test(d.expr ?? ''))

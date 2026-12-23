@@ -11,7 +11,8 @@ import org.jspecify.annotations.Nullable;
  * @param field time field key; defaults to the caliber's time field
  * @param grain day, week, month, quarter or year; groups by period unless comparing
  * @param range relative or absolute range
- * @param compare yoy, mom, wow or dod; may be several
+ * @param compare yoy, mom, wow or dod shift the range by a year, month, week or day; {@link #POP}
+ *     is the period just before it; may be several
  * @param timezone IANA zone for resolving relative ranges
  * @param calendar natural or fiscal
  */
@@ -23,6 +24,9 @@ public record TimeSpec(
     List<String> compare,
     @Nullable String timezone,
     @Nullable String calendar) {
+
+  /** Period over period: the adjoining period of the same length, the 环比 of a rolling range. */
+  public static final String POP = "pop";
 
   public TimeSpec {
     compare = io.staffos.common.Copies.list(compare);

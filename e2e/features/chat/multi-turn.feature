@@ -40,6 +40,17 @@ Feature: Multi-turn question answering
     When I remove the condition "渠道：不含直播"
     Then the answer should not be understood as "渠道：不含直播"
 
+  @rolling-compare
+  Scenario: A rolling period is compared with the period just before it
+    Given I am signed in as "sam"
+    When I ask "近30天GMV环比"
+    Then I should get an answer table with the column "GMV 环比上期"
+    And the answer should be understood as "近30天"
+    When I ask "上周呢"
+    Then I should get an answer table with the column "GMV 周环比"
+    When I ask "近4个月订单数环比"
+    Then the answer should mention "对比期（2026-04-01 ~ 2026-07-31）没有数据，环比仅供参考"
+
   @question-calculations
   Scenario: Shares, daily averages and quarters are calculated
     Given I am signed in as "sam"

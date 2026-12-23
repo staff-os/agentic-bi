@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
@@ -36,6 +37,9 @@ public final class FrameText {
           Map.entry("yesterday", "昨天"),
           Map.entry("today", "今天"));
 
+  private static final Map<String, String> SHIFTS =
+      Map.of("dod", "日环比", "wow", "周环比", "mom", "月环比");
+
   private FrameText() {}
 
   /** The time range in words, as the parser reads it back; null when there is none. */
@@ -68,7 +72,7 @@ public final class FrameText {
   private static String limit(Threshold t, QuestionFrame f, SemanticModel model) {
     boolean percent =
         model.metric(t.metric()).filter(m -> "percent".equals(m.format())).isPresent();
-    return t.text(percent, compare(String.valueOf(f.compare())));
+    return t.text(percent, compare(f));
   }
 
   /** A metric with its calculation: GMV占比, 日均GMV. */
@@ -92,8 +96,16 @@ public final class FrameText {
     };
   }
 
-  static String compare(String compare) {
-    return "yoy".equals(compare) ? "同比" : "环比";
+  /** 环比 is the default for the period; a rolling range shifted by a unit has to name the unit. */
+  static String compare(QuestionFrame f) {
+    String compare = String.valueOf(f.compare());
+    if ("yoy".equals(compare)) {
+      return "同比";
+    }
+    if (f.rolling()) {
+      return SHIFTS.getOrDefault(compare, "环比");
+    }
+    return "环比";
   }
 
   static String top(int top, boolean ascending) {
@@ -119,7 +131,7 @@ public final class FrameText {
       out.add("计算：" + calc(calc));
     }
     if (f.compare() != null) {
-      out.add("对比：" + f.compare());
+      out.add("对比：" + (TimeSpec.POP.equals(f.compare()) ? "上一个等长周期" : f.compare()));
     }
     if (!f.thresholds().isEmpty()) {
       out.add("条件：" + limits(f, model));
@@ -163,7 +175,7 @@ public final class FrameText {
         });
     String c = f.compare();
     if (c != null) {
-      out.add(new Condition("compare", compare(c), "不对比"));
+      out.add(new Condition("compare", compare(f), "不对比"));
     }
     if (!f.thresholds().isEmpty()) {
       out.add(new Condition("threshold", limits(f, model), "去掉数值条件"));
@@ -208,7 +220,7 @@ public final class FrameText {
       s.append(grain(g));
     }
     if (c != null) {
-      s.append(compare(c)).append(shareLast ? "和占比" : "");
+      s.append(compare(f)).append(shareLast ? "和占比" : "");
     }
     if (!f.thresholds().isEmpty()) {
       Threshold only = f.thresholds().getFirst();

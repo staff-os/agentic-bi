@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.query.protocol.TimeSpec;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -85,6 +86,9 @@ final class TimePhrases {
               + "(?=相?比|对比|比较|相较)");
 
   private static final String AGAINST = "(?:[比较]于?|超过|超出|高于|低于|大于|小于|多于|少于|不到|[vV][sS])\\s*";
+
+  private static final Pattern NAMED_SHIFT = Pattern.compile("(?<![每各按])([日周月])环比");
+  private static final Map<String, String> SHIFTS = Map.of("日", "dod", "周", "wow", "月", "mom");
 
   private static final String CHANGED =
       "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加)了(?:吗|没有?))";
@@ -316,13 +320,25 @@ final class TimePhrases {
     if (q.contains("同比") || q.matches(".*((去年|上年)同期|[比较]于?去年|[和与跟同]去年(相?比|对比|比较)).*")) {
       return "yoy";
     }
-    return comparing(q) ? previous(range, today) : null;
+    if (!comparing(q)) {
+      return null;
+    }
+    // 滚动周期的环比默认看上一个等长周期，明说「周环比」时才平移一周。
+    Matcher shift = NAMED_SHIFT.matcher(q);
+    return range != null && rolling(range.relative(), range.n()) && shift.find()
+        ? SHIFTS.get(shift.group(1))
+        : previous(range, today);
   }
 
   private static boolean comparing(String q) {
     return q.contains("环比")
         || COMPARED_WITH.matcher(q).find()
         || Pattern.compile(CHANGED).matcher(q).find();
+  }
+
+  /** 近 N 天、周、月: several periods in a row, so shifting them by one overlaps with themselves. */
+  static boolean rolling(@Nullable String relative, @Nullable Integer n) {
+    return relative != null && relative.startsWith("last_n_") && n != null && n > 1;
   }
 
   /** The comparison with the period just before; null when the engine has none. */
@@ -333,6 +349,9 @@ final class TimePhrases {
     Dates dates = range.dates();
     if (dates != null) {
       return dates.previous(today);
+    }
+    if (rolling(range.relative(), range.n())) {
+      return TimeSpec.POP;
     }
     String r = String.valueOf(range.relative());
     if (r.contains("month")) {

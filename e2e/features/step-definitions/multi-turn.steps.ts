@@ -50,6 +50,10 @@ Then('the answer should have {int} rows', async function (this: BiWorld, n: numb
   ).toHaveCount(n)
 })
 
+Then('the answer should mention {string}', async function (this: BiWorld, text: string) {
+  await expect(lastAnswer(this)).toContainText(text, { timeout: ANSWER_TIMEOUT })
+})
+
 When('I ask that again without the previous question', async function (this: BiWorld) {
   const bubbles = await this.page.locator('.bubble.user').count()
   await lastAnswer(this).getByRole('button', { name: '不沿用上文' }).click()

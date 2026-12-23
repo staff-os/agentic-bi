@@ -21,7 +21,7 @@ public final class Fmt {
           Map.entry("ytd", "年初至今"),
           Map.entry("last_year", "去年"));
   private static final Map<String, String> COMPARES =
-      Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比");
+      Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比", "pop", "环比上期");
 
   private Fmt() {}
 

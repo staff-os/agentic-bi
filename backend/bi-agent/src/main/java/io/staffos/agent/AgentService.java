@@ -24,6 +24,7 @@ import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
+import io.staffos.agent.tool.Baseline;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -348,7 +349,8 @@ public final class AgentService {
         "text",
         u.query().detailRows()
             ? "按原始记录返回 " + r.rowCount() + " 行明细，未合并相同值。"
-            : answers.write(r, queries, scope, !u.frame().thresholds().isEmpty()));
+            : answers.write(r, queries, scope, !u.frame().thresholds().isEmpty())
+                + Baseline.note(queries, u.query(), r, model, scope));
     payload.put("understood", u.frame().understood());
     payload.put("source", u.source());
     if (u.engine() != null) {
