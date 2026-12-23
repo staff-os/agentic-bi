@@ -117,7 +117,8 @@ public final class EventRecallTool implements AnalysisTool {
             List.of("id", "type", "name", "start", "end", "scope", "source", "confidence"),
             rows,
             false,
-            "events:" + t.start() + ".." + t.end());
+            "events:" + t.start() + ".." + t.end(),
+            Fmt.period(t));
     String summary =
         rows.isEmpty()
             ? "同期没有召回到相关业务事件"

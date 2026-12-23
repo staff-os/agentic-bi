@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Checks a report against its own evidence, with no access to how it was produced.
@@ -18,6 +19,7 @@ import java.util.regex.Pattern;
  *   <li>A fact that states numbers must back them with figures.
  *   <li>An inference must cite at least one piece of evidence.
  *   <li>Unverified evidence caps credibility at medium.
+ *   <li>Dated evidence must cover the dates asked for, or at least the same dates throughout.
  * </ul>
  */
 public final class ReviewAgent {
@@ -33,7 +35,17 @@ public final class ReviewAgent {
     this(0.005);
   }
 
+  /** Reviews a report whose question did not say which dates it is about. */
   public ReviewResult review(AnalysisReport report) {
+    return review(report, null);
+  }
+
+  /**
+   * Reviews a report.
+   *
+   * @param asked the dates the question asked for, or null when it named none
+   */
+  public ReviewResult review(AnalysisReport report, @Nullable Period asked) {
     Map<String, Evidence> evidence = new HashMap<>();
     report.evidence().forEach(e -> evidence.put(e.id(), e));
     List<Issue> issues = new ArrayList<>();
@@ -42,6 +54,7 @@ public final class ReviewAgent {
     if (report.claims().isEmpty()) {
       issues.add(new Issue(-1, Verdict.INSUFFICIENT_EVIDENCE, "报告没有任何结论"));
     }
+    issues.addAll(dates(report.evidence(), asked));
     for (int i = 0; i < report.claims().size(); i++) {
       Claim c = report.claims().get(i);
       for (Figure f : c.figures()) {
@@ -87,6 +100,37 @@ public final class ReviewAgent {
           case PASS -> unverified ? Credibility.MEDIUM : Credibility.HIGH;
         };
     return new ReviewResult(verdict, credibility, issues, checked);
+  }
+
+  /** 数字与证据一致，也可能是另一段时间的数字，所以日期要单独核对。 */
+  private static List<Issue> dates(List<Evidence> evidence, @Nullable Period asked) {
+    List<Issue> issues = new ArrayList<>();
+    Evidence first = null;
+    for (Evidence e : evidence) {
+      Period p = e.period();
+      if (p == null) {
+        continue;
+      }
+      if (asked != null && !asked.equals(p)) {
+        issues.add(new Issue(-1, Verdict.FAIL, "「" + e.title() + "」统计的是 " + p + "，问题要求 " + asked));
+      } else if (asked == null && first == null) {
+        first = e;
+      } else if (asked == null && !p.equals(first.period())) {
+        issues.add(
+            new Issue(
+                -1,
+                Verdict.FAIL,
+                "证据的时间范围不一致：「"
+                    + first.title()
+                    + "」为 "
+                    + first.period()
+                    + "，「"
+                    + e.title()
+                    + "」为 "
+                    + p));
+      }
+    }
+    return issues;
   }
 
   private String check(Figure f, Evidence e) {

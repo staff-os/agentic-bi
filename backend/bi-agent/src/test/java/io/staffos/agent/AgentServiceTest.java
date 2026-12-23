@@ -405,6 +405,40 @@ class AgentServiceTest {
     }
   }
 
+  /** 周报固定统计上周。问题要求别的日期时，审查必须指出报告答非所问。 */
+  @Test
+  void aReportOverOtherDatesThanAskedFailsReview() {
+    String sid = F.agent.createSession(alice, "周报日期").id();
+    ReviewResult other = review(turn(sid, "本月GMV按渠道生成经营周报", alice));
+    assertThat(other.verdict()).isEqualTo(ReviewResult.Verdict.FAIL);
+    assertThat(other.issues())
+        .extracting(ReviewResult.Issue::problem)
+        .anySatisfy(
+            p -> assertThat(p).contains("2026-12-07 ~ 2026-12-13", "2026-12-01 ~ 2026-12-15"));
+    assertThat(review(turn(sid, "上周GMV按渠道生成经营周报", alice)).passed()).isTrue();
+    assertThat(review(turn(sid, "12月7日到12月13日GMV按渠道生成经营周报", alice)).passed()).isTrue();
+  }
+
+  /** 用户改了某一步的日期后不再与原问题比较，但各步仍须统计同一段时间。 */
+  @Test
+  void editingOneStepToOtherDatesFailsReview() {
+    String sid = F.agent.createSession(alice, "改日期").id();
+    var run = turn(sid, "为什么上周GMV下滑了", alice);
+    assertThat(review(run).passed()).isTrue();
+    String planId = (String) last(run, EventType.PLAN_PROPOSED).payload().get("planId");
+    long before = F.events.after(sid, 0).size();
+    F.agent.edit(planId, "drill:channel", Map.of("range", "last_month"), alice);
+    ReviewResult mixed = review(F.events.after(sid, before));
+    assertThat(mixed.verdict()).isEqualTo(ReviewResult.Verdict.FAIL);
+    assertThat(mixed.issues())
+        .extracting(ReviewResult.Issue::problem)
+        .anySatisfy(p -> assertThat(p).contains("时间范围不一致", "2026-11-01 ~ 2026-11-30"));
+  }
+
+  private static ReviewResult review(List<SessionEvent> events) {
+    return (ReviewResult) last(events, EventType.REVIEW).payload().get("review");
+  }
+
   @Test
   void automaticReportsCannotBeConfirmedAgain() {
     String sid = F.agent.createSession(alice, "自动周报").id();

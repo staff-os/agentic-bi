@@ -92,7 +92,8 @@ public final class DrilldownTool implements AnalysisTool {
             columns,
             rows,
             false,
-            r.lineage().queryFingerprint());
+            r.lineage().queryFingerprint(),
+            Fmt.period(r.lineage().resolvedTime()));
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("dimension", dimension);
     data.put("column", dimCol);

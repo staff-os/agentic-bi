@@ -32,6 +32,7 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.ReviewAgent;
@@ -117,7 +118,7 @@ public final class AgentService {
     this.dialogue = new Dialogue(semantics, parser, router, events);
     this.skills = skills;
     this.executor = executor;
-    this.runner = new PlanRunner(semantics, executor, reviewer, events, sessions);
+    this.runner = new PlanRunner(semantics, queries, executor, reviewer, events, sessions);
     this.reviewer = reviewer;
     this.events = events;
     this.sessions = sessions;
@@ -534,13 +535,15 @@ public final class AgentService {
       boolean controlled,
       @Nullable String engine) {
     FilterNode filters = frame == null ? null : frame.filterNode();
+    TimeRange asked = frame == null ? null : frame.asked();
     PlanState st =
         new PlanState(
-            sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, manual);
+            sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, manual, asked);
     if (manual) {
       sessions.propose(
           graph.id(),
-          new SessionStore.Proposal(sessionId, graph.skill(), graph.nodes(), filters, datasets));
+          new SessionStore.Proposal(
+              sessionId, graph.skill(), graph.nodes(), filters, datasets, asked));
     } else {
       plans.put(graph.id(), st);
     }
@@ -656,9 +659,7 @@ public final class AgentService {
     limitedTo(st.datasets(), scope);
     TaskGraph g =
         edits.apply(planId, st.graph(), DatasetLimits.limitTo(semantics.current(), st.datasets()));
-    PlanState accepted =
-        new PlanState(
-            st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);
+    PlanState accepted = st.confirmed(g);
     if (!sessions.claim(planId)) {
       throw notPending();
     }
@@ -693,6 +694,11 @@ public final class AgentService {
     List<String> reset = st.graph().edit(nodeId, params);
     reset.forEach(st.outputs()::remove);
     st.outputs().remove(nodeId);
+    if (params.containsKey("range") || params.containsKey("n")) {
+      // 用户主动改了日期，原问题的时间不再适用；各步之间仍须一致。
+      st = st.askedFor(null);
+      plans.put(planId, st);
+    }
     events.append(
         st.sessionId(),
         EventType.PLAN_CONFIRMED,
@@ -707,15 +713,7 @@ public final class AgentService {
           sessions
               .proposal(planId)
               .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No plan " + planId));
-      st =
-          new PlanState(
-              p.sessionId(),
-              scope,
-              new TaskGraph(planId, p.skill(), p.nodes()),
-              new ConcurrentHashMap<>(),
-              p.filters(),
-              p.datasets(),
-              true);
+      st = PlanState.of(planId, p, scope);
     }
     session(st.sessionId(), scope);
     return st;

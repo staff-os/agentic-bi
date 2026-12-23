@@ -105,7 +105,8 @@ public final class MetricChangeTool implements AnalysisTool {
             List.of("metric", "current", "previous", "change"),
             List.of(evidenceRow),
             false,
-            r.lineage().queryFingerprint());
+            r.lineage().queryFingerprint(),
+            Fmt.period(r.lineage().resolvedTime()));
     Map<String, Object> data = new LinkedHashMap<>(evidenceRow);
     data.put("change", change);
     data.put("label", label);

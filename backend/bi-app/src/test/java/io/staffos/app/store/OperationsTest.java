@@ -402,7 +402,8 @@ class OperationsTest {
             "analysis",
             List.of(step),
             io.staffos.query.protocol.FilterNode.leaf("area", "eq", "华东"),
-            List.of("ds_trade"));
+            List.of("ds_trade"),
+            io.staffos.query.protocol.TimeSpec.TimeRange.relative("last_n_days", 30));
     first.propose("p", p);
     assertThat(second.proposal("p")).contains(p);
     try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {

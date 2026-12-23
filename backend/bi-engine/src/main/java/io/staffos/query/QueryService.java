@@ -98,6 +98,12 @@ public final class QueryService {
     return compiler.today();
   }
 
+  /** The dates a range covers today, resolved the way queries resolve it. */
+  public io.staffos.query.time.ResolvedTime.Period period(
+      io.staffos.query.protocol.TimeSpec.TimeRange range) {
+    return compiler.period(range);
+  }
+
   /** Compiles without executing; used for explain, replay verification and tests. */
   public CompiledQuery compile(SemanticQuery query, Scope scope) {
     return compile(query, semantics.current(), scope);

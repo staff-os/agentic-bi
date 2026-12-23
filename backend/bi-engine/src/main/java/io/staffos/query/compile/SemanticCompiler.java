@@ -82,6 +82,12 @@ public final class SemanticCompiler {
     return timeResolver.today();
   }
 
+  /** The dates a range covers today. */
+  public Period period(TimeSpec.TimeRange range) {
+    ResolvedTime t = timeResolver.resolve(new TimeSpec(null, null, range, null, null, null));
+    return new Period(t.start(), t.end());
+  }
+
   record BoundMetric(
       String column,
       String label,

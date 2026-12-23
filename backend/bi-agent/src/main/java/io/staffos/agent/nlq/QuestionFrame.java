@@ -209,6 +209,12 @@ public record QuestionFrame(
     return TimePhrases.rolling(range, n);
   }
 
+  /** The period the question asked for, or null when it named none. */
+  public TimeSpec.@Nullable TimeRange asked() {
+    TimeSpec time = toQuery().time();
+    return time == null ? null : time.range();
+  }
+
   /** The filters as an sq/1 filter tree, or null. */
   public @Nullable FilterNode filterNode() {
     List<FilterNode> leaves = new ArrayList<>();

@@ -2,8 +2,11 @@ package io.staffos.agent.tool;
 
 import io.staffos.agent.nlq.FrameText;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
+import io.staffos.query.time.ResolvedTime;
+import io.staffos.review.Period;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /** Number and label formatting for Chinese business text. */
 public final class Fmt {
@@ -24,6 +27,11 @@ public final class Fmt {
       Map.of("wow", "周环比", "mom", "月环比", "yoy", "同比", "dod", "日环比", "pop", "环比上期");
 
   private Fmt() {}
+
+  /** The dates a query covered, for the reviewer. */
+  static @Nullable Period period(@Nullable ResolvedTime t) {
+    return t == null ? null : new Period(t.start(), t.end());
+  }
 
   /** 9722078 → 972.21 万; 0.0739 with percent format → 7.39%. */
   public static String number(double v, String format) {
