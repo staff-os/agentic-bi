@@ -10,7 +10,9 @@
 - **样式入口与层级**：`src/styles/app.css` 按 `@layer theme, base, components, utilities;` 组织：
   - `src/styles/tokens.css`：品牌主色、企业级 BI 密度参数与三套门户主题变量映射
   - `src/styles/bi-components.css`：数据表、弹窗、原生下拉、语义徽标、提示横幅等通用原语样式
-  - `src/styles/bi-modules.css`：企业治理子页面、分析台配置区、看板全屏/打印与响应式布局样式
+  - `src/styles/bi-modules.css`：企业治理子页面、分析台配置区、看板全屏/打印等模块样式
+  - `src/styles/mobile.css`：移动端（`≤ 760px` / `≤ 1120px`）导航抽屉、对话与研报切换及看板组件目录样式
+  - `src/styles/impact.css`：影响范围面板与引用路径列表样式（由 `ImpactPanel.tsx` 按需引入）
 
 ## 2. 三套 StaffOS Portal 主题映射
 
@@ -66,7 +68,7 @@
 
 ## 5. 无障碍与 E2E 语义契约
 
-后续迭代修改 UI 时需继续维持以下契约，避免破坏 WCAG 2.1 AA（`@axe-core/playwright`）与既有 17 套 Cucumber 用例：
+后续迭代修改 UI 时需继续维持以下契约，避免破坏 WCAG 2.1 AA（`@axe-core/playwright`）与既有 35 套 Cucumber 特性文件：
 
 - 表单筛选与配置下拉继续使用原生 `<select>`（推荐 `BiSelect`），保持 `<label>` 绑定或 `aria-label`。
 - 保留既有关键语义类与结构：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.db-status`、`.dashboard-page.presenting`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`.definition-text`、看板维度筛选 `<details>/<summary>`、`monitor` 操作展开行 `tr.row-actions-line`。
