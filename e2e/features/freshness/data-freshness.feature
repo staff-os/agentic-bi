@@ -44,3 +44,12 @@ Feature: Data freshness
     When I check freshness by the partition column "dt"
     Then the update rule should read "（按分区列 dt 检查）"
     And the page should have no "AA" accessibility violations
+
+  Scenario: A steward sees what a late dataset would affect
+    Given I am signed in as "sam"
+    When I open the "数据集" tab
+    And I open the dataset "交易渠道日汇总"
+    And I open the editor tab "数据更新"
+    And I look up what a delay affects
+    Then the affected metrics should include "GMV"
+    And the page should have no "AA" accessibility violations

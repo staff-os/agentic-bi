@@ -1,3 +1,5 @@
+import { formatTime } from './datasource'
+
 /** Data freshness: how current each dataset is, as shown on answers, widgets and the dataset page. */
 
 export type FreshnessStatus = 'FRESH' | 'LATE' | 'UNKNOWN' | 'UNDECLARED'
@@ -202,6 +204,33 @@ export function describeRule(r: FreshnessRule): string {
 export function readinessLabel(r: Readiness | undefined): string {
   if (!r || !r.wait) return '不等待数据'
   return `等待数据就绪，最多 ${r.maxHours} 小时，超时${r.onTimeout === 'skip' ? '跳过本次' : '仍发送'}`
+}
+
+/** A run still to come that reads a dataset. */
+export interface PendingRun {
+  kind: string
+  id: string
+  name: string
+  owner: string
+  next: string
+  whenLate: 'SEND' | 'WAIT_THEN_SEND' | 'WAIT_THEN_SKIP'
+  waitUntil: string | null
+}
+
+/** What a dataset's delay affects, as far as the caller may see. */
+export interface DelayImpact {
+  dataset: DatasetFreshness
+  complete: boolean
+  metrics: { key: string; name: string }[]
+  dashboards: { key: string; name: string }[]
+  runs: PendingRun[]
+}
+
+/** What a run does when its data is still late at its time. */
+export function whenLateText(r: Pick<PendingRun, 'whenLate' | 'waitUntil'>): string {
+  if (r.whenLate === 'SEND') return '不等待，按现有数据发送'
+  const after = r.whenLate === 'WAIT_THEN_SKIP' ? '跳过本次' : '注明后发送'
+  return `最晚等到 ${formatTime(r.waitUntil).slice(5)}，之后${after}`
 }
 
 /** The call a data pipeline makes when it has loaded new data. */

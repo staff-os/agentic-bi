@@ -32,7 +32,7 @@ import type {
   SaveAnalysis,
 } from './analysis'
 import { fileNameOf } from './dashboardView'
-import type { DatasetFreshness, SyncScheduleView, SyncTiming } from './freshness'
+import type { DatasetFreshness, DelayImpact, SyncScheduleView, SyncTiming } from './freshness'
 import type {
   AtomicDatasetOption,
   CaliberChange,
@@ -851,6 +851,7 @@ function freshnessApi() {
   return {
     list: () => call<DatasetFreshness[]>(base),
     get: (key: string) => call<DatasetFreshness>(one(key)),
+    impact: (key: string) => call<DelayImpact>(`${one(key)}/impact`),
     check: (key: string) => call<DatasetFreshness>(`${one(key)}/check`, { method: 'POST' }),
     updated: (key: string) => call<DatasetFreshness>(`${one(key)}/updated`, { method: 'POST' }),
   }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  whenLateText,
   DAILY,
   describeRule,
   freshnessLine,
@@ -90,6 +91,15 @@ describe('freshness', () => {
       detail: '交易：截至 12-14\n实时订单：截至 12-14 09:00',
     })
     expect(freshnessLine([f({ latest: '2026-12-13' }), hourly])?.text).toBe('数据截至 12-13')
+  })
+
+  it('says what a run does when its data is still late', () => {
+    expect(whenLateText({ whenLate: 'SEND', waitUntil: null })).toBe('不等待，按现有数据发送')
+    const waitUntil = new Date(2026, 11, 15, 11, 0).toISOString()
+    expect(whenLateText({ whenLate: 'WAIT_THEN_SKIP', waitUntil })).toBe(
+      '最晚等到 12-15 11:00，之后跳过本次',
+    )
+    expect(whenLateText({ whenLate: 'WAIT_THEN_SEND', waitUntil })).toContain('注明后发送')
   })
 
   it('describes readiness and the notification call', () => {

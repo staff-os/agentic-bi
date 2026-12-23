@@ -46,7 +46,7 @@
 
 修改外部快照的分页或增量合并时回归 SnapshotPagesTest、SnapshotMergeTest、MergedSnapshotApiTest、SnapshotRefreshApiTest 和 @snapshot-refresh：不得保存部分数据，不得访问响应中给出的地址，主键为空或重复时必须失败。
 
-修改更新时效或就绪判断时回归 FreshnessRuleTest、FreshnessProbeTest、FreshnessServiceTest、MonitorReadinessTest、ModelingServiceTest、freshness.test.ts 和 @freshness。`T+N HH:MM` 的含义不得改变，缺少信息时视为就绪。
+修改更新时效或就绪判断时回归 FreshnessRuleTest、FreshnessProbeTest、FreshnessServiceTest、MonitorReadinessTest、ModelingServiceTest、DelayImpactApiTest、freshness.test.ts 和 @freshness。`T+N HH:MM` 的含义不得改变，缺少信息时视为就绪。
 
 修改元数据同步、连接检查或文件导入与版本恢复时，回归 SyncServiceTest、SourceUpkeepApiTest、DataSourceServiceTest、DataSourceApiTest、FileParserTest、DatasetApiTest、SnapshotRefreshApiTest 和 @datasource-upkeep。手动与定时同步共用 `SyncService`，不得绕过影响检查；通知按连续失败去重，不转述数据库原始报错。
 

@@ -113,3 +113,14 @@ When(
     await this.page.getByRole('tabpanel').getByLabel('检查的列').selectOption(column)
   },
 )
+
+const delayImpact = (w: BiWorld) => w.page.getByRole('region', { name: '延迟影响' })
+
+When('I look up what a delay affects', async function (this: BiWorld) {
+  await delayImpact(this).getByRole('button', { name: '查看受影响的内容' }).click()
+})
+
+Then('the affected metrics should include {string}', async function (this: BiWorld, name: string) {
+  await expect(delayImpact(this).getByRole('heading', { name: /^待发送/ })).toBeVisible()
+  await expect(delayImpact(this).getByText(name, { exact: false }).last()).toBeVisible()
+})

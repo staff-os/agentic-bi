@@ -1881,6 +1881,35 @@
         },
         "type" : "object"
       },
+      "DelayImpact" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "dashboards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "dataset" : {
+            "$ref" : "#/components/schemas/DatasetFreshness"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "runs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PendingRun"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Delivery" : {
         "properties" : {
           "detail" : {
@@ -4822,6 +4851,35 @@
             "type" : "string"
           },
           "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PendingRun" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "waitUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "whenLate" : {
+            "enum" : [ "SEND", "WAIT_THEN_SEND", "WAIT_THEN_SKIP" ],
             "type" : "string"
           }
         },
@@ -10490,6 +10548,32 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DatasetFreshness"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/freshness/datasets/{key}/impact" : {
+      "get" : {
+        "operationId" : "getDelayImpact",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DelayImpact"
                 }
               }
             },

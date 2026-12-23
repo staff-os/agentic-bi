@@ -34,7 +34,7 @@ public final class ReportScheduler {
   private static final Duration ABANDONED = Duration.ofMinutes(15);
 
   /** How long a report waits for late data before it goes out with a warning. */
-  private static final Duration HOLD = Duration.ofHours(4);
+  public static final Duration HOLD = Duration.ofHours(4);
 
   /** Tells whether the data a report reads is still to be updated. */
   @FunctionalInterface
