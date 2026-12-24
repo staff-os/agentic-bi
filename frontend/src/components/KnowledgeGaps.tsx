@@ -1,18 +1,41 @@
 import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
-import { eligible, labels, reasons, type Gaps } from '../lib/learning'
+import { formatTime } from '../lib/datasource'
+import {
+  eligible,
+  formatDifferenceEntry,
+  labels,
+  reasons,
+  type Gaps,
+  type QueryDifferencePattern,
+} from '../lib/learning'
 import type { Proposal } from '../lib/hints'
 
 export function KnowledgeGaps({ onOpen }: { onOpen: (p: Proposal) => Promise<void> }) {
   const [data, set] = useState<Gaps>()
+  const [diffPatterns, setDiffPatterns] = useState<QueryDifferencePattern[]>([])
   const [error, fail] = useState('')
   const [busy, working] = useState(false)
+  const loadAll = async () => {
+    const [gaps, patterns] = await Promise.all([
+      api.learning.list(),
+      api.learning.listQueryDifferences(90, 30).catch(() => [] as QueryDifferencePattern[]),
+    ])
+    set(gaps)
+    setDiffPatterns(patterns)
+  }
   useEffect(() => {
     let current = true
-    api.learning.list().then(
-      (rows) => {
-        if (current) set(rows)
+    Promise.all([
+      api.learning.list(),
+      api.learning.listQueryDifferences(90, 30).catch(() => [] as QueryDifferencePattern[]),
+    ]).then(
+      ([rows, patterns]) => {
+        if (current) {
+          set(rows)
+          setDiffPatterns(patterns)
+        }
       },
       (e: Error) => {
         if (current) fail(e.message)
@@ -44,12 +67,7 @@ export function KnowledgeGaps({ onOpen }: { onOpen: (p: Proposal) => Promise<voi
             天按会话去重。重复澄清或指标差评需有明确纠正，才能生成候选。采纳后仍需回放和另一人审批。
           </p>
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          isDisabled={busy}
-          onPress={() => void act(async () => set(await api.learning.list()))}
-        >
+        <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => void act(loadAll)}>
           刷新缺口
         </Button>
       </div>
@@ -124,6 +142,51 @@ export function KnowledgeGaps({ onOpen }: { onOpen: (p: Proposal) => Promise<voi
           )}
         </article>
       ))}
+      <section
+        aria-label="高频查询编辑差异"
+        className="mt-2 flex min-w-0 flex-col gap-3 border-t border-separator pt-4"
+      >
+        <div>
+          <strong className="text-sm">高频查询编辑差异（飞轮反馈）</strong>
+          <p className="mt-1 mb-0 text-xs leading-relaxed text-muted">
+            统计用户在「在分析中打开」后手工调整指标、维度或过滤条件的结构化模式（不含问句原文与敏感过滤值），辅助沉淀口径内置规则。
+          </p>
+        </div>
+        {diffPatterns.length === 0 ? (
+          <p className="m-0 rounded-xl bg-surface-secondary px-4 py-3 text-xs text-muted">
+            近 90 天暂无高频查询编辑差异记录。
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table aria-label="查询编辑差异模式" className="bi-table">
+              <thead>
+                <tr>
+                  <th>数据集</th>
+                  <th>结构化编辑内容</th>
+                  <th>出现次数 / 人数</th>
+                  <th>最近记录</th>
+                </tr>
+              </thead>
+              <tbody>
+                {diffPatterns.map((p) => (
+                  <tr key={p.signature}>
+                    <td className="mono">{p.datasetKey}</td>
+                    <td className="text-xs">
+                      {p.changes.map((c, idx) => (
+                        <div key={`${p.signature}-${idx}`}>{formatDifferenceEntry(c)}</div>
+                      ))}
+                    </td>
+                    <td className="bi-num">
+                      {p.occurrences} 次 / {p.distinctUsers} 人
+                    </td>
+                    <td className="text-xs text-muted">{formatTime(p.latestAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </section>
   )
 }

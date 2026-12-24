@@ -1,4 +1,53 @@
+import type { SemanticQuery } from './dashboard'
 import type { Concept, Proposal } from './hints'
+
+export type QueryDifferenceChangeKind =
+  | 'DATASET_SWITCHED'
+  | 'METRIC_REPLACED'
+  | 'METRIC_ADDED'
+  | 'METRIC_REMOVED'
+  | 'DIMENSION_CHANGED'
+  | 'FILTER_ADDED'
+  | 'FILTER_REMOVED'
+  | 'COMPARE_CHANGED'
+  | 'TIME_CHANGED'
+
+export type QueryDifferenceEntry = {
+  kind: QueryDifferenceChangeKind
+  fieldKey: string
+  summary: string
+}
+
+export type QueryDifferenceSummary = {
+  signature: string
+  changes: QueryDifferenceEntry[]
+}
+
+export type QueryDifferencePattern = {
+  signature: string
+  datasetKey: string
+  occurrences: number
+  distinctUsers: number
+  changes: QueryDifferenceEntry[]
+  latestAt: string
+}
+
+export const changeKindLabels: Record<QueryDifferenceChangeKind, string> = {
+  DATASET_SWITCHED: '切换数据集',
+  METRIC_REPLACED: '替换指标',
+  METRIC_ADDED: '新增指标',
+  METRIC_REMOVED: '移除指标',
+  DIMENSION_CHANGED: '调整分组维度',
+  FILTER_ADDED: '补充过滤条件',
+  FILTER_REMOVED: '移除过滤条件',
+  COMPARE_CHANGED: '调整对比方式',
+  TIME_CHANGED: '调整时间范围',
+}
+
+export function formatDifferenceEntry(entry: QueryDifferenceEntry): string {
+  const label = changeKindLabels[entry.kind] ?? entry.kind
+  return `${label}（${entry.summary}）`
+}
 
 export type CorrectionForm = {
   metrics: { key: string; name: string; unit: string; caliber: string }[]
@@ -62,5 +111,19 @@ export function learningApi(call: <T>(path: string, init?: RequestInit) => Promi
         method: 'POST',
         body: JSON.stringify({ base }),
       }),
+    recordQueryDifference: (payload: {
+      sessionId?: string
+      datasetKey?: string
+      original: SemanticQuery
+      edited: SemanticQuery
+    }) =>
+      call<QueryDifferenceSummary>('/api/v1/semantic/query-differences', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    listQueryDifferences: (days = 90, limit = 30) =>
+      call<QueryDifferencePattern[]>(
+        `/api/v1/semantic/query-differences?days=${days}&limit=${limit}`,
+      ),
   }
 }

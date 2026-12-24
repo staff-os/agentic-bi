@@ -9,8 +9,9 @@ import {
   Save,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
+import type { SemanticQuery } from '../../lib/dashboard'
 import {
   effectiveChart,
   layoutProblem,
@@ -42,6 +43,7 @@ export function AnalysisWorkbench({
   opened,
   initial,
   dropped,
+  originQuery,
   canSave,
   onBack,
   onOpenDashboard,
@@ -52,6 +54,8 @@ export function AnalysisWorkbench({
   initial: AnalysisLayout
   /** Fields left out when opening, to tell the user. */
   dropped: string[]
+  /** Original AI-generated query when opened via 「在分析中打开」; used for sanitized diff flywheel. */
+  originQuery?: SemanticQuery | null
   canSave: boolean
   onBack: () => void
   onOpenDashboard: (id: string) => void
@@ -70,6 +74,7 @@ export function AnalysisWorkbench({
   const [adding, setAdding] = useState(false)
   const [flipped, setFlipped] = useState(false)
   const [notice, setNotice] = useState<{ text: string; dashboard?: string } | null>(null)
+  const reportedDiffKeys = useRef<Set<string>>(new Set())
 
   const execute = useCallback(
     async (l: AnalysisLayout) => {
@@ -81,15 +86,29 @@ export function AnalysisWorkbench({
       setBusy(true)
       setError(null)
       try {
-        setRun(await api.analysis.run(l))
+        const res = await api.analysis.run(l)
+        setRun(res)
         setRan(l)
+        if (originQuery && res.query) {
+          const editedKey = queryKey(l)
+          if (editedKey !== queryKey(initial) && !reportedDiffKeys.current.has(editedKey)) {
+            reportedDiffKeys.current.add(editedKey)
+            void api.learning
+              .recordQueryDifference({
+                datasetKey: res.result.lineage?.datasets?.[0] ?? undefined,
+                original: originQuery,
+                edited: res.query,
+              })
+              .catch(() => undefined)
+          }
+        }
       } catch (e) {
         setError((e as Error).message)
       } finally {
         setBusy(false)
       }
     },
-    [fields],
+    [fields, initial, originQuery],
   )
 
   // Opening a saved analysis or an answer runs it once.

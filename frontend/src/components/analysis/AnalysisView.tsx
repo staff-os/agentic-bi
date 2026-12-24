@@ -21,6 +21,7 @@ interface Open {
   opened: OpenedAnalysis | null
   layout: AnalysisLayout
   dropped: string[]
+  originQuery?: SemanticQuery | null
 }
 
 /** 分析: my and shared analyses, and the workbench for a new, saved or answered one. */
@@ -51,7 +52,14 @@ export function AnalysisView({
   useEffect(() => {
     if (!fromQuery) return
     api.analysis.fromQuery(fromQuery).then(
-      (r) => setOpen({ seq: next(), opened: null, layout: r.layout, dropped: r.dropped }),
+      (r) =>
+        setOpen({
+          seq: next(),
+          opened: null,
+          layout: r.layout,
+          dropped: r.dropped,
+          originQuery: fromQuery,
+        }),
       (e: Error) => setError(e.message),
     )
   }, [fromQuery])
@@ -88,6 +96,7 @@ export function AnalysisView({
           opened={open.opened}
           initial={open.layout}
           dropped={open.dropped}
+          originQuery={open.originQuery}
           canSave={canSave}
           onBack={() => setOpen(null)}
           onOpenDashboard={onOpenDashboard}
