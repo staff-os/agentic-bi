@@ -120,3 +120,5 @@
 修改语义模型读取、数据集或指标发布、口径评审、可见性判断时，回归 TenantIsolationTest、TenantViewTest、TenantOwnershipTest、ArchitectureTest、ModelingServiceTest、MetricServiceTest、SharedResultsApiTest 和 @metric-access。为用户执行的代码须经 `SemanticRepository.current(scope)` 或 `forTenant` 读取语义模型，不得用无参 `current()`；管理员角色不得跨租户。标识冲突、引用检查和错误提示不得带出其他租户的名称。新增语义对象时同时确定归属。见[租户归属](docs/design/tenant-ownership.md)。
 
 修改[字段血缘](docs/design/field-lineage.md)时回归 LineageTraceTest、CalcSqlTest、QueryApiTest、ApiContractTest、fieldGraph.test.ts 和 @field-lineage。按编译绑定建立依赖，禁止从展示文本推断。无 SQL 查看权限时服务端须移除物理表列、表达式、关联条件和绑定参数。
+
+修改按需召回上下文包（`SemanticQueryContextPacker`）、五层评测诊断（`EvaluationDiagnosis`）、生产 SQL 规则抽取（`QueryRuleExtractor` / `RuleValidationGate`）或脱敏值域画像（`FieldValueProfiler` / `OntologyEnrichmentService`）时，回归 `SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`OntologyEnrichmentApiTest`、`ApiContractTest` 与 `QuestionEvaluationTest`。敏感列（密级 ≥ 2 或 PII 命名）禁止取样原值，规则抽取不得执行 SQL，已验证问句示例须经 `SemanticModel.verifiedQueries(tenant)` 读取。见[本体增强](docs/design/ontology-enrichment.md)。

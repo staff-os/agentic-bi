@@ -5,12 +5,9 @@ import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.semantic.model.Dimension;
-import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
-import io.staffos.semantic.service.SemanticSearch;
 import java.util.List;
-import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Model-based parser: the model writes semq/v1 from a catalog of the metrics and dimensions the
@@ -22,11 +19,24 @@ public final class LlmQuestionParser implements QuestionParser {
   private final LlmClient llm;
   private final QueryService queries;
   private final RuleBasedQuestionParser rules;
+  private final SemanticQueryContextPacker contextPacker;
+  private final ContextRecallBridge recallBridge;
 
   public LlmQuestionParser(LlmClient llm, QueryService queries, RuleBasedQuestionParser rules) {
+    this(llm, queries, rules, new SemanticQueryContextPacker(), ContextRecallBridge.empty());
+  }
+
+  public LlmQuestionParser(
+      LlmClient llm,
+      QueryService queries,
+      RuleBasedQuestionParser rules,
+      SemanticQueryContextPacker contextPacker,
+      @Nullable ContextRecallBridge recallBridge) {
     this.llm = llm;
     this.queries = queries;
     this.rules = rules;
+    this.contextPacker = contextPacker;
+    this.recallBridge = recallBridge == null ? ContextRecallBridge.empty() : recallBridge;
   }
 
   @Override
@@ -77,7 +87,7 @@ public final class LlmQuestionParser implements QuestionParser {
 
   private ParseOutcome translate(
       String question, SemanticModel model, Scope scope, ParseOutcome ruled) {
-    String system = system(model, scope);
+    String system = system(question, model, scope);
     String answer = llm.complete(system, question);
     for (int attempt = 0; attempt < 2; attempt++) {
       try {
@@ -154,7 +164,7 @@ public final class LlmQuestionParser implements QuestionParser {
     // 先按最新权限和本轮限定校验上轮条件，不发送历史结果、原文或 SQL。
     try {
       queries.compile(prev.toQuery(), model, scope);
-      String prompt = system(model, scope);
+      String prompt = system(question, model, scope);
       String change =
           llm.complete(
               """
@@ -260,20 +270,14 @@ public final class LlmQuestionParser implements QuestionParser {
     return start >= 0 && end > start ? text.substring(start, end + 1) : text;
   }
 
-  private String system(SemanticModel model, Scope scope) {
-    String metrics =
-        model.metrics().stream()
-            .filter(m -> SemanticSearch.queryable(model, m, scope))
-            .map(LlmQuestionParser::describe)
-            .collect(Collectors.joining("\n"));
-    String dims =
-        model.dimensions().stream()
-            .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-            .map(LlmQuestionParser::describe)
-            .collect(Collectors.joining("\n"));
+  private String system(String question, SemanticModel model, Scope scope) {
+    SemanticQueryContextPacker.ContextPackage packed =
+        contextPacker.pack(question, model, scope, recallBridge);
+    String catalog = contextPacker.render(packed);
     return """
     你只负责把业务问题翻译成 semq/v1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
     必填 version 固定为 "semq/v1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
+    下列目录与参考示例仅为当前权限范围内的候选证据，仍须严格按问题要求填写，不要盲从示例。
     只填问题要求的字段，禁止填充示例以外的默认值，不要用 null、空对象或空字符串占位。
     - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
     - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
@@ -289,27 +293,9 @@ public final class LlmQuestionParser implements QuestionParser {
     - 仅在明确要求趋势或时间分组时使用 time.grain。周环比为 time.compare="wow"，月环比为 "mom"，同比为 "yoy"。最近 N 天/周/月（N 大于 1）的环比为 "pop"，即紧邻的上一个等长周期，除非问题明说日、周或月环比。只有排名才输出 order_by 和 limit。
     结构示例（用实际目录替换 key）：{"version":"semq/v1","metrics":["指标key"],"filters":{"field":"维度key","op":"eq","value":"取值"},"time":{"range":"last_week"}}
 
-    指标：
-    {{metrics}}
-
-    维度：
-    {{dimensions}}
+    {{catalog}}\
     """
         .replace("{{today}}", queries.today().toString())
-        .replace("{{metrics}}", metrics)
-        .replace("{{dimensions}}", dims);
-  }
-
-  private static String describe(Metric m) {
-    return "- " + m.key() + "：" + m.name() + "（" + String.join("、", m.synonyms()) + "）";
-  }
-
-  private static String describe(Dimension d) {
-    String values =
-        d.values().stream()
-            .map(Dimension.DimensionValue::value)
-            .limit(12)
-            .collect(Collectors.joining("、"));
-    return "- " + d.key() + "：" + d.name() + (values.isEmpty() ? "" : "，取值：" + values);
+        .replace("{{catalog}}", catalog);
   }
 }

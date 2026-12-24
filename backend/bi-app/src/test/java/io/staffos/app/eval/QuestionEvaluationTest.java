@@ -181,7 +181,8 @@ class QuestionEvaluationTest {
   }
 
   /** One scored question. */
-  private record Row(Question q, String type, Scorer.Verdict verdict, boolean top3, long ms) {
+  private record Row(
+      Question q, String type, JsonNode payload, Scorer.Verdict verdict, boolean top3, long ms) {
     boolean correct() {
       return verdict.outcome() == Scorer.Outcome.CORRECT;
     }
@@ -249,6 +250,22 @@ class QuestionEvaluationTest {
       rows.add(ask(q, "same_name".equals(q.model()) ? sameName : service, modelId, scorer));
     }
     report(reportId, name, rows);
+    var model = semantics.current();
+    List<EvaluationDiagnosis.QuestionDiagnosis> diagnoses =
+        rows.stream()
+            .map(
+                r -> EvaluationDiagnosis.diagnose(r.q(), r.type(), r.payload(), r.verdict(), model))
+            .toList();
+    String configDigest =
+        Hashing.sha256(json.writeValueAsString(settings.entries())).substring(0, 16);
+    var snapshot =
+        EvaluationDiagnosis.summarize(
+            reportId,
+            "v" + model.version(),
+            "v" + governance.workspace(DemoModel.steward("eval-steward")).version(),
+            configDigest,
+            diagnoses);
+    EvaluationDiagnosis.writeReports(snapshot, json);
     return rows;
   }
 
@@ -278,6 +295,7 @@ class QuestionEvaluationTest {
     return new Row(
         q,
         last.type(),
+        payload,
         scorer.score(q, last.type(), payload),
         ask != null && ask.first() != null && Scorer.offers(ask, payload),
         ms);

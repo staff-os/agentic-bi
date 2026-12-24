@@ -826,6 +826,44 @@
         },
         "type" : "object"
       },
+      "CaseRuleBranch" : {
+        "properties" : {
+          "actionSql" : {
+            "type" : "string"
+          },
+          "branchFingerprint" : {
+            "type" : "string"
+          },
+          "branchOrder" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "conditionSql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CaseRuleGroup" : {
+        "properties" : {
+          "branches" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CaseRuleBranch"
+            },
+            "type" : "array"
+          },
+          "elseActionSql" : {
+            "type" : "string"
+          },
+          "nodeFingerprint" : {
+            "type" : "string"
+          },
+          "targetAlias" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Catalog" : {
         "properties" : {
           "dimensions" : {
@@ -2342,6 +2380,44 @@
         },
         "type" : "object"
       },
+      "ExtractedSqlRules" : {
+        "properties" : {
+          "caseGroups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CaseRuleGroup"
+            },
+            "type" : "array"
+          },
+          "filters" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FilterRuleCandidate"
+            },
+            "type" : "array"
+          },
+          "joins" : {
+            "items" : {
+              "$ref" : "#/components/schemas/JoinRuleCandidate"
+            },
+            "type" : "array"
+          },
+          "metricFormulas" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricFormulaCandidate"
+            },
+            "type" : "array"
+          },
+          "skippedReasons" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sourceSqlHash" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FieldFilter" : {
         "properties" : {
           "field" : {
@@ -2508,6 +2584,63 @@
         },
         "type" : "object"
       },
+      "FieldValueProfile" : {
+        "properties" : {
+          "columnName" : {
+            "type" : "string"
+          },
+          "dataSource" : {
+            "type" : "string"
+          },
+          "dataType" : {
+            "type" : "string"
+          },
+          "distinctCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "fallbackCodes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ValueCount"
+            },
+            "type" : "array"
+          },
+          "maxValue" : {
+            "type" : "string"
+          },
+          "minValue" : {
+            "type" : "string"
+          },
+          "nullCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "profiledAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "protectedColumn" : {
+            "type" : "boolean"
+          },
+          "sampledRows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tableName" : {
+            "type" : "string"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "topValues" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ValueCount"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "FileVersion" : {
         "properties" : {
           "fileName" : {
@@ -2542,6 +2675,29 @@
           "versions" : {
             "items" : {
               "$ref" : "#/components/schemas/FileVersion"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "FilterRuleCandidate" : {
+        "properties" : {
+          "columnName" : {
+            "type" : "string"
+          },
+          "nodeFingerprint" : {
+            "type" : "string"
+          },
+          "operator" : {
+            "type" : "string"
+          },
+          "tableAlias" : {
+            "type" : "string"
+          },
+          "values" : {
+            "items" : {
+              "type" : "string"
             },
             "type" : "array"
           }
@@ -3394,6 +3550,35 @@
         },
         "type" : "object"
       },
+      "JoinRuleCandidate" : {
+        "properties" : {
+          "joinType" : {
+            "type" : "string"
+          },
+          "leftColumns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "leftTable" : {
+            "type" : "string"
+          },
+          "nodeFingerprint" : {
+            "type" : "string"
+          },
+          "rightColumns" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "rightTable" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "JoinSpec" : {
         "properties" : {
           "alias" : {
@@ -4198,6 +4383,32 @@
             "type" : "string"
           },
           "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricFormulaCandidate" : {
+        "properties" : {
+          "aggregation" : {
+            "type" : "string"
+          },
+          "denominatorSql" : {
+            "type" : "string"
+          },
+          "expressionSql" : {
+            "type" : "string"
+          },
+          "inlineFilterFingerprints" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "nodeFingerprint" : {
+            "type" : "string"
+          },
+          "targetAlias" : {
             "type" : "string"
           }
         },
@@ -5879,6 +6090,23 @@
         },
         "type" : "object"
       },
+      "RejectedRule" : {
+        "properties" : {
+          "gate" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "target" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Relation" : {
         "properties" : {
           "basis" : {
@@ -6219,6 +6447,37 @@
           },
           "targets" : {
             "$ref" : "#/components/schemas/Targets"
+          }
+        },
+        "type" : "object"
+      },
+      "RuleSuggestionRequest" : {
+        "properties" : {
+          "sourceReference" : {
+            "type" : "string"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "RuleSuggestionResponse" : {
+        "properties" : {
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "rejected" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RejectedRule"
+            },
+            "type" : "array"
+          },
+          "rules" : {
+            "$ref" : "#/components/schemas/ExtractedSqlRules"
+          },
+          "sourceReference" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -9849,6 +10108,41 @@
         "tags" : [ "dataset-controller" ]
       }
     },
+    "/api/v1/datasets/{key}/rule-suggestions" : {
+      "post" : {
+        "operationId" : "extractRules",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RuleSuggestionRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleSuggestionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
     "/api/v1/datasets/{key}/validate" : {
       "post" : {
         "operationId" : "validateDataset",
@@ -9875,6 +10169,64 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ValidationView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/value-profiles" : {
+      "get" : {
+        "operationId" : "listValueProfiles",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/FieldValueProfile"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/value-profiles/refresh" : {
+      "post" : {
+        "operationId" : "refreshValueProfiles",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/FieldValueProfile"
+                  },
+                  "type" : "array"
                 }
               }
             },

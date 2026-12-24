@@ -1,9 +1,11 @@
 package io.staffos.app.config;
 
+import io.staffos.agent.nlq.ContextRecallBridge;
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.SemanticQueryContextPacker;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
 import io.staffos.common.Scope;
@@ -19,17 +21,37 @@ final class RoutedParser implements QuestionParser {
   private final RuleBasedQuestionParser rules;
 
   private final io.staffos.app.intelligence.Discovery discovery;
+  private final SemanticQueryContextPacker contextPacker;
+  private final ContextRecallBridge recallBridge;
 
   RoutedParser(
       ModelCatalog catalog,
       QueryService queries,
       QuestionParser deployment,
       io.staffos.app.intelligence.Discovery discovery) {
+    this(
+        catalog,
+        queries,
+        deployment,
+        discovery,
+        new SemanticQueryContextPacker(),
+        ContextRecallBridge.empty());
+  }
+
+  RoutedParser(
+      ModelCatalog catalog,
+      QueryService queries,
+      QuestionParser deployment,
+      io.staffos.app.intelligence.Discovery discovery,
+      SemanticQueryContextPacker contextPacker,
+      ContextRecallBridge recallBridge) {
     this.discovery = discovery;
     this.catalog = catalog;
     this.queries = queries;
     this.rules = new RuleBasedQuestionParser(queries);
     this.deployment = deployment;
+    this.contextPacker = contextPacker;
+    this.recallBridge = recallBridge;
   }
 
   @Override
@@ -132,6 +154,10 @@ final class RoutedParser implements QuestionParser {
       return deployment;
     }
     return new LlmQuestionParser(
-        catalog.measured(scope.tenant(), ModelCatalog.find(settings, id)), queries, rules);
+        catalog.measured(scope.tenant(), ModelCatalog.find(settings, id)),
+        queries,
+        rules,
+        contextPacker,
+        recallBridge);
   }
 }

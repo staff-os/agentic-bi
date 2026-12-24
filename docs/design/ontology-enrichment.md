@@ -1,0 +1,38 @@
+# 本体增强：按需召回、五层评测归因、SQL 规则抽取与值域画像
+
+本文记录面向企业级大目录与复杂存量 SQL 场景的四项本体增强能力（P0 与 P1），所有实现均遵循「模型只产 `semq/v1`、确定性编译与权限下推、敏感列零取样、租户强隔离、规则仅入草稿」红线。
+
+## 1. 按需多路召回上下文包（`SemanticQueryContextPacker`）
+
+- **代码位置**：[SemanticQueryContextPacker.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/SemanticQueryContextPacker.java)、[ContextRecallBridge.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/ContextRecallBridge.java)、[LlmQuestionParser.java](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/LlmQuestionParser.java)
+- **机制**：
+  - 在当前 `Scope` 可见权限内，确定性聚合五路证据：词法命中、`Discovery` 推荐、候选指标对齐的数据集维度、同租户 `VerifiedQuery`（经 `SemanticModel.verifiedQueries(tenant)` 严格隔离）以及口径场景/单位/业务过滤条件摘要。
+  - 可见指标数 `<= 20` 时保留全量目录并补齐口径证据；超过 20 个时按确定性排序裁剪至 Top-15 指标、Top-24 维度与 Top-3 已验证示例，避免大目录注意力稀释。
+  - 密级 `>= 2` 的敏感维度绝不输出 `sampleValues` 或兜底值说明；所有召回内容均作为「候选证据」供模型参考，仍须通过 `QueryService.compile`、`preserves()` 与 `rules.stated()` 护栏校验。
+
+## 2. 五层递进评测诊断与四因自动归因（`EvaluationDiagnosis`）
+
+- **代码位置**：[EvaluationDiagnosis.java](../../backend/bi-app/src/test/java/io/staffos/app/eval/EvaluationDiagnosis.java)、[QuestionEvaluationTest.java](../../backend/bi-app/src/test/java/io/staffos/app/eval/QuestionEvaluationTest.java)
+- **机制**：
+  - 在不改动任何冻结题集期望与 `rules.md` 门禁的前提下，按五层权重（L1 协议与编译 10、L2 数据集选择 20、L3 指标与字段 20、L4 业务规则与条件 40、L5 数据结果与安全 10）量化每题得分。
+  - 失败题自动归因到 `ONTOLOGY_GAP`、`RECALL_GAP`、`MODEL_MISUSE` 或 `IMPLICIT_REQUIREMENT`，并连同模型版本、词义发布版本与配置摘要一并输出到 `backend/bi-app/target/question-eval/<id>-diagnosis.md` 与 `.json`。
+
+## 3. 生产 SQL 规则抽取与三道关校验（`QueryRuleExtractor` + `RuleValidationGate`）
+
+- **代码位置**：[QueryRuleExtractor.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/QueryRuleExtractor.java)、[RuleValidationGate.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/RuleValidationGate.java)、[RuleProvenance.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/RuleProvenance.java)、[OntologyEnrichmentService.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/OntologyEnrichmentService.java)
+- **机制**：
+  - 复用 `SqlDatasetInspector` 的只读与已同步表校验，通过 Apache Calcite AST 纯静态抽取 `CASE WHEN` 规则组、静态业务 `WHERE` 过滤（自动跳过日期分区列）、等值 `JOIN` 关系与聚合/比率公式，**绝不执行用户 SQL**。
+  - 经三道关校验防幻觉：① 归一化指纹比对；② AST 回溯定位源节点；③ 必填字段、分支连续性与表达式校验。
+  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（仅数据管理员/平台管理员可用）。
+
+## 4. 脱敏轻量值域画像（`FieldValueProfile`）
+
+- **代码位置**：[FieldValueProfiler.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/FieldValueProfiler.java)、[FallbackValueDetector.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/FallbackValueDetector.java)、[FieldValueProfileStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/FieldValueProfileStore.java)、[V42__ontology_enrichment.sql](../../backend/bi-app/src/main/resources/db/migration/V42__ontology_enrichment.sql)
+- **机制**：
+  - 经 `DataSourceService.pool` 在 8 秒表预算、单列 2 秒超时、10,000 行采样上限内采集列统计量，低基数非敏感列（`distinctCount <= 50`）记录 Top 值并识别 `-1`/`UNKNOWN`/`N/A` 等兜底编码。
+  - **敏感列零取样**：密级 `>= 2` 或命中 PII 命名规则的列仅计算库内计数，绝不读取或存储任何原值、最值或样本分布。
+  - 接口：`POST /api/v1/datasets/{key}/value-profiles/refresh`、`GET /api/v1/datasets/{key}/value-profiles`，并经 `ContextRecallBridge` 为 `SemanticQueryContextPacker` 注入非敏感维度的兜底值提示。
+
+## 回归覆盖范围
+
+- `SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`OntologyEnrichmentApiTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。

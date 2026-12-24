@@ -8,9 +8,11 @@ import io.staffos.agent.VerifiedQuestionService;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.memory.AnswerFeedbackStore;
 import io.staffos.agent.memory.SavedQuestionStore;
+import io.staffos.agent.nlq.ContextRecallBridge;
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.SemanticQueryContextPacker;
 import io.staffos.agent.nlq.SpringAiLlmClient;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.route.IntentRouter;
@@ -90,22 +92,54 @@ public class AgentConfig {
   }
 
   @Bean
+  SemanticQueryContextPacker semanticQueryContextPacker() {
+    return new SemanticQueryContextPacker();
+  }
+
+  @Bean
   QuestionParser questionParser(
       PlatformProperties props,
       ObjectProvider<ChatClient.Builder> chat,
       QueryService queries,
       ModelCatalog models,
+      SemanticRepository semantics,
       io.staffos.app.intelligence.Discovery discovery,
+      io.staffos.app.intelligence.OntologyEnrichmentService enrichment,
+      SemanticQueryContextPacker contextPacker,
       @org.springframework.beans.factory.annotation.Value("${BI_LLM_QWEN3_FAST:false}")
           boolean fastQwen) {
+    ContextRecallBridge recallBridge =
+        new ContextRecallBridge() {
+          @Override
+          public List<String> recommendMetrics(
+              io.staffos.semantic.model.SemanticModel model,
+              io.staffos.common.Scope scope,
+              String question) {
+            return discovery.recommend(model, scope, question, false);
+          }
+
+          @Override
+          public java.util.Map<String, String> fallbackNotes(
+              String tenant, java.util.Set<String> dimensionKeys) {
+            return enrichment.fallbackNotesForDimensions(
+                tenant, semantics.forTenant(tenant), dimensionKeys);
+          }
+        };
     return new RoutedParser(
-        models, queries, deploymentParser(props, chat, queries, fastQwen), discovery);
+        models,
+        queries,
+        deploymentParser(props, chat, queries, contextPacker, recallBridge, fastQwen),
+        discovery,
+        contextPacker,
+        recallBridge);
   }
 
   private static QuestionParser deploymentParser(
       PlatformProperties props,
       ObjectProvider<ChatClient.Builder> chat,
       QueryService queries,
+      SemanticQueryContextPacker contextPacker,
+      ContextRecallBridge recallBridge,
       boolean fastQwen) {
     RuleBasedQuestionParser rules = new RuleBasedQuestionParser(queries);
     var llm = props.llm();
@@ -114,11 +148,14 @@ public class AgentConfig {
           new CompatibleLlmClient(
               llm.baseUrl(), llm.model(), llm.apiKey(), llm.timeoutSeconds(), fastQwen),
           queries,
-          rules);
+          rules,
+          contextPacker,
+          recallBridge);
     }
     ChatClient.Builder builder = chat.getIfAvailable();
     if (props.llm() != null && props.llm().enabled() && builder != null) {
-      return new LlmQuestionParser(new SpringAiLlmClient(builder.build()), queries, rules);
+      return new LlmQuestionParser(
+          new SpringAiLlmClient(builder.build()), queries, rules, contextPacker, recallBridge);
     }
     if (llm != null && llm.enabled()) {
       throw new IllegalArgumentException("启用模型需要配置 BI_LLM_BASE_URL 和 BI_LLM_MODEL 或提供 ChatClient");

@@ -1,5 +1,6 @@
 package io.staffos.app.web;
 
+import io.staffos.app.intelligence.OntologyEnrichmentService;
 import io.staffos.app.store.JdbcAuditSink;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -7,6 +8,7 @@ import io.staffos.common.Scope;
 import io.staffos.dashboard.DashboardService;
 import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceService;
+import io.staffos.datasource.FieldValueProfile;
 import io.staffos.datasource.JoinCheck;
 import io.staffos.datasource.TablePreview;
 import io.staffos.governance.audit.AuditRecord;
@@ -54,6 +56,7 @@ public class DatasetController {
   private final SemanticRepository semantics;
   private final JdbcAuditSink audit;
   private final DashboardService dashboards;
+  private final OntologyEnrichmentService enrichment;
   private final Clock clock;
 
   public DatasetController(
@@ -62,12 +65,14 @@ public class DatasetController {
       SemanticRepository semantics,
       JdbcAuditSink audit,
       DashboardService dashboards,
+      OntologyEnrichmentService enrichment,
       Clock clock) {
     this.service = service;
     this.dataSources = dataSources;
     this.semantics = semantics;
     this.audit = audit;
     this.dashboards = dashboards;
+    this.enrichment = enrichment;
     this.clock = clock;
   }
 
@@ -312,6 +317,26 @@ public class DatasetController {
       throw new BiException(ErrorCode.INVALID_REQUEST, "缺少草稿或所选建议");
     }
     return service.automatic(scope, key, request.draft(), request.version()).apply(scope, request);
+  }
+
+  @PostMapping("/{key}/rule-suggestions")
+  @Audited("dataset.extract-rules")
+  public OntologyEnrichmentService.RuleSuggestionResponse extractRules(
+      @PathVariable String key,
+      @RequestBody(required = false)
+          OntologyEnrichmentService.@Nullable RuleSuggestionRequest req) {
+    return enrichment.suggestRules(steward(), key, req);
+  }
+
+  @PostMapping("/{key}/value-profiles/refresh")
+  @Audited("dataset.profile-values")
+  public List<FieldValueProfile> refreshValueProfiles(@PathVariable String key) {
+    return enrichment.refreshValueProfiles(steward(), key);
+  }
+
+  @GetMapping("/{key}/value-profiles")
+  public List<FieldValueProfile> listValueProfiles(@PathVariable String key) {
+    return enrichment.listValueProfiles(steward(), key);
   }
 
   @PostMapping("/{key}/joins/suggest")

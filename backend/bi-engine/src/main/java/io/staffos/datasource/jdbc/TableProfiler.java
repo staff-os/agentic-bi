@@ -203,7 +203,7 @@ public final class TableProfiler {
    * @param product the servers that differ
    * @param quote the character around names
    */
-  private record Names(Product product, String quote) {
+  record Names(Product product, String quote) {
     static Names of(Connection c) throws SQLException {
       var md = c.getMetaData();
       String q = md.getIdentifierQuoteString();
