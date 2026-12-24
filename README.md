@@ -2,7 +2,7 @@
 
 # agentic-bi（智析 BI）
 
-**AI 原生商业智能平台 · 模型负责理解与决策，引擎负责计算与权限**
+**基于可演进语义本体的企业级 AI 数据智能体（Agentic BI） · 模型负责理解与决策，引擎负责计算与权限**
 
 [![CI](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml/badge.svg)](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)](https://adoptium.net/)
@@ -17,9 +17,9 @@
 
 ---
 
-> **An open-source Agentic BI platform powered by a unified semantic layer and verification agents** — models handle intent, planning & attribution; the deterministic engine enforces SQL compilation, metric governance & row/column security.
+> **An open-source enterprise AI data agent (Agentic BI) built on an evolvable semantic ontology** — models handle intent, planning & attribution; the deterministic engine enforces SQL compilation, metric governance & row/column security.
 
-**agentic-bi（智析 BI）** 基于 Spring Boot 4.2（Java 21）模块化单体与 React 19 + TypeScript + HeroUI v3 + ECharts 6 构建，将「自然语言问数、对话分流与目录发现、深度异动归因、自助分析与时序预测、交互看板、按人算权订阅告警与经营周报、指标口径治理、业务概念持续进化、自动建模与行列级安全」统一在**确定性语义层**之上：
+**agentic-bi（智析 BI）** 是基于可演进语义本体的企业级 AI 数据智能体（Agentic BI），基于 Spring Boot 4.2（Java 21）模块化单体与 React 19 + TypeScript + HeroUI v3 + ECharts 6 构建，将「自然语言问数、对话分流与目录发现、深度异动归因、自助分析与时序预测、交互看板、按人算权订阅告警与经营周报、指标口径治理、业务概念持续进化、自动建模与行列级安全」统一在**可演进语义本体与确定性引擎**之上：
 
 - **绝不让 LLM 裸写 SQL**：大模型只产出受约束的语义查询协议（SemQ，`semq/v1`），由 Apache Calcite 语义编译器统一生成多方言 SQL 并强制注入行级权限、列级脱敏与密级控制。
 - **快慢双路径 + 隔离审查**：普通对话与元数据咨询走对话分流，不触发查询；日常取数走多轮对话快路径（上下文追问、计量与业务要求澄清、图谱辅助条件筛选、单表明细与实体消歧、口径溯源）；复杂异常归因走 **「计划生成 → 自动并发执行（支持中途停止、调整维度与独立重跑）→ 隔离审查 Agent（`bi-review`）逐数核验」** 慢路径，审查不通过不直接放行。

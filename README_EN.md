@@ -2,7 +2,7 @@
 
 # agentic-bi
 
-**AI-Native Agentic Business Intelligence Platform — Models Reason & Plan; the Engine Computes & Enforces Security**
+**Enterprise AI Data Agent (Agentic BI) Built on an Evolvable Semantic Ontology — Models Reason & Plan; the Engine Computes & Enforces Security**
 
 [![CI](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml/badge.svg)](https://github.com/staff-os/agentic-bi/actions/workflows/ci.yml)
 [![Java](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)](https://adoptium.net/)
@@ -17,7 +17,7 @@
 
 ---
 
-**agentic-bi** is an enterprise-ready, open-source **Agentic BI platform** built with a Spring Boot 4.2 (Java 21) modular monolith and a React 19 + TypeScript + HeroUI v3 + ECharts 6 frontend.
+**agentic-bi** is an open-source **enterprise AI data agent (Agentic BI)** built on an **evolvable semantic ontology**, powered by a Spring Boot 4.2 (Java 21) modular monolith and a React 19 + TypeScript + HeroUI v3 + ECharts 6 frontend.
 
 It is engineered around one strict architectural boundary: **LLMs handle understanding, planning, and reasoning; the deterministic engine enforces SQL compilation, metric governance, and row/column-level security.**
 

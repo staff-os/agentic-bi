@@ -1,5 +1,7 @@
 # AGENTS.md — 智析 BI（agentic-bi）仓库协作与工程指南
 
+> **项目定位**：基于可演进语义本体的企业级 AI 数据智能体（Agentic BI）。
+
 本文件为所有在 `bi-platform` 仓库中协作的开发者与 AI Agent 提供全局架构边界、UI 设计规范引用与交付门禁。子模块规范见 [`frontend/AGENTS.md`](./frontend/AGENTS.md) 与 [`e2e/AGENTS.md`](./e2e/AGENTS.md)。
 
 ## 1. 仓库结构

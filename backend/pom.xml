@@ -16,7 +16,7 @@
   <version>0.1.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <name>bi-platform</name>
-  <description>AI-native BI platform: semantic layer, semantic query compiler, analysis agent runtime</description>
+  <description>Enterprise AI data agent (Agentic BI) built on an evolvable semantic ontology: semantic layer, semantic query compiler, analysis agent runtime</description>
 
   <modules>
     <module>bi-core</module>
