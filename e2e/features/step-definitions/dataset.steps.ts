@@ -107,6 +107,7 @@ When('I publish the dataset', async function (this: BiWorld) {
   const impact = dialog.getByRole('region', { name: '影响范围' })
   await impact.getByRole('button', { name: '查看影响范围' }).click()
   await expect(impact).toContainText('语义版本', { timeout: 15_000 })
+  await expect(impact.getByRole('region', { name: '依赖关系图' })).toBeVisible()
   await dialog.getByRole('button', { name: '确认发布' }).click()
 })
 

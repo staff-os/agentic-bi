@@ -12,7 +12,20 @@ export interface ImpactItem {
   paths: string[]
 }
 
+export interface ImpactNode {
+  id: string
+  kind: string
+  name: string
+}
+
+export interface ImpactNetwork {
+  nodes: ImpactNode[]
+  routes: string[][]
+}
+
 export interface ImpactPreview {
+  currentGraph?: ImpactNetwork | null
+  draftGraph?: ImpactNetwork | null
   previewId: string
   modelVersion: number
   checkedAt: number
@@ -29,6 +42,10 @@ export interface ImpactResult {
 }
 
 export const impactNames: Record<string, string> = {
+  dataset: '数据集',
+  field: '字段',
+  caliber: '口径版本',
+  widget: '图表',
   dashboard: '已发布看板',
   draft: '看板草稿',
   verified: '已验证问句',

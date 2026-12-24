@@ -1,5 +1,6 @@
 import { useId } from 'react'
-import { fieldGraph, tracePath } from '../lib/fieldGraph'
+import { GraphRelations } from './GraphRelations'
+import { fieldGraph, fieldRelations } from '../lib/fieldGraph'
 import type { FieldTrace, MetricTrace } from '../lib/types'
 
 export function FieldGraph({
@@ -20,7 +21,10 @@ export function FieldGraph({
   const marker = useId()
   const nodes = fieldGraph(fields, metrics, technical)
   const focus = nodes.find((n) => n.id === selected)
-  const path = focus ? tracePath(nodes, focus.id) : null
+  const relations = focus ? fieldRelations(nodes, focus.id) : null
+  const path = relations
+    ? new Set([selected, ...relations.upstream, ...relations.downstream])
+    : null
   const levels = Array.from({ length: Math.max(...nodes.map((n) => n.level)) + 1 }, (_, i) =>
     nodes.filter((n) => n.level === i),
   )
@@ -117,6 +121,18 @@ export function FieldGraph({
           })}
         </div>
       </div>
+      {relations && (
+        <div className="p-3">
+          <GraphRelations
+            {...relations}
+            select={select}
+            describe={(id) => {
+              const node = positions.get(id)
+              return node ? node.caption + ' · ' + node.label : '未知节点'
+            }}
+          />
+        </div>
+      )}
       <div
         aria-live="polite"
         className="border-t border-separator px-3 py-2 leading-relaxed wrap-anywhere text-muted"

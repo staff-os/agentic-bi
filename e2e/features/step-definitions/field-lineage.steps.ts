@@ -28,6 +28,7 @@ Then('I inspect the field graph in {string}', async function (this: BiWorld, ent
   }
   const area = graph.getByRole('button', { name: /^大区，/ }).first()
   await area.click()
+  await expect(region.getByRole('group', { name: '下游影响' })).toBeVisible()
   await expect(area).toHaveAttribute('aria-pressed', 'true')
   await expect(graph.locator('path[stroke="var(--bi-teal)"]')).not.toHaveCount(0)
   if (entry === 'analysis') await expect(region).toContainText('JOIN')

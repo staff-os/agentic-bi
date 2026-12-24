@@ -11,6 +11,7 @@ import {
   type Validation,
 } from '../../lib/dataset'
 import { formatTime, type AuditEntry, type TablePreview } from '../../lib/datasource'
+import { ImpactPanel } from '../ImpactPanel'
 import { DatasetStatusBadge } from './DatasetsView'
 import { FieldsTab } from './FieldsTab'
 import { FreshnessTab } from './FreshnessTab'
@@ -18,13 +19,14 @@ import { MetricsTab } from './MetricsTab'
 import { ModelTab } from './ModelTab'
 import { PublishDialog } from './PublishDialog'
 
-type Tab = 'model' | 'fields' | 'metrics' | 'freshness' | 'preview' | 'activity'
+type Tab = 'model' | 'fields' | 'metrics' | 'freshness' | 'impact' | 'preview' | 'activity'
 
 const TABS: [Tab, string][] = [
   ['model', '表关系'],
   ['fields', '字段'],
   ['metrics', '指标'],
   ['freshness', '数据更新'],
+  ['impact', '影响分析'],
   ['preview', '数据预览'],
   ['activity', '操作记录'],
 ]
@@ -268,6 +270,7 @@ export function DatasetEditor({
         {tab === 'fields' && <FieldsTab ctx={ctx} />}
         {tab === 'metrics' && <MetricsTab ctx={ctx} />}
         {tab === 'freshness' && <FreshnessTab ctx={ctx} />}
+        {tab === 'impact' && <DatasetImpact key={view.version} view={view} dirty={dirty} />}
         {tab === 'preview' && <PreviewTab ctx={ctx} />}
         {tab === 'activity' && <ActivityTab datasetKey={datasetKey} revision={view.version} />}
       </section>
@@ -288,6 +291,35 @@ export function DatasetEditor({
         />
       )}
     </>
+  )
+}
+
+function DatasetImpact({ view, dirty }: { view: DatasetView; dirty: boolean }) {
+  const published = view.readOnly || view.publishedVersion > 0
+  const [draft, setDraft] = useState(!published)
+  const version = draft ? view.version : 0
+  return (
+    <div className="bi-dataset-impact">
+      {published && !view.readOnly && (
+        <div role="group" aria-label="分析范围" className="bi-impact-switch">
+          <button type="button" aria-pressed={!draft} onClick={() => setDraft(false)}>
+            当前引用
+          </button>
+          <button type="button" aria-pressed={draft} onClick={() => setDraft(true)}>
+            草稿变更
+          </button>
+        </div>
+      )}
+      <p className="muted">
+        {draft ? '仅检查已保存草稿相对已发布版本的变更。' : '显示当前已发布数据集的下游引用。'}
+        {dirty && '本次分析不包含未保存的修改。'}
+      </p>
+      <ImpactPanel
+        key={version}
+        target={{ type: 'dataset', key: view.draft.key, version }}
+        overview
+      />
+    </div>
   )
 }
 

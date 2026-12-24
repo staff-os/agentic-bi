@@ -32,6 +32,8 @@ Feature: Calculated and group fields
     When I publish the dataset
     Then the dataset should be published
     When I close the publish dialog
+    And I open the editor tab "影响分析"
+    Then I can compare current references with the unchanged draft
     And I open the "问数" tab
     And I ask "近7天各渠道大类的有效访客总数"
     Then I should get an answer table with the column "渠道大类"

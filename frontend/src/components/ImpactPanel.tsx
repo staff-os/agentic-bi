@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { dashboardLink } from '../lib/dashboardView'
 import { formatTime } from '../lib/datasource'
@@ -9,31 +9,68 @@ import {
   type ImpactResult,
   type ImpactTarget,
 } from '../lib/impact'
+import { ImpactGraph } from './ImpactGraph'
 import '../styles/impact.css'
 
 /** 仅在评审人主动展开时读取已保存版本，不影响原有的发布检查。 */
-export function ImpactPanel({ target }: { target: ImpactTarget }) {
+export function ImpactPanel({
+  target,
+  overview = false,
+}: {
+  target: ImpactTarget
+  overview?: boolean
+}) {
+  const [request, setRequest] = useState(overview ? 1 : 0)
+  const [kindFilter, setKindFilter] = useState('')
   const [preview, setPreview] = useState<ImpactPreview>()
   const [results, setResults] = useState<Record<string, ImpactResult>>({})
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(overview)
   const [error, setError] = useState('')
   const [page, setPage] = useState(0)
   const pageSize = 20
-  const items = preview?.items.slice(page * pageSize, (page + 1) * pageSize) ?? []
+  const all = preview?.items ?? []
+  const filtered = kindFilter ? all.filter((item) => item.kind === kindFilter) : all
+  const items = filtered.slice(page * pageSize, (page + 1) * pageSize)
+  const { type, key, version } = target
 
-  async function run(ids?: string[]) {
+  useEffect(() => {
+    if (!request) return
+    let active = true
+    api.impact
+      .preview({ type, key, version })
+      .then(
+        (data) => {
+          if (active) setPreview(data)
+        },
+        (e: Error) => {
+          if (active) setError(e.message)
+        },
+      )
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [request, type, key, version])
+
+  function refresh() {
+    setBusy(true)
+    setError('')
+    setResults({})
+    setPreview(undefined)
+    setPage(0)
+    setKindFilter('')
+    setRequest((n) => n + 1)
+  }
+
+  async function run(ids: string[]) {
+    if (!preview) return
     setBusy(true)
     setError('')
     try {
-      if (ids && preview) {
-        const response = await api.impact.validate(target, preview.previewId, ids)
-        setResults((prev) => ({ ...prev, ...Object.fromEntries(response.map((r) => [r.id, r])) }))
-      } else {
-        setResults({})
-        setPreview(undefined)
-        setPage(0)
-        setPreview(await api.impact.preview(target))
-      }
+      const response = await api.impact.validate(target, preview.previewId, ids)
+      setResults((prev) => ({ ...prev, ...Object.fromEntries(response.map((r) => [r.id, r])) }))
     } catch (e) {
       setPreview(undefined)
       setResults({})
@@ -47,7 +84,7 @@ export function ImpactPanel({ target }: { target: ImpactTarget }) {
     <section className="bi-impact" aria-label="影响范围" aria-busy={busy}>
       <div className="bi-impact-head">
         <strong>影响范围</strong>
-        <button type="button" disabled={busy} onClick={() => void run()}>
+        <button type="button" disabled={busy} onClick={refresh}>
           {busy ? '核验中…' : preview ? '刷新影响范围' : '查看影响范围'}
         </button>
       </div>
@@ -64,76 +101,117 @@ export function ImpactPanel({ target }: { target: ImpactTarget }) {
               仅展示已核验引用，结果可能不完整。
             </p>
           )}
+          {preview.currentGraph && (
+            <ImpactGraph current={preview.currentGraph} draft={preview.draftGraph} />
+          )}
           {preview.items.length === 0 ? (
             <p>当前可见范围内未找到已确认的引用。</p>
           ) : (
             <>
-              <div className="bi-impact-head">
-                <span>共 {preview.items.length} 项，按当前权限检查，不执行取数</span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(items.map((i) => i.id))}
-                >
-                  试编译本页
-                </button>
-              </div>
-              {groupImpact(items).map(([kind, group]) => (
-                <div key={kind}>
-                  <h4>
-                    {impactNames[kind] ?? kind}（{group.length}）
-                  </h4>
-                  {group.map((item) => (
-                    <details key={item.id}>
-                      <summary>
-                        {item.name} · {item.paths.length} 条路径
-                        {results[item.id] && (
-                          <span data-result={results[item.id]?.state}>
-                            {' '}
-                            · {results[item.id]?.detail}
+              <div className={overview ? 'bi-impact-layout' : undefined}>
+                {overview && (
+                  <div className="bi-impact-chart" role="group" aria-label="按资产类型筛选">
+                    {[
+                      ['', '全部引用', all.length] as const,
+                      ...groupImpact(all).map(
+                        ([kind, list]) => [kind, impactNames[kind] ?? kind, list.length] as const,
+                      ),
+                    ].map(([kind, label, count]) => (
+                      <button
+                        type="button"
+                        key={kind}
+                        aria-pressed={kindFilter === kind}
+                        onClick={() => {
+                          setPage(0)
+                          setKindFilter(kind)
+                        }}
+                      >
+                        <span>{label}</span>
+                        <strong className="bi-num">{count}</strong>
+                        {kind && (
+                          <span aria-hidden="true" className="bi-impact-track">
+                            <span style={{ width: (100 * count) / all.length + '%' }} />
                           </span>
                         )}
-                      </summary>
-                      {item.paths.map((path) => (
-                        <p key={path}>{path}</p>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="bi-impact-head">
+                    <span className="bi-num">
+                      共 {filtered.length} 项，按当前权限检查，不执行取数
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void run(items.map((i) => i.id))}
+                    >
+                      试编译本页
+                    </button>
+                  </div>
+                  {groupImpact(items).map(([kind, group]) => (
+                    <div key={kind}>
+                      <h4>
+                        {impactNames[kind] ?? kind}（{group.length}）
+                      </h4>
+                      {group.map((item) => (
+                        <details key={item.id}>
+                          <summary>
+                            {item.name} · {item.paths.length} 条路径
+                            {results[item.id] && (
+                              <span data-result={results[item.id]?.state}>
+                                {' '}
+                                · {results[item.id]?.detail}
+                              </span>
+                            )}
+                          </summary>
+                          {item.paths.map((path) => (
+                            <p key={path}>{path}</p>
+                          ))}
+                          <div className="bi-impact-head">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void run([item.id])}
+                            >
+                              单项试编译
+                            </button>
+                            {kind === 'dashboard' && (
+                              <a
+                                href={dashboardLink(window.location.pathname, item.key, '')}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                打开看板
+                              </a>
+                            )}
+                          </div>
+                        </details>
                       ))}
-                      <div className="bi-impact-head">
-                        <button type="button" disabled={busy} onClick={() => void run([item.id])}>
-                          单项试编译
-                        </button>
-                        {kind === 'dashboard' && (
-                          <a
-                            href={dashboardLink(window.location.pathname, item.key, '')}
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            打开看板
-                          </a>
-                        )}
-                      </div>
-                    </details>
+                    </div>
                   ))}
+                  {filtered.length > pageSize && (
+                    <div className="bi-impact-head">
+                      <button
+                        type="button"
+                        disabled={busy || page === 0}
+                        onClick={() => setPage(page - 1)}
+                      >
+                        上一页
+                      </button>
+                      <span>第 {page + 1} 页</span>
+                      <button
+                        type="button"
+                        disabled={busy || (page + 1) * pageSize >= filtered.length}
+                        onClick={() => setPage(page + 1)}
+                      >
+                        下一页
+                      </button>
+                    </div>
+                  )}
                 </div>
-              ))}
-              {preview.items.length > pageSize && (
-                <div className="bi-impact-head">
-                  <button
-                    type="button"
-                    disabled={busy || page === 0}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    上一页
-                  </button>
-                  <span>第 {page + 1} 页</span>
-                  <button
-                    type="button"
-                    disabled={busy || (page + 1) * pageSize >= preview.items.length}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    下一页
-                  </button>
-                </div>
-              )}
+              </div>
               <span role="status" className="sr-only">
                 已核验 {Object.keys(results).length} 项
               </span>

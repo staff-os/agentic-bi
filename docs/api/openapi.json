@@ -3019,6 +3019,40 @@
         },
         "type" : "object"
       },
+      "ImpactNetwork" : {
+        "properties" : {
+          "nodes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ImpactNode"
+            },
+            "type" : "array"
+          },
+          "routes" : {
+            "items" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ImpactNode" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ImpactPreview" : {
         "properties" : {
           "checkedAt" : {
@@ -3027,6 +3061,12 @@
           },
           "complete" : {
             "type" : "boolean"
+          },
+          "currentGraph" : {
+            "$ref" : "#/components/schemas/ImpactNetwork"
+          },
+          "draftGraph" : {
+            "$ref" : "#/components/schemas/ImpactNetwork"
           },
           "engine" : {
             "type" : "string"
