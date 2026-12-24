@@ -29,9 +29,15 @@
 - **零门槛本地开箱体验**：内置演示数仓与 6 个角色账号，**不配置任何大模型 API Key 也能完整体验**全部问数、归因、看板与治理闭环。
 
 <p align="center">
-  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi 双栏问数与隔离审查、口径溯源" width="96%" />
+  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi 双栏异动归因计划与隔离审查、口径溯源" width="96%" />
   <br />
-  <em>双栏研报与隔离审查、口径溯源：左侧呈现自然语言问数结论、趋势图表与推荐追问；右侧「口径溯源」三层递进展示已确权的指标口径定义（<code>gmv@v2</code>）、实际取数时间窗与新鲜度、交互式字段血缘图与明细表，以及已注入行列级权限的可展开编译 SQL</em>
+  <em>双栏分析计划与隔离审查、口径溯源：左侧展示「为什么上周GMV变化了」的 6 步自动并发归因计划（周环比确认、大区/渠道拆解、逐层定位、同期事件召回与汇总结论），底部停靠输入栏支持 <code>@ 选择数据</code> 与会话级模型切换；右侧「口径溯源」依次呈现 <code>bi-review</code> 隔离审查结果（11 处逐数核对 PASS）、已确权指标口径（<code>GMV v2</code>）、实际取数/对比时间窗与数据新鲜度，以及可切换业务/技术模式的交互式取数字段血缘图</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screenshot-attribution-brief.jpg" alt="agentic-bi 双栏异动归因研报与隔离审查核验" width="96%" />
+  <br />
+  <em>双栏异动归因研报视图：左侧提供「调整计划」「重新分析」「下载报告」及底部 <code>bi-review</code> 审查通过凭证；右侧「归因研报」以研报卡片结构化呈现核心观测指标（968.25 万）、关键变动幅度（-5.29%）、隔离审查核验统计、逐层定位核心结论、证据拆解清单与同期关联业务事件（运维事故单 <code>INC-2041</code>）</em>
 </p>
 
 ---

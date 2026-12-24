@@ -27,9 +27,15 @@ It is engineered around one strict architectural boundary: **LLMs handle underst
 - **Zero-Friction Local Demo**: Ships with a built-in H2 demo warehouse and 6 role accounts — **no external database or LLM API key required** to explore the full BI, attribution, and governance loop.
 
 <p align="center">
-  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi Two-Column NLQ Workspace with Isolated Review and Caliber Lineage" width="96%" />
+  <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi Two-Column Attribution Plan with Isolated Review and Caliber Lineage" width="96%" />
   <br />
-  <em>Two-column research workspace with isolated review &amp; caliber lineage: the left pane presents NLQ insights, trend charts, and follow-up suggestions; the right pane breaks down the certified metric definition (<code>gmv@v2</code>), effective time window &amp; freshness, field-level physical column mapping, and expandable security-injected compiled SQL.</em>
+  <em>Two-column attribution plan &amp; caliber lineage: the left pane tracks the auto-executed 6-step attribution DAG (WoW check, region/channel breakdown, layered drill-down, correlated incident recall &amp; synthesis) with a docked composer for <code>@</code> dataset scoping and per-session model switching; the right pane displays the <code>bi-review</code> verification pass (11 figures checked), certified metric definition (<code>GMV v2</code>), effective &amp; comparison windows with freshness, and an interactive field-level lineage graph (business/technical modes).</em>
+</p>
+
+<p align="center">
+  <img src="docs/assets/screenshot-attribution-brief.jpg" alt="agentic-bi Two-Column Anomaly Attribution Brief and Verification" width="96%" />
+  <br />
+  <em>Two-column anomaly attribution brief: the left pane offers plan adjustment, independent re-analysis, report export, and the <code>bi-review</code> pass badge; the right pane presents a structured executive brief with KPI summary cards (968.25 万 / -5.29% / 11 verified figures), core root-cause conclusion, numbered evidence findings, and correlated business incident evidence (<code>INC-2041</code>).</em>
 </p>
 
 ---
