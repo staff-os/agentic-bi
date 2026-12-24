@@ -50,6 +50,8 @@ function StepIcon({ state }: { state: TurnStep['state'] }) {
 
 export interface TurnContext {
   onPin: (key: string) => void
+  onUnpin: (key: string) => void
+  pinLimitReached: boolean
   pinnedKeys: string[]
   busy: boolean
   planNodes: Record<string, TaskNode[]>
@@ -75,7 +77,7 @@ export function UserMessage({ turn }: { turn: Turn }) {
   if (!user) return null
   const limited = messageDatasets(user)
   return (
-    <div className="user-message bi-prompt-card flex flex-col gap-1.5">
+    <div className="user-message bi-prompt-card flex w-fit max-w-[94%] flex-col gap-1.5 self-end wrap-anywhere">
       <div className="meta flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-muted">
         <span className="bi-num inline-flex items-center gap-1.5">
           <span>{user.payload.reanalysisOf ? '重新分析' : '提问'}</span>
@@ -83,8 +85,8 @@ export function UserMessage({ turn }: { turn: Turn }) {
           <time dateTime={user.at}>{shortTime(user.at)}</time>
         </span>
         {limited.length > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-md bg-surface-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
-            <Database className="h-3 w-3 text-muted" aria-hidden="true" />
+          <span className="inline-flex min-w-0 items-center gap-1 rounded-md bg-[var(--bi-teal-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--bi-teal)]">
+            <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>限定：{limited.map((d) => d.name).join('、')}</span>
           </span>
         )}

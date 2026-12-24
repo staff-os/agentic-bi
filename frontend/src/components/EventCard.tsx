@@ -209,7 +209,7 @@ function ReportCard({ event }: { event: SessionEvent }) {
       <h3 className="m-0 text-[15px] font-semibold tracking-tight text-foreground">
         {report.title}
       </h3>
-      <p className="conclusion bi-callout-stripe m-0 text-[13.5px] leading-relaxed font-medium text-foreground">
+      <p className="conclusion bi-callout-stripe bi-callout-teal m-0 text-base leading-relaxed font-semibold wrap-anywhere text-foreground">
         {report.conclusion}
       </p>
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
@@ -439,7 +439,7 @@ function AnswerCard({
   }
   return (
     <section className="answer flex flex-col gap-3" aria-label="回答">
-      <p className="conclusion m-0 text-[15px] leading-relaxed font-medium text-foreground">
+      <p className="conclusion m-0 border-l-3 border-[var(--bi-teal)] pl-3 text-[17px] leading-relaxed font-semibold tracking-tight wrap-anywhere text-foreground">
         {p.text as string}
       </p>
 
