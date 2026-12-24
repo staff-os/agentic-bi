@@ -29,9 +29,11 @@ class QueryApiTest extends ApiTestSupport {
             .andReturn()
             .getResponse()
             .getContentAsString();
+    assertThat(body).doesNotContain("fct_trade_di", "dim_region", "SUM(pay_amount)", "JOIN ");
     assertThat(list(body, "$.rows")).extracting(r -> r.get("area")).containsExactly("华东");
 
     String all = body(json(post("/api/v1/query"), token("sam"), GMV_BY_AREA));
+    assertThat(all).contains("fct_trade_di", "dim_region", "SUM(pay_amount)");
     assertThat(list(all, "$.rows"))
         .extracting(r -> r.get("area"))
         .containsExactlyInAnyOrder("华东", "华南", "华北");
@@ -56,6 +58,9 @@ class QueryApiTest extends ApiTestSupport {
     String alice = token("alice");
     mvc.perform(json(post("/api/v1/query/explain"), alice, GMV_BY_AREA))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.fields[0].column").value(""))
+        .andExpect(jsonPath("$.fields[0].metricKeys[0]").value("gmv"))
+        .andExpect(jsonPath("$.metrics[0].formula").doesNotExist())
         .andExpect(jsonPath("$.calibers[0]").value("gmv@v2"))
         .andExpect(jsonPath("$.sql").doesNotExist());
     String id = JsonPath.read(body(json(post("/api/v1/query"), alice, GMV_BY_AREA)), "$.resultId");

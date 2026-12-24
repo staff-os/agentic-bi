@@ -29,7 +29,7 @@
 <p align="center">
   <img src="docs/assets/screenshot-caliber-lineage.jpg" alt="agentic-bi 双栏问数与隔离审查、口径溯源" width="96%" />
   <br />
-  <em>双栏研报与隔离审查、口径溯源：左侧呈现自然语言问数结论、趋势图表与推荐追问；右侧「口径溯源」三层递进展示已确权的指标口径定义（<code>gmv@v2</code>）、实际取数时间窗与新鲜度、字段级物理表列溯源矩阵，以及已注入行列级权限的可展开编译 SQL</em>
+  <em>双栏研报与隔离审查、口径溯源：左侧呈现自然语言问数结论、趋势图表与推荐追问；右侧「口径溯源」三层递进展示已确权的指标口径定义（<code>gmv@v2</code>）、实际取数时间窗与新鲜度、交互式字段血缘图与明细表，以及已注入行列级权限的可展开编译 SQL</em>
 </p>
 
 ---
@@ -153,7 +153,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <details>
 <summary><strong>1. 对话式问数工作台、对话分流与连续归因</strong>（见 <a href="docs/design/conversation-workspace.md">conversation-workspace.md</a>、<a href="docs/design/dialogue-routing.md">dialogue-routing.md</a>、<a href="docs/design/multi-turn-qa.md">multi-turn-qa.md</a>、<a href="docs/design/single-table-qa.md">single-table-qa.md</a>、<a href="docs/design/graph-assist.md">graph-assist.md</a>）</summary>
 
-- **双栏研报工作台**：左侧安静对话流 + 零遮挡停靠式输入栏（支持 `@` 限定最多 3 份有可用指标的数据集、按会话切换问数模型）；右侧可收起研报画布（`归因研报` / `明细数据` / `口径溯源`），集成三层渐进式 `CaliberLineageView`（指标口径与权限时间边界 → 字段级物理表列溯源 → 分步链路与折叠编译 SQL）。移动端（`≤ 760px` / `≤ 1120px`）自动适配抽屉导航与对话/研报切换。
+- **双栏研报工作台**：左侧安静对话流 + 零遮挡停靠式输入栏（支持 `@` 限定最多 3 份有可用指标的数据集、按会话切换问数模型）；右侧可收起研报画布（`归因研报` / `明细数据` / `口径溯源`），集成三层渐进式 `CaliberLineageView`（指标口径与权限时间边界 → [交互式字段血缘图与明细表](docs/design/field-lineage.md) → 分步链路与折叠编译 SQL）。移动端（`≤ 760px` / `≤ 1120px`）自动适配抽屉导航与对话/研报切换。
 - **对话分流与图谱辅助问数**：寒暄、帮助、数据发现与口径咨询直接返回对话与目录卡片，不执行查询；混合请求单轮完成并只结束一次。未说清指标时，[图谱辅助问数](docs/design/graph-assist.md)（`BI_GRAPH_ASSIST=ACTIVE`，无需 Neo4j）只推荐能同时满足已知渠道、大区、品类等条件的指标并说明理由。
 - **多轮追问、计量校验与单表问数**：自动继承上文并标明变更，支持具体日期、排除、数值条件、占比、日均、变化幅度、均值对比、前 N% 与按季度汇总；单位冲突或未识别业务词先澄清不瞎猜；单数据集支持明细读取（`rollup=detail`）、实体简称消歧与执行前逐项核对。
 - **连续归因与工作台动作**：问题明确时自动并发执行归因 DAG，支持中途「停止分析」、结束后「调整计划」（增删最多 5 个拆解维度）或「重新分析」（独立新轮次，保留原结果）；支持单指标回答一键「设为告警」（显式列出无法带入的条件）、按下载人权限导出 Markdown 归因报告、侧栏会话搜索与常用问题收藏（每人 50 条）。[图谱辅助归因](docs/design/graph-attribution.md)（`BI_GRAPH_ATTRIBUTION=ACTIVE` 启用，默认影子统计）会补拆同期事件涉及的维度，并检查比率与复合指标由哪一项带动。

@@ -23,6 +23,11 @@ final class ExpressionCompiler {
     this.table = table;
   }
 
+  /** 仅在表达式已通过编译后读取绑定的指标列。 */
+  List<String> inputs() {
+    return tokens.stream().filter(metrics::containsKey).map(metrics::get).distinct().toList();
+  }
+
   String compile() {
     String sql = expression();
     if (pos != tokens.size()) {

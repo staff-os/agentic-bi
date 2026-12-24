@@ -3,6 +3,7 @@ package io.staffos.query.result;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.staffos.query.time.ResolvedTime;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -79,7 +80,7 @@ public record Lineage(
         List.of());
   }
 
-  /** Returns a copy with SQL bind parameters removed (used when raw SQL is hidden). */
+  /** 移除参数、物理表列、关联条件和技术公式。 */
   public Lineage withoutSqlParams() {
     return new Lineage(
         queryFingerprint,
@@ -91,8 +92,8 @@ public record Lineage(
         aclFingerprint,
         modelVersion,
         unverified,
-        metrics,
-        fields,
+        metrics.stream().map(MetricTrace::business).toList(),
+        fields.stream().map(FieldTrace::business).toList(),
         rowFilters,
         maskedFields,
         List.of());
@@ -139,6 +140,39 @@ public record Lineage(
     public MetricTrace {
       inputs = inputs == null ? List.of() : List.copyOf(inputs);
     }
+
+    public MetricTrace business() {
+      return new MetricTrace(
+          key,
+          name,
+          caliberId,
+          version,
+          source,
+          role,
+          dataset,
+          datasetName,
+          "",
+          summary,
+          null,
+          timeField,
+          additivity,
+          approver,
+          inputs);
+    }
+  }
+
+  /** 计算字段的直接输入，父键和字段键都属于同一个数据集。 */
+  public record FieldInput(
+      String parent,
+      String key,
+      String name,
+      String table,
+      String column,
+      @Nullable String joinInfo,
+      boolean calculated) {
+    FieldInput business() {
+      return new FieldInput(parent, key, name, "", "", null, calculated);
+    }
   }
 
   /**
@@ -169,5 +203,31 @@ public record Lineage(
       boolean calculated,
       @Nullable String joinInfo,
       String rule,
-      boolean masked) {}
+      boolean masked,
+      List<String> metricKeys,
+      @Nullable String operation,
+      List<FieldInput> inputs) {
+    public FieldTrace {
+      metricKeys = metricKeys == null ? List.of() : List.copyOf(metricKeys);
+      inputs = inputs == null ? List.of() : List.copyOf(inputs);
+    }
+
+    public FieldTrace business() {
+      return new FieldTrace(
+          role,
+          dataset,
+          datasetName,
+          fieldKey,
+          fieldName,
+          "",
+          "",
+          calculated,
+          null,
+          "METRIC".equals(role) ? Objects.requireNonNullElse(operation, "指标度量") : rule,
+          masked,
+          metricKeys,
+          operation,
+          inputs.stream().map(FieldInput::business).toList());
+    }
+  }
 }

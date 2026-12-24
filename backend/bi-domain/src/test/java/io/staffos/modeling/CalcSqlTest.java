@@ -94,6 +94,14 @@ class CalcSqlTest {
   }
 
   @Test
+  void separatesNestedFieldInputsFromTransitiveReferences() {
+    var net = expr("net", SemanticType.MEASURE, "[支付金额] - [退款金额]");
+    var result = render("h2", expr("scaled", SemanticType.MEASURE, "[net] * 2"), net);
+    assertThat(result.directRefs()).containsExactly("net");
+    assertThat(result.refs()).containsExactly("net", "pay_amount", "refund_amount");
+  }
+
+  @Test
   void arithmeticUsesDisplayNamesOrKeysAndDividesSafely() {
     CalcSql.Rendered r =
         render("h2", expr("net", SemanticType.MEASURE, "[支付金额] - [refund_amount] * 2"));

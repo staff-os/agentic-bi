@@ -131,7 +131,8 @@ public final class SpecCompiler {
                 Math.max(f.sensitivity(), r.sensitivity()),
                 f.dimension(),
                 description,
-                r.uses()));
+                r.uses(),
+                r.directRefs()));
       } catch (CalcExpression.CalcError e) {
         // Left out: SpecValidator blocks publishing with the reason.
       }

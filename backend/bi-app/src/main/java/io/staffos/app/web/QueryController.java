@@ -62,8 +62,13 @@ public class QueryController {
     out.put("calibers", c.calibers());
     out.put("datasets", c.datasets());
     out.put("resolvedTime", c.resolvedTime());
-    out.put("metrics", c.metricTraces());
-    out.put("fields", c.fieldTraces());
+    boolean technical = Access.canSeeSql(scope);
+    out.put(
+        "metrics",
+        technical ? c.metricTraces() : c.metricTraces().stream().map(m -> m.business()).toList());
+    out.put(
+        "fields",
+        technical ? c.fieldTraces() : c.fieldTraces().stream().map(f -> f.business()).toList());
     out.put("rowFilters", c.rowFilters());
     out.put("maskedFields", c.maskedFields());
     out.put("warnings", c.warnings());

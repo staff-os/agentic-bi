@@ -71,7 +71,7 @@ final class OutputColumns {
     return out;
   }
 
-  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics, TimeSpec spec) {
+  static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics, TimeSpec spec) {
     String source = "expr:" + d.expr();
     Ratio ratio = Ratio.parse(d.expr(), metrics);
     if (ratio != null) {

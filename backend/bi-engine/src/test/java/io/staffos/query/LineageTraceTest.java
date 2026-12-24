@@ -73,7 +73,15 @@ class LineageTraceTest {
     Lineage masked = l.withoutSqlParams();
     assertThat(masked.sqlParams()).isEmpty();
     assertThat(masked.metrics()).hasSize(1);
-    assertThat(masked.fields()).isEqualTo(l.fields());
+    assertThat(masked.metrics().getFirst().formula()).isNull();
+    assertThat(masked.fields())
+        .allSatisfy(f -> {
+          assertThat(f.metricKeys()).containsExactly("gmv");
+          assertThat(f.column()).isEmpty();
+          assertThat(f.table()).isEmpty();
+          assertThat(f.joinInfo()).isNull();
+          assertThat(f.rule()).doesNotContain("pay_amount");
+        });
   }
 
   @Test
@@ -90,5 +98,30 @@ class LineageTraceTest {
         .hasSize(2)
         .anySatisfy(f -> assertThat(f.rule()).contains("分子"))
         .anySatisfy(f -> assertThat(f.rule()).contains("分母"));
+  }
+
+  @Test
+  void keepsIndependentMeasuresAndSharedTimeSeparate() {
+    Lineage l =
+        run(
+                "{'metrics':['gmv','pay_cvr'],'derived':[{'name':'portion','expr':'share(gmv)'}],'time':{'range':{'relative':'last_week'}}}",
+                DemoModel.admin("root"))
+            .lineage();
+    assertThat(l.metrics())
+        .anySatisfy(m -> {
+          assertThat(m.role()).isEqualTo("DERIVED");
+          assertThat(m.inputs()).containsExactly("gmv");
+        });
+    assertThat(l.fields())
+        .filteredOn(f -> "METRIC".equals(f.role()))
+        .hasSize(3)
+        .allSatisfy(f -> {
+          assertThat(f.metricKeys())
+              .containsExactly("求和".equals(f.operation()) ? "gmv" : "pay_cvr");
+        });
+    assertThat(l.fields())
+        .filteredOn(f -> "TIME".equals(f.role()))
+        .singleElement()
+        .satisfies(f -> assertThat(f.metricKeys()).containsExactly("gmv", "pay_cvr"));
   }
 }

@@ -60,10 +60,16 @@ public final class CalcSql {
    * @param type its value type
    * @param uses table aliases it reads
    * @param sensitivity the highest sensitivity of the columns it reads
-   * @param refs keys of the fields it refers to directly
+   * @param refs 所有依赖字段
+   * @param directRefs 当前层直接引用的字段
    */
   public record Rendered(
-      String sql, Type type, List<String> uses, int sensitivity, List<String> refs) {}
+      String sql,
+      Type type,
+      List<String> uses,
+      int sensitivity,
+      List<String> refs,
+      List<String> directRefs) {}
 
   private record Typed(String sql, Type type) {}
 
@@ -71,6 +77,7 @@ public final class CalcSql {
   private final CalcRenderer dialect;
   private final Deque<String> stack = new ArrayDeque<>();
   private final Set<String> uses = new LinkedHashSet<>();
+  private final Set<String> directRefs = new LinkedHashSet<>();
   private final Set<String> refs = new LinkedHashSet<>();
   private int sensitivity;
   private int refCount;
@@ -102,7 +109,13 @@ public final class CalcSql {
               + " END";
       type = Type.TEXT;
     }
-    return new Rendered(sql, type, List.copyOf(c.uses), c.sensitivity, List.copyOf(c.refs));
+    return new Rendered(
+        sql,
+        type,
+        List.copyOf(c.uses),
+        c.sensitivity,
+        List.copyOf(c.refs),
+        List.copyOf(c.directRefs));
   }
 
   /** The data type name a calculated field of this type is described with. */
@@ -133,6 +146,9 @@ public final class CalcSql {
   // ------------------------------------------------------------------ fields
 
   private Typed field(FieldSpec f, boolean top) {
+    if (stack.size() == 1) {
+      directRefs.add(f.key());
+    }
     Calc calc = f.calc();
     if (calc == null) {
       uses.add(f.alias());

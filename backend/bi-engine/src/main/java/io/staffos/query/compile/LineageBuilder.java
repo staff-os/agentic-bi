@@ -9,6 +9,7 @@ import io.staffos.query.compile.SemanticCompiler.BoundMetric;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.TimeSpec;
+import io.staffos.query.result.Lineage.FieldInput;
 import io.staffos.query.result.Lineage.FieldTrace;
 import io.staffos.query.result.Lineage.MetricTrace;
 import io.staffos.query.time.ResolvedTime;
@@ -100,7 +101,7 @@ final class LineageBuilder {
     List<String> masked = buildMaskedFields(in);
     return new Built(
         List.copyOf(metrics),
-        List.copyOf(fields.values()),
+        fields.values().stream().map(f -> dependencies(f, in)).toList(),
         List.copyOf(rowFilters),
         List.copyOf(masked));
   }
@@ -116,6 +117,41 @@ final class LineageBuilder {
       if (seen.add(m.metric().key())) {
         out.add(metricTrace(m, "COMPONENT", in));
       }
+    }
+    for (var derived : in.query().derived()) {
+      var ratio = Ratio.parse(derived.expr(), in.visible());
+      var calculation = ratio == null ? Calculation.parse(derived.expr()) : null;
+      if (calculation != null && calculation.kind().streak()) {
+        continue;
+      }
+      List<String> keys;
+      if (ratio != null) {
+        keys = List.of(ratio.numerator().column(), ratio.denominator().column());
+      } else if (calculation != null) {
+        keys = List.of(OutputExpressions.metric(calculation.metric(), in.visible()).column());
+      } else {
+        keys =
+            new ExpressionCompiler(derived.expr(), OutputExpressions.metricNames(in.visible()), "")
+                .inputs();
+      }
+      var col = OutputColumns.derivedColumn(derived, in.visible(), in.spec());
+      out.add(
+          new MetricTrace(
+              "derived:" + derived.name(),
+              col.label(),
+              "",
+              0,
+              "QUERY",
+              "DERIVED",
+              "",
+              "",
+              "",
+              col.label(),
+              derived.expr(),
+              "",
+              "",
+              null,
+              keys));
     }
     return out;
   }
@@ -167,12 +203,14 @@ final class LineageBuilder {
       Dataset ds = m.dataset();
       MetricCaliber c = m.caliber();
       if (c.isRatio()) {
-        addAggField(fields, ds, Objects.requireNonNull(c.numerator()), m.label() + " · 分子", in);
-        addAggField(fields, ds, Objects.requireNonNull(c.denominator()), m.label() + " · 分母", in);
+        addAggField(
+            fields, m, Objects.requireNonNull(c.numerator()), m.label() + " · 分子", in, "分子");
+        addAggField(
+            fields, m, Objects.requireNonNull(c.denominator()), m.label() + " · 分母", in, "分母");
       } else {
         Aggregation single = c.aggregation();
         if (single != null) {
-          addAggField(fields, ds, single, m.label() + " (" + c.id() + ")", in);
+          addAggField(fields, m, single, m.label() + " (" + c.id() + ")", in, "");
         }
       }
       for (FieldFilter ff : c.filters()) {
@@ -186,17 +224,44 @@ final class LineageBuilder {
                         df,
                         in.model(),
                         formatFilter(ff.op(), ff.values()) + "（" + m.label() + " 口径内置）",
-                        false)));
+                        false,
+                        List.of(m.column()),
+                        null)));
       }
     }
   }
 
   private void addAggField(
-      Map<String, FieldTrace> fields, Dataset ds, Aggregation a, String tag, Input in) {
+      Map<String, FieldTrace> fields,
+      BoundMetric m,
+      Aggregation a,
+      String tag,
+      Input in,
+      String part) {
+    Dataset ds = m.dataset();
+    String operation =
+        switch (a.fn()) {
+          case SUM -> "求和";
+          case COUNT -> "计数";
+          case COUNT_DISTINCT -> "去重计数";
+          case AVG -> "平均值";
+          case MAX -> "最大值";
+          case MIN -> "最小值";
+        };
     ds.field(a.field())
         .ifPresent(df -> {
           String fn = aggSql(a, df);
-          putField(fields, fieldTrace("METRIC", ds, df, in.model(), fn + " · " + tag, false));
+          putField(
+              fields,
+              fieldTrace(
+                  "METRIC",
+                  ds,
+                  df,
+                  in.model(),
+                  fn + " · " + tag,
+                  false,
+                  List.of(m.column()),
+                  part + operation));
         });
   }
 
@@ -347,6 +412,18 @@ final class LineageBuilder {
 
   private static FieldTrace fieldTrace(
       String role, Dataset ds, DatasetField df, SemanticModel model, String rule, boolean masked) {
+    return fieldTrace(role, ds, df, model, rule, masked, List.of(), null);
+  }
+
+  private static FieldTrace fieldTrace(
+      String role,
+      Dataset ds,
+      DatasetField df,
+      SemanticModel model,
+      String rule,
+      boolean masked,
+      List<String> keys,
+      @Nullable String operation) {
     String table = ds.baseLabel();
     String joinInfo = null;
     String alias = df.alias();
@@ -370,10 +447,76 @@ final class LineageBuilder {
         name,
         table,
         column,
-        df.calculated(),
+        df.calculated() || !df.inputs().isEmpty(),
         joinInfo,
         rule,
-        masked);
+        masked,
+        keys,
+        operation,
+        List.of());
+  }
+
+  // 数据集级条件只关联本数据集的原子指标，时间条件还要匹配实际时间字段。
+  private static FieldTrace dependencies(FieldTrace f, Input in) {
+    Dataset ds = in.model().dataset(f.dataset()).orElseThrow();
+    List<String> targets = f.metricKeys();
+    if (targets.isEmpty()) {
+      targets =
+          in.computed().stream()
+              .filter(m -> m.dataset().key().equals(f.dataset()))
+              .filter(m ->
+                  !"TIME".equals(f.role())
+                      || f.fieldKey()
+                          .equals(
+                              in.spec().field() == null
+                                  ? m.caliber().timeField()
+                                  : in.spec().field()))
+              .map(BoundMetric::column)
+              .toList();
+    }
+    List<FieldInput> inputs = new ArrayList<>();
+    if (!f.masked() && !ds.field(f.fieldKey()).orElseThrow().inputs().isEmpty()) {
+      collectInputs(ds, f.fieldKey(), in, new LinkedHashSet<>(), inputs);
+    }
+    return new FieldTrace(
+        f.role(),
+        f.dataset(),
+        f.datasetName(),
+        f.fieldKey(),
+        f.fieldName(),
+        f.table(),
+        f.column(),
+        f.calculated(),
+        f.joinInfo(),
+        f.rule(),
+        f.masked(),
+        targets,
+        f.operation(),
+        inputs);
+  }
+
+  private static void collectInputs(
+      Dataset ds, String key, Input in, Set<String> visited, List<FieldInput> inputs) {
+    if (!visited.add(key)) {
+      return;
+    }
+    for (String source : ds.field(key).orElseThrow().inputs()) {
+      var df = ds.field(source).orElse(null);
+      if (df == null || df.sensitivity() > in.scope().clearance()) {
+        continue;
+      }
+      var trace = fieldTrace("INPUT", ds, df, in.model(), "", false);
+      inputs.add(
+          new FieldInput(
+              key,
+              source,
+              trace.fieldName(),
+              trace.table(),
+              trace.column(),
+              trace.joinInfo(),
+              trace.calculated()));
+      collectInputs(ds, source, in, visited, inputs);
+    }
   }
 
   private static void putField(Map<String, FieldTrace> map, FieldTrace trace) {
@@ -388,7 +531,9 @@ final class LineageBuilder {
             + "|"
             + trace.column()
             + "|"
-            + trace.rule();
+            + trace.rule()
+            + trace.metricKeys()
+            + trace.operation();
     map.putIfAbsent(key, trace);
   }
 

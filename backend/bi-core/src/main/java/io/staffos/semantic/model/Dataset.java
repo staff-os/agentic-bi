@@ -124,6 +124,7 @@ public record Dataset(
    * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
    * @param dimension bound dimension key
    * @param description what the field means
+   * @param inputs 计算字段直接引用的字段键
    * @param uses table aliases the expression reads; for a plain column, its own alias
    */
   public record DatasetField(
@@ -134,12 +135,25 @@ public record Dataset(
       int sensitivity,
       @Nullable String dimension,
       String description,
-      List<String> uses) {
+      List<String> uses,
+      List<String> inputs) {
+    public DatasetField(
+        String key,
+        String expr,
+        String dataType,
+        SemanticType semanticType,
+        int sensitivity,
+        @Nullable String dimension,
+        String description,
+        List<String> uses) {
+      this(key, expr, dataType, semanticType, sensitivity, dimension, description, uses, List.of());
+    }
 
     private static final java.util.regex.Pattern COLUMN =
         java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*");
 
     public DatasetField {
+      inputs = inputs == null ? List.of() : List.copyOf(inputs);
       uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
     }
 
@@ -157,7 +171,7 @@ public record Dataset(
     /** The same field without its dimension. */
     DatasetField unbound() {
       return new DatasetField(
-          key, expr, dataType, semanticType, sensitivity, null, description, uses);
+          key, expr, dataType, semanticType, sensitivity, null, description, uses, inputs);
     }
 
     /** Whether the field is an expression over columns rather than one {@code alias.column}. */

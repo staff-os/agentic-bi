@@ -71,7 +71,20 @@ export interface MetricTrace {
   inputs?: string[]
 }
 
+export interface FieldInput {
+  parent: string
+  key: string
+  name: string
+  table: string
+  column: string
+  calculated: boolean
+  joinInfo?: string | null
+}
+
 export interface FieldTrace {
+  metricKeys?: string[]
+  operation?: string | null
+  inputs?: FieldInput[]
   role: 'METRIC' | 'CALIBER_FILTER' | 'TIME' | 'DIMENSION' | 'QUERY_FILTER' | 'ROW_POLICY' | string
   dataset: string
   datasetName: string

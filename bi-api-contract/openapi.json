@@ -2354,6 +2354,32 @@
         },
         "type" : "object"
       },
+      "FieldInput" : {
+        "properties" : {
+          "calculated" : {
+            "type" : "boolean"
+          },
+          "column" : {
+            "type" : "string"
+          },
+          "joinInfo" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "parent" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "FieldPanel" : {
         "properties" : {
           "datasets" : {
@@ -2446,11 +2472,26 @@
           "fieldName" : {
             "type" : "string"
           },
+          "inputs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FieldInput"
+            },
+            "type" : "array"
+          },
           "joinInfo" : {
             "type" : "string"
           },
           "masked" : {
             "type" : "boolean"
+          },
+          "metricKeys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "operation" : {
+            "type" : "string"
           },
           "role" : {
             "type" : "string"

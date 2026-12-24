@@ -7,8 +7,7 @@ import {
   Code2,
   Copy,
   Database,
-  Eye,
-  EyeOff,
+  Maximize2,
   GitBranch,
   Layers,
   Shield,
@@ -27,12 +26,15 @@ import {
 } from '../lib/lineage'
 import type { FieldTrace, MetricTrace, QueryLineage, StepLineage } from '../lib/types'
 import { sourceNames } from '../lib/workspace'
+import { fieldRule } from '../lib/fieldGraph'
+import { FieldGraph } from './FieldGraph'
+import { BiDialog } from './ui/BiDialog'
 import { FreshnessNote } from './FreshnessNote'
 
 /**
  * Three-layer progressive caliber & field-level lineage view (Monochrome Graphite):
  * 1) Metric caliber definitions & query boundaries (time window, freshness, row policies)
- * 2) Source field traceability matrix (semantic role, business field, physical table.column, rule)
+ * 2) 字段血缘图与明细表，物理信息仅在技术模式下显示
  * 3) Slow-path DAG step breakdown & collapsible compiled SQL (parameterized / preview toggle)
  */
 export function CaliberLineageView({
@@ -43,6 +45,7 @@ export function CaliberLineageView({
   datasetNames,
   cached,
   compact = false,
+  hasSql = !!sql,
 }: {
   lineage: QueryLineage | null
   sql?: string | null
@@ -51,8 +54,11 @@ export function CaliberLineageView({
   datasetNames: ReadonlyMap<string, string>
   cached?: boolean
   compact?: boolean
+  hasSql?: boolean
 }) {
-  const [showPhysical, setShowPhysical] = useState(true)
+  const [technical, setTechnical] = useState(false)
+  const canInspect = lineage ? hasSql : stepLineages.length > 0 && stepLineages.every((s) => s.sql)
+  const showPhysical = technical && canInspect
   const [sqlOpen, setSqlOpen] = useState(false)
   const [sqlMode, setSqlMode] = useState<'preview' | 'raw'>('preview')
   const [copiedSql, setCopiedSql] = useState(false)
@@ -79,10 +85,10 @@ export function CaliberLineageView({
   }
 
   const metrics = effectiveLineage?.metrics ?? []
-  const primaryMetrics = metrics.filter((m) => m.role !== 'COMPONENT')
+  const primaryMetrics = metrics.filter((m) => m.role === 'PRIMARY')
   const componentMetrics = new Map<string, MetricTrace>()
   for (const m of metrics) {
-    if (m.role === 'COMPONENT') componentMetrics.set(m.key, m)
+    if (m.role !== 'DERIVED') componentMetrics.set(m.key, m)
   }
   const fields = effectiveLineage?.fields ?? []
   const rowFilters = effectiveLineage?.rowFilters ?? []
@@ -174,7 +180,7 @@ export function CaliberLineageView({
                         )}
                       </span>
                     )}
-                    {m.formula && (
+                    {showPhysical && m.formula && (
                       <span className="mono rounded bg-surface-secondary px-1.5 py-0.5 text-[11px] text-foreground">
                         {m.formula}
                       </span>
@@ -196,7 +202,7 @@ export function CaliberLineageView({
                           <span className="mono text-muted">
                             {sub.datasetName}
                             {showPhysical && sub.table ? ` · ${sub.table}` : ''}
-                            {sub.formula ? ` · ${sub.formula}` : ''}
+                            {showPhysical && sub.formula ? ` · ${sub.formula}` : ''}
                           </span>
                         </div>
                       ))}
@@ -293,36 +299,15 @@ export function CaliberLineageView({
         </section>
       )}
 
-      {/* Layer 2: Source Field Traceability Matrix */}
       {fields.length > 0 && (
-        <section className="flex flex-col gap-2" aria-label="取数字段溯源">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Table2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-              <span>取数字段溯源</span>
-              <span className="bi-num font-normal text-muted">({fields.length})</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowPhysical((v) => !v)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
-            >
-              {showPhysical ? (
-                <>
-                  <EyeOff className="h-3 w-3" aria-hidden="true" />
-                  <span>隐藏物理表列</span>
-                </>
-              ) : (
-                <>
-                  <Eye className="h-3 w-3" aria-hidden="true" />
-                  <span>显示物理表列</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <FieldTraceTable fields={fields} showPhysical={showPhysical} />
-        </section>
+        <TraceExplorer
+          fields={fields}
+          metrics={metrics}
+          steps={lineage ? [] : stepLineages}
+          canInspect={canInspect}
+          technical={technical}
+          setTechnical={setTechnical}
+        />
       )}
 
       {/* Layer 3A: Slow-path per-step breakdown */}
@@ -375,7 +360,14 @@ export function CaliberLineageView({
                   {isOpen && (
                     <div className="flex flex-col gap-3 border-t border-separator px-3.5 py-3">
                       {stepFields.length > 0 && (
-                        <FieldTraceTable fields={stepFields} showPhysical={showPhysical} />
+                        <TraceExplorer
+                          fields={stepFields}
+                          metrics={step.lineage.metrics ?? []}
+                          steps={[]}
+                          canInspect={!!stepSql}
+                          technical={!!stepSql && technical}
+                          setTechnical={setTechnical}
+                        />
                       )}
                       {stepSql && (
                         <div className="flex flex-col gap-1.5">
@@ -505,6 +497,103 @@ export function CaliberLineageView({
   )
 }
 
+function TraceExplorer({
+  fields,
+  metrics,
+  steps,
+  canInspect,
+  technical,
+  setTechnical,
+}: {
+  fields: FieldTrace[]
+  metrics: MetricTrace[]
+  steps: StepLineage[]
+  canInspect: boolean
+  technical: boolean
+  setTechnical: (value: boolean) => void
+}) {
+  const [choice, setChoice] = useState({ scope: '', id: '' })
+  const [table, setTable] = useState(false)
+  const [full, setFull] = useState(false)
+  const [stepId, setStepId] = useState('')
+  const choices = steps.filter((s) => s.lineage.fields?.length)
+  const step = choices.find((s) => s.nodeId === stepId) ?? choices[0]
+  const activeFields = step?.lineage.fields ?? fields
+  const activeMetrics = step?.lineage.metrics ?? metrics
+  const scope =
+    step?.nodeId ?? JSON.stringify(activeFields.map((f) => [f.dataset, f.fieldKey, f.rule]))
+  const allowed = step ? !!step.sql : canInspect
+  const physical = allowed && technical
+  const toggle = (label: string, pressed: boolean, action: () => void) => (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      onClick={action}
+      className={`cursor-pointer rounded-md px-2 py-1 ${pressed ? 'bg-surface font-semibold text-foreground shadow-xs' : 'text-muted hover:text-foreground'}`}
+    >
+      {label}
+    </button>
+  )
+  const body = (
+    <section className="flex min-w-0 flex-col gap-2 text-xs" aria-label="取数字段溯源">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="mr-auto inline-flex items-center gap-1.5 font-semibold text-foreground">
+          <Table2 size={14} aria-hidden="true" />
+          取数字段溯源<span className="bi-num font-normal text-muted">({activeFields.length})</span>
+        </span>
+        <div className="rounded-lg bg-surface-secondary p-0.5">
+          {toggle('血缘图', !table, () => setTable(false))}
+          {toggle('明细表', table, () => setTable(true))}
+        </div>
+        {allowed && (
+          <div className="rounded-lg bg-surface-secondary p-0.5">
+            {toggle('业务模式', !physical, () => setTechnical(false))}
+            {toggle('技术模式', physical, () => setTechnical(true))}
+          </div>
+        )}
+        {!full && (
+          <button
+            type="button"
+            className="inline-flex cursor-pointer items-center gap-1 p-1 text-muted hover:text-foreground"
+            onClick={() => setFull(true)}
+          >
+            <Maximize2 size={13} aria-hidden="true" />
+            全屏
+          </button>
+        )}
+      </div>
+      {choices.length > 1 && (
+        <div className="flex flex-wrap gap-1">
+          {choices.map((s, i) => (
+            <span key={s.nodeId}>
+              {toggle(i + 1 + ' · ' + s.title, step === s, () => setStepId(s.nodeId))}
+            </span>
+          ))}
+        </div>
+      )}
+      {table ? (
+        <FieldTraceTable fields={activeFields} showPhysical={physical} />
+      ) : (
+        <FieldGraph
+          selected={choice.scope === scope ? choice.id : ''}
+          select={(id) => setChoice({ scope, id })}
+          fields={activeFields}
+          metrics={activeMetrics}
+          technical={physical}
+          fullscreen={full}
+        />
+      )}
+    </section>
+  )
+  return full ? (
+    <BiDialog fullscreen title="字段溯源" onClose={() => setFull(false)}>
+      {body}
+    </BiDialog>
+  ) : (
+    body
+  )
+}
+
 function FieldTraceTable({
   fields,
   showPhysical,
@@ -569,7 +658,9 @@ function FieldTraceTable({
                     )}
                   </td>
                 )}
-                <td className="px-3 py-2 leading-relaxed text-muted">{f.rule}</td>
+                <td className="px-3 py-2 leading-relaxed text-muted">
+                  {fieldRule(f, showPhysical)}
+                </td>
               </tr>
             )
           })}

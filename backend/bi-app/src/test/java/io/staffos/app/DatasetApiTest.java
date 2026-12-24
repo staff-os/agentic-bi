@@ -220,6 +220,11 @@ class DatasetApiTest extends ApiTestSupport {
 
   /** The created draft plus dim_region and one metric. */
   private DatasetSpec modeled(String sam, String key, String metric) throws Exception {
+    return modeled(sam, key, metric, "page_view");
+  }
+
+  private DatasetSpec modeled(String sam, String key, String metric, String measure)
+      throws Exception {
     DatasetSpec d = draft(create(sam, key));
     String s =
         body(
@@ -252,7 +257,7 @@ class DatasetApiTest extends ApiTestSupport {
                 "浏览量" + key,
                 List.of(),
                 "",
-                new AggSpec(AggFunction.SUM, "page_view"),
+                new AggSpec(AggFunction.SUM, measure),
                 null,
                 null,
                 List.of(),
@@ -714,5 +719,49 @@ class DatasetApiTest extends ApiTestSupport {
                 q(
                     "{'version':'semq/v1','metrics':[{'metric':'network_bytes'}],'time':{'range':{'relative':'last_week'}}}")));
     return JsonPath.<Number>read(answer, "$.rows[0].network_bytes").intValue();
+  }
+
+  @Test
+  void tracesNestedCalculationsAfterPublication() throws Exception {
+    String sam = token("sam");
+    String path = "/api/v1/datasets/trace_nested";
+    var draft = modeled(sam, "trace_nested", "trace_total", "scaled_views");
+    try {
+      List<FieldSpec> fields = new ArrayList<>(draft.fields());
+      fields.add(traceCalculation("raw_views", "原始浏览", "[page_view]"));
+      fields.add(traceCalculation("scaled_views", "双倍浏览", "[raw_views] * 2"));
+      var spec = draft.withModel(draft.joins(), fields, draft.dimensions());
+      body(json(put(path + "?version=0"), sam, mapper.writeValueAsString(spec)));
+      mvc.perform(as(post(path + "/publish?version=1"), sam)).andExpect(status().isOk());
+      String query =
+          q(
+              "{'version':'semq/v1','metrics':['trace_total'],'time':{'range':{'relative':'last_week'}}}");
+      var answer = body(json(post("/api/v1/query"), sam, query));
+      assertThat(JsonPath.<List<String>>read(answer, "$.lineage.fields[0].inputs[*].parent"))
+          .containsExactly("scaled_views", "raw_views");
+      assertThat(JsonPath.<List<String>>read(answer, "$.lineage.fields[0].inputs[*].key"))
+          .containsExactly("raw_views", "page_view");
+      var restricted = body(json(post("/api/v1/query"), token("alice"), query));
+      assertThat(JsonPath.<List<String>>read(restricted, "$.lineage.fields[0].inputs[*].column"))
+          .containsExactly("", "");
+    } finally {
+      mvc.perform(as(delete(path), sam));
+    }
+  }
+
+  private FieldSpec traceCalculation(String key, String name, String expression) {
+    return new FieldSpec(
+        key,
+        "f",
+        "",
+        "",
+        io.staffos.semantic.model.Enums.SemanticType.MEASURE,
+        name,
+        "",
+        0,
+        false,
+        null,
+        false,
+        DatasetSpec.Calc.expression(expression));
   }
 }

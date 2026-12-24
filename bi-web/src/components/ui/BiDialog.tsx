@@ -7,6 +7,7 @@ export interface BiDialogProps {
   subtitle?: string
   ariaLabel?: string
   wide?: boolean
+  fullscreen?: boolean
   footer?: ReactNode
   onClose: () => void
   children: ReactNode
@@ -22,6 +23,7 @@ export function BiDialog({
   subtitle,
   ariaLabel,
   wide = false,
+  fullscreen = false,
   footer,
   onClose,
   children,
@@ -36,11 +38,13 @@ export function BiDialog({
   return (
     <dialog
       ref={ref}
-      className={`bi-dialog publish-dialog ${wide ? 'bi-dialog-wide wide' : ''}`.trim()}
+      className={`bi-dialog publish-dialog ${fullscreen ? 'bi-fullscreen' : ''} ${wide ? 'bi-dialog-wide wide' : ''}`.trim()}
       aria-label={ariaLabel ?? title}
       onClose={onClose}
     >
-      <div className="flex max-h-[min(86vh,calc(100vh-3rem))] min-h-0 flex-1 flex-col">
+      <div
+        className={`flex min-h-0 flex-1 flex-col ${fullscreen ? 'h-dvh' : 'max-h-[min(86vh,calc(100vh-3rem))]'}`}
+      >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-separator px-6 py-4">
           <div className="min-w-0">
             <h3 className="m-0 text-base font-semibold tracking-tight text-foreground">{title}</h3>

@@ -251,6 +251,7 @@ export function AnalysisResult({
           <CaliberLineageView
             lineage={result.lineage}
             sql={null}
+            hasSql={!!result.sql}
             freshness={result.freshness}
             datasetNames={emptyDatasetNames}
             cached={result.cached}
