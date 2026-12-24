@@ -49,6 +49,9 @@ import { leaveForSso } from './lib/sso'
 import type { SessionInfo } from './lib/types'
 import type { PinnedDataset } from './lib/workspace'
 
+import { LineageCenter } from './components/LineageCenter'
+import { LineageAccess } from './lib/lineageAccess'
+
 type OrgTab = OrgPage
 type Tab = MinePage | OrgTab
 
@@ -56,6 +59,7 @@ const ORG_TABS: OrgTab[] = [
   'catalog',
   'datasource',
   'dataset',
+  'lineage',
   'steward',
   'permission',
   'models',
@@ -72,6 +76,7 @@ const TAB_TITLES: Record<Tab, string> = {
   catalog: '指标目录',
   datasource: '数据源',
   dataset: '数据集',
+  lineage: '数据血缘',
   steward: '口径治理',
   permission: '数据权限',
   models: '大模型管理',
@@ -439,6 +444,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   const [canAlert, setCanAlert] = useState(false)
   // An answer's query to open in 分析.
   const [analysisQuery, setAnalysisQuery] = useState<SemanticQuery | null>(null)
+  const [canTrace, setCanTrace] = useState(false)
   const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
@@ -552,8 +558,14 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       () => setCanAlert(false),
     )
     api.permissions.capabilities().then(
-      (c) => setCanManage(c.canManage),
-      () => setCanManage(false),
+      (c) => {
+        setCanManage(c.canManage)
+        setCanTrace(c.canTrace)
+      },
+      () => {
+        setCanManage(false)
+        setCanTrace(false)
+      },
     )
     api.accounts.capabilities().then(
       (c) => setAccountRoles(c.canManage ? c.roles : null),
@@ -717,6 +729,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
     ['catalog', '指标目录'],
     ['datasource', '数据源'],
     ['dataset', '数据集'],
+    ...(canTrace ? [['lineage', '数据血缘'] as [OrgTab, string]] : []),
     ['steward', '口径治理'],
     ...(canManage
       ? ([
@@ -763,6 +776,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           onAsk={(q) => ask(q, false)}
         />
       )}
+      {tab === 'lineage' && canTrace && <LineageCenter key={visit} />}
       {tab === 'steward' && (
         <StewardView
           key={visit}
@@ -1054,7 +1068,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           sidebar
         )}
         <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
-          {org ? orgContent : mineContent}
+          <LineageAccess value={canTrace}>{org ? orgContent : mineContent}</LineageAccess>
         </div>
       </div>
       {changingPassword && (

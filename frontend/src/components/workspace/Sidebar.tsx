@@ -3,6 +3,7 @@ import {
   BellRing,
   BookOpen,
   Cpu,
+  Network,
   Database,
   Layers,
   LayoutDashboard,
@@ -29,7 +30,14 @@ import { SessionMenu } from './SessionMenu'
 export type MinePage = 'chat' | 'analysis' | 'dashboard' | 'monitor' | 'data' | 'inbox'
 /** Pages of the organization governance space. */
 export type OrgPage =
-  'catalog' | 'datasource' | 'dataset' | 'steward' | 'permission' | 'models' | 'accounts'
+  | 'lineage'
+  | 'catalog'
+  | 'datasource'
+  | 'dataset'
+  | 'steward'
+  | 'permission'
+  | 'models'
+  | 'accounts'
 
 const ENTRIES: [MinePage, string, LucideIcon][] = [
   ['analysis', '我的分析', LineChart],
@@ -39,6 +47,7 @@ const ENTRIES: [MinePage, string, LucideIcon][] = [
 ]
 
 const ORG_ICONS: Record<OrgPage, LucideIcon> = {
+  lineage: Network,
   catalog: BookOpen,
   datasource: Database,
   dataset: Layers,

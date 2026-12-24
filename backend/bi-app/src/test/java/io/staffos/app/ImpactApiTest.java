@@ -42,6 +42,23 @@ class ImpactApiTest extends ApiTestSupport {
   @Autowired PermissionEngine permissions;
 
   @Test
+  void scopedCatalogAndColumnRoutes() throws Exception {
+    String sam = token("sam");
+    String path = "/api/v1/semantic/lineage";
+    var input =
+        q("{'kind':'source','key':'warehouse','table':'fct_trade_di','column':'pay_amount'}");
+    var result = body(json(post(path), sam, input));
+    assertThat(result)
+        .contains("fct_trade_di", "pay_amount", "GMV", "交易渠道日汇总")
+        .doesNotContain("is_test_account", "top_buyer_phone", "stock_qty");
+    assertThat(body(as(get(path + "/catalog"), sam)))
+        .contains("交易渠道日汇总")
+        .doesNotContain("top_buyer_phone");
+    mvc.perform(json(post(path), token("alice"), input)).andExpect(status().isForbidden());
+    mvc.perform(as(get(path + "/catalog"), token("alice"))).andExpect(status().isForbidden());
+  }
+
+  @Test
   void filterImpactsOnlyItsConsumersAndValidatesWithoutPublishing() throws Exception {
     String sam = token("sam");
     long version = semantics.current().version();
@@ -97,6 +114,10 @@ class ImpactApiTest extends ApiTestSupport {
                   otherTenant,
                   new ImpactService.ImpactTarget("field", "ds_trade.is_test_account", 0));
       assertThat(isolated.items()).extracting(ImpactService.ImpactItem::key).doesNotContain(id);
+      String trace = "/api/v1/semantic/lineage";
+      String target = q("{'kind':'draft','key':'" + id + "'}");
+      mvc.perform(json(post(trace), sam, target)).andExpect(status().isNotFound());
+      assertThat(body(json(post(trace), ada, target))).contains("私有影响分析", "pay_amount", "GMV");
       String preview = body(json(post(PREVIEW), ada, FIELD));
       assertThat(preview).contains("私有影响分析", id);
       check =

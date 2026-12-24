@@ -124,7 +124,43 @@ class ImpactPathsTest {
             asset("schedule", "schedule", List.of(widget("", "pay_cvr", null))));
     var g = GraphProjector.build(model, Map.of(), Set.of("ds_trade"), assets);
     var paths = new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine());
-    paths.collect(Set.of(GraphRef.field("ds_trade", "is_test_account")), g.incoming);
+    var onlyOne =
+        LineageService.trace(
+            g,
+            new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine()),
+            new LineageService.LineageTarget("subscription", "yes", null, null, null, null));
+    assertThat(onlyOne.graph().nodes())
+        .extracting(ImpactService.ImpactNode::name)
+        .contains("图表one", "GMV", "board", "yes")
+        .doesNotContain("图表two", "图表three", "no");
+    var pinned =
+        LineageService.trace(
+            g,
+            new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine()),
+            new LineageService.LineageTarget("dashboard", "board", null, null, "two", 1L));
+    assertThat(pinned.graph().nodes())
+        .extracting(ImpactService.ImpactNode::name)
+        .contains("图表two", "pay_cvr@v1", "no")
+        .doesNotContain("图表one", "yes", "GMV");
+    paths.collect(Set.of(GraphRef.field("ds_trade", "is_test_account")), g.incoming, true);
+    var network = paths.network();
+    var subscription = new GraphRef("subscription", "yes").id();
+    assertThat(network.routes())
+        .filteredOn(r -> r.getLast().equals(subscription))
+        .singleElement()
+        .satisfies(r ->
+            assertThat(r)
+                .containsExactly(
+                    new GraphRef("dataset", "ds_trade").id(),
+                    GraphRef.field("ds_trade", "is_test_account").id(),
+                    new GraphRef("caliber", "gmv@v2").id(),
+                    new GraphRef("metric", "gmv").id(),
+                    new GraphRef("widget", "dashboard/board/1/one").id(),
+                    new GraphRef("dashboard", "board").id(),
+                    subscription));
+    assertThat(network.nodes())
+        .extracting(ImpactService.ImpactNode::id)
+        .doesNotContain(new GraphRef("subscription", "no").id());
     assertThat(paths.paths())
         .containsKeys(
             new GraphRef("subscription", "yes"),
@@ -140,7 +176,10 @@ class ImpactPathsTest {
         .doesNotContainKey(new GraphRef("subscription", "yes"));
     assertThat(g.labels).doesNotContainKey(new GraphRef("metric", "stock_qty"));
     var other = new ImpactPaths(g, DemoModel.steward("someone"), new PermissionEngine());
-    other.collect(Set.of(GraphRef.field("ds_trade", "is_test_account")), g.incoming);
+    other.collect(Set.of(GraphRef.field("ds_trade", "is_test_account")), g.incoming, true);
+    assertThat(other.network().nodes())
+        .extracting(ImpactService.ImpactNode::kind)
+        .doesNotContain("draft", "subscription");
     assertThat(other.paths().keySet())
         .noneMatch(r -> r.type().equals("draft") || r.type().equals("subscription"));
   }

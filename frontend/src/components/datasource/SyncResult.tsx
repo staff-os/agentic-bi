@@ -1,10 +1,13 @@
+import { LineageButton } from '../LineageCenter'
 import { changeText, formatTime, type SyncRunView, type SyncSummary } from '../../lib/datasource'
 
 /** What the latest sync broke, and which tables and columns last changed. */
 export function SyncResult({
+  sourceKey,
   run,
   summary,
 }: {
+  sourceKey: string
   run: SyncRunView | null
   summary?: SyncSummary | null
 }) {
@@ -33,6 +36,7 @@ export function SyncResult({
             {affected.map((a) => (
               <li key={a.dataset}>
                 <strong>{a.name}</strong> <span className="mono muted">{a.dataset}</span>
+                <LineageButton name={a.name} target={{ kind: 'dataset', key: a.dataset }} />
                 <ul>
                   {a.problems.map((p) => (
                     <li key={p}>{p}</li>
@@ -51,7 +55,31 @@ export function SyncResult({
           </summary>
           <ul aria-label="结构变更">
             {changes.map((c) => (
-              <li key={c.table}>{changeText(c)}</li>
+              <li key={c.table}>
+                {changeText(c)}
+                <div className="flex flex-wrap gap-2">
+                  <LineageButton
+                    label="表血缘"
+                    name={c.table}
+                    target={{ kind: 'source', key: sourceKey, table: c.table }}
+                  />
+                  {c.columns
+                    .filter((col) => col.kind !== 'ADDED')
+                    .map((col) => (
+                      <LineageButton
+                        key={col.name}
+                        label={'查看 ' + col.name + ' 的影响'}
+                        name={c.table}
+                        target={{
+                          kind: 'source',
+                          key: sourceKey,
+                          table: c.table,
+                          column: col.name,
+                        }}
+                      />
+                    ))}
+                </div>
+              </li>
             ))}
           </ul>
         </details>

@@ -1,3 +1,4 @@
+import { LineageButton } from '../LineageCenter'
 import { ChevronDown, ChevronRight, Database, Eye, Layers, Table2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
@@ -191,6 +192,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               {source.description && <p>{source.description}</p>}
             </div>
             <div className="actions">
+              <LineageButton name={source.name} target={{ kind: 'source', key: sourceKey }} />
               <button type="button" disabled={busy !== null} onClick={() => void run('test')}>
                 {busy === 'test' ? '测试中…' : '测试连接'}
               </button>
@@ -287,7 +289,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
             上次同步：{syncText(source.lastSync)}
             {source.lastTest && ` · 上次连接检查：${formatTime(source.lastTest.testedAt)}`}
           </p>
-          {!syncing && <SyncResult run={sync} summary={source.lastSync} />}
+          {!syncing && <SyncResult sourceKey={sourceKey} run={sync} summary={source.lastSync} />}
           {source.refresh && <SnapshotRefresh refresh={source.refresh} />}
           {source.type === 'FILE' && updateOpen && (
             <FileUpdate
@@ -601,6 +603,11 @@ function TablesTab({
               <span className="mono">{selected.name}</span>
               {selected.remarks && <span className="muted"> · {selected.remarks}</span>}
             </h3>
+            <LineageButton
+              name={selected.name}
+              label="表血缘"
+              target={{ kind: 'source', key: sourceKey, table: selected.name }}
+            />
             <table aria-label="字段" className="grid">
               <thead>
                 <tr>
@@ -608,6 +615,7 @@ function TablesTab({
                   <th scope="col">类型</th>
                   <th scope="col">可空</th>
                   <th scope="col">注释</th>
+                  <th scope="col">影响分析</th>
                 </tr>
               </thead>
               <tbody>
@@ -620,6 +628,19 @@ function TablesTab({
                     <td className="mono">{c.dataType}</td>
                     <td>{c.nullable ? '是' : '否'}</td>
                     <td>{c.remarks ?? ''}</td>
+                    <td>
+                      {' '}
+                      <LineageButton
+                        name={c.name}
+                        label="列影响"
+                        target={{
+                          kind: 'source',
+                          key: sourceKey,
+                          table: selected.name,
+                          column: c.name,
+                        }}
+                      />
+                    </td>
                   </tr>
                 ))}
               </tbody>

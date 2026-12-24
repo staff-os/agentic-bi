@@ -1,3 +1,4 @@
+import { LineageButton } from '../LineageCenter'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { formatTime } from '../../lib/datasource'
@@ -238,7 +239,30 @@ export function QualityPanel({ datasetKey }: { datasetKey: string }) {
                         {OUTCOMES[f.outcome].label}
                       </span>
                     </td>
-                    <td>{f.detail}</td>
+                    <td>
+                      {f.detail}
+                      {f.outcome === 'FAIL' &&
+                        (f.id === 'keys' ? (
+                          view.rule.keys.map((k) => (
+                            <LineageButton
+                              key={k}
+                              label={'查看' + nameOf(k) + '影响'}
+                              name={k}
+                              target={{ kind: 'field', key: datasetKey + '.' + k }}
+                            />
+                          ))
+                        ) : (
+                          <LineageButton
+                            name={f.name}
+                            label="查看影响"
+                            target={
+                              f.id.startsWith('null:')
+                                ? { kind: 'field', key: datasetKey + '.' + f.id.slice(5) }
+                                : { kind: 'dataset', key: datasetKey }
+                            }
+                          />
+                        ))}
+                    </td>
                   </tr>
                 ))}
               </tbody>

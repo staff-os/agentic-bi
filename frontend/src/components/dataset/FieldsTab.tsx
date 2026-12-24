@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { ImpactPanel } from '../ImpactPanel'
+import { BiDialog } from '../ui'
 import { api } from '../../lib/api'
 import {
   ROLE_LABEL,
@@ -25,6 +27,7 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
   const { draft, setDraft, readOnly } = ctx
   const [open, setOpen] = useState<string | null>(null)
   const [dialog, setDialog] = useState<CalcDialog | null>(null)
+  const [impact, setImpact] = useState<string | null>(null)
   const [blocked, setBlocked] = useState<string | null>(null)
   const calcCount = draft.fields.filter(isCalc).length
   const existing = ctx.options.dimensions.map((d) => d.key)
@@ -91,6 +94,11 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
                       ctx={ctx}
                       field={f}
                       active={open === f.key}
+                      onImpact={
+                        ctx.view.readOnly || ctx.view.publishedVersion > 0
+                          ? () => setImpact(f.key)
+                          : undefined
+                      }
                       onOpen={() => setOpen(open === f.key ? null : f.key)}
                       onChange={(patch) => setDraft(updateField(draft, f.key, patch))}
                       onRole={(r) => setDraft(setRole(draft, f.key, r, existing))}
@@ -123,6 +131,19 @@ export function FieldsTab({ ctx }: { ctx: EditorContext }) {
           <DimensionPanel ctx={ctx} field={field} onClose={() => setOpen(null)} />
         )}
       </div>
+      {impact && (
+        <BiDialog
+          wide
+          title={'字段影响分析 · ' + impact}
+          subtitle="仅检查当前已发布字段的引用，草稿中新增的字段请在发布前检查中查看。"
+          onClose={() => setImpact(null)}
+        >
+          <ImpactPanel
+            target={{ type: 'field', key: ctx.datasetKey + '.' + impact, version: 0 }}
+            overview
+          />
+        </BiDialog>
+      )}
       {dialog?.kind === 'expression' && (
         <CalcFieldDialog ctx={ctx} field={dialog.field} onClose={() => setDialog(null)} />
       )}
@@ -137,6 +158,7 @@ function FieldRow({
   ctx,
   field: f,
   active,
+  onImpact,
   onOpen,
   onChange,
   onRole,
@@ -148,6 +170,7 @@ function FieldRow({
   ctx: EditorContext
   field: FieldSpec
   active: boolean
+  onImpact: (() => void) | undefined
   onOpen: () => void
   onChange: (patch: Partial<FieldSpec>) => void
   onRole: (r: Role) => void
@@ -185,6 +208,16 @@ function FieldRow({
         <span className="mono">{label}</span>
         {!calc && f.alias !== draft.base.alias && <span className="muted"> ({f.alias})</span>}
         {!calc && <div className="muted mono">{f.dataType}</div>}
+        {onImpact && (
+          <button
+            type="button"
+            className="bi-link-btn"
+            aria-label={'查看字段影响 ' + f.key}
+            onClick={onImpact}
+          >
+            查看影响
+          </button>
+        )}
       </td>
       <td>
         <input

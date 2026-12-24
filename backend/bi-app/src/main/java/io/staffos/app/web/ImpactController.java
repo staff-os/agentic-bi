@@ -2,6 +2,7 @@ package io.staffos.app.web;
 
 import io.staffos.app.intelligence.GraphSyncJob;
 import io.staffos.app.intelligence.ImpactService;
+import io.staffos.app.intelligence.LineageService;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.governance.security.CurrentScope;
@@ -19,7 +20,10 @@ public class ImpactController {
   private final ImpactService service;
   private final GraphSyncJob job;
 
-  public ImpactController(ImpactService service, GraphSyncJob job) {
+  private final LineageService lineage;
+
+  public ImpactController(ImpactService service, GraphSyncJob job, LineageService lineage) {
+    this.lineage = lineage;
     this.service = service;
     this.job = job;
   }
@@ -38,6 +42,21 @@ public class ImpactController {
     var scope = CurrentScope.get();
     Access.requireSteward(scope);
     return service.validate(scope, request);
+  }
+
+  @GetMapping("/semantic/lineage/catalog")
+  public List<LineageService.LineageEntry> lineageCatalog() {
+    var scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return lineage.catalog(scope);
+  }
+
+  @PostMapping("/semantic/lineage")
+  public LineageService.LineageResult traceLineage(
+      @RequestBody @Valid LineageService.LineageTarget target) {
+    var scope = CurrentScope.get();
+    Access.requireSteward(scope);
+    return lineage.trace(scope, target);
   }
 
   @GetMapping("/admin/graph/status")

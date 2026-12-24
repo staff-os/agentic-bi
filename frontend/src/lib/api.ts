@@ -238,6 +238,12 @@ export const api = {
   hints: hintApi(call),
   learning: learningApi(call),
   impact: {
+    catalog: () => call<import('./impact').LineageEntry[]>('/api/v1/semantic/lineage/catalog'),
+    trace: (target: import('./impact').LineageTarget) =>
+      call<import('./impact').LineageResult>('/api/v1/semantic/lineage', {
+        method: 'POST',
+        body: JSON.stringify(target),
+      }),
     preview: (target: import('./impact').ImpactTarget) =>
       call<import('./impact').ImpactPreview>('/api/v1/semantic/impact/preview', {
         method: 'POST',
@@ -650,7 +656,8 @@ function permissionApi() {
   const post = <T>(path: string, body: unknown) =>
     call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   return {
-    capabilities: () => call<{ canManage: boolean; canExport: boolean }>(`${base}/capabilities`),
+    capabilities: () =>
+      call<{ canManage: boolean; canExport: boolean; canTrace: boolean }>(`${base}/capabilities`),
     datasets: () => call<DatasetPermissionSummary[]>(`${base}/datasets`),
     dataset: (key: string) =>
       call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),

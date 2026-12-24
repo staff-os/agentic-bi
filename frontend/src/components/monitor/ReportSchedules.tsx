@@ -1,3 +1,4 @@
+import { LineageButton } from '../LineageCenter'
 import { useEffect, useState } from 'react'
 import { Button } from '@heroui/react'
 import {
@@ -400,6 +401,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-semibold">{s.name}</h3>
+            <LineageButton name={s.name} target={{ kind: 'schedule', key: s.id }} />
             <span className="bi-num text-xs text-muted">
               {s.enabled ? '下次运行 ' + shortTime(s.next.split('[')[0]) : '已暂停'}
             </span>

@@ -24,6 +24,11 @@ final class ImpactPaths {
   private final Map<GraphRef, Boolean> allowed = new HashMap<>();
   private final Map<GraphRef, Set<String>> paths = new LinkedHashMap<>();
   private final Map<GraphRef, Set<String>> widgets = new HashMap<>();
+  private final Map<GraphRef, ImpactService.ImpactNode> nodes = new LinkedHashMap<>();
+  private final List<List<String>> routes = new ArrayList<>();
+  private final List<List<GraphRef>> sources = new ArrayList<>();
+  private int sourceVisits;
+  private boolean capture;
   private boolean incomplete;
   private int visited;
 
@@ -102,6 +107,11 @@ final class ImpactPaths {
   }
 
   void collect(Set<GraphRef> roots, Map<GraphRef, List<DependencyEdge>> edges) {
+    collect(roots, edges, false);
+  }
+
+  void collect(Set<GraphRef> roots, Map<GraphRef, List<DependencyEdge>> edges, boolean capture) {
+    this.capture = capture;
     for (var ref : graph.unresolved) {
       if (visible(ref)) {
         incomplete = true;
@@ -109,6 +119,10 @@ final class ImpactPaths {
     }
     for (var root : roots.stream().sorted().toList()) {
       if (visible(root)) {
+        if (capture) {
+          sources.clear();
+          sourcesOf(root, new ArrayList<>());
+        }
         walk(root, edges, new ArrayList<>(), graph.labels.get(root), "");
       }
     }
@@ -139,15 +153,18 @@ final class ImpactPaths {
       }
       widgets.computeIfAbsent(node, k -> new HashSet<>()).add(widget);
     }
+    path.add(node);
     if (node.type().equals("metric") || asset != null) {
       var reasons = paths.computeIfAbsent(node, k -> new LinkedHashSet<>());
       if (reasons.size() < 50) {
         reasons.add(text);
+        recordRoute(path);
       } else {
         incomplete = true;
       }
+    } else if (node.type().equals("field") || node.type().equals("dataset")) {
+      recordRoute(path);
     }
-    path.add(node);
     for (var e : edges.getOrDefault(node, List.of())) {
       var next = e.source();
       if (!visible(next)) {
@@ -163,6 +180,64 @@ final class ImpactPaths {
       walk(next, edges, path, text + " → " + role(e.role()) + graph.labels.get(next), widget);
     }
     path.removeLast();
+  }
+
+  // 沿语义定义补足起点的来源。维度映射不代表取数来源，不沿它反查其他数据集。
+  private void sourcesOf(GraphRef ref, List<GraphRef> suffix) {
+    if (++sourceVisits > 30000 || sources.size() >= 50 || suffix.size() >= 12) {
+      incomplete = true;
+      return;
+    }
+    var inputs =
+        graph.requirements.getOrDefault(ref, Set.of()).stream()
+            .filter(input -> !input.type().equals("dimension") && visible(input))
+            .sorted()
+            .toList();
+    if (inputs.isEmpty()) {
+      sources.add(List.copyOf(suffix.reversed()));
+      return;
+    }
+    for (var input : inputs) {
+      if (suffix.contains(input)) {
+        incomplete = true;
+        continue;
+      }
+      suffix.add(input);
+      sourcesOf(input, suffix);
+      suffix.removeLast();
+    }
+  }
+
+  // 仅保留已通过权限和订阅图表选择检查的完整路径，避免在看板处拼出不存在的订阅关系。
+  private void recordRoute(List<GraphRef> path) {
+    if (!capture) {
+      return;
+    }
+    for (var source : sources) {
+      if (routes.size() >= 30000) {
+        incomplete = true;
+        return;
+      }
+      var ids = new ArrayList<String>(source.size() + path.size());
+      appendIds(source, ids);
+      appendIds(path, ids);
+      routes.add(List.copyOf(ids));
+    }
+  }
+
+  private void appendIds(List<GraphRef> refs, List<String> ids) {
+    for (var ref : refs) {
+      var node =
+          nodes.computeIfAbsent(
+              ref, r -> new ImpactService.ImpactNode(r.id(), r.type(), graph.labels.get(r)));
+      ids.add(node.id());
+    }
+  }
+
+  ImpactService.ImpactNetwork network() {
+    return capture
+        ? new ImpactService.ImpactNetwork(List.copyOf(nodes.values()), List.copyOf(routes))
+        : null;
   }
 
   private static String role(String role) {

@@ -1,3 +1,4 @@
+import { LineageButton } from '../LineageCenter'
 import { Alert, Button, Spinner } from '@heroui/react'
 import { BellRing, History, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
@@ -348,6 +349,12 @@ export function MonitorView({
                       <tr className="row-actions-line">
                         <td colSpan={columns} className="bg-surface-secondary/35 py-2">
                           <div className="row-actions flex flex-wrap items-center gap-1.5">
+                            {(i.owner === me || i.canEdit) && (
+                              <LineageButton
+                                name={i.name}
+                                target={{ kind: i.spec.type, key: i.id, version: i.version }}
+                              />
+                            )}
                             {i.canEdit && (
                               <>
                                 <Button

@@ -68,6 +68,10 @@ public class ImpactService {
 
   public record ImpactItem(String id, String kind, String key, String name, List<String> paths) {}
 
+  public record ImpactNode(String id, String kind, String name) {}
+
+  public record ImpactNetwork(List<ImpactNode> nodes, List<List<String>> routes) {}
+
   public record ImpactPreview(
       String previewId,
       String engine,
@@ -75,7 +79,9 @@ public class ImpactService {
       long modelVersion,
       long checkedAt,
       boolean complete,
-      List<ImpactItem> items) {}
+      List<ImpactItem> items,
+      ImpactNetwork currentGraph,
+      ImpactNetwork draftGraph) {}
 
   public record ImpactValidation(
       @NotNull @Valid ImpactTarget target,
@@ -93,10 +99,10 @@ public class ImpactService {
       Map<String, GraphRef> refs) {}
 
   public ImpactPreview preview(Scope scope, ImpactTarget target) {
-    return plan(scope, target).preview();
+    return plan(scope, target, true).preview();
   }
 
-  private Plan plan(Scope scope, ImpactTarget target) {
+  private Plan plan(Scope scope, ImpactTarget target, boolean capture) {
     var view = semantics.view();
     var before = projector.project(scope.tenant(), view);
     var after = before;
@@ -144,11 +150,11 @@ public class ImpactService {
       throw new BiException(ErrorCode.INVALID_REQUEST, "字段查询不指定版本");
     }
     var read = sync.read(scope.tenant(), before, roots);
-    oldPaths.collect(roots, read.incoming());
+    oldPaths.collect(roots, read.incoming(), capture);
     ImpactPaths newPaths = oldPaths;
     if (before != after) {
       newPaths = new ImpactPaths(after, scope, permissions);
-      newPaths.collect(roots, after.incoming);
+      newPaths.collect(roots, after.incoming, capture);
     }
     Map<GraphRef, Set<String>> combined = new TreeMap<>();
     oldPaths.paths().forEach((ref, paths) -> combined.put(ref, new HashSet<>(paths)));
@@ -199,7 +205,9 @@ public class ImpactService {
             before.model.version(),
             System.currentTimeMillis(),
             !oldPaths.incomplete() && !newPaths.incomplete() && read.reason().isBlank(),
-            List.copyOf(items));
+            List.copyOf(items),
+            oldPaths.network(),
+            before != after ? newPaths.network() : null);
     return new Plan(preview, before, after, oldPaths, newPaths, refs);
   }
 
@@ -237,7 +245,7 @@ public class ImpactService {
   }
 
   public List<ImpactResult> validate(Scope scope, ImpactValidation request) {
-    Plan plan = plan(scope, request.target());
+    Plan plan = plan(scope, request.target(), false);
     if (!plan.preview().previewId().equals(request.previewId())) {
       throw conflict();
     }

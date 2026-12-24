@@ -108,7 +108,13 @@ export function fieldGraph(fields: FieldTrace[], metrics: MetricTrace[], technic
 
 // 分别向上、向下遍历。不能从共同结果折返到无关的兄弟节点。
 export function tracePath(nodes: TraceNode[], id: string) {
-  const path = new Set([id])
+  const { upstream, downstream } = fieldRelations(nodes, id)
+  return new Set([id, ...upstream, ...downstream])
+}
+
+export function fieldRelations(nodes: TraceNode[], id: string) {
+  const sources = new Set<string>()
+  const consumers = new Set<string>()
   for (const upstream of [true, false]) {
     const queue = [id]
     const seen = new Set(queue)
@@ -120,9 +126,10 @@ export function tracePath(nodes: TraceNode[], id: string) {
         if (!seen.has(key)) {
           queue.push(key)
           seen.add(key)
-          path.add(key)
+          if (upstream) sources.add(key)
+          else consumers.add(key)
         }
     }
   }
-  return path
+  return { upstream: sources, downstream: consumers }
 }

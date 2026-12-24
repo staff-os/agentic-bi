@@ -1,3 +1,4 @@
+import { ImpactGraph } from '../ImpactGraph'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import { dashboardLink } from '../../lib/dashboardView'
@@ -40,6 +41,12 @@ export function DelayImpactPanel({ datasetKey }: { datasetKey: string }) {
             只列出你有权查看的内容。其他人的告警、订阅和经营报告需由管理员查看。
             {!impact.complete && '部分引用无法确认，结果可能不完整。'}
           </p>
+          {impact.pendingGraph && impact.pendingGraph.nodes.length > 0 && (
+            <>
+              <p>下图仅展示已启用的待发任务与这份数据的关系。</p>
+              <ImpactGraph current={impact.pendingGraph} />
+            </>
+          )}
           <h4>待发送（{impact.runs.length}）</h4>
           {impact.runs.length === 0 ? (
             <p>没有使用这份数据的待发内容。</p>
