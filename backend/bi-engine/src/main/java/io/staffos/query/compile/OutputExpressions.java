@@ -43,7 +43,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
       Dialect dialect) {
     Map<String, String> exprs = new LinkedHashMap<>();
     for (BoundDim d : dims) {
-      exprs.put(d.column(), detail ? m + "." + d.column() : dialect.nullText());
+      exprs.put(d.column(), detail ? m + "." + d.column() : dialect.nullText(d.column()));
     }
     if (grain != null) {
       exprs.put("period", detail ? m + ".period" : dialect.nullDate());
@@ -81,6 +81,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         exprs.put(bm.column() + "_" + c + "_prev", prev);
       }
     }
+    CalculationChanges.add(q, spec, m, metrics, exprs, windows);
     if (windows.isEmpty()) {
       return new OutputExpressions(exprs, m);
     }
@@ -108,9 +109,12 @@ record OutputExpressions(Map<String, String> columns, String source) {
   /** 连续 N 期变化需要恰好 N+1 个完整周期。缺一期的分组取不到最早一期的值，不会被误判。 */
   private static void streaks(SemanticQuery q, ResolvedTime time, @Nullable String grain) {
     for (Derived d : q.derived()) {
-      Calculation c = Calculation.parse(d.expr());
+      Calculation c = Ratio.matches(d.expr()) ? null : Calculation.parse(d.expr());
       if (c == null || !c.kind().streak()) {
         continue;
+      }
+      if (time.only() != null) {
+        throw new BiException(ErrorCode.INVALID_QUERY, "连续变化按完整周期比较，不能只看工作日或节假日");
       }
       java.time.LocalDate end = time.end().plusDays(1);
       java.time.LocalDate start =
@@ -154,12 +158,17 @@ record OutputExpressions(Map<String, String> columns, String source) {
         throw new BiException(
             ErrorCode.INVALID_QUERY, "derived name " + d.name() + " is invalid or taken");
       }
+      Ratio ratio = Ratio.parse(d.expr(), metrics);
+      if (ratio != null) {
+        exprs.put(d.name(), ratio.sql(m, ""));
+        continue;
+      }
       Calculation c = Calculation.parse(d.expr());
       if (c == null) {
         exprs.put(d.name(), new ExpressionCompiler(d.expr(), atomic, m).compile());
         continue;
       }
-      BoundMetric bm = metric(c, metrics);
+      BoundMetric bm = metric(c.metric(), metrics);
       check(c, bm, rows.byPeriod());
       if (c.kind().streak()) {
         if (!rows.detail()) {
@@ -178,48 +187,30 @@ record OutputExpressions(Map<String, String> columns, String source) {
         windows.putAll(
             c.windows(value, rows.perPeriod() ? "PARTITION BY " + m + ".period" : "", bm.column()));
       }
-      long days = time.end().toEpochDay() - time.start().toEpochDay() + 1;
-      exprs.put(d.name(), c.sql(value, m, bm.column(), days, than(c, bm, metrics, m, rows)));
+      long days = Math.max(1, time.period().days());
+      exprs.put(d.name(), c.sql(value, m, bm.column(), days, than(c, bm, m, rows)));
     }
   }
 
-  private static String than(
-      Calculation c, BoundMetric bm, List<BoundMetric> metrics, String m, Rows rows) {
-    if (c.kind() == Calculation.Kind.RATIO) {
-      BoundMetric other =
-          metric(new Calculation(c.kind(), String.valueOf(c.other()), null), metrics);
-      if (!comparable(bm.metric().unit(), other.metric().unit())) {
-        throw new BiException(
-            ErrorCode.INVALID_QUERY, "「" + bm.label() + "」和「" + other.label() + "」的单位数量级不同，不能直接相除");
-      }
-      return MetricBinding.value(other, m, "");
+  private static String than(Calculation c, BoundMetric bm, String m, Rows rows) {
+    if (c.kind() != Calculation.Kind.DELTA) {
+      return "";
     }
-    if (c.kind() == Calculation.Kind.DELTA) {
-      String compared = rows.compared();
-      if (compared == null) {
-        throw new BiException(ErrorCode.INVALID_QUERY, "变化量需要一个对比时期");
-      }
-      return MetricBinding.value(bm, m, compared);
+    String compared = rows.compared();
+    if (compared == null) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "变化量需要且只能指定一种对比方式");
     }
-    return "";
-  }
-
-  /** 「万元」除以「元」会差一万倍。单位本身不同（元和度）可以相除。 */
-  static boolean comparable(String one, String other) {
-    String scale = "^[十百千万亿]+";
-    return one.strip().equals(other.strip())
-        || !one.strip().replaceFirst(scale, "").equals(other.strip().replaceFirst(scale, ""));
+    return MetricBinding.value(bm, m, compared);
   }
 
   /** The metric a calculation is over, by key or display name. */
-  static BoundMetric metric(Calculation c, List<BoundMetric> metrics) {
+  static BoundMetric metric(String name, List<BoundMetric> metrics) {
     return metrics.stream()
-        .filter(bm -> bm.column().equals(c.metric()) || bm.label().equals(c.metric()))
+        .filter(bm -> bm.column().equals(name) || bm.label().equals(name))
         .findFirst()
         .orElseThrow(() ->
             new BiException(
-                ErrorCode.INVALID_QUERY,
-                "derived: '" + c.metric() + "' is not a metric of this query"));
+                ErrorCode.INVALID_QUERY, "derived: '" + name + "' is not a metric of this query"));
   }
 
   /** 比率不能相加，占比、日均和平均值对它没有意义；期末值沿时间也不能相加。 */
@@ -231,7 +222,7 @@ record OutputExpressions(Map<String, String> columns, String source) {
         switch (c.kind()) {
           case SHARE, VS_AVERAGE -> sums;
           case DAILY -> sums && a == Additivity.ADDITIVE;
-          case RANK_TOP, RATIO, FALLS, RISES, DELTA -> true;
+          case RANK_TOP, RANK_BOTTOM, FALLS, RISES, DELTA -> true;
         };
     if (!ok) {
       throw new BiException(
@@ -248,16 +239,25 @@ record OutputExpressions(Map<String, String> columns, String source) {
   static void warn(SemanticQuery q, List<String> warnings) {
     boolean across =
         q.derived().stream()
+            .filter(d -> !Ratio.matches(d.expr()))
             .map(d -> Calculation.parse(d.expr()))
-            .filter(java.util.Objects::nonNull)
-            .map(Calculation::kind)
-            .anyMatch(k ->
-                k == Calculation.Kind.SHARE
-                    || k == Calculation.Kind.VS_AVERAGE
-                    || k == Calculation.Kind.RANK_TOP);
+            .anyMatch(c -> c != null && c.kind().acrossGroups());
     if (across) {
       warnings.add("占比、平均值和排名按当前筛选条件和你有权查看的数据计算");
     }
+  }
+
+  /** 工作日和节假日的天数每期不同，合计值的对比会受影响。 */
+  static void warnDays(TimeSpec spec, ResolvedTime time, List<String> warnings) {
+    TimeSpec.TimeRange range = spec.range();
+    boolean holiday = range != null && range.lastYear() != null;
+    long days = time.period().days();
+    time.compare()
+        .forEach((compare, p) -> {
+          if ((time.only() != null || holiday && "yoy".equals(compare)) && p.days() != days) {
+            warnings.add("本期 " + days + " 天，对比期 " + p.days() + " 天，天数不同会影响合计值的对比");
+          }
+        });
   }
 
   /** Metric names usable in expressions: column keys and display aliases. */

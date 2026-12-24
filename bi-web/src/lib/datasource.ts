@@ -125,6 +125,15 @@ export interface SnapshotRefreshView {
   message?: string | null
   failures: number
   lastSuccessAt?: string | null
+  /** Only for snapshots that merge changes instead of being replaced. */
+  merge?: {
+    rows: number
+    changed: number
+    fullAt: string
+    nextFullAt: string
+    /** Rows the last full check had to fix. */
+    corrected: number
+  } | null
 }
 
 export interface DataSourceView {
@@ -225,6 +234,8 @@ export type FormErrors = Partial<Record<keyof FormState, string>>
 
 const KEY = /^[a-z][a-z0-9_]{1,39}$/
 const NAME = /^[A-Za-z0-9_$-]{1,64}$/
+/** Oracle service names usually carry a domain. */
+const SERVICE = /^[A-Za-z0-9_$]([A-Za-z0-9_$.-]{0,126}[A-Za-z0-9_$])?$/
 
 export const STATUS_LABEL: Record<SourceStatus, string> = {
   OK: '可用',
@@ -260,10 +271,19 @@ export function actionLabel(action: string): string {
 /** What a type's card says below its name. */
 export function typeNote(t: TypeView): string {
   if (t.direct) return t.versions || '可用'
-  return t.snapshots?.length ? '导入快照' : '待管理员配置快照'
+  if (t.snapshots?.length) return '导入快照'
+  // The platform cannot ship Oracle's driver.
+  return t.type === 'ORACLE' ? '待管理员安装驱动' : '待管理员配置快照'
+}
+
+/** What the field naming the database asks for. */
+export function databaseLabel(t: TypeView): string {
+  if (t.type === 'ORACLE') return '服务名'
+  return t.needsHost ? '数据库' : '内存库名称'
 }
 
 export function schemaHint(t: TypeView): string {
+  if (t.type === 'ORACLE') return '表所在的 Schema，留空时使用账号同名的 Schema'
   const byDefault = `默认 ${t.defaultSchema ?? ''}`
   return t.type === 'SQLSERVER' ? `${byDefault}，须与账号的默认 Schema 一致` : byDefault
 }
@@ -362,7 +382,11 @@ export function validateForm(form: FormState, type: TypeView, editing: boolean):
     const port = Number(form.port)
     if (!Number.isInteger(port) || port < 1 || port > 65535) e.port = '端口必须在 1 到 65535 之间'
   }
-  if (!NAME.test(form.database.trim())) e.database = '请填写数据库名（字母、数字、_ $ -）'
+  if (type.type === 'ORACLE') {
+    if (!SERVICE.test(form.database.trim())) e.database = '请填写服务名（字母、数字、_ $ . -）'
+  } else if (!NAME.test(form.database.trim())) {
+    e.database = '请填写数据库名（字母、数字、_ $ -）'
+  }
   if (type.supportsSchema && form.schema.trim() && !NAME.test(form.schema.trim())) {
     e.schema = 'Schema 只能包含字母、数字、_ $ -'
   }
@@ -454,6 +478,17 @@ export function refreshScheduleText(r: SnapshotRefreshView): string {
   if (r.everySeconds <= 0) return '未开启定时刷新，由部署配置管理'
   return (
     `${everyText(r.everySeconds)}自动刷新` + (r.nextAt ? ` · 下次 ${formatTime(r.nextAt)}` : '')
+  )
+}
+
+/** What incremental merging did, and how far it can be trusted. */
+export function mergeText(m: NonNullable<SnapshotRefreshView['merge']>): string {
+  const n = (value: number) => value.toLocaleString('zh-CN')
+  return (
+    `增量合并 · 共 ${n(m.rows)} 行，最近一次变化 ${n(m.changed)} 行 · ` +
+    `${formatTime(m.fullAt)} 全量核对，` +
+    (m.corrected > 0 ? `修正了增量漏掉的 ${n(m.corrected)} 行` : '没有遗漏') +
+    ` · ${formatTime(m.nextFullAt)} 后再次核对`
   )
 }
 

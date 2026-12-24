@@ -116,11 +116,14 @@ record HintCases(
             false,
             false,
             null,
+            null,
+            null,
+            null,
             null);
     Map<String, List<String>> only =
         "east".equals(actor) && by.contains("area") ? Map.of("area", List.of("华东")) : null;
     return new Question(
-        id, "词义", positive, actor, null, limits(), null, answer, null, null, null, null, only,
+        id, "词义", positive, actor, null, limits(), null, answer, null, null, null, null, null, only,
         null);
   }
 

@@ -4,6 +4,7 @@ import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
 import io.staffos.query.QueryService;
+import io.staffos.query.acl.ExportGuard;
 import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.result.QueryResult;
@@ -27,8 +28,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class QueryController {
   private final QueryService queries;
   private final SqlGateway gateway;
+  private final ExportGuard exports;
 
-  public QueryController(QueryService queries, SqlGateway gateway) {
+  public QueryController(QueryService queries, SqlGateway gateway, ExportGuard exports) {
+    this.exports = exports;
     this.queries = queries;
     this.gateway = gateway;
   }
@@ -75,13 +78,17 @@ public class QueryController {
   @Audited("result.read")
   @GetMapping("/results/{id}")
   public ResultStore.Stored result(@PathVariable String id) {
-    return queries.result(id, CurrentScope.get());
+    ResultStore.Stored s = queries.stored(id, CurrentScope.get());
+    // 整份结果可以直接保存，按导出处理
+    exports.check(s.lineage(), CurrentScope.get());
+    return s;
   }
 
   @Audited("result.download")
   @GetMapping(path = "/results/{id}/csv", produces = "text/csv")
   public ResponseEntity<String> csv(@PathVariable String id) {
-    ResultStore.Stored s = queries.result(id, CurrentScope.get());
+    ResultStore.Stored s = queries.stored(id, CurrentScope.get());
+    exports.check(s.lineage(), CurrentScope.get());
     List<String> cols = s.rows().isEmpty() ? List.of() : List.copyOf(s.rows().get(0).keySet());
     StringBuilder sb =
         new StringBuilder(

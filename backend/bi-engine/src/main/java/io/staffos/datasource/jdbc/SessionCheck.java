@@ -37,6 +37,26 @@ enum SessionCheck {
           + "，或在连接设置中改填账号的默认 Schema";
     }
   },
+  ORACLE {
+    @Override
+    void verify(Connection c, ConnectionSettings s) throws SQLException {
+      try (Statement st = c.createStatement()) {
+        st.setQueryTimeout(5);
+        st.execute(initSql(s));
+      } catch (SQLException e) {
+        if (e.getErrorCode() == ErrorClassifier.ORACLE_NO_SUCH_SCHEMA) {
+          throw new SQLException("Schema " + s.schema() + " 不存在", e.getSQLState(), e);
+        }
+        throw e;
+      }
+    }
+
+    @Override
+    String initSql(ConnectionSettings s) {
+      // Schema 已通过名称校验，测试和池中新建连接均指定同一模式。
+      return "ALTER SESSION SET CURRENT_SCHEMA = \"" + s.schema() + "\"";
+    }
+  },
   CLICKHOUSE {
     @Override
     void verify(Connection c, ConnectionSettings s) throws SQLException {

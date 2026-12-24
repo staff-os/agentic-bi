@@ -6,10 +6,14 @@ import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.FieldFilter;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricExpression;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -25,11 +29,12 @@ final class DefinitionCheck {
 
   private DefinitionCheck() {}
 
-  static void identity(SemanticModel m, MetricChangeStore store, String key, String name) {
+  static void identity(
+      SemanticModel m, MetricChangeStore store, String key, String name, String tenant) {
     if (!KEY.matcher(key).matches()) {
       throw invalid("标识只能用小写字母开头，包含小写字母、数字和下划线，2–63 个字符");
     }
-    if (m.metric(key).isPresent() || store.composite(key).isPresent()) {
+    if (m.unfiltered().metric(key).isPresent() || store.composite(key).isPresent()) {
       throw invalid("已有标识为 " + key + " 的指标");
     }
     if (name.isEmpty() || name.length() > 50) {
@@ -41,7 +46,9 @@ final class DefinitionCheck {
           taken.add(x.name());
           taken.addAll(x.synonyms());
         });
-    store.composites().forEach(x -> taken.add(x.name()));
+    store.composites().stream()
+        .filter(x -> x.tenant() == null || tenant.equals(x.tenant()))
+        .forEach(x -> taken.add(x.name()));
     if (taken.contains(name)) {
       throw invalid("名称「" + name + "」已被其他指标使用");
     }
@@ -144,5 +151,28 @@ final class DefinitionCheck {
 
   static BiException invalid(String message) {
     return new BiException(ErrorCode.INVALID_REQUEST, message);
+  }
+
+  /** Checks a new definition of a metric against the kind of metric it is. */
+  static void change(SemanticModel m, Metric metric, String dataset, Definition d) {
+    if (metric.type() == MetricType.COMPOSITE) {
+      if (!d.composite()) {
+        throw invalid("复合指标只能修改表达式");
+      }
+      List<String> inputs;
+      try {
+        inputs = MetricExpression.metrics(String.valueOf(d.expression()));
+      } catch (IllegalArgumentException e) {
+        throw invalid(String.valueOf(e.getMessage()));
+      }
+      for (String in : inputs) {
+        if (m.metric(in).filter(x -> x.type() == MetricType.ATOMIC).isEmpty()) {
+          throw invalid("表达式里的 " + in + " 不是原子指标");
+        }
+      }
+      return;
+    }
+    Dataset ds = m.dataset(dataset).orElseThrow(() -> invalid("指标的来源数据集 " + dataset + " 不存在"));
+    atomic(d, ds);
   }
 }

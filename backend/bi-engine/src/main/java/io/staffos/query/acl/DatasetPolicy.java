@@ -14,19 +14,32 @@ import org.jspecify.annotations.Nullable;
  * @param rowsEnabled whether the row rules apply
  * @param unmatched what users that no rule targets see
  * @param exempt users and groups the row rules do not restrict
- * @param rules row rules; a user sees the union of the rows of every rule that targets them
+ * @param rules row rules; a user sees the union of the rows of every granting rule that targets
+ *     them, narrowed by every restricting rule that does
  * @param columns fields shown masked, instead of denied, to users below their sensitivity
+ * @param exportLevel 可以导出的最高字段密级，空表示不限制
  */
 public record DatasetPolicy(
     boolean rowsEnabled,
     Unmatched unmatched,
     Targets exempt,
     List<RowRule> rules,
-    List<ColumnMask> columns) {
+    List<ColumnMask> columns,
+    @Nullable Integer exportLevel) {
 
   /** A policy that changes nothing. */
   public static final DatasetPolicy OPEN =
       new DatasetPolicy(false, Unmatched.NONE, Targets.NOBODY, List.of(), List.of());
+
+  /** 不限制导出密级的设置。 */
+  public DatasetPolicy(
+      boolean rowsEnabled,
+      Unmatched unmatched,
+      Targets exempt,
+      List<RowRule> rules,
+      List<ColumnMask> columns) {
+    this(rowsEnabled, unmatched, exempt, rules, columns, null);
+  }
 
   public DatasetPolicy {
     unmatched = unmatched == null ? Unmatched.NONE : unmatched;
@@ -96,15 +109,24 @@ public record DatasetPolicy(
   }
 
   /**
-   * A row rule: its targets see the rows that meet every condition.
+   * A row rule: its targets see the rows that meet every condition, or only those rows when the
+   * rule restricts.
    *
    * @param id stable id within the dataset
    * @param name display name
    * @param targets who the rule applies to
    * @param conditions conditions, all of which must hold
+   * @param mode 放行还是限制，空表示放行
    */
-  public record RowRule(String id, String name, Targets targets, List<RowCondition> conditions) {
+  public record RowRule(
+      String id, String name, Targets targets, List<RowCondition> conditions, RuleMode mode) {
+    /** 放行规则。 */
+    public RowRule(String id, String name, Targets targets, List<RowCondition> conditions) {
+      this(id, name, targets, conditions, RuleMode.GRANT);
+    }
+
     public RowRule {
+      mode = mode == null ? RuleMode.GRANT : mode;
       id = id == null ? "" : id;
       name = name == null ? "" : name;
       targets = targets == null ? Targets.NOBODY : targets;
@@ -112,22 +134,44 @@ public record DatasetPolicy(
     }
   }
 
+  /** 规则之间的组合方式。 */
+  public enum RuleMode {
+    /** 放行：命中的各条规则取并集。 */
+    GRANT,
+    /** 限制：命中的每一条都必须满足，不能单独放行数据。 */
+    RESTRICT
+  }
+
   /**
    * A condition on one dataset field: its value is one of the fixed values, or one of the user's
-   * values of an attribute.
+   * values of an attribute. An excluding condition holds for every other value.
    *
    * @param field dataset field key
    * @param values fixed values, or null when the condition uses an attribute
    * @param attribute user attribute name, or null when the condition uses fixed values
+   * @param excluded 为 true 时取值不在其中才满足，空表示 false
    */
   public record RowCondition(
-      String field, @Nullable List<String> values, @Nullable String attribute) {
+      String field,
+      @Nullable List<String> values,
+      @Nullable String attribute,
+      @Nullable Boolean excluded) {
+    /** 取值在其中才满足的条件。 */
+    public RowCondition(String field, @Nullable List<String> values, @Nullable String attribute) {
+      this(field, values, attribute, null);
+    }
+
     public RowCondition {
       values = values == null ? null : List.copyOf(values);
     }
 
-    /** The values the condition allows for this user. */
-    public List<String> allowed(Scope scope) {
+    /** 是否为排除条件。 */
+    public boolean excludes() {
+      return Boolean.TRUE.equals(excluded);
+    }
+
+    /** The values the condition names for this user, allowed or excluded. */
+    public List<String> named(Scope scope) {
       String attr = attribute;
       if (attr != null) {
         return scope.attribute(attr);

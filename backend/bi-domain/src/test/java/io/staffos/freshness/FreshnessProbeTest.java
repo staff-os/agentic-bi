@@ -54,6 +54,32 @@ class FreshnessProbeTest {
     assertThatThrownBy(() -> FreshnessProbe.toDate("soon", ZONE)).hasMessageContaining("不是日期");
   }
 
+  @Test
+  void aPartitionColumnReplacesTheTimeField() {
+    assertThat(FreshnessProbe.sql(FreshnessFixture.dataset("T+1 06:00 @part_day")))
+        .contains("SELECT MAX(f.part_day) AS latest FROM fct f");
+    assertThat(FreshnessProbe.toDate("2026121423", ZONE)).isEqualTo(D);
+  }
+
+  @Test
+  void readsHoursFromTimesAndHourlyPartitions() {
+    LocalDateTime nine = D.atTime(9, 0);
+    assertThat(FreshnessProbe.toHour(null, ZONE)).isNull();
+    assertThat(FreshnessProbe.toHour(D.atTime(9, 45), ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour("2026-12-14T09:45", ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour("2026-12-14 09:45:10.5", ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour("2026-12-14 09", ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour(2026121409, ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour("20261214094510", ZONE)).isEqualTo(nine);
+    assertThat(FreshnessProbe.toHour(D.atTime(1, 0).toInstant(ZoneOffset.UTC), ZONE))
+        .isEqualTo(nine);
+    assertThatThrownBy(() -> FreshnessProbe.toHour("2026-12-14", ZONE))
+        .hasMessageContaining("没有精确到小时");
+    assertThatThrownBy(() -> FreshnessProbe.toHour(20261214, ZONE)).hasMessageContaining("没有精确到小时");
+    assertThatThrownBy(() -> FreshnessProbe.toHour("2026121499", ZONE))
+        .hasMessageContaining("不是时间");
+  }
+
   private static Dataset withTime(Dataset ds, String timeField) {
     List<DatasetField> fields = new ArrayList<>(ds.fields());
     fields.add(new DatasetField("nope_x", "f.x", "date", SemanticType.TIME, 0, null, ""));

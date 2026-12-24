@@ -32,13 +32,15 @@ import org.jspecify.annotations.Nullable;
  * @param n count for {@code last_n_*} ranges
  * @param grain time grain for trends
  * @param compare wow, mom, yoy or dod
- * @param calc {@link #SHARE} or {@link #DAILY}, calculated from every metric; null for plain
- *     figures
+ * @param calc {@link #SHARE} or {@link #DAILY}, calculated from every metric, or {@link #RATIO},
+ *     the first of two metrics divided by the second; null for plain figures
  * @param top row limit for rankings
  * @param ascending ranking direction
+ * @param by what a ranking goes by when it is not the metric itself: {@link Threshold#CHANGE},
+ *     {@link Threshold#POINTS} or {@link #AMOUNT}, the change since the compared period
  * @param understood what was recognized, shown to the user
- * @param extra requirements beyond the plain conditions: 或者, limits on single records, 比值, 连续变化,
- *     ranking by change and details
+ * @param extra requirements beyond the plain conditions: 或者, limits on single records, 连续变化 and
+ *     details
  */
 public record QuestionFrame(
     List<String> metrics,
@@ -54,6 +56,7 @@ public record QuestionFrame(
     @Nullable String calc,
     @Nullable Integer top,
     boolean ascending,
+    @Nullable String by,
     List<String> understood,
     Extra extra) {
 
@@ -63,16 +66,34 @@ public record QuestionFrame(
   /** The average per calendar day. */
   static final String DAILY = "daily";
 
+  /** The change in the metric's own unit; only a ranking can go by it. */
+  static final String AMOUNT = "amount";
+
+  /** The first metric divided by the second. */
+  static final String RATIO = "ratio";
+
+  /** The result column of a {@link #RATIO}; limits on it use this name in place of a metric. */
+  static final String RATIO_COLUMN = "metric_ratio";
+
   public QuestionFrame {
     metrics = io.staffos.common.Copies.list(metrics);
     dimensions = io.staffos.common.Copies.list(dimensions);
     filters = io.staffos.common.Copies.map(filters);
     excluded = io.staffos.common.Copies.map(excluded);
+    String kept = RATIO.equals(calc) && metrics.size() != 2 ? null : calc;
+    calc = kept;
+    if (by != null
+        && (compare == null || Threshold.SHARE_POINTS.equals(by) && !SHARE.equals(kept))) {
+      // 不再对比后，按变化的排名也不成立，不能悄悄改成按指标值排名。
+      top = null;
+      ascending = false;
+    }
+    by = top == null ? null : by;
     // 去掉对比或占比后，针对它们的数值条件也不再成立。
     thresholds =
         thresholds.stream()
             .filter(t -> compare != null || !t.ofChange())
-            .filter(t -> t.fits(calc))
+            .filter(t -> t.fits(kept))
             .toList();
     understood = io.staffos.common.Copies.list(understood);
     // 去掉它们依赖的条件后，这些要求也不再成立。
@@ -80,10 +101,9 @@ public record QuestionFrame(
         new Extra(
             extra.either() && filters.size() == 2,
             extra.rows(),
-            extra.ratio() && metrics.size() == 2,
             metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
-            compare != null && !dimensions.isEmpty() ? extra.ranked() : null,
-            extra.detail());
+            extra.detail(),
+            extra.days());
   }
 
   /** Every dimension the figures are limited by. */
@@ -109,7 +129,7 @@ public record QuestionFrame(
         excluded,
         dimensions.isEmpty() && grain == null
             ? List.of()
-            : thresholds.stream().filter(t -> metrics.contains(t.metric())).toList(),
+            : thresholds.stream().filter(t -> t.on(metrics)).toList(),
         dates,
         range,
         n,
@@ -118,6 +138,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of(),
         extra);
   }
@@ -138,6 +159,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of(),
         extra);
   }
@@ -158,6 +180,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of(),
         extra);
   }
@@ -178,6 +201,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of(),
         extra);
   }
@@ -198,6 +222,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         List.of(),
         extra);
   }
@@ -218,8 +243,20 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         understood,
         extra);
+  }
+
+  /** Whether the period is 近 N 天、周、月 with several of them. */
+  public boolean rolling() {
+    return TimePhrases.rolling(range, n);
+  }
+
+  /** The period the question asked for, or null when it named none. */
+  public TimeSpec.@Nullable TimeRange asked() {
+    TimeSpec time = toQuery().time();
+    return time == null ? null : time.range();
   }
 
   /** The filters as an semq/v1 filter tree, or null. */
@@ -258,24 +295,21 @@ public record QuestionFrame(
       return listed(detail);
     }
     TimeSpec time =
-        range == null && dates == null && grain == null && compare == null
+        range == null && dates == null && grain == null && compare == null && extra.days() == null
             ? null
             : new TimeSpec(
                 null,
                 grain,
                 dates != null
-                    ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                    ? dates.range()
                     : range == null ? null : TimeSpec.TimeRange.relative(range, n),
                 compare == null ? List.of() : List.of(compare),
                 null,
-                null);
+                null,
+                extra.days());
     List<OrderBy> order = new ArrayList<>();
-    if (extra.ranked() != null) {
-      order.add(new OrderBy(changeColumn(), !ascending));
-    } else if (extra.ratio() && grain == null && !dimensions.isEmpty()) {
-      order.add(new OrderBy(Extra.RATIO, !ascending));
-    } else if (top != null) {
-      order.add(new OrderBy(metrics.get(0), !ascending));
+    if (top != null) {
+      order.add(new OrderBy(ranking(), !ascending));
     } else if (grain == null) {
       ordered().ifPresent(order::add);
     }
@@ -307,11 +341,12 @@ public record QuestionFrame(
             null,
             "day",
             dates != null
-                ? TimeSpec.TimeRange.absolute(dates.start(), dates.end())
+                ? dates.range()
                 : range == null ? null : TimeSpec.TimeRange.relative(range, n),
             List.of(),
             null,
-            null),
+            null,
+            extra.days()),
         List.of(
             top == null ? new OrderBy("period", true) : new OrderBy(detail.measure(), !ascending)),
         top,
@@ -325,45 +360,56 @@ public record QuestionFrame(
     if (streak != null) {
       out.add(FilterNode.leaf(streak.column(metrics.getFirst()), "eq", 1));
     }
-    if (extra.ranked() != null) {
-      // 「下降最多」只列出确实下降的分组。
-      out.add(FilterNode.leaf(changeColumn(), ascending ? "lt" : "gt", 0));
-    }
     return out;
   }
 
-  private String changeColumn() {
-    String metric = metrics.getFirst();
-    return Extra.BY_AMOUNT.equals(extra.ranked())
-        ? metric + "_delta"
-        : Extra.BY_RATE.equals(extra.ranked())
-            ? metric + "_" + compare
-            : metric + "_" + compare + "_diff";
+  /** What a change is about: the ratio when there is one, else the first metric. */
+  String changing() {
+    return RATIO.equals(calc) ? RATIO_COLUMN : metrics.getFirst();
   }
 
-  /** The calculated columns: 占比 or 日均 of every metric, and what the limits are on. */
+  /** The column a ranking goes by. */
+  private String ranking() {
+    if (AMOUNT.equals(by)) {
+      return amount(metrics.getFirst()).name();
+    }
+    if (by != null) {
+      return new Threshold(changing(), "lt", java.math.BigDecimal.ZERO, by).column(compare);
+    }
+    return changing();
+  }
+
+  private static Derived amount(String metric) {
+    return new Derived(metric + "_delta", "delta(" + metric + ")");
+  }
+
+  /** The column of the first metric divided by the second. */
+  private static Derived ratio(List<String> metrics) {
+    return new Derived(
+        RATIO_COLUMN, "ratio(" + metrics.getFirst() + ", " + metrics.getLast() + ")");
+  }
+
+  /** The calculated columns: 占比 or 日均 of every metric, or their ratio, and what limits are on. */
   public List<Derived> derived() {
     Set<Derived> out = new LinkedHashSet<>();
-    if (calc != null) {
+    if (RATIO.equals(calc)) {
+      out.add(ratio(metrics));
+    } else if (calc != null) {
       metrics.forEach(m -> out.add(Threshold.derived(m, calc)));
     }
-    thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
-    if (extra.ratio()) {
-      out.add(
-          new Derived(Extra.RATIO, "ratio(" + metrics.getFirst() + ", " + metrics.getLast() + ")"));
+    if (AMOUNT.equals(by)) {
+      out.add(amount(metrics.getFirst()));
     }
+    thresholds.stream().map(Threshold::derived).filter(Objects::nonNull).forEach(out::add);
     Extra.Streak streak = extra.streak();
     if (streak != null) {
       String metric = metrics.getFirst();
       out.add(new Derived(streak.column(metric), streak.expr(metric)));
     }
-    if (Extra.BY_AMOUNT.equals(extra.ranked())) {
-      out.add(new Derived(changeColumn(), "delta(" + metrics.getFirst() + ")"));
-    }
     return List.copyOf(out);
   }
 
-  /** 占比从大到小看，按变化筛选时变化最大的在前。 */
+  /** 占比和比例从大到小看，按变化筛选时变化最大的在前。 */
   private Optional<OrderBy> ordered() {
     if (dimensions.isEmpty()) {
       return Optional.empty();
@@ -373,8 +419,12 @@ public record QuestionFrame(
         return Optional.of(new OrderBy(t.column(compare), t.op().startsWith("g")));
       }
     }
-    boolean sized = SHARE.equals(calc) || thresholds.stream().anyMatch(t -> t.derived() != null);
-    return sized ? Optional.of(new OrderBy(metrics.getFirst(), true)) : Optional.empty();
+    boolean sized =
+        SHARE.equals(calc)
+            || RATIO.equals(calc)
+            || thresholds.stream().anyMatch(t -> t.derived() != null);
+    boolean lowest = thresholds.stream().anyMatch(t -> Threshold.RANK_BOTTOM.equals(t.kind()));
+    return sized ? Optional.of(new OrderBy(ranking(), !lowest)) : Optional.empty();
   }
 
   /** The same frame with another description. */
@@ -393,6 +443,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         text,
         extra);
   }
@@ -413,6 +464,7 @@ public record QuestionFrame(
         calc,
         top,
         ascending,
+        by,
         understood,
         extra);
   }
@@ -432,6 +484,18 @@ public record QuestionFrame(
     if (dates != null) {
       m.put("start", dates.start().toString());
       m.put("end", dates.end().toString());
+      Dates.Holiday holiday = dates.holiday();
+      if (holiday != null) {
+        Map<String, Object> h = new LinkedHashMap<>();
+        h.put("name", holiday.name());
+        h.put("year", holiday.year());
+        Dates before = holiday.lastYear();
+        if (before != null) {
+          h.put("start", before.start().toString());
+          h.put("end", before.end().toString());
+        }
+        m.put("holiday", h);
+      }
     }
     if (range != null) {
       m.put("range", range);
@@ -452,6 +516,9 @@ public record QuestionFrame(
       m.put("top", top);
     }
     m.put("ascending", ascending);
+    if (by != null) {
+      m.put("by", by);
+    }
     if (!extra.none()) {
       m.put("extra", extra.toMap());
     }
@@ -463,24 +530,50 @@ public record QuestionFrame(
     if (!(raw instanceof Map<?, ?> m) || !(m.get("metrics") instanceof List<?> ms)) {
       return null;
     }
+    // 合并前的会话把比例和变化排名存在 extra 里。
+    Map<?, ?> old = m.get("extra") instanceof Map<?, ?> x ? x : Map.of();
+    String by = m.get("by") instanceof String b ? b : Extra.oldRanking(old.get("ranked"));
+    boolean ascending = Boolean.TRUE.equals(m.get("ascending"));
+    List<Threshold> thresholds = new ArrayList<>(Threshold.fromMaps(m.get("thresholds")));
+    if (old.get("ranked") != null) {
+      thresholds.add(
+          Change.moved(
+              String.valueOf(ms.getFirst()),
+              Threshold.POINTS.equals(by) ? Threshold.POINTS : Threshold.CHANGE,
+              ascending));
+    }
     return new QuestionFrame(
         strings(ms),
         strings(m.get("dimensions")),
         values(m.get("filters")),
         values(m.get("excluded")),
-        Threshold.fromMaps(m.get("thresholds")),
+        thresholds,
         m.get("start") instanceof String s && m.get("end") instanceof String e
-            ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
+            ? new Dates(LocalDate.parse(s), LocalDate.parse(e), holiday(m.get("holiday")))
             : null,
         m.get("range") instanceof String r ? r : null,
-        m.get("n") instanceof Number x ? Integer.valueOf(x.intValue()) : null,
+        m.get("n") instanceof Number c ? Integer.valueOf(c.intValue()) : null,
         m.get("grain") instanceof String g ? g : null,
         m.get("compare") instanceof String c ? c : null,
-        m.get("calc") instanceof String k ? k : null,
+        m.get("calc") instanceof String k
+            ? k
+            : Boolean.TRUE.equals(old.get("ratio")) ? RATIO : null,
         m.get("top") instanceof Number t ? Integer.valueOf(t.intValue()) : null,
-        Boolean.TRUE.equals(m.get("ascending")),
+        ascending,
+        by,
         List.of(),
         Extra.fromMap(m.get("extra")));
+  }
+
+  private static Dates.@Nullable Holiday holiday(@Nullable Object raw) {
+    return raw instanceof Map<?, ?> h && h.get("year") instanceof Number year
+        ? new Dates.Holiday(
+            String.valueOf(h.get("name")),
+            year.intValue(),
+            h.get("start") instanceof String s && h.get("end") instanceof String e
+                ? new Dates(LocalDate.parse(s), LocalDate.parse(e))
+                : null)
+        : null;
   }
 
   private static Map<String, List<String>> values(@Nullable Object raw) {
@@ -542,9 +635,34 @@ public record QuestionFrame(
 
   /** The calculation a query does for all of its metrics, or null. */
   private static @Nullable String calc(SemanticQuery q) {
+    if (q.metrics().size() == 2
+        && q.derived().contains(ratio(q.metrics().stream().map(MetricRef::metric).toList()))) {
+      return RATIO;
+    }
     for (String kind : List.of(SHARE, DAILY)) {
       if (q.metrics().stream()
           .allMatch(m -> q.derived().contains(Threshold.derived(m.metric(), kind)))) {
+        return kind;
+      }
+    }
+    return null;
+  }
+
+  /** What a query ranks by when it is the change of its first metric, or null. */
+  private static @Nullable String by(SemanticQuery q) {
+    TimeSpec time = q.time();
+    if (time == null || time.compare().isEmpty() || q.orderBy().isEmpty() || q.limit() == null) {
+      return null;
+    }
+    String field = q.orderBy().getFirst().field();
+    String metric = q.metrics().getFirst().metric();
+    if (field.equals(amount(metric).name()) && q.derived().contains(amount(metric))) {
+      return AMOUNT;
+    }
+    String changing = RATIO.equals(calc(q)) ? RATIO_COLUMN : metric;
+    for (String kind : List.of(Threshold.CHANGE, Threshold.POINTS, Threshold.SHARE_POINTS)) {
+      Threshold t = new Threshold(changing, "lt", java.math.BigDecimal.ZERO, kind);
+      if (field.equals(t.column(time.compare().getFirst()))) {
         return kind;
       }
     }
@@ -556,24 +674,29 @@ public record QuestionFrame(
     TimeSpec t = q.time();
     TimeSpec.TimeRange r = t == null ? null : t.range();
     List<OrderBy> order = q.orderBy();
-    boolean byMetric =
+    String by = by(q);
+    boolean ranked =
         !order.isEmpty()
-            && q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field()));
+            && (by != null
+                || (RATIO.equals(calc(q))
+                    ? order.get(0).field().equals(RATIO_COLUMN)
+                    : q.metrics().stream().anyMatch(x -> x.metric().equals(order.get(0).field()))));
     return new QuestionFrame(
         q.metrics().stream().map(MetricRef::metric).toList(),
         q.dimensions().stream().map(DimensionRef::dimension).toList(),
         values(q.filters(), "eq", "in"),
         values(q.filters(), "ne", "not_in"),
         thresholds(q),
-        r == null || r.start() == null || r.end() == null ? null : new Dates(r.start(), r.end()),
+        Dates.of(r),
         r == null ? null : r.relative(),
         r == null ? null : r.n(),
         t == null ? null : t.grain(),
         t == null || t.compare().isEmpty() ? null : t.compare().get(0),
         calc(q),
-        byMetric ? q.limit() : null,
-        byMetric && !order.get(0).desc(),
+        ranked ? q.limit() : null,
+        ranked && q.limit() != null && !order.get(0).desc(),
+        by,
         understood,
-        Extra.NONE);
+        Extra.NONE.withDays(t == null ? null : t.days()));
   }
 }

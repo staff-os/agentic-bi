@@ -56,7 +56,8 @@ class EnterpriseTest {
 
   @Test
   void snapshots() throws Exception {
-    var api = new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null);
+    var api =
+        new Source("t", "x1", "接口", DataSourceType.API, url, null, "key", null, null, null, null);
     var click =
         new Source(
             "t",
@@ -67,13 +68,17 @@ class EnterpriseTest {
             "reader",
             "",
             "SELECT * FROM orders",
+            null,
+            null,
             null);
     var reader =
         new ExternalSnapshots(
             new EnterpriseProperties(List.of(api, click), List.of(), null),
             null,
             json,
-            new SnapshotDrivers("."));
+            new SnapshotDrivers(new io.staffos.datasource.jdbc.VendorDrivers(null)),
+            null,
+            java.time.Clock.systemUTC());
     response.set("[{\"name\":\"华东\",\"value\":1},{\"value\":2,\"name\":\"华南\"}]");
     assertThat(reader.load(api).rows().getLast()).containsExactly("华南", "2");
     response.set("{\"data\":[{\"amount\":123.50}]}");
@@ -102,7 +107,7 @@ class EnterpriseTest {
   }
 
   private static Source refreshing(Duration every) {
-    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every);
+    return new Source("t", "x", "接口", DataSourceType.API, "", null, null, null, every, null, null);
   }
 
   @Test
@@ -130,7 +135,7 @@ class EnterpriseTest {
     push.send("t", "alice", Channel.WEBHOOK, "周报", "增长 5%", 2, "rep_1");
     var hook = json.readTree(received.get("/hook"));
     assertThat(hook.path("link").asString()).isEqualTo("https://bi.example.com/?report=rep_1");
-    assertThat(received.get("/hook")).contains("经营周报").doesNotContain("alice", "5%");
+    assertThat(received.get("/hook")).contains("经营报告").doesNotContain("alice", "5%");
 
     // 没有访问地址时不发送缺少链接的周报
     received.clear();

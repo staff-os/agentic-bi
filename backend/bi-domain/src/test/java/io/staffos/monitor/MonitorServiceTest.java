@@ -96,6 +96,30 @@ class MonitorServiceTest {
   }
 
   @Test
+  void crosstabsKeepTheirLayoutInTheDigest() {
+    var r = fx.dashboards.create(SAM, "交叉表", null);
+    var query =
+        fx.query(
+            "{'metrics':['gmv'],'dimensions':['area','channel'],'time':{'range':{'relative':'last_week'}}}");
+    var pivot = new DashboardSpec.Pivot("area", true, false);
+    var widget =
+        new DashboardSpec.Widget(
+            "w1", "pivot", "大区交叉表", query, null, null, true, true, List.of(), pivot, null);
+    var saved =
+        fx.dashboards.save(
+            SAM,
+            r.id(),
+            r.version(),
+            new DashboardSpec(
+                "交叉表", "", new DashboardSpec.Filters(null, List.of()), List.of(widget)));
+    fx.dashboards.publish(SAM, saved.id(), saved.version());
+    service.runNow(SAM, service.create(SAM, "交叉订阅", sub(r.id(), List.of(), "sam")).item().id());
+    MessageBlock block = inbox(SAM).get(0).body().blocks().getFirst();
+    assertThat(block.columns()).startsWith("渠道").contains("华东 · GMV", "合计 · GMV");
+    assertThat(block.rows().getLast()).startsWith("合计").doesNotContain("—");
+  }
+
+  @Test
   void longTablesAndTrendsAreSummedUpFromAllTheirRows() {
     var r = fx.dashboards.create(SAM, "明细", null);
     String daily =
@@ -463,8 +487,9 @@ class MonitorServiceTest {
     service.runNow(ALICE, id);
     assertThat(service.runs(ALICE, id)).hasSize(1);
     assertThat(service.get(ALICE, id).last()).isNotNull();
-    assertThat(service.assetsUsing("gmv")).containsExactly("告警：GMV 下滑（" + id + "）");
-    assertThat(service.assetsUsing("order_cnt")).isEmpty();
+    assertThat(service.assetsUsing("gmv", MonitorFixture.TENANT))
+        .containsExactly("告警：GMV 下滑（" + id + "）");
+    assertThat(service.assetsUsing("order_cnt", MonitorFixture.TENANT)).isEmpty();
 
     service.delete(ADMIN, id);
     assertThat(service.list(ALICE, null)).isEmpty();

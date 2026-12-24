@@ -34,6 +34,16 @@ After({ tags: '@permissions' }, async function () {
       if (Object.keys(u.grantAttrs).length === 0 && u.grantClearance === null) continue
       await send(api, token, 'put', `/api/v1/permissions/users/${u.userId}/grant`, { attrs: {} })
     }
+    const exporting = await send<{ version: number; restricted: boolean }>(
+      api,
+      token,
+      'get',
+      '/api/v1/permissions/export',
+    )
+    if (exporting.restricted) {
+      const path = `/api/v1/permissions/export?version=${exporting.version}`
+      await send(api, token, 'put', path, { restricted: false })
+    }
     const datasets = await send<{ key: string }[]>(
       api,
       token,
@@ -115,6 +125,47 @@ Then(
   },
 )
 
+When('I limit exporting to {string}', async function (this: BiWorld, user: string) {
+  const panel = this.page.getByRole('region', { name: '导出权限' })
+  await panel.getByLabel('仅指定的人和平台管理员').check()
+  await panel.getByLabel('可以导出：添加用户', { exact: true }).selectOption(user)
+  await panel.getByRole('button', { name: '保存导出权限' }).click()
+})
+
+Then(
+  'exporting the dashboard should be refused with {string}',
+  async function (this: BiWorld, text: string) {
+    await this.page.getByRole('button', { name: /^导出(\s*▾)?$/ }).click()
+    await this.page.getByRole('menuitem', { name: '导出 Excel' }).click()
+    await expect(this.page.getByRole('alert').filter({ hasText: text })).toBeVisible()
+  },
+)
+
+When(
+  'I create the user group {string} for the company group {string} with the attribute {string} = {string}',
+  async function (this: BiWorld, name: string, company: string, attr: string, value: string) {
+    await this.page.getByRole('button', { name: '新建用户组' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建用户组' })
+    await dialog.getByLabel('名称', { exact: true }).fill(name)
+    await dialog.getByLabel('对应的企业用户组').fill(company)
+    await dialog.getByLabel('属性 1 名称').fill(attr)
+    await dialog.getByLabel('属性 1 取值').fill(value)
+    await dialog.getByRole('button', { name: '保存' }).click()
+    await expect(dialog).toBeHidden()
+  },
+)
+
+Then(
+  'the user {string} should be synced into {string}',
+  async function (this: BiWorld, user: string, group: string) {
+    const row = this.page
+      .getByRole('table', { name: '用户', exact: true })
+      .getByRole('row')
+      .filter({ hasText: user })
+    await expect(row.getByText(`企业同步：${group}`)).toBeVisible()
+  },
+)
+
 // ------------------------------------------------------------------ dataset rules
 
 When('I open the dataset permissions of {string}', async function (this: BiWorld, dataset: string) {
@@ -128,6 +179,32 @@ When('I open the dataset permissions of {string}', async function (this: BiWorld
 When('I turn on the dataset row permissions', async function (this: BiWorld) {
   await this.page.getByLabel('开启数据集行权限').check()
 })
+
+When('I show everyone all rows unless a rule applies', async function (this: BiWorld) {
+  await this.page.getByLabel('看到全部数据，仍受限制规则约束').check()
+})
+
+When(
+  'I add the restricting rule {string} for {string} where {string} is not {string}',
+  async function (this: BiWorld, name: string, user: string, field: string, value: string) {
+    await this.page.getByRole('button', { name: '新建规则' }).click()
+    const dialog = this.page.getByRole('dialog', { name: '新建规则' })
+    await dialog.getByLabel('规则名称').fill(name)
+    await dialog.getByLabel(/^限制：/).check()
+    await dialog.getByLabel('适用对象：添加用户', { exact: true }).selectOption(user)
+    await dialog.getByLabel('条件 1 字段').selectOption({ label: field })
+    await dialog.getByLabel('条件 1 方式').selectOption({ label: '不属于' })
+    await dialog.getByLabel('条件 1 取值').fill(value)
+    await dialog.getByRole('button', { name: '确定' }).click()
+    await expect(dialog).toBeHidden()
+    const row = this.page
+      .getByRole('table', { name: '行权限规则' })
+      .getByRole('row')
+      .filter({ hasText: name })
+    await expect(row).toContainText('限制')
+    await expect(row).toContainText(`${field} 不属于 ${value}`)
+  },
+)
 
 When(
   'I add the row rule {string} for {string} where {string} is {string}',

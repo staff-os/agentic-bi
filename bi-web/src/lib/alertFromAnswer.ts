@@ -1,8 +1,8 @@
 import type { Condition } from './conversation'
-import type { FilterNode, SemanticQuery } from './dashboard'
+import { COMPARE_LABEL, type FilterNode, type SemanticQuery } from './dashboard'
+import { DAY_LABEL } from './holidays'
 import {
   COMPARES,
-  COMPARE_LABEL,
   MAX_NAME,
   newAlert,
   newCondition,
@@ -121,13 +121,19 @@ export function alertFromAnswer(
     dropped.push(`「${said('grain') ?? '趋势'}」：告警每次只判断一个周期，不看整段趋势`)
   }
 
+  const days = q.time?.days
+  if (days) {
+    dropped.push(`只看${DAY_LABEL[days] ?? days}：告警按完整周期判断，不区分日期类型`)
+  }
   const compares = q.time?.compare ?? []
   const compare = compares.find((c): c is Compare => (COMPARES[grain] as string[]).includes(c))
   for (const c of compares.filter((x) => x !== compare)) {
-    dropped.push(`对比「${COMPARE_LABEL[c as Compare] ?? c}」：不适用于这个检查周期`)
+    dropped.push(`对比「${COMPARE_LABEL[c] ?? c}」：不适用于这个检查周期`)
   }
-  // 平均值和排名的计算列只服务于数值条件，上面已经列出。
-  const shown = (q.derived ?? []).filter((d) => !/^(?:vs_average|rank_top)\(/.test(d.expr ?? ''))
+  // 平均值、排名和变化量的计算列只服务于数值条件和前 N 名，已单独列出。
+  const shown = (q.derived ?? []).filter(
+    (d) => !/^(?:vs_average|rank_top|rank_bottom|delta)\(/.test(d.expr ?? ''),
+  )
   if (shown.length > 0) {
     const calc = said('calc')
     dropped.push(`${calc ? `「${calc}」` : '计算列'}：告警只判断指标本身`)

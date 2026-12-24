@@ -3,7 +3,6 @@ package io.staffos.app.store;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
-import io.staffos.scheduler.Delivery;
 import io.staffos.scheduler.ReportOutcome;
 import io.staffos.scheduler.ReportSchedule;
 import io.staffos.scheduler.ReportScheduler;
@@ -12,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -19,9 +19,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 人工复核不可跳过数字校验。批准后按原创建者的当前权限重新取数并审查。 */
+/** 人工复核不可跳过数字校验。批准后按原来的身份（创建者或该收件人）的当前权限重新取数并审查。 */
 @Component
 public class ReportReviews {
+  private static final Set<String> RETRIED = Set.of("DELIVERED", "WITHHELD", "RUNNING");
+
   private final JdbcClient jdbc;
   private final JsonMapper json;
   private final ReportScheduler scheduler;
@@ -34,6 +36,11 @@ public class ReportReviews {
     this.clock = clock;
   }
 
+  /**
+   * 一条复核记录。
+   *
+   * @param recipient 按收件人权限生成时是谁的那一份，否则为空
+   */
   public record Item(
       String id,
       String scheduleId,
@@ -46,7 +53,8 @@ public class ReportReviews {
       @Nullable String reviewer,
       @Nullable Instant decisionAt,
       @Nullable String note,
-      boolean canReview) {}
+      boolean canReview,
+      @Nullable String recipient) {}
 
   public List<Item> list(Scope scope) {
     Map<String, ReportSchedule> visible =
@@ -77,7 +85,8 @@ public class ReportReviews {
               row.getString("reviewer"),
               at == null ? null : at.toInstant(),
               row.getString("note"),
-              scope.isAdmin());
+              scope.isAdmin(),
+              row.getString("recipient"));
         })
         .list();
   }
@@ -85,20 +94,22 @@ public class ReportReviews {
   @Transactional
   public Map<String, String> decide(Scope scope, String id, boolean approve, String note) {
     if (!scope.isAdmin()) {
-      throw new BiException(ErrorCode.PERMISSION_DENIED, "仅管理员可复核周报");
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "仅管理员可复核报告");
     }
     if (note == null || note.isBlank() || note.length() > 500) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请填写 1–500 字的复核意见");
     }
-    String plan =
-        jdbc.sql("SELECT plan_id FROM report_review WHERE id=?")
+    Withheld item =
+        jdbc.sql("SELECT plan_id,created_at,recipient FROM report_review WHERE id=?")
             .param(id)
-            .query(String.class)
+            .query((r, i) ->
+                new Withheld(r.getString(1), r.getTimestamp(2).toInstant(), r.getString(3)))
             .optional()
-            .orElse("");
+            .orElseThrow(ReportReviews::unknown);
+    String plan = item.plan();
     if (scheduler.schedules().stream()
         .noneMatch(s -> s.id().equals(plan) && s.owner().tenant().equals(scope.tenant()))) {
-      throw new BiException(ErrorCode.NOT_FOUND, "复核记录不存在");
+      throw unknown();
     }
     int n =
         jdbc.sql(
@@ -116,10 +127,24 @@ public class ReportReviews {
     if (!approve) {
       return Map.of("state", "REJECTED");
     }
-    Delivery result = scheduler.runNow(plan);
-    if (result.status() == Delivery.Status.FAILED) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "重新生成失败，请检查周报配置后再试");
+    String state = recompute(item);
+    if (!RETRIED.contains(state)) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "重新生成失败，请检查报告配置和收件人后再试");
     }
-    return Map.of("state", result.status().name());
+    return Map.of("state", state);
+  }
+
+  /** 只重新生成待复核的那一份，同一次运行的其他收件人不会再次收到。 */
+  private String recompute(Withheld item) {
+    String member = item.member();
+    return member == null
+        ? scheduler.runNow(item.plan()).status().name()
+        : scheduler.recheck(item.plan(), item.firedAt(), member).state().name();
+  }
+
+  private record Withheld(String plan, Instant firedAt, @Nullable String member) {}
+
+  private static BiException unknown() {
+    return new BiException(ErrorCode.NOT_FOUND, "复核记录不存在");
   }
 }

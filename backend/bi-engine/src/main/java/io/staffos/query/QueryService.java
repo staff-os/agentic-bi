@@ -20,6 +20,8 @@ import io.staffos.query.result.Lineage;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
+import io.staffos.query.time.HolidayCalendar;
+import io.staffos.query.time.Today;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Duration;
@@ -34,7 +36,7 @@ import java.util.Optional;
  * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
  * result and return a preview with lineage. Every execution is observed (timer + trace span).
  */
-public final class QueryService {
+public final class QueryService implements Today {
   /** 分析整页的行数上限。 */
   public static final int PAGE_ROWS = 1000;
 
@@ -95,14 +97,27 @@ public final class QueryService {
     return parser;
   }
 
+  @Override
+  public HolidayCalendar holidays(String tenant) {
+    return compiler.time().holidays(tenant);
+  }
+
   /** The day relative periods are counted from. */
+  @Override
   public java.time.LocalDate today() {
     return compiler.today();
   }
 
+  /** The dates a range covers today, resolved the way queries resolve it. */
+  @Override
+  public io.staffos.query.time.ResolvedTime.Period period(
+      io.staffos.query.protocol.TimeSpec.@org.jspecify.annotations.Nullable TimeRange range) {
+    return compiler.period(range);
+  }
+
   /** Compiles without executing; used for explain, replay verification and tests. */
   public CompiledQuery compile(SemanticQuery query, Scope scope) {
-    return compile(query, semantics.current(), scope);
+    return compile(query, semantics.current(scope), scope);
   }
 
   /** Compiles against a given model snapshot (for verifying a candidate change). */
@@ -336,5 +351,17 @@ public final class QueryService {
   /** Full rows of a stored result, checked against the caller. */
   public ResultStore.Stored result(String resultId, Scope scope) {
     return store.get(resultId, scope);
+  }
+
+  /** 供之后单独读取或下载。本人权限变化（包括临时权限到期）后，之前查出的行不再给出。 */
+  public ResultStore.Stored stored(String resultId, Scope scope) {
+    ResultStore.Stored s = store.get(resultId, scope);
+    if (s.owner().equals(scope.userId())
+        && !s.lineage()
+            .aclFingerprint()
+            .equals(compiler.accessFingerprint(semantics.current(scope), scope))) {
+      throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在查询后有调整，请重新查询");
+    }
+    return s;
   }
 }

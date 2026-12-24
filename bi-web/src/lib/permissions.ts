@@ -16,13 +16,19 @@ export interface RowCondition {
   field: string
   values: string[] | null
   attribute: string | null
+  /** 为 true 时取值不在其中才满足 */
+  excluded?: boolean | null
 }
+
+/** GRANT 放行，命中的规则取并集；RESTRICT 限制，命中的每一条都必须满足 */
+export type RuleMode = 'GRANT' | 'RESTRICT'
 
 export interface RowRule {
   id: string
   name: string
   targets: Targets
   conditions: RowCondition[]
+  mode?: RuleMode
 }
 
 export interface ColumnMask {
@@ -36,6 +42,17 @@ export interface DatasetPolicy {
   exempt: Targets
   rules: RowRule[]
   columns: ColumnMask[]
+  /** 可以导出的最高字段密级，空表示不限制 */
+  exportLevel?: number | null
+}
+
+/** 谁可以导出数据 */
+export interface ExportSetting {
+  restricted: boolean
+  allowed: Targets
+  version: number
+  updatedBy: string | null
+  updatedAt: string | null
 }
 
 export interface DatasetPermissionSummary {
@@ -103,9 +120,12 @@ export interface UserGroup {
   version: number
   updatedBy: string
   updatedAt: string
+  /** 对应的企业用户组，单点登录时在其中任一组的人自动成为成员 */
+  externalGroups?: string[]
 }
 
 export interface GroupInput {
+  externalGroups?: string[]
   parentId?: string | null
   name: string
   description: string
@@ -126,6 +146,32 @@ export interface PermissionUser {
   attrs: Attrs
   clearance: number
   seenAt: string
+  /** 尚未到期的临时用户组 */
+  temporary: TimedMembership[]
+  /** 由企业用户组同步得到的用户组 */
+  synced?: string[]
+}
+
+export interface TimedMembership {
+  groupId: string
+  startsAt: string
+  endsAt: string
+  grantedBy: string
+}
+
+/** 可以申请的期限。空值表示长期。 */
+export const ACCESS_DAYS: { value: string; label: string }[] = [
+  { value: '7', label: '7 天' },
+  { value: '30', label: '30 天' },
+  { value: '90', label: '90 天' },
+  { value: '180', label: '180 天' },
+  { value: '', label: '长期' },
+]
+
+/** 申请记录里的期限说明。 */
+export function accessTerm(r: { days?: number | null; renewal?: boolean }): string {
+  const term = r.days == null ? '长期' : `${r.days} 天`
+  return r.renewal ? `续期 ${term}` : term
 }
 
 export interface RowExplanation {
@@ -148,6 +194,8 @@ export interface PermissionExplanation {
   datasetName: string
   rows: RowExplanation[]
   columns: ColumnExplanation[]
+  /** 能否导出，以及可以导出的最高密级 */
+  export: string
 }
 
 export interface PreviewRequest {
@@ -222,8 +270,8 @@ export function targetsLabel(
 /** A row condition as it reads. */
 export function conditionLabel(c: RowCondition, fieldLabel: (key: string) => string): string {
   const f = fieldLabel(c.field)
-  if (c.attribute) return `${f} 等于用户属性 ${c.attribute}`
-  return `${f} 属于 ${(c.values ?? []).join('、')}`
+  if (c.attribute) return `${f} ${c.excluded ? '不等于' : '等于'}用户属性 ${c.attribute}`
+  return `${f} ${c.excluded ? '不属于' : '属于'} ${(c.values ?? []).join('、')}`
 }
 
 // ------------------------------------------------------------------ rule form
@@ -231,6 +279,7 @@ export function conditionLabel(c: RowCondition, fieldLabel: (key: string) => str
 export interface ConditionForm {
   field: string
   mode: 'values' | 'attribute'
+  excluded: boolean
   values: string
   attribute: string
 }
@@ -242,10 +291,11 @@ export interface RuleForm {
   users: string[]
   groups: string[]
   conditions: ConditionForm[]
+  mode: RuleMode
 }
 
 export function newCondition(field: string): ConditionForm {
-  return { field, mode: 'values', values: '', attribute: '' }
+  return { field, mode: 'values', excluded: false, values: '', attribute: '' }
 }
 
 export function newRule(field: string): RuleForm {
@@ -256,6 +306,7 @@ export function newRule(field: string): RuleForm {
     users: [],
     groups: [],
     conditions: [newCondition(field)],
+    mode: 'GRANT',
   }
 }
 
@@ -266,11 +317,14 @@ export function ruleForm(r: RowRule): RuleForm {
     everyone: r.targets.everyone,
     users: [...r.targets.users],
     groups: [...r.targets.groups],
-    conditions: r.conditions.map((c) =>
-      c.attribute
-        ? { field: c.field, mode: 'attribute', values: '', attribute: c.attribute }
-        : { field: c.field, mode: 'values', values: (c.values ?? []).join('、'), attribute: '' },
-    ),
+    mode: r.mode ?? 'GRANT',
+    conditions: r.conditions.map((c) => ({
+      field: c.field,
+      mode: c.attribute ? 'attribute' : 'values',
+      excluded: c.excluded === true,
+      values: c.attribute ? '' : (c.values ?? []).join('、'),
+      attribute: c.attribute ?? '',
+    })),
   }
 }
 
@@ -300,10 +354,11 @@ export function ruleFromForm(f: RuleForm): RowRule {
     targets: f.everyone
       ? { everyone: true, users: [], groups: [] }
       : { everyone: false, users: f.users, groups: f.groups },
+    mode: f.mode,
     conditions: f.conditions.map((c) =>
       c.mode === 'attribute'
-        ? { field: c.field, values: null, attribute: c.attribute.trim() }
-        : { field: c.field, values: splitValues(c.values), attribute: null },
+        ? { field: c.field, values: null, attribute: c.attribute.trim(), excluded: c.excluded }
+        : { field: c.field, values: splitValues(c.values), attribute: null, excluded: c.excluded },
     ),
   }
 }
@@ -371,6 +426,8 @@ export interface GroupForm {
   members: string[]
   attrs: AttrRow[]
   clearance: number | null
+  /** 企业用户组，每行一个 */
+  external: string
 }
 
 export function newGroup(): GroupForm {
@@ -380,6 +437,7 @@ export function newGroup(): GroupForm {
     members: [],
     attrs: [{ name: '', values: '' }],
     clearance: null,
+    external: '',
   }
 }
 
@@ -392,7 +450,13 @@ export function groupForm(g: UserGroup): GroupForm {
     members: [...g.members],
     attrs: rows.length ? rows : [{ name: '', values: '' }],
     clearance: g.clearance,
+    external: (g.externalGroups ?? []).join('\n'),
   }
+}
+
+/** 名称里可能有逗号和斜杠，因此只按换行拆分。 */
+export function externalNames(text: string): string[] {
+  return [...new Set(text.split('\n').map((s) => s.trim()))].filter(Boolean)
 }
 
 export function groupProblem(f: GroupForm): string | null {
@@ -409,6 +473,7 @@ export function groupInput(f: GroupForm): GroupInput {
     members: f.members,
     attrs: attrsFromRows(f.attrs),
     clearance: f.clearance,
+    externalGroups: externalNames(f.external),
   }
 }
 
@@ -438,6 +503,16 @@ export type AccessRequest = {
   state: 'PENDING' | 'APPROVED' | 'REJECTED'
   reviewer: string | null
   createdAt: string
+  /** 申请的天数，空表示长期 */
+  days?: number | null
+  renewal?: boolean
+}
+
+export interface GroupOption {
+  id: string
+  name: string
+  /** 已有临时权限时为到期时间，此时申请的是续期 */
+  endsAt?: string | null
 }
 export function departmentTree(groups: UserGroup[]) {
   const result: { group: UserGroup; path: string; depth: number }[] = []

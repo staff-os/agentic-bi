@@ -7,13 +7,14 @@ import java.util.Optional;
 public interface SessionStore {
   void save(Session session);
 
-  /** 仅保存执行参数，不保存创建时的权限。 */
+  /** 仅保存执行参数，不保存创建时的权限。asked 是问题要求的时间范围，旧计划和没说时间的计划为空。 */
   record Proposal(
       String sessionId,
       String skill,
       List<io.staffos.agent.plan.TaskNode> nodes,
       io.staffos.query.protocol.@org.jspecify.annotations.Nullable FilterNode filters,
-      List<String> datasets) {}
+      List<String> datasets,
+      io.staffos.query.protocol.TimeSpec.@org.jspecify.annotations.Nullable TimeRange asked) {}
 
   /** 仅保存重新规划需要的业务条件，每次取数重新校验当前用户权限。 */
   record Analysis(

@@ -131,4 +131,14 @@ class SqlGatewayTest {
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.UNSAFE_SQL));
   }
+
+  @Test
+  void oracleGetsUpperCaseNamesAndPlainText() {
+    String sql =
+        rewriteFor("oracle", "SELECT d.area FROM dim_region AS d ORDER BY d.area DESC LIMIT 5");
+    assertThat(sql)
+        .contains("\"AREA\" IN ('华东')", "FROM \"DIM_REGION\"")
+        .doesNotContain(" AS \"D\"", "u&", "U&")
+        .endsWith("ORDER BY \"D\".\"AREA\" DESC FETCH NEXT 5 ROWS ONLY");
+  }
 }

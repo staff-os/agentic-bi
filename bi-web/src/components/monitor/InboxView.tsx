@@ -19,6 +19,7 @@ export function InboxView({
   onAsk,
   onOpenDashboard,
   onOpenItem,
+  onOpenIncident,
   onOpenDataset,
   onOpenDataSource,
   onOpenMetric,
@@ -31,12 +32,15 @@ export function InboxView({
   onOpenDataSource: (key: string) => void
   onOpenMetric: (key: string) => void
   onOpenItem: (id: string) => void
+  onOpenIncident: (id: string) => void
   /** Called after messages were marked read, so the unread count can refresh. */
   onRead: () => void
 }) {
   const [kind, setKind] = useState<MessageKind | ''>('')
   const [messages, setMessages] = useState<InboxMessage[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** 从到期提醒进入时，展开申请面板并选好用户组 */
+  const [renew, setRenew] = useState<{ group: string; n: number } | null>(null)
 
   useEffect(() => {
     // 切换筛选或收到新的刷新通知后，旧请求即使晚返回也不能覆盖当前列表。
@@ -83,9 +87,11 @@ export function InboxView({
     void markRead(m)
     if (a.kind === 'ask') onAsk(a.target)
     else if (a.kind === 'open_dashboard') onOpenDashboard(a.target)
+    else if (a.kind === 'open_incident') onOpenIncident(a.target)
     else if (a.kind === 'open_dataset') onOpenDataset(a.target)
     else if (a.kind === 'open_datasource') onOpenDataSource(a.target)
     else if (a.kind === 'open_metric') onOpenMetric(a.target)
+    else if (a.kind === 'renew_access') setRenew((r) => ({ group: a.target, n: (r?.n ?? 0) + 1 }))
     else onOpenItem(a.target)
   }
 
@@ -125,7 +131,7 @@ export function InboxView({
         }
       />
 
-      <AccessPanel />
+      <AccessPanel key={renew?.n} preset={renew?.group} />
       {error && (
         <Alert status="danger" role="alert">
           <Alert.Content>

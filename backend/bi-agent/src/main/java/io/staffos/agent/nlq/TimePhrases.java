@@ -1,6 +1,6 @@
 package io.staffos.agent.nlq;
 
-import java.time.LocalDate;
+import io.staffos.query.protocol.TimeSpec;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -86,8 +86,11 @@ final class TimePhrases {
 
   private static final String AGAINST = "(?:[比较]于?|超过|超出|高于|低于|大于|小于|多于|少于|不到|[vV][sS])\\s*";
 
+  private static final Pattern NAMED_SHIFT = Pattern.compile("(?<![每各按])([日周月])环比");
+  private static final Map<String, String> SHIFTS = Map.of("日", "dod", "周", "wow", "月", "mom");
+
   private static final String CHANGED =
-      "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加)了(?:吗|没有?))";
+      "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加|翻倍|翻番)了(?:吗|没有?))";
 
   /** Data arrives a day late, so 截至昨天 adds nothing to a period that is still running. */
   private static final Pattern SO_FAR = Pattern.compile("截[至止]到?(?:昨[天日]|今[天日])");
@@ -99,12 +102,12 @@ final class TimePhrases {
   private TimePhrases() {}
 
   /** The first period asked for that can be queried. */
-  static @Nullable Range range(String q, LocalDate today) {
+  static @Nullable Range range(String q, Day today) {
     return ranges(q, today).stream().filter(Range::known).findFirst().orElse(null);
   }
 
   /** Every period asked for, in the order of the sentence. */
-  private static List<Range> ranges(String q, LocalDate today) {
+  private static List<Range> ranges(String q, Day today) {
     // 「比上周」「和去年同期比」说的是对比对象，只有没说其他时间时才当作时间范围。
     List<Range> own = List.copyOf(named(withoutReference(q, today), today).values());
     return own.isEmpty()
@@ -112,7 +115,7 @@ final class TimePhrases {
         : own;
   }
 
-  private static String withoutReference(String q, LocalDate today) {
+  private static String withoutReference(String q, Day today) {
     String rest = blanked(COMPARED_WITH, q);
     String open = blanked(SO_FAR, rest);
     return named(open, today).isEmpty() ? rest : open;
@@ -122,7 +125,7 @@ final class TimePhrases {
    * 11月比10月 asks for November against the month before. The text with such a reference replaced by
    * 环比 or 同比, as long as the text.
    */
-  static String compared(String q, LocalDate today) {
+  static String compared(String q, Day today) {
     Map<Integer, Range> found = named(q, today);
     for (Map.Entry<Integer, Range> e : found.entrySet()) {
       int at = e.getKey();
@@ -134,9 +137,9 @@ final class TimePhrases {
       int from = before.length() - (before.endsWith("于") ? 2 : 1);
       for (Range asked : found.values()) {
         Dates now = asked.dates();
-        String previous = now == null ? null : now.previous(today);
+        String previous = now == null ? null : now.previous(today.date());
         for (String c : previous == null ? List.of("yoy") : List.of(previous, "yoy")) {
-          if (now != null && now.shifted(c).equals(then)) {
+          if (now != null && now.shifted(c).sameDays(then)) {
             int end = at + e.getValue().label().length();
             String word = c.equals("yoy") ? "同比" : "环比";
             return q.substring(0, from) + word + " ".repeat(end - from - 2) + q.substring(end);
@@ -152,13 +155,15 @@ final class TimePhrases {
   }
 
   /** The text with every time phrase replaced by spaces. */
-  static String without(String q, LocalDate today) {
-    StringBuilder rest = new StringBuilder(blanked(SO_FAR, blanked(COMPARED_WITH, q)));
+  static String without(String q, Day today) {
+    StringBuilder rest =
+        new StringBuilder(
+            blanked(SO_FAR, blanked(COMPARED_WITH, HolidayPhrases.kind(q, today).rest())));
     named(rest.toString(), today).forEach((at, r) -> blank(rest, at, at + r.label().length()));
     return rest.toString();
   }
 
-  private static Map<Integer, Range> named(String q, LocalDate today) {
+  private static Map<Integer, Range> named(String q, Day today) {
     Map<Integer, Range> found = new TreeMap<>();
     StringBuilder rest = new StringBuilder(q);
     Matcher m = LAST_N.matcher(q);
@@ -212,7 +217,7 @@ final class TimePhrases {
   }
 
   /** A period in the question that cannot be told or has no data yet, or null. */
-  static @Nullable String unsupported(String q, LocalDate today) {
+  static @Nullable String unsupported(String q, Day today) {
     return ranges(q, today).stream()
         .filter(r -> !r.known())
         .map(Range::label)
@@ -221,7 +226,7 @@ final class TimePhrases {
   }
 
   /** The words that ask to compare with the period before, when the engine has no such period. */
-  static @Nullable String unsupportedCompare(String q, @Nullable Range range, LocalDate today) {
+  static @Nullable String unsupportedCompare(String q, @Nullable Range range, Day today) {
     if (range == null || compare(q, range, today) != null || !comparing(q)) {
       return null;
     }
@@ -255,7 +260,7 @@ final class TimePhrases {
    *
    * @param plain the question with names blanked out, as long as the question
    */
-  static List<String> oneRangeEach(String plain, String q, LocalDate today) {
+  static List<String> oneRangeEach(String plain, String q, Day today) {
     List<Range> all = ranges(plain, today);
     if (all.stream().allMatch(r -> r.samePeriod(all.getFirst()))) {
       return List.of();
@@ -312,11 +317,18 @@ final class TimePhrases {
   }
 
   /** The comparison asked for; null when there is none or the engine has none for the period. */
-  static @Nullable String compare(String q, @Nullable Range range, LocalDate today) {
+  static @Nullable String compare(String q, @Nullable Range range, Day today) {
     if (q.contains("同比") || q.matches(".*((去年|上年)同期|[比较]于?去年|[和与跟同]去年(相?比|对比|比较)).*")) {
       return "yoy";
     }
-    return comparing(q) ? previous(range, today) : null;
+    if (!comparing(q)) {
+      return null;
+    }
+    // 滚动周期的环比默认看上一个等长周期，明说「周环比」时才平移一周。
+    Matcher shift = NAMED_SHIFT.matcher(q);
+    return range != null && rolling(range.relative(), range.n()) && shift.find()
+        ? SHIFTS.get(shift.group(1))
+        : previous(range, today);
   }
 
   private static boolean comparing(String q) {
@@ -325,14 +337,22 @@ final class TimePhrases {
         || Pattern.compile(CHANGED).matcher(q).find();
   }
 
+  /** 近 N 天、周、月: several periods in a row, so shifting them by one overlaps with themselves. */
+  static boolean rolling(@Nullable String relative, @Nullable Integer n) {
+    return relative != null && relative.startsWith("last_n_") && n != null && n > 1;
+  }
+
   /** The comparison with the period just before; null when the engine has none. */
-  static @Nullable String previous(@Nullable Range range, LocalDate today) {
+  static @Nullable String previous(@Nullable Range range, Day today) {
     if (range == null) {
       return "wow";
     }
     Dates dates = range.dates();
     if (dates != null) {
-      return dates.previous(today);
+      return dates.previous(today.date());
+    }
+    if (rolling(range.relative(), range.n())) {
+      return TimeSpec.POP;
     }
     String r = String.valueOf(range.relative());
     if (r.contains("month")) {

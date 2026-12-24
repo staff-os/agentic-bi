@@ -1,6 +1,7 @@
 package io.staffos.agent.tool;
 
 import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.review.Evidence;
@@ -35,11 +36,11 @@ public final class EventRecallTool implements AnalysisTool {
   @Override
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
-    String range = call.param("range", "last_week");
+    TimeRange range = call.range();
     ResolvedTime t = matcher.period(range);
     var conditions = EventMatcher.Conditions.of(call.filters());
     List<Map<String, Object>> rows = new ArrayList<>();
-    var model = semantics.current();
+    var model = semantics.current(call.scope());
     // 只看主指标的显著性，避免周报里其他指标的变化触发错误归因。
     var primary =
         call.upstream().values().stream()
@@ -80,7 +81,13 @@ public final class EventRecallTool implements AnalysisTool {
     }
     Evidence evidence =
         new Evidence(
-            call.nodeId(), "同期业务事件", columns, rows, false, "events:" + t.start() + ".." + t.end());
+            call.nodeId(),
+            "同期业务事件",
+            columns,
+            rows,
+            false,
+            "events:" + t.start() + ".." + t.end(),
+            Fmt.period(t));
     String summary =
         rows.isEmpty()
             ? "同期没有召回到相关业务事件"

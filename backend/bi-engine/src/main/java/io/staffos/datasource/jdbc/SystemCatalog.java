@@ -14,11 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reads tables and columns from the system tables of SQL Server and ClickHouse. Their JDBC metadata
- * leaves out comments, and names types in ways the platform cannot use ({@code int identity},
- * {@code Nullable(Decimal(18, 2))}).
- */
+/** 从 SQL Server、Oracle 和 ClickHouse 的系统表读取字段、注释及键。 */
 abstract class SystemCatalog implements JdbcCatalog {
   private static final String SQLSERVER_TABLES =
       """
@@ -55,6 +51,36 @@ abstract class SystemCatalog implements JdbcCatalog {
       ORDER BY o.name, c.column_id\
       """;
 
+  // Oracle 将空字符串视为 NULL，过滤回收站、物化视图日志及临时表。
+  private static final String ORACLE_TABLES =
+      """
+      SELECT o.object_name AS table_name, o.object_type AS kind, c.comments AS remarks
+      FROM all_objects o
+      LEFT JOIN all_tab_comments c ON c.owner = o.owner AND c.table_name = o.object_name
+      WHERE o.owner = ? AND (? IS NULL OR o.object_name = ?) AND o.object_type IN ('TABLE', 'VIEW')
+        AND o.temporary = 'N' AND o.secondary = 'N' AND o.object_name NOT LIKE 'BIN$%'
+        AND o.object_name NOT LIKE 'MLOG$%' AND o.object_name NOT LIKE 'RUPD$%'
+      ORDER BY o.object_name\
+      """;
+
+  private static final String ORACLE_COLUMNS =
+      """
+      SELECT t.table_name AS table_name, t.column_name AS column_name, t.data_type AS type_name,
+        CASE t.nullable WHEN 'Y' THEN 1 ELSE 0 END AS is_nullable,
+        CASE WHEN k.column_name IS NULL THEN 0 ELSE 1 END AS is_key, c.comments AS remarks
+      FROM all_tab_columns t
+      LEFT JOIN (
+        SELECT cc.owner, cc.table_name, cc.column_name FROM all_cons_columns cc
+        JOIN all_constraints p
+          ON p.owner = cc.owner AND p.constraint_name = cc.constraint_name
+        WHERE p.constraint_type = 'P'
+      ) k ON k.owner = t.owner AND k.table_name = t.table_name AND k.column_name = t.column_name
+      LEFT JOIN all_col_comments c
+        ON c.owner = t.owner AND c.table_name = t.table_name AND c.column_name = t.column_name
+      WHERE t.owner = ? AND (? IS NULL OR t.table_name = ?)
+      ORDER BY t.table_name, t.column_id\
+      """;
+
   /** Tables named {@code .inner...} hold the rows of materialized views. */
   private static final String CLICKHOUSE_TABLES =
       """
@@ -81,29 +107,44 @@ abstract class SystemCatalog implements JdbcCatalog {
   private static final Set<String> TRANSPARENT = Set.of("NULLABLE", "LOWCARDINALITY");
 
   static final SystemCatalog SQLSERVER =
-      new SystemCatalog(SQLSERVER_TABLES, SQLSERVER_COLUMNS) {
-        @Override
-        String namespace(ConnectionSettings settings) {
-          return String.valueOf(settings.schema());
-        }
-
+      new SchemaCatalog(SQLSERVER_TABLES, SQLSERVER_COLUMNS) {
         @Override
         public String typeName(String raw) {
           return sqlServerType(raw);
         }
+      };
 
+  static final SystemCatalog ORACLE =
+      new SchemaCatalog(ORACLE_TABLES, ORACLE_COLUMNS) {
         @Override
-        boolean nullable(ResultSet rs, String raw) throws SQLException {
-          return rs.getInt("is_nullable") == 1;
-        }
-
-        @Override
-        KeyMetadata verifiedKeys(Connection c, TableMeta t) throws SQLException {
-          // 系统表已核对完整字段和注释，驱动只负责键及其顺序。
-          return KeyMetadata.fromDriver(
-              c, DriverCatalog.SCHEMA, t, KeyMetadata.ColumnSource.VERIFIED_SYSTEM_CATALOG);
+        public String typeName(String raw) {
+          return oracleType(raw);
         }
       };
+
+  /** 按模式定位表，系统表核对结构后再从驱动读取有序主键和外键。 */
+  private abstract static class SchemaCatalog extends SystemCatalog {
+    SchemaCatalog(String tables, String columns) {
+      super(tables, columns);
+    }
+
+    @Override
+    String namespace(ConnectionSettings settings) {
+      return String.valueOf(settings.schema());
+    }
+
+    @Override
+    boolean nullable(ResultSet rs, String raw) throws SQLException {
+      return rs.getInt("is_nullable") == 1;
+    }
+
+    @Override
+    KeyMetadata verifiedKeys(Connection c, TableMeta t) throws SQLException {
+      return KeyMetadata.fromDriver(
+          c, DriverCatalog.SCHEMA, t, KeyMetadata.ColumnSource.VERIFIED_SYSTEM_CATALOG);
+    }
+  }
+
   static final SystemCatalog CLICKHOUSE =
       new SystemCatalog(CLICKHOUSE_TABLES, CLICKHOUSE_COLUMNS) {
         @Override
@@ -227,6 +268,11 @@ abstract class SystemCatalog implements JdbcCatalog {
     int space = t.indexOf(' ');
     t = space < 0 ? t : t.substring(0, space);
     return "timestamp".equals(t) ? "rowversion" : t;
+  }
+
+  // Oracle 时间类型的精度不参与字段类型匹配。
+  static String oracleType(String type) {
+    return type.replaceAll("\\([^)]*\\)", "").replaceAll("\\s+", " ").strip();
   }
 
   /**

@@ -8,7 +8,6 @@ import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -31,7 +30,7 @@ final class Unsupported {
   /** Words after 按 or 各 that do not name a dimension. */
   private static final Pattern NOT_A_GROUP =
       Pattern.compile(
-          "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标");
+          "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
 
   /** A limit in a yes-or-no question needs no filter: the figure answers it. */
   private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
@@ -71,10 +70,14 @@ final class Unsupported {
       Calculations.Said calc,
       boolean lists,
       boolean followUp,
-      LocalDate today) {}
+      Day today) {}
 
   /** The question to ask about the first such condition, or null when there is none. */
   static ParseOutcome.@Nullable Clarify find(Asked a, SemanticModel model, Scope scope) {
+    Arithmetic sum = Arithmetic.find(a.question(), a.plain());
+    if (sum != null) {
+      return questions("还不能直接计算「" + sum.said() + "」，可以先看原始数值：", a, List.of(sum.listed()));
+    }
     ParseOutcome.Clarify time =
         Leftover.leftOut(a.question(), a.unread()) != null ? unread(a, model, scope) : time(a);
     if (time != null) {
@@ -83,6 +86,10 @@ final class Unsupported {
     ParseOutcome.Clarify limit = limit(a);
     if (limit != null) {
       return limit;
+    }
+    ParseOutcome.Clarify share = shareChange(a);
+    if (share != null) {
+      return share;
     }
     ParseOutcome.Clarify group = group(a.question(), a.hits(), a.metrics(), model, scope);
     if (group != null) {
@@ -96,8 +103,9 @@ final class Unsupported {
   static boolean stated(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
     Conditions c = a.conditions();
     // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
-    if (c.unclear() != null
-        || (a.compare() == null && c.thresholds().stream().anyMatch(Threshold::ofChange))) {
+    if (Arithmetic.find(a.question(), a.plain()) != null
+        || c.unclear() != null
+        || (a.compare() == null && c.ofChange())) {
       return false;
     }
     var range = TimePhrases.Range.of(f);
@@ -150,29 +158,27 @@ final class Unsupported {
   // ------------------------------------------------------------------ analysis plans
 
   /**
-   * What an analysis plan cannot take over from a question. Plans run over relative periods and
-   * whole groups.
+   * Refuses what an analysis plan cannot take over from a question: calculated figures and limits.
    */
-  static ParseOutcome.@Nullable Clarify inPlan(String question, QuestionFrame f, LocalDate today) {
-    if (f.dates() != null) {
-      TimePhrases.Range said = TimePhrases.range(question, today);
-      if (said == null || said.dates() == null) {
-        throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用具体日期，请改用“上周”“上个月”等时间范围");
-      }
-      return times("归因分析还不能使用具体日期（「" + said.label() + "」），请改选时间范围：", said.label());
-    }
-    if (f.calc() != null) {
+  static void inPlan(QuestionFrame f) {
+    String calc = f.calc();
+    if (calc != null) {
       throw new BiException(
-          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(f.calc()) + "，请改为指标本身后重试");
+          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(calc) + "，请改为指标本身后重试");
     }
     if (!f.thresholds().isEmpty() || !f.extra().rows().isEmpty()) {
       throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
     }
-    if (!f.extra().none()) {
-      throw new BiException(
-          ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、比值、连续变化、变化排名或明细，请改为单个指标和简单筛选后重试");
+    if (f.extra().days() != null) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能只看工作日或节假日，请去掉这个条件后重试");
     }
-    return null;
+    Dates dates = f.dates();
+    if (dates != null && dates.holiday() != null && "yoy".equals(f.compare())) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能和去年的同一节日对比，请改为环比后重试");
+    }
+    if (!f.extra().none()) {
+      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
+    }
   }
 
   // ------------------------------------------------------------------ time
@@ -181,6 +187,14 @@ final class Unsupported {
     String phrase = TimePhrases.unsupported(a.plain(), a.today());
     if (phrase != null) {
       String ask = "「" + phrase + "」还不能直接查询，";
+      if (phrase.endsWith("节假日") && !a.today().holidays().years().isEmpty()) {
+        return replace(
+            "「节假日」可以只算法定节假日，也可以包含周末，你想看哪一种？",
+            phrase,
+            List.of(
+                new ParseOutcome.Clarify.Option("法定节假日", "法定节假日"),
+                new ParseOutcome.Clarify.Option("休息日（含周末）", "休息日")));
+      }
       // 「上周工作日」去掉后半句仍是完整的时间。
       return a.range() != null && !a.followUp()
           ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))
@@ -188,10 +202,8 @@ final class Unsupported {
     }
     String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
     if (compare != null) {
-      TimePhrases.Range range = a.range();
-      boolean dates = range != null && range.dates() != null;
       return replace(
-          (dates ? "这段时间" : "季度和年度") + "还不能和上一期比较（「" + compare + "」），可以改看同比：",
+          "季度和年度还不能和上一期比较（「" + compare + "」），可以改看同比：",
           compare,
           List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
     }
@@ -234,8 +246,7 @@ final class Unsupported {
           : questions(
               "还不能按「" + unclear + "」筛选或排序，可以先看全部：", a, List.of(without(a.question(), unclear)));
     }
-    boolean change = a.conditions().thresholds().stream().anyMatch(Threshold::ofChange);
-    if (!change || a.compare() != null) {
+    if (!a.conditions().ofChange() || a.compare() != null) {
       return null;
     }
     List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
@@ -244,6 +255,21 @@ final class Unsupported {
     }
     against.add(new ParseOutcome.Clarify.Option("同比" + words, "同比" + words));
     return replace("「" + words + "」要和哪一期比较？", words, against);
+  }
+
+  /** 「占比的变化」没说和哪一期比。带趋势时逐期列出占比，本身就能看到变化。 */
+  private static ParseOutcome.@Nullable Clarify shareChange(Asked a) {
+    // 占比在 plain 里已经抹掉，从原句里找。
+    String words = a.calc().shareChange() ? Calculations.shareChange(a.question()) : null;
+    if (words == null || a.compare() != null || TimePhrases.grain(a.plain(), a.range()) != null) {
+      return null;
+    }
+    List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
+    if (TimePhrases.previous(a.range(), a.today()) != null) {
+      against.add(new ParseOutcome.Clarify.Option("占比环比", "占比环比"));
+    }
+    against.add(new ParseOutcome.Clarify.Option("占比同比", "占比同比"));
+    return replace("「" + words.strip() + "」要和哪一期比较？", words, against);
   }
 
   /** The question without a limit; 环比下降最多 leaves 环比, which can still be shown. */
@@ -360,7 +386,10 @@ final class Unsupported {
     for (Pattern p : List.of(BY, each)) {
       Matcher m = p.matcher(question);
       while (m.find()) {
-        words.add(m.group(1));
+        // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。
+        if (!insideName(question, hits, m.start(1)) && !insideName(question, hits, m.end(1))) {
+          words.add(m.group(1));
+        }
       }
     }
     return words.stream()
@@ -375,6 +404,22 @@ final class Unsupported {
                         && !(h.kind() == Kind.DIMENSION_VALUE && w.equals(h.matchedText()))))
         .min(Comparator.comparingInt(question::indexOf))
         .orElse(null);
+  }
+
+  /** 这个位置是否落在一个已识别的维度或取值中间。 */
+  private static boolean insideName(String question, List<Hit> hits, int at) {
+    String q = question.toLowerCase(java.util.Locale.ROOT);
+    return hits.stream()
+        .filter(h -> h.kind() != Kind.METRIC)
+        .map(h -> h.matchedText().toLowerCase(java.util.Locale.ROOT))
+        .anyMatch(name -> {
+          for (int i = q.indexOf(name); i >= 0; i = q.indexOf(name, i + 1)) {
+            if (i < at && at < i + name.length()) {
+              return true;
+            }
+          }
+          return false;
+        });
   }
 
   private static ParseOutcome.Clarify replace(

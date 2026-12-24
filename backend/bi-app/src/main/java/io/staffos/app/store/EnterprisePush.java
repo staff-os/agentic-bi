@@ -34,6 +34,14 @@ public class EnterprisePush {
     return Optional.of(matches.getFirst()).filter(r -> r.url() != null && !r.url().isBlank());
   }
 
+  /** 机器人是否还绑定了其他用户。发到这里的消息，绑定同一机器人的人都能看到。 */
+  boolean shared(String tenant, String user, Channel channel) {
+    String url = route(tenant, user, channel).orElseThrow().url();
+    return settings.routes().stream()
+        .anyMatch(
+            r -> url.equals(r.url()) && !(tenant.equals(r.tenant()) && user.equals(r.recipient())));
+  }
+
   /** 打开周报全文的站内链接。未配置访问地址时为空。 */
   Optional<String> reportLink(String report) {
     String base = settings.publicUrl();
@@ -68,9 +76,9 @@ public class EnterprisePush {
             : reportLink(report).orElseThrow(() -> new IOException("未配置站内链接的访问地址"));
     if (!target.includeDetails()) {
       title = "智析 BI 通知";
-      body = link == null ? "有新的订阅或告警，请登录智析 BI 查看。" : "有新的经营周报，请登录智析 BI 查看。";
+      body = link == null ? "有新的订阅或告警，请登录智析 BI 查看。" : "有新的经营报告，请登录智析 BI 查看。";
     }
-    String tail = link == null ? "" : "\n查看完整周报：" + link;
+    String tail = link == null ? "" : "\n查看完整报告：" + link;
     String message = shorten(title + "\n" + body, 2000 - bytes(tail)) + tail;
     var text = Map.of("content", message);
     Object payload =

@@ -1,6 +1,6 @@
-import type { DashboardSpec, DrillStep, FilterState, TimeRange, Widget } from './dashboard'
-import { linkableDimensions } from './dashboard'
-import type { DataFreshness } from './freshness'
+import type { DashboardSpec, DataView, DrillStep, FilterState, TimeRange } from './dashboard'
+import { linkableDimensions, plainStep } from './dashboard'
+import { earliestOf, throughText, type DataFreshness } from './freshness'
 import type { Catalog } from './types'
 
 // ------------------------------------------------------------------ automatic reload
@@ -27,41 +27,28 @@ export function reloadDue(minutes: number | undefined, last: Date, now: Date): b
 // ------------------------------------------------------------------ drill-down
 
 /** The most steps a drill-down takes, as the server allows. */
-export const MAX_DRILL = 3
+export const MAX_DRILL = 5
 
-/** Kinds whose values can be clicked: bars, lines over a dimension and tables. */
-const DRILLABLE = new Set<Widget['kind']>(['bar', 'line', 'table'])
-
-/** Dimensions one level finer than `dimension` (whose parent it is). */
-export function childrenOf(
-  catalog: Catalog | null,
-  dimension: string,
-): { key: string; name: string }[] {
-  return (catalog?.dimensions ?? [])
-    .filter((d) => d.parent === dimension)
-    .map((d) => ({ key: d.key, name: d.name }))
+export interface DrillTargets {
+  /** Dimensions one level finer than the clicked one. */
+  finer: { key: string; name: string }[]
+  /** Any other dimension of the widget's data. */
+  other: { key: string; name: string }[]
 }
 
-/**
- * Where a click on `dimension` can drill: the widget shows that dimension now (its own query's,
- * or the last step's child), the path has room, and the semantic layer has a finer dimension.
- */
+/** Where a click on `dimension` can drill, from what the server allows this viewer. */
 export function drillTargets(
   catalog: Catalog | null,
-  widget: Widget,
-  path: DrillStep[],
+  options: DataView['options'],
   dimension: string,
-): { key: string; name: string }[] {
-  if (!DRILLABLE.has(widget.kind) || path.length >= MAX_DRILL) return []
-  const last = path[path.length - 1]
-  const showing =
-    last !== undefined
-      ? last.to
-      : widget.query?.dimensions.some((d) => d.dimension === dimension)
-        ? dimension
-        : null
-  if (showing !== dimension) return []
-  return childrenOf(catalog, dimension)
+): DrillTargets {
+  const out: DrillTargets = { finer: [], other: [] }
+  if (!options?.from.includes(dimension)) return out
+  for (const key of options.to) {
+    const d = catalog?.dimensions.find((x) => x.key === key)
+    if (d) (d.parent === dimension ? out.finer : out.other).push({ key, name: d.name })
+  }
+  return out
 }
 
 /** The path after one more step. */
@@ -102,7 +89,7 @@ export function breadcrumb(
 
 /** The dashboard's 数据截至 line from the widgets loaded so far. */
 export interface FreshnessSummary {
-  /** The earliest latest date over every dataset, yyyy-MM-dd. */
+  /** How far the dataset that reaches least far goes, e.g. 12-14 or 12-14 09:00. */
   through: string | null
   /** Datasets behind their rule, once each. */
   late: DataFreshness[]
@@ -115,12 +102,16 @@ export function freshnessSummary(lists: DataFreshness[][]): FreshnessSummary | n
   for (const list of lists) for (const f of list) byDataset.set(f.dataset, f)
   if (byDataset.size === 0) return null
   const all = [...byDataset.values()]
-  const dates = all.map((f) => f.latest).filter((d): d is string => !!d)
-  dates.sort()
+  const earliest = earliestOf(all)
   return {
-    through: dates[0] ?? null,
+    through: earliest && throughText(earliest),
     late: all.filter((f) => f.status === 'LATE'),
-    detail: all.map((f) => `${f.name}：${f.latest ?? '未知'}`).join('\n'),
+    detail: all
+      .map(
+        (f) =>
+          `${f.name}：${f.latest ? [f.latest, f.latestAt?.slice(11, 16)].filter(Boolean).join(' ') : '未知'}`,
+      )
+      .join('\n'),
   }
 }
 
@@ -131,7 +122,7 @@ interface ViewParam {
   t?: TimeRange
   d?: Record<string, string[]>
   l?: Record<string, string[]>
-  x?: Record<string, { dimension: string; value: string }[]>
+  x?: Record<string, DrillStep[]>
 }
 
 /** The longest view parameter a link carries. */
@@ -168,11 +159,13 @@ export function encodeView(state: FilterState, spec: DashboardSpec): string | nu
   if (Object.keys(state.linkage).length > 0) view.l = state.linkage
   const drill = Object.entries(state.drill ?? {}).filter(([, p]) => p.length > 0)
   if (drill.length > 0) {
-    view.x = Object.fromEntries(
-      drill.map(([w, p]) => [w, p.map((s) => ({ dimension: s.dimension, value: s.value }))]),
-    )
+    view.x = Object.fromEntries(drill.map(([w, p]) => [w, p.map(plainStep)]))
   }
-  if (Object.keys(view).length === 0) return ''
+  return Object.keys(view).length === 0 ? '' : encodeParts(view)
+}
+
+/** A view parameter from its parts, or null when it is too long for a link. */
+export function encodeParts(view: ViewParam): string | null {
   const encoded = toBase64Url(JSON.stringify(view))
   return encoded.length > MAX_VIEW ? null : encoded
 }
@@ -242,7 +235,10 @@ export function decodeView(
         const steps = Array.isArray(p)
           ? p.filter(
               (s): s is DrillStep =>
-                isRecord(s) && typeof s.dimension === 'string' && typeof s.value === 'string',
+                isRecord(s) &&
+                typeof s.dimension === 'string' &&
+                typeof s.value === 'string' &&
+                (s.to === undefined || typeof s.to === 'string'),
             )
           : []
         if (
@@ -281,9 +277,7 @@ export function exportRequest(state: FilterState, draft: boolean): Record<string
   if (draft) body.draft = true
   const drill = Object.entries(state.drill ?? {}).filter(([, p]) => p.length > 0)
   if (drill.length > 0) {
-    body.drill = Object.fromEntries(
-      drill.map(([w, p]) => [w, p.map((s) => ({ dimension: s.dimension, value: s.value }))]),
-    )
+    body.drill = Object.fromEntries(drill.map(([w, p]) => [w, p.map(plainStep)]))
   }
   return body
 }

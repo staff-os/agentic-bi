@@ -26,7 +26,7 @@
 | 规则挂在哪 | 每个数据集单独启用行级 / 列级权限 | 数据权限对象（选连接），再分配给成员和资源 | **每个数据集一份权限设置**，另有语义模型的全局策略（始终生效） |
 | 适用对象 | 所有成员、用户、用户组；标签 | 用户、用户组、部门 | 全员、用户、用户组 |
 | 取值方式 | 固定值（枚举、条件）、绑定用户标签 | 固定值、绑定用户属性、组织架构 | 固定值，或**等于用户属性**（属性值来自身份源和平台授权） |
-| 条件组合 | 规则内 AND/OR；多规则 AND 或 OR 可选 | 字段间 AND/OR | 规则内 AND；一个用户命中多条规则时取**并集（OR）** |
+| 条件组合 | 规则内 AND/OR；多规则 AND 或 OR 可选 | 字段间 AND/OR | 规则内 AND；命中的放行规则取**并集（OR）**，命中的限制规则逐条叠加（AND） |
 | 未命中规则 | 显式设置：全部权限 / 无权限 | 未说明 | 显式设置，**默认无数据** |
 | 白名单 | 有 | 报表级「不区分数据权限」 | 有（用户、用户组） |
 | 列权限 | 禁止查看、脱敏（多种模式），按人设置 | 隐藏字段 | 按**密级**判定；超出密级时「禁止查看」或「脱敏显示」三选一模式 |
@@ -36,7 +36,7 @@
 取舍说明：
 
 - **授权只加不减**。平台授权与身份源属性取并集，密级取最高值。收紧某人的权限要在身份源（组织目录）里改，或用数据集行权限规则限制。这样平台侧的误操作最多多给权限、能在审计里查到，不会让身份源下发的约束失效。
-- **全局策略与数据集规则是 AND**。语义模型里的全局策略（如大区）是组织级约束，数据集规则只能在它之内再收窄，不能放宽。数据集规则之间是 OR，便于「华东组看华东、直播组看直播」这类叠加授权。
+- **全局策略与数据集规则是 AND**。语义模型里的全局策略（如大区）是组织级约束，数据集规则只能在它之内再收窄，不能放宽。放行规则之间是 OR，便于「华东组看华东、直播组看直播」这类叠加授权。
 - **列权限用密级，不按人单独设置**。字段已有密级（0 公开 … 3 机密），用户有密级；按人设置的列规则会和密级交叉出难以解释的结果。需要让某人看到更高密级字段，就给他（或他所在的组）授予密级。
 - **脱敏只用于文本类维度和标识字段**。度量脱敏没有意义（总数一加就还原），一律禁止；时间字段不脱敏。脱敏字段不能用于筛选和排序，否则可以逐个试探出原值。
 - 探索式 SQL 无法安全脱敏，脱敏字段在 SQL 里按「禁止查看」处理；数据集行权限只在条件字段都在主表上时下推到 SQL，否则该表对受限用户不开放 SQL 访问。
@@ -84,7 +84,7 @@
   │ 直播组看直播 │ 用户组 直播运营 │ 渠道 属于 直播              │ 编辑 删除 │
   │ 按渠道属性   │ 全员          │ 渠道 等于用户属性 channel    │ 编辑 删除 │
   └────────────┴──────────────┴───────────────────────────┴────────┘
-  未命中任何规则的用户   (●) 看不到数据   ( ) 看到全部数据
+  未命中放行规则的用户   (●) 看不到数据   ( ) 看到全部数据，仍受限制规则约束
   白名单（不受行权限限制）  [用户/用户组 选择 + 标签]
 
 列权限
@@ -96,7 +96,7 @@
   └──────────┴──────┴──────┴──────────────────────┘
 ```
 
-- 规则对话框：名称、适用对象（全员 / 选择用户和用户组）、条件列表（字段下拉只列维度和文本字段；方式「属于」+ 值标签输入，值建议来自维度取值；或「等于用户属性」+ 属性名下拉），「添加条件」。条件之间是「并且」。现有规则行提供「编辑」「复用」「删除」操作，支持在同一数据集内一键复用已有条件。
+- 规则对话框：名称、适用对象（全员 / 选择用户和用户组）、条件列表（字段下拉只列维度和文本字段；方式「属于 / 不属于」+ 值标签输入，值建议来自维度取值；或「等于用户属性」+ 属性名下拉），「添加条件」。条件之间是「并且」。现有规则行提供「编辑」「复用」「删除」操作，支持在同一数据集内一键复用已有条件。
 - 保存带版本号，冲突时提示「已被他人修改，请刷新」。保存后提示影响：「已保存。规则立即生效，相关查询缓存已失效。」
 - 规则引用的字段不在数据集中（字段被删）时，规则标红「字段 xx 已不存在」，该规则不生效且按「无数据」处理（安全优先），保存时要求修正。
 
@@ -140,9 +140,18 @@ alice（华东分析师）
 2. 找出包含该用户的用户组，以及他的个人授权。
 3. 属性：对每个属性名，身份源取值 ∪ 各组授予取值 ∪ 个人授予取值（保持首次出现顺序，去重）。
 4. 密级：max(身份源, 各组授予, 个人授予)，上限 3。
+   - 用户组成员分长期和临时两种。临时成员按当前时间判断，到期时间一到就不再计入，不依赖定时任务。
 5. 用户组集合写入 Scope；权限指纹包含属性、密级、用户组。
 
 授权数据按租户缓存在内存中，写入时递增租户的权限版本号；读取时最多每 5 秒检查一次版本号，变了就重新加载（多实例部署下延迟不超过 5 秒）。
+
+### 临时权限
+
+- 申请入组时可选 7、30、90、180 天或长期，页面默认 30 天。接口不传 `days` 表示长期。天数从审批通过时开始计算，最长 365 天。
+- 已有临时权限的人可以再次申请同一用户组，通过后从原到期时间顺延。改为长期时原记录一并删除。
+- 到期前 3 天在消息中心提醒本人一次，消息可以直接进入续期申请。续期后按新的到期时间重新提醒。检查间隔为 `bi.platform.access-expiry-tick`，默认 10 分钟，只影响提醒，不影响失效时间。
+- 管理员在「用户与用户组」中能看到每个人的临时权限和到期时间，可以提前收回。
+- 到期或收回后，下一次请求就按新的范围计算：问数、看板和缓存命中都重新核对权限指纹，订阅、告警和周报在下一次运行时生效，之前查出的结果也不能再下载（提示重新查询）。已经发到邮箱或群里的内容无法收回。
 
 后台任务（订阅、告警、定时报表）以用户目录中记录的身份源为基础，运行时再叠加当前授权，因此授权变更对下一次运行立即生效。
 
@@ -155,7 +164,12 @@ alice（华东分析师）
 3. 用户或其任一用户组在白名单中：结束。
 4. 找出适用对象包含该用户的规则（全员、点名用户、所在用户组）。
 5. 无命中：按「未命中时」设置，看不到数据（`1 = 0`）或不加条件。
-6. 有命中：加 `(规则1条件 AND …) OR (规则2条件 AND …)`。条件「等于用户属性」在用户没有该属性时为假；规则引用已不存在的字段时该规则视为假。
+6. 命中放行规则：加 `(规则1条件 AND …) OR (规则2条件 AND …)`。条件「等于用户属性」在用户没有该属性时为假；规则引用已不存在的字段时该规则视为假。
+7. 命中限制规则：每一条的条件都用 AND 叠加到上面的范围上。限制规则不能单独放行数据，只命中限制规则的用户仍按「未命中时」设置处理。限制规则引用的字段已不存在，或用户没有对应属性时，看不到数据。
+
+条件可以写成「不属于」或「不等于用户属性」。字段为空的行不满足任何条件，包括排除条件。用户没有对应属性时，排除条件同样为假，不会当作没有限制。
+
+业务事件也按同样的规则判断：有排除条件时，事件必须写明该维度的取值，并且全部不在排除范围内，否则不显示。
 
 全局策略和数据集规则之间是 AND。
 
@@ -176,6 +190,17 @@ alice（华东分析师）
 
 空值保持为空。数据集预览中的脱敏列同样按模式显示。
 
+### 导出权限
+
+查看和带走分开控制。问数结果下载、自助分析导出、看板导出和分析报告下载都经过 `ExportGuard`，规则如下：
+
+1. 租户可以只允许指定的用户和用户组导出，平台管理员始终可以。没有设置时，能看到数据的人都可以导出，与之前一致。
+2. 数据集可以设置「可以导出的最高密级」。结果里作为指标或分组出现的字段超出时不能下载，提示写明是哪些字段。对所有人生效，包括平台管理员；脱敏后的字段、只用于筛选的字段和时间不受影响。看板导出时只跳过超出限制的组件，在说明页写明原因。
+3. 没有字段记录的结果无法核对。租户内有数据集限制了导出密级时，探索式 SQL 的结果不能下载。
+4. 导出的 Excel 和报告写明导出人和时间。CSV 没有可以附加说明的位置，不带标记，下载记录在审计 `result.download` 中。
+
+订阅、告警和周报按收件人权限计算后发送，不算导出，不受这项设置限制。页面上能看到的内容仍可以复制或截图。
+
 ### 探索式 SQL
 
 - 字段（列）超出密级：从表视图中去掉（已有行为），脱敏字段同样去掉。
@@ -194,11 +219,11 @@ alice（华东分析师）
 
 ### 审计
 
-`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）。
+`permission.group.create / update / delete`、`permission.grant.update`、`permission.dataset.update`、`permission.preview`（目标用户和数据集）、`permission.temporary.revoke`（提前收回临时权限）、`permission.export.update`（导出权限）。
 
 ## 数据模型
 
-Flyway V6（基础表）+ V19（`perm_group.parent_id` 部门层级与 `perm_request` 部门入组申请表）：
+Flyway V6（基础表）+ V19（`perm_group.parent_id` 部门层级与 `perm_request` 部门入组申请表）+ V34（`perm_membership` 临时成员，`perm_request` 增加期限和续期标记）：
 
 ```sql
 perm_group(tenant, id, parent_id NULL, name, description, members JSON, attrs JSON,
@@ -207,8 +232,12 @@ perm_user_grant(tenant, user_id, attrs JSON, clearance NULL, updated_by, updated
                                                             -- PK (tenant, user_id)
 perm_dataset_policy(tenant, dataset, body JSON, version, updated_by, updated_at)
                                                             -- PK (tenant, dataset)
+perm_external(tenant, user_id, names JSON, updated_at)        -- PK (tenant, user_id)，V36，单点登录时更新
+perm_export(tenant, restricted, allowed JSON, version, updated_by, updated_at)  -- PK tenant，V35
 perm_revision(tenant, revision)                             -- PK tenant
-perm_request(id, tenant, user_id, group_id, reason, status, reviewed_by, reviewed_at, ...)
+perm_membership(tenant, group_id, user_id, starts_at, ends_at, granted_by, notified_at)
+                                                            -- PK (tenant, group_id, user_id)
+perm_request(id, tenant, applicant, group_id, reason, days NULL, renewal, state, reviewer, decided_at, ...)
 ```
 
 `perm_dataset_policy.body`：
@@ -224,13 +253,17 @@ perm_request(id, tenant, user_id, group_id, reason, status, reviewed_by, reviewe
      "conditions": [{"field": "channel", "values": ["直播"]}]},
     {"id": "r2", "name": "按渠道属性",
      "targets": {"everyone": true, "users": [], "groups": []},
-     "conditions": [{"field": "channel", "attribute": "channel"}]}
+     "conditions": [{"field": "channel", "attribute": "channel"}]},
+    {"id": "r3", "name": "不看线下", "mode": "RESTRICT",
+     "targets": {"everyone": true, "users": [], "groups": []},
+     "conditions": [{"field": "channel", "values": ["线下"], "excluded": true}]}
   ],
-  "columns": [{"field": "top_buyer_phone", "mask": "KEEP_ENDS"}]
+  "columns": [{"field": "top_buyer_phone", "mask": "KEEP_ENDS"}],
+  "exportLevel": 1
 }
 ```
 
-条件二选一：`values`（固定值）或 `attribute`（等于用户属性）。`columns` 只列设成脱敏的字段，未列出即禁止查看。
+条件二选一：`values`（固定值）或 `attribute`（等于用户属性）。`columns` 只列设成脱敏的字段，未列出即禁止查看。`exportLevel` 为空表示不限制导出密级。规则的 `mode` 默认为 `GRANT`（放行），条件的 `excluded` 默认为否，之前保存的设置含义不变。
 
 ## 模块与接口
 
@@ -240,10 +273,13 @@ perm_request(id, tenant, user_id, group_id, reason, status, reviewed_by, reviewe
 GET    /api/v1/permissions/datasets                    数据集列表与权限摘要
 GET    /api/v1/permissions/datasets/{key}              设置（含字段、全局策略、值建议）
 PUT    /api/v1/permissions/datasets/{key}?version=     保存
+GET    /api/v1/permissions/export                      导出权限
+PUT    /api/v1/permissions/export?version=             保存导出权限
 GET    /api/v1/permissions/groups                      用户组/部门树
 POST   /api/v1/permissions/groups                      新建
 PUT    /api/v1/permissions/groups/{id}?version=        修改
 DELETE /api/v1/permissions/groups/{id}                 删除（被引用时 409 并列出）
+DELETE /api/v1/permissions/groups/{id}/temporary/{userId}  提前收回临时权限
 GET    /api/v1/permissions/users                       用户与生效权限
 PUT    /api/v1/permissions/users/{userId}/grant        个人授权
 GET    /api/v1/permissions/explain?user=&dataset=      权限说明
@@ -275,8 +311,8 @@ POST   /api/v1/permissions/requests/{id}?approve=      审批通过或驳回
 
 ## 能力边界
 
-- 不支持从外部数据源自动同步用户标签表；
-- 不支持规则内 OR / 规则间 AND 的自定义组合，以及行权限的「排除」条件（不等于）；
+- 企业用户组按单点登录的声明同步，见[账号与登录](accounts-and-sign-in.md)；不支持读取企业通讯录，也不支持从外部数据源自动同步用户标签表；
+- 不支持规则内 OR；
 - 不支持按人单独设置列权限、表级权限或报表级「不区分数据权限」；
 - 不支持跨数据集批量复制规则及批量导入导出（同一数据集内行规则复用及部门入组申请审批已支持，见 [第四阶段](phase-four.md)）。
 

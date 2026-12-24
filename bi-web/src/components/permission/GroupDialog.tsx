@@ -157,6 +157,19 @@ export function GroupDialog({
             onChange={(u) => set({ members: u })}
           />
         </fieldset>
+        <div className="field">
+          <label htmlFor="group-external">对应的企业用户组</label>
+          <textarea
+            id="group-external"
+            rows={2}
+            value={form.external}
+            placeholder="每行一个，与身份系统中的名称完全一致"
+            onChange={(e) => set({ external: e.target.value })}
+          />
+          <p className="muted small">
+            通过企业账号登录的人，在其中任一组时自动成为成员，离开后从下次登录起失效。需要先在部署配置中启用用户组同步。
+          </p>
+        </div>
         <fieldset>
           <legend>授予的属性</legend>
           {groups.length > 0 && (

@@ -21,6 +21,8 @@ import org.springframework.validation.annotation.Validated;
  * @param warehouses warehouse connection pools by data source key
  * @param llm model-based question parsing
  * @param analysis analysis thresholds
+ * @param sharedEditor the one tenant whose stewards may change objects all tenants share (the
+ *     deployed catalog); empty lets every tenant's stewards change them
  */
 @Validated
 @ConfigurationProperties("bi.platform")
@@ -31,7 +33,8 @@ public record PlatformProperties(
     @Valid Demo demo,
     Map<String, Warehouse> warehouses,
     @Valid Llm llm,
-    @Valid Analysis analysis) {
+    @Valid Analysis analysis,
+    @Nullable String sharedEditor) {
 
   /**
    * Demo mode: an in-memory H2 warehouse with generated data and the bundled model.

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryResult } from './types'
 import {
+  calculationProblem,
   chartFor,
+  chartView,
   clock,
   copyWidget,
   dataRequest,
@@ -26,6 +28,7 @@ import {
   timeKey,
   toggleLinkage,
   visibleSpec,
+  pivotColumnOf,
   widgetFromAnswer,
   widgetToForm,
   type DashboardSpec,
@@ -121,7 +124,7 @@ describe('filter state', () => {
       drill: { w1: [{ dimension: 'area', value: '华东', to: 'province' }], w2: [] },
     }
     expect(dataRequest(drilled, { widget: 'w1' }).drill).toEqual([
-      { dimension: 'area', value: '华东' },
+      { dimension: 'area', value: '华东', to: 'province' },
     ])
     expect(dataRequest(drilled, { widget: 'w2' }).drill).toBeUndefined()
     expect(dataRequest(drilled).drill).toBeUndefined()
@@ -265,12 +268,24 @@ describe('widget form', () => {
       'k',
     )
     expect(kpi.query?.time).toEqual({ range: { relative: 'last_week' }, compare: ['wow'] })
+    const rolling = formToWidget(
+      valid({ kind: 'kpi', dimensions: [], compare: 'pop', time: 'last_30' }),
+      'r',
+    )
+    expect(rolling.query?.time?.compare).toEqual(['pop'])
     const line = formToWidget(valid({ kind: 'line', grain: 'week', time: 'last_8w' }), 'l')
     expect(line.query?.time).toEqual({ range: { relative: 'last_n_weeks', n: 8 }, grain: 'week' })
     expect(line.query?.order_by).toBeUndefined()
     const text = formToWidget({ ...emptyForm('text'), text: '说明' }, 't')
     expect(text).toMatchObject({ kind: 'text', text: '说明', followTime: false })
     expect(text.query).toBeUndefined()
+  })
+
+  it('keeps the kind of day a widget is limited to', () => {
+    const time = { range: { relative: 'last_month' }, days: 'workday' }
+    const w = widget('w1', { query: q({ time }) })
+    expect(formToWidget(widgetToForm(w), 'w1').query?.time?.days).toBe('workday')
+    expect(followUpQuestion(w, { dimensions: {}, linkage: {} })).toContain('上月工作日')
   })
 
   it('round-trips a widget and keeps what it cannot show', () => {
@@ -318,8 +333,57 @@ describe('widget form', () => {
     const other = formToWidget({ ...share, metrics: ['order_cnt'] }, 'w4')
     expect(other.query?.derived).toBeUndefined()
     expect(other.query?.having).toEqual({ and: [over] })
-    const ratio = widgetToForm(
+    const divided = widgetToForm(
       widget('w5', {
+        kind: 'bar',
+        query: q({
+          metrics: [{ metric: 'gmv' }, { metric: 'order_cnt' }],
+          dimensions: [{ dimension: 'channel' }],
+          derived: [{ name: 'metric_ratio', expr: 'ratio(gmv, order_cnt)' }],
+          order_by: [{ field: 'metric_ratio', desc: false }],
+          limit: 5,
+        }),
+      }),
+    )
+    const same = formToWidget(divided, 'w5').query
+    expect(same?.order_by).toEqual([{ field: 'metric_ratio', desc: false }])
+    expect(same?.derived).toHaveLength(1)
+    const single = formToWidget({ ...divided, metrics: ['gmv'] }, 'w5').query
+    expect(single?.derived).toBeUndefined()
+    expect(single?.order_by).toEqual([{ field: 'gmv', desc: false }])
+    const falling = q({
+      dimensions: [{ dimension: 'province' }],
+      time: { range: { relative: 'last_week' }, compare: ['wow'] },
+      derived: [{ name: 'gmv_delta', expr: 'delta(gmv)' }],
+      having: { field: 'gmv_wow', op: 'lt', value: 0 },
+      order_by: [{ field: 'gmv_delta', desc: false }],
+      limit: 5,
+    })
+    const ranked = widgetToForm(widget('w6', { kind: 'bar', query: falling }))
+    const again = formToWidget(ranked, 'w6').query
+    expect(again?.time?.compare).toEqual(['wow'])
+    expect(again?.order_by).toEqual(falling.order_by)
+    expect(again?.having).toEqual(falling.having)
+    const shifted = q({
+      dimensions: [{ dimension: 'channel' }],
+      time: { range: { relative: 'last_week' }, compare: ['wow'] },
+      derived: [{ name: 'gmv_share', expr: 'share(gmv)' }],
+      having: { field: 'gmv_share_wow_diff', op: 'gt', value: 0 },
+      order_by: [{ field: 'gmv_share_wow_diff', desc: true }],
+      limit: 3,
+    })
+    const part = widgetToForm(widget('w8', { kind: 'bar', query: shifted }))
+    expect(formToWidget(part, 'w8').query).toMatchObject({
+      time: shifted.time,
+      order_by: shifted.order_by,
+      having: shifted.having,
+    })
+    const moved = formToWidget({ ...part, metrics: ['order_cnt'] }, 'w8').query
+    expect(moved?.having).toBeUndefined()
+    expect(moved?.time?.compare).toBeUndefined()
+    expect(moved?.order_by).toEqual([{ field: 'order_cnt', desc: true }])
+    const ratio = widgetToForm(
+      widget('w7', {
         query: q({
           metrics: [{ metric: 'refund' }, { metric: 'gmv' }],
           derived: [
@@ -329,8 +393,8 @@ describe('widget form', () => {
         }),
       }),
     )
-    expect(formToWidget(ratio, 'w5').query?.derived).toHaveLength(2)
-    expect(formToWidget({ ...ratio, metrics: ['gmv'] }, 'w5').query?.derived).toEqual([
+    expect(formToWidget(ratio, 'w7').query?.derived).toHaveLength(2)
+    expect(formToWidget({ ...ratio, metrics: ['gmv'] }, 'w7').query?.derived).toEqual([
       { name: 's', expr: 'falls(gmv, 2)' },
     ])
     const eq = widgetToForm(
@@ -383,6 +447,11 @@ describe('rendering', () => {
     expect(chartFor(widget('w', { kind: 'line' }), result([cols.gmv], []))).toBeNull()
     const shares = result([cols.channel, cols.gmv, cols.share], [])
     expect(chartFor(widget('w'), shares)).toMatchObject({ y: ['gmv_share'], percent: true })
+    const ratio = { ...cols.share, name: 'metric_ratio', ref: 'expr:ratio(refund, gmv)' }
+    expect(chartFor(widget('w'), result([cols.channel, cols.gmv, ratio], []))).toMatchObject({
+      y: ['metric_ratio'],
+      percent: true,
+    })
     expect(chartFor(widget('w'), result([cols.gmv], []))).toBeNull()
     expect(chartFor(widget('w', { kind: 'table' }), bar)).toBeNull()
   })
@@ -396,6 +465,16 @@ describe('rendering', () => {
     expect(
       kpiFigures(result([cols.gmv, cols.daily], [{ gmv: 700, gmv_daily: 100 }])),
     ).toMatchObject({ value: 100, metric: cols.daily })
+    const ratio = { ...cols.share, name: 'metric_ratio', ref: 'expr:ratio(refund, gmv)' }
+    const own = { ...cols.wow, name: 'metric_ratio_wow_diff', ref: ratio.ref }
+    expect(
+      kpiFigures(
+        result(
+          [cols.gmv, ratio, cols.wow, own],
+          [{ gmv: 100, metric_ratio: 0.2, gmv_wow: -0.1, metric_ratio_wow_diff: 0.01 }],
+        ),
+      ),
+    ).toMatchObject({ value: 0.2, change: 0.01, changeColumn: own })
     expect(kpiFigures(result([], []))).toEqual({
       value: null,
       metric: null,
@@ -441,7 +520,47 @@ describe('calculated fields from an analysis', () => {
     limit: 1000,
   })
 
-  it('always lands in a table and keeps the fields', () => {
+  it('goes to a line or bar chart when the chart can draw it', () => {
+    const daily = q({
+      dimensions: [],
+      time: { grain: 'day' },
+      order_by: [{ field: 'period', desc: false }],
+    })
+    const running = [{ label: '累计', metric: 'gmv', op: 'running', by: [] }]
+    const spec = { type: 'line', x: 'period', y: ['gmv'], series: null, percent: false }
+    const w = widgetFromAnswer(daily, spec, '', running)
+    expect(w).toMatchObject({ kind: 'line', calculations: running })
+    const r = result(
+      [
+        { name: 'period', role: 'time', label: '时间' },
+        { name: 'gmv', role: 'metric', label: 'GMV' },
+        { name: 'calc_2', role: 'derived', label: '累计', ref: 'analysis:running' },
+      ],
+      [{ period: '2026-12-14', gmv: 1, calc_2: 1 }],
+    )
+    expect(chartView(w, r)?.spec.y).toEqual(['calc_2'])
+    // 按指标排序时，累计的先后不是时间先后。
+    const bySize = { ...daily, order_by: [{ field: 'gmv', desc: true }] }
+    expect(widgetFromAnswer(bySize, spec, '', running).kind).toBe('table')
+
+    const rank = [{ label: '排名', metric: 'gmv', op: 'rank', by: [] }]
+    const bar = { ...spec, type: 'bar', x: 'area' }
+    const ranked = widgetFromAnswer(query, bar, '', rank)
+    expect(ranked.kind).toBe('bar')
+    const areas = result(
+      [
+        { name: 'area', role: 'dimension', label: '大区', ref: 'dim:area' },
+        { name: 'gmv', role: 'metric', label: 'GMV' },
+        { name: 'calc_2', role: 'derived', label: '排名', ref: 'analysis:rank' },
+      ],
+      [{ area: '华东', gmv: 1, calc_2: 1 }],
+    )
+    expect(chartView(ranked, areas)?.spec).toMatchObject({ type: 'hbar', rank: 'calc_2' })
+    expect(calculationProblem('kpi', rank, query)).toContain('指标卡')
+    expect(calculationProblem('table', rank, query)).toBeNull()
+  })
+
+  it('lands in a table otherwise and keeps the fields', () => {
     const w = widgetFromAnswer(
       query,
       { type: 'bar', x: 'area', y: ['gmv'], series: null, percent: false },
@@ -460,9 +579,54 @@ describe('calculated fields from an analysis', () => {
     expect(formToWidget(form, 'w1')).toEqual(w)
     const renamed = formToWidget({ ...form, title: '新标题', followTime: false }, 'w1')
     expect(renamed).toEqual({ ...w, title: '新标题', followTime: false })
-    expect(formError({ ...form, kind: 'bar' })).toBe('计算字段只能在表格组件中展示')
+    expect(formError({ ...form, kind: 'bar' })).toContain('不分组的降序排名')
     expect(widgetToForm(widget('w2')).source).toBeUndefined()
     expect(copyWidget([w], 0)[1]?.calculations).toEqual(calculations)
+  })
+})
+
+describe('crosstabs', () => {
+  const query = q({
+    dimensions: [{ dimension: 'area' }, { dimension: 'channel' }],
+    order_by: [{ field: 'area', desc: false }],
+    limit: 1000,
+  })
+  const pivot = { column: 'area', total: true, flipped: true }
+
+  it('comes from an analysis with its column, totals and orientation', () => {
+    const w = widgetFromAnswer(query, undefined, '', [], pivot)
+    expect(w).toMatchObject({ kind: 'pivot', pivot })
+    expect(widgetFromAnswer(query, undefined, '')).not.toHaveProperty('pivot')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    expect(widgetFromAnswer(query, undefined, '', calculations, pivot).kind).toBe('pivot')
+  })
+
+  it('goes through the form unchanged and lets the layout be edited', () => {
+    const w = widget('w1', { kind: 'pivot', query, pivot })
+    const form = widgetToForm(w)
+    expect(formError(form)).toBeNull()
+    expect(formToWidget(form, 'w1')).toEqual(w)
+    const edited = formToWidget({ ...form, pivotColumn: 'channel', pivotTotal: false }, 'w1')
+    expect(edited.pivot).toEqual({ column: 'channel', total: false, flipped: true })
+    expect(formToWidget({ ...form, kind: 'table', limit: '' }, 'w1')).not.toHaveProperty('pivot')
+    const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
+    const source = widgetToForm(widget('w1', { kind: 'pivot', query, pivot, calculations }))
+    expect(formError(source)).toBeNull()
+    expect(formToWidget({ ...source, pivotFlipped: false }, 'w1').pivot?.flipped).toBe(false)
+  })
+
+  it('spreads the last dimension when none is picked and checks the shape', () => {
+    const form = { ...emptyForm('pivot'), metrics: ['gmv'] }
+    expect(formError(form)).toContain('交叉表需要')
+    const two = { ...form, dimensions: ['area', 'channel'] }
+    expect(pivotColumnOf(two)).toBe('channel')
+    expect(formToWidget(two, 'w1').query?.order_by).toEqual([{ field: 'gmv', desc: true }])
+    expect(formToWidget({ ...two, grain: 'week' }, 'w1').query?.order_by).toEqual([
+      { field: 'period', desc: false },
+    ])
+    const having = { field: 'gmv', op: 'gt', value: 1 }
+    expect(formError({ ...two, keep: { having } })).toContain('显示小计和合计')
+    expect(formError({ ...two, keep: { having }, pivotTotal: false })).toBeNull()
   })
 })
 
@@ -478,6 +642,10 @@ describe('row limits', () => {
       '只显示前 200 行，部分日期可能未显示，请缩短时间范围或减少拆分',
     )
     expect(rowLimitNote(widget('w', { kind: 'bar' }), cut)).toBe('只显示前 200 行')
+    const pivot = { column: 'area', total: true, flipped: false }
+    expect(rowLimitNote(widget('w', { kind: 'pivot', pivot }), cut)).toBe(
+      '只显示前 200 个分组，小计和合计仍按全部数据计算',
+    )
     const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
     expect(rowLimitNote(widget('w', { kind: 'table', calculations }), cut)).toBe('只显示前 200 行')
   })

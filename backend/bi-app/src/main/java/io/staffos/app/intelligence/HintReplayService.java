@@ -47,7 +47,7 @@ public class HintReplayService {
     this.settings = settings;
     this.clock = clock;
     this.json = json;
-    this.parser = new RuleBasedQuestionParser(queries::today);
+    this.parser = new RuleBasedQuestionParser(queries);
   }
 
   private record Label(String metric, String question, boolean positive) {}

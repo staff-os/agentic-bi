@@ -451,4 +451,39 @@ class CalcSqlTest {
     assertThat(render("h2", g, FLAG).sql())
         .isEqualTo("CASE WHEN f.paid IN ('true') THEN '已付' ELSE '未付' END");
   }
+
+  @Test
+  void oracleHasNoBooleansAndNamesFunctionsItsOwnWay() {
+    assertThat(oracle("IF([支付金额] >= 1000, '大单', '小单')"))
+        .isEqualTo("CASE WHEN (f.pay_amount >= 1000) THEN '大单' ELSE '小单' END");
+    assertThat(oracle("TRUE")).startsWith("CASE WHEN (1 = 1) THEN '是'");
+    assertThat(oracle("CONCAT([大区], '-', [支付金额])"))
+        .isEqualTo(
+            "(r.area || '-' || RTRIM(TO_CHAR(f.pay_amount, 'FM999999999999999999999999999"
+                + "0.9999999999', 'NLS_NUMERIC_CHARACTERS=''.,'''), '.'))");
+    assertThat(oracle("LEFT([渠道], 2)")).isEqualTo("SUBSTR(f.channel, 1, 2)");
+    assertThat(oracle("RIGHT([渠道], 2)"))
+        .isEqualTo("SUBSTR(f.channel, GREATEST(LENGTH(f.channel) - 2, 0) + 1)");
+    assertThat(oracle("IF([统计日期] >= '2026-12-01', '新', '旧')"))
+        .contains(
+            "TO_DATE('2026-12-01' DEFAULT NULL ON CONVERSION ERROR, 'YYYY-MM-DD HH24:MI:SS')");
+    assertThat(render("oracle", expr("q", SemanticType.MEASURE, "QUARTER([统计日期])")).sql())
+        .isEqualTo("TO_NUMBER(TO_CHAR(f.dt, 'Q'))");
+    assertThat(render("oracle", expr("m", SemanticType.MEASURE, "MONTH([统计日期])")).sql())
+        .isEqualTo("EXTRACT(MONTH FROM f.dt)");
+    assertThat(render("oracle", expr("d", SemanticType.MEASURE, "DATEDIFF([统计日期], [统计日期])")).sql())
+        .isEqualTo("(TRUNC(f.dt) - TRUNC(f.dt))");
+    assertThat(render("oracle", expr("r", SemanticType.MEASURE, "[退款金额] / [支付金额]")).sql())
+        .isEqualTo("(f.refund_amount / NULLIF(f.pay_amount, 0))");
+    // One missing value would make Oracle's own GREATEST answer NULL.
+    assertThat(render("oracle", expr("g", SemanticType.MEASURE, "GREATEST([退款金额], 1)")).sql())
+        .startsWith("CASE WHEN f.refund_amount IS NOT NULL");
+    assertThat(CalcRenderer.of("oracle").limit(5)).isEqualTo(" FETCH FIRST 5 ROWS ONLY");
+    assertThat(CalcRenderer.of("oracle").column("f.x", "NVARCHAR2", CalcSql.Type.TEXT))
+        .isEqualTo("TO_CHAR(f.x)");
+  }
+
+  private static String oracle(String expression) {
+    return render("oracle", expr("x", SemanticType.DIMENSION, expression)).sql();
+  }
 }

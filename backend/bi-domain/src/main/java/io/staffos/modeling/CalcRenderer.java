@@ -18,6 +18,7 @@ class CalcRenderer {
   private static final CalcRenderer STARROCKS = new MySql("DOUBLE");
   private static final CalcRenderer CLICKHOUSE = new ClickHouse();
   private static final CalcRenderer SQLSERVER = new SqlServer();
+  private static final CalcRenderer ORACLE = new Oracle();
   private final SqlText literals;
 
   private CalcRenderer(SqlText literals) {
@@ -31,6 +32,7 @@ class CalcRenderer {
       case STARROCKS -> STARROCKS;
       case MYSQL -> MYSQL;
       case SQLSERVER -> SQLSERVER;
+      case ORACLE -> ORACLE;
       case CLICKHOUSE -> CLICKHOUSE;
     };
   }
@@ -80,6 +82,10 @@ class CalcRenderer {
       return sql;
     }
     return text(type == CalcSql.Type.BOOL ? flag(sql) : sql, type);
+  }
+
+  String concat(List<String> parts) {
+    return "CONCAT(" + joined(parts) + ")";
   }
 
   String divide(String l, String r) {
@@ -194,7 +200,7 @@ class CalcRenderer {
     }
   }
 
-  // SQL Server 和 ClickHouse 需要显式处理布尔分组、空值比较和截取位置。
+  // SQL Server、Oracle 和 ClickHouse 需要显式处理布尔分组、空值比较和截取位置。
   private abstract static class ExplicitConversions extends CalcRenderer {
     ExplicitConversions(SqlText literals) {
       super(literals);
@@ -245,18 +251,119 @@ class CalcRenderer {
     }
   }
 
-  private static final class SqlServer extends ExplicitConversions {
+  // SQL Server 和 Oracle 没有布尔值，条件不能直接作为列或参与比较。
+  private abstract static class WithoutBooleans extends ExplicitConversions {
+    WithoutBooleans(SqlText literals) {
+      super(literals);
+    }
+
+    @Override
+    String constant(boolean value) {
+      return value ? "(1 = 1)" : "(1 = 0)";
+    }
+
+    // 条件作为值时须保留未知值，不能把 NULL 转成 0。
+    @Override
+    String flag(String condition) {
+      return "CASE WHEN " + condition + " THEN 1 WHEN NOT " + condition + " THEN 0 END";
+    }
+
+    @Override
+    String condition(String flag) {
+      return "(" + flag + " = 1)";
+    }
+
+    @Override
+    String unknown() {
+      return "(NULL = 1)";
+    }
+  }
+
+  private static final class Oracle extends WithoutBooleans {
+    // 不指定格式时，0.5 会写成 .5。
+    private static final String NUMBER_FORMAT =
+        "'FM" + "9".repeat(27) + "0.9999999999', 'NLS_NUMERIC_CHARACTERS=''.,'''";
+
+    Oracle() {
+      super(SqlText.STANDARD);
+    }
+
+    // 国家字符集文本不能与普通文本出现在同一个 CASE 或列表中。
+    @Override
+    String column(String sql, String dataType, CalcSql.Type type) {
+      String t = dataType == null ? "" : dataType.toUpperCase(Locale.ROOT);
+      return type == CalcSql.Type.TEXT && (t.startsWith("N") || "CLOB".equals(t))
+          ? "TO_CHAR(" + sql + ")"
+          : sql;
+    }
+
+    // 没有时分秒的文本按零点读取。
+    @Override
+    String dateText(String sql) {
+      return "TO_DATE(" + sql + " DEFAULT NULL ON CONVERSION ERROR, 'YYYY-MM-DD HH24:MI:SS')";
+    }
+
+    @Override
+    String text(String sql, CalcSql.Type type) {
+      return switch (type) {
+        case NUMBER -> "RTRIM(TO_CHAR(" + sql + ", " + NUMBER_FORMAT + "), '.')";
+        case DATE -> "TO_CHAR(" + sql + ", 'YYYY-MM-DD HH24:MI:SS')";
+        default -> "TO_CHAR(" + sql + ")";
+      };
+    }
+
+    // CONCAT 只接受两个参数。
+    @Override
+    String concat(List<String> parts) {
+      return "(" + String.join(" || ", parts) + ")";
+    }
+
+    @Override
+    String divide(String l, String r) {
+      return "(" + l + " / NULLIF(" + r + ", 0))";
+    }
+
+    @Override
+    String position(String sql) {
+      return sql;
+    }
+
+    @Override
+    String slice(String function, List<String> args) {
+      String value = args.get(0);
+      String n = args.get(1);
+      return switch (function) {
+        case "LEFT" -> "SUBSTR(" + value + ", 1, " + n + ")";
+        case "RIGHT" -> "SUBSTR(" + value + ", GREATEST(LENGTH(" + value + ") - " + n + ", 0) + 1)";
+        default -> super.slice(function, args);
+      };
+    }
+
+    @Override
+    String datePart(String part, String expr) {
+      return "QUARTER".equals(part)
+          ? "TO_NUMBER(TO_CHAR(" + expr + ", 'Q'))"
+          : "EXTRACT(" + part + " FROM " + expr + ")";
+    }
+
+    @Override
+    String dateDiff(String end, String start) {
+      return "(TRUNC(" + end + ") - TRUNC(" + start + "))";
+    }
+
+    @Override
+    String limit(int rows) {
+      return " FETCH FIRST " + rows + " ROWS ONLY";
+    }
+  }
+
+  private static final class SqlServer extends WithoutBooleans {
     private static final Set<String> SMALL_INTEGERS = Set.of("INT", "SMALLINT", "TINYINT");
     private static final Set<String> SQLSERVER_TEXT =
         Set.of("CHAR", "VARCHAR", "NCHAR", "NVARCHAR", "SYSNAME");
 
     SqlServer() {
       super(SqlText.UNICODE);
-    }
-
-    @Override
-    String constant(boolean value) {
-      return value ? "(1 = 1)" : "(1 = 0)";
     }
 
     @Override
@@ -274,22 +381,6 @@ class CalcRenderer {
         return "CAST(" + sql + " AS NVARCHAR(4000))";
       }
       return sql;
-    }
-
-    // 条件作为值时须保留未知值，不能把 NULL 转成 0。
-    @Override
-    String flag(String condition) {
-      return "CASE WHEN " + condition + " THEN 1 WHEN NOT " + condition + " THEN 0 END";
-    }
-
-    @Override
-    String condition(String flag) {
-      return "(" + flag + " = 1)";
-    }
-
-    @Override
-    String unknown() {
-      return "(NULL = 1)";
     }
 
     @Override

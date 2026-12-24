@@ -10,6 +10,8 @@ import io.staffos.datasource.TableMeta;
 import io.staffos.freshness.SyncRun.Affected;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -146,14 +148,21 @@ public final class SyncService {
     }
     boolean lost =
         run.state() == SyncRun.State.RUNNING && run.startedAt().isBefore(now().minus(STALE));
+    List<Affected> visible =
+        run.affected().stream()
+            .filter(a -> semantics.forTenant(tenant).dataset(a.dataset()).isPresent())
+            .toList();
+    int others = run.affected().size() - visible.size();
     return new SyncRunView(
         lost ? SyncRun.State.FAILED.name() : run.state().name(),
         run.automatic(),
         run.startedBy(),
         run.startedAt(),
         run.finishedAt(),
-        lost ? "同步中断，请重新同步" : run.message(),
-        run.affected());
+        lost
+            ? "同步中断，请重新同步"
+            : others == 0 ? run.message() : run.message() + "（其中 " + others + " 个属于其他租户）",
+        visible);
   }
 
   public SyncScheduleView schedule(String tenant, String key) {
@@ -379,7 +388,10 @@ public final class SyncService {
     }
   }
 
-  /** Checks every published dataset on the source and tells who looks after the broken ones. */
+  /**
+   * Checks every published dataset on the source and tells who looks after the broken ones. On a
+   * shared source these can belong to several tenants; each is told about its own.
+   */
   private List<Affected> affected(
       String tenant, DataSourceRecord r, List<TableMeta> before, SyncSummary summary) {
     List<TableMeta> tables = sources.tables(tenant, r.key());
@@ -391,10 +403,14 @@ public final class SyncService {
       if (!ds.dataSource().equals(r.key())) {
         continue;
       }
+      String owner = semantics.current().owner(Owned.DATASET, ds.key()).orElse(tenant);
+      if (owner.equals(SemanticModel.NOBODY)) {
+        continue;
+      }
       List<String> problems = new ArrayList<>();
       Set<String> sqlColumns = Set.of();
       if (ds.customSql()) {
-        var shape = sources.sqlShape(tenant, r.key(), String.valueOf(ds.baseSql()));
+        var shape = sources.sqlShape(owner, r.key(), String.valueOf(ds.baseSql()));
         sqlColumns = shape.columns();
         if (shape.problem() != null) {
           problems.add("自定义 SQL：" + shape.problem());
@@ -409,9 +425,9 @@ public final class SyncService {
       out.add(new Affected(ds.key(), ds.name(), problems));
       // What is gone stays gone until someone acts, so it is repeated daily. A changed type is
       // only seen by this sync and must not be lost to an earlier notice of the same day.
-      boolean first = store.claimNotice(tenant, ds.key(), today, now);
+      boolean first = store.claimNotice(owner, ds.key(), today, now);
       if (first || !retyped.isEmpty()) {
-        notifier.structureChanged(tenant, r.key(), r.name(), ds, problems);
+        notifier.structureChanged(owner, r.key(), r.name(), ds, problems);
       }
     }
     return out;

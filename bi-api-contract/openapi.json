@@ -895,7 +895,7 @@
         "properties" : {
           "kind" : {
             "minLength" : 1,
-            "pattern" : "replace|append|value",
+            "pattern" : "replace|append|value|dataset",
             "type" : "string"
           },
           "label" : {
@@ -915,6 +915,73 @@
           }
         },
         "required" : [ "kind", "label", "text", "value" ],
+        "type" : "object"
+      },
+      "ChoiceChange" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChoiceCounts" : {
+        "properties" : {
+          "asked" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "checks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "picked" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "switched" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ChoiceView" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "counts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChoiceCounts"
+            },
+            "type" : "array"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
         "type" : "object"
       },
       "CollectedValues" : {
@@ -1323,6 +1390,12 @@
           "id" : {
             "type" : "string"
           },
+          "jumps" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/JumpTarget"
+            },
+            "type" : "object"
+          },
           "owner" : {
             "type" : "string"
           },
@@ -1378,6 +1451,10 @@
           },
           "latest" : {
             "format" : "date",
+            "type" : "string"
+          },
+          "latestAt" : {
+            "format" : "date-time",
             "type" : "string"
           },
           "name" : {
@@ -1511,6 +1588,12 @@
             },
             "type" : "array"
           },
+          "options" : {
+            "$ref" : "#/components/schemas/DrillOptions"
+          },
+          "pivot" : {
+            "$ref" : "#/components/schemas/PivotData"
+          },
           "result" : {
             "$ref" : "#/components/schemas/QueryResult"
           },
@@ -1540,8 +1623,16 @@
             "format" : "date",
             "type" : "string"
           },
+          "expectedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "latest" : {
             "format" : "date",
+            "type" : "string"
+          },
+          "latestAt" : {
+            "format" : "date-time",
             "type" : "string"
           },
           "name" : {
@@ -1668,6 +1759,10 @@
           "exempt" : {
             "$ref" : "#/components/schemas/Targets"
           },
+          "exportLevel" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "rowsEnabled" : {
             "type" : "boolean"
           },
@@ -1680,6 +1775,29 @@
           "unmatched" : {
             "enum" : [ "NONE", "ALL" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DatasetQuality" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "dated" : {
+            "type" : "boolean"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/QualityField"
+            },
+            "type" : "array"
+          },
+          "result" : {
+            "$ref" : "#/components/schemas/QualityResult"
+          },
+          "rule" : {
+            "$ref" : "#/components/schemas/QualityRule"
           }
         },
         "type" : "object"
@@ -1740,6 +1858,21 @@
         },
         "type" : "object"
       },
+      "Days" : {
+        "properties" : {
+          "dates" : {
+            "items" : {
+              "format" : "date",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "kind" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Decision" : {
         "properties" : {
           "approve" : {
@@ -1783,6 +1916,35 @@
         },
         "type" : "object"
       },
+      "DelayImpact" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "dashboards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "dataset" : {
+            "$ref" : "#/components/schemas/DatasetFreshness"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Affected"
+            },
+            "type" : "array"
+          },
+          "runs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PendingRun"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Delivery" : {
         "properties" : {
           "detail" : {
@@ -1792,6 +1954,12 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "recipients" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecipientRun"
+            },
+            "type" : "array"
+          },
           "reportId" : {
             "type" : "string"
           },
@@ -1799,7 +1967,7 @@
             "type" : "string"
           },
           "status" : {
-            "enum" : [ "DELIVERED", "WITHHELD", "FAILED" ],
+            "enum" : [ "RUNNING", "DELIVERED", "WITHHELD", "FAILED" ],
             "type" : "string"
           }
         },
@@ -1922,6 +2090,23 @@
           "path" : {
             "items" : {
               "$ref" : "#/components/schemas/DrillStep"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "DrillOptions" : {
+        "properties" : {
+          "from" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "to" : {
+            "items" : {
+              "type" : "string"
             },
             "type" : "array"
           }
@@ -2121,6 +2306,39 @@
         },
         "type" : "object"
       },
+      "ExportInput" : {
+        "properties" : {
+          "allowed" : {
+            "$ref" : "#/components/schemas/Targets"
+          },
+          "restricted" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ExportSetting" : {
+        "properties" : {
+          "allowed" : {
+            "$ref" : "#/components/schemas/Targets"
+          },
+          "restricted" : {
+            "type" : "boolean"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "FieldFilter" : {
         "properties" : {
           "field" : {
@@ -2313,6 +2531,24 @@
           },
           "time" : {
             "$ref" : "#/components/schemas/TimeFilter"
+          }
+        },
+        "type" : "object"
+      },
+      "Finding" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "enum" : [ "PASS", "FAIL", "UNKNOWN" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2520,6 +2756,12 @@
           "description" : {
             "type" : "string"
           },
+          "externalGroups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "members" : {
             "items" : {
               "type" : "string"
@@ -2530,6 +2772,18 @@
             "type" : "string"
           },
           "parentId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HandlingRequest" : {
+        "properties" : {
+          "handling" : {
+            "enum" : [ "NEW", "ACKNOWLEDGED", "WORKING", "CLOSED" ],
+            "type" : "string"
+          },
+          "note" : {
             "type" : "string"
           }
         },
@@ -2630,6 +2884,47 @@
           },
           "value" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayDraft" : {
+        "properties" : {
+          "days" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayView" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "years" : {
+            "items" : {
+              "$ref" : "#/components/schemas/HolidayYear"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "HolidayYear" : {
+        "properties" : {
+          "days" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "updatedBy" : {
+            "type" : "string"
+          },
+          "year" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2844,6 +3139,60 @@
         },
         "type" : "object"
       },
+      "IncidentView" : {
+        "properties" : {
+          "figure" : {
+            "type" : "string"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "handling" : {
+            "enum" : [ "NEW", "ACKNOWLEDGED", "WORKING", "CLOSED" ],
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "itemId" : {
+            "type" : "string"
+          },
+          "latest" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "periods" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recovered" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "rule" : {
+            "type" : "string"
+          },
+          "started" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "OPEN", "RECOVERED", "ENDED" ],
+            "type" : "string"
+          },
+          "subject" : {
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Issue" : {
         "properties" : {
           "level" : {
@@ -2898,6 +3247,9 @@
             "type" : "string"
           },
           "owner" : {
+            "type" : "string"
+          },
+          "recipient" : {
             "type" : "string"
           },
           "reviewer" : {
@@ -3013,6 +3365,31 @@
         "type" : "object"
       },
       "JsonNode" : { },
+      "Jump" : {
+        "properties" : {
+          "dashboard" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "JumpTarget" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "time" : {
+            "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "KeyName" : {
         "properties" : {
           "key" : {
@@ -3351,6 +3728,31 @@
             "type" : "integer"
           },
           "trials" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "MergeView" : {
+        "properties" : {
+          "changed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "corrected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "fullAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "nextFullAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "rows" : {
             "format" : "int32",
             "type" : "integer"
           }
@@ -4280,6 +4682,9 @@
       },
       "NewSchedule" : {
         "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
           "channels" : {
             "items" : {
               "type" : "string"
@@ -4348,6 +4753,18 @@
         },
         "type" : "object"
       },
+      "NullLimit" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "maxPercent" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "OpenedAnalysis" : {
         "properties" : {
           "description" : {
@@ -4386,6 +4803,10 @@
       },
       "Option" : {
         "properties" : {
+          "endsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
           "id" : {
             "type" : "string"
           },
@@ -4542,11 +4963,43 @@
         },
         "type" : "object"
       },
+      "PendingRun" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "waitUntil" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "whenLate" : {
+            "enum" : [ "SEND", "WAIT_THEN_SEND", "WAIT_THEN_SKIP" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Period" : {
         "properties" : {
           "end" : {
             "format" : "date",
             "type" : "string"
+          },
+          "only" : {
+            "$ref" : "#/components/schemas/Days"
           },
           "start" : {
             "format" : "date",
@@ -4557,6 +5010,9 @@
       },
       "PermissionCapabilities" : {
         "properties" : {
+          "canExport" : {
+            "type" : "boolean"
+          },
           "canManage" : {
             "type" : "boolean"
           }
@@ -4575,6 +5031,9 @@
             "type" : "string"
           },
           "datasetName" : {
+            "type" : "string"
+          },
+          "export" : {
             "type" : "string"
           },
           "rows" : {
@@ -4682,8 +5141,57 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "synced" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "temporary" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TimedMembership"
+            },
+            "type" : "array"
+          },
           "userId" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Pivot" : {
+        "properties" : {
+          "column" : {
+            "type" : "string"
+          },
+          "flipped" : {
+            "type" : "boolean"
+          },
+          "total" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PivotData" : {
+        "properties" : {
+          "column" : {
+            "type" : "string"
+          },
+          "flipped" : {
+            "type" : "boolean"
+          },
+          "rows" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "summaries" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PivotSummary"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -4938,6 +5446,89 @@
         },
         "type" : "object"
       },
+      "QualityField" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "QualityResult" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "day" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "error" : {
+            "type" : "string"
+          },
+          "failing" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "findings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Finding"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QualityRule" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "keys" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "nulls" : {
+            "items" : {
+              "$ref" : "#/components/schemas/NullLimit"
+            },
+            "type" : "array"
+          },
+          "rowChange" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QualitySummary" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "dataset" : {
+            "type" : "string"
+          },
+          "failing" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "QueryResult" : {
         "properties" : {
           "cached" : {
@@ -5086,6 +5677,24 @@
         },
         "type" : "object"
       },
+      "RecipientRun" : {
+        "properties" : {
+          "detail" : {
+            "type" : "string"
+          },
+          "reportId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "PENDING", "RUNNING", "DELIVERED", "WITHHELD", "SKIPPED", "FAILED" ],
+            "type" : "string"
+          },
+          "user" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RefreshView" : {
         "properties" : {
           "automatic" : {
@@ -5106,6 +5715,9 @@
           "lastSuccessAt" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "merge" : {
+            "$ref" : "#/components/schemas/MergeView"
           },
           "message" : {
             "type" : "string"
@@ -5295,6 +5907,10 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -5306,6 +5922,9 @@
           },
           "reason" : {
             "type" : "string"
+          },
+          "renewal" : {
+            "type" : "boolean"
           },
           "reviewer" : {
             "type" : "string"
@@ -5334,6 +5953,9 @@
           "end" : {
             "format" : "date",
             "type" : "string"
+          },
+          "only" : {
+            "$ref" : "#/components/schemas/Days"
           },
           "start" : {
             "format" : "date",
@@ -5401,6 +6023,9 @@
           "attribute" : {
             "type" : "string"
           },
+          "excluded" : {
+            "type" : "boolean"
+          },
           "field" : {
             "type" : "string"
           },
@@ -5436,6 +6061,10 @@
             "type" : "array"
           },
           "id" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "GRANT", "RESTRICT" ],
             "type" : "string"
           },
           "name" : {
@@ -5567,6 +6196,12 @@
       },
       "ScheduleView" : {
         "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "canApprove" : {
+            "type" : "boolean"
+          },
           "channels" : {
             "items" : {
               "type" : "string"
@@ -5605,6 +6240,12 @@
           },
           "skill" : {
             "type" : "string"
+          },
+          "unapproved" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "variables" : {
             "additionalProperties" : { },
@@ -5861,6 +6502,19 @@
         },
         "type" : "object"
       },
+      "Span" : {
+        "properties" : {
+          "end" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "start" : {
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SqlCheckRequest" : {
         "properties" : {
           "dataSource" : {
@@ -6054,6 +6708,10 @@
       },
       "Submission" : {
         "properties" : {
+          "days" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "groupId" : {
             "type" : "string"
           },
@@ -6473,6 +7131,9 @@
             "format" : "date",
             "type" : "string"
           },
+          "last_year" : {
+            "$ref" : "#/components/schemas/Span"
+          },
           "n" : {
             "format" : "int32",
             "type" : "integer"
@@ -6482,6 +7143,31 @@
           },
           "start" : {
             "format" : "date",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TimedMembership" : {
+        "properties" : {
+          "endsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "grantedBy" : {
+            "type" : "string"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "startsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "tenant" : {
+            "type" : "string"
+          },
+          "userId" : {
             "type" : "string"
           }
         },
@@ -6646,6 +7332,12 @@
           },
           "description" : {
             "type" : "string"
+          },
+          "externalGroups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "id" : {
             "type" : "string"
@@ -6994,6 +7686,9 @@
           "id" : {
             "type" : "string"
           },
+          "jump" : {
+            "$ref" : "#/components/schemas/Jump"
+          },
           "kind" : {
             "type" : "string"
           },
@@ -7002,6 +7697,9 @@
           },
           "linkage" : {
             "type" : "boolean"
+          },
+          "pivot" : {
+            "$ref" : "#/components/schemas/Pivot"
           },
           "query" : {
             "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
@@ -9580,6 +10278,14 @@
             "format" : "int64",
             "type" : "integer"
           }
+        }, {
+          "in" : "query",
+          "name" : "full",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -10084,6 +10790,32 @@
         "tags" : [ "freshness-controller" ]
       }
     },
+    "/api/v1/freshness/datasets/{key}/impact" : {
+      "get" : {
+        "operationId" : "getDelayImpact",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DelayImpact"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "freshness-controller" ]
+      }
+    },
     "/api/v1/freshness/datasets/{key}/updated" : {
       "post" : {
         "operationId" : "notifyUpdated",
@@ -10108,6 +10840,86 @@
           }
         },
         "tags" : [ "freshness-controller" ]
+      }
+    },
+    "/api/v1/holidays" : {
+      "get" : {
+        "operationId" : "listHolidays",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
+      }
+    },
+    "/api/v1/holidays/{year}" : {
+      "delete" : {
+        "operationId" : "removeHolidays",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveHolidays",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "year",
+          "required" : true,
+          "schema" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HolidayDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HolidayView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "holiday-controller" ]
       }
     },
     "/api/v1/inbox" : {
@@ -11380,6 +12192,56 @@
         "tags" : [ "monitor-controller" ]
       }
     },
+    "/api/v1/monitor/incidents" : {
+      "get" : {
+        "operationId" : "listIncidents",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/IncidentView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "incident-controller" ]
+      }
+    },
+    "/api/v1/monitor/incidents/{id}" : {
+      "put" : {
+        "operationId" : "handleIncident",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/HandlingRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "incident-controller" ]
+      }
+    },
     "/api/v1/monitor/items" : {
       "get" : {
         "operationId" : "listMonitorItems",
@@ -11831,6 +12693,59 @@
         "tags" : [ "permission-controller" ]
       }
     },
+    "/api/v1/permissions/export" : {
+      "get" : {
+        "operationId" : "getExportAccess",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExportSetting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveExportAccess",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "version",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ExportInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ExportSetting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
     "/api/v1/permissions/groups" : {
       "get" : {
         "operationId" : "listUserGroups",
@@ -11941,6 +12856,32 @@
               }
             },
             "description" : "OK"
+          }
+        },
+        "tags" : [ "permission-controller" ]
+      }
+    },
+    "/api/v1/permissions/groups/{id}/temporary/{userId}" : {
+      "delete" : {
+        "operationId" : "revokeTemporaryAccess",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
           }
         },
         "tags" : [ "permission-controller" ]
@@ -12344,6 +13285,113 @@
           }
         },
         "tags" : [ "plan-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets" : {
+      "get" : {
+        "operationId" : "listQuality",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/QualitySummary"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets/{key}" : {
+      "get" : {
+        "operationId" : "getQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      },
+      "put" : {
+        "operationId" : "saveQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QualityRule"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      }
+    },
+    "/api/v1/quality/datasets/{key}/check" : {
+      "post" : {
+        "operationId" : "checkQuality",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DatasetQuality"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
       }
     },
     "/api/v1/query" : {
@@ -12937,6 +13985,32 @@
         "tags" : [ "schedule-controller" ]
       }
     },
+    "/api/v1/schedules/{id}/approve" : {
+      "post" : {
+        "operationId" : "approve",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
     "/api/v1/schedules/{id}/deliveries" : {
       "get" : {
         "operationId" : "deliveries",
@@ -13048,6 +14122,32 @@
         "tags" : [ "schedule-controller" ]
       }
     },
+    "/api/v1/schedules/{id}/per-recipient" : {
+      "post" : {
+        "operationId" : "perRecipient",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ScheduleView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "schedule-controller" ]
+      }
+    },
     "/api/v1/schedules/{id}/run" : {
       "post" : {
         "operationId" : "run",
@@ -13090,6 +14190,50 @@
           }
         },
         "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/dataset-choice" : {
+      "get" : {
+        "operationId" : "datasetChoice",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChoiceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-choice-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeDatasetChoice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChoiceChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChoiceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-choice-controller" ]
       }
     },
     "/api/v1/semantic/discover" : {

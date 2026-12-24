@@ -8,10 +8,10 @@ import java.util.List;
  */
 @FunctionalInterface
 public interface DependentAssetProvider {
-  /** Assets that use the metric, as {@code kind:id} strings. */
-  List<String> assetsUsing(String metricKey);
+  /** The tenant's assets that use the metric, as {@code kind:id} strings. */
+  List<String> assetsUsing(String metricKey, String tenant);
 
-  /** Assets that use the metric, with who owns them. */
+  /** Assets of every tenant that use the metric, with who owns them; callers keep their own. */
   default List<AssetUse> usesOf(String metricKey) {
     return List.of();
   }

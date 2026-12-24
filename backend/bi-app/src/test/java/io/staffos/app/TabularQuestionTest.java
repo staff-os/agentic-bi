@@ -10,6 +10,7 @@ import io.staffos.agent.nlq.LlmClient;
 import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.TableFollowUp;
 import io.staffos.common.BiException;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
@@ -227,7 +228,7 @@ class TabularQuestionTest extends ApiTestSupport {
   }
 
   private ParseOutcome interpret(String q, LlmClient model) {
-    var parser = new LlmQuestionParser(model, queries, new RuleBasedQuestionParser(queries::today));
+    var parser = new LlmQuestionParser(model, queries, new RuleBasedQuestionParser(queries));
     return parser.table(q, semantic.current(), DemoModel.admin("ada"), KEY, "test").orElseThrow();
   }
 
@@ -247,6 +248,33 @@ class TabularQuestionTest extends ApiTestSupport {
     assertThat(intent.query().detailRows()).isTrue();
     assertThat(intent.query().filters().value()).isEqualTo("青松商贸有限公司");
     assertThat(intent.source()).isEqualTo("table-model");
+  }
+
+  @Test
+  void rulesAnswerWhatOneColumnCannotWithoutTheModel() {
+    LlmClient fail =
+        (a, b) -> {
+          throw new AssertionError("不应请求模型");
+        };
+    var intent = (ParseOutcome.Understood) interpret("昨天南街店的占地面积和平均租金", fail);
+    assertThat(intent.source()).isEqualTo("rule");
+    assertThat(intent.query().metrics()).hasSize(2);
+    assertThat(intent.query().time()).isNotNull();
+  }
+
+  @Test
+  void followUpsKeepEveryConditionOrNone() {
+    var scope = DemoModel.admin("ada");
+    LlmClient fail =
+        (a, b) -> {
+          throw new AssertionError("不应请求模型");
+        };
+    var plain = (ParseOutcome.Understood) interpret("南街店和北街店的租金合计是多少", fail);
+    var next = TableFollowUp.of(plain, semantic.current(), scope);
+    assertThat(next).isNotNull();
+    assertThat(next.toQuery().filters()).isEqualTo(plain.query().filters());
+    var either = (ParseOutcome.Understood) interpret("租金大于15或占地面积大于70的门店有几家", fail);
+    assertThat(TableFollowUp.of(either, semantic.current(), scope)).isNull();
   }
 
   @Test

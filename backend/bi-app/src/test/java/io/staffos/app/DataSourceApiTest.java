@@ -82,7 +82,10 @@ class DataSourceApiTest extends ApiTestSupport {
     String sam = token("sam");
     String types = body(as(get("/api/v1/datasources/types"), sam));
     assertThat(list(types, "$[?(@.type=='MYSQL' && @.available==true)]")).hasSize(1);
-    assertThat(list(types, "$[?(@.type=='ORACLE' && @.available==false)]")).hasSize(1);
+    // Oracle needs a driver the deployment provides, and the tests have none.
+    assertThat(list(types, "$[?(@.type=='ORACLE' && @.direct==false && @.available==false)]"))
+        .hasSize(1);
+    assertThat(list(types, "$[?(@.type=='ORACLE' && @.supportsSchema==true)]")).hasSize(1);
     assertThat(list(types, "$[?(@.type=='CLICKHOUSE' && @.direct==true)]")).hasSize(1);
     assertThat(list(types, "$[?(@.type=='SQLSERVER' && @.direct==true)].defaultSchema"))
         .isEqualTo(List.of("dbo"));

@@ -12,6 +12,7 @@ import java.sql.Timestamp;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
@@ -32,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class JdbcFreshnessStore implements FreshnessStore {
   private static final String STATE =
       "dataset, data_source, latest, checked_at, changed_at, notified_at, failures, error,"
-          + " attempted_at";
+          + " attempted_at, latest_at";
   private static final String SCHEDULE =
       "tenant, data_source, enabled, at_time, frequency, every_hours, weekday, last_run,"
           + " last_result, last_ok, updated_by, updated_at";
@@ -67,6 +68,7 @@ public class JdbcFreshnessStore implements FreshnessStore {
   @Override
   public void save(FreshnessState s) {
     LocalDate latest = s.latest();
+    LocalDateTime latestAt = s.latestAt();
     Object[] values = {
       s.dataSource(),
       latest == null ? null : Date.valueOf(latest),
@@ -76,12 +78,14 @@ public class JdbcFreshnessStore implements FreshnessStore {
       s.failures(),
       s.error(),
       timestamp(s.attemptedAt()),
+      latestAt == null ? null : Timestamp.valueOf(latestAt),
       s.dataset()
     };
     int n =
         jdbc.sql(
                 "UPDATE dataset_freshness SET data_source = ?, latest = ?, checked_at = ?,"
-                    + " changed_at = ?, notified_at = ?, failures = ?, error = ?, attempted_at = ?"
+                    + " changed_at = ?, notified_at = ?, failures = ?, error = ?, attempted_at = ?,"
+                    + " latest_at = ?"
                     + " WHERE dataset = ?")
             .params(values)
             .update();
@@ -89,8 +93,8 @@ public class JdbcFreshnessStore implements FreshnessStore {
       try {
         jdbc.sql(
                 "INSERT INTO dataset_freshness (data_source, latest, checked_at, changed_at,"
-                    + " notified_at, failures, error, attempted_at, dataset)"
-                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                    + " notified_at, failures, error, attempted_at, latest_at, dataset)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .params(values)
             .update();
       } catch (DuplicateKeyException e) {
@@ -260,6 +264,7 @@ public class JdbcFreshnessStore implements FreshnessStore {
 
   private static FreshnessState state(ResultSet rs, int row) throws SQLException {
     Date latest = rs.getDate("latest");
+    Timestamp latestAt = rs.getTimestamp("latest_at");
     return new FreshnessState(
         rs.getString("dataset"),
         rs.getString("data_source"),
@@ -269,7 +274,8 @@ public class JdbcFreshnessStore implements FreshnessStore {
         instant(rs.getTimestamp("notified_at")),
         rs.getInt("failures"),
         rs.getString("error"),
-        instant(rs.getTimestamp("attempted_at")));
+        instant(rs.getTimestamp("attempted_at")),
+        latestAt == null ? null : latestAt.toLocalDateTime());
   }
 
   private SyncRun run(ResultSet rs, int row) throws SQLException {

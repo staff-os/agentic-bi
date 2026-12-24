@@ -102,8 +102,9 @@ public record SemanticQuery(
    * A derived computation, e.g. {@code gmv / order_cnt}.
    *
    * @param name output column name
-   * @param expr arithmetic over metrics of this query, or one of {@code share(m)}, {@code
-   *     daily(m)}, {@code vs_average(m)} and {@code rank_top(m)} over a single metric
+   * @param expr arithmetic over metrics of this query, one of {@code share(m)}, {@code daily(m)},
+   *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)}, {@code falls(m, 3)},
+   *     {@code rises(m, 3)} and {@code delta(m)} over a single metric, or {@code ratio(a, b)}
    */
   public record Derived(String name, String expr) {}
 

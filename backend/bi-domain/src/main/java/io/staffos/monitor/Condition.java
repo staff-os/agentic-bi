@@ -138,6 +138,7 @@ public record Condition(
       case "wow" -> "周环比";
       case "mom" -> "月环比";
       case "yoy" -> "同比";
+      case "pop" -> "环比上期";
       default -> "对比";
     };
   }

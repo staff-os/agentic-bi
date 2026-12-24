@@ -9,6 +9,7 @@ public enum DialectId {
   STARROCKS("starrocks"),
   MYSQL("mysql"),
   SQLSERVER("sqlserver"),
+  ORACLE("oracle"),
   CLICKHOUSE("clickhouse");
 
   private final String storedName;

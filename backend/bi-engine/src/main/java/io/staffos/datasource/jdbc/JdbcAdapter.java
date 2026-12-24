@@ -8,7 +8,22 @@ import java.util.function.Function;
 
 /** 按驱动协议组合地址、会话和目录策略。SQL 方言由建模层独立选择。 */
 record JdbcAdapter(
-    Function<ConnectionSettings, String> address, SessionCheck session, JdbcCatalog catalog) {
+    Function<ConnectionSettings, String> address,
+    SessionCheck session,
+    JdbcCatalog catalog,
+    JdbcUrls.Options options) {
+  private JdbcAdapter(
+      Function<ConnectionSettings, String> address, SessionCheck session, JdbcCatalog catalog) {
+    this(address, session, catalog, JdbcUrls.Options.STANDARD);
+  }
+
+  private static final JdbcAdapter ORACLE =
+      new JdbcAdapter(
+          s -> "jdbc:oracle:thin:@//" + s.host() + ":" + s.port() + "/" + s.database(),
+          SessionCheck.ORACLE,
+          SystemCatalog.ORACLE,
+          JdbcUrls.Options.ORACLE);
+
   private static final JdbcAdapter MYSQL =
       new JdbcAdapter(JdbcUrls::mysql, SessionCheck.STANDARD, DriverCatalog.DATABASE);
   private static final JdbcAdapter POSTGRESQL =
@@ -32,6 +47,7 @@ record JdbcAdapter(
       case MYSQL -> MYSQL;
       case POSTGRESQL -> POSTGRESQL;
       case SQLSERVER -> SQLSERVER;
+      case ORACLE -> ORACLE;
       case CLICKHOUSE -> CLICKHOUSE;
       case H2 -> H2;
       // 文件源只允许在平台提供的连接上读元数据，不能通过设置创建直连。

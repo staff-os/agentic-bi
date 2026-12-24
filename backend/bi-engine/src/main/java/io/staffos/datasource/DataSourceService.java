@@ -75,6 +75,11 @@ public final class DataSourceService implements AutoCloseable {
   @FunctionalInterface
   public interface UsageLookup {
     List<Usage> of(String key);
+
+    /** The users a tenant may know of: shared ones and its own. */
+    default List<Usage> of(String key, String tenant) {
+      return of(key);
+    }
   }
 
   private final DataSourceStore store;
@@ -155,6 +160,11 @@ public final class DataSourceService implements AutoCloseable {
         .toList();
   }
 
+  /** Whether the platform can connect to the type now, given the drivers it has. */
+  public boolean connects(DataSourceType type) {
+    return tester.supports(type);
+  }
+
   /** Registers a deployment-configured source, creating its record on first start. */
   public synchronized void registerBuiltIn(BuiltIn b) {
     builtIns.put(b.key(), b);
@@ -194,7 +204,7 @@ public final class DataSourceService implements AutoCloseable {
 
   public List<Usage> usage(String tenant, String key) {
     get(tenant, key);
-    return usage.of(key);
+    return usage.of(key, tenant);
   }
 
   /**
@@ -321,7 +331,7 @@ public final class DataSourceService implements AutoCloseable {
       throw new BiException(
           ErrorCode.CONFLICT,
           "仍有 " + users.size() + " 个数据集在使用该数据源，请先解除引用",
-          Map.of("usages", users.stream().map(Usage::name).toList()));
+          Map.of("usages", usage.of(key, tenant).stream().map(Usage::name).toList()));
     }
     store.delete(key);
     pools.remove(key);
@@ -691,6 +701,9 @@ public final class DataSourceService implements AutoCloseable {
     }
     if (type == DataSourceType.FILE) {
       throw invalid("type", "请上传文件");
+    }
+    if (type.needsDriver() && !connects(type)) {
+      throw invalid("type", type.label() + " 驱动尚未安装，请联系平台管理员");
     }
     if (!type.available() || (type == DataSourceType.H2 && !options.allowEmbedded())) {
       throw invalid("type", type.label() + " 暂不支持，敬请期待");

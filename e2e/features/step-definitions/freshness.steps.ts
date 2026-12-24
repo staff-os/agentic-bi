@@ -9,6 +9,8 @@ Then(
       has: this.page.getByRole('columnheader', { name: '数据截至' }),
     })
     const row = table.getByRole('row', { name: new RegExp(name) })
+    // Read too early, there are no headers, and column -1 would be the last one.
+    await expect(table).toBeVisible()
     const index = await table
       .getByRole('columnheader')
       .allTextContents()
@@ -95,3 +97,65 @@ Then(
     await expect(box.getByLabel('最长等待').locator('option:checked')).toHaveText(hours)
   },
 )
+
+When(
+  'I declare an update every hour within {string} and {string}',
+  async function (this: BiWorld, from: string, to: string) {
+    const panel = this.page.getByRole('tabpanel')
+    await panel.getByLabel('声明更新时效').check()
+    await panel.getByLabel('更新频率').selectOption('HOUR')
+    await panel.getByLabel('开始产生数据').fill(from)
+    await panel.getByLabel('停止产生数据').fill(to)
+  },
+)
+
+When(
+  'I check freshness by the partition column {string}',
+  async function (this: BiWorld, column: string) {
+    await this.page.getByRole('tabpanel').getByLabel('检查的列').selectOption(column)
+  },
+)
+
+const delayImpact = (w: BiWorld) => w.page.getByRole('region', { name: '延迟影响' })
+
+When('I look up what a delay affects', async function (this: BiWorld) {
+  await delayImpact(this).getByRole('button', { name: '查看受影响的内容' }).click()
+})
+
+Then('the affected metrics should include {string}', async function (this: BiWorld, name: string) {
+  await expect(delayImpact(this).getByRole('heading', { name: /^待发送/ })).toBeVisible()
+  await expect(delayImpact(this).getByText(name, { exact: false }).last()).toBeVisible()
+})
+
+const quality = (w: BiWorld) => w.page.getByRole('region', { name: '数据质量' })
+
+When(
+  'I check {string} for missing values and {string} as the key',
+  async function (this: BiWorld, field: string, key: string) {
+    const panel = quality(this)
+    await panel.getByLabel('自动检查数据质量').check()
+    await panel.getByLabel('添加空值率检查').selectOption({ label: field })
+    await panel.getByLabel(`${field}空值率上限`).fill('5')
+    await panel.getByLabel('添加主键字段').selectOption({ label: key })
+    await panel.getByLabel('检查行数突变').check()
+    await panel.getByRole('button', { name: '保存检查项' }).click()
+    await expect(panel.getByRole('status')).toHaveText('已保存并检查。')
+  },
+)
+
+Then(
+  'the quality check {string} should be {string}',
+  async function (this: BiWorld, name: string, outcome: string) {
+    const row = quality(this).getByRole('row').filter({ hasText: name })
+    await expect(row.locator('.badge')).toHaveText(outcome)
+  },
+)
+
+When('I turn the quality checks off', async function (this: BiWorld) {
+  await quality(this).getByLabel('自动检查数据质量').uncheck()
+  await quality(this).getByRole('button', { name: '保存检查项' }).click()
+})
+
+Then('I should be told the quality checks were saved', async function (this: BiWorld) {
+  await expect(quality(this).getByRole('status')).toHaveText('已保存。')
+})

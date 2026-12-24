@@ -2,17 +2,25 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { formatTime } from '../../lib/datasource'
 import {
+  DAILY,
   describeRule,
   notifyCommand,
   parseRule,
   ruleOf,
-  shortDay,
   statusTone,
+  throughText,
   type DatasetFreshness,
+  type FreshnessRule,
 } from '../../lib/freshness'
 import type { EditorContext } from './DatasetEditor'
+import { DelayImpactPanel } from './DelayImpactPanel'
+import { QualityPanel } from './QualityPanel'
 
 const LAGS = [0, 1, 2, 3, 4, 5, 6, 7]
+const HOURS = Array.from({ length: 24 }, (_, i) => i + 1)
+
+/** {@code 2026-12-14}, with the hour when it is known. */
+const longText = (day: string, at?: string | null) => (at ? `${day} ${at.slice(11, 16)}` : day)
 
 /** The dataset's declared update time, how current it is now, and how pipelines report loads. */
 export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
@@ -46,13 +54,24 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
     }
   }
 
-  const set = (lag: number, time: string) => setDraft({ ...draft, freshnessSla: ruleOf(lag, time) })
+  const current = rule ?? DAILY
+  const set = (change: Partial<FreshnessRule>) =>
+    setDraft({ ...draft, freshnessSla: ruleOf({ ...current, ...change }) })
+  // Partition columns come from the base table; one that has no field can only stay as it is.
+  const columns = [
+    ...new Set(
+      draft.fields
+        .filter((f) => f.alias === draft.base.alias && /^[A-Za-z_]\w{0,63}$/.test(f.column))
+        .map((f) => f.column)
+        .concat(current.column || []),
+    ),
+  ]
 
   return (
     <div className="freshness-tab">
       <h3>更新时效</h3>
       <p className="muted small">
-        声明数据每天什么时候应该更新到哪一天。平台按此检查数据是否延迟，在问数结果和看板上提示，并让订阅与告警等数据就绪后再发送。
+        声明数据应该在什么时候更新到哪一天或哪个小时。平台按此检查数据是否延迟，在问数结果和看板上提示，并让订阅与告警等数据就绪后再发送。
       </p>
       <label className="check">
         <input
@@ -68,34 +87,105 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
       {declared && (
         <div className="rule-row">
           <label>
-            应包含
+            更新频率
             <select
-              aria-label="数据日期"
-              value={rule?.lag ?? 1}
+              aria-label="更新频率"
+              value={current.unit}
               disabled={readOnly}
-              onChange={(e) => set(Number(e.target.value), rule?.time ?? '06:00')}
+              onChange={(e) => set({ unit: e.target.value as FreshnessRule['unit'], lag: 1 })}
             >
-              {LAGS.map((n) => (
-                <option key={n} value={n}>
-                  {n === 0 ? '当天（T+0）' : n === 1 ? '前一天（T+1）' : `${n} 天前（T+${n}）`}
+              <option value="DAY">按天</option>
+              <option value="HOUR">按小时</option>
+            </select>
+          </label>
+          {current.unit === 'DAY' ? (
+            <>
+              <label>
+                应包含
+                <select
+                  aria-label="数据日期"
+                  value={current.lag}
+                  disabled={readOnly}
+                  onChange={(e) => set({ lag: Number(e.target.value) })}
+                >
+                  {LAGS.map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? '当天（T+0）' : n === 1 ? '前一天（T+1）' : `${n} 天前（T+${n}）`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                的数据，每天最晚
+                <input
+                  type="time"
+                  aria-label="就绪时间"
+                  value={current.time}
+                  disabled={readOnly}
+                  onChange={(e) => e.target.value && set({ time: e.target.value })}
+                />
+                就绪
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                最多延迟
+                <select
+                  aria-label="延迟小时"
+                  value={current.lag}
+                  disabled={readOnly}
+                  onChange={(e) => set({ lag: Number(e.target.value) })}
+                >
+                  {HOURS.map((n) => (
+                    <option key={n} value={n}>
+                      {n} 小时
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                每天从
+                <input
+                  type="time"
+                  aria-label="开始产生数据"
+                  value={current.from}
+                  disabled={readOnly}
+                  onChange={(e) => e.target.value && set({ from: e.target.value })}
+                />
+              </label>
+              <label>
+                到
+                <input
+                  type="time"
+                  aria-label="停止产生数据"
+                  value={current.to}
+                  disabled={readOnly}
+                  onChange={(e) => e.target.value && set({ to: e.target.value })}
+                />
+                产生数据
+              </label>
+            </>
+          )}
+          <label>
+            检查
+            <select
+              aria-label="检查的列"
+              value={current.column}
+              disabled={readOnly}
+              onChange={(e) => set({ column: e.target.value })}
+            >
+              <option value="">主时间字段</option>
+              {columns.map((c) => (
+                <option key={c} value={c}>
+                  分区列 {c}
                 </option>
               ))}
             </select>
           </label>
-          <label>
-            的数据，每天最晚
-            <input
-              type="time"
-              aria-label="就绪时间"
-              value={rule?.time ?? '06:00'}
-              disabled={readOnly}
-              onChange={(e) => e.target.value && set(rule?.lag ?? 1, e.target.value)}
-            />
-            就绪
-          </label>
         </div>
       )}
-      {declared && rule && <p className="muted small">{describeRule(rule.lag, rule.time)}</p>}
+      {declared && rule && <p className="muted small">{describeRule(rule)}</p>}
       {problem && (
         <p role="alert" className="error">
           {problem.message}
@@ -119,12 +209,12 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
             </div>
             <div>
               <dt>数据截至</dt>
-              <dd>{state.latest ?? '—'}</dd>
+              <dd>{state.latest ? longText(state.latest, state.latestAt) : '—'}</dd>
             </div>
             {state.expected && (
               <div>
                 <dt>应更新至</dt>
-                <dd>{state.expected}</dd>
+                <dd>{longText(state.expected, state.expectedAt)}</dd>
               </div>
             )}
             <div>
@@ -142,7 +232,9 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
             </p>
           )}
           {!state.probeable && (
-            <p className="muted small">主时间字段不在主表上，无法检查数据日期。</p>
+            <p className="muted small">
+              主时间字段不在主表上，无法检查数据日期。可以改为检查分区列。
+            </p>
           )}
           <div className="actions">
             <button
@@ -158,7 +250,7 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
               onClick={() =>
                 act(
                   () => api.freshness.updated(datasetKey),
-                  `已标记为更新：缓存的结果已失效，最新数据截至 ${shortDay(state.latest)}。`,
+                  `已标记为更新：缓存的结果已失效，最新数据截至 ${throughText(state)}。`,
                 )
               }
             >
@@ -172,6 +264,15 @@ export function FreshnessTab({ ctx }: { ctx: EditorContext }) {
         <p role="alert" className="error">
           {error}
         </p>
+      )}
+
+      {state && <DelayImpactPanel key={datasetKey} datasetKey={datasetKey} />}
+
+      {state && (
+        <>
+          <h3>数据质量</h3>
+          <QualityPanel key={datasetKey} datasetKey={datasetKey} />
+        </>
       )}
 
       <h3>数据更新通知</h3>

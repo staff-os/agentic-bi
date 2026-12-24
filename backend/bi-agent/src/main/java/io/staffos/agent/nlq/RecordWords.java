@@ -67,6 +67,15 @@ final class RecordWords {
       }
       own.forEach(n -> out.computeIfAbsent(n, k -> new ArrayList<>()).add(m));
     }
+    for (RecordTable t : RecordTable.of(model, scope)) {
+      Metric count = model.metric(t.count()).orElseThrow();
+      for (String n : t.nouns()) {
+        List<Metric> known = out.computeIfAbsent(n, k -> new ArrayList<>());
+        if (known.isEmpty()) {
+          known.add(count);
+        }
+      }
+    }
     return out;
   }
 
@@ -204,7 +213,15 @@ final class RecordWords {
           metrics.isEmpty()
               ? t.nouns().stream().anyMatch(question::contains)
               : t.holds(metrics, model);
-      if (about && t.measures().stream().allMatch(x -> x.sum() == null)) {
+      boolean hidden =
+          metrics.size() == 1
+              && model
+                  .metric(metrics.getFirst())
+                  .filter(m ->
+                      t.measures().stream()
+                          .anyMatch(x -> x.sum() == null && x.names().contains(m.name())))
+                  .isPresent();
+      if (about && (hidden || t.measures().stream().allMatch(x -> x.sum() == null))) {
         return new ParseOutcome.Clarify(
             "「" + t.nouns().getFirst() + "」的数值字段属于内部信息或不是可直接展示的字段，不能逐条列出。可以改问合计或按维度拆分的结果。",
             "replace",

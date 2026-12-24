@@ -200,7 +200,7 @@ export function AccountsView({ roles }: { roles: string[] }) {
       {dialog?.kind === 'disable' && (
         <ConfirmDialog
           title="停用账号"
-          text={`停用后「${dialog.account.displayName}」会立即退出登录，其订阅、告警和定时周报也会停止运行。账号的内容会保留，可随时重新启用。`}
+          text={`停用后「${dialog.account.displayName}」会立即退出登录，其订阅、告警和定时报告也会停止运行。账号的内容会保留，可随时重新启用。`}
           action="确认停用"
           onClose={() => setDialog(null)}
           onConfirm={() => {

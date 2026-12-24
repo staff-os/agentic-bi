@@ -183,6 +183,57 @@ class LayoutQueriesTest {
   }
 
   @Test
+  void aRatioIsLeftOutTogetherWithItsOrder() {
+    SemanticQuery q =
+        new SemanticQuery(
+            SemanticQuery.VERSION,
+            null,
+            List.of(MetricRef.of("refund_amount"), MetricRef.of("gmv")),
+            List.of(new Derived("metric_ratio", "ratio(refund_amount, gmv)")),
+            List.of(DimensionRef.of("area")),
+            null,
+            FilterNode.leaf("metric_ratio", "gt", 0.05),
+            null,
+            List.of(new SemanticQuery.OrderBy("metric_ratio", true)),
+            5,
+            null);
+    var opened = LayoutQueries.fromQuery(q);
+    assertThat(opened.dropped()).containsExactly("派生计算（两个指标的比例）", "两个指标的比例条件");
+    assertThat(opened.layout().sort()).isNull();
+    assertThat(opened.layout().metrics()).containsExactly("refund_amount", "gmv");
+  }
+
+  @Test
+  void aKindOfDayAndAHolidayComparisonAreNamedWhenLeftOut() {
+    TimeSpec.Span before =
+        new TimeSpec.Span(java.time.LocalDate.of(2025, 10, 1), java.time.LocalDate.of(2025, 10, 8));
+    TimeRange holiday =
+        new TimeRange(
+            null,
+            null,
+            java.time.LocalDate.of(2026, 10, 1),
+            java.time.LocalDate.of(2026, 10, 7),
+            before);
+    var opened =
+        LayoutQueries.fromQuery(
+            new SemanticQuery(
+                SemanticQuery.VERSION,
+                null,
+                List.of(MetricRef.of("gmv")),
+                List.of(),
+                List.of(),
+                null,
+                null,
+                new TimeSpec(null, null, holiday, List.of("yoy"), null, null, TimeSpec.WORKDAY),
+                List.of(),
+                null,
+                null));
+    assertThat(opened.dropped()).containsExactly("只看工作日", "与去年同一节日的对比");
+    assertThat(opened.layout().time().compare()).isNull();
+    assertThat(opened.layout().time().range().lastYear()).isNull();
+  }
+
+  @Test
   void aRoundTripKeepsTheLayout() {
     // A query does not say which dimension was the column; saved analyses keep the layout itself.
     AnalysisLayout l =

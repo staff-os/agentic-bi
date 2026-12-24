@@ -133,6 +133,7 @@ describe('lineage helpers', () => {
 
   it('maps labels for compare periods, caliber sources, additivity, and field roles', () => {
     expect(compareLabel('wow')).toBe('周环比')
+    expect(compareLabel('pop')).toBe('环比上期')
     expect(caliberSourceLabel('PERSONAL')).toBe('个人口径')
     expect(additivityLabel('SEMI_ADDITIVE')).toBe('半可加')
     expect(fieldRoleMeta('METRIC')).toEqual({ label: '指标度量', tone: 'teal' })

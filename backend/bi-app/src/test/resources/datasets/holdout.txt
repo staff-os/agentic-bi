@@ -1,0 +1,114 @@
+# 不指定数据集的留出题。功能实现之前写定，摘要见 DatasetChoiceTest，看到结果后不得修改题目和答案。
+# 编号|问题|应使用的数据集|标准答案 SQL。数据集写几个时表示应当反问，并列出这几个。
+# a 指标名称唯一，b 靠维度或取值区分，c 说了数据集名称，d 业务说法，x 应当反问。
+@school
+a01|上月实付金额|edu_enroll|select sum(pay_amount) from e where d @lm
+a02|上周退费金额|edu_refund|select sum(refund_amount) from r where d @lw
+a03|上月确认收入|edu_class|select sum(revenue) from k where d @lm
+a04|近30天成交人数|edu_trial|select sum(deals) from t where d @n30
+a05|上月点击量|edu_ads|select sum(clicks) from a where d @lm
+a06|上周留资人数|edu_ads|select sum(leads) from a where d @lw
+a07|上月各校区的实付金额|edu_enroll|select campus_name, sum(pay_amount) from e where d @lm group by campus_name
+a08|上月各学科的退费金额|edu_refund|select subject, sum(refund_amount) from r where d @lm group by subject
+a09|上月确认收入最高的3个课程|edu_class|select course_name, sum(revenue) from k where d @lm group by course_name order by 2 desc limit 3
+a10|上月武汉的实付金额|edu_enroll|select sum(pay_amount) from e where d @lm and city='武汉'
+a11|上月抖音的点击量|edu_ads|select sum(clicks) from a where d @lm and platform='抖音'
+a12|上周各来源渠道的成交人数|edu_trial|select source, sum(deals) from t where d @lw group by source
+a13|本月英语学科的确认收入|edu_class|select sum(revenue) from k where d @tm and subject='英语'
+a14|上月光谷校区退费金额|edu_refund|select sum(refund_amount) from r where d @lm and campus_name='光谷校区'
+a15|上季度各城市的留资人数|edu_ads|select city, sum(leads) from a where d @lq group by city
+b01|上月各退费原因的课时数|edu_refund|select reason, sum(lessons) from r where d @lm group by reason
+b02|上月晚上时段的课时数|edu_class|select sum(lessons) from k where d @lm and period='晚上'
+b03|上月各老师的课时数|edu_class|select teacher_name, sum(lessons) from k where d @lm group by teacher_name
+b04|上月转介绍的课时数|edu_enroll|select sum(lessons) from e where d @lm and source='转介绍'
+b05|上月各来源渠道的课时数|edu_enroll|select source, sum(lessons) from e where d @lm group by source
+b06|上月高级教师的课时数|edu_class|select sum(lessons) from k where d @lm and title='高级教师'
+b07|上月周敏的学员人次|edu_class|select sum(students) from k where d @lm and teacher_name='周敏'
+b08|上月地推的学员人次|edu_trial|select sum(students) from t where d @lm and source='地推'
+b09|上周各来源渠道的学员人次|edu_trial|select source, sum(students) from t where d @lw group by source
+b10|上月各上课时段的学员人次|edu_class|select period, sum(students) from k where d @lm group by period
+b11|上月抖音的费用金额|edu_ads|select sum(cost) from a where d @lm and platform='抖音'
+b12|上月房租的费用金额|edu_expense|select sum(cost) from x where d @lm and expense_type='房租'
+b13|上月各费用类型的费用金额|edu_expense|select expense_type, sum(cost) from x where d @lm group by expense_type
+b14|上月各投放平台的费用金额|edu_ads|select platform, sum(cost) from a where d @lm group by platform
+b15|上月现金付款的费用金额|edu_expense|select sum(cost) from x where d @lm and payer='现金'
+b16|上月英语学科的手续费|edu_refund|select sum(fee) from r where d @lm and subject='英语'
+b17|上月信用卡的手续费|edu_expense|select sum(fee) from x where d @lm and payer='信用卡'
+b18|上月各付款方式的手续费|edu_expense|select payer, sum(fee) from x where d @lm group by payer
+b19|上月各退费原因的手续费|edu_refund|select reason, sum(fee) from r where d @lm group by reason
+b20|上月搬家的课时数|edu_refund|select sum(lessons) from r where d @lm and reason='搬家'
+b21|上月各课程的手续费|edu_refund|select course_name, sum(fee) from r where d @lm group by course_name
+b22|上周水电的费用金额|edu_expense|select sum(cost) from x where d @lw and expense_type='水电'
+b23|近7天小红书的费用金额|edu_ads|select sum(cost) from a where d @n7 and platform='小红书'
+b24|上月效果不满意的手续费|edu_refund|select sum(fee) from r where d @lm and reason='效果不满意'
+b25|上月武汉各老师的学员人次|edu_class|select teacher_name, sum(students) from k where d @lm and city='武汉' group by teacher_name
+b26|上月课时数最多的3个老师|edu_class|select teacher_name, sum(lessons) from k where d @lm group by teacher_name order by 2 desc limit 3
+b27|上月费用金额最高的投放平台|edu_ads|^select platform, sum(cost) from a where d @lm group by platform order by 2 desc limit 1
+b28|上月物料的手续费|edu_expense|select sum(fee) from x where d @lm and expense_type='物料'
+b29|上月长沙线上投放的课时数|edu_enroll|select sum(lessons) from e where d @lm and city='长沙' and source='线上投放'
+b30|上月自然到访的学员人次环比|edu_trial|select a.v, a.v*1.0/b.v-1 from (select sum(students) v from t where d @lm and source='自然到访') a, (select sum(students) v from t where d @pm and source='自然到访') b
+c01|报名订单上月的课时数|edu_enroll|select sum(lessons) from e where d @lm
+c02|退费申请上月的课时数|edu_refund|select sum(lessons) from r where d @lm
+c03|上课记录上月的课时数|edu_class|select sum(lessons) from k where d @lm
+c04|试听登记上月的学员人次|edu_trial|select sum(students) from t where d @lm
+c05|上课记录上周的学员人次|edu_class|select sum(students) from k where d @lw
+c06|广告投放上月的费用金额|edu_ads|select sum(cost) from a where d @lm
+c07|校区开支上月的费用金额|edu_expense|select sum(cost) from x where d @lm
+c08|退费申请上月的手续费|edu_refund|select sum(fee) from r where d @lm
+c09|校区开支上周的手续费|edu_expense|select sum(fee) from x where d @lw
+c10|报名订单里上月各学科的课时数|edu_enroll|select subject, sum(lessons) from e where d @lm group by subject
+c11|上课记录里上月各校区的课时数|edu_class|select campus_name, sum(lessons) from k where d @lm group by campus_name
+c12|试听登记里上月各课程的学员人次|edu_trial|select course_name, sum(students) from t where d @lm group by course_name
+c13|广告投放上月各校区的费用金额|edu_ads|select campus_name, sum(cost) from a where d @lm group by campus_name
+c14|校区开支上月武汉的费用金额|edu_expense|select sum(cost) from x where d @lm and city='武汉'
+c15|退费申请上月数学学科的课时数|edu_refund|select sum(lessons) from r where d @lm and subject='数学'
+c16|从上课记录看上月课时数最多的3个校区|edu_class|select campus_name, sum(lessons) from k where d @lm group by campus_name order by 2 desc limit 3
+c17|报名订单上月的优惠金额|edu_enroll|select sum(discount_amount) from e where d @lm
+c18|上月广告投放费用金额最高的3个校区|edu_ads|select campus_name, sum(cost) from a where d @lm group by campus_name order by 2 desc limit 3
+c19|退费申请近30天各校区的课时数|edu_refund|select campus_name, sum(lessons) from r where d @n30 group by campus_name
+c20|试听登记本月的学员人次|edu_trial|select sum(students) from t where d @tm
+d01|上月退费的课时数|edu_refund|select sum(lessons) from r where d @lm
+d02|上月报名的课时数|edu_enroll|select sum(lessons) from e where d @lm
+d03|上月上课的课时数|edu_class|select sum(lessons) from k where d @lm
+d04|上月试听的学员人次|edu_trial|select sum(students) from t where d @lm
+d05|上月上课的学员人次|edu_class|select sum(students) from k where d @lm
+d06|上月投放的费用金额|edu_ads|select sum(cost) from a where d @lm
+d07|上月退费的手续费|edu_refund|select sum(fee) from r where d @lm
+d08|上月有多少笔退费申请|edu_refund|select count(*) from r where d @lm
+d09|上月有多少报名订单|edu_enroll|select count(*) from e where d @lm
+d10|上周各校区退费的课时数|edu_refund|select campus_name, sum(lessons) from r where d @lw group by campus_name
+d11|上月各学科报名的课时数|edu_enroll|select subject, sum(lessons) from e where d @lm group by subject
+d12|上月各校区投放的费用金额|edu_ads|select campus_name, sum(cost) from a where d @lm group by campus_name
+d13|上月试听学员人次最多的3个课程|edu_trial|select course_name, sum(students) from t where d @lm group by course_name order by 2 desc limit 3
+d14|上月开支的费用金额|edu_expense|select sum(cost) from x where d @lm
+d15|上月武汉上课的课时数|edu_class|select sum(lessons) from k where d @lm and city='武汉'
+x01|上月课时数|edu_enroll,edu_refund,edu_class|
+x02|上月学员人次|edu_class,edu_trial|
+x03|上月费用金额|edu_ads,edu_expense|
+x04|上月手续费|edu_refund,edu_expense|
+x05|上月各校区的课时数|edu_enroll,edu_refund,edu_class|
+x06|上月各学科的课时数|edu_enroll,edu_refund,edu_class|
+x07|上月各校区的学员人次|edu_class,edu_trial|
+x08|上月各校区的费用金额|edu_ads,edu_expense|
+x09|上月各校区的手续费|edu_refund,edu_expense|
+x10|上周武汉的课时数|edu_enroll,edu_refund,edu_class|
+x11|上周武汉的学员人次|edu_class,edu_trial|
+x12|上周武汉的费用金额|edu_ads,edu_expense|
+x13|上周武汉的手续费|edu_refund,edu_expense|
+x14|上月光谷校区的课时数|edu_enroll,edu_refund,edu_class|
+x15|上月光谷校区的费用金额|edu_ads,edu_expense|
+x16|上月少儿编程的学员人次|edu_class,edu_trial|
+x17|上月少儿编程的课时数|edu_enroll,edu_refund,edu_class|
+x18|上月课时数最多的3个校区|edu_enroll,edu_refund,edu_class|
+x19|上月费用金额最高的3个校区|edu_ads,edu_expense|
+x20|上月学员人次最多的3个课程|edu_class,edu_trial|
+x21|上月课时数环比|edu_enroll,edu_refund,edu_class|
+x22|上月费用金额环比|edu_ads,edu_expense|
+x23|今年每个月的手续费|edu_refund,edu_expense|
+x24|今年每个月的课时数|edu_enroll,edu_refund,edu_class|
+x25|近30天日均费用金额|edu_ads,edu_expense|
+x26|上月各城市的手续费|edu_refund,edu_expense|
+x27|上月英语学科的课时数|edu_enroll,edu_refund,edu_class|
+x28|上月英语学科的学员人次|edu_class,edu_trial|
+x29|上月各城市学员人次占比|edu_class,edu_trial|
+x30|本月费用金额|edu_ads,edu_expense|

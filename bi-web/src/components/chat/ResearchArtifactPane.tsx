@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { bubbleText } from '../../lib/conversation'
-import { askedColumns, type SemanticQuery } from '../../lib/dashboard'
+import { askedChanges, askedColumns, type SemanticQuery } from '../../lib/dashboard'
 import { credibilityLabel, formatCell } from '../../lib/format'
 import type { DataFreshness } from '../../lib/freshness'
 import { mergeStepLineages } from '../../lib/lineage'
@@ -146,10 +146,7 @@ function buildKpis(
     []
 
   if (result && result.rows.length > 0) {
-    const metricCols = [
-      ...askedColumns(result.columns),
-      ...result.columns.filter((c) => c.role === 'compare'),
-    ]
+    const metricCols = [...askedColumns(result.columns), ...askedChanges(result.columns)]
     const primaryRow = result.total ?? result.rows[0]
     if (primaryRow) {
       for (const col of metricCols.slice(0, 3)) {

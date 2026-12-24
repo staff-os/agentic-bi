@@ -47,7 +47,7 @@ class GovernanceApiTest extends ApiTestSupport {
                 alice,
                 q(
                     "{'name':'华东周报','skill':'weekly-business-report','cron':'0 0 9 * * MON',"
-                        + "'variables':{},'recipients':['east@example.com']}")));
+                        + "'variables':{},'recipients':['alice@example.com'],'basis':'owner'}")));
     String id = JsonPath.read(body, "$.id");
     mvc.perform(as(post("/api/v1/schedules/" + id + "/run"), token("bob")))
         .andExpect(status().isForbidden());
@@ -66,6 +66,37 @@ class GovernanceApiTest extends ApiTestSupport {
         .andExpect(status().isBadRequest());
   }
 
+  @Test
+  void reportsCanBeDailyOrMonthly() throws Exception {
+    String alice = token("alice");
+    for (var kind : java.util.Map.of("day", "0 0 9 * * *", "month", "0 0 9 1 * *").entrySet()) {
+      String request =
+          "{'name':'大区报告','skill':'weekly-business-report','cron':'"
+              + kind.getValue()
+              + "','variables':{'metrics':['gmv'],'dimensions':['channel'],'period':'"
+              + kind.getKey()
+              + "'},'members':['alice']}";
+      String body = body(json(post("/api/v1/schedules"), alice, q(request)));
+      assertThat((String) JsonPath.read(body, "$.variables.period")).isEqualTo(kind.getKey());
+      assertThat((Boolean) JsonPath.read(body, "$.variables.hold")).isTrue();
+      String id = JsonPath.read(body, "$.id");
+      String run = body(as(post("/api/v1/schedules/" + id + "/run"), alice));
+      String report = JsonPath.read(run, "$.recipients[0].reportId");
+      String text = body(as(get("/api/v1/schedules/reports/" + report), alice));
+      assertThat((String) JsonPath.read(text, "$.body"))
+          .contains(kind.getKey().equals("day") ? "昨天" : "上月");
+      mvc.perform(as(delete("/api/v1/schedules/" + id), alice)).andExpect(status().isOk());
+    }
+    mvc.perform(
+            json(
+                post("/api/v1/schedules"),
+                alice,
+                q(
+                    "{'name':'x','skill':'weekly-business-report','cron':'0 0 9 * * *',"
+                        + "'variables':{'metrics':['gmv'],'period':'year'},'members':['alice']}")))
+        .andExpect(status().isBadRequest());
+  }
+
   @Autowired io.staffos.app.store.JdbcReportStore reports;
 
   @Test
@@ -80,11 +111,12 @@ class GovernanceApiTest extends ApiTestSupport {
                     post(path),
                     owner,
                     q(
-                        "{'name':'需要复核','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['test@example.org']}"))),
+                        "{'name':'需要复核','skill':'weekly-business-report','cron':'0 0 9 * * MON','variables':{'metrics':['gmv']},'recipients':['sam@example.com'],'basis':'owner'}"))),
             "$.id");
     reports.withhold(
         plan,
         java.time.Instant.now(),
+        null,
         new io.staffos.scheduler.ReportOutcome(false, "周报", "原始待审数据", "LOW", List.of("缺少依据")));
     String queue = path + "/reviews";
     assertThat(body(as(get(queue), owner))).doesNotContain("原始待审数据");

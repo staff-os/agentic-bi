@@ -1,4 +1,6 @@
-import type { Calculation } from './analysis'
+import type { Calculation, Summary } from './analysis'
+import { lineFields, rankField, withCalculations } from './calculationCharts'
+import { DAY_LABEL } from './holidays'
 import type { ChartSpec, Column, QueryResult } from './types'
 
 /** A time range of the query protocol: relative (with n for last_n_*) or start/end dates. */
@@ -31,13 +33,31 @@ export interface SemanticQuery {
   derived?: { name: string; expr?: string }[]
   filters?: FilterNode
   having?: FilterNode
-  time?: { field?: string; grain?: string; range?: TimeRange; compare?: string[] }
+  time?: {
+    field?: string
+    grain?: string
+    range?: TimeRange
+    compare?: string[]
+    /** 只看工作日、休息日或法定节假日。 */
+    days?: string
+  }
   order_by?: { field: string; desc?: boolean }[]
   limit?: number
   options?: Record<string, unknown>
 }
 
-export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'text'
+export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'pivot' | 'text'
+
+/** How a crosstab widget spreads its rows. */
+export interface PivotSetting {
+  /** The query dimension whose values become columns. */
+  column: string
+  /** Show subtotals and totals, computed again for every viewer. */
+  total: boolean
+  /** Rows and columns swapped. */
+  flipped: boolean
+}
+
 export type Height = 'S' | 'M' | 'L'
 
 export interface Widget {
@@ -51,6 +71,17 @@ export interface Widget {
   linkage: boolean
   /** Fields brought in from an analysis, computed by the server for each viewer. */
   calculations?: Calculation[]
+  /** Only for crosstabs. */
+  pivot?: PivotSetting
+  /** The dashboard this widget leads to. */
+  jump?: { dashboard: string }
+}
+
+/** A dashboard to jump to, with the filters that can take over what the viewer looks at. */
+export interface JumpTarget {
+  title: string
+  time: boolean
+  dimensions: string[]
 }
 
 export interface DashboardSpec {
@@ -95,6 +126,8 @@ export interface DashboardView {
   updatedAt: string
   version: number
   rowFiltered: Record<string, string[]>
+  /** Dashboards the widgets lead to, by id; only those the caller can open. */
+  jumps?: Record<string, JumpTarget>
 }
 
 /** One publish in a dashboard's history. */
@@ -119,7 +152,7 @@ export interface VersionView {
   rowFiltered: Record<string, string[]>
 }
 
-/** One drill-down step: the value clicked and, once resolved, the finer dimension shown next. */
+/** One drill-down step: the value clicked and, once resolved, the dimension shown next. */
 export interface DrillStep {
   dimension: string
   value: string
@@ -135,6 +168,10 @@ export interface DataView {
   drill?: { path: DrillStep[]; at: string } | null
   /** Calculated fields left out of this result, and why. */
   notices?: string[]
+  /** The crosstab layout of this result; absent when it is shown as plain rows. */
+  pivot?: { column: string; rows: string[]; flipped: boolean; summaries: Summary[] } | null
+  /** Where the viewer can drill next: values of `from`, shown by any of `to`. */
+  options?: { from: string[]; to: string[] } | null
 }
 
 export interface QuestionWidget {
@@ -168,6 +205,7 @@ export const KIND_LABEL: Record<WidgetKind, string> = {
   line: '折线图',
   bar: '柱状图',
   table: '表格',
+  pivot: '交叉表',
   text: '文本',
 }
 
@@ -205,6 +243,8 @@ export const COMPARE_LABEL: Record<string, string> = {
   wow: '周环比',
   mom: '月环比',
   yoy: '同比',
+  /** 紧邻的上一个等长周期，滚动周期的默认环比。 */
+  pop: '环比上期',
 }
 
 export const GRAIN_LABEL: Record<string, string> = {
@@ -272,9 +312,13 @@ export function dataRequest(
   if (options.refresh) body.refresh = true
   if (options.draft) body.draft = true
   const path = options.widget ? state.drill?.[options.widget] : undefined
-  if (path && path.length > 0)
-    body.drill = path.map((s) => ({ dimension: s.dimension, value: s.value }))
+  if (path && path.length > 0) body.drill = path.map(plainStep)
   return body
+}
+
+/** A drill-down step as requests and links carry it. */
+export function plainStep(s: DrillStep): DrillStep {
+  return { dimension: s.dimension, value: s.value, ...(s.to ? { to: s.to } : {}) }
 }
 
 /**
@@ -337,15 +381,48 @@ export function defaultLayout(kind: WidgetKind): Widget['layout'] {
   return { w: 12, h: kind === 'text' ? 'S' : 'M' }
 }
 
+/** Whether a query's rows come in time order. */
+function timeOrdered(query: SemanticQuery | undefined): boolean {
+  const first = query?.order_by?.at(0)
+  return !!query?.time?.grain && first?.field === 'period' && !first.desc
+}
+
+/**
+ * Why a widget kind cannot show calculated fields, or null: lines draw running totals and moving
+ * averages, bars a ranking; tables and crosstabs show any. The server checks the same.
+ */
+export function calculationProblem(
+  kind: WidgetKind,
+  calculations: Calculation[],
+  query: SemanticQuery,
+): string | null {
+  if (calculations.length === 0 || kind === 'table' || kind === 'pivot') return null
+  if (kind === 'line') {
+    const series = query.dimensions.at(0)?.dimension ?? null
+    return timeOrdered(query) && lineFields(calculations, series).length
+      ? null
+      : '折线图中的计算字段需要包含按时间升序计算的累计或移动平均，拆分维度时按同一维度分组'
+  }
+  if (kind === 'bar')
+    return query.dimensions.length === 1 && !query.time?.grain && rankField(calculations)
+      ? null
+      : '柱状图中的计算字段需要包含不分组的降序排名，并且只有 1 个维度'
+  return '计算字段不能在指标卡或文本组件中展示'
+}
+
 /** A widget from a 问数 answer. The server assigns the id and generates a blank title. */
 export function widgetFromAnswer(
   query: SemanticQuery,
   chart: ChartSpec | undefined,
   title: string,
   calculations: Calculation[] = [],
+  pivot?: PivotSetting,
 ): Widget {
-  const kind = calculations.length > 0 ? 'table' : kindForChart(chart, query)
+  const wanted = kindForChart(chart, query)
+  const plain = calculationProblem(wanted, calculations, query) ? 'table' : wanted
+  const kind = pivot ? 'pivot' : plain
   return {
+    ...(pivot ? { pivot } : {}),
     ...(calculations.length > 0 ? { calculations } : {}),
     id: 'new',
     kind,
@@ -409,8 +486,22 @@ export interface WidgetForm {
   linkage: boolean
   text: string
   layout: Widget['layout']
+  /** Crosstabs only: the column dimension (the last one unless picked) and how it is shown. */
+  pivotColumn: string
+  pivotTotal: boolean
+  pivotFlipped: boolean
+  /** The dashboard to jump to; empty for none. */
+  jump: string
   /** Parts of the query the form does not edit (filters it cannot show, derived metrics). */
-  keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & { rawFilters?: FilterNode }
+  keep?: Pick<SemanticQuery, 'derived' | 'having' | 'options'> & {
+    rawFilters?: FilterNode
+    /** 只看哪类日期，表单不能修改。 */
+    days?: string
+    /** The change of the first metric the rows are ranked by, as in 环比下降最多. */
+    changeSort?: string
+    /** A crosstab's order, which the form does not edit. */
+    pivotSort?: SemanticQuery['order_by']
+  }
   /**
    * The query and calculated fields of a widget made in an analysis. Sorting, row limit and
    * dimensions all change what the fields mean, so the form does not edit them.
@@ -434,12 +525,29 @@ export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
     linkage: true,
     text: '',
     layout: defaultLayout(kind),
+    pivotColumn: '',
+    pivotTotal: true,
+    pivotFlipped: false,
+    jump: '',
+  }
+}
+
+/** The dimension spread over a crosstab's columns: the one picked, else the last. */
+export function pivotColumnOf(f: WidgetForm): string {
+  return f.dimensions.includes(f.pivotColumn) ? f.pivotColumn : (f.dimensions.at(-1) ?? '')
+}
+
+function pivotOf(f: WidgetForm): Pick<Widget, 'pivot'> {
+  if (f.kind !== 'pivot') return {}
+  return {
+    pivot: { column: pivotColumnOf(f), total: f.pivotTotal, flipped: f.pivotFlipped },
   }
 }
 
 const RANGE_BY_KEY = new Map(TIME_OPTIONS.map((o) => [o.key, o.range]))
 
-function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
+/** The conditions of a filter that all must hold; null when some are alternatives. */
+export function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
   if (!n) return []
   if (n.field) return [{ field: n.field, op: n.op ?? '', value: n.value }]
   if (n.or) return null
@@ -452,6 +560,31 @@ function leaves(n: FilterNode | undefined): FilterLeaf[] | null {
   return out
 }
 
+/** The columns that say how much a metric changed since the compared period. */
+function changeColumns(metric: string, compare: string): string[] {
+  if (!metric || !compare) return []
+  return [
+    `${metric}_${compare}`,
+    `${metric}_${compare}_diff`,
+    `${metric}_delta`,
+    `${metric}_share_${compare}_diff`,
+    `metric_ratio_${compare}`,
+    `metric_ratio_${compare}_diff`,
+  ]
+}
+
+/** The names a calculated column is used by: its own, and its change since the compared period. */
+function namesOf(d: { name: string }, compare: string): string[] {
+  return [d.name, `${d.name}_${compare}`, `${d.name}_${compare}_diff`]
+}
+
+/** Whether a condition uses one of the fields. */
+function usesField(node: FilterNode | undefined, fields: string[]): boolean {
+  if (!node) return false
+  if (node.and || node.or) return (node.and ?? node.or ?? []).some((n) => usesField(n, fields))
+  return fields.includes(node.field ?? '')
+}
+
 /** The form for an existing widget; conditions the form cannot show are kept as they are. */
 export function widgetToForm(w: Widget): WidgetForm {
   const f = emptyForm(w.kind)
@@ -461,6 +594,12 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.layout = w.layout
   f.followTime = w.followTime
   f.linkage = w.linkage
+  f.jump = w.jump?.dashboard ?? ''
+  if (w.pivot) {
+    f.pivotColumn = w.pivot.column
+    f.pivotTotal = w.pivot.total
+    f.pivotFlipped = w.pivot.flipped
+  }
   if (!q) return f
   if (w.calculations?.length) f.source = { query: q, calculations: w.calculations }
   f.metrics = q.metrics.map((m) => m.metric)
@@ -479,9 +618,13 @@ export function widgetToForm(w: Widget): WidgetForm {
     f.keep = { rawFilters: q.filters }
   }
   f.keep = { ...f.keep, derived: q.derived, having: q.having, options: q.options }
+  if (q.time?.days) f.keep.days = q.time.days
   const sort = q.order_by?.at(0)
   if (sort) f.sortDesc = sort.desc ?? false
+  if (sort && changeColumns(f.metrics[0] ?? '', f.compare).includes(sort.field))
+    f.keep.changeSort = sort.field
   f.limit = q.limit ? String(q.limit) : ''
+  if (w.kind === 'pivot') f.keep.pivotSort = q.order_by
   return f
 }
 
@@ -492,7 +635,9 @@ export function formError(f: WidgetForm): string | null {
     if (!f.text.trim()) return '请输入文本内容'
     return f.text.length > 2000 ? '文本最多 2000 字' : null
   }
-  if (f.source) return f.kind === 'table' ? null : '计算字段只能在表格组件中展示'
+  if (f.kind === 'pivot' && f.pivotTotal && f.keep?.having)
+    return '按指标条件筛选后无法重新计算小计，请取消「显示小计和合计」'
+  if (f.source) return calculationProblem(f.kind, f.source.calculations, f.source.query)
   const m = f.metrics.length
   const d = f.dimensions.length
   if (m === 0) return '请选择指标'
@@ -502,10 +647,12 @@ export function formError(f: WidgetForm): string | null {
   if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周、月或季度'
   if (f.kind === 'bar' && (m > 3 || d < 1 || d > 2)) return '柱状图需要 1–3 个指标、1–2 个维度'
   if (f.kind === 'table' && (m > 5 || d > 3)) return '表格需要 1–5 个指标、最多 3 个维度'
+  if (f.kind === 'pivot' && (m > 5 || d < 1 || d > 4))
+    return '交叉表需要 1–5 个指标、1 个列维度和最多 3 个行维度'
   if (new Set(f.metrics).size !== m || new Set(f.dimensions).size !== d) return '指标或维度重复'
   if (f.conditions.some((c) => !c.dimension || c.values.length === 0))
     return '条件需要选择维度和取值'
-  if (f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
+  if (f.kind !== 'pivot' && f.limit && !/^[1-9]\d{0,2}$/.test(f.limit)) return '条数为 1–999 的整数'
   return null
 }
 
@@ -519,10 +666,17 @@ function withoutFields(node: FilterNode, fields: Set<string>): FilterNode | null
 
 /** The widget for a valid form. */
 export function formToWidget(f: WidgetForm, id: string): Widget {
-  const base = { id, kind: f.kind, title: f.title.trim(), layout: f.layout }
+  const base: Pick<Widget, 'id' | 'kind' | 'title' | 'layout' | 'pivot' | 'jump'> = {
+    id,
+    kind: f.kind,
+    title: f.title.trim(),
+    layout: f.layout,
+    ...pivotOf(f),
+  }
   if (f.kind === 'text') {
     return { ...base, text: f.text, followTime: false, linkage: false }
   }
+  if (f.jump) base.jump = { dashboard: f.jump }
   if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
   const query: SemanticQuery = {
     version: 'semq/v1',
@@ -530,8 +684,27 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     dimensions: f.dimensions.map((dimension) => ({ dimension })),
   }
   const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
-  if (f.grain && (f.kind === 'line' || f.kind === 'table')) time.grain = f.grain
-  if (f.compare && f.kind === 'kpi') time.compare = [f.compare]
+  if (f.grain && (f.kind === 'line' || f.kind === 'table' || f.kind === 'pivot'))
+    time.grain = f.grain
+  // A calculation goes away with its metric, and so do the conditions on it.
+  const derived = f.keep?.derived ?? []
+  const gone = derived.filter((d) => {
+    const args =
+      /^(?:share|daily|vs_average|rank_top|rank_bottom|ratio|falls|rises|delta)\((.+)\)$/.exec(
+        d.expr ?? '',
+      )?.[1]
+    const used = args?.split(',').map((a) => a.trim()) ?? []
+    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
+  })
+  const goneNames = new Set(gone.flatMap((d) => namesOf(d, f.compare)))
+  // 按变化筛选或排名的表格和柱状图要保留对比方式，否则条件引用的列不存在。
+  const changed = f.metrics
+    .flatMap((m) => changeColumns(m, f.compare))
+    .filter((c) => !goneNames.has(c))
+  const changeSort = changed.includes(f.keep?.changeSort ?? '') ? f.keep?.changeSort : undefined
+  if (f.compare && (f.kind === 'kpi' || changeSort || usesField(f.keep?.having, changed)))
+    time.compare = [f.compare]
+  if (f.keep?.days) time.days = f.keep.days
   query.time = time
   const conditions: FilterNode[] = f.conditions.map((c) => ({
     field: c.dimension,
@@ -546,19 +719,24 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     if (f.metrics[0]) query.order_by = [{ field: f.metrics[0], desc: f.sortDesc }]
     if (f.limit) query.limit = Number(f.limit)
   }
-  // A calculation goes away with its metric, and so do the conditions on it.
-  const derived = f.keep?.derived ?? []
-  const gone = derived.filter((d) => {
-    const args = /^(?:share|daily|vs_average|rank_top|ratio|falls|rises|delta)\((.+)\)$/.exec(
-      d.expr ?? '',
-    )?.[1]
-    const used = args?.split(',').map((a) => a.trim()) ?? []
-    return used.some((a) => !/^\d+$/.test(a) && !f.metrics.includes(a))
-  })
+  if (f.kind === 'pivot') {
+    const columns = [...f.metrics, ...f.dimensions, ...(time.grain ? ['period'] : [])]
+    const sort = f.keep?.pivotSort?.filter((o) => columns.includes(o.field)) ?? []
+    // 按时间拆分时先后顺序比大小更重要。
+    const first = time.grain ? { field: 'period', desc: false } : null
+    const byMetric = { field: f.metrics[0] ?? '', desc: true }
+    query.order_by = sort.length ? sort : [first ?? byMetric]
+    if (f.limit) query.limit = Number(f.limit)
+  }
   const kept = derived.filter((d) => !gone.includes(d))
   if (kept.length) query.derived = kept
+  // 展示两个指标的比例时，按比例排序，而不是按分子。
+  const ratio = kept.find((d) => d.expr?.startsWith('ratio('))
+  if (ratio?.name && query.order_by && f.kind !== 'pivot')
+    query.order_by = [{ field: ratio.name, desc: f.sortDesc }]
+  if (changeSort && query.order_by) query.order_by = [{ field: changeSort, desc: f.sortDesc }]
   if (f.keep?.having) {
-    const having = withoutFields(f.keep.having, new Set(gone.map((d) => d.name)))
+    const having = withoutFields(f.keep.having, goneNames)
     if (having) query.having = having
   }
   return { ...base, query, followTime: f.followTime, linkage: f.linkage }
@@ -572,7 +750,33 @@ export function askedColumns(columns: Column[]): Column[] {
   return calculated.length ? calculated : columns.filter((c) => c.role === 'metric')
 }
 
-/** The chart drawn for a widget's result. */
+/** How much what a result is about changed: a ratio's own change rather than its metrics'. */
+export function askedChanges(columns: Column[]): Column[] {
+  const changes = columns.filter((c) => c.role === 'compare')
+  const asked = new Set(askedColumns(columns).map((c) => c.ref))
+  const own = changes.filter((c) => c.ref && asked.has(c.ref))
+  return own.length ? own : changes
+}
+
+/** The chart drawn for a widget's result, with its calculated fields, and what is not drawn. */
+export function chartView(
+  w: Widget,
+  result: QueryResult,
+): { spec: ChartSpec; note: string | null } | null {
+  const spec = chartFor(w, result)
+  if (!spec) return null
+  const calculations = w.calculations ?? []
+  // 排名用横向条形图按名次展示，其余柱状图不变。
+  const ranked = spec.type === 'bar' && !spec.series && rankField(calculations)
+  return withCalculations(
+    ranked ? { ...spec, type: 'hbar' } : spec,
+    result,
+    calculations,
+    timeOrdered(w.query),
+  )
+}
+
+/** The chart of a widget's own metrics. */
 export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
   if (w.kind !== 'line' && w.kind !== 'bar') return null
   const dims = result.columns.filter((c) => c.role === 'dimension').map((c) => c.name)
@@ -591,6 +795,8 @@ export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
 /** 组件达到自身行数上限且还有更多行时的说明，没有截断时返回 null。 */
 export function rowLimitNote(w: Widget, result: QueryResult): string | null {
   if (!result.truncated || w.kind === 'kpi' || w.kind === 'text') return null
+  if (w.kind === 'pivot')
+    return `只显示前 ${result.rows.length} 个分组${w.pivot?.total ? '，小计和合计仍按全部数据计算' : ''}`
   const shown = `只显示前 ${result.rows.length} 行`
   // 柱状图的前 N 项和计算字段的前 N 行是组件自身的设置，只陈述事实。
   if (w.kind === 'bar' || w.calculations) return shown
@@ -613,7 +819,7 @@ export function kpiFigures(result: QueryResult): {
 } {
   const row = result.rows.at(0) ?? {}
   const metric = askedColumns(result.columns)[0] ?? null
-  const changeColumn = result.columns.find((c) => c.role === 'compare') ?? null
+  const changeColumn = askedChanges(result.columns)[0] ?? null
   return {
     value: metric ? row[metric.name] : null,
     metric,
@@ -630,7 +836,8 @@ export function followUpQuestion(w: Widget, state: FilterState): string {
     .map((v) => v.join('、'))
     .join('、')
   const subject = w.title || '这个指标'
-  return `为什么${range === '—' ? '' : range}${picked}${subject}变化了？`
+  const only = DAY_LABEL[w.query?.time?.days ?? ''] ?? ''
+  return `为什么${range === '—' ? '' : range}${only}${picked}${subject}变化了？`
 }
 
 /** Short time stamp for a widget footer. */

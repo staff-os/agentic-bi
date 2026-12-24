@@ -18,6 +18,13 @@ final class OutputColumns {
     return m.caliber().isRatio() || m.caliber().additivity() == Additivity.NON_ADDITIVE;
   }
 
+  /** Whether a group can lack a value here although it has data: 分母为 0，或对比期没有数据。 */
+  static boolean mayBeEmpty(OutputColumn c) {
+    return "compare".equals(c.role())
+        || c.ref().startsWith("expr:ratio(")
+        || c.ref().startsWith("expr:delta(");
+  }
+
   static List<OutputColumn> outputColumns(
       List<BoundMetric> metrics,
       List<BoundDim> dims,
@@ -39,10 +46,10 @@ final class OutputColumns {
       out.add(metricColumn(m, m.column(), "metric", m.label(), null, m.metric().format()));
     }
     for (Derived d : q.derived()) {
-      Calculation c = Calculation.parse(d.expr());
+      Calculation c = Ratio.matches(d.expr()) ? null : Calculation.parse(d.expr());
       // 是否连续涨跌只用来筛选，不作为一列数字展示。
       if (c == null || !c.kind().streak()) {
-        out.add(derivedColumn(d, metrics));
+        out.add(derivedColumn(d, metrics, spec));
       }
     }
     for (String c : spec.compare()) {
@@ -60,37 +67,29 @@ final class OutputColumns {
                 m.metric().format()));
       }
     }
+    out.addAll(CalculationChanges.columns(q, spec, metrics));
     return out;
   }
 
-  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics) {
-    Calculation c = Calculation.parse(d.expr());
+  private static OutputColumn derivedColumn(Derived d, List<BoundMetric> metrics, TimeSpec spec) {
     String source = "expr:" + d.expr();
+    Ratio ratio = Ratio.parse(d.expr(), metrics);
+    if (ratio != null) {
+      return ratio.column(d.name(), source);
+    }
+    Calculation c = Calculation.parse(d.expr());
     if (c == null) {
       return new OutputColumn(d.name(), "derived", source, d.name(), null, null, "number", null);
     }
-    BoundMetric m = OutputExpressions.metric(c, metrics);
-    if (c.kind() == Calculation.Kind.RATIO) {
-      BoundMetric other =
-          OutputExpressions.metric(
-              new Calculation(c.kind(), String.valueOf(c.other()), null), metrics);
-      String unit = m.metric().unit().strip();
-      boolean same = !unit.isEmpty() && unit.equals(other.metric().unit().strip());
-      return new OutputColumn(
-          d.name(),
-          "derived",
-          source,
-          m.label() + "/" + other.label(),
-          m.caliber().id(),
-          null,
-          same ? "percent" : "number",
-          null);
-    }
+    BoundMetric m = OutputExpressions.metric(c.metric(), metrics);
     return new OutputColumn(
         d.name(),
         "derived",
         source,
-        c.label(m.label()),
+        c.label(
+            c.kind() == Calculation.Kind.DELTA && spec.compare().size() == 1
+                ? m.label() + " " + compareLabel(spec.compare().getFirst())
+                : m.label()),
         m.caliber().id(),
         c.keepsUnit() ? m.metric().unit() : null,
         c.keepsUnit() ? m.metric().format() : "percent",
@@ -130,6 +129,7 @@ final class OutputColumns {
       case "yoy" -> "同比";
       case "mom" -> "月环比";
       case "wow" -> "周环比";
+      case TimeSpec.POP -> "环比上期";
       default -> "日环比";
     };
   }

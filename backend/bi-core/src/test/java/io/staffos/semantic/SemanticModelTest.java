@@ -210,7 +210,9 @@ class SemanticModelTest {
   @Test
   void caliberLifecycleCreatesVersionsFlagsVerifiedQueriesAndRollsBack() {
     var repo = new InMemorySemanticRepository(model);
-    var gov = new CaliberGovernance(repo, List.of(metric -> List.of("dashboard:trade-overview")));
+    var gov =
+        new CaliberGovernance(
+            repo, List.of((metric, tenant) -> List.of("dashboard:trade-overview")));
     var draft =
         gov.draftFromDefault(
             "gmv",

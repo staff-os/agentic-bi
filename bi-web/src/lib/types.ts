@@ -49,6 +49,8 @@ export interface ResolvedTime {
   compare?: Record<string, ResolvedTimePeriod>
   timezone?: string
   calendar?: string
+  /** 只统计其中某类日期。 */
+  only?: { kind: string; dates: string[] }
 }
 
 export interface MetricTrace {
@@ -131,6 +133,10 @@ export interface ChartSpec {
   y: string[]
   series: string | null
   percent: boolean
+  /** The result column that ranks the bars; drawn in rank order when set. */
+  rank?: string
+  /** Metrics drawn thinner, behind the moving average computed from them. */
+  faint?: string[]
 }
 
 export interface TaskNode {

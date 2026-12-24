@@ -9,6 +9,7 @@ import {
   type PermissionUser,
   type UserGroup,
 } from '../../lib/permissions'
+import { ExportPanel } from './ExportPanel'
 import { GrantDialog } from './GrantDialog'
 import { GroupDialog } from './GroupDialog'
 
@@ -51,6 +52,20 @@ export function PeopleTab({
     }
   }
 
+  const revoke = async (u: PermissionUser, group: string) => {
+    setBusy(true)
+    setNotice(null)
+    try {
+      await api.permissions.revokeTemporary(group, u.userId)
+      setNotice({ ok: true, text: `已收回 ${u.userId} 在「${groupName(group)}」的临时权限` })
+      onChanged()
+    } catch (e) {
+      setNotice({ ok: false, text: (e as Error).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="people-tab">
       {notice && (
@@ -59,6 +74,7 @@ export function PeopleTab({
         </p>
       )}
       <AccessPanel groups={groups} onChanged={onChanged} />
+      <ExportPanel users={users} groups={groups} />
       <section aria-labelledby="perm-groups">
         <div className="perm-subhead">
           <h3 id="perm-groups">用户组</h3>
@@ -95,7 +111,14 @@ export function PeopleTab({
                     </span>
                     {g.description && <div className="muted small">{g.description}</div>}
                   </td>
-                  <td>{g.members.length ? g.members.map(userName).join('、') : '—'}</td>
+                  <td>
+                    {g.members.length ? g.members.map(userName).join('、') : '—'}
+                    {(g.externalGroups ?? []).length > 0 && (
+                      <div className="muted small">
+                        企业用户组：{(g.externalGroups ?? []).join('、')}
+                      </div>
+                    )}
+                  </td>
                   <td>{attrsLabel(g.attrs)}</td>
                   <td>{g.clearance === null ? '—' : clearanceLabel(g.clearance)}</td>
                   <td className="nowrap">
@@ -164,7 +187,28 @@ export function PeopleTab({
                     {u.roles.includes('admin') && ' · 平台管理员'}
                   </div>
                 </td>
-                <td>{u.groups.length ? u.groups.map(groupName).join('、') : '—'}</td>
+                <td>
+                  {u.groups.length ? u.groups.map(groupName).join('、') : '—'}
+                  {(u.synced ?? []).length > 0 && (
+                    <div className="muted small">
+                      企业同步：{(u.synced ?? []).map(groupName).join('、')}
+                    </div>
+                  )}
+                  {u.temporary.map((t) => (
+                    <div key={t.groupId} className="muted small">
+                      {groupName(t.groupId)}：临时，到 {new Date(t.endsAt).toLocaleString()}{' '}
+                      <button
+                        type="button"
+                        className="link danger"
+                        aria-label={`收回 ${u.userId} 在 ${groupName(t.groupId)} 的临时权限`}
+                        disabled={busy}
+                        onClick={() => void revoke(u, t.groupId)}
+                      >
+                        收回
+                      </button>
+                    </div>
+                  ))}
+                </td>
                 <td>
                   {attrSources(u).length === 0
                     ? '—'

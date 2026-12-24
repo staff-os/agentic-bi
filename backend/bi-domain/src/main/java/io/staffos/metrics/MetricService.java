@@ -15,6 +15,7 @@ import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.MetricExpression;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.CaliberText;
 import io.staffos.semantic.service.DependentAssetProvider;
@@ -75,17 +76,21 @@ public final class MetricService {
   public synchronized CaliberChange create(
       Scope scope, String key, Definition definition, String reason) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Metric metric = visibleMetric(m, key, scope);
     if (Boolean.TRUE.equals(metric.offline())) {
       throw DefinitionCheck.invalid("指标已下线，请先恢复");
     }
-    if (openChange(key) != null) {
-      throw new BiException(ErrorCode.CONFLICT, "这个指标已有未完成的口径修改，请先处理它");
+    semantics.requireEditable(Owned.METRIC, key, scope);
+    CaliberChange open = openChange(key);
+    if (open != null) {
+      throw new BiException(
+          ErrorCode.CONFLICT,
+          MetricQueries.known(open, m, scope) ? "这个指标已有未完成的口径修改，请先处理它" : "这个共用指标的口径正由其他租户修改，请稍后再试");
     }
     MetricCaliber current = MetricQueries.current(m, metric);
     String dataset = current == null ? "" : current.dataset();
-    check(m, metric, dataset, definition);
+    DefinitionCheck.change(m, metric, dataset, definition);
     int version = nextVersion(m, key);
     var now = now();
     CaliberChange c =
@@ -104,7 +109,8 @@ public final class MetricService {
             null,
             null,
             null,
-            now);
+            now,
+            scope.tenant());
     store.insert(c);
     return c;
   }
@@ -113,8 +119,8 @@ public final class MetricService {
   public synchronized CaliberChange update(
       Scope scope, String key, int version, Definition definition, String reason) {
     CaliberChange c = mine(scope, key, version, Status.DRAFT);
-    SemanticModel m = semantics.current();
-    check(m, candidateMetric(m, c), c.dataset(), definition);
+    SemanticModel m = semantics.current(scope);
+    DefinitionCheck.change(m, candidateMetric(m, c), c.dataset(), definition);
     CaliberChange next = c.edited(definition, DefinitionCheck.reason(reason), now());
     save(next, c);
     return next;
@@ -130,7 +136,7 @@ public final class MetricService {
   /** Test-runs a draft or a version under review against the current caliber. */
   public Replay replay(Scope scope, String key, int version, @Nullable String dimension) {
     Access.requireSteward(scope);
-    CaliberChange c = change(key, version);
+    CaliberChange c = change(scope, key, version);
     if (!c.open()) {
       throw new BiException(ErrorCode.CONFLICT, c.caliberId() + " 已" + label(c.status()) + "，不能试算");
     }
@@ -141,7 +147,7 @@ public final class MetricService {
   public synchronized CaliberChange submit(
       Scope scope, String key, int version, @Nullable String dimension) {
     CaliberChange c = mine(scope, key, version, Status.DRAFT);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     MetricCaliber current = m.metric(key).map(x -> MetricQueries.current(m, x)).orElse(null);
     if (current != null && same(current, proposed(c))) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "新口径与当前口径没有变化，不能提交");
@@ -166,7 +172,7 @@ public final class MetricService {
   public synchronized CaliberChange approve(
       Scope scope, String key, int version, @Nullable String comment) {
     CaliberChange c = reviewable(scope, key, version);
-    SemanticModel before = semantics.current();
+    SemanticModel before = semantics.current(scope);
     Metric old = before.metric(key).orElse(null);
     MetricCaliber replaced = old == null ? null : MetricQueries.current(before, old);
     String metricName = apply(c, scope.userId());
@@ -178,7 +184,7 @@ public final class MetricService {
         .composite(key)
         .filter(d -> !d.active())
         .ifPresent(d -> store.saveComposite(d.activated()));
-    SemanticModel after = semantics.current();
+    SemanticModel after = semantics.current(scope);
     notify(
         scope,
         key,
@@ -208,7 +214,7 @@ public final class MetricService {
     }
     CaliberChange next = c.decided(Status.DRAFT, scope.userId(), why, now());
     save(next, c);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     String name = candidateMetric(m, c).name();
     notifier.notify(
         List.of(new Recipient(scope.tenant(), c.proposedBy())),
@@ -229,11 +235,12 @@ public final class MetricService {
   public synchronized MetricCaliber rollback(Scope scope, String key, String reason) {
     Access.requireSteward(scope);
     String why = DefinitionCheck.reason(reason);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Metric metric = visibleMetric(m, key, scope);
     if (Boolean.TRUE.equals(metric.offline())) {
       throw DefinitionCheck.invalid("指标已下线，请先恢复");
     }
+    semantics.requireEditable(Owned.METRIC, key, scope);
     if (openChange(key) != null) {
       throw new BiException(ErrorCode.CONFLICT, "这个指标有未完成的口径修改，请先处理它再回滚");
     }
@@ -246,7 +253,7 @@ public final class MetricService {
             .orElseThrow(() -> new BiException(ErrorCode.CONFLICT, "没有可以回滚到的更早版本"));
     semantics.update(b -> b.putMetric(metric.withDefaultCaliber(previous.id())));
     store.savePointer(new DefaultPointer(key, previous.id(), scope.userId(), now(), why));
-    SemanticModel after = semantics.current();
+    SemanticModel after = semantics.current(scope);
     notify(
         scope,
         key,
@@ -270,7 +277,7 @@ public final class MetricService {
   public synchronized CaliberChange createAtomic(
       Scope scope, NewAtomic req, @Nullable String dimension) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     CompositeDefinition d = atomic(scope, m, req);
     return submitNewMetric(
         scope, d, req.dataset(), requireAtomicDefinition(req), req.reason(), dimension);
@@ -279,14 +286,14 @@ public final class MetricService {
   /** Test-runs an unsaved atomic metric. */
   public Replay previewAtomic(Scope scope, NewAtomic req, @Nullable String dimension) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     CompositeDefinition d = atomic(scope, m, req);
     Definition def = requireAtomicDefinition(req);
     return previewNewMetric(scope, m, d, req.dataset(), def, dimension);
   }
 
   private CompositeDefinition atomic(Scope scope, SemanticModel m, NewAtomic req) {
-    DefinitionCheck.identity(m, store, req.key(), req.name());
+    DefinitionCheck.identity(m, store, req.key(), req.name(), scope.tenant());
     if (req.dataset().isEmpty()) {
       throw DefinitionCheck.invalid("请选择来源数据集");
     }
@@ -308,7 +315,8 @@ public final class MetricService {
         false,
         scope.userId(),
         now(),
-        MetricType.ATOMIC);
+        MetricType.ATOMIC,
+        scope.tenant());
   }
 
   private static Definition requireAtomicDefinition(NewAtomic req) {
@@ -344,7 +352,8 @@ public final class MetricService {
             null,
             null,
             null,
-            now);
+            now,
+            scope.tenant());
     store.insert(c);
     Replay run;
     try {
@@ -425,7 +434,7 @@ public final class MetricService {
   public synchronized CaliberChange createComposite(
       Scope scope, NewComposite req, @Nullable String dimension) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     CompositeDefinition d = composite(scope, m, req);
     return submitNewMetric(
         scope, d, "", Definition.composite(req.expression()), req.reason(), dimension);
@@ -434,13 +443,13 @@ public final class MetricService {
   /** Test-runs an unsaved composite metric. */
   public Replay previewComposite(Scope scope, NewComposite req, @Nullable String dimension) {
     Access.requireSteward(scope);
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     CompositeDefinition d = composite(scope, m, req);
     return previewNewMetric(scope, m, d, "", Definition.composite(req.expression()), dimension);
   }
 
   private CompositeDefinition composite(Scope scope, SemanticModel m, NewComposite req) {
-    DefinitionCheck.identity(m, store, req.key(), req.name());
+    DefinitionCheck.identity(m, store, req.key(), req.name(), scope.tenant());
     List<String> inputs;
     try {
       inputs = MetricExpression.metrics(req.expression());
@@ -471,7 +480,8 @@ public final class MetricService {
         false,
         scope.userId(),
         now(),
-        MetricType.COMPOSITE);
+        MetricType.COMPOSITE,
+        scope.tenant());
   }
 
   // ---------------------------------------------------------------- startup
@@ -502,7 +512,8 @@ public final class MetricService {
         semantics.update(b -> {
           CompositeDefinition d = store.composite(c.metric()).orElse(null);
           if (d != null && semantics.current().metric(c.metric()).isEmpty()) {
-            b.putMetric(d.toMetric(c.caliberId(), c.definition().expression()));
+            b.putMetric(d.toMetric(c.caliberId(), c.definition().expression()))
+                .own(Owned.METRIC, d.key(), d.ownerFor(c, semantics.current()));
           }
           CaliberStatus s =
               c.status() == Status.ACTIVE ? CaliberStatus.ACTIVE : CaliberStatus.RETIRED;
@@ -554,7 +565,7 @@ public final class MetricService {
   /** 在指定快照上模拟默认口径切换，不写回版本或通知。 */
   public SemanticModel impactCandidate(Scope scope, SemanticModel model, String key, int version) {
     Access.requireSteward(scope);
-    CaliberChange change = change(key, version);
+    CaliberChange change = change(scope, key, version);
     if (!change.open()) {
       throw new BiException(ErrorCode.CONFLICT, "请刷新口径版本");
     }
@@ -568,7 +579,7 @@ public final class MetricService {
   }
 
   private Replay run(Scope scope, CaliberChange c, @Nullable String dimension) {
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Metric metric = candidateMetric(m, c);
     MetricCaliber current = m.metric(c.metric()).map(x -> MetricQueries.current(m, x)).orElse(null);
     MetricCaliber trial =
@@ -619,6 +630,9 @@ public final class MetricService {
                     ? fresh.toMetric(active.id(), active.expression())
                     : cur.metric(c.metric()).orElseThrow().withDefaultCaliber(active.id());
             b.putCaliber(active).putMetric(metric);
+            if (fresh != null && cur.metric(c.metric()).isEmpty()) {
+              b.own(Owned.METRIC, c.metric(), fresh.ownerFor(c, cur));
+            }
             for (VerifiedQuery q : cur.verifiedQueries()) {
               if (q.metrics().contains(c.metric())) {
                 b.putVerifiedQuery(q.flagged());
@@ -633,7 +647,7 @@ public final class MetricService {
   }
 
   private void notify(Scope scope, String key, @Nullable String proposer, Notice notice) {
-    SemanticModel m = semantics.current();
+    SemanticModel m = semantics.current(scope);
     Set<String> users = new LinkedHashSet<>();
     m.metric(key).ifPresent(x -> users.add(x.owner()));
     if (proposer != null) {
@@ -658,30 +672,6 @@ public final class MetricService {
     if (!users.isEmpty()) {
       notifier.notify(users.stream().map(u -> new Recipient(scope.tenant(), u)).toList(), notice);
     }
-  }
-
-  private void check(SemanticModel m, Metric metric, String dataset, Definition d) {
-    if (metric.type() == MetricType.COMPOSITE) {
-      if (!d.composite()) {
-        throw DefinitionCheck.invalid("复合指标只能修改表达式");
-      }
-      List<String> inputs;
-      try {
-        inputs = MetricExpression.metrics(String.valueOf(d.expression()));
-      } catch (IllegalArgumentException e) {
-        throw DefinitionCheck.invalid(String.valueOf(e.getMessage()));
-      }
-      for (String in : inputs) {
-        if (m.metric(in).filter(x -> x.type() == MetricType.ATOMIC).isEmpty()) {
-          throw DefinitionCheck.invalid("表达式里的 " + in + " 不是原子指标");
-        }
-      }
-      return;
-    }
-    Dataset ds =
-        m.dataset(dataset)
-            .orElseThrow(() -> DefinitionCheck.invalid("指标的来源数据集 " + dataset + " 不存在"));
-    DefinitionCheck.atomic(d, ds);
   }
 
   /** The metric a change is for, as it would be with the change's expression for a composite. */
@@ -723,16 +713,19 @@ public final class MetricService {
     return store.changes(key).stream().filter(CaliberChange::open).findFirst().orElse(null);
   }
 
-  private CaliberChange change(String key, int version) {
+  /** A stored version; one proposed in another tenant is reported as missing. */
+  private CaliberChange change(Scope scope, String key, int version) {
     return store
         .change(key + "@v" + version)
+        .filter(c -> MetricQueries.known(c, semantics.current(scope), scope))
         .orElseThrow(
             () -> new BiException(ErrorCode.NOT_FOUND, "版本 " + key + "@v" + version + " 不存在"));
   }
 
   private CaliberChange mine(Scope scope, String key, int version, Status expected) {
     Access.requireSteward(scope);
-    CaliberChange c = change(key, version);
+    CaliberChange c = change(scope, key, version);
+    semantics.requireEditable(Owned.METRIC, key, scope);
     if (!c.proposedBy().equals(scope.userId())) {
       throw new BiException(ErrorCode.PERMISSION_DENIED, "只有提交人 " + c.proposedBy() + " 可以这样做");
     }
@@ -744,7 +737,8 @@ public final class MetricService {
 
   private CaliberChange reviewable(Scope scope, String key, int version) {
     Access.requireSteward(scope);
-    CaliberChange c = change(key, version);
+    CaliberChange c = change(scope, key, version);
+    semantics.requireEditable(Owned.METRIC, key, scope);
     if (c.status() != Status.REVIEW) {
       throw new BiException(
           ErrorCode.CONFLICT, c.caliberId() + " 不在评审中（" + label(c.status()) + "）");
@@ -771,7 +765,8 @@ public final class MetricService {
   }
 
   private int nextVersion(SemanticModel m, String key) {
-    int inModel = m.calibersOf(key).stream().mapToInt(MetricCaliber::version).max().orElse(0);
+    int inModel =
+        m.unfiltered().calibersOf(key).stream().mapToInt(MetricCaliber::version).max().orElse(0);
     int stored = store.changes(key).stream().mapToInt(CaliberChange::version).max().orElse(0);
     return Math.max(inModel, stored) + 1;
   }

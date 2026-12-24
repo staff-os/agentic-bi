@@ -1,16 +1,26 @@
 package io.staffos.semantic.model;
 
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An immutable snapshot of the semantic layer. Each change produces a new snapshot with a higher
  * {@link #version()}, which is part of query cache keys.
+ *
+ * <p>Objects of the deployed YAML catalog are shared; what a tenant publishes belongs to it and is
+ * recorded in {@link #owners()}. Anything done for a user reads {@link #forTenant}, which holds the
+ * shared objects and the tenant's own.
  */
 public final class SemanticModel {
   private final long version;
@@ -25,6 +35,28 @@ public final class SemanticModel {
   private final Map<String, BusinessEvent> events;
   private final Map<String, UserMemory> userMemories;
   private final List<RowPolicy> rowPolicies;
+  private final Map<String, String> owners;
+  private final @Nullable String viewer;
+  private final @Nullable SemanticModel whole;
+  private final Map<String, SemanticModel> views = new ConcurrentHashMap<>();
+
+  /** Kinds of objects a tenant can own. */
+  public enum Owned {
+    DATASET,
+    DIMENSION,
+    METRIC,
+    TABLE,
+    DATA_SOURCE;
+
+    String id(String key) {
+      return name().toLowerCase(Locale.ROOT) + ":" + key;
+    }
+  }
+
+  /** Owner of an object whose tenant is not known: no tenant sees it. */
+  public static final String NOBODY = "";
+
+  private static final String EVERYONE = "*";
 
   private SemanticModel(Builder b) {
     this.version = b.version;
@@ -39,6 +71,131 @@ public final class SemanticModel {
     this.events = io.staffos.common.Copies.map(b.events);
     this.userMemories = io.staffos.common.Copies.map(b.userMemories);
     this.rowPolicies = List.copyOf(b.rowPolicies);
+    this.owners = Map.copyOf(b.owners);
+    this.viewer = b.viewer;
+    this.whole = b.whole;
+  }
+
+  /** Owning tenant by {@code kind:key}; objects that are not listed are shared. */
+  public Map<String, String> owners() {
+    return owners;
+  }
+
+  /** The tenant an object belongs to, or empty when it is shared. */
+  public Optional<String> owner(Owned kind, String key) {
+    return Optional.ofNullable(owners.get(kind.id(key)));
+  }
+
+  /** Whether an object is shared or belongs to the tenant. */
+  public boolean ownedOrShared(Owned kind, String key, String tenant) {
+    String owner = owners.get(kind.id(key));
+    return owner == null || !owner.equals(NOBODY) && owner.equals(tenant);
+  }
+
+  /**
+   * The model as one tenant may know it: shared objects and its own. Whatever is computed from
+   * another tenant's object is left out too. The version stays the same.
+   */
+  public SemanticModel forTenant(String tenant) {
+    if (owners.isEmpty() && verifiedQueries.values().stream().allMatch(q -> q.tenant() == null)
+        || tenant.equals(viewer)) {
+      return this;
+    }
+    return views.computeIfAbsent(tenant, this::view);
+  }
+
+  /**
+   * The snapshot a tenant's view was made from. Only for checks that must cover every tenant, such
+   * as whether a key is free or an object still in use; what it holds is never shown to the user.
+   */
+  public SemanticModel unfiltered() {
+    return whole == null ? this : whole;
+  }
+
+  /** Whether an object exists in this snapshot. */
+  public boolean has(Owned kind, String key) {
+    return switch (kind) {
+      case DATASET -> datasets.containsKey(key);
+      case DIMENSION -> dimensions.containsKey(key);
+      case METRIC -> metrics.containsKey(key);
+      case TABLE -> tables.containsKey(key);
+      case DATA_SOURCE -> dataSources.containsKey(key);
+    };
+  }
+
+  private SemanticModel view(String tenant) {
+    Builder b = toBuilder();
+    b.version = version;
+    b.viewer = tenant;
+    b.whole = unfiltered();
+    b.datasets.keySet().removeIf(k -> !ownedOrShared(Owned.DATASET, k, tenant));
+    b.dimensions.keySet().removeIf(k -> !ownedOrShared(Owned.DIMENSION, k, tenant));
+    b.metrics.keySet().removeIf(k -> !ownedOrShared(Owned.METRIC, k, tenant));
+    unbind(b);
+    b.calibers.values().removeIf(c -> hidden(datasets, b.datasets, c.dataset()));
+    boolean changed = true;
+    while (changed) {
+      changed =
+          b.metrics
+              .values()
+              .removeIf(m ->
+                  hidden(calibers, b.calibers, m.defaultCaliber())
+                      || m.dependsOn().stream().anyMatch(d -> hidden(metrics, b.metrics, d)));
+    }
+    b.calibers.values().removeIf(c -> hidden(metrics, b.metrics, c.metric()));
+    b.verifiedQueries
+        .values()
+        .removeIf(q ->
+            !q.visibleTo(tenant)
+                || q.metrics().stream().anyMatch(m -> hidden(metrics, b.metrics, m)));
+    // A table or source first registered by one tenant is also there for others that model on it.
+    Set<String> sources = new HashSet<>();
+    Set<String> used = new HashSet<>();
+    for (Dataset ds : b.datasets.values()) {
+      sources.add(ds.dataSource());
+      used.add(tableId(ds.dataSource(), ds.baseTable()));
+      ds.joins().forEach(j -> used.add(tableId(ds.dataSource(), j.table())));
+    }
+    b.tables
+        .entrySet()
+        .removeIf(e ->
+            !ownedOrShared(Owned.TABLE, e.getKey(), tenant)
+                && !used.contains(tableId(e.getValue().dataSource(), e.getValue().name())));
+    b.tables.values().forEach(t -> sources.add(t.dataSource()));
+    b.dataSources
+        .keySet()
+        .removeIf(k -> !ownedOrShared(Owned.DATA_SOURCE, k, tenant) && !sources.contains(k));
+    return b.build();
+  }
+
+  /**
+   * Fields and levels that refer to a dimension the tenant may not know lose the reference. A
+   * dimension with a row policy keeps it, so the policy still restricts the dataset.
+   */
+  private void unbind(Builder b) {
+    b.datasets.replaceAll((k, ds) -> {
+      List<Dataset.DatasetField> fields =
+          ds.fields().stream()
+              .map(f ->
+                  hidden(dimensions, b.dimensions, f.dimension())
+                          && rowPolicies.stream()
+                              .noneMatch(p -> p.dimension().equals(f.dimension()))
+                      ? f.unbound()
+                      : f)
+              .toList();
+      return fields.equals(ds.fields()) ? ds : ds.withFields(fields);
+    });
+    b.dimensions.replaceAll(
+        (k, d) -> hidden(dimensions, b.dimensions, d.parent()) ? d.withoutParent() : d);
+  }
+
+  /** Whether the full model has the key but the filtered one no longer does. */
+  private static boolean hidden(Map<String, ?> all, Map<String, ?> kept, @Nullable String key) {
+    return key != null && all.containsKey(key) && !kept.containsKey(key);
+  }
+
+  private static String tableId(String dataSource, @Nullable String table) {
+    return dataSource + "." + String.valueOf(table).toLowerCase(Locale.ROOT);
   }
 
   public long version() {
@@ -180,6 +337,7 @@ public final class SemanticModel {
     b.events.putAll(events);
     b.userMemories.putAll(userMemories);
     b.rowPolicies.addAll(rowPolicies);
+    b.owners.putAll(owners);
     return b;
   }
 
@@ -201,6 +359,9 @@ public final class SemanticModel {
     private final Map<String, BusinessEvent> events = new LinkedHashMap<>();
     private final Map<String, UserMemory> userMemories = new LinkedHashMap<>();
     private final List<RowPolicy> rowPolicies = new java.util.ArrayList<>();
+    private final Map<String, String> owners = new HashMap<>();
+    private @Nullable String viewer;
+    private @Nullable SemanticModel whole;
 
     private static <T> Map<String, T> index(Collection<T> items, Function<T, String> key) {
       return items.stream()
@@ -267,6 +428,23 @@ public final class SemanticModel {
       return this;
     }
 
+    /** Replaces all recorded owners. */
+    public Builder owners(Map<String, String> items) {
+      owners.clear();
+      owners.putAll(items);
+      return this;
+    }
+
+    /** Records whom an object belongs to; null or {@code *} makes it shared. */
+    public Builder own(Owned kind, String key, @Nullable String tenant) {
+      if (tenant == null || EVERYONE.equals(tenant)) {
+        owners.remove(kind.id(key));
+      } else {
+        owners.put(kind.id(key), tenant);
+      }
+      return this;
+    }
+
     public Builder putMetric(Metric m) {
       metrics.put(m.key(), m);
       return this;
@@ -289,6 +467,7 @@ public final class SemanticModel {
 
     public Builder removeDataset(String key) {
       datasets.remove(key);
+      own(Owned.DATASET, key, null);
       return this;
     }
 
@@ -302,6 +481,7 @@ public final class SemanticModel {
       if (datasets.values().stream().noneMatch(ds -> ds.dataSource().equals(key))
           && tables.values().stream().noneMatch(t -> t.dataSource().equals(key))) {
         dataSources.remove(key);
+        own(Owned.DATA_SOURCE, key, null);
       }
       return this;
     }
@@ -317,6 +497,7 @@ public final class SemanticModel {
 
     public Builder removeTable(String dataSource, String name) {
       tables.remove(dataSource + "." + name);
+      own(Owned.TABLE, dataSource + "." + name, null);
       return this;
     }
 
@@ -327,12 +508,14 @@ public final class SemanticModel {
     /** Removes a metric and all its caliber versions. */
     public Builder removeMetric(String key) {
       metrics.remove(key);
+      own(Owned.METRIC, key, null);
       calibers.values().removeIf(c -> c.metric().equals(key));
       return this;
     }
 
     public Builder removeDimension(String key) {
       dimensions.remove(key);
+      own(Owned.DIMENSION, key, null);
       return this;
     }
 

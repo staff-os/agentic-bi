@@ -14,6 +14,7 @@ import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.CaliberGovernance;
 import io.staffos.semantic.service.ConflictArbiter;
@@ -53,7 +54,8 @@ public final class EvolutionService {
   /** Looks for settlements in a user message; returns the new pending cards. */
   public List<SettlementCard> observe(String message, Scope scope) {
     List<SettlementCard> created = new ArrayList<>();
-    for (SettlementDetector.Detected d : detector.detect(message, semantics.current(), scope)) {
+    for (SettlementDetector.Detected d :
+        detector.detect(message, semantics.current(scope), scope)) {
       SettlementCard card =
           new SettlementCard(
               Ids.newId("card"),
@@ -95,7 +97,7 @@ public final class EvolutionService {
     SettlementCard c = expect(id, CardStatus.PENDING, steward);
     SettlementCard next =
         switch (c.type()) {
-          case DIMENSION_VALUE_ALIAS -> applyAlias(c);
+          case DIMENSION_VALUE_ALIAS -> applyAlias(c, steward);
           case METRIC_CALIBER -> draftAndReplay(c, steward);
         };
     cards.put(id, next);
@@ -137,11 +139,12 @@ public final class EvolutionService {
     return next;
   }
 
-  private SettlementCard applyAlias(SettlementCard c) {
+  private SettlementCard applyAlias(SettlementCard c, Scope steward) {
     String dim = String.valueOf(c.proposal().get("dimension"));
     String value = String.valueOf(c.proposal().get("value"));
     String alias = String.valueOf(c.proposal().get("alias"));
-    SemanticModel model = semantics.current();
+    semantics.requireEditable(Owned.DIMENSION, dim, steward);
+    SemanticModel model = semantics.current(steward);
     for (Dimension d : model.dimensions()) {
       var existing = d.findValue(alias);
       if (existing.isPresent() && !existing.get().value().equals(value)) {
@@ -155,14 +158,17 @@ public final class EvolutionService {
             Map.of("arbiter", outcome.name()));
       }
     }
-    Dimension d = model.dimension(dim).orElseThrow();
-    semantics.update(b -> b.putDimension(d.withValueAlias(value, alias)));
+    semantics.update(b -> {
+      Dimension d = semantics.current().dimension(dim).orElseThrow();
+      return b.putDimension(d.withValueAlias(value, alias));
+    });
     return c.with(CardStatus.ACTIVE, null, null);
   }
 
   private SettlementCard draftAndReplay(SettlementCard c, Scope steward) {
     String metricKey = String.valueOf(c.proposal().get("metric"));
-    SemanticModel model = semantics.current();
+    semantics.requireEditable(Owned.METRIC, metricKey, steward);
+    SemanticModel model = semantics.current(steward);
     Metric metric = model.metric(metricKey).orElseThrow();
     MetricCaliber base = model.caliber(String.valueOf(metric.defaultCaliber())).orElseThrow();
     Dataset ds = model.dataset(base.dataset()).orElseThrow();
@@ -188,7 +194,7 @@ public final class EvolutionService {
    * caliber.
    */
   ReplayReport replay(String metricKey, String caliberId, Scope scope) {
-    SemanticModel current = semantics.current();
+    SemanticModel current = semantics.current(scope);
     MetricCaliber candidate = current.caliber(caliberId).orElseThrow();
     SemanticModel trial =
         current.toBuilder()

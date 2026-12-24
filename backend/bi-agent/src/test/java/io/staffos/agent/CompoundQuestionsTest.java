@@ -45,7 +45,11 @@ class CompoundQuestionsTest {
       })
   void survivesTheRoundTripAndRuns(String q) {
     QuestionFrame f = ask(q);
-    assertThat(f.extra().equals(io.staffos.agent.nlq.Extra.NONE)).as(q).isFalse();
+    // 比例和变化排名记在 calc 与 by，其余组合条件记在 extra。
+    assertThat(
+            f.extra().equals(io.staffos.agent.nlq.Extra.NONE) && f.calc() == null && f.by() == null)
+        .as(q)
+        .isFalse();
     assertThat(QuestionFrame.fromMap(f.toMap())).isEqualTo(f.withUnderstood(List.of()));
     assertThat(f.expresses(f.toQuery())).isTrue();
     F.queries.execute(f.toQuery(), F.semantics.current(), sam);
@@ -54,7 +58,6 @@ class CompoundQuestionsTest {
   @ParameterizedTest
   @CsvSource({
     "上周GMV下降最多的3个省份, 要和哪一期比较",
-    "上周GMV环比下降最多的3个省份, 按幅度或按数量",
     "本月GMV连续3周下降的省份, 不能同时指定时间",
     "上周GMV和订单数连续3周下降的省份, 只能看一个指标",
     "上周华东或者新客的GMV, 或"
@@ -71,7 +74,7 @@ class CompoundQuestionsTest {
     var ratio = understood(parse("占GMV的比例呢", byChannel), "占GMV的比例呢");
     assertThat(ratio.metrics()).containsExactly("refund_amount", "gmv");
     assertThat(ratio.dimensions()).isEqualTo(byChannel.dimensions());
-    assertThat(ratio.extra().ratio()).isTrue();
+    assertThat(ratio.calc()).isEqualTo("ratio");
 
     var either = ask("上周华东或者直播的GMV");
     assertThat(parse("那华南呢", either)).isInstanceOf(ParseOutcome.Clarify.class);

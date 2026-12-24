@@ -93,7 +93,7 @@ final class MetricFixture {
     DependentAssetProvider provider =
         new DependentAssetProvider() {
           @Override
-          public List<String> assetsUsing(String metricKey) {
+          public List<String> assetsUsing(String metricKey, String tenant) {
             return List.of();
           }
 

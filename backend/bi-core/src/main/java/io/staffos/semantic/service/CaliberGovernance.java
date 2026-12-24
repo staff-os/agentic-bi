@@ -8,6 +8,7 @@ import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.SemanticModel.Owned;
 import io.staffos.semantic.model.VerifiedQuery;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +46,7 @@ public final class CaliberGovernance {
 
   /** Lists what depends on the metric, as far as the tenant may know. */
   public Impact impact(String metricKey, String tenant) {
-    SemanticModel m = repository.current();
+    SemanticModel m = repository.forTenant(tenant);
     List<String> derived =
         m.metrics().stream()
             .filter(x -> x.dependsOn().contains(metricKey))
@@ -58,7 +59,7 @@ public final class CaliberGovernance {
             .sorted()
             .toList();
     List<String> assets = new ArrayList<>();
-    assetProviders.forEach(p -> assets.addAll(p.assetsUsing(metricKey)));
+    assetProviders.forEach(p -> assets.addAll(p.assetsUsing(metricKey, tenant)));
     return new Impact(metricKey, derived, vqs, assets);
   }
 
@@ -95,6 +96,7 @@ public final class CaliberGovernance {
           ErrorCode.CONFLICT,
           caliberId + " is " + c.status() + "; only review versions can be approved");
     }
+    repository.requireEditable(Owned.METRIC, c.metric(), approver);
     Impact impact = impact(c.metric(), approver.tenant());
     MetricCaliber active = c.withStatus(CaliberStatus.ACTIVE, approver.userId());
     repository.update(b -> {
@@ -115,6 +117,7 @@ public final class CaliberGovernance {
   public MetricCaliber retire(String caliberId, Scope by) {
     requireSteward(by);
     MetricCaliber c = caliber(caliberId);
+    repository.requireEditable(Owned.METRIC, c.metric(), by);
     Metric metric = metric(repository.current(), c.metric());
     if (caliberId.equals(metric.defaultCaliber())) {
       throw new BiException(
@@ -128,6 +131,7 @@ public final class CaliberGovernance {
   /** Points the default back to the previous active version. */
   public MetricCaliber rollback(String metricKey, Scope by) {
     requireSteward(by);
+    repository.requireEditable(Owned.METRIC, metricKey, by);
     SemanticModel m = repository.current();
     Metric metric = metric(m, metricKey);
     List<MetricCaliber> active =

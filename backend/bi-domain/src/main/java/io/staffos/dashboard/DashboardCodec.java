@@ -41,7 +41,9 @@ public final class DashboardCodec {
           "layout",
           "followTime",
           "linkage",
-          "calculations");
+          "calculations",
+          "pivot",
+          "jump");
   private static final Set<String> STATE_KEYS =
       Set.of("time", "dimensions", "linkage", "refresh", "draft", "drill");
 
@@ -187,7 +189,28 @@ public final class DashboardCodec {
         layout,
         bool(n, "followTime", true),
         bool(n, "linkage", true),
-        calculations(n.get("calculations")));
+        calculations(n.get("calculations")),
+        pivot(n.get("pivot")),
+        jump(n.get("jump")));
+  }
+
+  private static DashboardSpec.@Nullable Jump jump(@Nullable JsonNode n) {
+    if (n == null || n.isNull()) {
+      return null;
+    }
+    object(n, "widget.jump");
+    keys(n, Set.of("dashboard"), "widget.jump");
+    return new DashboardSpec.Jump(text(n, "dashboard", ""));
+  }
+
+  private static DashboardSpec.@Nullable Pivot pivot(@Nullable JsonNode n) {
+    if (n == null || n.isNull()) {
+      return null;
+    }
+    object(n, "widget.pivot");
+    keys(n, Set.of("column", "total", "flipped"), "widget.pivot");
+    return new DashboardSpec.Pivot(
+        text(n, "column", ""), bool(n, "total", false), bool(n, "flipped", false));
   }
 
   private static List<Calculation> calculations(@Nullable JsonNode n) {

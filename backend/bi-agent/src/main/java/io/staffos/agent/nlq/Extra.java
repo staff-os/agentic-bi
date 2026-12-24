@@ -13,32 +13,18 @@ import org.jspecify.annotations.Nullable;
  *
  * @param either 两个维度的筛选满足其一即可（上海或者特来电）
  * @param rows 对单条记录的数值条件（充电量超过50度的订单）
- * @param ratio 第一个指标除以第二个指标
  * @param streak 连续若干期上升或下降
- * @param ranked 按变化排名：{@link #BY_RATE} 或 {@link #BY_AMOUNT}，方向见 QuestionFrame.ascending
  * @param detail 逐条列出原始记录
+ * @param days 只看工作日、休息日或法定节假日
  */
 public record Extra(
     boolean either,
     List<RowLimit> rows,
-    boolean ratio,
     @Nullable Streak streak,
-    @Nullable String ranked,
-    @Nullable Detail detail) {
+    @Nullable Detail detail,
+    @Nullable String days) {
 
-  public static final Extra NONE = new Extra(false, List.of(), false, null, null, null);
-
-  /** 按变化幅度排名。 */
-  static final String BY_RATE = "rate";
-
-  /** 比率指标按百分点排名。 */
-  static final String BY_POINTS = "points";
-
-  /** 按变化的绝对数量排名。 */
-  static final String BY_AMOUNT = "amount";
-
-  /** 比值列名。 */
-  static final String RATIO = "metric_ratio";
+  public static final Extra NONE = new Extra(false, List.of(), null, null, null);
 
   public Extra {
     rows = io.staffos.common.Copies.list(rows);
@@ -110,23 +96,19 @@ public record Extra(
   }
 
   Extra withRows(List<RowLimit> next) {
-    return new Extra(either, next, ratio, streak, ranked, detail);
-  }
-
-  /** 按变化排名的说法，问题解析器能原样读回。 */
-  static String rankedText(String ranked, boolean falls) {
-    if (BY_AMOUNT.equals(ranked)) {
-      return falls ? "下降数量最多" : "增长数量最多";
-    }
-    return falls ? "降幅最大" : "增幅最大";
+    return new Extra(either, next, streak, detail, days);
   }
 
   Extra withDetail(@Nullable Detail next) {
-    return new Extra(either, rows, ratio, streak, ranked, next);
+    return new Extra(either, rows, streak, next, days);
   }
 
   Extra withEither(boolean next) {
-    return new Extra(next, rows, ratio, streak, ranked, detail);
+    return new Extra(next, rows, streak, detail, days);
+  }
+
+  Extra withDays(@Nullable String next) {
+    return new Extra(either, rows, streak, detail, next);
   }
 
   Map<String, Object> toMap() {
@@ -148,19 +130,26 @@ public record Extra(
       }
       m.put("rows", list);
     }
-    if (ratio) {
-      m.put("ratio", true);
-    }
     if (streak != null) {
       m.put("streak", Map.of("n", streak.n(), "falls", streak.falls(), "grain", streak.grain()));
-    }
-    if (ranked != null) {
-      m.put("ranked", ranked);
     }
     if (detail != null) {
       m.put("detail", Map.of("columns", detail.columns(), "measure", detail.measure()));
     }
+    if (days != null) {
+      m.put("days", days);
+    }
     return m;
+  }
+
+  /** 合并前保存的排名方式，换成 {@link QuestionFrame#by} 的写法。 */
+  static @Nullable String oldRanking(@Nullable Object ranked) {
+    return switch (String.valueOf(ranked)) {
+      case "rate" -> Threshold.CHANGE;
+      case "points" -> Threshold.POINTS;
+      case "amount" -> QuestionFrame.AMOUNT;
+      default -> null;
+    };
   }
 
   static Extra fromMap(@Nullable Object raw) {
@@ -195,9 +184,8 @@ public record Extra(
     return new Extra(
         Boolean.TRUE.equals(m.get("either")),
         rows,
-        Boolean.TRUE.equals(m.get("ratio")),
         streak,
-        m.get("ranked") instanceof String s ? s : null,
-        detail);
+        detail,
+        m.get("days") instanceof String d ? d : null);
   }
 }

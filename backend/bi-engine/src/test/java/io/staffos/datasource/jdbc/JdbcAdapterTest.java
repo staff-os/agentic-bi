@@ -114,6 +114,17 @@ class JdbcAdapterTest {
   }
 
   @Test
+  void oracleUsesTheConfiguredSchemaForBothSessionAndCatalog() {
+    var adapter = JdbcAdapter.of(DataSourceType.ORACLE);
+    assertThat(adapter.session().initSql(SETTINGS))
+        .isEqualTo("ALTER SESSION SET CURRENT_SCHEMA = \"APP\"");
+    assertThat(adapter.catalog()).isSameAs(SystemCatalog.ORACLE);
+    assertThat(SystemCatalog.ORACLE.namespace(SETTINGS)).isEqualTo("APP");
+    assertThat(adapter.catalog().typeName("TIMESTAMP(6) WITH TIME ZONE"))
+        .isEqualTo("TIMESTAMP WITH TIME ZONE");
+  }
+
+  @Test
   void queryResultsUseTheSameTypeRulesAsCatalogRows() {
     assertThat(
             JdbcAdapter.of(DataSourceType.CLICKHOUSE)

@@ -16,7 +16,7 @@ import tools.jackson.databind.JsonNode;
 final class ReportMarkdown {
   private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
   private static final Map<String, String> COMPARE =
-      Map.of("dod", "日环比", "wow", "周环比", "mom", "月环比", "yoy", "同比");
+      Map.of("dod", "日环比", "wow", "周环比", "mom", "月环比", "yoy", "同比", "pop", "环比");
   private static final Map<String, String> SOURCE =
       Map.of("DEFAULT", "默认口径", "PERSONAL", "个人口径", "EXPLICIT", "指定口径");
   private static final Map<String, String> LEVEL = Map.of("HIGH", "高", "MEDIUM", "中", "LOW", "低");
@@ -34,11 +34,20 @@ final class ReportMarkdown {
    *
    * @param question the question it answers
    * @param at when it was written
+   * @param by 下载人
+   * @param downloadedAt 下载时间
    * @param payload the report event's payload
    * @param review the review of it; a missing node when there is none
    * @param steps the plan's steps in the order they ran
    */
-  record Source(String question, Instant at, JsonNode payload, JsonNode review, List<Step> steps) {}
+  record Source(
+      String question,
+      Instant at,
+      String by,
+      Instant downloadedAt,
+      JsonNode payload,
+      JsonNode review,
+      List<Step> steps) {}
 
   private final StringBuilder out = new StringBuilder();
 
@@ -55,6 +64,7 @@ final class ReportMarkdown {
       m.line("- 提问：" + escape(s.question()));
     }
     m.line("- 生成时间：" + MINUTE.format(s.at().atZone(zone)));
+    m.line("- 下载：" + escape(s.by()) + "，" + MINUTE.format(s.downloadedAt().atZone(zone)));
     m.review(s.review());
     m.section("结论");
     m.line(paragraph(report.path("conclusion").asString("")));
@@ -207,7 +217,11 @@ final class ReportMarkdown {
       }
       for (JsonNode f : q.path("freshness")) {
         name(names, f.path("dataset"), f.path("name"));
-        String latest = f.path("latest").asString("");
+        String hour = f.path("latestAt").asString("");
+        String latest =
+            hour.length() < 16
+                ? f.path("latest").asString("")
+                : hour.substring(0, 16).replace('T', ' ');
         if (!latest.isEmpty()) {
           boolean late = "LATE".equals(f.path("status").asString(""));
           asOf.put(

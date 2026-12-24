@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import type { DataFreshness } from '../lib/freshness'
+import { DAY_LABEL } from '../lib/holidays'
 import {
   additivityLabel,
   caliberSourceLabel,
@@ -246,6 +247,8 @@ export function CaliberLineageView({
               </span>
               <span className="mono font-medium text-foreground">
                 {resolvedTime.start} ~ {resolvedTime.end}
+                {resolvedTime.only &&
+                  `（仅${DAY_LABEL[resolvedTime.only.kind] ?? resolvedTime.only.kind}，共 ${resolvedTime.only.dates.length} 天）`}
               </span>
             </div>
           )}

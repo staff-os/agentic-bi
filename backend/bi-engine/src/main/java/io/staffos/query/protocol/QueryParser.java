@@ -45,7 +45,8 @@ public final class QueryParser {
   static final Set<String> OPS =
       Set.of("eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "between", "like", "is_null");
   static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
-  static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod");
+  static final Set<String> DAYS = Set.of(TimeSpec.WORKDAY, TimeSpec.OFFDAY, TimeSpec.HOLIDAY);
+  static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod", TimeSpec.POP);
   static final Set<String> RELATIVE =
       Set.of(
           "today",
@@ -233,7 +234,7 @@ public final class QueryParser {
   }
 
   private static TimeSpec time(JsonNode t) {
-    keys(t, Set.of("field", "grain", "range", "compare", "timezone", "calendar"), "time");
+    keys(t, Set.of("field", "grain", "range", "compare", "timezone", "calendar", "days"), "time");
     String grain = text(t, "grain", false);
     if (grain != null && !GRAINS.contains(grain)) {
       throw invalid("time.grain " + grain + " is not one of " + new java.util.TreeSet<>(GRAINS));
@@ -261,13 +262,18 @@ public final class QueryParser {
         throw invalid("time.timezone " + tz + " is not a valid zone");
       }
     }
+    String days = text(t, "days", false);
+    if (days != null && !DAYS.contains(days)) {
+      throw invalid("time.days " + days + " is not one of " + new java.util.TreeSet<>(DAYS));
+    }
     return new TimeSpec(
         text(t, "field", false),
         grain,
         t.has("range") ? range(t.get("range")) : null,
         compare,
         tz,
-        calendar);
+        calendar,
+        days);
   }
 
   private static Iterable<JsonNode> mapperArray(JsonNode single) {
@@ -278,18 +284,35 @@ public final class QueryParser {
     if (r.isString()) {
       return relative(r.asString(), null);
     }
-    keys(r, Set.of("relative", "n", "start", "end"), "time.range");
+    keys(r, Set.of("relative", "n", "start", "end", "last_year"), "time.range");
     if (r.has("relative")) {
+      if (r.has("last_year")) {
+        throw invalid("time.range last_year needs start and end");
+      }
       Integer n = r.has("n") ? r.get("n").asInt() : null;
       return relative(r.get("relative").asString(), n);
     }
+    TimeSpec.Span days = span(r);
+    JsonNode earlier = r.get("last_year");
+    if (earlier == null || earlier.isNull()) {
+      return TimeRange.absolute(days.start(), days.end());
+    }
+    keys(earlier, Set.of("start", "end"), "time.range.last_year");
+    TimeSpec.Span lastYear = span(earlier);
+    if (!lastYear.end().isBefore(days.start())) {
+      throw invalid("time.range last_year must be before the range");
+    }
+    return new TimeRange(null, null, days.start(), days.end(), lastYear);
+  }
+
+  private static TimeSpec.Span span(JsonNode r) {
     try {
       LocalDate start = LocalDate.parse(text(r, "start", true));
       LocalDate end = LocalDate.parse(text(r, "end", true));
       if (end.isBefore(start)) {
         throw invalid("time.range end is before start");
       }
-      return TimeRange.absolute(start, end);
+      return new TimeSpec.Span(start, end);
     } catch (DateTimeParseException e) {
       throw invalid("time.range dates must be YYYY-MM-DD");
     }

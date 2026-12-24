@@ -95,6 +95,27 @@ export function RuleDialog({
           )}
         </fieldset>
         <fieldset>
+          <legend>规则类型</legend>
+          <label className="check">
+            <input
+              type="radio"
+              name="rule-mode"
+              checked={form.mode === 'GRANT'}
+              onChange={() => set({ mode: 'GRANT' })}
+            />
+            放行：可以看到符合条件的行，命中多条时取并集
+          </label>
+          <label className="check">
+            <input
+              type="radio"
+              name="rule-mode"
+              checked={form.mode === 'RESTRICT'}
+              onChange={() => set({ mode: 'RESTRICT' })}
+            />
+            限制：在能看到的范围内只保留符合条件的行，命中的每一条都要满足
+          </label>
+        </fieldset>
+        <fieldset>
           <legend>条件（同时满足）</legend>
           {form.conditions.map((c, i) => {
             const field = fields.find((f) => f.key === c.field)
@@ -114,13 +135,19 @@ export function RuleDialog({
                 </select>
                 <select
                   aria-label={`条件 ${i + 1} 方式`}
-                  value={c.mode}
-                  onChange={(e) =>
-                    setCondition(i, { mode: e.target.value as ConditionForm['mode'] })
-                  }
+                  value={`${c.mode}${c.excluded ? ':not' : ''}`}
+                  onChange={(e) => {
+                    const [mode, not] = e.target.value.split(':')
+                    setCondition(i, {
+                      mode: mode as ConditionForm['mode'],
+                      excluded: not !== undefined,
+                    })
+                  }}
                 >
                   <option value="values">属于</option>
+                  <option value="values:not">不属于</option>
                   <option value="attribute">等于用户属性</option>
+                  <option value="attribute:not">不等于用户属性</option>
                 </select>
                 {c.mode === 'values' ? (
                   <>
@@ -178,7 +205,7 @@ export function RuleDialog({
           </button>
           <p className="muted small">
             「等于用户属性」按每个人自己的属性取值过滤，例如条件「大区 等于用户属性
-            area」让每个人只看到自己所属大区；没有该属性的人这条规则不生效。
+            area」让每个人只看到自己所属大区。没有该属性的人，放行规则不生效，限制规则则看不到数据。字段为空的行不满足任何条件，包括「不属于」。
           </p>
         </fieldset>
         {tried && problem && (

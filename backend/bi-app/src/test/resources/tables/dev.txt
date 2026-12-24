@@ -1,0 +1,50 @@
+# 限定一份数据后提问的开发题，可以反复查看和调试。rp_order 是没有关联的宽表，rp_part 关联了供应商资料。
+# 编号|问题（>> 分隔多轮，只给最后一轮评分）|限定的数据集|标准答案 SQL
+@garage
+m01|上月工时费|rp_order|select sum(labor_fee) from o where d @lm
+m02|上周配件费一共多少|rp_order|select sum(parts_fee) from o where d @lw
+m03|昨天有多少维修工单|rp_order|select count(*) from o where d @yd
+m04|上月工时费和配件费分别多少|rp_order|select sum(labor_fee), sum(parts_fee) from o where d @lm
+m05|上月平均工时费|rp_order|select avg(labor_fee) from o where d @lm
+m06|近7天出库数量|rp_part|select sum(quantity) from p where d @n7
+g01|上月各门店的工时费|rp_order|select branch, sum(labor_fee) from o where d @lm group by branch
+g02|上月配件费最高的3个技师|rp_order|select technician, sum(parts_fee) from o where d @lm group by technician order by 2 desc limit 3
+g03|上月哪个品牌的工单最多|rp_order|!^select car_brand, count(*) from o where d @lm group by car_brand order by 2 desc limit 1
+g04|今年每个月的工时费|rp_order|select month(d), sum(labor_fee) from o where d @ytd group by month(d)
+g05|上月各门店各维修项目的配件费|rp_order|select branch, service_type, sum(parts_fee) from o where d @lm group by branch, service_type
+g06|上月各供应商的出库金额|rp_part|select supplier_name, sum(amount) from p where d @lm group by supplier_name
+e01|上月城东店的配件费|rp_order|select sum(parts_fee) from o where d @lm and branch='城东店'
+e02|上月李强和王伟的工时费分别多少|rp_order|select technician, sum(labor_fee) from o where d @lm and technician in ('李强','王伟') group by technician
+e03|上月宝马的保养工时费|rp_order|select sum(labor_fee) from o where d @lm and car_brand='宝马' and service_type='保养'
+e04|瑞达汽配上月的出库数量|rp_part|select sum(quantity) from p where d @lm and supplier_name='瑞达汽配'
+e05|上月不含城东店的工时费|rp_order|select sum(labor_fee) from o where d @lm and branch<>'城东店'
+r01|上月各门店工时费占比|rp_order|select branch, sum(labor_fee) from o where d @lm group by branch
+r02|上月工时费除以配件费|rp_order|select sum(labor_fee)/sum(parts_fee) from o where d @lm
+r03|上月工时费环比|rp_order|select sum(case when d @lm then labor_fee end), sum(case when d @pm then labor_fee end) from o
+c01|上月配件费超过1500元的维修工单有多少|rp_order|select count(*) from o where d @lm and parts_fee>1500
+c02|上月配件费超过1500元的工单的工时费合计|rp_order|!select sum(labor_fee) from o where d @lm and parts_fee>1500
+c03|上月工时费合计超过5000元的技师|rp_order|~select technician from o where d @lm group by technician having sum(labor_fee)>5000
+c04|上月城东店或城西店的配件费|rp_order|select sum(parts_fee) from o where d @lm and branch in ('城东店','城西店')
+c05|上月保养或者宝马的工时费|rp_order|!select sum(labor_fee) from o where d @lm and (service_type='保养' or car_brand='宝马')
+d01|昨天的维修工单明细|rp_order|#select count(*) from o where d @yd
+d02|上周城东店的维修工单明细|rp_order|#select count(*) from o where d @lw and branch='城东店'
+d03|昨天的配件出库单明细|rp_part|#select count(*) from p where d @yd
+d04|上周瑞达汽配的配件出库单明细|rp_part|#select count(*) from p where d @lw and supplier_name='瑞达汽配'
+d05|上周逐条列出配件费|rp_order|#select count(*) from o where d @lw
+d06|上周华东供应商的出库单明细|rp_part|#select count(*) from p where d @lw and region='华东'
+f01|上月各门店的工时费 >> 配件费呢|rp_order|select branch, sum(parts_fee) from o where d @lm group by branch
+f02|上月工时费 >> 城西店呢|rp_order|select sum(labor_fee) from o where d @lm and branch='城西店'
+f03|昨天的维修工单明细 >> 城东店呢|rp_order|#select count(*) from o where d @yd and branch='城东店'
+f04|上周城东店的维修工单明细 >> 配件费超过1000元的|rp_order|#select count(*) from o where d @lw and branch='城东店' and parts_fee>1000
+f05|城东店的工时费合计 >> 城西店呢|rp_order|select sum(labor_fee) from o where d @d30 and branch='城西店'
+f06|工时费大于990元的工单，配件费分别是多少 >> 城东店的呢|rp_order|#select count(*) from o where d @d30 and labor_fee>990 and branch='城东店'
+f07|上周瑞达汽配的配件出库单明细 >> 按配件名称汇总出库数量|rp_part|!select part_name, sum(quantity) from p where d @lw and supplier_name='瑞达汽配' group by part_name
+f08|上月配件费超过1500元的维修工单有多少 >> 上周呢|rp_order|select count(*) from o where d @lw and parts_fee>1500
+a01|城东店的工时费合计是多少|rp_order|select sum(labor_fee) from o where d @d30 and branch='城东店'
+a02|工时费最高是多少|rp_order|!select max(labor_fee) from o where d @d30
+a03|平均配件费是多少|rp_order|select avg(parts_fee) from o where d @d30
+x01|上月客户满意度|rp_order|!
+x02|上月保险理赔的工时费|rp_order|!
+x03|上月城东店新客的配件费|rp_order|!
+x04|上月未结算的工时费|rp_order|!
+x05|上月供应商的出库利润|rp_part|!

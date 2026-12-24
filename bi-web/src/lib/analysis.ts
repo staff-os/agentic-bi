@@ -1,4 +1,5 @@
 import { TIME_OPTIONS, type SemanticQuery, type TimeRange } from './dashboard'
+import { lineFields, rankField } from './calculationCharts'
 import type { ChartSpec, Column, QueryResult } from './types'
 
 // ------------------------------------------------------------------ types (mirror the backend)
@@ -145,7 +146,12 @@ export const GRAIN_LABEL: Record<string, string> = {
   year: '年',
 }
 
-export const COMPARE_LABEL: Record<string, string> = { yoy: '同比', mom: '月环比', wow: '周环比' }
+export const COMPARE_LABEL: Record<string, string> = {
+  yoy: '同比',
+  mom: '月环比',
+  wow: '周环比',
+  pop: '环比上期',
+}
 
 export const FILTER_OP_LABEL: Record<FilterOp, string> = {
   in: '属于',
@@ -482,6 +488,7 @@ export function recommend(l: AnalysisLayout, result: QueryResult | null, f: Fiel
   if (l.time.grain && !chartProblem('line', l, result, f)) return 'line'
   if (l.column) return chartProblem('stacked', l, result, f) ? 'pivot' : 'stacked'
   if (axes === 1 && !chartProblem('bar', l, result, f)) {
+    if (!l.time.grain && rankField(l.calculations ?? [])) return 'hbar'
     return (result?.rows.length ?? 0) > 20 ? 'hbar' : 'bar'
   }
   return 'table'
@@ -507,23 +514,34 @@ export function chartSpec(kind: ChartKind, l: AnalysisLayout): ChartSpec {
   return { type: kind, x, y, series, percent: false }
 }
 
+/** Whether rows come in time order, which running totals and moving averages need as lines. */
+export function timeOrdered(l: AnalysisLayout): boolean {
+  return !!l.time.grain && (!l.sort || (l.sort.by === PERIOD && !l.sort.desc))
+}
+
 /**
  * The chart a dashboard widget can show for this kind, and a note when it differs: dashboards
- * draw indicator cards, lines, bars and tables.
+ * draw indicator cards, lines, bars, tables and crosstabs.
  */
 export function widgetChart(
   kind: Exclude<ChartKind, 'auto'>,
   l: AnalysisLayout,
 ): { spec: ChartSpec; note: string | null } {
-  if (l.calculations?.length) {
+  if (kind === 'pivot') return { spec: chartSpec(kind, l), note: null }
+  const calculations = l.calculations ?? []
+  if (calculations.length) {
+    const spec = chartSpec(kind, l)
+    if (kind === 'line' && timeOrdered(l) && lineFields(calculations, spec.series).length)
+      return { spec, note: null }
+    if (kind === 'hbar' && l.rows.length === 1 && !l.column && rankField(calculations))
+      return { spec: { ...spec, type: 'bar' }, note: null }
     return {
       spec: { ...chartSpec('table', l), type: 'table' },
-      note: '含计算字段的分析在看板中以表格显示，计算字段只能在分析台修改',
+      note: '含计算字段的分析在看板中以表格显示。累计和移动平均可以选择折线图、排名可以选择条形图后再添加',
     }
   }
-  const mapped: Record<Exclude<ChartKind, 'auto'>, string> = {
+  const mapped: Record<Exclude<ChartKind, 'auto' | 'pivot'>, string> = {
     table: 'table',
-    pivot: 'table',
     kpi: 'kpi',
     bar: 'bar',
     hbar: 'bar',
@@ -591,13 +609,17 @@ export interface Pivot {
   lines: { key: unknown[]; cells: unknown[][] }[]
   /** Whether column values beyond the limit were left out. */
   cut: boolean
+  /** Whether two groups landed in one cell, which happens when masking makes values equal. */
+  clash?: boolean
+}
+
+/** The result columns that identify a crosstab line: the row dimensions, then the period. */
+export function pivotRows(l: AnalysisLayout): string[] {
+  return [...l.rows, ...(l.time.grain ? [PERIOD] : [])]
 }
 
 /** A long result spread across the column dimension's values. */
-export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
-  const column = l.column
-  if (!column) return null
-  const keyNames = [...l.rows, ...(l.time.grain ? [PERIOD] : [])]
+export function pivot(result: QueryResult, keyNames: string[], column: string): Pivot {
   const keys = keyNames
     .map((k) => result.columns.find((c) => c.name === k))
     .filter((c): c is Column => !!c)
@@ -606,11 +628,13 @@ export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
   const rawValues = all.slice(0, MAX_PIVOT_COLUMNS)
   const values = rawValues.map((x) => String(x ?? '（空）'))
   const lines = new Map<string, { key: unknown[]; cells: unknown[][] }>()
+  const seen = new Set<string>()
   for (const r of result.rows) {
     const key = keys.map((k) => r[k.name])
     const id = JSON.stringify(key)
     const line = lines.get(id) ?? { key, cells: values.map(() => metrics.map(() => null)) }
     const at = rawValues.indexOf(r[column])
+    seen.add(JSON.stringify([key, r[column]]))
     if (at >= 0) line.cells[at] = metrics.map((m) => r[m.name] ?? null)
     lines.set(id, line)
   }
@@ -621,6 +645,7 @@ export function pivot(result: QueryResult, l: AnalysisLayout): Pivot | null {
     metrics,
     lines: [...lines.values()],
     cut: all.length > values.length,
+    clash: seen.size < result.rows.length,
   }
 }
 

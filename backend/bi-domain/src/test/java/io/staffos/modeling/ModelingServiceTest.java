@@ -22,6 +22,7 @@ import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -102,6 +103,37 @@ class ModelingServiceTest {
             draft.dimensions(),
             List.of(sum("page_view_total", "浏览量", "page_view"), bounceRate()));
     return fx.service.save(ModelingFixture.TENANT, "sam", "traffic_daily", draft, r.version());
+  }
+
+  /** 发布内容归发布租户，重启后归属不变。占用提示和删除限制都不带出其他租户的名称。 */
+  @Test
+  void whatATenantPublishesBelongsToIt() {
+    modeled();
+    fx.service.publish(
+        ModelingFixture.TENANT,
+        "sam",
+        "traffic_daily",
+        fx.store.find("traffic_daily").orElseThrow().version());
+    for (int round = 0; round < 2; round++) {
+      SemanticModel all = fx.semantics.current();
+      assertThat(all.owner(SemanticModel.Owned.DATASET, "traffic_daily"))
+          .contains(ModelingFixture.TENANT);
+      assertThat(all.owner(SemanticModel.Owned.DATASET, "ds_trade")).isEmpty();
+      DatasetSpec spec = fx.store.find("traffic_daily").orElseThrow().published();
+      spec.metrics()
+          .forEach(m -> assertThat(all.forTenant("other").metric(m.key())).as(m.key()).isEmpty());
+      spec.metrics()
+          .forEach(
+              m -> assertThat(all.forTenant(ModelingFixture.TENANT).metric(m.key())).isPresent());
+      spec.dimensions()
+          .forEach(d -> assertThat(all.forTenant("other").dimension(d.key())).isEmpty());
+      fx.restart();
+      fx.service.loadPublished();
+    }
+    assertThat(fx.service.list("other")).noneMatch(d -> d.key().equals("traffic_daily"));
+    assertThatThrownBy(() -> fx.service.get("other", "traffic_daily")).hasMessageContaining("不存在");
+    assertThatThrownBy(() -> fx.service.delete("other", "traffic_daily"))
+        .hasMessageContaining("不存在");
   }
 
   @Test
@@ -400,27 +432,37 @@ class ModelingServiceTest {
   void theUpdateTimeMustBeWellFormed() {
     DatasetRecord r = createTraffic();
     for (String bad : List.of("T+8 06:00", "T+1 6:00", "daily", "T+1 24:00")) {
-      DatasetSpec d = r.draft();
-      DatasetSpec draft =
-          new DatasetSpec(
-              d.key(),
-              d.name(),
-              d.description(),
-              d.domain(),
-              d.dataSource(),
-              d.grain(),
-              bad,
-              d.base(),
-              d.joins(),
-              d.timeField(),
-              d.fields(),
-              d.dimensions(),
-              d.metrics());
-      assertThat(fx.service.validate(ModelingFixture.TENANT, "traffic_daily", draft).issues())
-          .filteredOn(i -> i.target().equals("freshness"))
+      assertThat(freshnessIssues(r.draft(), bad))
           .singleElement()
-          .satisfies(i -> assertThat(i.message()).contains("T+N HH:MM"));
+          .satisfies(message -> assertThat(message).contains("T+N HH:MM"));
     }
+    String day = r.draft().field(r.draft().timeField()).orElseThrow().column();
+    assertThat(freshnessIssues(r.draft(), "T+1 06:00 @" + day)).isEmpty();
+    assertThat(freshnessIssues(r.draft(), "T+1 06:00 @nope")).containsExactly("主表没有分区列 nope");
+    assertThat(freshnessIssues(r.draft(), "H+30")).singleElement().asString().contains("24 小时");
+    assertThat(freshnessIssues(r.draft(), "H+2")).singleElement().asString().contains("只到日期");
+  }
+
+  private List<String> freshnessIssues(DatasetSpec d, String rule) {
+    DatasetSpec draft =
+        new DatasetSpec(
+            d.key(),
+            d.name(),
+            d.description(),
+            d.domain(),
+            d.dataSource(),
+            d.grain(),
+            rule,
+            d.base(),
+            d.joins(),
+            d.timeField(),
+            d.fields(),
+            d.dimensions(),
+            d.metrics());
+    return fx.service.validate(ModelingFixture.TENANT, "traffic_daily", draft).issues().stream()
+        .filter(i -> i.target().equals("freshness"))
+        .map(Issue::message)
+        .toList();
   }
 
   @Test

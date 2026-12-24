@@ -31,11 +31,25 @@ public final class ConnectionTester implements AutoCloseable {
 
   private final HostPolicy hosts;
   private final Clock clock;
+  private final VendorDrivers drivers;
   private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
   public ConnectionTester(HostPolicy hosts, Clock clock) {
+    this(hosts, clock, VendorDrivers.none());
+  }
+
+  /**
+   * @param drivers drivers the deployment provides
+   */
+  public ConnectionTester(HostPolicy hosts, Clock clock, VendorDrivers drivers) {
     this.hosts = hosts;
     this.clock = clock;
+    this.drivers = drivers;
+  }
+
+  /** Whether there is a driver to connect with. */
+  public boolean supports(DataSourceType type) {
+    return type.available() && (!type.needsDriver() || drivers.installed(type));
   }
 
   /** Tests settings that were validated with {@link JdbcUrls#validate}. */
@@ -57,13 +71,14 @@ public final class ConnectionTester implements AutoCloseable {
     }
     JdbcAdapter adapter = JdbcAdapter.of(type);
     String url = adapter.url(s);
-    Properties props = new Properties();
-    props.setProperty("user", s.user());
-    props.setProperty("password", password == null ? "" : password);
+    Properties props = JdbcUrls.properties(type, s, password);
     Duration limit = Duration.ofSeconds(s.timeoutSeconds()).plus(MARGIN);
     return run(
         () -> {
-          Connection c = DriverManager.getConnection(url, props);
+          Connection c =
+              type.needsDriver()
+                  ? drivers.connect(type, url, props)
+                  : DriverManager.getConnection(url, props);
           try {
             adapter.session().verify(c, s);
             return c;

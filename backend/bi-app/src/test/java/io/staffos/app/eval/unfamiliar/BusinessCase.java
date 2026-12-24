@@ -2,13 +2,17 @@ package io.staffos.app.eval.unfamiliar;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.staffos.agent.AgentService;
+import io.staffos.agent.DatasetChoices;
+import io.staffos.agent.DatasetPicker;
 import io.staffos.agent.InMemorySessionStore;
 import io.staffos.agent.event.InMemorySessionEventStore;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.Unclear;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.tool.DrilldownTool;
 import io.staffos.agent.tool.EventRecallTool;
+import io.staffos.agent.tool.LayeredDrillTool;
 import io.staffos.agent.tool.MetricChangeTool;
 import io.staffos.agent.tool.MetricPartsTool;
 import io.staffos.agent.tool.SemanticQueryTool;
@@ -101,13 +105,17 @@ final class BusinessCase implements AutoCloseable {
   }
 
   BusinessCase(String name) {
+    this("unfamiliar", name);
+  }
+
+  BusinessCase(String folder, String name) {
     var clock = Clock.fixed(TODAY.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
     h2.setURL(
         "jdbc:h2:mem:unfamiliar_"
             + name
             + System.identityHashCode(this)
             + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
-    load(name);
+    load(folder + "/" + name);
     sources =
         new DataSourceService(
             new MemoryStores.Sources(),
@@ -146,7 +154,7 @@ final class BusinessCase implements AutoCloseable {
         new AgentService(
             semantics,
             queries,
-            new RuleBasedQuestionParser(queries::today),
+            new RuleBasedQuestionParser(queries),
             new SkillRegistry(SkillRegistry.loadClasspath(), tools),
             new PlanExecutor(
                 new ToolBox(
@@ -155,6 +163,7 @@ final class BusinessCase implements AutoCloseable {
                         new SemanticQueryTool(queries),
                         new MetricChangeTool(queries, 0.03, 0.002),
                         new DrilldownTool(queries),
+                        new LayeredDrillTool(semantics, queries, 0.03),
                         new MetricPartsTool(semantics, queries),
                         new EventRecallTool(semantics, time, permissions),
                         new WriteReportTool(),
@@ -171,6 +180,26 @@ final class BusinessCase implements AutoCloseable {
             events,
             new InMemorySessionStore(),
             clock);
+  }
+
+  /** 开启自动选数据集，并记下每次判断。 */
+  void choosing(DatasetChoices.Mode mode, List<DatasetPicker.Decision> seen) {
+    agent.choosing(
+        new DatasetChoices.Control() {
+          @Override
+          public DatasetChoices.Mode mode(String tenant) {
+            return mode;
+          }
+
+          @Override
+          public void observe(
+              SessionEvent reply,
+              DatasetChoices.Mode used,
+              DatasetPicker.Decision decision,
+              boolean chosen) {
+            seen.add(decision);
+          }
+        });
   }
 
   /** 有业务日期的表各建一个数据集，名称取表注释，全部采用可直接采用的建议后发布。 */
@@ -213,7 +242,7 @@ final class BusinessCase implements AutoCloseable {
   }
 
   private void load(String name) {
-    try (InputStream in = BusinessCase.class.getResourceAsStream("/unfamiliar/" + name + ".sql");
+    try (InputStream in = BusinessCase.class.getResourceAsStream("/" + name + ".sql");
         Connection c = h2.getConnection();
         Statement st = c.createStatement()) {
       st.execute(new String(in.readAllBytes(), StandardCharsets.UTF_8));
@@ -224,13 +253,18 @@ final class BusinessCase implements AutoCloseable {
 
   /** 依次提问，返回最后一轮的回复。不替用户点选澄清选项。 */
   Reply ask(List<String> turns) {
+    return ask(turns, List.of());
+  }
+
+  /** 每一轮都限定在这几份数据内。 */
+  Reply ask(List<String> turns, List<String> datasets) {
     String id = agent.createSession(scope, "盲测").id();
     long seen = 0;
     for (int i = 0; i < turns.size(); i++) {
       if (i == turns.size() - 1) {
         seen = events.after(id, 0).stream().mapToLong(SessionEvent::seq).max().orElse(0);
       }
-      agent.ask(id, turns.get(i), scope);
+      agent.ask(id, turns.get(i), scope, new AgentService.Ask(false, null, datasets));
     }
     var replies = events.after(id, seen).stream().filter(e -> REPLIES.contains(e.type())).toList();
     var last =
@@ -284,6 +318,12 @@ final class BusinessCase implements AutoCloseable {
     } catch (SQLException e) {
       throw new IllegalStateException("标准答案无法执行：" + sql, e);
     }
+  }
+
+  /** 单表识别答不了这个问题的原因。 */
+  @org.jspecify.annotations.Nullable
+  Unclear unclear(String question, String dataset) {
+    return DatasetPicker.why(question, dataset, model(), scope);
   }
 
   SemanticModel model() {

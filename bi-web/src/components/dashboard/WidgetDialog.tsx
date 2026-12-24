@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { describeCalculation } from '../../lib/analysis'
+import { DAY_LABEL } from '../../lib/holidays'
 import { api } from '../../lib/api'
 import {
   COMPARE_LABEL,
@@ -8,34 +9,41 @@ import {
   KIND_LABEL,
   TIME_OPTIONS,
   WIDTHS,
-  chartFor,
+  chartView,
   defaultLayout,
   emptyForm,
   formError,
   formToWidget,
   widgetToForm,
+  type DashboardSummary,
+  type DashboardView,
   type DataView,
   type Height,
+  pivotColumnOf,
   type Widget,
   type WidgetForm,
   type WidgetKind,
 } from '../../lib/dashboard'
+import { targetNote } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { Chart } from '../Chart'
+import { PivotTable } from '../PivotTable'
 import { ResultTable } from '../ResultTable'
 import { RowLimit } from './WidgetCard'
 
-const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'text']
+const KINDS: WidgetKind[] = ['bar', 'line', 'kpi', 'table', 'pivot', 'text']
 
 /** Adds or edits a widget: a form on the left, live data on the right. */
 export function WidgetDialog({
   catalog,
+  dashboardId,
   initial,
   id,
   onSave,
   onClose,
 }: {
   catalog: Catalog
+  dashboardId: string
   initial: Widget | null
   id: string
   onSave: (w: Widget) => void
@@ -94,6 +102,8 @@ export function WidgetDialog({
       kind,
       layout: initial ? f.layout : defaultLayout(kind),
       grain: kind === 'line' && !f.grain ? 'week' : f.grain,
+      // 交叉表默认取 1000 个分组，不与其他类型共用行数。
+      limit: kind === f.kind || (kind !== 'pivot' && f.kind !== 'pivot') ? f.limit : '',
     }))
 
   const generate = async (text: string) => {
@@ -137,6 +147,27 @@ export function WidgetDialog({
       />
       点击联动其他组件
     </label>
+  )
+
+  const pivotToggles = form.kind === 'pivot' && (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.pivotTotal}
+          onChange={(e) => set({ pivotTotal: e.target.checked })}
+        />
+        显示小计和合计
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={form.pivotFlipped}
+          onChange={(e) => set({ pivotFlipped: e.target.checked })}
+        />
+        行列转置
+      </label>
+    </>
   )
 
   return (
@@ -259,8 +290,13 @@ export function WidgetDialog({
                       </option>
                     ))}
                   </select>
+                  {form.keep?.days && (
+                    <span className="muted small">
+                      只统计{DAY_LABEL[form.keep.days] ?? form.keep.days}
+                    </span>
+                  )}
                 </div>
-                {(form.kind === 'line' || form.kind === 'table') && (
+                {(form.kind === 'line' || form.kind === 'table' || form.kind === 'pivot') && (
                   <div className="field">
                     <label htmlFor="wd-grain">粒度</label>
                     <select
@@ -268,10 +304,27 @@ export function WidgetDialog({
                       value={form.grain}
                       onChange={(e) => set({ grain: e.target.value })}
                     >
-                      {form.kind === 'table' && <option value="">不按时间拆分</option>}
+                      {form.kind !== 'line' && <option value="">不按时间拆分</option>}
                       {Object.entries(GRAIN_LABEL).map(([g, l]) => (
                         <option key={g} value={g}>
                           按{l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {form.kind === 'pivot' && (
+                  <div className="field">
+                    <label htmlFor="wd-column">列维度</label>
+                    <select
+                      id="wd-column"
+                      value={pivotColumnOf(form)}
+                      onChange={(e) => set({ pivotColumn: e.target.value })}
+                    >
+                      {form.dimensions.length === 0 && <option value="">先添加维度</option>}
+                      {form.dimensions.map((d) => (
+                        <option key={d} value={d}>
+                          {dimension(d)?.name ?? d}
                         </option>
                       ))}
                     </select>
@@ -397,11 +450,13 @@ export function WidgetDialog({
                   </div>
                 </div>
               )}
+              {pivotToggles}
               {linkToggle}
             </>
           )}
           {source && (
             <div className="my-3 flex flex-wrap gap-x-6 gap-y-2">
+              {pivotToggles}
               {followToggle}
               {linkToggle}
             </div>
@@ -416,6 +471,14 @@ export function WidgetDialog({
                 onChange={(e) => set({ text: e.target.value })}
               />
             </div>
+          )}
+          {isData && (
+            <JumpField
+              form={form}
+              dashboardId={dashboardId}
+              name={(k) => dimension(k)?.name ?? k}
+              onChange={(jump) => set({ jump })}
+            />
           )}
           <div className="row">
             <div className="field grow">
@@ -502,10 +565,23 @@ export function WidgetDialog({
 }
 
 function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
-  const spec = chartFor(widget, data.result)
+  if (data.pivot) {
+    return (
+      <>
+        <PivotTable key={JSON.stringify(widget.pivot)} result={data.result} {...data.pivot} />
+        <RowLimit widget={widget} result={data.result} />
+      </>
+    )
+  }
+  const chart = chartView(widget, data.result)
   return (
     <>
-      {spec && <Chart spec={spec} result={data.result} />}
+      {chart && <Chart spec={chart.spec} result={data.result} />}
+      {chart?.note && (
+        <p className="muted small" role="note">
+          {chart.note}
+        </p>
+      )}
       <ResultTable result={data.result} scroll={data.result.rows.length > 20} limitNote={false} />
       <RowLimit widget={widget} result={data.result} />
     </>
@@ -559,6 +635,79 @@ function PickList({
           ))}
         </select>
       </div>
+    </div>
+  )
+}
+
+/** Which published dashboard the widget leads to, and what will not go along. */
+function JumpField({
+  form,
+  dashboardId,
+  name,
+  onChange,
+}: {
+  form: WidgetForm
+  dashboardId: string
+  name: (dimension: string) => string
+  onChange: (dashboard: string) => void
+}) {
+  const [list, setList] = useState<DashboardSummary[] | null>(null)
+  const [opened, setOpened] = useState<DashboardView | null>(null)
+  const target = form.jump
+
+  useEffect(() => {
+    let live = true
+    api.dashboards.list().then(
+      (l) => live && setList(l.filter((d) => d.id !== dashboardId && d.status !== 'DRAFT')),
+      () => live && setList([]),
+    )
+    return () => {
+      live = false
+    }
+  }, [dashboardId])
+
+  useEffect(() => {
+    if (!target) return
+    let live = true
+    api.dashboards.get(target).then(
+      (v) => live && setOpened(v),
+      () => live && setOpened(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [target])
+
+  if (!list || (list.length === 0 && !target)) return null
+  const gone = target !== '' && !list.some((d) => d.id === target)
+  const filters = opened?.id === target ? opened.published?.filters : undefined
+  const note = gone
+    ? '原来的目标看板已删除、未发布或你没有查看权限，请重新选择。'
+    : filters &&
+      targetNote(
+        { dimensions: form.dimensions, hasTime: true },
+        {
+          time: !!filters.time,
+          dimensions: filters.dimensions.map((d) => d.dimension),
+          everyone: opened?.visibility === 'TENANT',
+        },
+        name,
+      )
+  return (
+    <div className="field">
+      <label htmlFor="wd-jump">点击后可打开的看板</label>
+      <select id="wd-jump" value={target} onChange={(e) => onChange(e.target.value)}>
+        <option value="">不跳转</option>
+        {gone && <option value={target}>（无法打开的看板）</option>}
+        {list.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.title}
+          </option>
+        ))}
+      </select>
+      <span className="muted small" role={note ? 'note' : undefined}>
+        {note ?? '打开时会带上当前的时间、筛选和点击的取值。'}
+      </span>
     </div>
   )
 }

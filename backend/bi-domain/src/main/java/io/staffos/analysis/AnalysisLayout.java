@@ -52,7 +52,7 @@ public record AnalysisLayout(
   public static final int DEFAULT_LIMIT = 100;
   public static final List<Integer> LIMITS = List.of(10, 20, 50, 100, 500, 1000);
   public static final List<String> GRAINS = List.of("day", "week", "month", "quarter", "year");
-  public static final Set<String> COMPARES = Set.of("yoy", "mom", "wow");
+  public static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "pop");
   public static final Set<String> FILTER_OPS = Set.of("in", "not_in", "like");
   public static final Set<String> CONDITION_OPS = Set.of("gt", "gte", "lt", "lte", "between");
   public static final List<String> CHARTS =

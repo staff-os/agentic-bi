@@ -3,14 +3,12 @@ package io.staffos.agent;
 import io.staffos.agent.PlanRunner.PlanState;
 import io.staffos.agent.SessionStore.Analysis;
 import io.staffos.agent.SessionStore.RunState;
-import io.staffos.agent.chart.AnswerWriter;
-import io.staffos.agent.chart.ChartAdvisor;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Alternatives;
+import io.staffos.agent.nlq.Day;
 import io.staffos.agent.nlq.EntityLookup;
-import io.staffos.agent.nlq.FrameText;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
@@ -19,10 +17,8 @@ import io.staffos.agent.nlq.Suggestions;
 import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.plan.PlanExecutor;
-import io.staffos.agent.plan.PlanListener;
 import io.staffos.agent.plan.Planner;
 import io.staffos.agent.plan.TaskGraph;
-import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.ToolOutput;
@@ -32,6 +28,7 @@ import io.staffos.common.Ids;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.ReviewAgent;
@@ -65,11 +62,9 @@ public final class AgentService {
   private final SessionEventStore events;
   private final SessionStore sessions;
   private final Clock clock;
-  private final ChartAdvisor charts = new ChartAdvisor();
-  private final AnswerWriter answers = new AnswerWriter();
   private final RuleBasedQuestionParser rules;
   private final EntityLookup lookup;
-  private final Suggestions suggestions;
+  private final Answers answers;
   private final Alternatives alternatives;
   private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
 
@@ -97,6 +92,9 @@ public final class AgentService {
   /** The intent router is built from the skill registry's meta skill. */
   private volatile RelationAdvice relations = (scope, datasets, question) -> "";
 
+  private final DatasetPicker picker;
+  private volatile @Nullable DatasetChoices choices;
+
   public AgentService(
       SemanticRepository semantics,
       QueryService queries,
@@ -110,16 +108,17 @@ public final class AgentService {
     this.semantics = semantics;
     this.queries = queries;
     this.planning = new ReportPlanning(queries);
-    this.rules = new RuleBasedQuestionParser(queries::today);
+    this.rules = new RuleBasedQuestionParser(queries);
+    this.picker = new DatasetPicker(queries);
     this.lookup = new EntityLookup(queries);
-    this.suggestions = new Suggestions(rules);
+    this.answers = new Answers(queries, planning, new Suggestions(rules));
     this.alternatives = new Alternatives(rules);
     this.parser = parser;
     this.router = new IntentRouter(skills);
     this.dialogue = new Dialogue(semantics, parser, router, events);
     this.skills = skills;
     this.executor = executor;
-    this.runner = new PlanRunner(semantics, executor, reviewer, events, sessions);
+    this.runner = new PlanRunner(semantics, queries, executor, reviewer, events, sessions);
     this.reviewer = reviewer;
     this.events = events;
     this.sessions = sessions;
@@ -128,6 +127,11 @@ public final class AgentService {
 
   public void useAttributionGraph(AttributionGraph graph) {
     planning.use(graph);
+  }
+
+  /** 接入自动选数据集。没有接入时保持原来的反问。 */
+  public void choosing(DatasetChoices.Control control) {
+    this.choices = new DatasetChoices(picker, control);
   }
 
   public boolean isAttribution(String text) {
@@ -263,7 +267,7 @@ public final class AgentService {
    * not exist or that the user may not see.
    */
   public List<Map<String, String>> limitedTo(List<String> keys, Scope scope) {
-    return DatasetLimits.named(keys, semantics.current(), scope);
+    return DatasetLimits.named(keys, semantics.current(scope), scope);
   }
 
   private void answer(
@@ -274,7 +278,7 @@ public final class AgentService {
       List<String> datasets,
       String modelId) {
     String sessionId = user.sessionId();
-    if (turn.lost() && RuleBasedQuestionParser.incomplete(message, queries.today())) {
+    if (turn.lost() && RuleBasedQuestionParser.incomplete(message, Day.of(queries, scope))) {
       clarify(
           sessionId,
           message,
@@ -282,13 +286,28 @@ public final class AgentService {
               "上一个问题还没有查出结果，不能沿用它的条件。请把时间、筛选条件和指标说完整。", "replace", message, List.of()));
       return;
     }
-    var entities = lookup.within(message, semantics.current(), datasets, scope, turn);
+    Turn.Choice choice = turn.choice();
+    boolean chose = choice != null && DatasetChoices.KIND.equals(choice.kind());
+    if (chose) {
+      limitedTo(List.of(choice.value()), scope);
+    }
+    var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
     ParseOutcome.Clarify which = entities.clarify();
     if (which != null) {
       clarify(sessionId, message, which);
       return;
     }
     SemanticModel model = entities.model();
+    if (chose) {
+      var picked = choices == null ? null : choices.chosen(message, choice.value(), model, scope);
+      ParseOutcome fits = picked == null ? null : picked.outcome();
+      if (fits == null) {
+        answer(user, message, scope, Turn.NEW, List.of(choice.value()), modelId);
+      } else {
+        respond(user, message, scope, turn, fits, picked, model, model);
+      }
+      return;
+    }
     SemanticModel limited = DatasetLimits.limitTo(model, datasets);
     ParseOutcome.Understood local =
         datasets.isEmpty() ? null : DatasetLimits.locally(rules, message, model, scope, turn);
@@ -307,9 +326,38 @@ public final class AgentService {
       }
     }
     ParseOutcome outcome =
-        TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local);
+        picker.pinned(
+            message,
+            TableIntent.parse(parser, message, limited, scope, turn, datasets, modelId, local),
+            model,
+            scope,
+            turn,
+            datasets);
+    DatasetChoices.Reply picked =
+        choices == null || !datasets.isEmpty() || turn.choice() != null
+            ? null
+            : choices.consider(message, turn.previous() != null, outcome, model, scope);
+    ParseOutcome settled = picked == null ? null : picked.outcome();
+    respond(
+        user, message, scope, turn, settled == null ? outcome : settled, picked, model, limited);
+  }
+
+  /** 反问，或取数并回答。 */
+  private void respond(
+      SessionEvent user,
+      String message,
+      Scope scope,
+      Turn turn,
+      ParseOutcome outcome,
+      DatasetChoices.@Nullable Reply picked,
+      SemanticModel model,
+      SemanticModel limited) {
+    String sessionId = user.sessionId();
     if (outcome instanceof ParseOutcome.Clarify c) {
-      clarify(sessionId, message, relations.added(c, message, model, scope));
+      var asked = clarify(sessionId, message, relations.added(c, message, model, scope));
+      if (picked != null) {
+        choices.observe(asked, picked);
+      }
       return;
     }
     ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
@@ -327,55 +375,16 @@ public final class AgentService {
       }
       throw e;
     }
-    var answer = events.append(sessionId, EventType.ANSWER, answered(message, u, r, model, scope));
+    var answer =
+        events.append(
+            sessionId, EventType.ANSWER, answers.answered(message, u, r, model, scope, picked));
+    if (picked != null) {
+      choices.observe(answer, picked);
+    }
     if (turn.choice() != null) {
       events.recordSelection(user, answer, turn.choice());
     }
     events.append(sessionId, EventType.TURN_DONE, Map.of());
-  }
-
-  private Map<String, Object> answered(
-      String message, ParseOutcome.Understood u, QueryResult r, SemanticModel model, Scope scope) {
-    Map<String, Object> payload = new LinkedHashMap<>();
-    boolean table = "table".equals(u.source()) || "table-model".equals(u.source());
-    payload.put(
-        "text",
-        u.query().detailRows()
-            ? "按原始记录返回 " + r.rowCount() + " 行明细，未合并相同值。"
-            : answers.write(
-                r,
-                queries,
-                scope,
-                !u.frame().thresholds().isEmpty(),
-                u.frame().top() != null
-                    && u.frame().ascending()
-                    && u.frame().extra().ranked() == null));
-    payload.put("understood", u.frame().understood());
-    payload.put("source", u.source());
-    if (u.engine() != null) {
-      payload.put("engine", u.engine());
-    }
-    payload.put("query", u.query());
-    payload.put("result", withSqlVisibility(r, scope));
-    payload.put("chart", charts.advise(r));
-    QuestionFrame frame = u.frame();
-    // 单表识别的明细没有完整的追问条件，不保存，避免下一轮丢失限制。
-    if (!table && (!u.query().detailRows() || frame.extra().detail() != null)) {
-      payload.put("frame", frame.toMap());
-    }
-    payload.put("standalone", table ? message : FrameText.standalone(frame, model));
-    payload.put("conditions", FrameText.conditions(frame, model));
-    ParseOutcome.FollowUp followUp = u.followUp();
-    if (followUp != null) {
-      payload.put("followUp", followUp);
-    }
-    payload.put(
-        "suggestions",
-        table || u.query().detailRows()
-            ? List.of()
-            : suggestions.forAnswer(
-                frame, model, scope, f -> planning.answerable(f, model, scope)));
-    return payload;
   }
 
   /** 指标、分组和筛选不能组合时说明原因，并给出当前用户可以直接执行的完整改问。 */
@@ -402,7 +411,7 @@ public final class AgentService {
     this.relations = advice;
   }
 
-  private void clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+  private SessionEvent clarify(String sessionId, String original, ParseOutcome.Clarify c) {
     Map<String, Object> payload = new LinkedHashMap<>();
     payload.put("question", c.question());
     payload.put("kind", c.kind());
@@ -414,6 +423,7 @@ public final class AgentService {
       events.recordRecall(event, c.recall());
     }
     events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
+    return event;
   }
 
   private void propose(
@@ -425,7 +435,7 @@ public final class AgentService {
       Turn.@Nullable Choice choice,
       String modelId,
       boolean preview) {
-    var entities = lookup.within(message, semantics.current(), datasets, scope, Turn.NEW);
+    var entities = lookup.within(message, semantics.current(scope), datasets, scope, Turn.NEW);
     ParseOutcome.Clarify which = entities.clarify();
     if (which != null) {
       clarify(sessionId, message, which);
@@ -472,20 +482,17 @@ public final class AgentService {
         parser.parse(message, model, scope, new Turn(null, choice), modelId, true);
     if (outcome instanceof ParseOutcome.Understood u) {
       frame = u.frame();
-      ParseOutcome.Clarify beyond =
-          intent == Intent.ANALYSIS
-              ? RuleBasedQuestionParser.beyondPlans(message, frame, queries.today())
-              : null;
-      if (beyond != null) {
-        clarify(sessionId, message, beyond);
-        return;
+      if (intent == Intent.ANALYSIS) {
+        RuleBasedQuestionParser.checkPlan(frame);
       }
     } else if (intent == Intent.ANALYSIS
         || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
       clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
       return;
     }
-    Map<String, Object> vars = planning.variables(skill, frame, model, scope, Map.of());
+    Map<String, Object> vars =
+        planning.variables(
+            skill, frame, model, scope, Map.of("period", ReportPeriod.asked(message).key()));
     TaskGraph graph = planner.plan(skill, vars);
     boolean manual = preview || skill.requiresConfirmation();
     boolean controlled = !manual && skill.name().equals("anomaly-attribution");
@@ -529,13 +536,15 @@ public final class AgentService {
       boolean controlled,
       @Nullable String engine) {
     FilterNode filters = frame == null ? null : frame.filterNode();
+    TimeRange asked = frame == null ? null : frame.asked();
     PlanState st =
         new PlanState(
-            sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, manual);
+            sessionId, scope, graph, new ConcurrentHashMap<>(), filters, datasets, manual, asked);
     if (manual) {
       sessions.propose(
           graph.id(),
-          new SessionStore.Proposal(sessionId, graph.skill(), graph.nodes(), filters, datasets));
+          new SessionStore.Proposal(
+              sessionId, graph.skill(), graph.nodes(), filters, datasets, asked));
     } else {
       plans.put(graph.id(), st);
     }
@@ -583,7 +592,7 @@ public final class AgentService {
   public PlanOptions planOptions(String id, Scope scope) {
     Analysis a = ownedAnalysis(id, scope);
     limitedTo(a.datasets(), scope);
-    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    var model = DatasetLimits.limitTo(semantics.current(scope), a.datasets());
     return new PlanOptions(a.dimensions(), planning.choices(a.frame(), model, scope));
   }
 
@@ -599,7 +608,7 @@ public final class AgentService {
       throw new BiException(ErrorCode.CONFLICT, "请先停止分析或等待执行结束");
     }
     var limited = limitedTo(a.datasets(), scope);
-    var model = DatasetLimits.limitTo(semantics.current(), a.datasets());
+    var model = DatasetLimits.limitTo(semantics.current(scope), a.datasets());
     var skill = skills.skill("anomaly-attribution").orElseThrow();
     List<String> selected = dimensions == null ? a.dimensions() : List.copyOf(dimensions);
     if (selected.stream().distinct().count() != selected.size()) {
@@ -625,7 +634,7 @@ public final class AgentService {
     return planning.variables(
         skills.skill("weekly-business-report").orElseThrow(),
         null,
-        semantics.current(),
+        semantics.current(scope),
         scope,
         options);
   }
@@ -650,10 +659,9 @@ public final class AgentService {
     // 在副本上应用编辑，避免无效参数或并发提交影响原计划。
     limitedTo(st.datasets(), scope);
     TaskGraph g =
-        edits.apply(planId, st.graph(), DatasetLimits.limitTo(semantics.current(), st.datasets()));
-    PlanState accepted =
-        new PlanState(
-            st.sessionId(), st.scope(), g, st.outputs(), st.filters(), st.datasets(), false);
+        edits.apply(
+            planId, st.graph(), DatasetLimits.limitTo(semantics.current(scope), st.datasets()));
+    PlanState accepted = st.confirmed(g);
     if (!sessions.claim(planId)) {
       throw notPending();
     }
@@ -688,6 +696,11 @@ public final class AgentService {
     List<String> reset = st.graph().edit(nodeId, params);
     reset.forEach(st.outputs()::remove);
     st.outputs().remove(nodeId);
+    if (TaskGraph.PERIOD.stream().anyMatch(params::containsKey)) {
+      // 用户主动改了日期，原问题的时间不再适用；各步之间仍须一致。
+      st = st.askedFor(null);
+      plans.put(planId, st);
+    }
     events.append(
         st.sessionId(),
         EventType.PLAN_CONFIRMED,
@@ -702,37 +715,10 @@ public final class AgentService {
           sessions
               .proposal(planId)
               .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "No plan " + planId));
-      st =
-          new PlanState(
-              p.sessionId(),
-              scope,
-              new TaskGraph(planId, p.skill(), p.nodes()),
-              new ConcurrentHashMap<>(),
-              p.filters(),
-              p.datasets(),
-              true);
+      st = PlanState.of(planId, p, scope);
     }
     session(st.sessionId(), scope);
     return st;
-  }
-
-  private static QueryResult withSqlVisibility(QueryResult r, Scope scope) {
-    if (scope.hasRole("sql_explorer")) {
-      return r;
-    }
-    return new QueryResult(
-        r.status(),
-        r.columns(),
-        r.rows(),
-        r.total(),
-        r.rowCount(),
-        r.truncated(),
-        r.resultId(),
-        r.lineage().withoutSqlParams(),
-        r.warnings(),
-        r.cached(),
-        "",
-        r.freshness());
   }
 
   /**
@@ -754,10 +740,17 @@ public final class AgentService {
                 ? reportVariables(variables, scope)
                 : variables);
     Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
-    executor.run(graph, outputs, scope, null, NO_OP);
+    executor.run(graph, outputs, scope, null, PlanRunner.SILENT);
     AnalysisReport report = PlanRunner.report(outputs);
     ReviewResult review = report == null ? null : reviewer.review(report);
     return new SkillRun(graph.id(), graph.nodes(), report, review);
+  }
+
+  /** 按告警规则归因，不经过会话；以 {@code scope} 的权限取数。 */
+  public SkillRun attribute(
+      String metric, String range, String compare, Map<String, List<String>> where, Scope scope) {
+    return new UnattendedAttribution(semantics, queries, planning, skills, executor, reviewer)
+        .run(metric, range, compare, where, scope);
   }
 
   private void error(String sessionId, BiException e) {
@@ -773,19 +766,4 @@ public final class AgentService {
             e.details()));
     events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
   }
-
-  private static final PlanListener NO_OP =
-      new PlanListener() {
-        @Override
-        public void started(TaskNode node) {}
-
-        @Override
-        public void done(TaskNode node, ToolOutput output) {}
-
-        @Override
-        public void failed(TaskNode node, String error) {}
-
-        @Override
-        public void abandoned(List<String> nodeIds, String why) {}
-      };
 }

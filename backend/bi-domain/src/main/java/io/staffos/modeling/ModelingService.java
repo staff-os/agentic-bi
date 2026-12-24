@@ -133,11 +133,11 @@ public final class ModelingService {
               r.updatedBy(),
               r.updatedAt()));
     }
-    for (Dataset ds : semantics.current().datasets()) {
+    for (Dataset ds : semantics.forTenant(tenant).datasets()) {
       if (stored.contains(ds.key()) || store.find(ds.key()).isPresent()) {
         continue;
       }
-      DatasetSpec d = CodeManaged.draft(semantics.current(), ds);
+      DatasetSpec d = CodeManaged.draft(semantics.forTenant(tenant), ds);
       out.add(
           new Summary(
               ds.key(),
@@ -169,7 +169,7 @@ public final class ModelingService {
       Map<String, String> rowPolicies) {}
 
   public View get(String tenant, String key) {
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.forTenant(tenant);
     Map<String, String> policies = new LinkedHashMap<>();
     model.rowPolicies().forEach(p -> policies.put(p.dimension(), p.attribute()));
     Optional<DatasetRecord> r = find(tenant, key);
@@ -255,7 +255,12 @@ public final class ModelingService {
   public SqlDatasets.SqlCheckResult checkSql(String tenant, String dataSource, String sql) {
     DataSourceRecord source = dataSources.get(tenant, dataSource);
     return SqlDatasets.check(
-        dataSources, semantics.current(), tenant, source, modelable(source), sql);
+        dataSources,
+        semantics.forTenant(tenant),
+        tenant,
+        source,
+        SqlDatasets.modelable(source),
+        sql);
   }
 
   /**
@@ -268,15 +273,15 @@ public final class ModelingService {
     if (req.name() == null || req.name().isBlank() || req.name().length() > 64) {
       throw invalid("name", "显示名称不能为空，最多 64 个字符");
     }
-    SemanticModel model = semantics.current();
-    if (store.find(req.key()).isPresent() || model.dataset(req.key()).isPresent()) {
+    SemanticModel model = semantics.forTenant(tenant);
+    if (store.find(req.key()).isPresent() || model.unfiltered().dataset(req.key()).isPresent()) {
       throw invalid("key", "标识 " + req.key() + " 已被使用");
     }
     if (model.domain(req.domain()).isEmpty()) {
       throw invalid("domain", "业务域 " + req.domain() + " 不存在");
     }
     DataSourceRecord source = dataSources.get(tenant, req.dataSource());
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     SqlDatasets.ResolvedBase resolved =
         SqlDatasets.resolveCreateBase(dataSources, tenant, source, type, req);
     FieldInference.Result inferred =
@@ -354,7 +359,7 @@ public final class ModelingService {
   /** Suggests keys and fields for adding {@code table} to the (unsaved) draft. */
   public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     TableMeta base = SqlDatasets.baseMeta(dataSources, tenant, source, draft);
     TableMeta lookup = SqlDatasets.synced(dataSources, tenant, source, table);
     if (!SpecValidator.safeTable(lookup.name(), type)) {
@@ -373,7 +378,7 @@ public final class ModelingService {
             alias,
             lookupKeys,
             taken,
-            semantics.current(),
+            semantics.forTenant(tenant),
             draft.dimensions(),
             draft.key());
     JoinSpec join =
@@ -392,7 +397,7 @@ public final class ModelingService {
       throw conflict(r);
     }
     var source = sourceOf(scope.tenant(), key, draft);
-    return AutoModeler.open(scope, r, draft, source, dataSources, semantics.current(), store);
+    return AutoModeler.open(scope, r, draft, source, dataSources, semantics.current(scope), store);
   }
 
   /** 按问题里提到的字段推荐还没有采用的关联，见 {@link RelationHints}。 */
@@ -410,7 +415,7 @@ public final class ModelingService {
       if (draft.base().customSql()) {
         throw invalid("base", "自定义 SQL 不能复用自动关联");
       }
-      return new AutoModeler(tenant, draft, dataSources, source, semantics.current(), store)
+      return new AutoModeler(tenant, draft, dataSources, source, semantics.forTenant(tenant), store)
           .verify(join);
     }
     return SqlDatasets.checkJoin(dataSources, tenant, source, draft, join);
@@ -437,13 +442,13 @@ public final class ModelingService {
   /** The first rows of the (unsaved) draft, with hidden fields left out and policies applied. */
   public TablePreview preview(String tenant, String key, DatasetSpec draft, Scope scope) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
     List<Issue> structural =
         SpecValidator.validate(
                 draft,
                 null,
-                semantics.current(),
+                semantics.forTenant(tenant),
                 type,
                 dataSources.tables(tenant, source.key()),
                 sqlBase)
@@ -473,7 +478,7 @@ public final class ModelingService {
   public TablePreview rows(String tenant, String key, Scope scope) {
     Dataset ds =
         semantics
-            .current()
+            .current(scope)
             .dataset(key)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在"));
     return rows(tenant, ds.dataSource(), ds, ds.fields(), scope);
@@ -504,7 +509,7 @@ public final class ModelingService {
   public QueryResult trial(
       String tenant, String key, DatasetSpec draft, String metric, Scope scope) {
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     MetricSpec m =
         draft
             .metric(metric)
@@ -514,7 +519,8 @@ public final class ModelingService {
     DatasetSpec previous = rec.map(DatasetRecord::published).orElse(null);
     TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
     List<Issue> blocking =
-        SpecValidator.validate(draft, previous, semantics.current(), type, tables, sqlBase).stream()
+        SpecValidator.validate(draft, previous, semantics.current(scope), type, tables, sqlBase)
+            .stream()
             .filter(Issue::blocking)
             .filter(i ->
                 i.target().equals("metric:" + m.key())
@@ -527,7 +533,7 @@ public final class ModelingService {
     }
     SemanticModel candidate =
         SpecCompiler.candidate(
-            semantics.current(), draft, previous, type, tables, scope.userId(), clock);
+            semantics.current(scope), draft, previous, type, tables, tenant, scope.userId(), clock);
     SemanticQuery q =
         new SemanticQuery(
             SemanticQuery.VERSION,
@@ -570,13 +576,14 @@ public final class ModelingService {
     DatasetRecord r = editable(tenant, key);
     DatasetSpec draft = unsaved == null ? r.draft() : unsaved;
     DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
     List<Issue> issues = new ArrayList<>();
     TableMeta sqlBase =
         SqlDatasets.inspectForValidation(dataSources, tenant, source, draft, issues);
     issues.addAll(
-        SpecValidator.validate(draft, r.published(), semantics.current(), type, tables, sqlBase));
+        SpecValidator.validate(
+            draft, r.published(), semantics.forTenant(tenant), type, tables, sqlBase));
     Map<String, JoinCheck> checks = new LinkedHashMap<>();
     boolean structural =
         issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));
@@ -592,7 +599,14 @@ public final class ModelingService {
         new SemanticModelValidator()
             .validate(
                 SpecCompiler.candidate(
-                    semantics.current(), draft, r.published(), type, tables, "validator", clock));
+                    semantics.forTenant(tenant),
+                    draft,
+                    r.published(),
+                    type,
+                    tables,
+                    r.tenant(),
+                    "validator",
+                    clock));
       } catch (SemanticModelException e) {
         e.problems().forEach(p -> issues.add(Issue.error("dataset", "语义层校验：" + p)));
       }
@@ -621,7 +635,7 @@ public final class ModelingService {
       throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
     }
     DataSourceRecord source = dataSources.get(tenant, r.draft().dataSource());
-    DataSourceType type = modelable(source);
+    DataSourceType type = SqlDatasets.modelable(source);
     List<TableMeta> tables = dataSources.tables(tenant, source.key());
     LocalDate today = LocalDate.now(clock);
     SemanticModel published;
@@ -629,9 +643,19 @@ public final class ModelingService {
       published =
           semantics.update(b ->
               SpecCompiler.apply(
-                  b, semantics.current(), r.draft(), r.published(), type, tables, user, today));
+                  b,
+                  semantics.current(),
+                  r.draft(),
+                  r.published(),
+                  type,
+                  tables,
+                  r.tenant(),
+                  user,
+                  today));
     } catch (SemanticModelException e) {
-      throw issues("语义层校验没有通过", e.problems().stream().map(p -> Issue.error("dataset", p)).toList());
+      // The tenant's own view passed, so what fails belongs to another tenant and is not named.
+      LOG.log(System.Logger.Level.WARNING, "Dataset " + key + " not published: " + e.getMessage());
+      throw issues("语义层校验没有通过", List.of(Issue.error("dataset", "与其他租户已发布的内容冲突，请更换标识或联系平台管理员")));
     }
     DatasetRecord next = r.withPublished(r.draft(), user, clock.instant());
     if (!store.update(next)) {
@@ -646,7 +670,7 @@ public final class ModelingService {
     DatasetSpec published = r.published();
     if (published != null && r.status() != DatasetRecord.Status.FAILED) {
       SemanticModel model = semantics.current();
-      List<Issue> blocking = SpecValidator.removals(null, published, model);
+      List<Issue> blocking = SpecValidator.removals(null, published, model.forTenant(tenant));
       if (!blocking.isEmpty()) {
         throw issues("数据集正在被使用，不能删除", blocking);
       }
@@ -677,7 +701,7 @@ public final class ModelingService {
       String error = null;
       try {
         DataSourceRecord source = dataSources.get(r.tenant(), spec.dataSource());
-        DataSourceType type = modelable(source);
+        DataSourceType type = SqlDatasets.modelable(source);
         List<TableMeta> tables = dataSources.tables(r.tenant(), source.key());
         LocalDate day =
             r.publishedAt() == null
@@ -691,6 +715,7 @@ public final class ModelingService {
                 null,
                 type,
                 tables,
+                r.tenant(),
                 String.valueOf(r.publishedBy()),
                 day));
       } catch (RuntimeException e) {
@@ -718,14 +743,14 @@ public final class ModelingService {
     if (version != r.version()) {
       throw conflict(r);
     }
-    var type = modelable(sourceOf(scope.tenant(), key, r.draft()));
+    var type = SqlDatasets.modelable(sourceOf(scope.tenant(), key, r.draft()));
     var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
     return SpecCompiler.candidate(
-        current, r.draft(), r.published(), type, tables, scope.userId(), clock);
+        current, r.draft(), r.published(), type, tables, r.tenant(), scope.userId(), clock);
   }
 
   String rowFilter(Dataset ds, Scope scope, List<Object> params) {
-    return RowSql.where(permissions.rowFilters(semantics.current(), ds, scope), params);
+    return RowSql.where(permissions.rowFilters(semantics.current(scope), ds, scope), params);
   }
 
   Optional<DatasetRecord> find(String tenant, String key) {
@@ -742,7 +767,7 @@ public final class ModelingService {
     if (r.isPresent()) {
       return r.get();
     }
-    if (semantics.current().dataset(key).isPresent()) {
+    if (semantics.forTenant(tenant).dataset(key).isPresent()) {
       throw new BiException(
           ErrorCode.PERMISSION_DENIED, "数据集 " + key + " 由代码管理，只能查看；修改请提交 YAML 变更");
     }
@@ -753,20 +778,6 @@ public final class ModelingService {
     DatasetRecord r = editable(tenant, key);
     SqlDatasets.checkSourceCompatible(r.draft(), draft);
     return dataSources.get(tenant, draft.dataSource());
-  }
-
-  static DataSourceType modelable(DataSourceRecord source) {
-    DataSourceType type = source.type();
-    try {
-      SpecCompiler.dialect(type);
-    } catch (IllegalArgumentException e) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 数据源暂不支持建模");
-    }
-    if (source.status() == DataSourceRecord.Status.FAILED) {
-      throw new BiException(
-          ErrorCode.INVALID_REQUEST, "数据源 " + source.name() + " 最近一次连接测试失败，请先修复连接");
-    }
-    return type;
   }
 
   private static BiException conflict(DatasetRecord current) {

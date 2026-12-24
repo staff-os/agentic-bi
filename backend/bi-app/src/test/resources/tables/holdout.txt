@@ -1,0 +1,87 @@
+# 限定一份数据后提问的留出题。在功能实现之前写定，内容和摘要不得改动。
+# 编号|问题（>> 分隔多轮，只给最后一轮评分）|限定的数据集|标准答案 SQL
+@library
+m01|上月借出册数是多少|lb_loan|select sum(copies) from l where d @lm
+m02|昨天办理了多少笔借阅登记|lb_loan|select count(*) from l where d @yd
+m03|近7天的逾期费用|lb_loan|select sum(fine) from l where d @n7
+m04|上周借出册数和逾期费用各是多少|lb_loan|select sum(copies), sum(fine) from l where d @lw
+m05|上月平均借阅天数|lb_loan|select avg(loan_days) from l where d @lm
+m06|本季度维护费用|lb_repair|select sum(cost) from r where d @tq
+m07|上周设备维护单有几张|lb_repair|select count(*) from r where d @lw
+m08|上月停用时长合计|lb_repair|select sum(downtime) from r where d @lm
+m09|上月到场人次|lb_event|select sum(visits) from e where d @lm
+m10|近30天活动经费总共多少|lb_event|select sum(budget) from e where d @n30
+m11|今年的维护费用|lb_repair|select sum(cost) from r where d @ytd
+g01|上月各分馆的借出册数|lb_loan|select branch, sum(copies) from l where d @lm group by branch
+g02|上周按图书分类看借出册数|lb_loan|select book_class, sum(copies) from l where d @lw group by book_class
+g03|上月逾期费用最高的2个分馆|lb_loan|select branch, sum(fine) from l where d @lm group by branch order by 2 desc limit 2
+g04|上月哪种图书分类借出册数最少|lb_loan|^select book_class, sum(copies) from l where d @lm group by book_class order by 2 limit 1
+g05|今年每个月的借出册数|lb_loan|select month(d), sum(copies) from l where d @ytd group by month(d)
+g06|上月各维护单位的维护费用从高到低|lb_repair|select vendor, sum(cost) from r where d @lm group by vendor
+g07|上月各分馆各设备类型的维护费用|lb_repair|select branch, device, sum(cost) from r where d @lm group by branch, device
+g08|上月各场地名称的到场人次|lb_event|select room_name, sum(visits) from e where d @lm group by room_name
+g09|上月到场人次前三的场地|lb_event|select room_name, sum(visits) from e where d @lm group by room_name order by 2 desc limit 3
+g10|上月各活动类型的平均活动经费|lb_event|select event_type, avg(budget) from e where d @lm group by event_type
+g11|上周每天的借出册数|lb_loan|select d, sum(copies) from l where d @lw group by d
+g12|上月停用时长最长的设备类型|lb_repair|^select device, sum(downtime) from r where d @lm group by device order by 2 desc limit 1
+e01|上月滨江分馆的借出册数|lb_loan|select sum(copies) from l where d @lm and branch='滨江分馆'
+e02|上月学生读者的逾期费用|lb_loan|!select sum(fine) from l where d @lm and reader_type='学生'
+e03|上周总馆和老城分馆的借出册数分别是多少|lb_loan|select branch, sum(copies) from l where d @lw and branch in ('总馆','老城分馆') group by branch
+e04|上月自助借还机借出的册数|lb_loan|!select sum(copies) from l where d @lm and channel='自助借还机'
+e05|上月电梯的维护费用|lb_repair|select sum(cost) from r where d @lm and device='电梯'
+e06|蓝海科技上季度的维护费用|lb_repair|select sum(cost) from r where d @lq and vendor='蓝海科技'
+e07|上月报告厅的到场人次|lb_event|select sum(visits) from e where d @lm and room_name='报告厅'
+e08|上月西区讲座的活动经费|lb_event|select sum(budget) from e where d @lm and floor_area='西区' and event_type='讲座'
+e09|上月总馆以外的借出册数|lb_loan|select sum(copies) from l where d @lm and branch<>'总馆'
+e10|上月总馆空调的停用时长|lb_repair|select sum(downtime) from r where d @lm and branch='总馆' and device='空调'
+e11|上月少儿部主办的到场人次|lb_event|!select sum(visits) from e where d @lm and host='少儿部'
+r01|上月各分馆借出册数占比|lb_loan|select branch, sum(copies) from l where d @lm group by branch
+r02|上月逾期费用除以借出册数|lb_loan|select sum(fine)/sum(copies) from l where d @lm
+r03|上月维护费用环比|lb_repair|select sum(case when d @lm then cost end), sum(case when d @pm then cost end) from r
+r04|上月维护费用同比|lb_repair|select sum(case when d @lm then cost end), sum(case when d @ylm then cost end) from r
+r05|上月活动经费除以到场人次|lb_event|select sum(budget)/sum(visits) from e where d @lm
+r06|上月平均每天的借出册数|lb_loan|!select sum(copies)/30.0 from l where d @lm
+c01|上月逾期费用超过25元的借阅登记有多少|lb_loan|select count(*) from l where d @lm and fine>25
+c02|上月维护费用不低于4000元的设备维护单有几张|lb_repair|select count(*) from r where d @lm and cost>=4000
+c03|上月借出册数超过300的图书分类|lb_loan|~select book_class from l where d @lm group by book_class having sum(copies)>300
+c04|上月总馆或滨江分馆的借出册数|lb_loan|select sum(copies) from l where d @lm and branch in ('总馆','滨江分馆')
+c05|上月电梯或者总馆的维护费用|lb_repair|!select sum(cost) from r where d @lm and (device='电梯' or branch='总馆')
+c06|上月维护费用超过4000元的维护单的停用时长合计|lb_repair|!select sum(downtime) from r where d @lm and cost>4000
+c07|上月到场人次超过150的活动登记有多少|lb_event|!select count(*) from e where d @lm and visits>150
+c08|上月维护费用在1000到2000元之间的设备维护单有多少|lb_repair|!select count(*) from r where d @lm and cost between 1000 and 2000
+d01|昨天的借阅登记明细|lb_loan|#select count(*) from l where d @yd
+d02|上周总馆的设备维护单明细|lb_repair|#select count(*) from r where d @lw and branch='总馆'
+d03|昨天的活动登记明细|lb_event|#select count(*) from e where d @yd
+d04|上周报告厅的活动登记明细|lb_event|#select count(*) from e where d @lw and room_name='报告厅'
+d05|上周中庭的活动登记明细|lb_event|#select count(*) from e where d @lw and floor_area='中庭'
+d06|上周维护费用超过3000元的设备维护单明细|lb_repair|#select count(*) from r where d @lw and cost>3000
+d07|上周逐条列出维护费用|lb_repair|#select count(*) from r where d @lw
+d08|列出昨天老城分馆的借阅登记|lb_loan|!#select count(*) from l where d @yd and branch='老城分馆'
+f01|上月各分馆的借出册数 >> 逾期费用呢|lb_loan|select branch, sum(fine) from l where d @lm group by branch
+f02|上月借出册数 >> 大学城分馆呢|lb_loan|select sum(copies) from l where d @lm and branch='大学城分馆'
+f03|昨天的借阅登记明细 >> 总馆呢|lb_loan|#select count(*) from l where d @yd and branch='总馆'
+f04|上周总馆的设备维护单明细 >> 维护费用超过2000元的|lb_repair|#select count(*) from r where d @lw and branch='总馆' and cost>2000
+f05|总馆的维护费用合计 >> 老城分馆呢|lb_repair|select sum(cost) from r where d @d30 and branch='老城分馆'
+f06|维护费用大于4600元的维护单，停用时长分别是多少 >> 总馆的呢|lb_repair|#select count(*) from r where d @d30 and cost>4600 and branch='总馆'
+f07|上周报告厅的活动登记明细 >> 展览厅呢|lb_event|#select count(*) from e where d @lw and room_name='展览厅'
+f08|上月维护费用不低于4000元的设备维护单有几张 >> 上周呢|lb_repair|select count(*) from r where d @lw and cost>=4000
+f09|上月各场地名称的到场人次 >> 只看东区|lb_event|select room_name, sum(visits) from e where d @lm and floor_area='东区' group by room_name
+f10|总馆和老城分馆的维护费用合计 >> 停用时长呢|lb_repair|select sum(downtime) from r where d @d30 and branch in ('总馆','老城分馆')
+f11|上周总馆的设备维护单明细 >> 一共多少张|lb_repair|!select count(*) from r where d @lw and branch='总馆'
+f12|电梯的维护费用合计 >> 上月呢|lb_repair|select sum(cost) from r where d @lm and device='电梯'
+f13|维护费用最高是多少 >> 总馆呢|lb_repair|!select max(cost) from r where d @d30 and branch='总馆'
+a01|总馆的维护费用合计是多少|lb_repair|select sum(cost) from r where d @d30 and branch='总馆'
+a02|维护费用最高是多少|lb_repair|!select max(cost) from r where d @d30
+a03|平均借阅天数是多少|lb_loan|select avg(loan_days) from l where d @d30
+a04|总馆的平均维护费用是多少|lb_repair|select avg(cost) from r where d @d30 and branch='总馆'
+a05|维护费用大于4600元的维护单有多少张|lb_repair|select count(*) from r where d @d30 and cost>4600
+x01|上月读者满意度|lb_loan|!
+x02|上月丢失图书的借出册数|lb_loan|!
+x03|上月总馆新读者的借出册数|lb_loan|!
+x04|上月未归还的借出册数|lb_loan|!
+x05|上月维护单的保修期|lb_repair|!
+x06|上月郊区分馆的维护费用|lb_repair|!
+x07|上月收费活动的到场人次|lb_event|!
+x08|上月线上活动的活动经费|lb_event|!
+x09|上月首次借阅的逾期费用|lb_loan|!
+x10|上月维护费用的预算完成率|lb_repair|!

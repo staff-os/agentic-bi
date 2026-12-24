@@ -17,6 +17,7 @@ import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.DatasetPolicy.ColumnMask;
 import io.staffos.query.acl.DatasetPolicy.RowCondition;
 import io.staffos.query.acl.DatasetPolicy.RowRule;
+import io.staffos.query.acl.DatasetPolicy.RuleMode;
 import io.staffos.query.acl.DatasetPolicy.Targets;
 import io.staffos.query.acl.DatasetPolicy.Unmatched;
 import io.staffos.query.result.QueryResult;
@@ -108,6 +109,36 @@ class PermissionPreviewTest {
           assertThat(c.access()).isEqualTo("masked");
           assertThat(c.mask()).isEqualTo("保留前3后4");
         });
+  }
+
+  @Test
+  void explainsRestrictingRulesAndExclusions() {
+    var all = new Targets(true, List.of(), List.of());
+    policy(
+        Unmatched.ALL,
+        Targets.NOBODY,
+        new RowRule(
+            "",
+            "不看直播",
+            all,
+            List.of(new RowCondition("channel", List.of("直播"), null, true)),
+            RuleMode.RESTRICT),
+        new RowRule(
+            "",
+            "按属性排除",
+            all,
+            List.of(new RowCondition("channel", null, "hidden", true)),
+            RuleMode.RESTRICT));
+    assertThat(texts(fx.preview.explain(ROOT, "bob", "ds_trade")))
+        .contains(
+            "没有命中放行规则：看到全部数据",
+            "命中限制规则「不看直播」（适用全员）：渠道 不属于 直播",
+            "命中限制规则「按属性排除」（适用全员）：渠道 不等于用户属性 hidden，但该用户没有这个属性，因此看不到数据",
+            "限制规则在以上范围内逐条收窄，必须全部满足");
+    // 预览和保存后的规则一致：排除和限制都不能在保存时丢失
+    var saved = fx.service.dataset(ROOT, "ds_trade").policy().rules().get(0);
+    assertThat(saved.mode()).isEqualTo(RuleMode.RESTRICT);
+    assertThat(saved.conditions().get(0).excludes()).isTrue();
   }
 
   @Test

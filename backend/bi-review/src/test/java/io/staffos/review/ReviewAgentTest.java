@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.staffos.review.ReviewResult.Credibility;
 import io.staffos.review.ReviewResult.Verdict;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,39 @@ class ReviewAgentTest {
             report(List.of(fact("共 42 单", new Figure("单数", 42, "s1", Map.of(), "n"))), sql));
     assertThat(r.verdict()).isEqualTo(Verdict.PASS);
     assertThat(r.credibility()).isEqualTo(Credibility.MEDIUM);
+  }
+
+  private static Period days(String start, String end) {
+    return new Period(LocalDate.parse(start), LocalDate.parse(end));
+  }
+
+  private static Evidence over(String id, Period period) {
+    return new Evidence(
+        id, "GMV " + id, List.of("gmv"), List.of(Map.of("gmv", 42)), false, "fp", period);
+  }
+
+  @Test
+  void evidenceMustCoverTheDatesAskedFor() {
+    Period week = days("2026-12-07", "2026-12-13");
+    List<Claim> claims = List.of(fact("GMV 42", new Figure("GMV", 42, "a", Map.of(), "gmv")));
+    AnalysisReport report = report(claims, over("a", week), byChannel);
+    assertThat(agent.review(report, week).verdict()).isEqualTo(Verdict.PASS);
+    ReviewResult r = agent.review(report, days("2026-12-01", "2026-12-15"));
+    assertThat(r.verdict()).isEqualTo(Verdict.FAIL);
+    assertThat(r.issues())
+        .extracting(ReviewResult.Issue::problem)
+        .containsExactly("「GMV a」统计的是 2026-12-07 ~ 2026-12-13，问题要求 2026-12-01 ~ 2026-12-15");
+  }
+
+  @Test
+  void withoutDatesAskedForTheEvidenceMustAgree() {
+    Period week = days("2026-12-07", "2026-12-13");
+    List<Claim> claims = List.of(fact("GMV 42", new Figure("GMV", 42, "a", Map.of(), "gmv")));
+    assertThat(agent.review(report(claims, over("a", week), over("b", week))).passed()).isTrue();
+    ReviewResult r =
+        agent.review(report(claims, over("a", week), over("b", days("2026-11-01", "2026-11-30"))));
+    assertThat(r.verdict()).isEqualTo(Verdict.FAIL);
+    assertThat(r.issues().getFirst().problem()).contains("时间范围不一致", "2026-11-01 ~ 2026-11-30");
   }
 
   @Test

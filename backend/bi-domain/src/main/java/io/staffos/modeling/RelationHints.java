@@ -44,7 +44,7 @@ public final class RelationHints {
     if (!scope.isAdmin() && !scope.hasRole(Scope.DATA_STEWARD)) {
       return List.of();
     }
-    SemanticModel model = semantics.current();
+    SemanticModel model = semantics.current(scope);
     List<Hint> out = new ArrayList<>();
     for (String key : datasets) {
       DatasetRecord r = store.find(key).orElse(null);

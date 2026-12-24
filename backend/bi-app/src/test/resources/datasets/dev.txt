@@ -1,0 +1,50 @@
+# 不指定数据集的开发题，可以反复查看和调试。
+# 编号|问题|应使用的数据集|标准答案 SQL。数据集写几个时表示应当反问，并列出这几个。
+@chain
+a01|上月销售金额|ls_sale|select sum(sale_amount) from s where d @lm
+a02|上周采购金额|ls_purchase|select sum(purchase_amount) from p where d @lw
+a03|上月各电商平台的订单金额|ls_online|select platform, sum(order_amount) from o where d @lm group by platform
+a04|上月退款金额最高的3个门店|ls_return|select shop_name, sum(refund_amount) from r where d @lm group by shop_name order by 2 desc limit 3
+b01|上月天猫的优惠金额|ls_online|select sum(discount_amount) from o where d @lm and platform='天猫'
+b02|上月南京门店的优惠金额|ls_sale|select sum(discount_amount) from s where d @lm and city='南京'
+b03|上月各供应商的运费|ls_purchase|select supplier, sum(freight) from p where d @lm group by supplier
+b04|上周各收货省份的运费|ls_online|select province, sum(freight) from o where d @lw group by province
+b05|上月现金收银的优惠金额|ls_sale|select sum(discount_amount) from s where d @lm and cashier='现金'
+b06|上月质量问题的数量|ls_return|select sum(quantity) from r where d @lm and reason='质量问题'
+b07|上月拼多多的数量|ls_online|select sum(quantity) from o where d @lm and platform='拼多多'
+b08|上月宁波恒达的数量|ls_purchase|select sum(quantity) from p where d @lm and supplier='宁波恒达'
+b09|上月各退货原因的数量|ls_return|select reason, sum(quantity) from r where d @lm group by reason
+b10|上月各收银方式的数量|ls_sale|select cashier, sum(quantity) from s where d @lm group by cashier
+c01|门店销售单上月的优惠金额|ls_sale|select sum(discount_amount) from s where d @lm
+c02|网店订单上月的优惠金额|ls_online|select sum(discount_amount) from o where d @lm
+c03|采购到货单上月的运费|ls_purchase|select sum(freight) from p where d @lm
+c04|退货单上月各品类的数量|ls_return|select category, sum(quantity) from r where d @lm group by category
+c05|网店订单上周各品类的数量|ls_online|select category, sum(quantity) from o where d @lw group by category
+x01|上月优惠金额|ls_sale,ls_online|
+x02|上月运费|ls_online,ls_purchase|
+x03|上月数量|ls_sale,ls_online,ls_purchase,ls_return|
+x04|上周各品类的优惠金额|ls_sale,ls_online|
+x05|上月各品类的运费|ls_online,ls_purchase|
+x06|上月保温杯的数量|ls_sale,ls_online,ls_purchase,ls_return|
+x07|上月各门店的数量|ls_sale,ls_return|
+x08|上月南京的数量|ls_sale,ls_return|
+d01|上月退货的数量|ls_return|select sum(quantity) from r where d @lm
+d02|上月采购的运费|ls_purchase|select sum(freight) from p where d @lm
+d03|上月采购的数量|ls_purchase|select sum(quantity) from p where d @lm
+d04|上月各城市退货的数量|ls_return|select city, sum(quantity) from r where d @lm group by city
+d05|上月有多少退货单|ls_return|select count(*) from r where d @lm
+d06|上月退货单数量|ls_return|select count(*) from r where d @lm
+d07|上周网店的优惠金额|ls_online|select sum(discount_amount) from o where d @lw
+d08|从退货单看上月数量最多的3个城市|ls_return|select city, sum(quantity) from r where d @lm group by city order by 2 desc limit 3
+d09|网店订单里上月江苏的数量|ls_online|select sum(quantity) from o where d @lm and province='江苏省'
+d10|上月门店的优惠金额|ls_sale|!select sum(discount_amount) from s where d @lm
+n01|上月没有退货的数量|ls_return|!
+n02|上月采购未到货的数量|ls_purchase|!
+n03|上月退货的优惠金额|ls_return|!
+n04|上月退货数量记录|ls_return|!select sum(quantity) from r where d @lm
+n05|上月网店的采购金额|ls_purchase|!
+n06|上月赠品的数量|ls_sale|!
+n07|上月供应商的优惠金额|ls_purchase|!
+n08|退货单上月的优惠金额|ls_return|!
+n09|上月退货的数量波动大不大|ls_return|!
+n10|上月采购和退货的数量|ls_purchase|!

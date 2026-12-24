@@ -37,36 +37,40 @@
   同时 CI 运行 `codespell`（白名单见 `config/lint/.codespell.ignorewords`，忽略路径见 `config/lint/.codespell.skip`）、`scripts/no-new-violations.mjs` 与 `gitleaks`。
 - **镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](docs/design/container-publishing.md)。
 - 修改消息中心、告警或订阅手动运行时回归 `@inbox-race` 及订阅告警无障碍场景。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
-- 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。
+- 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
 ## 数据源连接
 
 修改 JDBC 连接、会话或目录策略时，按协议在 `JdbcAdapter` 中选择实现，同步和实时键校验须共用目录策略。回归 `JdbcAdapterTest`、`JdbcUrlsTest`、`ConnectionTesterTest` 及下述直连场景。
 
-修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。
+修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。修改节假日或工作日时回归 HolidayCalendarTest、HolidayQuestionTest、HolidayApiTest、holidays.test.ts 和 `@holidays`；节假日安排按租户导入，缺少年份时必须先澄清，不得推测日期。
 
-修改 SQL Server 或 ClickHouse 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。另跑 `DialectContractTest`、`GatewayDialectsTest`、`CompilerSnapshotTest` 和 `RealDatabaseTest`（需要 Docker）。方言名和别名统一经 `DialectId` 解析，未知名称不得默认使用 H2。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。限制和原因见[直连说明](docs/design/direct-sources.md)。
+修改 SQL Server、ClickHouse 或 Oracle 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`VendorDriversTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。另跑 `DialectContractTest`、`GatewayDialectsTest`、`CompilerSnapshotTest` 和 `RealDatabaseTest`（需要 Docker）。方言名和别名统一经 `DialectId` 解析，未知名称不得默认使用 H2。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。Oracle 驱动只能由部署方安装，不得加入仓库或依赖；真实 Oracle 用 `OracleLiveTest` 手动验证。限制和原因见[直连说明](docs/design/direct-sources.md)。
 
 ## 文件导入与经营周报
 
 涉及文件源、周报或语义发布时，回归 `DatasetApiTest`、`OperationsTest` 和 E2E 的 `@operations` 场景。测试使用隔离元数据库和本地 SMTP 替身，避免连接真实收件人。
 
+修改外部快照的分页或增量合并时回归 SnapshotPagesTest、SnapshotMergeTest、MergedSnapshotApiTest、SnapshotRefreshApiTest 和 @snapshot-refresh：不得保存部分数据，不得访问响应中给出的地址，主键为空或重复时必须失败。
+
+修改更新时效或就绪判断时回归 FreshnessRuleTest、FreshnessProbeTest、FreshnessServiceTest、MonitorReadinessTest、ModelingServiceTest、DelayImpactApiTest、freshness.test.ts 和 @freshness。`T+N HH:MM` 的含义不得改变，缺少信息时视为就绪。修改数据质量检查时另跑 QualityServiceTest、QualityApiTest 和 quality.test.ts：只在库内计数，不得取出字段值，通知按连续未通过去重。
+
 修改元数据同步、连接检查或文件导入与版本恢复时，回归 SyncServiceTest、SourceUpkeepApiTest、DataSourceServiceTest、DataSourceApiTest、FileParserTest、DatasetApiTest、SnapshotRefreshApiTest 和 @datasource-upkeep。手动与定时同步共用 `SyncService`，不得绕过影响检查；通知按连续失败去重，不转述数据库原始报错。
 
-修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。MCP 的 plan_attribution 仍只生成待确认计划。
+修改归因计划或问数数据集选择逻辑时，回归 AgentServiceTest、AgentApiTest、PhaseThreeApiTest、@auto-analysis、@plan-isolation 和 @attribution-alert。核对工作台自动执行、主动停止、调整维度后的独立回放、变化不显著时提前结束和无指标数据集。归因工具的时间范围统一由 `ToolCall.range` 还原，相对时间和起止日期只能保留一种，滚动周期缺少 N 时必须报错，不得按 1 计算。新增带数字的分析工具时，证据须填写 `Evidence.period`，供审查核对日期，并回归 ReviewAgentTest。对比期检查统一使用 `Baseline`，缺数据时不得输出变化率结论，修改时回归 BaselineTest 和 @rolling-compare。修改逐层定位时另跑 LayeredDrillTest：只用于可加指标，最多三层，不得据此判定原因。MCP 的 plan_attribution 仍只生成待确认计划。
 
 修改结果缓存、暂存结果或 CSV 导出时，回归 `SharedResultsTest` 和 `SharedResultsApiTest`。缓存命中后用 `ResultStore.share` 为当前用户登记结果，不得放宽 `ResultStore.get` 的所有者校验。
 
-调整行列权限、指标可见性和文件建模时，核查 `DatasetPolicyTest`、`AgentServiceTest`、`DatasetApiTest`、`MetricApiTest` 及浏览器场景 `@metric-access`。
+调整行列权限、指标可见性和文件建模时，核查 `DatasetPolicyTest`、`RowRuleComparisonTest`、`ExportAccessApiTest`、`AgentServiceTest`、`DatasetApiTest`、`MetricApiTest` 及浏览器场景 `@metric-access`。
 
 问数分组、同名维度或计划确认相关改动可使用 `@file-breakdown` 和 `@weekly-confirm` 回归。测试包含两种文件格式、同名维度追问、自动周报与历史回放。
 
 修改模型接入、计划恢复、周报复核和文件更新时，回归 CompatibleLlmClientTest、QuestionParserTest、FollowUpTest、AgentServiceTest、OperationsTest、GovernanceApiTest、DatasetApiTest 和 @operations。模型与邮件使用本地替身，定时刷新使用测试临时目录。
 
-修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 307 题。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
+修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、RatioTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 428 题。按变化排名、两个指标的变化条件和后 N% 另跑 ChangeRankTest 和 `@change-rank`。两个指标相除时另跑 `@question-ratio`，已发布的同公式指标优先于临时计算。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
-修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
+修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。自动选数据集（`DatasetPicker`、`DatasetChoices`）另跑 DatasetChoiceTest、DatasetChoiceApiTest、TenantIsolationTest、datasetChoice.test.ts 和 @dataset-choice：错误执行必须为 0，影子模式须保留原回复，`datasets/holdout.txt` 与 `school.sql` 已冻结。限定一份数据的问数另跑 PinnedDatasetTest 和 TabularQuestionTest，`tables/holdout.txt` 与 `library.sql` 已冻结。单表识别的结果只有在 `TableFollowUp` 能完整还原条件时才可追问。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
 
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
 
@@ -76,7 +80,7 @@
 
 修改看板取数、行数上限或结果缓存时，回归 DashboardRowsTest、DashboardApiTest、MonitorServiceTest、dashboard.test.ts 和 @dashboard-rows。看板按组件上限取整页数据，问数预览行数保持不变。
 
-第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，定时发布使用隔离元数据库和测试时钟。
+第二阶段回归包括 DashboardCodecTest、DashboardCalculationsTest、PhaseTwoApiTest、MetricApiTest、canvas.test.ts 与浏览器 @phase-two。看板计算字段只能从分析带入，统一由 AnalysisCalculations 按查看人权限计算整页数据，不得读取预览行或结果缓存。验证交叉表比率小计时按原口径重算，修改交叉表另跑 DashboardPivotTest 和 MonitorServiceTest：页面 `pivotMatrix` 与后端 `PivotTable` 的行列必须一致，脱敏维度不得排成交叉表。修改计算字段的图表时另跑 calculationCharts.test.ts，前端 `calculationProblem` 与后端 `WidgetCalculations` 的条件必须一致。修改下钻或看板跳转时另跑 DashboardEnhancementsTest、dashboardView.test.ts、dashboardJump.test.ts 和 `viewer-tools.feature`：可下钻的维度只能由服务端按查看人权限给出，查看人打不开的目标看板不得透露名称，没有带入的筛选必须说明。定时发布使用隔离元数据库和测试时钟。
 
 看板发布、草稿或版本历史相关改动回归 DashboardVersionsTest、DashboardVersionApiTest、DashboardVersionMigrationTest 和 @dashboard-versions。历史内容须原样保存（含计算字段），恢复只能写入草稿，不得直接改变已发布内容。`QueryParser` 须继续接受旧协议名 `sq/1`，否则升级前保存的看板无法打开。
 
@@ -98,7 +102,7 @@
 
 第四阶段回归 PhaseFourApiTest、SnapshotRefreshApiTest、EnterpriseTest、PermissionApiTest、OperationsTest、enterprise.test.ts 和 @phase-four。企业推送使用本地接收器，外部驱动按类型隔离，凭据及业务快照不得入库。
 
-修改周报投递渠道、发件箱或周报全文访问时，回归 ReportPushApiTest、EnterpriseTest、OperationsTest、reports.test.ts 和 @report-push。企业消息不得包含摘要以外的周报内容，全文只对创建者、同租户管理员和任务的接收人开放。
+修改周报投递渠道、发件箱或周报全文访问时，回归 ReportPushApiTest、ReportRecipientApiTest、EnterpriseTest、OperationsTest、ReportSchedulerTest、reports.test.ts、@report-push、@report-recipient 和 @report-period。没有记录周期的任务一律按周报处理。企业消息不得包含摘要以外的周报内容。按创建者权限生成的全文只对创建者、同租户管理员和任务的接收人开放。按收件人权限生成的全文只对本人和同租户管理员开放，运行记录、复核列表和错误提示不得向创建者透露收件人的数据。共用机器人只发提醒和链接。
 
 影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
 
@@ -109,3 +113,5 @@
 问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。
 
 账号、登录或单点登录相关改动回归 AuthLoginApiTest、AccountApiTest、LoginGuardTest、LoginAddressTest、SsoApiTest、StaffosAuthenticationFilterTest、accounts.test.ts、sso.test.ts、api.test.ts 与 @accounts。登录失败提示不得透露账号是否存在。停用账号、重置密码须立即使已有会话失效。临时密码只返回一次，不得写入审计或日志（首次启动自动生成的 admin 密码除外）。身份系统只用回环地址上的替身。详见[账号与登录](docs/design/accounts-and-sign-in.md)。
+
+修改语义模型读取、数据集或指标发布、口径评审、可见性判断时，回归 TenantIsolationTest、TenantViewTest、TenantOwnershipTest、ArchitectureTest、ModelingServiceTest、MetricServiceTest、SharedResultsApiTest 和 @metric-access。为用户执行的代码须经 `SemanticRepository.current(scope)` 或 `forTenant` 读取语义模型，不得用无参 `current()`；管理员角色不得跨租户。标识冲突、引用检查和错误提示不得带出其他租户的名称。新增语义对象时同时确定归属。见[租户归属](docs/design/tenant-ownership.md)。

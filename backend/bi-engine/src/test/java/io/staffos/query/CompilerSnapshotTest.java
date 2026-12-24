@@ -46,6 +46,12 @@ class CompilerSnapshotTest {
                   + "'options':{'rollup':'total'}}"
             },
             new String[] {
+              "rolling_days_with_previous_period",
+              "{'metrics':['gmv','pay_cvr'],'dimensions':['area'],"
+                  + "'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']},"
+                  + "'having':{'field':'gmv_pop','op':'lt','value':-0.05}}"
+            },
+            new String[] {
               "drill_across_semi_additive",
               "{'metrics':['gmv','stock_qty'],'dimensions':['area'],"
                   + "'time':{'grain':'month','range':{'relative':'last_n_months','n':2}}}"
@@ -66,11 +72,76 @@ class CompilerSnapshotTest {
                   + "'order_by':[{'field':'gmv_share','desc':true}]}"
             },
             new String[] {
+              "ratio_of_two_metrics",
+              "{'metrics':['refund_amount','gmv'],"
+                  + "'derived':[{'name':'metric_ratio','expr':'ratio(refund_amount, gmv)'}],"
+                  + "'dimensions':['province'],'having':{'field':'metric_ratio','op':'gt','value':0.05},"
+                  + "'time':{'range':{'relative':'last_week'}},"
+                  + "'order_by':[{'field':'metric_ratio','desc':true}],'limit':5}"
+            },
+            new String[] {
+              "change_of_a_share",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_share','expr':'share(gmv)'}],"
+                  + "'dimensions':['channel'],"
+                  + "'having':{'field':'gmv_share_pop_diff','op':'lt','value':-0.01},"
+                  + "'time':{'range':{'relative':'last_n_days','n':30},'compare':['pop']},"
+                  + "'order_by':[{'field':'gmv_share_pop_diff','desc':false}],'limit':3}"
+            },
+            new String[] {
+              "change_of_a_ratio",
+              "{'metrics':['refund_amount','gmv'],"
+                  + "'derived':[{'name':'metric_ratio','expr':'ratio(refund_amount, gmv)'}],"
+                  + "'dimensions':['province'],"
+                  + "'having':{'field':'metric_ratio_wow_diff','op':'gt','value':0},"
+                  + "'time':{'range':{'relative':'last_week'},'compare':['wow']},"
+                  + "'options':{'rollup':'total'}}"
+            },
+            new String[] {
+              "ranked_by_amount_of_change",
+              "{'metrics':['gmv','pay_cvr'],"
+                  + "'derived':[{'name':'gmv_delta','expr':'delta(gmv)'}],"
+                  + "'dimensions':['province'],'having':{'and':[{'field':'gmv_wow','op':'lt','value':0},"
+                  + "{'field':'pay_cvr_wow_diff','op':'gt','value':0}]},"
+                  + "'time':{'range':{'relative':'last_week'},'compare':['wow']},"
+                  + "'order_by':[{'field':'gmv_delta','desc':false}],'limit':5}"
+            },
+            new String[] {
+              "ranked_by_rate_of_change",
+              "{'metrics':['gmv'],'dimensions':['province'],"
+                  + "'having':{'field':'gmv_yoy','op':'gte','value':1},"
+                  + "'time':{'range':{'relative':'last_month'},'compare':['yoy']},"
+                  + "'order_by':[{'field':'gmv_yoy','desc':true}],'limit':10}"
+            },
+            new String[] {
+              "bottom_ranks",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_rank_bottom','expr':'rank_bottom(gmv)'}],"
+                  + "'dimensions':['province'],"
+                  + "'having':{'field':'gmv_rank_bottom','op':'lt','value':0.1},"
+                  + "'time':{'range':{'relative':'last_week'}},"
+                  + "'order_by':[{'field':'gmv','desc':false}]}"
+            },
+            new String[] {
+              "workdays_only",
+              "{'metrics':['gmv','order_cnt'],'dimensions':['province'],"
+                  + "'time':{'range':{'relative':'last_month'},'compare':['mom'],'days':'workday'}}"
+            },
+            new String[] {
+              "days_off_with_last_value",
+              "{'metrics':['stock_qty'],'time':{'grain':'week',"
+                  + "'range':{'relative':'last_n_weeks','n':2},'days':'offday'}}"
+            },
+            new String[] {
+              "holiday_against_last_year",
+              "{'metrics':['gmv'],'derived':[{'name':'gmv_daily','expr':'daily(gmv)'}],"
+                  + "'time':{'range':{'start':'2026-10-01','end':'2026-10-07',"
+                  + "'last_year':{'start':'2025-10-01','end':'2025-10-08'}},'compare':['yoy']}}"
+            },
+            new String[] {
               "explicit_old_caliber",
               "{'metrics':[{'metric':'pay_cvr','caliber':'pay_cvr@v1'}],"
                   + "'time':{'range':{'start':'2026-11-01','end':'2026-11-30'}}}"
             });
-    return Stream.of("h2", "postgres", "mysql", "starrocks", "sqlserver", "clickhouse")
+    return Stream.of("h2", "postgres", "mysql", "starrocks", "sqlserver", "clickhouse", "oracle")
         .flatMap(d -> queries.stream().map(q -> Arguments.of(d, q[0], q[1])));
   }
 

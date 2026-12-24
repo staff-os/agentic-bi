@@ -6,6 +6,8 @@ import io.staffos.agent.tool.MetricParts;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.TimeSpec;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.semantic.model.BusinessEvent;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
@@ -100,7 +102,9 @@ public final class AttributionGraph {
       boolean chosen,
       Predicate<String> drillable) {
     String metric = String.valueOf(vars.get("metric"));
-    String range = String.valueOf(vars.get("range"));
+    TimeSpec time = frame.toQuery().time();
+    TimeRange asked = time == null ? null : time.range();
+    TimeRange range = asked == null ? TimeRange.relative("last_week", null) : asked;
     List<String> planned = new ArrayList<>();
     if (vars.get("dimensions") instanceof List<?> l) {
       l.forEach(d -> planned.add(String.valueOf(d)));

@@ -7,11 +7,13 @@ import { BiDialog } from '../ui'
 
 /** The runs of a schedule, each with how every channel did. */
 export function ReportRuns({
+  me,
   runs,
   messages,
   busy,
   onRetry,
 }: {
+  me: string
   runs: ReportRun[]
   messages: MailStatus[]
   busy: boolean
@@ -53,6 +55,37 @@ export function ReportRuns({
                   ))}
                 </details>
               ))}
+              {run.recipients && run.recipients.length > 0 && (
+                <ul
+                  aria-label="各接收人的结果"
+                  className="m-0 flex list-none flex-col gap-1.5 border-l border-separator p-0 pl-3"
+                >
+                  {run.recipients.map((r) => (
+                    <li key={r.user} className="flex min-w-0 flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="break-words">
+                          {r.user} · {DELIVERY_STATE[r.state]}
+                          {r.detail && ' · ' + r.detail}
+                        </span>
+                        {r.reportId && r.user === me && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onPress={() => setOpen(r.reportId ?? null)}
+                          >
+                            查看我的报告
+                          </Button>
+                        )}
+                      </div>
+                      {messages
+                        .filter((m) => r.reportId && m.reportId === r.reportId)
+                        .map((m) => (
+                          <Message key={m.id} message={m} busy={busy} onRetry={onRetry} />
+                        ))}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </li>
           )
         })}
@@ -82,8 +115,8 @@ function Message({
   return (
     <div className="bi-num mt-1 flex flex-wrap items-center gap-2 text-muted">
       <span>
-        {m.recipient ?? channelLabel(m.channel)} · {shortTime(m.createdAt)} ·{' '}
-        {DELIVERY_STATE[m.state]} · 尝试 {m.attempts} 次 {m.error}{' '}
+        {[channelLabel(m.channel), m.recipient].filter(Boolean).join(' ')} ·{' '}
+        {shortTime(m.createdAt)} · {DELIVERY_STATE[m.state]} · 尝试 {m.attempts} 次 {m.error}{' '}
         {m.sentAt && '对方已接收 ' + shortTime(m.sentAt)}{' '}
         {m.state === 'RETRY' && '下次 ' + shortTime(m.nextAt)}
       </span>
@@ -117,8 +150,8 @@ export function ReportDialog({ id, onClose }: { id: string; onClose: () => void 
   return (
     <BiDialog
       wide
-      title={report?.title ?? '经营周报'}
-      ariaLabel="周报全文"
+      title={report?.title ?? '经营报告'}
+      ariaLabel="报告全文"
       subtitle={
         report ? `${shortTime(report.firedAt)} 生成 · 按 ${report.owner} 的数据权限计算` : undefined
       }

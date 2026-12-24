@@ -24,6 +24,8 @@ import java.util.Set;
  */
 public final class PreviewReader {
 
+  private static final int MAX_TEXT = 4000;
+
   private PreviewReader() {}
 
   /**
@@ -85,7 +87,7 @@ public final class PreviewReader {
         while (rs.next() && rows.size() < limit) {
           List<Object> row = new ArrayList<>(columns.size());
           for (int i = 1; i <= columns.size(); i++) {
-            Object v = rs.getObject(i);
+            Object v = readable(rs.getObject(i));
             MaskPattern m = mask[i];
             row.add(m != null && v != null ? m.apply(v) : value(v));
           }
@@ -103,6 +105,12 @@ public final class PreviewReader {
   static @org.jspecify.annotations.Nullable Object formatValue(
       @org.jspecify.annotations.Nullable Object v) {
     return value(v);
+  }
+
+  /** The start of a long text, which Oracle hands out as a locator. */
+  static @org.jspecify.annotations.Nullable Object readable(
+      @org.jspecify.annotations.Nullable Object v) throws SQLException {
+    return v instanceof java.sql.Clob c ? c.getSubString(1, MAX_TEXT) : v;
   }
 
   private static @org.jspecify.annotations.Nullable Object value(

@@ -7,6 +7,7 @@ import {
   connectionFingerprint,
   emptyForm,
   formFrom,
+  databaseLabel,
   schemaHint,
   storedPasswordFits,
   toDraft,
@@ -387,7 +388,7 @@ function ConnectionForm({
                 {text('port', '端口', { type: 'number' })}
               </div>
             )}
-            {text('database', type.needsHost ? '数据库' : '内存库名称')}
+            {text('database', databaseLabel(type))}
             {type.supportsSchema && text('schema', 'Schema', { hint: schemaHint(type) })}
             <div className="row">
               {text('username', '用户名', { hint: '建议使用只读账号' })}

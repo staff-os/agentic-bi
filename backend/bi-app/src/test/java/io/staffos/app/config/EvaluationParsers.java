@@ -21,8 +21,7 @@ public final class EvaluationParsers {
 
   public static QuestionParser rules(
       ModelCatalog catalog, QueryService queries, Discovery discovery) {
-    return new RoutedParser(
-        catalog, queries, new RuleBasedQuestionParser(queries::today), discovery);
+    return new RoutedParser(catalog, queries, new RuleBasedQuestionParser(queries), discovery);
   }
 
   /** 公开题模型联调只接受回环端口，绝不复用平台凭据。 */
@@ -52,7 +51,7 @@ public final class EvaluationParsers {
         };
     var deployment =
         new io.staffos.agent.nlq.LlmQuestionParser(
-            client, queries, new RuleBasedQuestionParser(queries::today));
+            client, queries, new RuleBasedQuestionParser(queries));
     return new RoutedParser(catalog, queries, deployment, discovery);
   }
 

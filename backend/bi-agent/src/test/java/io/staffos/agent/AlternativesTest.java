@@ -115,6 +115,7 @@ class AlternativesTest {
             null,
             null,
             false,
+            null,
             List.of(),
             io.staffos.agent.nlq.Extra.NONE);
     var advice = advise(frame.toQuery(), frame, model);

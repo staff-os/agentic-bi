@@ -92,7 +92,9 @@ Then(
       timeout: ANSWER_TIMEOUT,
     })
     await expect(this.page.getByRole('region', { name: '审查结论' })).toHaveCount(count)
-    await expect(plans.first().locator('li[data-status="DONE"]')).toHaveCount(5)
+    // 省份和渠道两个维度，再加一步逐层定位；只选渠道时没有可以继续拆的维度。
+    await expect(plans.first().locator('li[data-status="DONE"]')).toHaveCount(6)
+    await expect(plans.first()).toContainText('逐层定位')
     await expect(plans.first()).toContainText('按 省份 拆解')
     for (let i = 1; i < count; i++) {
       const plan = plans.nth(i)

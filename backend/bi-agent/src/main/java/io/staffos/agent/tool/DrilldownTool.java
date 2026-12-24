@@ -35,8 +35,14 @@ public final class DrilldownTool implements AnalysisTool {
   public ToolOutput run(ToolCall call) {
     String metric = call.required("metric");
     String dimension = call.required("dimension");
-    String range = call.param("range", "last_week");
     String compare = call.param("compare", "wow");
+    // 对比期缺数据时，每个取值都像是全部新增，拆解没有意义。
+    if (call.upstream().values().stream()
+        .map(ToolOutput::data)
+        .anyMatch(
+            d -> metric.equals(d.get("metric")) && Boolean.FALSE.equals(d.get("comparable")))) {
+      return new ToolOutput("对比期缺少数据，不拆解变化", null, Map.of(), false);
+    }
     SemanticQuery q =
         new SemanticQuery(
             SemanticQuery.VERSION,
@@ -46,8 +52,7 @@ public final class DrilldownTool implements AnalysisTool {
             List.of(DimensionRef.of(dimension)),
             call.filters(),
             null,
-            new TimeSpec(
-                null, null, TimeSpec.TimeRange.relative(range, null), List.of(compare), null, null),
+            new TimeSpec(null, null, call.range(), List.of(compare), null, null),
             List.of(),
             200,
             null);
@@ -94,12 +99,14 @@ public final class DrilldownTool implements AnalysisTool {
             columns,
             rows,
             false,
-            r.lineage().queryFingerprint());
+            r.lineage().queryFingerprint(),
+            Fmt.period(r.lineage().resolvedTime()));
     Map<String, Object> data = new LinkedHashMap<>();
     data.put("dimension", dimension);
     data.put("column", dimCol);
     data.put("dimensionLabel", dimLabel);
     data.put("points", points);
+    data.put("masked", !r.lineage().maskedFields().isEmpty());
     data.put("format", format);
     data.put("lineage", r.lineage());
     data.put("sql", r.sql());

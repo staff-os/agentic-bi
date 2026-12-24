@@ -9,7 +9,9 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Validates connection settings and builds JDBC URLs from them. Users never type a JDBC URL: every
@@ -21,6 +23,11 @@ public final class JdbcUrls {
   private static final Pattern HOST =
       Pattern.compile("^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?$");
   private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9_$-]{1,64}$");
+
+  /** Oracle service names usually carry a domain, e.g. {@code orclpdb1.example.com}. */
+  private static final Pattern SERVICE =
+      Pattern.compile("^[A-Za-z0-9_$](?:[A-Za-z0-9_$.-]{0,126}[A-Za-z0-9_$])?$");
+
   private static final Pattern PARAM_VALUE = Pattern.compile("^[A-Za-z0-9_./:+-]{0,128}$");
   private static final int MAX_USER = 128;
   private static final int MAX_TIMEOUT = 120;
@@ -64,10 +71,7 @@ public final class JdbcUrls {
         throw invalid("sslMode", type.label() + " 只支持“必须加密”或“不加密”");
       }
     }
-    String database = s.database();
-    if (database == null || !NAME.matcher(database).matches()) {
-      throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
-    }
+    JdbcAdapter.of(type).options().validateDatabase(s.database());
     String schema = s.schema();
     if (schema != null && !NAME.matcher(schema).matches()) {
       throw invalid("schema", "Schema 只能包含字母、数字、下划线、$ 和 -，最长 64 位");
@@ -99,6 +103,68 @@ public final class JdbcUrls {
   /** The JDBC URL for validated settings. */
   public static String url(DataSourceType type, ConnectionSettings s) {
     return JdbcAdapter.of(type).url(s);
+  }
+
+  /** 服务名格式与驱动属性由连接策略指定，账号和口令统一单独传递。 */
+  enum Options {
+    STANDARD {
+      @Override
+      void validateDatabase(@Nullable String database) {
+        if (database == null || !NAME.matcher(database).matches()) {
+          throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
+        }
+      }
+    },
+    ORACLE {
+      @Override
+      void validateDatabase(@Nullable String database) {
+        if (database == null || !SERVICE.matcher(database).matches()) {
+          throw invalid("database", "服务名只能包含字母、数字、下划线、$、点和 -，最长 128 位");
+        }
+      }
+
+      @Override
+      void configure(Properties p, ConnectionSettings s) {
+        // 只允许白名单内的自定义项，固定加密、超时和类型转换设置优先。
+        p.putAll(s.params());
+        p.putIfAbsent("defaultRowPrefetch", "200");
+        String encryption = oracleEncryption(s.sslMode());
+        p.setProperty("oracle.net.encryption_client", encryption);
+        p.setProperty("oracle.net.crypto_checksum_client", encryption);
+        p.setProperty("oracle.net.CONNECT_TIMEOUT", String.valueOf(s.timeoutSeconds() * 1000));
+        p.setProperty("v$session.program", "bi-platform");
+        p.setProperty("oracle.jdbc.J2EE13Compliant", "true");
+        p.setProperty("fixedString", "true");
+      }
+    };
+
+    abstract void validateDatabase(@Nullable String database);
+
+    void configure(Properties p, ConnectionSettings s) {
+      // 其余协议通过连接地址传递参数。
+    }
+  }
+
+  /** What the driver takes beside the URL, the account included. */
+  public static Properties properties(
+      DataSourceType type, ConnectionSettings s, @Nullable String password) {
+    Properties p = new Properties();
+    JdbcAdapter.of(type).options().configure(p, s);
+    p.setProperty("user", s.user());
+    p.setProperty("password", password == null ? "" : password);
+    return p;
+  }
+
+  /** Oracle's own network encryption, which needs no certificate on either side. */
+  private static String oracleEncryption(@Nullable SslMode mode) {
+    if (mode == null) {
+      return "REQUESTED";
+    }
+    return switch (mode) {
+      case DISABLED -> "REJECTED";
+      case PREFERRED -> "REQUESTED";
+      case REQUIRED -> "REQUIRED";
+    };
   }
 
   static String mysql(ConnectionSettings s) {

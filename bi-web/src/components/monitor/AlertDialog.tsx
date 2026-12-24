@@ -289,6 +289,20 @@ export function AlertDialog({
             />
           </div>
         </fieldset>
+        <fieldset>
+          <legend>自动分析</legend>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={form.analyze}
+              onChange={(e) => set({ analyze: e.target.checked })}
+            />
+            触发后自动分析原因
+          </label>
+          <p className="muted small">
+            按每位收件人的数据权限分析，结论通过审查后写入告警。每人每天次数有限，超出后只发原告警。
+          </p>
+        </fieldset>
         <ReadinessFields value={form.readiness} onChange={(readiness) => set({ readiness })} />
         <div className="trial">
           <button type="button" disabled={busy} onClick={() => void runTrial()}>

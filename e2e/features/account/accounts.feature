@@ -56,3 +56,20 @@ Feature: Built-in accounts and signing in
     Then I should still be signed in
     And the address should be "/?dashboard=missing-e2e"
     And I should not be offered to change my password
+
+  @sso @permissions
+  Scenario: A company group makes its people members of a user group
+    Given the company identity provider is running
+    And I am signed in as "ada"
+    When I open the "数据权限" tab
+    And I open the permission tab "用户与用户组"
+    And I create the user group "华南同步" for the company group "/销售/华南" with the attribute "area" = "华南"
+    Then I should be told "已保存用户组「华南同步」"
+    Given I open the shared address "/" without being signed in
+    When I sign in with the company account as "e2e.synced" named "同步用户"
+    Then I should still be signed in
+    Given I am signed in as "ada"
+    When I open the "数据权限" tab
+    And I open the permission tab "用户与用户组"
+    Then the user "e2e.synced" should have "area：华南" from "用户组"
+    And the user "e2e.synced" should be synced into "华南同步"

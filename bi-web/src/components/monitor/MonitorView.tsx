@@ -18,7 +18,10 @@ import type { Catalog } from '../../lib/types'
 import { EmptyState, PageHeader, StatusChip } from '../ui'
 import { ReportSchedules, MonitorMail } from './ReportSchedules'
 import { AlertDialog } from './AlertDialog'
+import { IncidentList } from './IncidentList'
 import { SubscribeDialog } from './SubscribeDialog'
+
+type MonitorTab = ItemKind | 'REPORT' | 'INCIDENT'
 
 type Dialog =
   | { kind: 'alert'; item?: MonitorItemView }
@@ -29,18 +32,21 @@ type Dialog =
 export function MonitorView({
   me,
   focus,
+  incident = null,
   onOpenDashboard,
   onRan,
 }: {
   me: string
   /** An item to show first, e.g. from a message's 查看告警规则. */
   focus: string | null
+  /** An anomaly to show first, from a message's 跟踪处理. */
+  incident?: string | null
   onOpenDashboard: (id: string) => void
   /** Called after a run, which may have put messages in the caller's inbox. */
   onRan: () => void
 }) {
   const [items, setItems] = useState<MonitorItemView[] | null>(null)
-  const [kind, setKind] = useState<ItemKind | 'REPORT'>('ALERT')
+  const [kind, setKind] = useState<MonitorTab>(incident ? 'INCIDENT' : 'ALERT')
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [canCreate, setCanCreate] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -148,6 +154,7 @@ export function MonitorView({
         subtitle="按周期自动推送看板摘要，或在核心指标触及阈值时及时预警。"
         actions={
           kind !== 'REPORT' &&
+          kind !== 'INCIDENT' &&
           canCreate &&
           catalog && (
             <Button
@@ -172,9 +179,10 @@ export function MonitorView({
         {(
           [
             ['ALERT', '告警'],
+            ['INCIDENT', '异常跟踪'],
             ['SUBSCRIPTION', '订阅'],
-            ['REPORT', '经营周报'],
-          ] as [ItemKind | 'REPORT', string][]
+            ['REPORT', '经营报告'],
+          ] as [MonitorTab, string][]
         ).map(([k, label]) => (
           <button
             type="button"
@@ -189,13 +197,18 @@ export function MonitorView({
             }`}
           >
             {label}
-            {k !== 'REPORT' && items && ` ${items.filter((i) => i.kind === k).length}`}
+            {k !== 'REPORT' &&
+              k !== 'INCIDENT' &&
+              items &&
+              ` ${items.filter((i) => i.kind === k).length}`}
           </button>
         ))}
       </div>
 
       {kind === 'REPORT' ? (
         <ReportSchedules me={me} catalog={canCreate ? catalog : null} />
+      ) : kind === 'INCIDENT' ? (
+        <IncidentList focus={incident} />
       ) : (
         <>
           {notice && (

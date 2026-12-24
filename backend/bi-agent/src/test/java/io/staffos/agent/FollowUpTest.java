@@ -91,6 +91,23 @@ class FollowUpTest {
     assertThat(then(trend, "只看直播").frame().grain()).isEqualTo("week");
   }
 
+  /** 换时间后，环比跟着换成新时间的上一期。 */
+  @Test
+  void rollingPeriodsCompareWithThePeriodBefore() {
+    assertThat(ask("近30天GMV环比").compare()).isEqualTo("pop");
+    assertThat(ask("最近两周GMV涨了多少").compare()).isEqualTo("pop");
+    assertThat(ask("近3个月GMV环比").compare()).isEqualTo("pop");
+    assertThat(ask("近30天GMV同比").compare()).isEqualTo("yoy");
+    assertThat(ask("近30天GMV周环比").compare()).isEqualTo("wow");
+    assertThat(ask("近一周GMV环比").compare()).isEqualTo("wow");
+    assertThat(then(ask("上周GMV环比"), "近30天呢").frame().compare()).isEqualTo("pop");
+    assertThat(then(ask("近30天GMV环比"), "上周呢").frame().compare()).isEqualTo("wow");
+    assertThat(then(ask("近30天GMV"), "看环比").frame().compare()).isEqualTo("pop");
+    assertThat(FrameText.conditions(ask("近30天GMV周环比"), model))
+        .extracting(FrameText.Condition::label)
+        .containsExactly("GMV", "近30天", "周环比");
+  }
+
   @Test
   void aCompleteQuestionStartsOver() {
     QuestionFrame byArea = ask("上周各大区GMV");
@@ -143,7 +160,13 @@ class FollowUpTest {
         "去年GMV同比",
         "上周直播渠道GMV和订单数",
         "近3个月退款金额月趋势",
-        "昨天各渠道订单数后2名"
+        "昨天各渠道订单数后2名",
+        "近30天GMV环比",
+        "近30天GMV周环比",
+        "近30天GMV日环比",
+        "近30天各省份GMV环比下降超过5%",
+        "近30天各省份GMV周环比下降超过5%",
+        "近1周GMV环比"
       })
   void standaloneQuestionsReadBackTheSame(String question) {
     QuestionFrame f = ask(question);

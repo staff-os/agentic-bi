@@ -17,6 +17,7 @@ import {
   panelFields,
   pickActions,
   pivot,
+  pivotRows,
   rangeKey,
   rangeLabel,
   recommend,
@@ -450,9 +451,10 @@ describe('charts', () => {
     expect(widgetChart('pie', layout({ rows: ['area'] })).note).toBe(
       '看板暂不支持饼图，将以柱状图显示',
     )
-    expect(widgetChart('pivot', layout({ column: 'channel' })).note).toBe(
-      '看板暂不支持交叉表，将以表格显示',
-    )
+    expect(widgetChart('pivot', layout({ column: 'channel' }))).toMatchObject({
+      spec: { type: 'pivot' },
+      note: null,
+    })
     expect(widgetChart('hbar', layout()).spec.type).toBe('bar')
     expect(widgetChart('stacked', layout()).spec.type).toBe('bar')
     expect(widgetChart('kpi', layout()).note).toBeNull()
@@ -462,6 +464,15 @@ describe('charts', () => {
     const calculated = widgetChart('bar', layout({ rows: ['area'], calculations: [share] }))
     expect(calculated.spec.type).toBe('table')
     expect(calculated.note).toContain('以表格显示')
+    const running = { label: '累计', metric: 'gmv', op: 'running', by: [] }
+    const daily = layout({ time: { grain: 'day' }, calculations: [running] })
+    expect(widgetChart('line', daily)).toMatchObject({ spec: { type: 'line' }, note: null })
+    expect(widgetChart('line', { ...daily, sort: { by: 'gmv', desc: true } }).spec.type).toBe(
+      'table',
+    )
+    const rank = layout({ rows: ['area'], calculations: [{ ...running, op: 'rank' }] })
+    expect(widgetChart('hbar', rank)).toMatchObject({ spec: { type: 'bar' }, note: null })
+    expect(recommend(rank, null, fields)).toBe('hbar')
     const name = (k: string) => (k === 'gmv' ? 'GMV' : '大区')
     expect(describeCalculation(share, name)).toBe('GMV · 组内占比 · 大区 / 时间')
     expect(describeCalculation({ ...share, op: 'other', by: [] }, name)).toBe('GMV · other · 全部')
@@ -501,11 +512,11 @@ describe('tables', () => {
       { area: '华东', channel: '搜索', gmv: 2 },
       { area: '华南', channel: '搜索', gmv: 3 },
     ])
-    const p = pivot(r, l)
-    expect(p?.keys.map((k) => k.name)).toEqual(['area'])
-    expect(p?.values).toEqual(['直播', '搜索'])
-    expect(p?.metrics.map((m) => m.name)).toEqual(['gmv', 'pay_cvr'])
-    expect(p?.lines).toEqual([
+    const p = pivot(r, pivotRows(l), 'channel')
+    expect(p.keys.map((k) => k.name)).toEqual(['area'])
+    expect(p.values).toEqual(['直播', '搜索'])
+    expect(p.metrics.map((m) => m.name)).toEqual(['gmv', 'pay_cvr'])
+    expect(p.lines).toEqual([
       {
         key: ['华东'],
         cells: [
@@ -521,15 +532,25 @@ describe('tables', () => {
         ],
       },
     ])
-    expect(p?.cut).toBe(false)
-    expect(pivot(r, layout())).toBeNull()
+    expect(p.cut).toBe(false)
+    expect(p.clash).toBe(false)
+    // 脱敏后两个渠道都显示为 **，同一格会互相覆盖。
+    const masked = result([
+      { area: '华东', channel: '**', gmv: 1 },
+      { area: '华东', channel: '**', gmv: 2 },
+    ])
+    expect(pivot(masked, ['area'], 'channel').clash).toBe(true)
+    expect(pivotRows(layout({ rows: ['area'], time: { grain: 'week' } }))).toEqual([
+      'area',
+      'period',
+    ])
     const wide = result(
       Array.from({ length: 51 }, (_, i) => ({ area: 'a', channel: `c${i}`, gmv: i })),
     )
-    const cut = pivot(wide, layout({ rows: [], column: 'channel', time: { grain: 'week' } }))
-    expect(cut?.values).toHaveLength(50)
-    expect(cut?.cut).toBe(true)
-    expect(cut?.keys).toEqual([])
+    const cut = pivot(wide, ['period'], 'channel')
+    expect(cut.values).toHaveLength(50)
+    expect(cut.cut).toBe(true)
+    expect(cut.keys).toEqual([])
   })
 })
 

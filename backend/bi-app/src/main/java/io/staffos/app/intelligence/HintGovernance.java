@@ -144,7 +144,7 @@ public class HintGovernance {
 
   SharedSemantics.View catalog(Scope scope) {
     models.refresh();
-    var shared = models.view();
+    var shared = models.view().forTenant(scope.tenant());
     // 基础目录由部署共享，自建和文件数据集须明确属于当前租户或被标记为共享。
     var allowed = new HashSet<String>();
     shared.base().datasets().forEach(ds -> allowed.add(ds.key()));

@@ -51,13 +51,17 @@ final class TableReasoner {
       List<EntityCandidates.Match> entities,
       List<Constraint> conditions) {}
 
+  /**
+   * @param ruled 常规解析的结果。规则能完整读懂时不交给模型，模型只选列，不认识时间和排名
+   */
   static Optional<ParseOutcome> resolve(
       String q,
       SemanticModel model,
       Scope scope,
       String dataset,
       LlmClient llm,
-      QueryService queries) {
+      QueryService queries,
+      ParseOutcome ruled) {
     var ds = model.dataset(dataset).orElse(null);
     if (ds == null) {
       return Optional.empty();
@@ -66,18 +70,22 @@ final class TableReasoner {
     if (dict == null || dict.columns().size() > 80) {
       return Optional.empty();
     }
+    var strict = TableIntent.check(q, model, scope, Turn.NEW, List.of(dataset), ruled);
+    if (strict instanceof ParseOutcome.Understood general && !"table".equals(general.source())) {
+      return Optional.of(general);
+    }
     try {
       String text = TableVocabulary.normalize(q);
       if (TableEvidence.confirmBoundary(text)) {
         return Optional.of(
-            new ParseOutcome.Clarify("请明确边界是否包含等号，例如“大于”或“大于等于”。", "replace", q, List.of()));
+            new ParseOutcome.Clarify("请明确边界是否包含等号，例如“大于”或“大于等于”。", "replace", q, List.of())
+                .because(Unclear.NESTED));
       }
       var entities = EntityCandidates.find(text, dict);
       if (entities.stream().map(e -> e.column().field()).distinct().count() > 1
           && OR.matcher(text).find()) {
         return Optional.of(clarify(q));
       }
-      var strict = TableIntent.check(q, model, scope, Turn.NEW, List.of(dataset), clarify(q));
       if (!text.matches(".*总(播放量|销售量|销售额|访问量|票房).*")
           && strict instanceof ParseOutcome.Understood exact
           && entities.stream().allMatch(EntityCandidates.Match::exact)) {
@@ -102,7 +110,11 @@ final class TableReasoner {
       }
       return Optional.of(outcome);
     } catch (RuntimeException ignored) {
-      return Optional.of(clarify(q));
+      // 模型没有给出可核对的结果时，规则能指出没读懂的词就照着问。
+      return Optional.of(
+          strict instanceof ParseOutcome.Clarify c && c.reason() != null
+              ? c.because(Unclear.MODEL)
+              : clarify(q));
     }
   }
 
@@ -115,7 +127,7 @@ final class TableReasoner {
       Scope scope) {
     var issue = TableExecutionCheck.issue(q, model, scope, dataset, answer.query());
     if (issue.isPresent()) {
-      return new ParseOutcome.Clarify(issue.get(), "replace", q, List.of());
+      return new ParseOutcome.Clarify(issue.get(), "replace", q, List.of()).because(Unclear.VALUE);
     }
     queries.compile(answer.query(), model, scope);
     return answer;
@@ -280,6 +292,7 @@ final class TableReasoner {
   }
 
   private static ParseOutcome clarify(String q) {
-    return new ParseOutcome.Clarify("未能核实所有实体、条件和统计口径，请写明对象全称、字段及比较范围。", "replace", q, List.of());
+    return new ParseOutcome.Clarify("未能核实所有实体、条件和统计口径，请写明对象全称、字段及比较范围。", "replace", q, List.of())
+        .because(Unclear.MODEL);
   }
 }

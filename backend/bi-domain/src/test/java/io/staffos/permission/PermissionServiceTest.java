@@ -60,6 +60,57 @@ class PermissionServiceTest {
     return fx.service.createGroup(ROOT, new GroupInput(name, null, members, attrs, null));
   }
 
+  @Test
+  void temporaryAccessEndsByTheClockAlone() {
+    var root = group("华南支援", List.of(), Map.of("area", List.of("华南")));
+    var child =
+        fx.service.createGroup(
+            ROOT, new GroupInput("支援一队", null, List.of(), Map.of(), null, root.id()));
+    var before = fx.directory.resolve(ALICE);
+    assertThat(column(ALICE, "area")).containsExactly("华东");
+    var granted = fx.service.grantTemporary(ROOT, child.id(), "alice", 7);
+    assertThat(granted.endsAt()).isEqualTo(fx.clock.now.plus(Duration.ofDays(7)));
+    // 上级部门的属性随临时加入的下级部门一起生效
+    assertThat(column(ALICE, "area")).containsExactlyInAnyOrder("华东", "华南");
+    assertThat(fx.service.user(ROOT, "alice").temporary()).containsExactly(granted);
+
+    fx.clock.now = granted.endsAt().minusMillis(1);
+    assertThat(column(ALICE, "area")).containsExactlyInAnyOrder("华东", "华南");
+    // 不重新读取存储，只有时间走到到期时刻
+    int reads = fx.store.revisionReads;
+    fx.clock.now = granted.endsAt();
+    assertThat(fx.directory.resolve(ALICE).permissionFingerprint())
+        .isEqualTo(before.permissionFingerprint());
+    assertThat(fx.store.revisionReads).isEqualTo(reads);
+    assertThat(column(ALICE, "area")).containsExactly("华东");
+    assertThat(fx.service.user(ROOT, "alice").temporary()).isEmpty();
+  }
+
+  @Test
+  void renewalExtendsFromTheCurrentEndAndRevocationIsImmediate() {
+    var g = group("华南支援", List.of(), Map.of("area", List.of("华南")));
+    var first = fx.service.grantTemporary(ROOT, g.id(), "alice", 7);
+    fx.clock.now = fx.clock.now.plus(Duration.ofDays(5));
+    var renewed = fx.service.grantTemporary(ROOT, g.id(), "alice", 30);
+    assertThat(renewed.startsAt()).isEqualTo(first.startsAt());
+    assertThat(renewed.endsAt()).isEqualTo(first.endsAt().plus(Duration.ofDays(30)));
+    fails(
+        () -> fx.service.grantTemporary(ROOT, g.id(), "alice", 365),
+        ErrorCode.INVALID_REQUEST,
+        "365 天以后");
+    fails(
+        () -> fx.service.grantTemporary(ROOT, g.id(), "alice", 0),
+        ErrorCode.INVALID_REQUEST,
+        "1 到 365 天");
+    fails(
+        () -> fx.service.grantTemporary(ALICE, g.id(), "alice", 7),
+        ErrorCode.PERMISSION_DENIED,
+        "管理员");
+    fx.service.revokeTemporary(ROOT, g.id(), "alice");
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    fails(() -> fx.service.revokeTemporary(ROOT, g.id(), "alice"), ErrorCode.NOT_FOUND, "已收回");
+  }
+
   private static DatasetPolicy rules(Unmatched unmatched, RowRule... rules) {
     return new DatasetPolicy(true, unmatched, Targets.NOBODY, List.of(rules), List.of());
   }
@@ -353,6 +404,46 @@ class PermissionServiceTest {
     fails(() -> fx.service.dataset(ROOT, "nope"), ErrorCode.NOT_FOUND, "nope");
   }
 
+  private static GroupInput synced(String name, List<String> external) {
+    return new GroupInput(
+        name, null, List.of(), Map.of("area", List.of("华南")), null, null, external);
+  }
+
+  @Test
+  void companyGroupsMakeMembersUntilTheNextSignInSaysOtherwise() {
+    UserGroup g = fx.service.createGroup(ROOT, synced("华南区", List.of(" /销售/华南 ", "/销售/华南")));
+    assertThat(g.externalGroups()).containsExactly("/销售/华南");
+    String tenant = PermissionFixture.TENANT;
+    long before = fx.directory.revision(tenant);
+    // 没有对应关系的企业用户组不影响权限，也不推进版本
+    fx.directory.record(tenant, "alice", List.of("/其他"));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    assertThat(fx.directory.revision(tenant)).isEqualTo(before);
+
+    fx.directory.record(tenant, "alice", List.of("/其他", "/销售/华南"));
+    assertThat(fx.directory.resolve(ALICE).groups()).containsExactly(g.id());
+    assertThat(fx.directory.resolve(ALICE).attribute("area")).contains("华南");
+    assertThat(fx.directory.revision(tenant)).isGreaterThan(before);
+    assertThat(fx.service.user(ROOT, "alice").synced()).containsExactly(g.id());
+    assertThat(fx.service.user(ROOT, "bob").synced()).isEmpty();
+
+    // 未提交对应关系的修改保留原值，提交空列表才会清除
+    UserGroup renamed =
+        fx.service.updateGroup(
+            ROOT, g.id(), g.version(), new GroupInput("华南", null, List.of(), g.attrs(), null));
+    assertThat(renamed.externalGroups()).containsExactly("/销售/华南");
+
+    fx.directory.record(tenant, "alice", List.of("/其他"));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    // 之后才建立的对应关系，按最近一次登录的记录立即生效
+    UserGroup other = fx.service.createGroup(ROOT, synced("其他组", List.of("/其他")));
+    assertThat(fx.directory.resolve(ALICE).groups()).containsExactly(other.id());
+    fx.service.updateGroup(ROOT, other.id(), other.version(), synced("其他组", List.of()));
+    assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
+    assertThatThrownBy(() -> fx.service.createGroup(ROOT, synced("长", List.of("x".repeat(257)))))
+        .hasMessageContaining("企业用户组名称");
+  }
+
   @Test
   void otherInstancesChangesShowAfterTheRecheckDelay() {
     assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
@@ -368,7 +459,8 @@ class PermissionServiceTest {
             1,
             "root",
             fx.clock.instant(),
-            null));
+            null,
+            List.of()));
     fx.store.bump(PermissionFixture.TENANT);
     assertThat(fx.directory.resolve(ALICE).groups()).isEmpty();
     int reads = fx.store.revisionReads;

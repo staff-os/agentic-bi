@@ -28,6 +28,13 @@ class DialectContractTest {
   }
 
   @Test
+  void oracleLimitsRowsItsOwnWay() {
+    assertThat(SpecCompiler.dialect(DataSourceType.ORACLE)).isEqualTo("oracle");
+    assertThat(CalcRenderer.of("oracle").length("x")).isEqualTo("LENGTH(x)");
+    assertThat(CalcRenderer.of("oracle").limit(7)).isEqualTo(" FETCH FIRST 7 ROWS ONLY");
+  }
+
+  @Test
   void canonicalNamesAndAliases() {
     assertThat(CalcRenderer.of("PostgreSQL")).isSameAs(CalcRenderer.of("postgres"));
     assertThat(CalcRenderer.of("DORIS")).isSameAs(CalcRenderer.of("starrocks"));

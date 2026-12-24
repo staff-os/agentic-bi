@@ -1,6 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import { departmentTree, type AccessRequest, type UserGroup } from '../../lib/permissions'
+import {
+  ACCESS_DAYS,
+  accessTerm,
+  departmentTree,
+  type AccessRequest,
+  type GroupOption,
+  type UserGroup,
+} from '../../lib/permissions'
 import { BiSelect } from '../ui'
 
 const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }
@@ -8,14 +15,23 @@ const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳�
 export function AccessPanel({
   groups,
   onChanged,
+  preset,
 }: {
   groups?: UserGroup[]
   onChanged?: () => void
+  /** 打开时直接展开，并选中这个用户组 */
+  preset?: string
 }) {
   const review = !!groups
+  const panel = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (preset) panel.current?.scrollIntoView({ block: 'start' })
+  }, [preset])
   const [requests, setRequests] = useState<AccessRequest[]>([])
-  const [options, setOptions] = useState<{ id: string; name: string }[]>([])
-  const [group, setGroup] = useState('')
+  const [options, setOptions] = useState<GroupOption[]>([])
+  const [group, setGroup] = useState(preset ?? '')
+  const [days, setDays] = useState('30')
+  const current = options.find((o) => o.id === group)?.endsAt
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -43,7 +59,9 @@ export function AccessPanel({
   }
   return (
     <details
+      ref={panel}
       className="bi-access-panel my-3 rounded-xl border border-separator bg-surface p-4"
+      open={preset ? true : undefined}
       onToggle={(e) => {
         if (e.currentTarget.open) void run()
       }}
@@ -57,7 +75,7 @@ export function AccessPanel({
             className="flex flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault()
-              void run(() => api.permissions.apply(group, reason))
+              void run(() => api.permissions.apply(group, reason, days ? Number(days) : null))
             }}
           >
             <div className="bi-form-grid-2">
@@ -73,6 +91,26 @@ export function AccessPanel({
                   {options.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}
+                      {g.endsAt ? '（续期）' : ''}
+                    </option>
+                  ))}
+                </BiSelect>
+                {current && (
+                  <p className="text-xs text-muted">
+                    当前权限到 {new Date(current).toLocaleString()}，续期从这个时间起顺延
+                  </p>
+                )}
+              </div>
+              <div className="field">
+                <label htmlFor="requested-days">期限</label>
+                <BiSelect
+                  id="requested-days"
+                  value={days}
+                  onChange={(e) => setDays(e.target.value)}
+                >
+                  {ACCESS_DAYS.map((d) => (
+                    <option key={d.label} value={d.value}>
+                      {d.label}
                     </option>
                   ))}
                 </BiSelect>
@@ -124,7 +162,8 @@ export function AccessPanel({
                 </strong>
                 <p>{req.reason}</p>
                 <p className="text-xs text-muted">
-                  {new Date(req.createdAt).toLocaleString()} · {labels[req.state]} {req.reviewer}
+                  {new Date(req.createdAt).toLocaleString()} · {accessTerm(req)} ·{' '}
+                  {labels[req.state]} {req.reviewer}
                 </p>
               </div>
               {review && req.state === 'PENDING' && (

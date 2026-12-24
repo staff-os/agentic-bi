@@ -70,6 +70,10 @@ class InputTests(unittest.TestCase):
             ("source_id", "0"),
             ("question", "上周 GMV"),
             ("question", "历史用例"),
+            ("question", "上月实付金额"),
+            ("question", "上周配件费一共多少？"),
+            ("question", "昨天发了多少运单"),
+            ("question", "上周按大区、渠道拆开"),
         ):
             with self.subTest(column=column, word=word):
                 row = dict(questions[-1], **{column: word})
@@ -139,6 +143,15 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual(report["accuracy"], 0.25)
         self.assertIsNone(report["wrong_execution_rate"])
         self.assertEqual(report["wrong_rate_bounds"], [0.25, 0.75])
+
+    def test_top_rows_are_complete(self):
+        self.query["limit"] = 2
+        self.query["order_by"] = [{"field": "pay", "desc": False}]
+        result = self.response["payload"]["result"]
+        result.update(rows=self.rows, truncated=True)
+        self.assertEqual(score(self.gold, [self.response]), "正确")
+        self.query["limit"] = 3
+        self.assertEqual(score(self.gold, [self.response]), "待复核")
 
     def test_clarification(self):
         actual = [dict(type="clarification", payload=dict(options=[{"label": "金额"}]))]

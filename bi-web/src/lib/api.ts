@@ -1,5 +1,8 @@
 import { accountsApi } from './accounts'
 import { hintApi } from './hints'
+import type { ChoiceView } from './datasetChoice'
+import type { Mode } from './hints'
+import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
 import type {
   EmbeddingView,
@@ -29,7 +32,8 @@ import type {
   SaveAnalysis,
 } from './analysis'
 import { fileNameOf } from './dashboardView'
-import type { DatasetFreshness, SyncScheduleView, SyncTiming } from './freshness'
+import type { DatasetQuality, QualityRule, QualitySummary } from './quality'
+import type { DatasetFreshness, DelayImpact, SyncScheduleView, SyncTiming } from './freshness'
 import type {
   AtomicDatasetOption,
   CaliberChange,
@@ -63,11 +67,13 @@ import type {
   DatasetPermissionSummary,
   DatasetPermissions,
   DatasetPolicy,
+  ExportSetting,
   GroupInput,
   PermissionExplanation,
   PermissionUser,
   PolicyRecord,
   PreviewRequest,
+  Targets,
   UserGroup,
 } from './permissions'
 import type {
@@ -109,6 +115,8 @@ import type {
   Recipient,
   AlertSpec,
   Trial,
+  Handling,
+  Incident,
 } from './monitor'
 import type {
   Catalog,
@@ -255,6 +263,23 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+  },
+  datasetChoice: {
+    get: () => call<ChoiceView>('/api/v1/semantic/dataset-choice'),
+    change: (revision: number, mode: Mode) =>
+      call<ChoiceView>('/api/v1/semantic/dataset-choice', {
+        method: 'PUT',
+        body: JSON.stringify({ revision, mode }),
+      }),
+  },
+  holidays: {
+    get: () => call<HolidayView>('/api/v1/holidays'),
+    save: (year: number, days: string) =>
+      call<HolidayView>(`/api/v1/holidays/${year}`, {
+        method: 'PUT',
+        body: JSON.stringify({ days }),
+      }),
+    remove: (year: number) => call<HolidayView>(`/api/v1/holidays/${year}`, { method: 'DELETE' }),
   },
   embedding: {
     get: () => call<EmbeddingView>(modelPath + '/embedding'),
@@ -430,6 +455,7 @@ export const api = {
   schedules: scheduleApi(),
   datasets: datasetApi(),
   freshness: freshnessApi(),
+  quality: qualityApi(),
   metrics: metricApi(),
   dashboards: dashboardApi(),
   analysis: analysisApi(),
@@ -457,6 +483,8 @@ function query(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : ''
 }
 
+export type ReportPeriod = 'day' | 'week' | 'month'
+export type ReportBasis = 'recipient' | 'owner'
 export interface Schedule {
   id: string
   name: string
@@ -467,9 +495,23 @@ export interface Schedule {
   recipients: string[]
   /** Where the report goes: email and the enterprise channels. */
   channels: ChannelKey[]
-  /** Users who get the enterprise messages. */
+  /** Users who get their own report, or the enterprise messages about the creator's. */
   members: string[]
-  variables: { metrics: string[]; dimensions: string[]; title: string; template: string }
+  /** Whose data permissions the numbers use. */
+  basis: ReportBasis
+  /** Addresses without an account that an administrator still has to approve. */
+  unapproved: string[]
+  canApprove: boolean
+  variables: {
+    metrics: string[]
+    dimensions: string[]
+    title: string
+    template: string
+    /** Absent for weekly reports. */
+    period?: ReportPeriod
+    /** Waits up to 4 hours for late data. */
+    hold?: boolean
+  }
 }
 export interface ReviewItem {
   id: string
@@ -484,13 +526,23 @@ export interface ReviewItem {
   note?: string
   decisionAt?: string
   canReview: boolean
+  /** Whose own report it is; absent for the creator's. */
+  recipient?: string | null
+}
+/** How one recipient fared in a run that computes a report per recipient. */
+export interface RecipientRun {
+  user: string
+  state: 'PENDING' | 'RUNNING' | 'DELIVERED' | 'WITHHELD' | 'SKIPPED' | 'FAILED'
+  detail: string
+  reportId?: string | null
 }
 export interface ReportRun {
   firedAt: string
   status: string
   detail: string
-  /** The full report, when one was delivered. */
+  /** The full report everybody got, when one was delivered. */
   reportId?: string | null
+  recipients?: RecipientRun[]
 }
 export interface ReportText {
   id: string
@@ -528,13 +580,18 @@ function scheduleApi() {
     options: () => call<{ push: boolean }>(base + '/options'),
     report: (id: string) => call<ReportText>(base + '/reports/' + encodeURIComponent(id)),
     create: (
-      s: Pick<Schedule, 'name' | 'cron' | 'variables' | 'recipients' | 'channels' | 'members'>,
+      s: Pick<
+        Schedule,
+        'name' | 'cron' | 'variables' | 'recipients' | 'channels' | 'members' | 'basis'
+      >,
     ) =>
       call<Schedule>(base, {
         method: 'POST',
         body: JSON.stringify({ ...s, zone: 'Asia/Shanghai', skill: 'weekly-business-report' }),
       }),
     run: (id: string) => call<ReportRun>(one(id) + '/run', { method: 'POST' }),
+    perRecipient: (id: string) => call<Schedule>(one(id) + '/per-recipient', { method: 'POST' }),
+    approve: (id: string) => call<Schedule>(one(id) + '/approve', { method: 'POST' }),
     enable: (id: string, enabled: boolean) =>
       call<undefined>(one(id) + '/enabled?enabled=' + String(enabled), { method: 'POST' }),
     remove: (id: string) => call<{ deleted: string }>(one(id), { method: 'DELETE' }),
@@ -577,6 +634,12 @@ function monitorApi() {
       post<undefined>(item(id) + '/mail/' + String(mailId) + '/retry'),
     runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
     tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
+    incidents: () => call<Incident[]>(`${base}/incidents`),
+    handleIncident: (id: string, handling: Handling, note: string | null) =>
+      call<undefined>(`${base}/incidents/${encodeURIComponent(id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ handling, note }),
+      }),
   }
 }
 
@@ -587,17 +650,25 @@ function permissionApi() {
   const post = <T>(path: string, body: unknown) =>
     call<T>(path, { method: 'POST', body: JSON.stringify(body) })
   return {
-    capabilities: () => call<{ canManage: boolean }>(`${base}/capabilities`),
+    capabilities: () => call<{ canManage: boolean; canExport: boolean }>(`${base}/capabilities`),
     datasets: () => call<DatasetPermissionSummary[]>(`${base}/datasets`),
     dataset: (key: string) =>
       call<DatasetPermissions>(`${base}/datasets/${encodeURIComponent(key)}`),
     saveDataset: (key: string, version: number, policy: DatasetPolicy) =>
       put<PolicyRecord>(`${base}/datasets/${encodeURIComponent(key)}?version=${version}`, policy),
-    groupOptions: () => call<{ id: string; name: string }[]>(base + '/requests/options'),
+    exportAccess: () => call<ExportSetting>(`${base}/export`),
+    saveExportAccess: (version: number, restricted: boolean, allowed: Targets) =>
+      put<ExportSetting>(`${base}/export?version=${version}`, { restricted, allowed }),
+    groupOptions: () => call<import('./permissions').GroupOption[]>(base + '/requests/options'),
     requests: (review: boolean) =>
       call<import('./permissions').AccessRequest[]>(base + '/requests?review=' + String(review)),
-    apply: (groupId: string, reason: string) =>
-      post<undefined>(base + '/requests', { groupId, reason }),
+    apply: (groupId: string, reason: string, days: number | null) =>
+      post<undefined>(base + '/requests', { groupId, reason, days }),
+    revokeTemporary: (groupId: string, userId: string) =>
+      call<undefined>(
+        `${base}/groups/${encodeURIComponent(groupId)}/temporary/${encodeURIComponent(userId)}`,
+        { method: 'DELETE' },
+      ),
     decide: (id: string, approve: boolean) =>
       post<undefined>(
         base + '/requests/' + encodeURIComponent(id) + '?approve=' + String(approve),
@@ -634,8 +705,10 @@ function dataSourceApi() {
   const base = '/api/v1/datasources'
   const one = (key: string) => `${base}/${encodeURIComponent(key)}`
   return {
-    pull: (key: string, version: number) =>
-      call<DataSourceView>(one(key) + '/snapshot?version=' + version, { method: 'POST' }),
+    pull: (key: string, version: number, full = false) =>
+      call<DataSourceView>(`${one(key)}/snapshot?version=${version}&full=${full}`, {
+        method: 'POST',
+      }),
     types: () => call<TypeView[]>(`${base}/types`),
     list: (filter: { q?: string; type?: SourceType | ''; status?: SourceStatus | '' } = {}) =>
       call<DataSourceView[]>(
@@ -780,8 +853,21 @@ function freshnessApi() {
   return {
     list: () => call<DatasetFreshness[]>(base),
     get: (key: string) => call<DatasetFreshness>(one(key)),
+    impact: (key: string) => call<DelayImpact>(`${one(key)}/impact`),
     check: (key: string) => call<DatasetFreshness>(`${one(key)}/check`, { method: 'POST' }),
     updated: (key: string) => call<DatasetFreshness>(`${one(key)}/updated`, { method: 'POST' }),
+  }
+}
+
+function qualityApi() {
+  const base = '/api/v1/quality/datasets'
+  const one = (key: string) => `${base}/${encodeURIComponent(key)}`
+  return {
+    list: () => call<QualitySummary[]>(base),
+    get: (key: string) => call<DatasetQuality>(one(key)),
+    save: (key: string, rule: QualityRule) =>
+      call<DatasetQuality>(one(key), { method: 'PUT', body: JSON.stringify(rule) }),
+    check: (key: string) => call<DatasetQuality>(`${one(key)}/check`, { method: 'POST' }),
   }
 }
 

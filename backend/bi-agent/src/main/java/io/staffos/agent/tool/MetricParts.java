@@ -122,7 +122,8 @@ public record MetricParts(
   }
 
   /** 一次查出各项的本期值和对比期值。 */
-  public SemanticQuery query(String range, String compare, @Nullable FilterNode filters) {
+  public SemanticQuery query(
+      TimeSpec.TimeRange range, String compare, @Nullable FilterNode filters) {
     return new SemanticQuery(
         SemanticQuery.VERSION,
         null,
@@ -131,8 +132,7 @@ public record MetricParts(
         List.of(),
         filters,
         null,
-        new TimeSpec(
-            null, null, TimeSpec.TimeRange.relative(range, null), List.of(compare), null, null),
+        new TimeSpec(null, null, range, List.of(compare), null, null),
         List.of(),
         null,
         null);

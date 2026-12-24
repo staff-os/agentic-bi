@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * A limit on a metric, e.g. GMV超过100万, or on something calculated from it, e.g. GMV环比下降超过10%.
  *
- * @param metric metric key
+ * @param metric metric key, or {@link QuestionFrame#RATIO_COLUMN} for the ratio of two metrics
  * @param op gt, gte, lt or lte
  * @param value the limit in the metric's own unit; 5% is 0.05
  * @param kind what is limited; null for the metric itself
@@ -25,11 +25,17 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
   /** The change of a ratio in percentage points. */
   static final String POINTS = "points";
 
+  /** The change of the metric's share in percentage points. */
+  static final String SHARE_POINTS = "share_points";
+
   /** The distance to the average of all groups; the value is 0. */
   static final String VS_AVERAGE = "vs_average";
 
   /** The part of groups ranked ahead; below 0.1 is 前10%. */
   static final String RANK_TOP = "rank_top";
+
+  /** The part of groups ranked behind; below 0.1 is 后10%. */
+  static final String RANK_BOTTOM = "rank_bottom";
 
   private static final Map<String, String> WORDS =
       Map.of("gt", "超过", "gte", "不低于", "lt", "低于", "lte", "不超过");
@@ -52,11 +58,14 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
 
   /** Whether it needs a comparison with another period. */
   boolean ofChange() {
-    return CHANGE.equals(kind) || POINTS.equals(kind);
+    return CHANGE.equals(kind) || POINTS.equals(kind) || SHARE_POINTS.equals(kind);
   }
 
   /** The calculation the metric's name is followed or preceded by, or null. */
   @Nullable String calc() {
+    if (SHARE_POINTS.equals(kind)) {
+      return QuestionFrame.SHARE;
+    }
     return QuestionFrame.SHARE.equals(kind) || QuestionFrame.DAILY.equals(kind) ? kind : null;
   }
 
@@ -98,6 +107,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     }
     if (RANK_TOP.equals(kind)) {
       return "前" + percent(value);
+    }
+    if (RANK_BOTTOM.equals(kind)) {
+      return "后" + percent(value);
     }
     if (ofChange()) {
       return compare + change();
@@ -143,8 +155,20 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     return v.signum() == 0 ? "0" : v.stripTrailingZeros().toPlainString();
   }
 
+  private boolean ofRatio() {
+    return QuestionFrame.RATIO_COLUMN.equals(metric);
+  }
+
+  /** Whether it is about one of these metrics, or their ratio. */
+  boolean on(List<String> metrics) {
+    return ofRatio() || metrics.contains(metric);
+  }
+
   /** Whether the condition makes sense when {@code asked} is calculated. */
   boolean fits(@Nullable String asked) {
+    if (ofRatio()) {
+      return QuestionFrame.RATIO.equals(asked);
+    }
     String own = calc();
     return own == null || own.equals(asked);
   }
@@ -153,6 +177,9 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
   String column(@Nullable String compare) {
     if (kind == null) {
       return metric;
+    }
+    if (SHARE_POINTS.equals(kind)) {
+      return derived(metric, QuestionFrame.SHARE).name() + "_" + compare + "_diff";
     }
     if (ofChange()) {
       return metric + "_" + compare + (POINTS.equals(kind) ? "_diff" : "");
@@ -192,16 +219,24 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     TimeSpec time = q.time();
     List<String> compares = time == null ? List.of() : time.compare();
     String compare = compares.isEmpty() ? null : compares.getFirst();
+    for (String kind : java.util.Arrays.asList(null, CHANGE, POINTS)) {
+      Threshold t = new Threshold(QuestionFrame.RATIO_COLUMN, op, value, kind);
+      if (t.column(compare).equals(field) && (kind == null || compare != null)) {
+        return t;
+      }
+    }
     for (var m : q.metrics()) {
       for (String kind :
           java.util.Arrays.asList(
               null,
               CHANGE,
               POINTS,
+              SHARE_POINTS,
               QuestionFrame.SHARE,
               QuestionFrame.DAILY,
               VS_AVERAGE,
-              RANK_TOP)) {
+              RANK_TOP,
+              RANK_BOTTOM)) {
         Threshold t = new Threshold(m.metric(), op, value, kind);
         if (t.column(compare).equals(field) && t.stands(q, compare)) {
           return t;
@@ -214,13 +249,15 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
   /** Whether the query has the column with this meaning, and the words can say the limit. */
   private boolean stands(SemanticQuery q, @Nullable String compare) {
     if (ofChange()) {
-      return compare != null;
+      return compare != null
+          && (!SHARE_POINTS.equals(kind)
+              || q.derived().contains(derived(metric, QuestionFrame.SHARE)));
     }
     Derived d = derived();
     return d == null
         || q.derived().contains(d)
             && (!VS_AVERAGE.equals(kind) || value.signum() == 0)
-            && (!RANK_TOP.equals(kind) || op.equals("lt"));
+            && (!RANK_TOP.equals(kind) && !RANK_BOTTOM.equals(kind) || op.equals("lt"));
   }
 
   Map<String, Object> toMap() {

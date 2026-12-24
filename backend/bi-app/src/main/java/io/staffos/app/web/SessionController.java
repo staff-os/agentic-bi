@@ -105,13 +105,13 @@ public class SessionController {
   /**
    * An option picked on a clarification.
    *
-   * @param kind replace, append or value
+   * @param kind replace, append, value or dataset
    * @param text the ambiguous words
-   * @param value the chosen metric name, dimension key or replacement
+   * @param value the chosen metric name, dimension key, dataset key or replacement
    * @param label what the button said
    */
   public record Choice(
-      @NotBlank @Pattern(regexp = "replace|append|value") String kind,
+      @NotBlank @Pattern(regexp = "replace|append|value|dataset") String kind,
       @NotBlank @Size(max = 2000) String text,
       @NotBlank @Size(max = 200) String value,
       @NotBlank @Size(max = 200) String label) {}
@@ -167,6 +167,9 @@ public class SessionController {
             msg.datasets() == null ? List.of() : msg.datasets(),
             modelId);
     agent.limitedTo(how.datasets(), scope);
+    if (c != null && "dataset".equals(c.kind())) {
+      agent.limitedTo(List.of(c.value()), scope);
+    }
     executor.submit(() -> agent.ask(id, msg.text(), scope, how));
     return ResponseEntity.accepted()
         .body(Map.of("accepted", true, "settlementCards", cards.size()));

@@ -11,6 +11,7 @@ import io.staffos.agent.tool.EventMatcher;
 import io.staffos.agent.tool.MetricParts;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.ReviewResult;
@@ -71,7 +72,7 @@ class AttributionGraphTest {
   }
 
   /** 上周复制前一周的数据，再按样例制造变化。 */
-  private static AgentFixture fixture(List<Effect> effects, List<BusinessEvent> events) {
+  static AgentFixture fixture(List<Effect> effects, List<BusinessEvent> events) {
     AgentFixture f = new AgentFixture();
     var jdbc = new JdbcTemplate(f.warehouse);
     var from = AttributionCases.MONDAY;
@@ -186,7 +187,13 @@ class AttributionGraphTest {
     Run r = run(f, c.question(), steward);
     assertThat(r.ids())
         .containsExactly(
-            "confirm", "drill:area", "drill:channel", "drill:province", "events", "report");
+            "confirm",
+            "drill:area",
+            "drill:channel",
+            "drill:province",
+            "path:gmv",
+            "events",
+            "report");
     assertThat(r.nodes().get(3).title()).contains("省份").contains("同期事件涉及");
     assertThat(r.nodes().get(1).title()).doesNotContain("同期事件");
     assertThat(outcomes).containsExactly(Outcome.DIMENSIONS);
@@ -357,7 +364,7 @@ class AttributionGraphTest {
     var sql =
         f.queries
             .compile(
-                found.query("last_week", "wow", null),
+                found.query(TimeSpec.TimeRange.relative("last_week", null), "wow", null),
                 found.model(),
                 DemoModel.analyst("bob", "华南"))
             .sql();
