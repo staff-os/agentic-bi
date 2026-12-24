@@ -1936,6 +1936,9 @@
             },
             "type" : "array"
           },
+          "pendingGraph" : {
+            "$ref" : "#/components/schemas/ImpactNetwork"
+          },
           "runs" : {
             "items" : {
               "$ref" : "#/components/schemas/PendingRun"
@@ -3640,6 +3643,66 @@
         },
         "type" : "object"
       },
+      "LineageEntry" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LineageResult" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "graph" : {
+            "$ref" : "#/components/schemas/ImpactNetwork"
+          }
+        },
+        "type" : "object"
+      },
+      "LineageTarget" : {
+        "properties" : {
+          "column" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "key" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "kind" : {
+            "maxLength" : 32,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "table" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "widget" : {
+            "maxLength" : 512,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "key", "kind" ],
+        "type" : "object"
+      },
       "LoginRequest" : {
         "properties" : {
           "password" : {
@@ -5095,6 +5158,9 @@
             "type" : "boolean"
           },
           "canManage" : {
+            "type" : "boolean"
+          },
+          "canTrace" : {
             "type" : "boolean"
           }
         },
@@ -14809,6 +14875,55 @@
           }
         },
         "tags" : [ "learning-controller" ]
+      }
+    },
+    "/api/v1/semantic/lineage" : {
+      "post" : {
+        "operationId" : "traceLineage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LineageTarget"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LineageResult"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "impact-controller" ]
+      }
+    },
+    "/api/v1/semantic/lineage/catalog" : {
+      "get" : {
+        "operationId" : "lineageCatalog",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/LineageEntry"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "impact-controller" ]
       }
     },
     "/api/v1/semantic/metrics/{key}" : {

@@ -84,7 +84,8 @@ public class DelayImpactService {
       boolean complete,
       List<Affected> metrics,
       List<Affected> dashboards,
-      List<PendingRun> runs) {}
+      List<PendingRun> runs,
+      ImpactService.ImpactNetwork pendingGraph) {}
 
   public DelayImpact of(Scope scope, String dataset) {
     DatasetFreshness state = freshness.get(scope.tenant(), dataset);
@@ -110,7 +111,12 @@ public class DelayImpactService {
         preview.complete(),
         affected(preview.items(), "metric"),
         affected(preview.items(), "dashboard"),
-        List.copyOf(runs));
+        List.copyOf(runs),
+        LineageService.endingAt(
+            preview.currentGraph(),
+            runs.stream()
+                .map(r -> new io.staffos.semantic.graph.GraphRef(r.kind(), r.id()).id())
+                .collect(java.util.stream.Collectors.toSet())));
   }
 
   private static PendingRun run(ItemView v, Instant next) {

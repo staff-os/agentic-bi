@@ -1,3 +1,4 @@
+import { BiDialog } from './ui'
 import { GraphRelations } from './GraphRelations'
 import { useId, useRef, useState } from 'react'
 import { impactNames, type ImpactNetwork } from '../lib/impact'
@@ -40,6 +41,7 @@ export function ImpactGraph({
 const pageSize = 60
 
 function NetworkView({ graph }: { graph: ImpactNetwork }) {
+  const [full, setFull] = useState(false)
   const marker = useId()
   const canvas = useRef<HTMLDivElement>(null)
   const [selected, setSelected] = useState('')
@@ -65,7 +67,7 @@ function NetworkView({ graph }: { graph: ImpactNetwork }) {
       button?.focus({ preventScroll: true })
     })
   }
-  return (
+  const body = (
     <>
       <div className="bi-impact-head">
         <span className="muted" role="status">
@@ -73,11 +75,18 @@ function NetworkView({ graph }: { graph: ImpactNetwork }) {
             ? '已选中' + (impactNames[focus.kind] ?? focus.kind) + ' · ' + focus.name
             : '从左向右查看依赖，点击节点追踪上下游'}
         </span>
-        {focus && (
-          <button type="button" onClick={() => select('')}>
-            查看全图
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!full && (
+            <button type="button" onClick={() => setFull(true)}>
+              全屏查看
+            </button>
+          )}
+          {focus && (
+            <button type="button" onClick={() => select('')}>
+              查看全图
+            </button>
+          )}
+        </div>
       </div>
       <div className="bi-network-scroll" ref={canvas}>
         <div style={{ width, height }} className="relative mx-auto">
@@ -150,5 +159,12 @@ function NetworkView({ graph }: { graph: ImpactNetwork }) {
         />
       )}
     </>
+  )
+  return full ? (
+    <BiDialog fullscreen title="依赖关系图" onClose={() => setFull(false)}>
+      <div className="bi-network bi-network-full">{body}</div>
+    </BiDialog>
+  ) : (
+    body
   )
 }

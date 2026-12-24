@@ -3,6 +3,7 @@ Feature: Calculated and group fields
   Data stewards add fields the warehouse does not have: an expression over other fields, or another
   field's values put into groups. Metrics can use them, and once published they can be asked about.
 
+  @lineage-center
   Scenario: A steward adds a calculated field and a group field, publishes and asks about them
     Given I am signed in as "sam"
     When I open the "数据集" tab
@@ -34,6 +35,8 @@ Feature: Calculated and group fields
     When I close the publish dialog
     And I open the editor tab "影响分析"
     Then I can compare current references with the unchanged draft
+    When I open the editor tab "字段"
+    Then I can simulate the saved field change without publishing it
     And I open the "问数" tab
     And I ask "近7天各渠道大类的有效访客总数"
     Then I should get an answer table with the column "渠道大类"

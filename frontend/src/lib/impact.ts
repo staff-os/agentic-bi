@@ -1,3 +1,20 @@
+export interface LineageTarget {
+  kind: string
+  key: string
+  table?: string
+  column?: string
+  widget?: string
+  version?: number
+}
+
+export interface LineageEntry extends LineageTarget {
+  name: string
+}
+export interface LineageResult {
+  complete: boolean
+  graph: ImpactNetwork
+}
+
 export interface ImpactTarget {
   type: 'metric' | 'dataset' | 'field'
   key: string
@@ -42,6 +59,10 @@ export interface ImpactResult {
 }
 
 export const impactNames: Record<string, string> = {
+  source: '数据源',
+  table: '物理表',
+  column: '物理列',
+  all: '全局概览',
   dataset: '数据集',
   field: '字段',
   caliber: '口径版本',

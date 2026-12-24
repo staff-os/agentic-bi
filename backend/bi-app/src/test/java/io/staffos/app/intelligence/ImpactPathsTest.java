@@ -124,6 +124,24 @@ class ImpactPathsTest {
             asset("schedule", "schedule", List.of(widget("", "pay_cvr", null))));
     var g = GraphProjector.build(model, Map.of(), Set.of("ds_trade"), assets);
     var paths = new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine());
+    var onlyOne =
+        LineageService.trace(
+            g,
+            new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine()),
+            new LineageService.LineageTarget("subscription", "yes", null, null, null, null));
+    assertThat(onlyOne.graph().nodes())
+        .extracting(ImpactService.ImpactNode::name)
+        .contains("图表one", "GMV", "board", "yes")
+        .doesNotContain("图表two", "图表three", "no");
+    var pinned =
+        LineageService.trace(
+            g,
+            new ImpactPaths(g, DemoModel.steward("sam"), new PermissionEngine()),
+            new LineageService.LineageTarget("dashboard", "board", null, null, "two", 1L));
+    assertThat(pinned.graph().nodes())
+        .extracting(ImpactService.ImpactNode::name)
+        .contains("图表two", "pay_cvr@v1", "no")
+        .doesNotContain("图表one", "yes", "GMV");
     paths.collect(Set.of(GraphRef.field("ds_trade", "is_test_account")), g.incoming, true);
     var network = paths.network();
     var subscription = new GraphRef("subscription", "yes").id();

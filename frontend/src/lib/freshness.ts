@@ -219,6 +219,7 @@ export interface PendingRun {
 
 /** What a dataset's delay affects, as far as the caller may see. */
 export interface DelayImpact {
+  pendingGraph?: import('./impact').ImpactNetwork
   dataset: DatasetFreshness
   complete: boolean
   metrics: { key: string; name: string }[]

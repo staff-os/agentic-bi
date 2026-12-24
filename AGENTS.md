@@ -105,7 +105,7 @@
 
 修改周报投递渠道、发件箱或周报全文访问时，回归 ReportPushApiTest、ReportRecipientApiTest、EnterpriseTest、OperationsTest、ReportSchedulerTest、reports.test.ts、@report-push、@report-recipient 和 @report-period。没有记录周期的任务一律按周报处理。企业消息不得包含摘要以外的周报内容。按创建者权限生成的全文只对创建者、同租户管理员和任务的接收人开放。按收件人权限生成的全文只对本人和同租户管理员开放，运行记录、复核列表和错误提示不得向创建者透露收件人的数据。共用机器人只发提醒和链接。
 
-数据集「影响分析」按全部可见资产统计，先筛选再分页。关系图按服务端核验的整条路径追踪，不得从文字还原依赖、跨版本合并或拼接不同图表的订阅。回归 impactGraph.test.ts。修改共用 GraphRelations 时同时回归字段血缘与影响分析。当前引用传版本 0，草稿变更传已保存版本。影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
+数据集「影响分析」按全部可见资产统计，先筛选再分页。关系图按服务端核验的整条路径追踪，不得从文字还原依赖、跨版本合并或拼接不同图表的订阅。回归 impactGraph.test.ts。修改共用 GraphRelations 时同时回归字段血缘与影响分析。当前引用传版本 0，草稿变更传已保存版本。企业数据血缘另跑 @lineage-center、@freshness、@operations、@datasource-upkeep 和 @dashboard-versions。全局目录和图必须按当前租户及资产权限生成，按版本与订阅图表限定路径。物理绑定只在本地处理。影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
 
 已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SemanticModelTest、verified.test.ts 和 @verified-question。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。
 

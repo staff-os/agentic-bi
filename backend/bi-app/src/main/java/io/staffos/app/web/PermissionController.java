@@ -60,9 +60,10 @@ public class PermissionController {
    * What the caller may do.
    *
    * @param canManage the caller may manage data permissions
+   * @param canTrace 允许查看资产血缘
    * @param canExport 可以导出数据，具体字段还受数据集的可导出密级限制
    */
-  public record PermissionCapabilities(boolean canManage, boolean canExport) {}
+  public record PermissionCapabilities(boolean canManage, boolean canExport, boolean canTrace) {}
 
   /**
    * 提交的导出权限。
@@ -75,7 +76,10 @@ public class PermissionController {
   @GetMapping("/capabilities")
   public PermissionCapabilities permissionCapabilities() {
     Scope scope = CurrentScope.get();
-    return new PermissionCapabilities(scope.isAdmin(), exports.allowed(scope));
+    return new PermissionCapabilities(
+        scope.isAdmin(),
+        exports.allowed(scope),
+        scope.isAdmin() || scope.hasRole(Scope.DATA_STEWARD));
   }
 
   @GetMapping("/datasets")

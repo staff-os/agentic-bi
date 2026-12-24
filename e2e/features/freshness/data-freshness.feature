@@ -63,5 +63,6 @@ Feature: Data freshness
     Then the quality check "主键（成交渠道）" should be "未通过"
     And the quality check "支付金额（元）的空值率" should be "通过"
     And the page should have no "AA" accessibility violations
+    Then I inspect lineage "查看成交渠道影响 · channel" containing "交易渠道日汇总"
     When I turn the quality checks off
     Then I should be told the quality checks were saved

@@ -185,6 +185,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <summary><strong>4. 指标治理、业务概念治理、持续进化与影响分析</strong>（见 <a href="docs/design/metric-management.md">metric-management.md</a>、<a href="docs/design/hint-governance.md">hint-governance.md</a>、<a href="docs/design/continuous-learning.md">continuous-learning.md</a>、<a href="docs/design/impact.md">impact.md</a>）</summary>
 
 - **指标全生命周期治理**：支持新建原子与复合指标、双版本结构与近 8 周试算对比、**1–5 级顺序会签**（提交人不得自批）与**定时生效**（`BI_METRIC_TICK`）、负责人转交与上下线、一键回滚、语义检索（本地/向量模型/pgvector）与两层关系图谱（本地/Neo4j），目录底部提供 **MCP Streamable HTTP**（`/api/v1/mcp`）接入。
+- **企业 → 数据血缘**：按名称、标识或类型查找资产，追踪物理表列、数据集、指标、图表和订阅之间的依赖。支持已保存草稿的只读发布模拟，数据源结构变更、质量异常和延迟待发任务可就地查看影响。
 - **血缘和影响分析**：数据集字段、指标详情、发布检查和口径评审共用依赖图。问数与自助分析的口径溯源也可逐节点查看本次查询的上下游。详见[入口与范围](docs/design/impact.md)。
 - **数据集影响分析**：在数据集详情点击依赖关系图节点，追踪字段、指标、图表和看板的上下游关系。可查看下游引用分布，按资产类型筛选并展开引用路径。已发布的可编辑数据集可切换到「草稿变更」，核对已保存修改的影响。
 - **发布前影响分析**：数据集发布检查与指标口径评审集成「影响范围」，按资产分组展开引用路径，支持当前权限下的只读试编译（默认本地关系，支持按租户接入 Neo4j）。

@@ -1,3 +1,4 @@
+import { LineageButton } from '../LineageCenter'
 import { Alert, Button, Spinner } from '@heroui/react'
 import {
   ArrowLeft,
@@ -408,6 +409,9 @@ export function DashboardPage({
     }
   }
 
+  const lineageTarget = view.published
+    ? { kind: 'dashboard', key: id, version: view.publishedVersion }
+    : { kind: 'draft', key: id, version: view.version }
   const toolbar = (w: Widget, i: number) => {
     if (!editing || !draft) return undefined
     const idx = draft.widgets.findIndex((x) => x.id === w.id)
@@ -577,6 +581,9 @@ export function DashboardPage({
         </StatusChip>
 
         <div className="head-actions ml-auto flex flex-wrap items-center gap-2">
+          {!editing && shown && (
+            <LineageButton name={shown.title} label="看板血缘" target={lineageTarget} />
+          )}
           {!editing && (
             <Button
               type="button"
@@ -1048,7 +1055,19 @@ export function DashboardPage({
                 ? () => setMonitor({ kind: 'alert', widget: w })
                 : undefined
             }
-            toolbar={toolbar(w, i)}
+            toolbar={
+              !editing && w.query ? (
+                <div className="flex justify-end">
+                  <LineageButton
+                    label="图表血缘"
+                    name={w.title || '组件'}
+                    target={{ ...lineageTarget, widget: w.id }}
+                  />
+                </div>
+              ) : (
+                toolbar(w, i)
+              )
+            }
           />
         ))}
       </div>

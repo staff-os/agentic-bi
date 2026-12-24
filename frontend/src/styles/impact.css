@@ -126,6 +126,8 @@
   justify-content: center;
   text-align: left;
   gap: 0;
+  border-radius: 0.625rem;
+  cursor: pointer;
   width: 136px;
   height: 52px;
   padding: 0 10px;
@@ -168,8 +170,94 @@
 .bi-network-related strong {
   width: 100%;
 }
+.bi-network-full .bi-network-scroll {
+  max-height: 68dvh;
+}
+.bi-network-related button,
+.bi-lineage-view .bi-impact-head button {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--foreground);
+  padding: 0.3rem 0.625rem;
+  cursor: pointer;
+}
+.bi-network-related button:hover,
+.bi-lineage-view .bi-impact-head button:hover {
+  border-color: var(--bi-teal);
+  color: var(--bi-teal);
+}
 .bi-network-related button {
   white-space: normal;
   text-align: left;
   height: auto;
+}
+
+.bi-lineage-center {
+  display: grid;
+  grid-template-columns: minmax(13rem, 23%) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  font-size: 0.875rem;
+}
+.bi-lineage-center > section:first-child {
+  display: grid;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.bi-lineage-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  align-content: start;
+  overflow: auto;
+  max-height: 60dvh;
+}
+.bi-lineage-list button {
+  cursor: pointer;
+  text-align: left;
+  display: grid;
+  justify-content: stretch;
+  gap: 0.2rem;
+  padding: 0.625rem;
+  background: var(--surface);
+  height: auto;
+  color: var(--foreground);
+  border: 1px solid var(--separator);
+  border-radius: 0.625rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.bi-lineage-list button:hover {
+  background: var(--surface-secondary);
+}
+.bi-lineage-list button[aria-pressed='true'] {
+  background: var(--bi-teal-soft);
+  border-color: var(--bi-teal);
+  color: var(--bi-teal);
+}
+.bi-lineage-list span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.bi-lineage-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  font-size: 0.875rem;
+  margin-top: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.bi-lineage-center h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .bi-lineage-center {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bi-lineage-list {
+    max-height: 12rem;
+  }
 }
