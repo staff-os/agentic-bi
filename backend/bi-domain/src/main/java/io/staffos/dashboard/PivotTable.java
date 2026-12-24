@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
- * 交叉表的行列排布，供 Excel、CSV 和订阅摘要使用，与页面上的交叉表一致（页面实现见 {@code bi-web/src/lib/analysis.ts} 的 {@code
+ * 交叉表的行列排布，供 Excel、CSV 和订阅摘要使用，与页面上的交叉表一致（页面实现见 {@code frontend/src/lib/analysis.ts} 的 {@code
  * pivotMatrix}）。小计和合计取自按原口径重算的 {@link PivotSummary}，不对单元格求和。
  *
  * @param corner 行标题列的表头

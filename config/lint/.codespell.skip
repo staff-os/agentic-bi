@@ -22,4 +22,4 @@
 **/*.zip
 docs/assets/**
 backend/*/src/test/resources/golden/**
-bi-api-contract/**
+docs/api/**

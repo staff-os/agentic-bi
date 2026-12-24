@@ -37,7 +37,7 @@
 - [发布事务](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/HintStore.java) 在 P1 的版本切换事务中重新检查证据，只有成功发布才标记本批信号已处理。较晚到达的证据不计入本次发布。恢复历史版本不会让已消费的信号自动重复创建提案。
 - 当前按需生成候选，不启动后台反复改写规则的模型任务。分组、模板和回放都可以在不调用任何外部模型的情况下工作。接入已有聊天或嵌入服务时，普通问数仍沿用原配置。
 
-接口定义见 [OpenAPI](../../bi-api-contract/openapi.json)。会话所有者使用 `/api/v1/sessions/{id}/events/{seq}/correction` 的 GET、PUT、DELETE 获取可选项、提交和撤回。管理员使用 `GET /api/v1/semantic/knowledge-gaps` 查看，`POST /api/v1/semantic/knowledge-gaps/{gap}/adopt` 只带父版本。客户端不能指定采纳时生成的规则、得分或审批结论。
+接口定义见 [OpenAPI](../api/openapi.json)。会话所有者使用 `/api/v1/sessions/{id}/events/{seq}/correction` 的 GET、PUT、DELETE 获取可选项、提交和撤回。管理员使用 `GET /api/v1/semantic/knowledge-gaps` 查看，`POST /api/v1/semantic/knowledge-gaps/{gap}/adopt` 只带父版本。客户端不能指定采纳时生成的规则、得分或审批结论。
 
 ## 怎么验证持续改进
 

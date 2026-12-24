@@ -200,7 +200,7 @@ CREATE TABLE saved_analysis (
 | --- | --- |
 | `backend/bi-domain`（`io.staffos.analysis`） | `AnalysisLayout` 与校验、`LayoutQueries`（配置 ↔ 语义查询）、`AnalysisCalculations`（11 种计算函数、固定粒度 LOD、交叉表重算小计）、`AnalysisFields`、`AnalysisService`、`SeriesAnalytics`、`PermutationTest`、`XlsxWriter`（与 `io.staffos.dashboard` 共用） |
 | `backend/bi-app` | V10 表、JDBC 存储、`AnalysisController` / `SeriesController`、审计、`/analysis/export` |
-| `bi-web` | 「我的分析」导航、分析列表、分析台（字段面板、配置区、`Calculations`、`SeriesPanel`、结果区、`CaliberLineageView`、交叉表小计与转置、点击菜单、撤销）、保存对话框；回答上的「在分析中打开」 |
+| `frontend` | 「我的分析」导航、分析列表、分析台（字段面板、配置区、`Calculations`、`SeriesPanel`、结果区、`CaliberLineageView`、交叉表小计与转置、点击菜单、撤销）、保存对话框；回答上的「在分析中打开」 |
 
 ## 8. 测试计划
 

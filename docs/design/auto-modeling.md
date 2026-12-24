@@ -64,7 +64,7 @@
 ## 接口与复现
 
 - `POST /api/v1/datasets/{key}/model-suggestions?version=...` 传入当前草稿，返回结构、概念、指标、关系、诊断和摘要。
-- `POST /api/v1/datasets/{key}/model-suggestions/apply` 传入 version、draft、signature 和 choices，返回新的 DatasetSpec。只写审计，不直接保存数据集。详细结构见 [OpenAPI](../../bi-api-contract/openapi.json)。旧手工 JoinSpec 允许没有 evidence。
+- `POST /api/v1/datasets/{key}/model-suggestions/apply` 传入 version、draft、signature 和 choices，返回新的 DatasetSpec。只写审计，不直接保存数据集。详细结构见 [OpenAPI](../api/openapi.json)。旧手工 JoinSpec 允许没有 evidence。
 - 在 backend 目录运行以下测试。数据库测试按环境变量启用，普通运行不需要 PostgreSQL。
 
 ```powershell
@@ -73,7 +73,7 @@
 
 真实库测试只使用单独的空白回环库 p2_model_eval 和用户 p2_eval。先执行[测试建表脚本](../../scripts/p2-modeling-postgres.sql)，向测试进程提供 BI_P2_PG_PORT、BI_P2_PG_PASSWORD，再执行上述测试。测试不对真实业务库运行。元数据库仍使用隔离 H2。
 
-在 bi-web 目录运行 `npm run check`、`npm run build`。使用当前 jar 与前端产物，在 e2e 目录执行 `npm run e2e -- --tags @auto-model`。操作明细在 `e2e/cucumber-report/modeling-cost.json`，后续 E2E 运行会覆盖该目录。仅计时可选择 `@modeling-cost`，仅核对发布和问数可选择 `@auto-publish`。
+在 frontend 目录运行 `npm run check`、`npm run build`。使用当前 jar 与前端产物，在 e2e 目录执行 `npm run e2e -- --tags @auto-model`。操作明细在 `e2e/cucumber-report/modeling-cost.json`，后续 E2E 运行会覆盖该目录。仅计时可选择 `@modeling-cost`，仅核对发布和问数可选择 `@auto-publish`。
 
 ## 回归覆盖范围
 

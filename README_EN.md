@@ -142,7 +142,7 @@ The Java backend lives under `backend/` as 6 cohesive Maven modules (with Flyway
 - **`backend/bi-agent`**: Dialogue routing, multi-turn NLQ, graph-assisted querying, single-table entity disambiguation, business hints, attribution planner/DAG, four-tier skills, and knowledge evolution (`io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution`)
 - **`backend/bi-domain`**: Modeling (including auto-modeling & calculated/group fields), metric governance, self-service analysis & embedded Java time-series engine, interactive dashboards, subscriptions/alerts/weekly reports, data permissions & department hierarchy, freshness, impact graph, and scheduler
 - **`backend/bi-app`**: Spring Boot entry point, security/account/OIDC/audit/rate-limit governance, JDBC stores, Flyway migrations, REST APIs, replayable SSE, and MCP Streamable HTTP
-- **Frontend & Quality**: `bi-web` (React 19), `bi-api-contract` (OpenAPI 3.1 snapshot), `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
+- **Frontend & Quality**: `frontend` (React 19), `docs/api` (OpenAPI 3.1 snapshot), `e2e` (Cucumber + Playwright + axe WCAG 2.1 AA)
 
 ---
 
@@ -164,7 +164,7 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 ## Quality Gates
 
 - **Formatting & Static Analysis**: Spotless (`google-java-format` / Prettier), Checkstyle (0 violations), SpotBugs (0 defects), JSpecify null-safety, `no-new-violations.mjs` ratchet.
-- **Testing & Contracts**: Golden SQL snapshots for every supported dialect, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line / ≥ 80% function / ≥ 70% branch coverage on `bi-web/src/lib`, Testcontainers integration tests (`-Pci` covering PostgreSQL, MySQL, SQL Server, and ClickHouse), and Cucumber/Playwright E2E suites + axe WCAG 2.1 AA & geometric layout invariants.
+- **Testing & Contracts**: Golden SQL snapshots for every supported dialect, OpenAPI contract snapshots, ArchUnit rules, JaCoCo ≥ 70% per module, Vitest ≥ 80% line / ≥ 80% function / ≥ 70% branch coverage on `frontend/src/lib`, Testcontainers integration tests (`-Pci` covering PostgreSQL, MySQL, SQL Server, and ClickHouse), and Cucumber/Playwright E2E suites + axe WCAG 2.1 AA & geometric layout invariants.
 - **Secret Scanning**: Gitleaks (`.gitleaks.toml`) enforced in CI.
 
 ---

@@ -285,7 +285,7 @@ create index answer_feedback_recent on answer_feedback (tenant, rating, updated_
 | --- | --- |
 | `backend/bi-agent` | `io.staffos.agent.nlq.FollowUp`（追问判定与合并，纯函数）；`QuestionFrame` 增加 `toMap/fromMap`、条件标签与独立问句还原；`Suggestions`（推荐追问）；`RuleBasedQuestionParser` / `LlmQuestionParser` / `TableIntent` 与结构化澄清；`AgentService.ask` 读取会话最近回答的 `frame` 作为上下文，处理 `fresh` 与 `choice` |
 | `backend/bi-app` | `SessionController` 请求体扩展；`QuestionController`（常用问题、反馈）、`VerifiedQuestionController`（已验证问句）；`JdbcSavedQuestionStore`、`JdbcAnswerFeedbackStore`；Flyway V8；审计 `question.save / question.unsave / question.feedback / question.verified.*` |
-| `bi-web` | 回答卡片与右侧研报：沿用提示、条件标签、推荐追问、收藏、反馈与纠正业务词；澄清卡片结构化选项；新建任务页的动态快捷入口与常用问题；口径治理页的业务概念、差评修正与已验证问句 |
+| `frontend` | 回答卡片与右侧研报：沿用提示、条件标签、推荐追问、收藏、反馈与纠正业务词；澄清卡片结构化选项；新建任务页的动态快捷入口与常用问题；口径治理页的业务概念、差评修正与已验证问句 |
 
 ## 7. 测试计划
 

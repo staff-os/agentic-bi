@@ -80,7 +80,7 @@
 | 编号 | 任务 | 改动位置 | 规模 |
 | --- | --- | --- | --- |
 | W0-1（已完成） | 归因保留完整时间范围。计划参数增加 `n`，三个工具统一用 `ToolCall.range` 还原时间，缺少 N 时报错；滚动周期的摘要写出具体天数，以及本期和对比期的起止日期 | `ReportPlanning`、`Planner`、`ToolCall`、`MetricChangeTool`、`DrilldownTool`、`EventRecallTool`、`Fmt` | S |
-| W0-2（已完成） | `semq/v1` 新增对比 `pop`（上一个等长周期），作为滚动周期环比和归因的默认值，原有四种含义不变。对比期早于数据起点时，归因停止并说明，问数注明仅供参考 | `TimeResolver`、`QueryParser`、`TimePhrases`、`FrameText`、`ReportPlanning`、`Baseline`、看板与分析校验、`bi-web` 标签 | M |
+| W0-2（已完成） | `semq/v1` 新增对比 `pop`（上一个等长周期），作为滚动周期环比和归因的默认值，原有四种含义不变。对比期早于数据起点时，归因停止并说明，问数注明仅供参考 | `TimeResolver`、`QueryParser`、`TimePhrases`、`FrameText`、`ReportPlanning`、`Baseline`、看板与分析校验、`frontend` 标签 | M |
 | W0-3（已完成） | 审查核对日期：问题要求的起止日期必须等于证据血缘中的 `resolvedTime`，不一致则不通过；问题没说时间时各项证据必须一致 | `bi-review`、`PlanRunner`、归因工具 | S |
 | W0-4（已完成） | 句尾「是什么」与时间、排名或涨跌原因同时出现时按取数或归因处理 | `IntentRouter`、`DialogueTest` | S |
 | W0-5（已完成） | 两个指标的加减乘除（含「/」「÷」「之比」「之和」）先说明不能计算，再给出分别查看的问法。相除已由 W2-1 支持 | `Arithmetic`、`Unsupported` | S |
@@ -266,7 +266,7 @@ W6 各项按需插入
 
 1. 先提交新增题目或失败用例，再提交实现。
 2. 后端执行 `./mvnw verify`，前端执行 `npm run check` 和 `npm run build`，并运行 `AGENTS.md` 中对应的浏览器场景。
-3. 接口变化更新 `bi-api-contract`，行为变化更新对应设计文档、README 和 `AGENTS.md` 的回归清单。
+3. 接口变化更新 `docs/api/openapi.json`，行为变化更新对应设计文档、README 和 `AGENTS.md` 的回归清单。
 4. 会改变已有数字或权限的改动写入发布说明，并提供开关或回退方式。
 
 ## 6. 需要产品负责人决定

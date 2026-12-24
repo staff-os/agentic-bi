@@ -33,7 +33,7 @@ jobs:
               - 'backend/**'
               - 'config/**'
             web:
-              - 'bi-web/**'
+              - 'frontend/**'
             e2e:
               - '**'
 
@@ -81,7 +81,7 @@ jobs:
       - working-directory: backend
         run: ./mvnw -B -ntp verify -Pci
       - name: Snapshot drift (golden SQL, OpenAPI contract)
-        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' bi-api-contract
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -99,21 +99,21 @@ jobs:
     runs-on: ubuntu-24.04
     defaults:
       run:
-        working-directory: bi-web
+        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: bi-web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run check
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
-          path: bi-web/dist
+          path: frontend/dist
           retention-days: 3
 
   e2e:
@@ -135,11 +135,11 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: |
-            bi-web/package-lock.json
+            frontend/package-lock.json
             e2e/package-lock.json
       - working-directory: backend
         run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
-      - working-directory: bi-web
+      - working-directory: frontend
         run: npm ci && npm run build
       - working-directory: e2e
         run: |

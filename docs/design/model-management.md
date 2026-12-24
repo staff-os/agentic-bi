@@ -36,4 +36,4 @@ Flyway V18 新增 embedding_config。配置使用乐观锁，将版本、模型�
 - 既有部署模型可继续使用 BI_PLATFORM_LLM_ENABLED 与 BI_LLM_*。启用时选择器提供「部署模型」，由部署方维护。页面配置可单独启用，不依赖该开关。
 - 管理员应确认主、备用模型都有权接收业务问题、可见语义目录及上轮条件。使用受信任的端点，跨网络使用 HTTPS。地址禁止携带用户信息、查询串或片段。连接沿用数据源的主机禁用列表并拒绝链路本地地址。限制服务的网络出口。
 - 模型密钥复用项目的 SecretCipher，由后端加密存储。编辑留空保留原密钥，修改地址时需重填或勾选清除。API 不返回密钥或密文。管理操作写入审计。多人并发编辑使用版本检查，发生冲突请刷新后再操作。
-- 可用模型接口为 GET /api/v1/models/options。管理接口统一位于 /api/v1/models 下，详见[接口契约](../../bi-api-contract/openapi.json)。提问请求可携带 modelId，留空跟随默认，rules 使用本地规则。
+- 可用模型接口为 GET /api/v1/models/options。管理接口统一位于 /api/v1/models 下，详见[接口契约](../api/openapi.json)。提问请求可携带 modelId，留空跟随默认，rules 使用本地规则。

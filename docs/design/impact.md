@@ -38,7 +38,7 @@ FOR (n:BiRef) REQUIRE (n.ns, n.id) IS UNIQUE
 
 ## 接口与验收
 
-接口结构以 [OpenAPI](../../bi-api-contract/openapi.json) 为准。以下示例使用数据管理员身份。
+接口结构以 [OpenAPI](../api/openapi.json) 为准。以下示例使用数据管理员身份。
 
 ```http
 POST /api/v1/semantic/impact/preview
@@ -57,4 +57,4 @@ Content-Type: application/json
 ```
 
 - 在 backend 运行 `./mvnw verify`（定向回归可运行 `ImpactApiTest`、`ImpactPathsTest`）。普通测试覆盖本地路径、权限、预览失效和降级。运行真实图与规模对照测试（`ImpactApiTest`、`ImpactScaleTest`）时另设 `BI_TEST_GRAPH_URL=http://127.0.0.1:17474/db/neo4j/query/v2` 和隔离库的 `BI_TEST_GRAPH_PASSWORD`，使用专用临时实例的 neo4j 用户。测试会在自己创建的批次内删除过滤边，验证恢复，再以额外 1,000 个指标、10,000 个图表对照两种遍历结果。
-- 在 bi-web 运行 `npm run check` 和 `npm run build`。在 e2e 运行 `npm run e2e -- --tags @impact`，检查浅色与深色截图。真实联调另设运行时连接变量、`BI_GRAPH_MODE=impact` 及 `E2E_IMPACT_NEO4J=1`，该开关要求评审页实际返回 Neo4j。它与旧目录联合验证 pgvector 的 `E2E_BI_GRAPH` 相互独立。
+- 在 frontend 运行 `npm run check` 和 `npm run build`。在 e2e 运行 `npm run e2e -- --tags @impact`，检查浅色与深色截图。真实联调另设运行时连接变量、`BI_GRAPH_MODE=impact` 及 `E2E_IMPACT_NEO4J=1`，该开关要求评审页实际返回 Neo4j。它与旧目录联合验证 pgvector 的 `E2E_BI_GRAPH` 相互独立。
