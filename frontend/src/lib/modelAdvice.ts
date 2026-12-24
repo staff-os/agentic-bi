@@ -75,3 +75,103 @@ export function suggestedChoices(plan: Advice, draft: DatasetSpec) {
       ids.push('join:' + r.id)
   return ids
 }
+
+export type ProfileValueCount = {
+  value: string
+  rows: number
+}
+
+export type FieldValueProfile = {
+  tenant: string
+  dataSource: string
+  tableName: string
+  columnName: string
+  dataType: string
+  protectedColumn: boolean
+  sampledRows: number
+  nullCount: number
+  distinctCount: number
+  minValue?: string | null
+  maxValue?: string | null
+  topValues: ProfileValueCount[]
+  fallbackCodes: ProfileValueCount[]
+  profiledAt: string
+}
+
+export type ExtractedSqlRules = {
+  sourceSqlHash: string
+  caseGroups: {
+    targetAlias: string
+    branches: {
+      branchOrder: number
+      conditionSql: string
+      actionSql: string
+      branchFingerprint: string
+    }[]
+    elseActionSql?: string | null
+    nodeFingerprint: string
+  }[]
+  filters: {
+    tableAlias: string
+    columnName: string
+    operator: string
+    values: string[]
+    nodeFingerprint: string
+  }[]
+  joins: {
+    leftTable: string
+    rightTable: string
+    leftColumns: string[]
+    rightColumns: string[]
+    joinType: string
+    nodeFingerprint: string
+  }[]
+  metricFormulas: {
+    targetAlias: string
+    aggregation: string
+    expressionSql: string
+    denominatorSql?: string | null
+    inlineFilterFingerprints: string[]
+    nodeFingerprint: string
+  }[]
+  skippedReasons: string[]
+}
+
+export type RuleSuggestionResponse = {
+  datasetKey: string
+  sourceReference: string
+  rules: ExtractedSqlRules
+  rejected: {
+    kind: string
+    target: string
+    gate: string
+    reason: string
+  }[]
+}
+
+export function formatNullRate(profile: FieldValueProfile): string {
+  if (!profile.sampledRows) return '0.0%'
+  return ((100 * profile.nullCount) / profile.sampledRows).toFixed(1) + '%'
+}
+
+export function formatFallbackSummary(profile: FieldValueProfile): string {
+  if (profile.protectedColumn) return '敏感列已保护（仅统计计数）'
+  if (!profile.fallbackCodes.length) return ''
+  const parts = profile.fallbackCodes.slice(0, 3).map((item) => {
+    const label = item.value === '' ? '<空串>' : item.value
+    if (profile.sampledRows > 0) {
+      return `${label}（${((100 * item.rows) / profile.sampledRows).toFixed(1)}%）`
+    }
+    return label
+  })
+  return '含兜底值：' + parts.join('、')
+}
+
+export function countExtractedRules(rules: ExtractedSqlRules): number {
+  return (
+    rules.caseGroups.length +
+    rules.filters.length +
+    rules.joins.length +
+    rules.metricFormulas.length
+  )
+}

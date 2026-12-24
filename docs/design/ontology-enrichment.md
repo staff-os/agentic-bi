@@ -32,7 +32,9 @@
   - 经 `DataSourceService.pool` 在 8 秒表预算、单列 2 秒超时、10,000 行采样上限内采集列统计量，低基数非敏感列（`distinctCount <= 50`）记录 Top 值并识别 `-1`/`UNKNOWN`/`N/A` 等兜底编码。
   - **敏感列零取样**：密级 `>= 2` 或命中 PII 命名规则的列仅计算库内计数，绝不读取或存储任何原值、最值或样本分布。
   - 接口：`POST /api/v1/datasets/{key}/value-profiles/refresh`、`GET /api/v1/datasets/{key}/value-profiles`，并经 `ContextRecallBridge` 为 `SemanticQueryContextPacker` 注入非敏感维度的兜底值提示。
+- **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」两个只读/校验面板，沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
 
 ## 回归覆盖范围
 
-- `SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`OntologyEnrichmentApiTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`OntologyEnrichmentApiTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 前端：`modelAdvice.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。

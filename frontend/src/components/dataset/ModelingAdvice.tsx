@@ -1,10 +1,19 @@
 import { Button } from '@heroui/react'
-import { WandSparkles } from 'lucide-react'
+import { DatabaseZap, FileCode2, WandSparkles } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { ROLE_LABEL, type DatasetSpec } from '../../lib/dataset'
 import { formatTime } from '../../lib/datasource'
-import { relationEvidence, suggestedChoices, type Advice } from '../../lib/modelAdvice'
+import {
+  countExtractedRules,
+  formatFallbackSummary,
+  formatNullRate,
+  relationEvidence,
+  suggestedChoices,
+  type Advice,
+  type FieldValueProfile,
+  type RuleSuggestionResponse,
+} from '../../lib/modelAdvice'
 import { Field } from '../Field'
 import { BiDialog } from '../ui'
 import type { EditorContext } from './DatasetEditor'
@@ -25,12 +34,21 @@ export function ModelingAdvice({
   const [undo, remember] = useState<{ before: DatasetSpec; after: DatasetSpec }>()
   const [message, fail] = useState('')
   const [busy, working] = useState(false)
+  const [profiles, setProfiles] = useState<FieldValueProfile[]>([])
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [profileError, setProfileError] = useState('')
+  const [referenceSql, setReferenceSql] = useState('')
+  const [ruleResult, setRuleResult] = useState<RuleSuggestionResponse>()
+  const [ruleBusy, setRuleBusy] = useState(false)
+  const [ruleError, setRuleError] = useState('')
   const epoch = useRef(0)
   const close = () => {
     epoch.current++
     show(undefined)
     working(false)
     fail('')
+    setProfileError('')
+    setRuleError('')
   }
   const inspect = async () => {
     const id = ++epoch.current
@@ -41,10 +59,50 @@ export function ModelingAdvice({
       if (epoch.current !== id) return
       show({ draft, version: view.version, plan })
       choose(suggestedChoices(plan, draft))
+      setProfiles([])
+      setRuleResult(undefined)
+      setProfileError('')
+      setRuleError('')
+      void api.datasets
+        .listValueProfiles(datasetKey)
+        .then((list) => {
+          if (epoch.current === id) setProfiles(list)
+        })
+        .catch(() => undefined)
     } catch (e) {
       if (epoch.current === id) fail((e as Error).message)
     } finally {
       if (epoch.current === id) working(false)
+    }
+  }
+  const refreshProfiles = async () => {
+    const id = epoch.current
+    setProfileBusy(true)
+    setProfileError('')
+    try {
+      const next = await api.datasets.refreshValueProfiles(datasetKey)
+      if (epoch.current === id) setProfiles(next)
+    } catch (e) {
+      if (epoch.current === id) setProfileError((e as Error).message)
+    } finally {
+      if (epoch.current === id) setProfileBusy(false)
+    }
+  }
+  const extractRules = async () => {
+    if (!referenceSql.trim()) {
+      setRuleError('请输入只读参考 SQL')
+      return
+    }
+    const id = epoch.current
+    setRuleBusy(true)
+    setRuleError('')
+    try {
+      const res = await api.datasets.extractRules(datasetKey, referenceSql.trim(), 'reference_sql')
+      if (epoch.current === id) setRuleResult(res)
+    } catch (e) {
+      if (epoch.current === id) setRuleError((e as Error).message)
+    } finally {
+      if (epoch.current === id) setRuleBusy(false)
     }
   }
   const stale = review && (draft !== review.draft || view.version !== review.version)
@@ -307,6 +365,191 @@ export function ModelingAdvice({
                     ))}
                   </tbody>
                 </table>
+              </div>
+            </details>
+            <details className="border-t border-separator pt-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                值域画像与兜底值检测 · {profiles.length} 列
+              </summary>
+              <div className="mt-3 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="m-0 text-xs text-muted">
+                    按租户隔离采集脱敏统计量（敏感列仅统计行数与空值率，不采样任何原值），自动检出
+                    -1 / UNKNOWN 等兜底编码。
+                  </p>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={profileBusy || busy}
+                    onPress={() => void refreshProfiles()}
+                  >
+                    <DatabaseZap className="h-3.5 w-3.5" aria-hidden="true" />
+                    {profileBusy ? '采集中…' : '刷新值域画像'}
+                  </Button>
+                </div>
+                {profileError && (
+                  <p role="alert" className="m-0 text-xs text-danger">
+                    {profileError}
+                  </p>
+                )}
+                {profiles.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table aria-label="值域画像" className="bi-table">
+                      <thead>
+                        <tr>
+                          <th>字段</th>
+                          <th>样本 / 空值率</th>
+                          <th>去重基数</th>
+                          <th>兜底值与分布说明</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {profiles.map((p) => {
+                          const summary = formatFallbackSummary(p)
+                          const topPreview =
+                            !p.protectedColumn && p.topValues.length > 0
+                              ? p.topValues
+                                  .slice(0, 4)
+                                  .map((v) => v.value)
+                                  .join('、')
+                              : ''
+                          return (
+                            <tr key={p.columnName}>
+                              <td className="mono">{p.columnName}</td>
+                              <td className="bi-num">
+                                {p.sampledRows} / {formatNullRate(p)}
+                              </td>
+                              <td className="bi-num">{p.distinctCount}</td>
+                              <td className="text-xs">
+                                {summary && (
+                                  <div className={p.protectedColumn ? 'text-muted' : 'font-medium'}>
+                                    {summary}
+                                  </div>
+                                )}
+                                {topPreview && (
+                                  <div className="text-muted">常见值：{topPreview}</div>
+                                )}
+                                {!summary && !topPreview && (
+                                  <span className="text-muted">高基数或暂无分布摘要</span>
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="m-0 text-xs text-muted">
+                    尚未生成值域画像，可点击「刷新值域画像」按需采集。
+                  </p>
+                )}
+              </div>
+            </details>
+            <details className="border-t border-separator pt-3">
+              <summary className="cursor-pointer text-sm font-semibold">
+                从生产 SQL 抽取业务规则
+                {ruleResult ? ` · 已校验 ${countExtractedRules(ruleResult.rules)} 条` : ''}
+              </summary>
+              <div className="mt-3 flex flex-col gap-3">
+                <Field
+                  label="参考只读 SQL"
+                  hint="仅基于 Apache Calcite 静态解析 AST 并执行三道关防幻觉校验，绝不执行 SQL。"
+                >
+                  {(id) => (
+                    <textarea
+                      id={id}
+                      className="bi-input mono w-full"
+                      rows={4}
+                      placeholder="粘贴线上只读 SELECT 语句（支持 CASE WHEN、WHERE 过滤、JOIN 与指标聚合）"
+                      value={referenceSql}
+                      onChange={(e) => setReferenceSql(e.target.value)}
+                    />
+                  )}
+                </Field>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-muted">
+                    {ruleResult
+                      ? `源码指纹 ${ruleResult.rules.sourceSqlHash} · 通过 ${countExtractedRules(ruleResult.rules)} 条 · 拦截 ${ruleResult.rejected.length} 条`
+                      : '仅允许引用当前数据源已同步的物理表'}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={ruleBusy || busy}
+                    onPress={() => void extractRules()}
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    {ruleBusy ? '解析校验中…' : '静态抽取并校验'}
+                  </Button>
+                </div>
+                {ruleError && (
+                  <p role="alert" className="m-0 text-xs text-danger">
+                    {ruleError}
+                  </p>
+                )}
+                {ruleResult && (
+                  <div className="flex flex-col gap-2 rounded-xl bg-surface-secondary px-4 py-3 text-xs">
+                    {ruleResult.rules.caseGroups.length > 0 && (
+                      <div>
+                        <strong>CASE WHEN 规则组（{ruleResult.rules.caseGroups.length}）</strong>
+                        {ruleResult.rules.caseGroups.map((g) => (
+                          <div key={g.nodeFingerprint} className="mt-1 pl-2">
+                            <span className="mono">{g.targetAlias}</span>
+                            <span className="ml-2 text-muted">
+                              {g.branches.length} 个分支
+                              {g.elseActionSql ? ` · ELSE ${g.elseActionSql}` : ''}
+                            </span>
+                            {g.branches.map((b) => (
+                              <div key={b.branchFingerprint} className="mono pl-2 text-muted">
+                                #{b.branchOrder} WHEN {b.conditionSql} THEN {b.actionSql}
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {ruleResult.rules.filters.length > 0 && (
+                      <div>
+                        <strong>静态业务过滤（{ruleResult.rules.filters.length}）</strong>
+                        {ruleResult.rules.filters.map((f) => (
+                          <div key={f.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
+                            {f.columnName} {f.operator} {f.values.join(', ')}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {ruleResult.rules.joins.length > 0 && (
+                      <div>
+                        <strong>等值关联依据（{ruleResult.rules.joins.length}）</strong>
+                        {ruleResult.rules.joins.map((j) => (
+                          <div key={j.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
+                            {j.joinType} {j.leftTable}({j.leftColumns.join(', ')}) = {j.rightTable}(
+                            {j.rightColumns.join(', ')})
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {ruleResult.rules.metricFormulas.length > 0 && (
+                      <div>
+                        <strong>
+                          指标聚合 / 比率公式（{ruleResult.rules.metricFormulas.length}）
+                        </strong>
+                        {ruleResult.rules.metricFormulas.map((m) => (
+                          <div key={m.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
+                            {m.targetAlias}: {m.aggregation}({m.expressionSql}
+                            {m.denominatorSql ? ` / ${m.denominatorSql}` : ''})
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {ruleResult.rules.skippedReasons.length > 0 && (
+                      <div className="text-muted">
+                        跳过说明：{ruleResult.rules.skippedReasons.join('；')}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </details>
           </div>

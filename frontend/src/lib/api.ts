@@ -914,6 +914,15 @@ function datasetApi() {
         signature,
         choices,
       }),
+    extractRules: (key: string, sql?: string, sourceReference?: string) =>
+      post<import('./modelAdvice').RuleSuggestionResponse>(one(key) + '/rule-suggestions', {
+        sql,
+        sourceReference,
+      }),
+    refreshValueProfiles: (key: string) =>
+      post<import('./modelAdvice').FieldValueProfile[]>(one(key) + '/value-profiles/refresh'),
+    listValueProfiles: (key: string) =>
+      call<import('./modelAdvice').FieldValueProfile[]>(one(key) + '/value-profiles'),
     suggestJoin: (key: string, draft: DatasetSpec, table: string) =>
       post<JoinSuggestion>(`${one(key)}/joins/suggest${query({ table })}`, draft),
     checkJoin: (key: string, draft: DatasetSpec, join: JoinSpec) =>

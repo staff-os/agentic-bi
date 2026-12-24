@@ -1,8 +1,13 @@
 import { expect, it } from 'vitest'
 import {
+  countExtractedRules,
+  formatFallbackSummary,
+  formatNullRate,
   relationEvidence,
   suggestedChoices,
   type Advice,
+  type ExtractedSqlRules,
+  type FieldValueProfile,
   type SuggestedRelation,
 } from './modelAdvice'
 import type { DatasetSpec } from './dataset'
@@ -58,4 +63,69 @@ it('未完成、低匹配、空样本、空键、重复键不得预选', () => {
   expect(relationEvidence({ ...safe, sampled: 0, matched: 0 })).toContain('无主表样本')
   expect(relationEvidence({ ...safe, unique: false })).toContain('不唯一')
   expect(relationEvidence(safe)).toContain('8/8')
+})
+
+it('值域画像脱敏摘要与规则计数正确处理敏感列与兜底值', () => {
+  const normal: FieldValueProfile = {
+    tenant: 't1',
+    dataSource: 'warehouse',
+    tableName: 'fct_traffic_di',
+    columnName: 'shop_level',
+    dataType: 'VARCHAR',
+    protectedColumn: false,
+    sampledRows: 100,
+    nullCount: 5,
+    distinctCount: 4,
+    topValues: [{ value: 'A', rows: 70 }],
+    fallbackCodes: [{ value: '-1', rows: 12 }],
+    profiledAt: '2026-12-24T10:00:00Z',
+  }
+  const secret: FieldValueProfile = {
+    ...normal,
+    columnName: 'visitor_phone',
+    protectedColumn: true,
+    fallbackCodes: [{ value: '13800001111', rows: 1 }],
+  }
+  expect(formatNullRate(normal)).toBe('5.0%')
+  expect(formatFallbackSummary(normal)).toBe('含兜底值：-1（12.0%）')
+  expect(formatFallbackSummary(secret)).toBe('敏感列已保护（仅统计计数）')
+
+  const rules: ExtractedSqlRules = {
+    sourceSqlHash: '0123456789abcdef',
+    caseGroups: [
+      {
+        targetAlias: 'channel_group',
+        branches: [
+          {
+            branchOrder: 1,
+            conditionSql: "channel = '直播'",
+            actionSql: "'内容电商'",
+            branchFingerprint: 'aaa',
+          },
+        ],
+        nodeFingerprint: 'bbb',
+      },
+    ],
+    filters: [
+      {
+        tableAlias: 'f',
+        columnName: 'is_test',
+        operator: 'eq',
+        values: ['0'],
+        nodeFingerprint: 'ccc',
+      },
+    ],
+    joins: [],
+    metricFormulas: [
+      {
+        targetAlias: 'gmv',
+        aggregation: 'SUM',
+        expressionSql: 'f.gmv',
+        inlineFilterFingerprints: [],
+        nodeFingerprint: 'ddd',
+      },
+    ],
+    skippedReasons: [],
+  }
+  expect(countExtractedRules(rules)).toBe(3)
 })
