@@ -278,8 +278,8 @@ export function AnalysisView({
                   </td>
                   <td className="bi-num text-xs text-muted">{shortTime(a.updatedAt)}</td>
                   {scope === 'mine' && (
-                    <td className="row-actions">
-                      <div className="flex items-center gap-1.5">
+                    <td>
+                      <div className="row-actions gap-1.5">
                         <Button
                           type="button"
                           variant="secondary"

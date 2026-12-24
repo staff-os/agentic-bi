@@ -98,21 +98,23 @@ export function MetricsTab({ ctx }: { ctx: EditorContext }) {
                   </td>
                   <td>{published.has(m.key) ? '已发布 · 口径 v1' : '草稿'}</td>
                   {!readOnly && (
-                    <td className="row-actions">
-                      <button
-                        type="button"
-                        onClick={() => setEditing({ metric: m, original: m.key })}
-                      >
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-label={`删除指标 ${m.name}`}
-                        onClick={() => setDraft(removeMetric(draft, m.key))}
-                      >
-                        删除
-                      </button>
+                    <td>
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          onClick={() => setEditing({ metric: m, original: m.key })}
+                        >
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-label={`删除指标 ${m.name}`}
+                          onClick={() => setDraft(removeMetric(draft, m.key))}
+                        >
+                          删除
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>

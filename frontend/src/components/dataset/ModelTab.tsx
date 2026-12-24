@@ -275,21 +275,23 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
                     ))}
                   </td>
                   {!readOnly && (
-                    <td className="row-actions">
-                      <button type="button" onClick={() => check(j)}>
-                        检查
-                      </button>
-                      <button type="button" onClick={() => setDialog({ editing: j })}>
-                        编辑
-                      </button>
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-label={`移除关联 ${j.table}`}
-                        onClick={() => setDraft(removeJoin(draft, j.alias))}
-                      >
-                        移除
-                      </button>
+                    <td>
+                      <div className="row-actions">
+                        <button type="button" onClick={() => check(j)}>
+                          检查
+                        </button>
+                        <button type="button" onClick={() => setDialog({ editing: j })}>
+                          编辑
+                        </button>
+                        <button
+                          type="button"
+                          className="danger"
+                          aria-label={`移除关联 ${j.table}`}
+                          onClick={() => setDraft(removeJoin(draft, j.alias))}
+                        >
+                          移除
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>

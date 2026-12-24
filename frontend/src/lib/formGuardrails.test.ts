@@ -23,6 +23,20 @@ async function readText(relativePath: string): Promise<string> {
 const FORBIDDEN_FORM_CLASSES = ['radio', 'radio-group', 'checkbox', 'checkbox-group', 'fieldset']
 
 describe('form layout & CSS collision guardrails', () => {
+  it('keeps action layouts inside native table cells', () => {
+    const cellLayout = /<t[dh]\b[^>]*?\bclassName=["']([^"']*)["']/g
+    const layouts = /^(?:row-actions|actions|head-actions|(?:inline-)?(?:flex|grid))$/
+    const violations: string[] = []
+    for (const [file, content] of Object.entries(componentSources)) {
+      for (const [, classes = ''] of content.matchAll(cellLayout)) {
+        if (classes.split(/\s+/).some((name) => layouts.test(name))) {
+          violations.push(`${file}：请将 ${classes} 移到单元格内部容器`)
+        }
+      }
+    }
+    expect(violations).toEqual([])
+  })
+
   it('never uses HeroUI-colliding form class names in TSX components', () => {
     const violations: string[] = []
     const classAttr = /className\s*=\s*(?:"([^"]+)"|'([^']+)'|\{`([^`]+)`\})/g
