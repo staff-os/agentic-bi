@@ -11,6 +11,10 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.FieldValueProfile;
 import io.staffos.modeling.ModelingService;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQueryDifference;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.semantic.model.RuleProvenance;
 import java.time.Instant;
 import java.util.List;
@@ -129,5 +133,66 @@ class OntologyEnrichmentApiTest {
     provenanceStore.save(sam.tenant(), "METRIC_CALIBER", "gmv@v1", prov);
     assertThat(provenanceStore.find(sam.tenant(), "METRIC_CALIBER", "gmv@v1")).contains(prov);
     assertThat(provenanceStore.find("other_tenant", "METRIC_CALIBER", "gmv@v1")).isEmpty();
+  }
+
+  @Test
+  void recordsAndAggregatesSanitizedQueryDifferencesPerTenant() {
+    Scope sam = DemoModel.steward("sam");
+    Scope otherTenant =
+        new Scope("t_other", sam.workspace(), "steward2", sam.roles(), sam.attributes(), 2);
+
+    SemanticQuery original =
+        new SemanticQuery(
+            "semq/v1",
+            "ds_trade",
+            List.of(SemanticQuery.MetricRef.of("gmv")),
+            List.of(),
+            List.of(SemanticQuery.DimensionRef.of("channel")),
+            null,
+            null,
+            new TimeSpec(
+                null, null, TimeSpec.TimeRange.relative("last_week", null), List.of(), null, null),
+            List.of(),
+            100,
+            null);
+    SemanticQuery edited =
+        new SemanticQuery(
+            "semq/v1",
+            "ds_trade",
+            List.of(SemanticQuery.MetricRef.of("gmv")),
+            List.of(),
+            List.of(SemanticQuery.DimensionRef.of("channel")),
+            FilterNode.leaf("is_test", "eq", "SENSITIVE_LITERAL"),
+            null,
+            new TimeSpec(
+                null, null, TimeSpec.TimeRange.relative("last_week", null), List.of(), null, null),
+            List.of(),
+            100,
+            null);
+
+    var summary =
+        enrichment.recordQueryDifference(
+            sam,
+            new OntologyEnrichmentService.QueryDifferenceRequest(
+                "sess-1", "ds_trade", original, edited));
+    assertThat(summary.empty()).isFalse();
+    assertThat(summary.changes())
+        .extracting(SemanticQueryDifference.ChangeEntry::kind)
+        .containsExactly(SemanticQueryDifference.ChangeKind.FILTER_ADDED);
+    assertThat(summary.changes().toString()).doesNotContain("SENSITIVE_LITERAL");
+
+    // Record a second occurrence to verify pattern aggregation.
+    enrichment.recordQueryDifference(
+        sam,
+        new OntologyEnrichmentService.QueryDifferenceRequest(
+            "sess-2", "ds_trade", original, edited));
+
+    var patterns = enrichment.listDifferencePatterns(sam, 90, 20);
+    assertThat(patterns)
+        .anySatisfy(p -> {
+          assertThat(p.signature()).isEqualTo(summary.signature());
+          assertThat(p.occurrences()).isGreaterThanOrEqualTo(2);
+        });
+    assertThat(enrichment.listDifferencePatterns(otherTenant, 90, 20)).isEmpty();
   }
 }

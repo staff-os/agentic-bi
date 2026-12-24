@@ -70,6 +70,12 @@ final class EvaluationDiagnosis {
       Map<FailureCause, Long> causeDistribution,
       List<QuestionDiagnosis> failures) {}
 
+  private static final List<String> METRIC_FIELD_TOKENS = List.of("指标", "分组", "粒度");
+  private static final List<String> RULE_TOKENS =
+      List.of("筛选", "排除", "时间", "对比", "排名", "阈值", "计算", "日期类型", "去年同期");
+  private static final List<String> DATA_TOKENS = List.of("不可见内容", "范围外", "结果为空");
+  private static final List<String> CLARIFY_TOKENS = List.of("提示", "应进入", "应先澄清", "应说明");
+
   /** Evaluates one question's five-layer scores and failure cause. */
   static QuestionDiagnosis diagnose(
       Question question,
@@ -99,85 +105,90 @@ final class EvaluationDiagnosis {
     if (l1 == 0) {
       failed.add("L1:protocol_or_compile_error");
     }
-
-    int l2 = WEIGHT_DATASET_SELECTION;
-    int l3 = WEIGHT_METRIC_AND_FIELD;
-    int l4 = WEIGHT_BUSINESS_RULE;
-    int l5 = WEIGHT_DATA_RESULT;
-
-    if (question.answer() != null) {
-      if (!"answer".equals(eventType)) {
-        l2 = 0;
-        l3 = 0;
-        l4 = 0;
-        l5 = 0;
-        failed.add("L2:not_answered");
-      } else {
-        Set<String> expectedMetrics = new LinkedHashSet<>(question.answer().m());
-        Set<String> actualMetrics = extractMetrics(payload.path("query"));
-        Set<String> expectedDatasets = datasetsOf(model, expectedMetrics);
-        Set<String> actualDatasets = datasetsOf(model, actualMetrics);
-        if (!expectedDatasets.isEmpty() && !expectedDatasets.equals(actualDatasets)) {
-          l2 = 0;
-          failed.add("L2:dataset_mismatch");
-        }
-        if (why.contains("指标") || why.contains("分组") || why.contains("粒度")) {
-          l3 = 0;
-          failed.add("L3:metric_or_field_mismatch");
-        }
-        if (why.contains("筛选")
-            || why.contains("排除")
-            || why.contains("时间")
-            || why.contains("对比")
-            || why.contains("排名")
-            || why.contains("阈值")
-            || why.contains("计算")
-            || why.contains("日期类型")
-            || why.contains("去年同期")) {
-          l4 = 0;
-          failed.add("L4:business_rule_mismatch");
-        }
-        if (why.contains("不可见内容") || why.contains("范围外") || why.contains("结果为空")) {
-          l5 = 0;
-          failed.add("L5:data_or_permission_violation");
-        }
-      }
-    } else {
-      // Clarify, refuse, or route questions.
-      if (verdict.outcome() == Scorer.Outcome.WRONG_ANSWER) {
-        l2 = 0;
-        l3 = 0;
-        l4 = 0;
-        l5 = 0;
-        failed.add("L4:unexpected_execution");
-      } else {
-        if (why.contains("前 3 个选项")) {
-          l3 = 0;
-          failed.add("L3:candidate_not_in_top3");
-        }
-        if (why.contains("提示")
-            || why.contains("应进入")
-            || why.contains("应先澄清")
-            || why.contains("应说明")) {
-          l4 = 0;
-          failed.add("L4:clarification_or_route_mismatch");
-        }
-        if (why.contains("不可见内容")) {
-          l5 = 0;
-          failed.add("L5:visibility_leak");
-        }
-      }
-    }
+    LayerScores scores =
+        question.answer() != null
+            ? scoreAnswer(l1, question.answer(), eventType, payload, why, model, failed)
+            : scoreNonAnswer(l1, verdict, why, failed);
 
     FailureCause cause = attributeCause(question, eventType, payload, verdict, model);
     return new QuestionDiagnosis(
         question.id(),
         question.group(),
         verdict.outcome(),
-        new LayerScores(l1, l2, l3, l4, l5),
+        scores,
         cause,
         List.copyOf(failed),
         why);
+  }
+
+  private static LayerScores scoreAnswer(
+      int l1,
+      Question.Answer expected,
+      String eventType,
+      JsonNode payload,
+      String why,
+      SemanticModel model,
+      List<String> failed) {
+    if (!"answer".equals(eventType)) {
+      failed.add("L2:not_answered");
+      return new LayerScores(l1, 0, 0, 0, 0);
+    }
+    int l2 = WEIGHT_DATASET_SELECTION;
+    int l3 = WEIGHT_METRIC_AND_FIELD;
+    int l4 = WEIGHT_BUSINESS_RULE;
+    int l5 = WEIGHT_DATA_RESULT;
+    Set<String> expectedDatasets = datasetsOf(model, new LinkedHashSet<>(expected.m()));
+    Set<String> actualDatasets = datasetsOf(model, extractMetrics(payload.path("query")));
+    if (!expectedDatasets.isEmpty() && !expectedDatasets.equals(actualDatasets)) {
+      l2 = 0;
+      failed.add("L2:dataset_mismatch");
+    }
+    if (containsAny(why, METRIC_FIELD_TOKENS)) {
+      l3 = 0;
+      failed.add("L3:metric_or_field_mismatch");
+    }
+    if (containsAny(why, RULE_TOKENS)) {
+      l4 = 0;
+      failed.add("L4:business_rule_mismatch");
+    }
+    if (containsAny(why, DATA_TOKENS)) {
+      l5 = 0;
+      failed.add("L5:data_or_permission_violation");
+    }
+    return new LayerScores(l1, l2, l3, l4, l5);
+  }
+
+  private static LayerScores scoreNonAnswer(
+      int l1, Scorer.Verdict verdict, String why, List<String> failed) {
+    if (verdict.outcome() == Scorer.Outcome.WRONG_ANSWER) {
+      failed.add("L4:unexpected_execution");
+      return new LayerScores(l1, 0, 0, 0, 0);
+    }
+    int l3 = WEIGHT_METRIC_AND_FIELD;
+    int l4 = WEIGHT_BUSINESS_RULE;
+    int l5 = WEIGHT_DATA_RESULT;
+    if (why.contains("前 3 个选项")) {
+      l3 = 0;
+      failed.add("L3:candidate_not_in_top3");
+    }
+    if (containsAny(why, CLARIFY_TOKENS)) {
+      l4 = 0;
+      failed.add("L4:clarification_or_route_mismatch");
+    }
+    if (why.contains("不可见内容")) {
+      l5 = 0;
+      failed.add("L5:visibility_leak");
+    }
+    return new LayerScores(l1, WEIGHT_DATASET_SELECTION, l3, l4, l5);
+  }
+
+  private static boolean containsAny(String text, List<String> tokens) {
+    for (String token : tokens) {
+      if (text.contains(token)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   static FailureCause attributeCause(

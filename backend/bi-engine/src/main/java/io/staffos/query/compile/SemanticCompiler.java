@@ -168,6 +168,14 @@ public final class SemanticCompiler {
     List<BoundMetric> all = new ArrayList<>(metrics);
     all.addAll(computed);
     List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
+    if (time != null) {
+      for (BoundMetric m : all) {
+        var timeline = CaliberTimeline.analyze(model, m.metric().key(), time.start(), time.end());
+        if (timeline.crossedSwitchBoundary() && !warnings.contains(timeline.notice())) {
+          warnings.add(timeline.notice());
+        }
+      }
+    }
     String acl = permissions.fingerprint(model, scope);
     String fingerprint = fingerprint(q, all, dims, time);
     LineageBuilder.Built trace =

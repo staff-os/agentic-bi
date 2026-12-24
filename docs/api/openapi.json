@@ -904,6 +904,21 @@
         },
         "type" : "object"
       },
+      "ChangeEntry" : {
+        "properties" : {
+          "fieldKey" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "DATASET_SWITCHED", "METRIC_REPLACED", "METRIC_ADDED", "METRIC_REMOVED", "DIMENSION_CHANGED", "FILTER_ADDED", "FILTER_REMOVED", "COMPARE_CHANGED", "TIME_CHANGED" ],
+            "type" : "string"
+          },
+          "summary" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ChangePasswordRequest" : {
         "properties" : {
           "currentPassword" : {
@@ -2009,6 +2024,49 @@
           },
           "status" : {
             "enum" : [ "RUNNING", "DELIVERED", "WITHHELD", "FAILED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DifferencePattern" : {
+        "properties" : {
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChangeEntry"
+            },
+            "type" : "array"
+          },
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "distinctUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "latestAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "occurrences" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "signature" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DifferenceSummary" : {
+        "properties" : {
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChangeEntry"
+            },
+            "type" : "array"
+          },
+          "signature" : {
             "type" : "string"
           }
         },
@@ -5883,6 +5941,25 @@
           "failing" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QueryDifferenceRequest" : {
+        "properties" : {
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "edited" : {
+            "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
+            "type" : "object"
+          },
+          "original" : {
+            "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
+            "type" : "object"
+          },
+          "sessionId" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -15364,6 +15441,72 @@
           }
         },
         "tags" : [ "semantic-controller" ]
+      }
+    },
+    "/api/v1/semantic/query-differences" : {
+      "get" : {
+        "operationId" : "listQueryDifferences",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "days",
+          "required" : false,
+          "schema" : {
+            "default" : 90,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 30,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DifferencePattern"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-enrichment-controller" ]
+      },
+      "post" : {
+        "operationId" : "recordQueryDifference",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QueryDifferenceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DifferenceSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-enrichment-controller" ]
       }
     },
     "/api/v1/semantic/search" : {

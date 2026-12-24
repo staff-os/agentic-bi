@@ -82,152 +82,35 @@ public final class SemanticQueryContextPacker {
     ContextRecallBridge bridge = recallBridge == null ? ContextRecallBridge.empty() : recallBridge;
     String text = question == null ? "" : question.strip();
 
-    Map<String, Metric> queryableMetrics = new LinkedHashMap<>();
-    model.metrics().stream()
-        .filter(m -> SemanticSearch.queryable(model, m, scope))
-        .sorted(Comparator.comparing(Metric::key))
-        .forEach(m -> queryableMetrics.put(m.key(), m));
-
-    Map<String, Dimension> visibleDimensions = new LinkedHashMap<>();
-    model.dimensions().stream()
-        .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-        .sorted(Comparator.comparing(Dimension::key))
-        .forEach(d -> visibleDimensions.put(d.key(), d));
-
+    Map<String, Metric> queryableMetrics = queryableMetrics(model, scope);
+    Map<String, Dimension> visibleDimensions = visibleDimensions(model, scope);
     boolean compacted = queryableMetrics.size() > compactMetricThreshold;
-    List<String> traces = new ArrayList<>();
 
-    // Channel 1: lexical mentions (metrics, dimensions, values).
-    List<SemanticSearch.Hit> mentions =
-        text.isEmpty() ? List.of() : search.mentions(model, text, scope);
+    List<String> traces = new ArrayList<>();
     Map<String, String> selectedMetrics = new LinkedHashMap<>();
     Set<String> mentionedDimensions = new LinkedHashSet<>();
-    for (SemanticSearch.Hit hit : mentions) {
-      if (hit.kind() == SemanticSearch.Kind.METRIC && queryableMetrics.containsKey(hit.key())) {
-        selectedMetrics.putIfAbsent(hit.key(), "lexical");
-        traces.add("lexical:metric:" + hit.key());
-      } else if ((hit.kind() == SemanticSearch.Kind.DIMENSION
-              || hit.kind() == SemanticSearch.Kind.DIMENSION_VALUE)
-          && visibleDimensions.containsKey(hit.key())) {
-        mentionedDimensions.add(hit.key());
-        traces.add("lexical:dimension:" + hit.key());
-      }
-    }
+    collectLexicalHits(
+        text,
+        model,
+        scope,
+        queryableMetrics,
+        visibleDimensions,
+        selectedMetrics,
+        mentionedDimensions,
+        traces);
+    collectBridgeMetrics(text, model, scope, bridge, queryableMetrics, selectedMetrics, traces);
+    fillRemainingMetrics(text, compacted, queryableMetrics, selectedMetrics);
 
-    // Channel 2: bridge recommendations (Discovery / Hints / CatalogGraph).
-    if (!text.isEmpty()) {
-      for (String key : bridge.recommendMetrics(model, scope, text)) {
-        if (queryableMetrics.containsKey(key) && selectedMetrics.size() < MAX_RECALLED_METRICS) {
-          if (selectedMetrics.putIfAbsent(key, "discovery") == null) {
-            traces.add("discovery:metric:" + key);
-          }
-        }
-      }
-    }
-
-    // Fill remaining slots deterministically.
-    if (!compacted) {
-      for (String key : queryableMetrics.keySet()) {
-        selectedMetrics.putIfAbsent(key, "catalog");
-      }
-    } else if (selectedMetrics.size() < MAX_RECALLED_METRICS) {
-      // Score remaining metrics by shared dataset or bigram overlap with the question.
-      List<Metric> remaining =
-          queryableMetrics.values().stream()
-              .filter(m -> !selectedMetrics.containsKey(m.key()))
-              .sorted(
-                  Comparator.<Metric>comparingDouble(m -> tokenOverlap(text, m))
-                      .reversed()
-                      .thenComparing(Metric::key))
-              .toList();
-      for (Metric m : remaining) {
-        if (selectedMetrics.size() >= MAX_RECALLED_METRICS) {
-          break;
-        }
-        selectedMetrics.put(m.key(), "fallback");
-      }
-    }
-
-    // Build metric evidence list and gather aligned datasets.
     Set<String> alignedDatasets = new LinkedHashSet<>();
-    List<MetricEvidence> metricEvidences = new ArrayList<>();
-    for (Map.Entry<String, String> entry : selectedMetrics.entrySet()) {
-      Metric metric = queryableMetrics.get(entry.getKey());
-      if (metric == null) {
-        continue;
-      }
-      MetricCaliber caliber = defaultCaliber(model, metric);
-      String datasetKey = caliber == null || caliber.dataset() == null ? "" : caliber.dataset();
-      if (!datasetKey.isEmpty()) {
-        alignedDatasets.add(datasetKey);
-      }
-      for (String ds : model.datasetsOf(metric.key())) {
-        alignedDatasets.add(ds);
-      }
-      metricEvidences.add(
-          new MetricEvidence(
-              metric.key(),
-              metric.name(),
-              metric.synonyms(),
-              datasetKey,
-              metric.unit() == null ? "" : metric.unit(),
-              caliber == null || caliber.additivity() == null
-                  ? ""
-                  : caliber.additivity().name().toLowerCase(Locale.ROOT),
-              caliber == null || caliber.scenario() == null ? "" : caliber.scenario(),
-              summarizeFilters(model, caliber),
-              entry.getValue()));
-    }
+    List<MetricEvidence> metricEvidences =
+        buildMetricEvidences(model, queryableMetrics, selectedMetrics, alignedDatasets);
 
-    // Channel 3: aligned dataset dimensions + mentioned dimensions.
-    Set<String> selectedDimKeys = new LinkedHashSet<>(mentionedDimensions);
-    for (String dsKey : alignedDatasets) {
-      model
-          .dataset(dsKey)
-          .ifPresent(ds -> {
-            for (DatasetField field : ds.fields()) {
-              if (field.dimension() != null
-                  && visibleDimensions.containsKey(field.dimension())
-                  && field.sensitivity() <= scope.clearance()) {
-                if (!compacted || selectedDimKeys.size() < MAX_RECALLED_DIMENSIONS) {
-                  selectedDimKeys.add(field.dimension());
-                }
-              }
-            }
-          });
-    }
-    if (!compacted) {
-      selectedDimKeys.addAll(visibleDimensions.keySet());
-    } else if (selectedDimKeys.size() < MAX_RECALLED_DIMENSIONS) {
-      for (String key : visibleDimensions.keySet()) {
-        if (selectedDimKeys.size() >= MAX_RECALLED_DIMENSIONS) {
-          break;
-        }
-        selectedDimKeys.add(key);
-      }
-    }
+    Set<String> selectedDimKeys =
+        selectDimensions(
+            model, scope, compacted, mentionedDimensions, alignedDatasets, visibleDimensions);
+    List<DimensionEvidence> dimensionEvidences =
+        buildDimensionEvidences(model, scope, bridge, visibleDimensions, selectedDimKeys);
 
-    Set<String> sensitiveDimensions = sensitiveDimensions(model);
-    Map<String, String> notes = bridge.fallbackNotes(scope.tenant(), selectedDimKeys);
-    List<DimensionEvidence> dimensionEvidences = new ArrayList<>();
-    for (String key : selectedDimKeys) {
-      Dimension dim = visibleDimensions.get(key);
-      if (dim == null) {
-        continue;
-      }
-      boolean sensitive = sensitiveDimensions.contains(key);
-      List<String> values =
-          sensitive
-              ? List.of()
-              : dim.values().stream()
-                  .map(Dimension.DimensionValue::value)
-                  .limit(MAX_VALUES_PER_DIMENSION)
-                  .toList();
-      String fallbackNote = sensitive ? "" : notes.getOrDefault(key, "");
-      dimensionEvidences.add(new DimensionEvidence(dim.key(), dim.name(), values, fallbackNote));
-    }
-
-    // Channel 4: tenant-scoped verified query examples (only active and queryable by scope).
     List<VerifiedExample> examples = recallVerifiedExamples(text, model, scope, queryableMetrics);
     if (!examples.isEmpty()) {
       traces.add("verified:examples:" + examples.size());
@@ -246,35 +129,11 @@ public final class SemanticQueryContextPacker {
     StringBuilder out = new StringBuilder();
     out.append("指标：\n");
     for (MetricEvidence m : pack.metrics()) {
-      out.append("- ").append(m.key()).append("：").append(m.name());
-      if (!m.synonyms().isEmpty()) {
-        out.append("（").append(String.join("、", m.synonyms())).append("）");
-      }
-      List<String> meta = new ArrayList<>();
-      if (!m.unit().isBlank()) {
-        meta.add("单位=" + m.unit());
-      }
-      if (!m.scenario().isBlank()) {
-        meta.add("口径=" + m.scenario());
-      }
-      if (!m.filterSummary().isBlank()) {
-        meta.add("内置条件=" + m.filterSummary());
-      }
-      if (!meta.isEmpty()) {
-        out.append(" [").append(String.join("；", meta)).append("]");
-      }
-      out.append("\n");
+      appendMetricLine(out, m);
     }
     out.append("\n维度：\n");
     for (DimensionEvidence d : pack.dimensions()) {
-      out.append("- ").append(d.key()).append("：").append(d.name());
-      if (!d.sampleValues().isEmpty()) {
-        out.append("，取值：").append(String.join("、", d.sampleValues()));
-      }
-      if (!d.fallbackNote().isBlank()) {
-        out.append("（").append(d.fallbackNote()).append("）");
-      }
-      out.append("\n");
+      appendDimensionLine(out, d);
     }
     if (!pack.verifiedExamples().isEmpty()) {
       out.append("\n参考已验证问句（仅作语义表达参考）：\n");
@@ -284,6 +143,236 @@ public final class SemanticQueryContextPacker {
       }
     }
     return out.toString();
+  }
+
+  private static void appendMetricLine(StringBuilder out, MetricEvidence m) {
+    out.append("- ").append(m.key()).append("：").append(m.name());
+    if (!m.synonyms().isEmpty()) {
+      out.append("（").append(String.join("、", m.synonyms())).append("）");
+    }
+    List<String> meta = new ArrayList<>();
+    if (!m.unit().isBlank()) {
+      meta.add("单位=" + m.unit());
+    }
+    if (!m.scenario().isBlank()) {
+      meta.add("口径=" + m.scenario());
+    }
+    if (!m.filterSummary().isBlank()) {
+      meta.add("内置条件=" + m.filterSummary());
+    }
+    if (!meta.isEmpty()) {
+      out.append(" [").append(String.join("；", meta)).append("]");
+    }
+    out.append("\n");
+  }
+
+  private static void appendDimensionLine(StringBuilder out, DimensionEvidence d) {
+    out.append("- ").append(d.key()).append("：").append(d.name());
+    if (!d.sampleValues().isEmpty()) {
+      out.append("，取值：").append(String.join("、", d.sampleValues()));
+    }
+    if (!d.fallbackNote().isBlank()) {
+      out.append("（").append(d.fallbackNote()).append("）");
+    }
+    out.append("\n");
+  }
+
+  private static Map<String, Metric> queryableMetrics(SemanticModel model, Scope scope) {
+    Map<String, Metric> out = new LinkedHashMap<>();
+    model.metrics().stream()
+        .filter(m -> SemanticSearch.queryable(model, m, scope))
+        .sorted(Comparator.comparing(Metric::key))
+        .forEach(m -> out.put(m.key(), m));
+    return out;
+  }
+
+  private static Map<String, Dimension> visibleDimensions(SemanticModel model, Scope scope) {
+    Map<String, Dimension> out = new LinkedHashMap<>();
+    model.dimensions().stream()
+        .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+        .sorted(Comparator.comparing(Dimension::key))
+        .forEach(d -> out.put(d.key(), d));
+    return out;
+  }
+
+  private void collectLexicalHits(
+      String text,
+      SemanticModel model,
+      Scope scope,
+      Map<String, Metric> queryableMetrics,
+      Map<String, Dimension> visibleDimensions,
+      Map<String, String> selectedMetrics,
+      Set<String> mentionedDimensions,
+      List<String> traces) {
+    if (text.isEmpty()) {
+      return;
+    }
+    for (SemanticSearch.Hit hit : search.mentions(model, text, scope)) {
+      if (hit.kind() == SemanticSearch.Kind.METRIC && queryableMetrics.containsKey(hit.key())) {
+        selectedMetrics.putIfAbsent(hit.key(), "lexical");
+        traces.add("lexical:metric:" + hit.key());
+      } else if ((hit.kind() == SemanticSearch.Kind.DIMENSION
+              || hit.kind() == SemanticSearch.Kind.DIMENSION_VALUE)
+          && visibleDimensions.containsKey(hit.key())) {
+        mentionedDimensions.add(hit.key());
+        traces.add("lexical:dimension:" + hit.key());
+      }
+    }
+  }
+
+  private static void collectBridgeMetrics(
+      String text,
+      SemanticModel model,
+      Scope scope,
+      ContextRecallBridge bridge,
+      Map<String, Metric> queryableMetrics,
+      Map<String, String> selectedMetrics,
+      List<String> traces) {
+    if (text.isEmpty()) {
+      return;
+    }
+    for (String key : bridge.recommendMetrics(model, scope, text)) {
+      if (queryableMetrics.containsKey(key) && selectedMetrics.size() < MAX_RECALLED_METRICS) {
+        if (selectedMetrics.putIfAbsent(key, "discovery") == null) {
+          traces.add("discovery:metric:" + key);
+        }
+      }
+    }
+  }
+
+  private static void fillRemainingMetrics(
+      String text,
+      boolean compacted,
+      Map<String, Metric> queryableMetrics,
+      Map<String, String> selectedMetrics) {
+    if (!compacted) {
+      for (String key : queryableMetrics.keySet()) {
+        selectedMetrics.putIfAbsent(key, "catalog");
+      }
+      return;
+    }
+    if (selectedMetrics.size() >= MAX_RECALLED_METRICS) {
+      return;
+    }
+    List<Metric> remaining =
+        queryableMetrics.values().stream()
+            .filter(m -> !selectedMetrics.containsKey(m.key()))
+            .sorted(
+                Comparator.<Metric>comparingDouble(m -> tokenOverlap(text, m))
+                    .reversed()
+                    .thenComparing(Metric::key))
+            .toList();
+    for (Metric m : remaining) {
+      if (selectedMetrics.size() >= MAX_RECALLED_METRICS) {
+        break;
+      }
+      selectedMetrics.put(m.key(), "fallback");
+    }
+  }
+
+  private static List<MetricEvidence> buildMetricEvidences(
+      SemanticModel model,
+      Map<String, Metric> queryableMetrics,
+      Map<String, String> selectedMetrics,
+      Set<String> alignedDatasets) {
+    List<MetricEvidence> out = new ArrayList<>();
+    for (Map.Entry<String, String> entry : selectedMetrics.entrySet()) {
+      Metric metric = queryableMetrics.get(entry.getKey());
+      if (metric == null) {
+        continue;
+      }
+      MetricCaliber caliber = defaultCaliber(model, metric);
+      String datasetKey = caliber == null || caliber.dataset() == null ? "" : caliber.dataset();
+      if (!datasetKey.isEmpty()) {
+        alignedDatasets.add(datasetKey);
+      }
+      alignedDatasets.addAll(model.datasetsOf(metric.key()));
+      out.add(
+          new MetricEvidence(
+              metric.key(),
+              metric.name(),
+              metric.synonyms(),
+              datasetKey,
+              metric.unit() == null ? "" : metric.unit(),
+              caliber == null || caliber.additivity() == null
+                  ? ""
+                  : caliber.additivity().name().toLowerCase(Locale.ROOT),
+              caliber == null || caliber.scenario() == null ? "" : caliber.scenario(),
+              summarizeFilters(model, caliber),
+              entry.getValue()));
+    }
+    return out;
+  }
+
+  private static Set<String> selectDimensions(
+      SemanticModel model,
+      Scope scope,
+      boolean compacted,
+      Set<String> mentionedDimensions,
+      Set<String> alignedDatasets,
+      Map<String, Dimension> visibleDimensions) {
+    Set<String> selected = new LinkedHashSet<>(mentionedDimensions);
+    for (String dsKey : alignedDatasets) {
+      model
+          .dataset(dsKey)
+          .ifPresent(ds -> addDatasetDimensions(ds, scope, compacted, visibleDimensions, selected));
+    }
+    if (!compacted) {
+      selected.addAll(visibleDimensions.keySet());
+      return selected;
+    }
+    for (String key : visibleDimensions.keySet()) {
+      if (selected.size() >= MAX_RECALLED_DIMENSIONS) {
+        break;
+      }
+      selected.add(key);
+    }
+    return selected;
+  }
+
+  private static void addDatasetDimensions(
+      Dataset ds,
+      Scope scope,
+      boolean compacted,
+      Map<String, Dimension> visibleDimensions,
+      Set<String> selected) {
+    for (DatasetField field : ds.fields()) {
+      if (field.dimension() != null
+          && visibleDimensions.containsKey(field.dimension())
+          && field.sensitivity() <= scope.clearance()) {
+        if (!compacted || selected.size() < MAX_RECALLED_DIMENSIONS) {
+          selected.add(field.dimension());
+        }
+      }
+    }
+  }
+
+  private static List<DimensionEvidence> buildDimensionEvidences(
+      SemanticModel model,
+      Scope scope,
+      ContextRecallBridge bridge,
+      Map<String, Dimension> visibleDimensions,
+      Set<String> selectedDimKeys) {
+    Set<String> sensitiveDimensions = sensitiveDimensions(model);
+    Map<String, String> notes = bridge.fallbackNotes(scope.tenant(), selectedDimKeys);
+    List<DimensionEvidence> out = new ArrayList<>();
+    for (String key : selectedDimKeys) {
+      Dimension dim = visibleDimensions.get(key);
+      if (dim == null) {
+        continue;
+      }
+      boolean sensitive = sensitiveDimensions.contains(key);
+      List<String> values =
+          sensitive
+              ? List.of()
+              : dim.values().stream()
+                  .map(Dimension.DimensionValue::value)
+                  .limit(MAX_VALUES_PER_DIMENSION)
+                  .toList();
+      String fallbackNote = sensitive ? "" : notes.getOrDefault(key, "");
+      out.add(new DimensionEvidence(dim.key(), dim.name(), values, fallbackNote));
+    }
+    return out;
   }
 
   private List<VerifiedExample> recallVerifiedExamples(

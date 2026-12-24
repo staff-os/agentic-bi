@@ -166,40 +166,48 @@ public final class QueryRuleExtractor {
       return;
     }
     if (expr instanceof SqlBasicCall call) {
-      if (call.getKind() == SqlKind.DIVIDE && call.operandCount() == 2) {
-        String target = alias == null ? "ratio_metric" : alias;
-        String fp = fingerprint(call);
-        nodeIndex.put(fp, call);
-        SqlNode num = call.operand(0);
-        SqlNode den = unwrapNullIf(call.operand(1));
-        metrics.add(
-            new MetricFormulaCandidate(
-                target, "RATIO", cleanSql(num), cleanSql(den), List.of(), fp));
-        return;
-      }
-      String opName = call.getOperator().getName().toUpperCase(Locale.ROOT);
-      if (Set.of("SUM", "COUNT", "AVG", "MIN", "MAX").contains(opName)) {
-        String target = alias == null ? opName.toLowerCase(Locale.ROOT) + "_metric" : alias;
-        String fp = fingerprint(call);
-        nodeIndex.put(fp, call);
-        String agg =
-            "COUNT".equals(opName)
-                    && call.getFunctionQuantifier() != null
-                    && "DISTINCT".equalsIgnoreCase(call.getFunctionQuantifier().toString())
-                ? "COUNT_DISTINCT"
-                : opName;
-        List<String> inlineFilters = new ArrayList<>();
-        if (call.operandCount() >= 1 && call.operand(0) instanceof SqlCase innerCase) {
-          for (SqlNode whenNode : innerCase.getWhenOperands()) {
-            String wfp = fingerprint(whenNode);
-            nodeIndex.put(wfp, whenNode);
-            inlineFilters.add(wfp);
-          }
-        }
-        String argSql = call.operandCount() >= 1 ? cleanSql(call.operand(0)) : "*";
-        metrics.add(new MetricFormulaCandidate(target, agg, argSql, null, inlineFilters, fp));
+      extractCallMetric(alias, call, metrics, nodeIndex);
+    }
+  }
+
+  private static void extractCallMetric(
+      @Nullable String alias,
+      SqlBasicCall call,
+      List<MetricFormulaCandidate> metrics,
+      Map<String, SqlNode> nodeIndex) {
+    if (call.getKind() == SqlKind.DIVIDE && call.operandCount() == 2) {
+      String target = alias == null ? "ratio_metric" : alias;
+      String fp = fingerprint(call);
+      nodeIndex.put(fp, call);
+      SqlNode num = call.operand(0);
+      SqlNode den = unwrapNullIf(call.operand(1));
+      metrics.add(
+          new MetricFormulaCandidate(target, "RATIO", cleanSql(num), cleanSql(den), List.of(), fp));
+      return;
+    }
+    String opName = call.getOperator().getName().toUpperCase(Locale.ROOT);
+    if (!Set.of("SUM", "COUNT", "AVG", "MIN", "MAX").contains(opName)) {
+      return;
+    }
+    String target = alias == null ? opName.toLowerCase(Locale.ROOT) + "_metric" : alias;
+    String fp = fingerprint(call);
+    nodeIndex.put(fp, call);
+    String agg =
+        "COUNT".equals(opName)
+                && call.getFunctionQuantifier() != null
+                && "DISTINCT".equalsIgnoreCase(call.getFunctionQuantifier().toString())
+            ? "COUNT_DISTINCT"
+            : opName;
+    List<String> inlineFilters = new ArrayList<>();
+    if (call.operandCount() >= 1 && call.operand(0) instanceof SqlCase innerCase) {
+      for (SqlNode whenNode : innerCase.getWhenOperands()) {
+        String wfp = fingerprint(whenNode);
+        nodeIndex.put(wfp, whenNode);
+        inlineFilters.add(wfp);
       }
     }
+    String argSql = call.operandCount() >= 1 ? cleanSql(call.operand(0)) : "*";
+    metrics.add(new MetricFormulaCandidate(target, agg, argSql, null, inlineFilters, fp));
   }
 
   private static CaseRuleGroup buildCaseGroup(

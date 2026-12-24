@@ -40,13 +40,34 @@ public final class RuleValidationGate {
       ExtractedSqlRules candidates,
       Map<String, SqlNode> sourceNodeIndex,
       @Nullable Predicate<CaseRuleGroup> expressionValidator) {
-    List<CaseRuleGroup> validCases = new ArrayList<>();
-    List<FilterRuleCandidate> validFilters = new ArrayList<>();
-    List<JoinRuleCandidate> validJoins = new ArrayList<>();
-    List<MetricFormulaCandidate> validMetrics = new ArrayList<>();
     List<RejectedRule> rejected = new ArrayList<>();
+    List<CaseRuleGroup> validCases =
+        validateCaseGroups(candidates.caseGroups(), sourceNodeIndex, expressionValidator, rejected);
+    List<FilterRuleCandidate> validFilters =
+        validateFilters(candidates.filters(), sourceNodeIndex, rejected);
+    List<JoinRuleCandidate> validJoins =
+        validateJoins(candidates.joins(), sourceNodeIndex, rejected);
+    List<MetricFormulaCandidate> validMetrics =
+        validateMetrics(candidates.metricFormulas(), sourceNodeIndex, rejected);
 
-    for (CaseRuleGroup group : candidates.caseGroups()) {
+    ExtractedSqlRules accepted =
+        new ExtractedSqlRules(
+            candidates.sourceSqlHash(),
+            validCases,
+            validFilters,
+            validJoins,
+            validMetrics,
+            candidates.skippedReasons());
+    return new ValidationReport(accepted, List.copyOf(rejected));
+  }
+
+  private static List<CaseRuleGroup> validateCaseGroups(
+      List<CaseRuleGroup> groups,
+      Map<String, SqlNode> sourceNodeIndex,
+      @Nullable Predicate<CaseRuleGroup> expressionValidator,
+      List<RejectedRule> rejected) {
+    List<CaseRuleGroup> out = new ArrayList<>();
+    for (CaseRuleGroup group : groups) {
       if (!sourceNodeIndex.containsKey(group.nodeFingerprint())) {
         rejected.add(
             new RejectedRule(
@@ -58,45 +79,7 @@ public final class RuleValidationGate {
             new RejectedRule("CASE_GROUP", group.targetAlias(), "GATE_3_FORMAT", "缺少目标别名或有效分支"));
         continue;
       }
-      boolean branchesValid = true;
-      int expectedOrder = 1;
-      for (CaseRuleBranch branch : group.branches()) {
-        if (branch.branchOrder() != expectedOrder++
-            || branch.conditionSql().isBlank()
-            || branch.actionSql().isBlank()) {
-          rejected.add(
-              new RejectedRule(
-                  "CASE_BRANCH",
-                  group.targetAlias() + "#" + branch.branchOrder(),
-                  "GATE_3_FORMAT",
-                  "分支序号不连续或条件/动作为空"));
-          branchesValid = false;
-          break;
-        }
-        String recomputed =
-            QueryRuleExtractor.fingerprintText(branch.conditionSql() + " => " + branch.actionSql());
-        if (!recomputed.equals(branch.branchFingerprint())) {
-          rejected.add(
-              new RejectedRule(
-                  "CASE_BRANCH",
-                  group.targetAlias() + "#" + branch.branchOrder(),
-                  "GATE_1_FINGERPRINT",
-                  "归一化指纹不匹配，疑似被改写"));
-          branchesValid = false;
-          break;
-        }
-        if (!sourceNodeIndex.containsKey(branch.branchFingerprint())) {
-          rejected.add(
-              new RejectedRule(
-                  "CASE_BRANCH",
-                  group.targetAlias() + "#" + branch.branchOrder(),
-                  "GATE_2_AST_BACKTRACK",
-                  "分支在源 SQL 中无落脚点，疑似幻觉"));
-          branchesValid = false;
-          break;
-        }
-      }
-      if (!branchesValid) {
+      if (!validateBranches(group, sourceNodeIndex, rejected)) {
         continue;
       }
       if (expressionValidator != null && !expressionValidator.test(group)) {
@@ -105,43 +88,83 @@ public final class RuleValidationGate {
                 "CASE_GROUP", group.targetAlias(), "GATE_3_EXPRESSION", "表达式未通过目标计算引擎类型或安全函数校验"));
         continue;
       }
-      validCases.add(group);
+      out.add(group);
     }
+    return out;
+  }
 
-    for (FilterRuleCandidate filter : candidates.filters()) {
+  private static boolean validateBranches(
+      CaseRuleGroup group, Map<String, SqlNode> sourceNodeIndex, List<RejectedRule> rejected) {
+    int expectedOrder = 1;
+    for (CaseRuleBranch branch : group.branches()) {
+      String target = group.targetAlias() + "#" + branch.branchOrder();
+      if (branch.branchOrder() != expectedOrder++
+          || branch.conditionSql().isBlank()
+          || branch.actionSql().isBlank()) {
+        rejected.add(new RejectedRule("CASE_BRANCH", target, "GATE_3_FORMAT", "分支序号不连续或条件/动作为空"));
+        return false;
+      }
+      String recomputed =
+          QueryRuleExtractor.fingerprintText(branch.conditionSql() + " => " + branch.actionSql());
+      if (!recomputed.equals(branch.branchFingerprint())) {
+        rejected.add(
+            new RejectedRule("CASE_BRANCH", target, "GATE_1_FINGERPRINT", "归一化指纹不匹配，疑似被改写"));
+        return false;
+      }
+      if (!sourceNodeIndex.containsKey(branch.branchFingerprint())) {
+        rejected.add(
+            new RejectedRule("CASE_BRANCH", target, "GATE_2_AST_BACKTRACK", "分支在源 SQL 中无落脚点，疑似幻觉"));
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static List<FilterRuleCandidate> validateFilters(
+      List<FilterRuleCandidate> filters,
+      Map<String, SqlNode> sourceNodeIndex,
+      List<RejectedRule> rejected) {
+    List<FilterRuleCandidate> out = new ArrayList<>();
+    for (FilterRuleCandidate filter : filters) {
       if (!sourceNodeIndex.containsKey(filter.nodeFingerprint())) {
         rejected.add(
             new RejectedRule(
                 "FILTER", filter.columnName(), "GATE_2_AST_BACKTRACK", "源 SQL 中不存在对应 WHERE 谓词"));
-        continue;
-      }
-      if (filter.columnName().isBlank() || filter.operator().isBlank()) {
+      } else if (filter.columnName().isBlank() || filter.operator().isBlank()) {
         rejected.add(new RejectedRule("FILTER", filter.columnName(), "GATE_3_FORMAT", "过滤列或运算符为空"));
-        continue;
+      } else {
+        out.add(filter);
       }
-      validFilters.add(filter);
     }
+    return out;
+  }
 
-    for (JoinRuleCandidate join : candidates.joins()) {
+  private static List<JoinRuleCandidate> validateJoins(
+      List<JoinRuleCandidate> joins,
+      Map<String, SqlNode> sourceNodeIndex,
+      List<RejectedRule> rejected) {
+    List<JoinRuleCandidate> out = new ArrayList<>();
+    for (JoinRuleCandidate join : joins) {
+      String target = join.leftTable() + "->" + join.rightTable();
       if (!sourceNodeIndex.containsKey(join.nodeFingerprint())) {
         rejected.add(
-            new RejectedRule(
-                "JOIN",
-                join.leftTable() + "->" + join.rightTable(),
-                "GATE_2_AST_BACKTRACK",
-                "源 SQL 中不存在对应 JOIN 条件"));
-        continue;
+            new RejectedRule("JOIN", target, "GATE_2_AST_BACKTRACK", "源 SQL 中不存在对应 JOIN 条件"));
+      } else if (join.leftColumns().isEmpty()
+          || join.leftColumns().size() != join.rightColumns().size()) {
+        rejected.add(new RejectedRule("JOIN", target, "GATE_3_FORMAT", "关联键不对称或为空"));
+      } else {
+        out.add(join);
       }
-      if (join.leftColumns().isEmpty() || join.leftColumns().size() != join.rightColumns().size()) {
-        rejected.add(
-            new RejectedRule(
-                "JOIN", join.leftTable() + "->" + join.rightTable(), "GATE_3_FORMAT", "关联键不对称或为空"));
-        continue;
-      }
-      validJoins.add(join);
     }
+    return out;
+  }
 
-    for (MetricFormulaCandidate metric : candidates.metricFormulas()) {
+  private static List<MetricFormulaCandidate> validateMetrics(
+      List<MetricFormulaCandidate> metrics,
+      Map<String, SqlNode> sourceNodeIndex,
+      List<RejectedRule> rejected) {
+    List<MetricFormulaCandidate> out = new ArrayList<>();
+    for (MetricFormulaCandidate metric : metrics) {
       if (!sourceNodeIndex.containsKey(metric.nodeFingerprint())) {
         rejected.add(
             new RejectedRule(
@@ -149,25 +172,14 @@ public final class RuleValidationGate {
                 metric.targetAlias(),
                 "GATE_2_AST_BACKTRACK",
                 "源 SQL 中不存在对应指标聚合节点"));
-        continue;
-      }
-      if (metric.targetAlias().isBlank() || metric.expressionSql().isBlank()) {
+      } else if (metric.targetAlias().isBlank() || metric.expressionSql().isBlank()) {
         rejected.add(
             new RejectedRule(
                 "METRIC_FORMULA", metric.targetAlias(), "GATE_3_FORMAT", "指标别名或表达式为空"));
-        continue;
+      } else {
+        out.add(metric);
       }
-      validMetrics.add(metric);
     }
-
-    ExtractedSqlRules accepted =
-        new ExtractedSqlRules(
-            candidates.sourceSqlHash(),
-            validCases,
-            validFilters,
-            validJoins,
-            validMetrics,
-            candidates.skippedReasons());
-    return new ValidationReport(accepted, List.copyOf(rejected));
+    return out;
   }
 }

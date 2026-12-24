@@ -34,7 +34,21 @@
   - 接口：`POST /api/v1/datasets/{key}/value-profiles/refresh`、`GET /api/v1/datasets/{key}/value-profiles`，并经 `ContextRecallBridge` 为 `SemanticQueryContextPacker` 注入非敏感维度的兜底值提示。
 - **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」两个只读/校验面板，沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
 
+## 5. `SemanticQuery` 编辑 Diff 反馈飞轮（P2-1）
+
+- **代码位置**：[SemanticQueryDifference.java](../../backend/bi-engine/src/main/java/io/staffos/query/protocol/SemanticQueryDifference.java)、[V43__semantic_query_difference.sql](../../backend/bi-app/src/main/resources/db/migration/V43__semantic_query_difference.sql)、[SemanticQueryDifferenceStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/SemanticQueryDifferenceStore.java)、[OntologyEnrichmentController.java](../../backend/bi-app/src/main/java/io/staffos/app/web/OntologyEnrichmentController.java)
+- **机制**：
+  - 对比 AI 初稿 `SemanticQuery` 与人工编辑后的 `SemanticQuery`，仅提取脱敏结构化差异（`DATASET_SWITCHED`、`METRIC_REPLACED`、`FILTER_ADDED`、`DIMENSION_CHANGED` 等），**严禁记录原始问句文本、业务行或敏感过滤原值**。
+  - 按租户在 `semantic_query_difference` 中按签名聚合高频编辑模式（接口 `POST /api/v1/semantic/query-differences`、`GET /api/v1/semantic/query-differences`），供数据管理员沉淀为口径内置过滤或指标定义。
+
+## 6. 口径时间版本切换与表族路由（P2-2）
+
+- **代码位置**：[TimePartitionBinding.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/TimePartitionBinding.java)、[CaliberTimeline.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/CaliberTimeline.java)、[SemanticCompiler.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/SemanticCompiler.java)
+- **机制**：
+  - 编译期经 `CaliberTimeline.analyze(...)` 检查指标带 `effectiveFrom`/`effectiveTo` 的生效与历史口径；当查询区间跨越切换日时，自动在编译 `warnings` 中输出跨期口径切换提示，不静默混算。
+  - `CaliberTimeline.resolveTableFamilySource(...)` 为同结构表族（新旧底表按业务日期切换）生成确定性分段 `UNION ALL` 子查询（单分区直连原表，零开销）。
+
 ## 回归覆盖范围
 
-- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`OntologyEnrichmentApiTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
 - 前端：`modelAdvice.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。

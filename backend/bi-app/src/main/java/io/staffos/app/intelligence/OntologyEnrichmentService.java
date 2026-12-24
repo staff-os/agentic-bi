@@ -1,6 +1,8 @@
 package io.staffos.app.intelligence;
 
 import io.staffos.app.store.FieldValueProfileStore;
+import io.staffos.app.store.SemanticQueryDifferenceStore;
+import io.staffos.app.store.SemanticQueryDifferenceStore.DifferencePattern;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -16,6 +18,9 @@ import io.staffos.datasource.jdbc.QueryRuleExtractor;
 import io.staffos.datasource.jdbc.RuleValidationGate;
 import io.staffos.modeling.DatasetSpec;
 import io.staffos.modeling.ModelingService;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.SemanticQueryDifference;
+import io.staffos.query.protocol.SemanticQueryDifference.DifferenceSummary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.SemanticModel;
@@ -24,6 +29,8 @@ import io.staffos.semantic.service.SemanticSearch;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,6 +53,7 @@ public class OntologyEnrichmentService {
   private final DataSourceService dataSources;
   private final SemanticRepository semantics;
   private final FieldValueProfileStore profileStore;
+  private final SemanticQueryDifferenceStore differenceStore;
   private final Clock clock;
 
   public OntologyEnrichmentService(
@@ -53,13 +61,21 @@ public class OntologyEnrichmentService {
       DataSourceService dataSources,
       SemanticRepository semantics,
       FieldValueProfileStore profileStore,
+      SemanticQueryDifferenceStore differenceStore,
       Clock clock) {
     this.modeling = modeling;
     this.dataSources = dataSources;
     this.semantics = semantics;
     this.profileStore = profileStore;
+    this.differenceStore = differenceStore;
     this.clock = clock;
   }
+
+  public record QueryDifferenceRequest(
+      @Nullable String sessionId,
+      @Nullable String datasetKey,
+      SemanticQuery original,
+      SemanticQuery edited) {}
 
   public record RuleSuggestionRequest(@Nullable String sql, @Nullable String sourceReference) {}
 
@@ -143,6 +159,39 @@ public class OntologyEnrichmentService {
       return List.of();
     }
     return profileStore.listByTable(scope.tenant(), draft.dataSource(), draft.base().table());
+  }
+
+  /** Records a sanitized structural diff when a user edits an AI-generated SemanticQuery. */
+  public DifferenceSummary recordQueryDifference(Scope scope, QueryDifferenceRequest request) {
+    if (request == null || request.original() == null || request.edited() == null) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "缺少原始或编辑后的语义查询");
+    }
+    DifferenceSummary summary =
+        SemanticQueryDifference.compare(request.original(), request.edited());
+    if (!summary.empty()) {
+      String dsKey =
+          request.datasetKey() != null && !request.datasetKey().isBlank()
+              ? request.datasetKey().strip()
+              : (request.edited().dataset() != null ? request.edited().dataset() : "unknown");
+      differenceStore.record(
+          scope.tenant(),
+          request.sessionId(),
+          dsKey,
+          summary.signature(),
+          summary.changes(),
+          scope.userId(),
+          clock.instant());
+    }
+    return summary;
+  }
+
+  /** Aggregates recurring structural query-edit patterns for steward governance review. */
+  public List<DifferencePattern> listDifferencePatterns(Scope scope, int days, int limit) {
+    requireSteward(scope);
+    int boundedDays = Math.max(1, Math.min(days, 365));
+    int boundedLimit = Math.max(1, Math.min(limit, 100));
+    Instant since = clock.instant().minus(boundedDays, ChronoUnit.DAYS);
+    return differenceStore.aggregatePatterns(scope.tenant(), since, boundedLimit);
   }
 
   /**
