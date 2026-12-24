@@ -919,6 +919,23 @@ function datasetApi() {
         sql,
         sourceReference,
       }),
+    adoptRules: (
+      key: string,
+      draft: DatasetSpec,
+      sql: string,
+      sourceReference: string,
+      selectedCaseAliases: string[],
+    ) =>
+      post<import('./modelAdvice').AdoptRulesResponse>(one(key) + '/rule-suggestions/adopt', {
+        draft,
+        sql,
+        sourceReference,
+        selectedCaseAliases,
+      }),
+    checkRuleDrift: (key: string, sql?: string) =>
+      sql
+        ? post<import('./modelAdvice').RuleDriftReport>(one(key) + '/rule-drift', { sql })
+        : call<import('./modelAdvice').RuleDriftReport>(one(key) + '/rule-drift'),
     refreshValueProfiles: (key: string) =>
       post<import('./modelAdvice').FieldValueProfile[]>(one(key) + '/value-profiles/refresh'),
     listValueProfiles: (key: string) =>

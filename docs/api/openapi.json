@@ -95,6 +95,43 @@
         },
         "type" : "object"
       },
+      "AdoptRulesRequest" : {
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/DatasetSpec"
+          },
+          "selectedCaseAliases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sourceReference" : {
+            "type" : "string"
+          },
+          "sql" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdoptRulesResponse" : {
+        "properties" : {
+          "adoptedFields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "draft" : {
+            "$ref" : "#/components/schemas/DatasetSpec"
+          },
+          "sourceSqlHash" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Adoption" : {
         "properties" : {
           "choices" : {
@@ -2176,6 +2213,27 @@
             "type" : "integer"
           },
           "requestId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DriftedRule" : {
+        "properties" : {
+          "currentSqlHash" : {
+            "type" : "string"
+          },
+          "extractedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "fieldKey" : {
+            "type" : "string"
+          },
+          "recordedSqlHash" : {
+            "type" : "string"
+          },
+          "sourceReference" : {
             "type" : "string"
           }
         },
@@ -6528,6 +6586,30 @@
         },
         "type" : "object"
       },
+      "RuleDriftReport" : {
+        "properties" : {
+          "currentSqlHash" : {
+            "type" : "string"
+          },
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "driftedRules" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DriftedRule"
+            },
+            "type" : "array"
+          },
+          "hasDrift" : {
+            "type" : "boolean"
+          },
+          "trackedRules" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "RuleSuggestionRequest" : {
         "properties" : {
           "sourceReference" : {
@@ -10185,6 +10267,65 @@
         "tags" : [ "dataset-controller" ]
       }
     },
+    "/api/v1/datasets/{key}/rule-drift" : {
+      "get" : {
+        "operationId" : "ruleDrift",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleDriftReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      },
+      "post" : {
+        "operationId" : "checkRuleDrift",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RuleSuggestionRequest"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RuleDriftReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
     "/api/v1/datasets/{key}/rule-suggestions" : {
       "post" : {
         "operationId" : "extractRules",
@@ -10211,6 +10352,42 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RuleSuggestionResponse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "dataset-controller" ]
+      }
+    },
+    "/api/v1/datasets/{key}/rule-suggestions/adopt" : {
+      "post" : {
+        "operationId" : "adoptRules",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdoptRulesRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdoptRulesResponse"
                 }
               }
             },

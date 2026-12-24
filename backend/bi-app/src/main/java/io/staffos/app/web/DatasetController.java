@@ -328,6 +328,26 @@ public class DatasetController {
     return enrichment.suggestRules(steward(), key, req);
   }
 
+  @PostMapping("/{key}/rule-suggestions/adopt")
+  @Audited("dataset.adopt-rules")
+  public OntologyEnrichmentService.AdoptRulesResponse adoptRules(
+      @PathVariable String key, @RequestBody OntologyEnrichmentService.AdoptRulesRequest request) {
+    return enrichment.adoptRules(steward(), key, request);
+  }
+
+  @GetMapping("/{key}/rule-drift")
+  public OntologyEnrichmentService.RuleDriftReport ruleDrift(@PathVariable String key) {
+    return enrichment.checkRuleDrift(steward(), key, null);
+  }
+
+  @PostMapping("/{key}/rule-drift")
+  public OntologyEnrichmentService.RuleDriftReport checkRuleDrift(
+      @PathVariable String key,
+      @RequestBody(required = false)
+          OntologyEnrichmentService.@Nullable RuleSuggestionRequest req) {
+    return enrichment.checkRuleDrift(steward(), key, req == null ? null : req.sql());
+  }
+
   @PostMapping("/{key}/value-profiles/refresh")
   @Audited("dataset.profile-values")
   public List<FieldValueProfile> refreshValueProfiles(@PathVariable String key) {

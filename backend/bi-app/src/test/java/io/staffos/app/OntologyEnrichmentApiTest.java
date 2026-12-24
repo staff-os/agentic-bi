@@ -79,6 +79,37 @@ class OntologyEnrichmentApiTest {
         .extracting(m -> m.targetAlias())
         .containsExactly("total_pv");
 
+    // Adopt selected CASE rule into draft and persist provenance, then detect drift on SQL change.
+    var adopted =
+        enrichment.adoptRules(
+            sam,
+            created.key(),
+            new OntologyEnrichmentService.AdoptRulesRequest(
+                created.draft(), referenceSql, "prod_traffic_v1", List.of("channel_group")));
+    assertThat(adopted.adoptedFields()).containsExactly("channel_group");
+    assertThat(adopted.draft().field("channel_group"))
+        .isPresent()
+        .get()
+        .satisfies(f -> {
+          assertThat(f.calculated()).isTrue();
+          assertThat(f.calc().expression()).contains("CASE WHEN");
+        });
+
+    var noDrift = enrichment.checkRuleDrift(sam, created.key(), referenceSql);
+    assertThat(noDrift.trackedRules()).isEqualTo(1);
+    assertThat(noDrift.hasDrift()).isFalse();
+
+    String changedSql = referenceSql.replace("内容电商", "直播电商");
+    var drifted = enrichment.checkRuleDrift(sam, created.key(), changedSql);
+    assertThat(drifted.hasDrift()).isTrue();
+    assertThat(drifted.driftedRules())
+        .singleElement()
+        .satisfies(d -> {
+          assertThat(d.fieldKey()).isEqualTo("channel_group");
+          assertThat(d.recordedSqlHash()).isEqualTo(adopted.sourceSqlHash());
+          assertThat(d.currentSqlHash()).isNotEqualTo(d.recordedSqlHash());
+        });
+
     // Unsynced table must be rejected by SqlDatasetInspector before extraction.
     assertThatThrownBy(() ->
             enrichment.suggestRules(

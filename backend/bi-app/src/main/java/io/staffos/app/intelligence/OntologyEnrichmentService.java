@@ -1,6 +1,8 @@
 package io.staffos.app.intelligence;
 
 import io.staffos.app.store.FieldValueProfileStore;
+import io.staffos.app.store.RuleProvenanceStore;
+import io.staffos.app.store.RuleProvenanceStore.StoredProvenance;
 import io.staffos.app.store.SemanticQueryDifferenceStore;
 import io.staffos.app.store.SemanticQueryDifferenceStore.DifferencePattern;
 import io.staffos.common.BiException;
@@ -12,17 +14,23 @@ import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.FieldValueProfile;
 import io.staffos.datasource.TableMeta;
 import io.staffos.datasource.jdbc.ExtractedSqlRules;
+import io.staffos.datasource.jdbc.ExtractedSqlRules.CaseRuleBranch;
+import io.staffos.datasource.jdbc.ExtractedSqlRules.CaseRuleGroup;
 import io.staffos.datasource.jdbc.FallbackValueDetector;
 import io.staffos.datasource.jdbc.FieldValueProfiler;
 import io.staffos.datasource.jdbc.QueryRuleExtractor;
 import io.staffos.datasource.jdbc.RuleValidationGate;
 import io.staffos.modeling.DatasetSpec;
+import io.staffos.modeling.DatasetSpec.Calc;
+import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.ModelingService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQueryDifference;
 import io.staffos.query.protocol.SemanticQueryDifference.DifferenceSummary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.RuleProvenance;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
@@ -31,12 +39,14 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -48,11 +58,13 @@ import org.springframework.stereotype.Service;
 @Service
 public class OntologyEnrichmentService {
   private static final int SENSITIVE_LEVEL = 2;
+  private static final Pattern ALIAS_PREFIX = Pattern.compile("\\b[a-zA-Z_][a-zA-Z0-9_]*\\.");
 
   private final ModelingService modeling;
   private final DataSourceService dataSources;
   private final SemanticRepository semantics;
   private final FieldValueProfileStore profileStore;
+  private final RuleProvenanceStore provenanceStore;
   private final SemanticQueryDifferenceStore differenceStore;
   private final Clock clock;
 
@@ -61,15 +73,40 @@ public class OntologyEnrichmentService {
       DataSourceService dataSources,
       SemanticRepository semantics,
       FieldValueProfileStore profileStore,
+      RuleProvenanceStore provenanceStore,
       SemanticQueryDifferenceStore differenceStore,
       Clock clock) {
     this.modeling = modeling;
     this.dataSources = dataSources;
     this.semantics = semantics;
     this.profileStore = profileStore;
+    this.provenanceStore = provenanceStore;
     this.differenceStore = differenceStore;
     this.clock = clock;
   }
+
+  public record AdoptRulesRequest(
+      DatasetSpec draft,
+      @Nullable String sql,
+      @Nullable String sourceReference,
+      List<String> selectedCaseAliases) {}
+
+  public record AdoptRulesResponse(
+      DatasetSpec draft, List<String> adoptedFields, String sourceSqlHash) {}
+
+  public record DriftedRule(
+      String fieldKey,
+      String sourceReference,
+      String recordedSqlHash,
+      String currentSqlHash,
+      Instant extractedAt) {}
+
+  public record RuleDriftReport(
+      String datasetKey,
+      boolean hasDrift,
+      @Nullable String currentSqlHash,
+      int trackedRules,
+      List<DriftedRule> driftedRules) {}
 
   public record QueryDifferenceRequest(
       @Nullable String sessionId,
@@ -112,6 +149,121 @@ public class OntologyEnrichmentService {
             ? request.sourceReference().strip()
             : (draft.base().customSql() ? "dataset:" + datasetKey : "reference_sql");
     return new RuleSuggestionResponse(datasetKey, ref, report.accepted(), report.rejected());
+  }
+
+  /**
+   * Re-extracts and validates selected {@code CASE WHEN} rules server-side, appends them as
+   * calculated fields to the returned draft (without auto-saving), and persists {@link
+   * RuleProvenance} for drift detection.
+   */
+  public AdoptRulesResponse adoptRules(Scope scope, String datasetKey, AdoptRulesRequest request) {
+    requireSteward(scope);
+    if (request == null
+        || request.draft() == null
+        || request.selectedCaseAliases() == null
+        || request.selectedCaseAliases().isEmpty()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请先选择要采纳的抽取规则");
+    }
+    resolveDraft(scope, datasetKey);
+    RuleSuggestionResponse validated =
+        suggestRules(
+            scope, datasetKey, new RuleSuggestionRequest(request.sql(), request.sourceReference()));
+    Set<String> wanted = new LinkedHashSet<>(request.selectedCaseAliases());
+    DatasetSpec next = request.draft();
+    List<String> adopted = new ArrayList<>();
+    Instant now = clock.instant();
+    String sourceType = next.base().customSql() ? "CUSTOM_SQL_DATASET" : "REFERENCE_SQL";
+    for (CaseRuleGroup group : validated.rules().caseGroups()) {
+      if (!wanted.remove(group.targetAlias())) {
+        continue;
+      }
+      String expr = renderCaseExpression(group);
+      FieldSpec calcField =
+          new FieldSpec(
+              group.targetAlias(),
+              next.base().alias(),
+              "",
+              "VARCHAR",
+              SemanticType.DIMENSION,
+              group.targetAlias(),
+              "由生产 SQL 静态抽取（指纹 " + group.nodeFingerprint() + "）",
+              0,
+              false,
+              null,
+              false,
+              Calc.expression(expr));
+      next = next.withField(calcField);
+      provenanceStore.save(
+          scope.tenant(),
+          "DATASET_FIELD",
+          datasetKey + ":" + group.targetAlias(),
+          new RuleProvenance(
+              sourceType,
+              validated.sourceReference(),
+              validated.rules().sourceSqlHash(),
+              group.nodeFingerprint(),
+              now));
+      adopted.add(group.targetAlias());
+    }
+    if (adopted.isEmpty()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "所选规则未通过三道关校验或不存在");
+    }
+    return new AdoptRulesResponse(next, List.copyOf(adopted), validated.rules().sourceSqlHash());
+  }
+
+  /** Compares stored {@link RuleProvenance} hashes for {@code datasetKey} against current SQL. */
+  public RuleDriftReport checkRuleDrift(
+      Scope scope, String datasetKey, @Nullable String currentSql) {
+    requireSteward(scope);
+    DatasetSpec draft = resolveDraft(scope, datasetKey);
+    List<StoredProvenance> stored =
+        provenanceStore.listByPrefix(scope.tenant(), "DATASET_FIELD", datasetKey + ":");
+    String sql = currentSql != null && !currentSql.isBlank() ? currentSql : draft.base().sql();
+    if (sql == null || sql.isBlank()) {
+      return new RuleDriftReport(datasetKey, false, null, stored.size(), List.of());
+    }
+    DataSourceRecord source = dataSources.get(scope.tenant(), draft.dataSource());
+    List<TableMeta> syncedTables = dataSources.tables(scope.tenant(), source.key());
+    String currentHash =
+        QueryRuleExtractor.extract(sql, syncedTables, source.type()).rules().sourceSqlHash();
+    List<DriftedRule> drifted = new ArrayList<>();
+    String prefix = datasetKey + ":";
+    for (StoredProvenance sp : stored) {
+      if (!sp.provenance().sourceSqlHash().equals(currentHash)) {
+        String fieldKey =
+            sp.objectKey().startsWith(prefix)
+                ? sp.objectKey().substring(prefix.length())
+                : sp.objectKey();
+        drifted.add(
+            new DriftedRule(
+                fieldKey,
+                sp.provenance().sourceReference(),
+                sp.provenance().sourceSqlHash(),
+                currentHash,
+                sp.provenance().extractedAt()));
+      }
+    }
+    return new RuleDriftReport(
+        datasetKey, !drifted.isEmpty(), currentHash, stored.size(), List.copyOf(drifted));
+  }
+
+  private static String renderCaseExpression(CaseRuleGroup group) {
+    StringBuilder sb = new StringBuilder("CASE");
+    for (CaseRuleBranch branch : group.branches()) {
+      sb.append(" WHEN ")
+          .append(stripTableAlias(branch.conditionSql()))
+          .append(" THEN ")
+          .append(stripTableAlias(branch.actionSql()));
+    }
+    if (group.elseActionSql() != null && !group.elseActionSql().isBlank()) {
+      sb.append(" ELSE ").append(stripTableAlias(group.elseActionSql()));
+    }
+    sb.append(" END");
+    return sb.toString();
+  }
+
+  private static String stripTableAlias(String fragment) {
+    return ALIAS_PREFIX.matcher(fragment).replaceAll("");
   }
 
   /** Profiles the base physical table of {@code datasetKey} and persists sanitized profiles. */

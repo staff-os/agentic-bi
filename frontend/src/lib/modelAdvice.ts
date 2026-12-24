@@ -149,6 +149,34 @@ export type RuleSuggestionResponse = {
   }[]
 }
 
+export type AdoptRulesResponse = {
+  draft: DatasetSpec
+  adoptedFields: string[]
+  sourceSqlHash: string
+}
+
+export type DriftedRule = {
+  fieldKey: string
+  sourceReference: string
+  recordedSqlHash: string
+  currentSqlHash: string
+  extractedAt: string
+}
+
+export type RuleDriftReport = {
+  datasetKey: string
+  hasDrift: boolean
+  currentSqlHash?: string | null
+  trackedRules: number
+  driftedRules: DriftedRule[]
+}
+
+export function formatDriftSummary(report: RuleDriftReport): string {
+  if (!report.hasDrift || !report.driftedRules.length) return ''
+  const names = report.driftedRules.map((d) => d.fieldKey).join('、')
+  return `检测到 ${report.driftedRules.length} 条已采纳规则的上游 SQL 指纹已漂移（${names}），建议重新核对。`
+}
+
 export function formatNullRate(profile: FieldValueProfile): string {
   if (!profile.sampledRows) return '0.0%'
   return ((100 * profile.nullCount) / profile.sampledRows).toFixed(1) + '%'

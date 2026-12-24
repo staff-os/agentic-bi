@@ -5,6 +5,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -12,6 +13,8 @@ import org.springframework.stereotype.Repository;
 /** Tenant-isolated JDBC store for {@link RuleProvenance} bindings (V42). */
 @Repository
 public class RuleProvenanceStore {
+  public record StoredProvenance(String objectKind, String objectKey, RuleProvenance provenance) {}
+
   private final JdbcTemplate jdbc;
 
   public RuleProvenanceStore(JdbcTemplate jdbc) {
@@ -55,6 +58,24 @@ public class RuleProvenanceStore {
             objectKey)
         .stream()
         .findFirst();
+  }
+
+  public List<StoredProvenance> listByPrefix(
+      String tenant, String objectKind, String objectKeyPrefix) {
+    return jdbc.query(
+        """
+        SELECT object_kind, object_key, source_type, source_reference, source_sql_hash,
+               node_fingerprint, extracted_at
+        FROM semantic_rule_provenance
+        WHERE tenant = ? AND object_kind = ? AND object_key LIKE ?
+        ORDER BY object_key
+        """,
+        (rs, rowNum) ->
+            new StoredProvenance(
+                rs.getString("object_kind"), rs.getString("object_key"), mapRow(rs, rowNum)),
+        tenant,
+        objectKind,
+        objectKeyPrefix + "%");
   }
 
   private RuleProvenance mapRow(ResultSet rs, int rowNum) throws SQLException {

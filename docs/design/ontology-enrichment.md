@@ -23,7 +23,7 @@
 - **机制**：
   - 复用 `SqlDatasetInspector` 的只读与已同步表校验，通过 Apache Calcite AST 纯静态抽取 `CASE WHEN` 规则组、静态业务 `WHERE` 过滤（自动跳过日期分区列）、等值 `JOIN` 关系与聚合/比率公式，**绝不执行用户 SQL**。
   - 经三道关校验防幻觉：① 归一化指纹比对；② AST 回溯定位源节点；③ 必填字段、分支连续性与表达式校验。
-  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（仅数据管理员/平台管理员可用）。
+  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（静态抽取与三道关校验）、`POST /api/v1/datasets/{key}/rule-suggestions/adopt`（服务端重新三道关校验后采纳为计算字段草案并持久化 `RuleProvenance`）、`GET/POST /api/v1/datasets/{key}/rule-drift`（按 `sourceSqlHash` 检测上游 SQL 规则漂移），仅数据管理员/平台管理员可用。
 
 ## 4. 脱敏轻量值域画像（`FieldValueProfile`）
 
@@ -32,14 +32,14 @@
   - 经 `DataSourceService.pool` 在 8 秒表预算、单列 2 秒超时、10,000 行采样上限内采集列统计量，低基数非敏感列（`distinctCount <= 50`）记录 Top 值并识别 `-1`/`UNKNOWN`/`N/A` 等兜底编码。
   - **敏感列零取样**：密级 `>= 2` 或命中 PII 命名规则的列仅计算库内计数，绝不读取或存储任何原值、最值或样本分布。
   - 接口：`POST /api/v1/datasets/{key}/value-profiles/refresh`、`GET /api/v1/datasets/{key}/value-profiles`，并经 `ContextRecallBridge` 为 `SemanticQueryContextPacker` 注入非敏感维度的兜底值提示。
-- **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」两个只读/校验面板，沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
+- **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」（支持勾选 `CASE WHEN` 规则一键采纳到草稿、撤销及上游 SQL 指纹漂移提示），沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
 
 ## 5. `SemanticQuery` 编辑 Diff 反馈飞轮（P2-1）
 
-- **代码位置**：[SemanticQueryDifference.java](../../backend/bi-engine/src/main/java/io/staffos/query/protocol/SemanticQueryDifference.java)、[V43__semantic_query_difference.sql](../../backend/bi-app/src/main/resources/db/migration/V43__semantic_query_difference.sql)、[SemanticQueryDifferenceStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/SemanticQueryDifferenceStore.java)、[OntologyEnrichmentController.java](../../backend/bi-app/src/main/java/io/staffos/app/web/OntologyEnrichmentController.java)
+- **代码位置**：[SemanticQueryDifference.java](../../backend/bi-engine/src/main/java/io/staffos/query/protocol/SemanticQueryDifference.java)、[V43__semantic_query_difference.sql](../../backend/bi-app/src/main/resources/db/migration/V43__semantic_query_difference.sql)、[SemanticQueryDifferenceStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/SemanticQueryDifferenceStore.java)、[OntologyEnrichmentController.java](../../backend/bi-app/src/main/java/io/staffos/app/web/OntologyEnrichmentController.java)、[AnalysisWorkbench.tsx](../../frontend/src/components/analysis/AnalysisWorkbench.tsx)、[KnowledgeGaps.tsx](../../frontend/src/components/KnowledgeGaps.tsx)
 - **机制**：
   - 对比 AI 初稿 `SemanticQuery` 与人工编辑后的 `SemanticQuery`，仅提取脱敏结构化差异（`DATASET_SWITCHED`、`METRIC_REPLACED`、`FILTER_ADDED`、`DIMENSION_CHANGED` 等），**严禁记录原始问句文本、业务行或敏感过滤原值**。
-  - 按租户在 `semantic_query_difference` 中按签名聚合高频编辑模式（接口 `POST /api/v1/semantic/query-differences`、`GET /api/v1/semantic/query-differences`），供数据管理员沉淀为口径内置过滤或指标定义。
+  - 用户从问数点击「在分析中打开」并手工修改执行查询后，`AnalysisWorkbench` 异步去重上报脱敏结构化差异（绝不阻塞取数）；管理员在「企业 → 口径治理 → 知识缺口」页面查看按租户聚合的高频编辑模式（`POST/GET /api/v1/semantic/query-differences`），辅助沉淀口径内置过滤或指标定义。
 
 ## 6. 口径时间版本切换与表族路由（P2-2）
 

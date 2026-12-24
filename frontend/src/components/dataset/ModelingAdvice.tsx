@@ -6,12 +6,14 @@ import { ROLE_LABEL, type DatasetSpec } from '../../lib/dataset'
 import { formatTime } from '../../lib/datasource'
 import {
   countExtractedRules,
+  formatDriftSummary,
   formatFallbackSummary,
   formatNullRate,
   relationEvidence,
   suggestedChoices,
   type Advice,
   type FieldValueProfile,
+  type RuleDriftReport,
   type RuleSuggestionResponse,
 } from '../../lib/modelAdvice'
 import { Field } from '../Field'
@@ -39,6 +41,9 @@ export function ModelingAdvice({
   const [profileError, setProfileError] = useState('')
   const [referenceSql, setReferenceSql] = useState('')
   const [ruleResult, setRuleResult] = useState<RuleSuggestionResponse>()
+  const [selectedRuleAliases, setSelectedRuleAliases] = useState<string[]>([])
+  const [driftReport, setDriftReport] = useState<RuleDriftReport>()
+  const [ruleStatus, setRuleStatus] = useState('')
   const [ruleBusy, setRuleBusy] = useState(false)
   const [ruleError, setRuleError] = useState('')
   const epoch = useRef(0)
@@ -49,6 +54,7 @@ export function ModelingAdvice({
     fail('')
     setProfileError('')
     setRuleError('')
+    setRuleStatus('')
   }
   const inspect = async () => {
     const id = ++epoch.current
@@ -61,12 +67,21 @@ export function ModelingAdvice({
       choose(suggestedChoices(plan, draft))
       setProfiles([])
       setRuleResult(undefined)
+      setSelectedRuleAliases([])
+      setDriftReport(undefined)
+      setRuleStatus('')
       setProfileError('')
       setRuleError('')
       void api.datasets
         .listValueProfiles(datasetKey)
         .then((list) => {
           if (epoch.current === id) setProfiles(list)
+        })
+        .catch(() => undefined)
+      void api.datasets
+        .checkRuleDrift(datasetKey)
+        .then((report) => {
+          if (epoch.current === id) setDriftReport(report)
         })
         .catch(() => undefined)
     } catch (e) {
@@ -96,9 +111,52 @@ export function ModelingAdvice({
     const id = epoch.current
     setRuleBusy(true)
     setRuleError('')
+    setRuleStatus('')
     try {
-      const res = await api.datasets.extractRules(datasetKey, referenceSql.trim(), 'reference_sql')
-      if (epoch.current === id) setRuleResult(res)
+      const trimmed = referenceSql.trim()
+      const res = await api.datasets.extractRules(datasetKey, trimmed, 'reference_sql')
+      if (epoch.current !== id) return
+      setRuleResult(res)
+      setSelectedRuleAliases(res.rules.caseGroups.map((g) => g.targetAlias))
+      void api.datasets
+        .checkRuleDrift(datasetKey, trimmed)
+        .then((report) => {
+          if (epoch.current === id) setDriftReport(report)
+        })
+        .catch(() => undefined)
+    } catch (e) {
+      if (epoch.current === id) setRuleError((e as Error).message)
+    } finally {
+      if (epoch.current === id) setRuleBusy(false)
+    }
+  }
+  const adoptSelectedRules = async () => {
+    if (!ruleResult || !selectedRuleAliases.length || ruleBusy || busy) return
+    const id = epoch.current
+    setRuleBusy(true)
+    setRuleError('')
+    setRuleStatus('')
+    try {
+      const res = await api.datasets.adoptRules(
+        datasetKey,
+        draft,
+        referenceSql.trim(),
+        ruleResult.sourceReference,
+        selectedRuleAliases,
+      )
+      if (epoch.current !== id) return
+      clearChecks()
+      setDraft(res.draft)
+      remember({ before: draft, after: res.draft })
+      setRuleStatus(
+        `已采纳 ${res.adoptedFields.length} 条计算字段（${res.adoptedFields.join('、')}）至当前草稿并登记溯源指纹 ${res.sourceSqlHash}，尚未保存。`,
+      )
+      void api.datasets
+        .checkRuleDrift(datasetKey, referenceSql.trim())
+        .then((report) => {
+          if (epoch.current === id) setDriftReport(report)
+        })
+        .catch(() => undefined)
     } catch (e) {
       if (epoch.current === id) setRuleError((e as Error).message)
     } finally {
@@ -488,20 +546,62 @@ export function ModelingAdvice({
                     {ruleError}
                   </p>
                 )}
+                {driftReport && driftReport.hasDrift && (
+                  <p
+                    role="status"
+                    className="m-0 border-l-3 border-danger bg-surface-secondary px-3 py-2 text-xs text-foreground"
+                  >
+                    {formatDriftSummary(driftReport)}
+                  </p>
+                )}
+                {ruleStatus && (
+                  <p
+                    role="status"
+                    className="m-0 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-foreground"
+                  >
+                    {ruleStatus}
+                  </p>
+                )}
                 {ruleResult && (
                   <div className="flex flex-col gap-2 rounded-xl bg-surface-secondary px-4 py-3 text-xs">
                     {ruleResult.rules.caseGroups.length > 0 && (
                       <div>
-                        <strong>CASE WHEN 规则组（{ruleResult.rules.caseGroups.length}）</strong>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <strong>CASE WHEN 规则组（{ruleResult.rules.caseGroups.length}）</strong>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            isDisabled={ruleBusy || busy || selectedRuleAliases.length === 0}
+                            onPress={() => void adoptSelectedRules()}
+                          >
+                            采纳选中规则到草稿（{selectedRuleAliases.length}）
+                          </Button>
+                        </div>
                         {ruleResult.rules.caseGroups.map((g) => (
-                          <div key={g.nodeFingerprint} className="mt-1 pl-2">
-                            <span className="mono">{g.targetAlias}</span>
-                            <span className="ml-2 text-muted">
-                              {g.branches.length} 个分支
-                              {g.elseActionSql ? ` · ELSE ${g.elseActionSql}` : ''}
-                            </span>
+                          <div key={g.nodeFingerprint} className="mt-2 pl-1">
+                            <div className="bi-choice-group">
+                              <label className="bi-choice min-w-0 break-words">
+                                <input
+                                  type="checkbox"
+                                  disabled={ruleBusy || busy}
+                                  checked={selectedRuleAliases.includes(g.targetAlias)}
+                                  onChange={(e) =>
+                                    setSelectedRuleAliases((prev) =>
+                                      e.target.checked
+                                        ? [...prev, g.targetAlias]
+                                        : prev.filter((x) => x !== g.targetAlias),
+                                    )
+                                  }
+                                />
+                                <span className="mono">{g.targetAlias}</span>
+                                <span className="text-muted">
+                                  · {g.branches.length} 个分支
+                                  {g.elseActionSql ? ` · ELSE ${g.elseActionSql}` : ''}
+                                </span>
+                              </label>
+                            </div>
                             {g.branches.map((b) => (
-                              <div key={b.branchFingerprint} className="mono pl-2 text-muted">
+                              <div key={b.branchFingerprint} className="mono pl-6 text-muted">
                                 #{b.branchOrder} WHEN {b.conditionSql} THEN {b.actionSql}
                               </div>
                             ))}

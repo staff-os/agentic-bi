@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import {
   countExtractedRules,
+  formatDriftSummary,
   formatFallbackSummary,
   formatNullRate,
   relationEvidence,
@@ -8,6 +9,7 @@ import {
   type Advice,
   type ExtractedSqlRules,
   type FieldValueProfile,
+  type RuleDriftReport,
   type SuggestedRelation,
 } from './modelAdvice'
 import type { DatasetSpec } from './dataset'
@@ -128,4 +130,22 @@ it('值域画像脱敏摘要与规则计数正确处理敏感列与兜底值', (
     skippedReasons: [],
   }
   expect(countExtractedRules(rules)).toBe(3)
+
+  const drift: RuleDriftReport = {
+    datasetKey: 'ds_demo',
+    hasDrift: true,
+    currentSqlHash: 'bbbb',
+    trackedRules: 1,
+    driftedRules: [
+      {
+        fieldKey: 'channel_group',
+        sourceReference: 'prod_v1',
+        recordedSqlHash: 'aaaa',
+        currentSqlHash: 'bbbb',
+        extractedAt: '2026-12-24T10:00:00Z',
+      },
+    ],
+  }
+  expect(formatDriftSummary(drift)).toContain('channel_group')
+  expect(formatDriftSummary({ ...drift, hasDrift: false, driftedRules: [] })).toBe('')
 })
