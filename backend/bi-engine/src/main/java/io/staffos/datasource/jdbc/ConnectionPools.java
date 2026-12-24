@@ -92,10 +92,11 @@ public final class ConnectionPools implements AutoCloseable {
     ConnectionSettings s = target.settings();
     HikariConfig c = new HikariConfig();
     c.setPoolName("ds-" + key);
+    JdbcAdapter adapter = JdbcAdapter.of(target.type());
     if (target.type().needsDriver()) {
       c.setDataSource(new VendorDataSource(drivers, target.type(), s, password));
     } else {
-      c.setJdbcUrl(JdbcUrls.url(target.type(), s));
+      c.setJdbcUrl(adapter.url(s));
       c.setUsername(s.user());
       c.setPassword(password);
     }
@@ -105,7 +106,7 @@ public final class ConnectionPools implements AutoCloseable {
     c.setIdleTimeout(Duration.ofMinutes(10).toMillis());
     c.setConnectionTimeout(Duration.ofSeconds(s.timeoutSeconds()).toMillis());
     c.setInitializationFailTimeout(-1);
-    c.setConnectionInitSql(SessionCheck.initSql(target.type(), s));
+    c.setConnectionInitSql(adapter.session().initSql(s));
     return new HikariDataSource(c);
   }
 

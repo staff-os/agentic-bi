@@ -71,14 +71,7 @@ public final class JdbcUrls {
         throw invalid("sslMode", type.label() + " 只支持“必须加密”或“不加密”");
       }
     }
-    String database = s.database();
-    if (type.protocol() == DataSourceType.Protocol.ORACLE) {
-      if (database == null || !SERVICE.matcher(database).matches()) {
-        throw invalid("database", "服务名只能包含字母、数字、下划线、$、点和 -，最长 128 位");
-      }
-    } else if (database == null || !NAME.matcher(database).matches()) {
-      throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
-    }
+    JdbcAdapter.of(type).options().validateDatabase(s.database());
     String schema = s.schema();
     if (schema != null && !NAME.matcher(schema).matches()) {
       throw invalid("schema", "Schema 只能包含字母、数字、下划线、$ 和 -，最长 64 位");
@@ -109,35 +102,54 @@ public final class JdbcUrls {
 
   /** The JDBC URL for validated settings. */
   public static String url(DataSourceType type, ConnectionSettings s) {
-    return switch (type.protocol()) {
-      case MYSQL -> mysql(s);
-      case POSTGRESQL -> postgres(s);
-      case SQLSERVER -> sqlServer(s);
-      case ORACLE -> "jdbc:oracle:thin:@//" + s.host() + ":" + s.port() + "/" + s.database();
-      case CLICKHOUSE -> clickHouse(s);
-      case H2 -> "jdbc:h2:mem:" + s.database() + ";IFEXISTS=TRUE";
-      case NONE -> throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 暂不支持，敬请期待");
+    return JdbcAdapter.of(type).url(s);
+  }
+
+  /** 服务名格式与驱动属性由连接策略指定，账号和口令统一单独传递。 */
+  enum Options {
+    STANDARD {
+      @Override
+      void validateDatabase(@Nullable String database) {
+        if (database == null || !NAME.matcher(database).matches()) {
+          throw invalid("database", "数据库名只能包含字母、数字、下划线、$ 和 -，最长 64 位");
+        }
+      }
+    },
+    ORACLE {
+      @Override
+      void validateDatabase(@Nullable String database) {
+        if (database == null || !SERVICE.matcher(database).matches()) {
+          throw invalid("database", "服务名只能包含字母、数字、下划线、$、点和 -，最长 128 位");
+        }
+      }
+
+      @Override
+      void configure(Properties p, ConnectionSettings s) {
+        // 只允许白名单内的自定义项，固定加密、超时和类型转换设置优先。
+        p.putAll(s.params());
+        p.putIfAbsent("defaultRowPrefetch", "200");
+        String encryption = oracleEncryption(s.sslMode());
+        p.setProperty("oracle.net.encryption_client", encryption);
+        p.setProperty("oracle.net.crypto_checksum_client", encryption);
+        p.setProperty("oracle.net.CONNECT_TIMEOUT", String.valueOf(s.timeoutSeconds() * 1000));
+        p.setProperty("v$session.program", "bi-platform");
+        p.setProperty("oracle.jdbc.J2EE13Compliant", "true");
+        p.setProperty("fixedString", "true");
+      }
     };
+
+    abstract void validateDatabase(@Nullable String database);
+
+    void configure(Properties p, ConnectionSettings s) {
+      // 其余协议通过连接地址传递参数。
+    }
   }
 
   /** What the driver takes beside the URL, the account included. */
   public static Properties properties(
       DataSourceType type, ConnectionSettings s, @Nullable String password) {
     Properties p = new Properties();
-    if (type.protocol() == DataSourceType.Protocol.ORACLE) {
-      p.putAll(s.params());
-      // Ten rows a round trip by default.
-      p.putIfAbsent("defaultRowPrefetch", "200");
-      String encryption = oracleEncryption(s.sslMode());
-      p.setProperty("oracle.net.encryption_client", encryption);
-      p.setProperty("oracle.net.crypto_checksum_client", encryption);
-      p.setProperty("oracle.net.CONNECT_TIMEOUT", String.valueOf(s.timeoutSeconds() * 1000));
-      p.setProperty("v$session.program", "bi-platform");
-      // Times come back as java.sql.Timestamp instead of a class of the driver.
-      p.setProperty("oracle.jdbc.J2EE13Compliant", "true");
-      // A text is compared with a CHAR column without regard to the blanks it is filled up with.
-      p.setProperty("fixedString", "true");
-    }
+    JdbcAdapter.of(type).options().configure(p, s);
     p.setProperty("user", s.user());
     p.setProperty("password", password == null ? "" : password);
     return p;
@@ -155,7 +167,7 @@ public final class JdbcUrls {
     };
   }
 
-  private static String mysql(ConnectionSettings s) {
+  static String mysql(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     // Forced last so nothing can switch them back on.
     SslMode ssl = s.sslMode();
@@ -168,7 +180,7 @@ public final class JdbcUrls {
     return "jdbc:mysql://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
   }
 
-  private static String postgres(ConnectionSettings s) {
+  static String postgres(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     q.putIfAbsent("ApplicationName", "bi-platform");
     q.put("sslmode", pgSsl(s.sslMode()));
@@ -182,7 +194,7 @@ public final class JdbcUrls {
   }
 
   /** Values passed the allow-lists above, so none can hold the {@code ;} that ends a property. */
-  private static String sqlServer(ConnectionSettings s) {
+  static String sqlServer(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     q.putIfAbsent("applicationName", "bi-platform");
     q.put("databaseName", String.valueOf(s.database()));
@@ -195,7 +207,7 @@ public final class JdbcUrls {
     return sb.toString();
   }
 
-  private static String clickHouse(ConnectionSettings s) {
+  static String clickHouse(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     boolean ssl = s.sslMode() == SslMode.REQUIRED;
     q.put("ssl", String.valueOf(ssl));

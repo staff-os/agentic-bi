@@ -1,7 +1,6 @@
 package io.staffos.datasource.jdbc;
 
-import io.staffos.datasource.DataSourceType;
-import io.staffos.datasource.DataSourceType.Protocol;
+import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.TableMeta;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -15,12 +14,8 @@ import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Reads tables and columns from the system tables of SQL Server, Oracle and ClickHouse. Their JDBC
- * metadata leaves out comments, and names types in ways the platform cannot use ({@code int
- * identity}, {@code TIMESTAMP(6)}, {@code Nullable(Decimal(18, 2))}).
- */
-final class SystemCatalog {
+/** 从 SQL Server、Oracle 和 ClickHouse 的系统表读取字段、注释及键。 */
+abstract class SystemCatalog implements JdbcCatalog {
   private static final String SQLSERVER_TABLES =
       """
       SELECT o.name AS table_name, CASE o.type WHEN 'V' THEN 'VIEW' ELSE 'TABLE' END AS kind,
@@ -56,10 +51,7 @@ final class SystemCatalog {
       ORDER BY o.name, c.column_id\
       """;
 
-  /**
-   * An empty text is NULL here. Left out are dropped tables ({@code BIN$...}), the logs behind
-   * materialized views, and tables that only hold rows of a session or of an index.
-   */
+  // Oracle 将空字符串视为 NULL，过滤回收站、物化视图日志及临时表。
   private static final String ORACLE_TABLES =
       """
       SELECT o.object_name AS table_name, o.object_type AS kind, c.comments AS remarks
@@ -114,66 +106,110 @@ final class SystemCatalog {
   /** Wrappers that change how a value is stored but not what it is. */
   private static final Set<String> TRANSPARENT = Set.of("NULLABLE", "LOWCARDINALITY");
 
-  private SystemCatalog() {}
+  static final SystemCatalog SQLSERVER =
+      new SchemaCatalog(SQLSERVER_TABLES, SQLSERVER_COLUMNS) {
+        @Override
+        public String typeName(String raw) {
+          return sqlServerType(raw);
+        }
+      };
 
-  /** The type is read here rather than through JDBC metadata. */
-  static boolean covers(DataSourceType type) {
-    return switch (type.protocol()) {
-      case SQLSERVER, ORACLE, CLICKHOUSE -> true;
-      default -> false;
-    };
+  static final SystemCatalog ORACLE =
+      new SchemaCatalog(ORACLE_TABLES, ORACLE_COLUMNS) {
+        @Override
+        public String typeName(String raw) {
+          return oracleType(raw);
+        }
+      };
+
+  /** 按模式定位表，系统表核对结构后再从驱动读取有序主键和外键。 */
+  private abstract static class SchemaCatalog extends SystemCatalog {
+    SchemaCatalog(String tables, String columns) {
+      super(tables, columns);
+    }
+
+    @Override
+    String namespace(ConnectionSettings settings) {
+      return String.valueOf(settings.schema());
+    }
+
+    @Override
+    boolean nullable(ResultSet rs, String raw) throws SQLException {
+      return rs.getInt("is_nullable") == 1;
+    }
+
+    @Override
+    KeyMetadata verifiedKeys(Connection c, TableMeta t) throws SQLException {
+      return KeyMetadata.fromDriver(
+          c, DriverCatalog.SCHEMA, t, KeyMetadata.ColumnSource.VERIFIED_SYSTEM_CATALOG);
+    }
   }
 
-  private static String tablesSql(DataSourceType type) {
-    return switch (type.protocol()) {
-      case CLICKHOUSE -> CLICKHOUSE_TABLES;
-      case ORACLE -> ORACLE_TABLES;
-      default -> SQLSERVER_TABLES;
-    };
+  static final SystemCatalog CLICKHOUSE =
+      new SystemCatalog(CLICKHOUSE_TABLES, CLICKHOUSE_COLUMNS) {
+        @Override
+        String namespace(ConnectionSettings settings) {
+          return String.valueOf(settings.database());
+        }
+
+        @Override
+        public String typeName(String raw) {
+          return clickHouseType(raw);
+        }
+
+        @Override
+        boolean nullable(ResultSet rs, String raw) {
+          return clickHouseNullable(raw);
+        }
+
+        @Override
+        KeyMetadata verifiedKeys(Connection c, TableMeta t) {
+          // 排序键允许重复，不能作为关联依据。
+          return new KeyMetadata(true, List.of(), List.of());
+        }
+      };
+
+  private final String tablesSql;
+  private final String columnsSql;
+
+  private SystemCatalog(String tablesSql, String columnsSql) {
+    this.tablesSql = tablesSql;
+    this.columnsSql = columnsSql;
   }
 
-  private static String columnsSql(DataSourceType type) {
-    return switch (type.protocol()) {
-      case CLICKHOUSE -> CLICKHOUSE_COLUMNS;
-      case ORACLE -> ORACLE_COLUMNS;
-      default -> SQLSERVER_COLUMNS;
-    };
+  abstract String namespace(ConnectionSettings settings);
+
+  abstract boolean nullable(ResultSet rs, String raw) throws SQLException;
+
+  abstract KeyMetadata verifiedKeys(Connection c, TableMeta table) throws SQLException;
+
+  @Override
+  public final MetadataReader.Snapshot read(
+      Connection c, ConnectionSettings settings, int maxTables) throws SQLException {
+    return read(c, namespace(settings), "", maxTables);
   }
 
-  /** The name of a type as the platform uses it, from the system tables or a query's result. */
-  static String typeName(DataSourceType type, String raw) {
-    return switch (type.protocol()) {
-      case SQLSERVER -> sqlServerType(raw);
-      case ORACLE -> oracleType(raw);
-      case CLICKHOUSE -> clickHouseType(raw);
-      default -> raw;
-    };
+  @Override
+  public final KeyMetadata keys(Connection c, TableMeta table) throws SQLException {
+    if (!table.schema().equals(c.getSchema())) {
+      return KeyMetadata.unknown();
+    }
+    // 数据库可能忽略大小写。只接受名称和字段都精确匹配的实时记录。
+    var live = read(c, table.schema(), table.name(), Integer.MAX_VALUE).tables();
+    for (TableMeta candidate : live) {
+      if (candidate.name().equals(table.name()) && candidate.columns().equals(table.columns())) {
+        return verifiedKeys(c, table);
+      }
+    }
+    return KeyMetadata.unknown();
   }
 
-  /** Tables and views of a schema, for ClickHouse a database, in name order. */
-  static MetadataReader.Snapshot read(
-      Connection c, DataSourceType type, String schema, int maxTables) throws SQLException {
-    return read(c, type, schema, "", maxTables);
-  }
-
-  /** One table as it is now; null when it is gone. */
-  static @Nullable TableMeta table(Connection c, DataSourceType type, String schema, String name)
+  private MetadataReader.Snapshot read(Connection c, String schema, String only, int maxTables)
       throws SQLException {
-    // SQL Server may match another case; the exact name decides.
-    return read(c, type, schema, name, Integer.MAX_VALUE).tables().stream()
-        .filter(t -> t.name().equals(name))
-        .findFirst()
-        .orElse(null);
-  }
-
-  private static MetadataReader.Snapshot read(
-      Connection c, DataSourceType type, String schema, String only, int maxTables)
-      throws SQLException {
-    boolean clickHouse = type.protocol() == Protocol.CLICKHOUSE;
     Map<String, TableMeta> tables = new LinkedHashMap<>();
     Map<String, List<TableMeta.Column>> columns = new LinkedHashMap<>();
     boolean truncated = false;
-    try (PreparedStatement ps = prepare(c, tablesSql(type), schema, only);
+    try (PreparedStatement ps = prepare(c, tablesSql, schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         if (tables.size() >= maxTables) {
@@ -188,7 +224,7 @@ final class SystemCatalog {
         columns.put(name, new ArrayList<>());
       }
     }
-    try (PreparedStatement ps = prepare(c, columnsSql(type), schema, only);
+    try (PreparedStatement ps = prepare(c, columnsSql, schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         List<TableMeta.Column> of = columns.get(rs.getString("table_name"));
@@ -199,8 +235,8 @@ final class SystemCatalog {
         of.add(
             new TableMeta.Column(
                 rs.getString("column_name"),
-                typeName(type, raw),
-                clickHouse ? clickHouseNullable(raw) : rs.getInt("is_nullable") == 1,
+                typeName(raw),
+                nullable(rs, raw),
                 rs.getInt("is_key") == 1,
                 text(rs.getString("remarks"))));
       }
@@ -234,7 +270,7 @@ final class SystemCatalog {
     return "timestamp".equals(t) ? "rowversion" : t;
   }
 
-  /** Lengths and precisions are left out: {@code TIMESTAMP(6) WITH TIME ZONE}. */
+  // Oracle 时间类型的精度不参与字段类型匹配。
   static String oracleType(String type) {
     return type.replaceAll("\\([^)]*\\)", "").replaceAll("\\s+", " ").strip();
   }

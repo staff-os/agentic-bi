@@ -42,6 +42,8 @@
 
 ## 数据源连接
 
+修改 JDBC 连接、会话或目录策略时，按协议在 `JdbcAdapter` 中选择实现，同步和实时键校验须共用目录策略。回归 `JdbcAdapterTest`、`JdbcUrlsTest`、`ConnectionTesterTest` 及下述直连场景。
+
 修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。修改节假日或工作日时回归 HolidayCalendarTest、HolidayQuestionTest、HolidayApiTest、holidays.test.ts 和 `@holidays`；节假日安排按租户导入，缺少年份时必须先澄清，不得推测日期。
 
 修改 SQL Server、ClickHouse 或 Oracle 直连、SQL 方言或网关写法时，另查 `ClickHouseDriverTest`、`VendorDriversTest`、`SystemCatalogTest`、`DialectTest`、`SqlGatewayTest`、`SqlDatasetInspectorTest`、`CalcSqlTest` 和 `DirectSourcesTest`（需要 Docker，由 CI 运行）。另跑 `DialectContractTest`、`GatewayDialectsTest`、`CompilerSnapshotTest` 和 `RealDatabaseTest`（需要 Docker）。方言名和别名统一经 `DialectId` 解析，未知名称不得默认使用 H2。原有方言的快照不得随之改变。网关写出的文本常量必须按目标库转义反斜杠。Oracle 驱动只能由部署方安装，不得加入仓库或依赖；真实 Oracle 用 `OracleLiveTest` 手动验证。限制和原因见[直连说明](docs/design/direct-sources.md)。

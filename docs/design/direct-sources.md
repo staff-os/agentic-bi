@@ -74,10 +74,12 @@ Oracle 驱动有单独的许可条款，平台不附带，由部署方确认条�
 
 | 位置 | 职责 |
 |---|---|
+| [JdbcAdapter](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/JdbcAdapter.java) | 按连接协议组合地址、会话和元数据策略 |
+| [DriverCatalog](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/DriverCatalog.java) | 按 catalog 或 schema 同步标准 JDBC 元数据，复核当前连接的表结构与键 |
 | [VendorDrivers](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/VendorDrivers.java) | 从部署目录加载厂商驱动，直连和外部快照共用 |
 | [JdbcUrls](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/JdbcUrls.java) | 连接地址和连接参数白名单 |
 | [SessionCheck](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/SessionCheck.java) | 核对或指定默认 Schema，验证账号可以查询 |
-| [SystemCatalog](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/SystemCatalog.java) | 从系统表读取表、字段和注释 |
+| [SystemCatalog](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/SystemCatalog.java) | 从系统表读取表、字段和注释，复核关联键并统一结果列类型 |
 | [DataSourceType](../../backend/bi-engine/src/main/java/io/staffos/datasource/DataSourceType.java) | 建模时选择 SQL 方言，保留独立的连接协议 |
 | [DialectId](../../backend/bi-engine/src/main/java/io/staffos/dialect/DialectId.java) | 方言的存储名称与别名 |
 | [Dialect](../../backend/bi-engine/src/main/java/io/staffos/query/compile/Dialect.java) | 语义查询的方言差异。SQL Server 的整数求和先转为 `DECIMAL(38, 10)`，避免溢出 |
@@ -86,6 +88,8 @@ Oracle 驱动有单独的许可条款，平台不附带，由部署方确认条�
 
 ## 验证
 
+- `JdbcAdapterTest` 覆盖 MySQL 兼容协议、文件源、默认 Schema、截断、同名表、复合键、跨 Schema 外键和结构变化。
+- `RealDatabaseTest` 用 MySQL 和 PostgreSQL 核对元数据同步、预览及实时主键。
 - 单元测试覆盖三种方言的编译快照、计算字段、连接地址和网关写法。
 - `ClickHouseDriverTest` 用真实驱动连接本地替身，核对设置、参数转义、行数上限和报错分类。替身不执行 SQL。
 - `DirectSourcesTest` 使用真实的 SQL Server 2022 和 ClickHouse 24.8 容器，需要 Docker，由 CI 的 `verify -Pci` 运行。

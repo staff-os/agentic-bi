@@ -158,6 +158,7 @@ public final class SqlDatasetInspector {
         if (count > MAX_COLUMNS) {
           throw sqlError("SQL 结果最多支持 " + MAX_COLUMNS + " 列，当前返回 " + count + " 列");
         }
+        JdbcCatalog catalog = JdbcAdapter.of(type).catalog();
         List<TableMeta.Column> columns = new ArrayList<>(count);
         Set<String> seen = new HashSet<>();
         for (int i = 1; i <= count; i++) {
@@ -172,7 +173,8 @@ public final class SqlDatasetInspector {
           if (!seen.add(lower)) {
             throw sqlError("结果中存在重复列名「" + label + "」，请使用 AS 指定唯一别名");
           }
-          String typeName = typeName(md.getColumnTypeName(i), type);
+          String raw = md.getColumnTypeName(i);
+          String typeName = raw == null ? null : catalog.typeName(raw);
           boolean nullable = md.isNullable(i) != ResultSetMetaData.columnNoNulls;
           columns.add(
               new TableMeta.Column(
@@ -209,10 +211,6 @@ public final class SqlDatasetInspector {
         return out;
       }
     }
-  }
-
-  private static @Nullable String typeName(@Nullable String raw, DataSourceType type) {
-    return raw == null ? null : SystemCatalog.typeName(type, raw);
   }
 
   private static SqlNode parseSingleQuery(String sql) {

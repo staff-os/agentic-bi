@@ -2,78 +2,81 @@ package io.staffos.datasource.jdbc;
 
 import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.DataSourceType;
-import io.staffos.datasource.DataSourceType.Protocol;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Whether a new connection reads what its settings say. Queries name tables without a schema, and
- * SQL Server looks those up in the account's own default schema, which a connection cannot change.
- * An account with another default would read same-named tables elsewhere, so it is refused. Oracle
- * lets a connection choose, so every connection does.
- */
-final class SessionCheck {
-  private static final int TIMEOUT_SECONDS = 5;
-
-  /** SQLSTATE for insufficient privilege, which {@link ErrorClassifier} explains with a grant. */
-  private static final String PRIVILEGE = "42501";
-
-  private SessionCheck() {}
-
-  /** Checks a connection opened with {@code s}; throws when it must not be used. */
-  static void verify(Connection c, DataSourceType type, ConnectionSettings s) throws SQLException {
-    if (type.protocol() == Protocol.SQLSERVER) {
+/** 对应驱动的会话检查。测试连接和连接池必须使用同一策略。 */
+enum SessionCheck {
+  STANDARD,
+  SQLSERVER {
+    @Override
+    void verify(Connection c, ConnectionSettings s) throws SQLException {
       String actual = c.getSchema();
       if (actual == null || !actual.equalsIgnoreCase(s.schema())) {
-        throw new SQLException(message(s), PRIVILEGE);
+        throw new SQLException(message(s), "42501");
       }
-    } else if (type.protocol() == Protocol.ORACLE) {
+    }
+
+    @Override
+    String initSql(ConnectionSettings s) {
+      return "IF ISNULL(SCHEMA_NAME(), N'') <> N'"
+          + s.schema()
+          + "' RAISERROR(N'"
+          + message(s)
+          + "', 16, 1)";
+    }
+
+    // Schema 已经过名称校验，提示和初始化语句中均不拼接用户名。
+    private String message(ConnectionSettings s) {
+      return "账号的默认 Schema 不是 "
+          + s.schema()
+          + "。请让数据库管理员执行 ALTER USER <账号> WITH DEFAULT_SCHEMA = "
+          + s.schema()
+          + "，或在连接设置中改填账号的默认 Schema";
+    }
+  },
+  ORACLE {
+    @Override
+    void verify(Connection c, ConnectionSettings s) throws SQLException {
       try (Statement st = c.createStatement()) {
-        st.setQueryTimeout(TIMEOUT_SECONDS);
-        st.execute(oracleSchema(s));
+        st.setQueryTimeout(5);
+        st.execute(initSql(s));
       } catch (SQLException e) {
         if (e.getErrorCode() == ErrorClassifier.ORACLE_NO_SUCH_SCHEMA) {
           throw new SQLException("Schema " + s.schema() + " 不存在", e.getSQLState(), e);
         }
         throw e;
       }
-    } else if (type.protocol() == Protocol.CLICKHOUSE) {
-      // The driver's own check only pings; a query also proves the database and settings work.
+    }
+
+    @Override
+    String initSql(ConnectionSettings s) {
+      // Schema 已通过名称校验，测试和池中新建连接均指定同一模式。
+      return "ALTER SESSION SET CURRENT_SCHEMA = \"" + s.schema() + "\"";
+    }
+  },
+  CLICKHOUSE {
+    @Override
+    void verify(Connection c, ConnectionSettings s) throws SQLException {
+      // 驱动的存活检查只验证网络，还要确认数据库与只读设置可用。
       try (Statement st = c.createStatement()) {
-        st.setQueryTimeout(TIMEOUT_SECONDS);
+        st.setQueryTimeout(5);
         st.executeQuery("SELECT currentDatabase()").close();
       }
     }
+  };
+
+  void verify(Connection c, ConnectionSettings s) throws SQLException {
+    // 其他驱动沿用 ConnectionTester 的只读与存活检查。
   }
 
-  /** The same as SQL for every pooled connection; null when the type needs none. */
+  @Nullable String initSql(ConnectionSettings s) {
+    return null;
+  }
+
   static @Nullable String initSql(DataSourceType type, ConnectionSettings s) {
-    if (type.protocol() == Protocol.ORACLE) {
-      return oracleSchema(s);
-    }
-    if (type.protocol() != Protocol.SQLSERVER) {
-      return null;
-    }
-    return "IF ISNULL(SCHEMA_NAME(), N'') <> N'"
-        + s.schema()
-        + "' RAISERROR(N'"
-        + message(s)
-        + "', 16, 1)";
-  }
-
-  /** The schema passed the name check, so it cannot end the quotes. */
-  private static String oracleSchema(ConnectionSettings s) {
-    return "ALTER SESSION SET CURRENT_SCHEMA = \"" + s.schema() + "\"";
-  }
-
-  /** Holds no quotes: the schema passed the name check and the user name is left out. */
-  private static String message(ConnectionSettings s) {
-    return "账号的默认 Schema 不是 "
-        + s.schema()
-        + "。请让数据库管理员执行 ALTER USER <账号> WITH DEFAULT_SCHEMA = "
-        + s.schema()
-        + "，或在连接设置中改填账号的默认 Schema";
+    return JdbcAdapter.of(type).session().initSql(s);
   }
 }

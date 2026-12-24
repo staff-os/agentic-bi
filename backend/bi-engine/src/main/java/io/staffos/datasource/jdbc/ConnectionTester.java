@@ -69,7 +69,8 @@ public final class ConnectionTester implements AutoCloseable {
             ErrorKind.NETWORK, "Unknown host " + s.hostName(), millis(start), clock.instant());
       }
     }
-    String url = JdbcUrls.url(type, s);
+    JdbcAdapter adapter = JdbcAdapter.of(type);
+    String url = adapter.url(s);
     Properties props = JdbcUrls.properties(type, s, password);
     Duration limit = Duration.ofSeconds(s.timeoutSeconds()).plus(MARGIN);
     return run(
@@ -79,7 +80,7 @@ public final class ConnectionTester implements AutoCloseable {
                   ? drivers.connect(type, url, props)
                   : DriverManager.getConnection(url, props);
           try {
-            SessionCheck.verify(c, type, s);
+            adapter.session().verify(c, s);
             return c;
           } catch (SQLException e) {
             c.close();
