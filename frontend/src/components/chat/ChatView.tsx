@@ -12,6 +12,7 @@ import {
   greeting,
   groupTurns,
   lastPinned,
+  MAX_PINNED,
   unavailablePinned,
   pin,
   planNodes,
@@ -270,6 +271,11 @@ export function ChatView({
   const baseCtx: TurnContext = {
     busy,
     pinnedKeys: pinned.map((d) => d.key),
+    pinLimitReached: !unavailable && pinned.length >= MAX_PINNED,
+    onUnpin: (key) => {
+      setPicked({ sid: current, list: pinned.filter((d) => d.key !== key) })
+      box.current?.focus()
+    },
     onPin: (key) => {
       const choice = choices?.find((item) => item.key === key && item.metrics.length > 0)
       if (!choice) {

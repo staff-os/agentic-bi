@@ -40,6 +40,19 @@ Then(
     await this.page.screenshot({ path: 'cucumber-report/dialogue-' + theme + '.png' })
   },
 )
+Then(
+  'the definition card should fit in the {string} conversation',
+  async function (this: BiWorld, theme: string) {
+    const card = reply(this).locator('.bi-definition')
+    await expect(card).toContainText('GMV')
+    await expect(card).toContainText('剔除测试账号')
+    await expect(card).toContainText('交易渠道日汇总')
+    await expect(card).toContainText('渠道')
+    await card.scrollIntoViewIfNeeded()
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await this.page.screenshot({ path: 'cucumber-report/definition-' + theme + '.png' })
+  },
+)
 Then('repeated Enter during submission sends one pinned question', async function (this: BiWorld) {
   const input = this.page.getByRole('textbox', { name: '问题', exact: true })
   const path = '**/sessions/*/messages'
@@ -70,6 +83,99 @@ Then('repeated Enter during submission sends one pinned question', async functio
   expect(requests).toBe(1)
   await this.page.unroute(path)
 })
+Then(
+  'I can search a long discovery reply and change its selection without submitting',
+  async function (this: BiWorld) {
+    const page = this.page
+    const cards = ['合同', '订单', '库存', '回款', '关联数据', '客户'].map((name, i) => ({
+      key: 'sample' + i,
+      name,
+      selectable: i !== 4,
+      dimensions: ['大区'],
+      metrics: i === 5 ? ['人数', '等级', '收入', '成本', 'VIP客户数'] : [name + '数'],
+    }))
+    await page.route('**/analysis/fields', (route) =>
+      route.fulfill({
+        json: {
+          datasets: cards.map(({ key, name }) => ({ key, name, domain: '测试' })),
+          metrics: cards.flatMap((d) => d.metrics.map((name) => ({ name, datasets: [d.key] }))),
+        },
+      }),
+    )
+    await page.reload()
+    const text = '有哪些数据'
+    const events = [
+      { type: 'user_message', payload: { text } },
+      { type: 'dialogue', payload: { text: '请选择数据集。', datasets: cards } },
+      { type: 'turn_done', payload: {} },
+    ]
+    let count = 0
+    await page.route('**/sessions/*/messages', (route) => {
+      count++
+      return route.fulfill({ status: 202, json: { accepted: true, settlementCards: 0 } })
+    })
+    await page.route('**/sessions/*/events', (route) =>
+      route.fulfill({
+        contentType: 'text/event-stream',
+        body: events
+          .map(
+            (e, i) =>
+              'data: ' +
+              JSON.stringify({ ...e, seq: i + 1, at: new Date().toISOString() }) +
+              '\n\n',
+          )
+          .join(''),
+      }),
+    )
+    const input = page.getByRole('textbox', { name: '问题', exact: true })
+    await input.fill(text)
+    await input.press('Enter')
+    const list = reply(this)
+    const search = list.getByRole('searchbox')
+    const choice = (name: string) =>
+      list.getByRole('button', { name: '使用此数据集 ' + name, exact: true })
+    const cancel = (name: string) =>
+      list.getByRole('button', { name: '已选择 ' + name + '，取消选择', exact: true })
+    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list.getByRole('checkbox')).toHaveCount(0)
+    await input.fill('保留这份草稿')
+    await search.fill('vip')
+    await expect(list.getByRole('button', { name: 'VIP客户数', exact: true })).toBeVisible()
+    await choice('客户').click()
+    await expect(input).toBeFocused()
+    await expect(page.locator('.composer .pinned')).toContainText('客户')
+    await search.fill('无匹配数据')
+    await expect(list).toContainText('本轮没有匹配')
+    await search.clear()
+    await list.getByRole('button', { name: '查看全部 6 个数据集' }).click()
+    await expect(cancel('客户')).toBeEnabled()
+    await expect(choice('关联数据')).toHaveCount(0)
+    await choice('合同').click()
+    await choice('订单').click()
+    await expect(choice('库存')).toBeDisabled()
+    await expect(list).toContainText('已选 3 / 3')
+    await list.screenshot({ path: 'cucumber-report/dataset-limit.png' })
+    await expect(list.getByRole('button', { name: '库存数', exact: true })).toBeEnabled()
+    await cancel('订单').click()
+    await expect(choice('库存')).toBeEnabled()
+    await page.getByRole('button', { name: '取消限定「合同」' }).click()
+    await expect(choice('合同')).toBeEnabled()
+    await search.fill('客户')
+    await expect(list.getByText('维度 · 大区')).toBeVisible()
+    const extra = list.getByRole('button', { name: 'VIP客户数', exact: true })
+    await expect(extra).toBeHidden()
+    await list.locator('summary').press('Enter')
+    await expect(extra).toBeVisible()
+    await list.locator('summary').press('Enter')
+    await expect(extra).toBeHidden()
+    await expect(list.getByText('维度 · 大区')).toBeVisible()
+    await list.screenshot({ path: 'cucumber-report/dataset-search.png' })
+    await cancel('客户').click()
+    await expect(page.locator('.composer .pinned')).toHaveCount(0)
+    await expect(input).toHaveValue('保留这份草稿')
+    expect(count).toBe(1)
+  },
+)
 Then(
   'a delayed discovery stream should show one question and two contract metric buttons',
   async function (this: BiWorld) {
@@ -146,6 +252,9 @@ When('I pin {string} from the assistant', async function (this: BiWorld, name: s
   await reply(this)
     .getByRole('button', { name: '使用此数据集 ' + name })
     .click()
+  await expect(
+    reply(this).getByRole('button', { name: '已选择 ' + name + '，取消选择' }),
+  ).toBeEnabled()
 })
 When(
   'I inspect {string} in the card for {string}',

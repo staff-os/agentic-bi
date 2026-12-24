@@ -11,6 +11,7 @@ Feature: Discover data and understand a metric in the same conversation
     Then the question box should be limited to "交易渠道日汇总"
     When I inspect "GMV" in the card for "交易渠道日汇总"
     Then the assistant should reply without querying "剔除测试账号"
+    And the definition card should fit in the "<theme>" conversation
     When I ask "可以按哪些维度分析？"
     Then the assistant should reply without querying "渠道"
     When I ask "那帮我看看上周各渠道的情况"
@@ -35,6 +36,10 @@ Feature: Discover data and understand a metric in the same conversation
   Scenario: Discovery waits for the question event and exposes both contract metrics
     Given I am signed in as "sam"
     Then a delayed discovery stream should show one question and two contract metric buttons
+
+  Scenario: Search and multi-select use the same scope as the composer
+    Given I am signed in as "sam"
+    Then I can search a long discovery reply and change its selection without submitting
 
   Scenario: An aside after a mixed request keeps the original query frame
     Given I am signed in as "sam"
