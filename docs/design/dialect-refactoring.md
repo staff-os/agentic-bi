@@ -31,7 +31,7 @@ P0～P4 覆盖 SQL 生成和 JDBC 连接、会话、元数据读取。现有直�
 | 位置 | 职责 |
 | --- | --- |
 | [DialectId](../../backend/bi-engine/src/main/java/io/staffos/dialect/DialectId.java) | 唯一的方言名解析入口，维护稳定存储名与别名 |
-| [QueryDialect](../../backend/bi-engine/src/main/java/io/staffos/query/compile/QueryDialect.java) | 分桶、日期参数、聚合扩宽、排序和分页。PostgreSQL 和 StarRocks 共用默认实现，数值类型分别配置 |
+| [QueryDialect](../../backend/bi-engine/src/main/java/io/staffos/query/compile/dialect/QueryDialect.java) | 查询编译方言抽象基类，定义分桶、日期参数、聚合扩宽、排序和分页的默认实现；各数据库方言（`H2QueryDialect`、`PostgresQueryDialect`、`StarRocksQueryDialect`、`MySqlQueryDialect`、`SqlServerQueryDialect`、`OracleQueryDialect`、`ClickHouseQueryDialect`）在同包下以独立类继承扩展 |
 | [CalcRenderer](../../backend/bi-domain/src/main/java/io/staffos/modeling/CalcRenderer.java) | 类型转换、计算函数、拼接参数和预览上限。MySQL 与 StarRocks 共用函数实现，除法类型分别配置 |
 | [SqlText](../../backend/bi-engine/src/main/java/io/staffos/dialect/SqlText.java) | 必须写入 SQL 的文本常量。保留查询参数绑定，保留 H2 和 PostgreSQL 原生 Calcite 文本写出 |
 | [GatewayDialects](../../backend/bi-engine/src/main/java/io/staffos/query/gateway/GatewayDialects.java) | 仅写出已经过网关权限检查的语法树。SQL Server 在写出时额外检查排序 |

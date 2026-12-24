@@ -1,18 +1,26 @@
 package io.staffos.query.compile;
 
 import io.staffos.dialect.DialectId;
+import io.staffos.query.compile.dialect.ClickHouseQueryDialect;
+import io.staffos.query.compile.dialect.H2QueryDialect;
+import io.staffos.query.compile.dialect.MySqlQueryDialect;
+import io.staffos.query.compile.dialect.OracleQueryDialect;
+import io.staffos.query.compile.dialect.PostgresQueryDialect;
+import io.staffos.query.compile.dialect.QueryDialect;
+import io.staffos.query.compile.dialect.SqlServerQueryDialect;
+import io.staffos.query.compile.dialect.StarRocksQueryDialect;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.AggFunction;
 
 /** 保留既有编译入口及已编译查询中的枚举值。 */
 public enum Dialect {
-  H2(new QueryDialect.H2()),
-  POSTGRES(new QueryDialect("DOUBLE PRECISION")),
-  STARROCKS(new QueryDialect("DOUBLE")),
-  MYSQL(new QueryDialect.MySql()),
-  SQLSERVER(new QueryDialect.SqlServer()),
-  ORACLE(new QueryDialect.Oracle()),
-  CLICKHOUSE(new QueryDialect.ClickHouse());
+  H2(new H2QueryDialect()),
+  POSTGRES(new PostgresQueryDialect()),
+  STARROCKS(new StarRocksQueryDialect()),
+  MYSQL(new MySqlQueryDialect()),
+  SQLSERVER(new SqlServerQueryDialect()),
+  ORACLE(new OracleQueryDialect()),
+  CLICKHOUSE(new ClickHouseQueryDialect());
 
   private final QueryDialect renderer;
 
