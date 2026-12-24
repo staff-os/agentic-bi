@@ -898,7 +898,8 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       }}
       onOpenSession={(id) => {
         drawer.current?.close()
-        setTab('chat')
+        if (tab === 'chat' && current === id) return
+        go('chat')
         setCurrent(id)
       }}
       onSessionChanged={sessionChanged}

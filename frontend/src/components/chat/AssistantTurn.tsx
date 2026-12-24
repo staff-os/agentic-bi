@@ -133,7 +133,10 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
           <Sparkles className="h-3.5 w-3.5" />
         </span>
         <span className="name text-[13.5px] font-semibold text-foreground">智析助手</span>
-        {(turn.steps.length > 0 || running || turn.status === 'error') && (
+        {(turn.steps.length > 0 ||
+          running ||
+          turn.status === 'error' ||
+          turn.status === 'interrupted') && (
           <span
             className="status inline-flex items-center gap-1.5 rounded-full border border-separator bg-surface px-2.5 py-0.5 text-[11.5px] font-medium text-muted"
             role={running ? 'status' : undefined}
@@ -229,10 +232,14 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
             />
           ),
         )}
-        {running && replies.length === 0 && (
+        {running && !open && replies.length === 0 && (
           <p className="thinking m-0 flex items-center gap-2 text-sm text-muted">
             <Spinner size="sm" />
-            <span>正在理解问题…</span>
+            <span>
+              {turn.steps.find((step) => step.state === 'running')?.label ??
+                (turn.replies.length ? '正在回复' : '正在理解问题')}
+              …
+            </span>
           </p>
         )}
       </div>

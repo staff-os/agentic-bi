@@ -109,7 +109,7 @@
 
 从回答设为告警、报告下载或会话搜索相关改动回归 ReportMarkdownTest、ReportDownloadApiTest、SessionSearchApiTest、alertFromAnswer.test.ts 和 @chat-actions。告警表达不了的条件必须列给用户，不得静默丢弃。报告文件由服务端按下载人当前权限生成，没有 SQL 查看权限时不得出现 SQL 和物理表名。会话搜索只返回本人、本租户的会话。
 
-问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。
+问数意图分流、目录卡片、会话事件顺序或上下文相关改动回归 DialogueTest、SessionStreamTest、QuestionParserTest、ModelApiTest、QuestionEvaluationTest、workspace.test.ts 与 @dialogue。普通对话和元数据咨询只产生 dialogue 回复，不得执行查询。混合请求只结束一次。回放与实时事件必须按连续序号合并。检查连续回车只发送一次、口径建议卡不重启上一轮、点击指标保留草稿。目录及推荐均在当前权限和限定数据范围内生成。详见 [问数对话分流](docs/design/dialogue-routing.md)。
 
 账号、登录或单点登录相关改动回归 AuthLoginApiTest、AccountApiTest、LoginGuardTest、LoginAddressTest、SsoApiTest、StaffosAuthenticationFilterTest、accounts.test.ts、sso.test.ts、api.test.ts 与 @accounts。登录失败提示不得透露账号是否存在。停用账号、重置密码须立即使已有会话失效。临时密码只返回一次，不得写入审计或日志（首次启动自动生成的 admin 密码除外）。身份系统只用回环地址上的替身。详见[账号与登录](docs/design/accounts-and-sign-in.md)。
 

@@ -11,12 +11,14 @@ export interface PinnedDataset {
   name: string
 }
 
-export type TurnStatus = 'running' | 'done' | 'confirm' | 'clarify' | 'error' | 'stopped'
+export type TurnStatus =
+  'running' | 'done' | 'confirm' | 'clarify' | 'error' | 'stopped' | 'interrupted'
 
 export const TURN_STATUS: Record<TurnStatus, string> = {
   running: '执行中',
   done: '执行完毕',
   stopped: '已停止',
+  interrupted: '未收到完整回复',
   confirm: '等你确认',
   clarify: '需要澄清',
   error: '出错',
@@ -139,6 +141,8 @@ function status(replies: SessionEvent[]): TurnStatus {
 
 function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
   const has = (type: string) => replies.some((e) => e.type === type)
+  // 意图尚未返回时，只显示理解中的提示，避免为目录咨询预告查询步骤。
+  if (running && !replies.length) return []
   const intent = replies.find((e) => e.type === 'intent')?.payload
   if (
     intent &&
@@ -219,13 +223,18 @@ export function groupTurns(events: SessionEvent[]): Turn[] {
     if (e.type === 'turn_done' && target === legacyOwner) legacyOwner = undefined
     target.replies.push(e)
   }
-  return turns.map(({ user, replies }) => {
-    const s = status(replies)
+  return turns.map(({ user, replies }, index) => {
+    // 口径建议可在两次提问之间到达，不代表开始新一轮执行。
+    const progress = replies.filter((e) => e.type !== 'settlement_proposed')
+    const suggestionsOnly = !user && !progress.length
+    let s: TurnStatus = suggestionsOnly ? 'done' : status(progress)
+    // 没有计划编号的空轮次无法再接收下一轮的回复。
+    if (s === 'running' && index < turns.length - 1 && !progress.length) s = 'interrupted'
     return {
       user,
       replies,
       status: s,
-      steps: steps(replies, s === 'running'),
+      steps: suggestionsOnly || s === 'interrupted' ? [] : steps(progress, s === 'running'),
       at: replies[0]?.at ?? user?.at ?? '',
     }
   })

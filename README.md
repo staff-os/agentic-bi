@@ -154,7 +154,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <summary><strong>1. 对话式问数工作台、对话分流与连续归因</strong>（见 <a href="docs/design/conversation-workspace.md">conversation-workspace.md</a>、<a href="docs/design/dialogue-routing.md">dialogue-routing.md</a>、<a href="docs/design/multi-turn-qa.md">multi-turn-qa.md</a>、<a href="docs/design/single-table-qa.md">single-table-qa.md</a>、<a href="docs/design/graph-assist.md">graph-assist.md</a>）</summary>
 
 - **双栏研报工作台**：左侧安静对话流 + 零遮挡停靠式输入栏（支持 `@` 限定最多 3 份有可用指标的数据集、按会话切换问数模型）；右侧可收起研报画布（`归因研报` / `明细数据` / `口径溯源`），集成三层渐进式 `CaliberLineageView`（指标口径与权限时间边界 → [交互式字段血缘图与明细表](docs/design/field-lineage.md) → 分步链路与折叠编译 SQL）。移动端（`≤ 760px` / `≤ 1120px`）自动适配抽屉导航与对话/研报切换。
-- **对话分流与图谱辅助问数**：寒暄、帮助、数据发现与口径咨询直接返回对话与目录卡片，不执行查询；混合请求单轮完成并只结束一次。未说清指标时，[图谱辅助问数](docs/design/graph-assist.md)（`BI_GRAPH_ASSIST=ACTIVE`，无需 Neo4j）只推荐能同时满足已知渠道、大区、品类等条件的指标并说明理由。
+- **对话分流与图谱辅助问数**：寒暄、帮助、数据发现与口径咨询直接返回对话与目录卡片，点击指标可查看口径并保留输入框草稿，不执行查询；混合请求单轮完成并只结束一次。未说清指标时，[图谱辅助问数](docs/design/graph-assist.md)（`BI_GRAPH_ASSIST=ACTIVE`，无需 Neo4j）只推荐能同时满足已知渠道、大区、品类等条件的指标并说明理由。
 - **多轮追问、计量校验与单表问数**：自动继承上文并标明变更，支持具体日期、排除、数值条件、占比、日均、变化幅度、均值对比、前 N% 与按季度汇总；单位冲突或未识别业务词先澄清不瞎猜；单数据集支持明细读取（`rollup=detail`）、实体简称消歧与执行前逐项核对。
 - **连续归因与工作台动作**：问题明确时自动并发执行归因 DAG，支持中途「停止分析」、结束后「调整计划」（增删最多 5 个拆解维度）或「重新分析」（独立新轮次，保留原结果）；支持单指标回答一键「设为告警」（显式列出无法带入的条件）、按下载人权限导出 Markdown 归因报告、侧栏会话搜索与常用问题收藏（每人 50 条）。[图谱辅助归因](docs/design/graph-attribution.md)（`BI_GRAPH_ATTRIBUTION=ACTIVE` 启用，默认影子统计）会补拆同期事件涉及的维度，并检查比率与复合指标由哪一项带动。
 - **陌生业务库** 接入后采用自动建模建议即可提问。系统从列注释识别单位和状态含义，按提问人的权限查找客户、地区和产品名称，并支持指标比例、连续变化、「或」条件和明细追问。含义不清时先追问。做法、首次盲测成绩与局限见[陌生业务库问数](docs/design/unfamiliar-business.md)。

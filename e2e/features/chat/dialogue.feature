@@ -24,6 +24,18 @@ Feature: Discover data and understand a metric in the same conversation
       | light |
       | dark  |
 
+  Scenario: A delayed submission accepts only one question and keeps the next draft
+    Given I am signed in as "sam"
+    When I ask "有哪些可用的数据集"
+    Then the assistant should reply without querying "交易渠道日汇总"
+    When I pin "交易渠道日汇总" from the assistant
+    Then repeated Enter during submission sends one pinned question
+    And the assistant should reply without querying "渠道"
+
+  Scenario: Discovery waits for the question event and exposes both contract metrics
+    Given I am signed in as "sam"
+    Then a delayed discovery stream should show one question and two contract metric buttons
+
   Scenario: An aside after a mixed request keeps the original query frame
     Given I am signed in as "sam"
     When I ask "解释一下GMV口径，再看看上周是多少"

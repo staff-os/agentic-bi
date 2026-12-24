@@ -128,15 +128,32 @@ export function ChatView({
   }, [])
   useEffect(loadSaved, [loadSaved])
 
+  const [sending, setSending] = useState(false)
+  const pending = useRef<{ text: string; timer?: number } | null>(null)
+  const active = useRef(true)
+  useEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+      window.clearTimeout(pending.current?.timer)
+    }
+  }, [])
+
   useEffect(() => {
     if (!current) return
-    const sub = followSession(current, (e) =>
+    const sub = followSession(current, (e) => {
+      // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
+      if (e.type === 'user_message' && pending.current && e.payload.text === pending.current.text) {
+        window.clearTimeout(pending.current.timer)
+        pending.current = null
+        setSending(false)
+      }
       setStream((s) =>
         s.sid === current
           ? { sid: current, events: [...s.events, e] }
           : { sid: current, events: [e] },
-      ),
-    )
+      )
+    })
     return () => sub.close()
   }, [current])
 
@@ -149,7 +166,7 @@ export function ChatView({
   const turns = useMemo(() => groupTurns(events), [events])
   const allPlanNodes = useMemo(() => planNodes(events), [events])
   const allConfirmedPlans = useMemo(() => confirmedPlans(events), [events])
-  const busy = turns.at(-1)?.status === 'running'
+  const busy = sending || turns.at(-1)?.status === 'running'
   const unavailable = unavailablePinned(pinned, choices)
   const datasetNames = useMemo(
     () => new Map((choices ?? []).map((c) => [c.key, c.name])),
@@ -185,9 +202,9 @@ export function ChatView({
     activeArtifact !== null && (artifactPref.sid === current ? artifactPref.open : !compact)
 
   const send = useCallback(
-    async (message: string, opts: AskOptions = {}) => {
+    async (message: string, opts: AskOptions = {}, fromComposer = false) => {
       const value = message.trim()
-      if (!value) return
+      if (!value || busy || pending.current || !active.current) return
       setError(null)
       // An explicit empty list (取消限定后重问) clears the limit.
       const limit = opts.datasets ?? pinned.map((d) => d.key)
@@ -195,10 +212,14 @@ export function ChatView({
         setError('请先移除没有可用指标的限定数据，再选择其他数据集')
         return
       }
+      const request = { text: value }
+      pending.current = request
+      setSending(true)
       try {
         let sid = current
         if (!sid) {
           const s = await api.newSession(value.slice(0, 40))
+          if (!active.current) return
           onCreated(s)
           sid = s.id
         }
@@ -206,15 +227,27 @@ export function ChatView({
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
         setSelection({ sid, id: modelId })
         await api.send(sid, value, { ...opts, datasets: limit, modelId })
-        setText('')
+        if (!active.current) return
+        if (pending.current === request) {
+          pending.current.timer = window.setTimeout(() => {
+            if (pending.current !== request) return
+            pending.current = null
+            setSending(false)
+            setError('已提交，但尚未收到会话更新。请刷新查看结果，避免重复发送。')
+          }, 30000)
+        }
+        if (fromComposer) setText((draft) => (draft === message ? '' : draft))
         setAtBottom(true)
         setFocusedTurnPref({ sid, index: null })
       } catch (e) {
+        if (pending.current !== request) return
+        pending.current = null
+        setSending(false)
         loadModels()
         setError((e as Error).message)
       }
     },
-    [current, onCreated, picked, pinned, unavailable, modelId, loadModels],
+    [busy, current, onCreated, picked, pinned, unavailable, modelId, loadModels],
   )
 
   // Ask once, even when effects run twice in development.
@@ -222,7 +255,7 @@ export function ChatView({
   useEffect(() => {
     if (!autoAsk || !initialText.trim() || asked.current) return
     asked.current = true
-    void Promise.resolve().then(() => send(initialText))
+    void Promise.resolve().then(() => send(initialText, {}, true))
   }, [autoAsk, initialText, send])
 
   const removeSaved = async (id: string) => {
@@ -285,8 +318,9 @@ export function ChatView({
       large={large}
       value={text}
       onChange={setText}
-      onSend={() => void send(text)}
+      onSend={() => void send(text, {}, true)}
       busy={busy}
+      sending={sending}
       pinned={pinned}
       onPinnedChange={(list) => setPicked({ sid: current, list })}
       choices={choices ?? []}

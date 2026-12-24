@@ -957,6 +957,7 @@ export function followSession(
         const parser = new SseParser()
         for (;;) {
           const { value, done } = await reader.read()
+          if (closed) return
           if (done) break
           for (const m of parser.push(value)) {
             const event = JSON.parse(m.data) as SessionEvent

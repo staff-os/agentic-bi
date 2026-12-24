@@ -395,6 +395,16 @@ describe('followSession', () => {
     expect(second.get('Last-Event-ID')).toBe('2')
   })
 
+  it('关闭旧会话后忽略已在途的回复', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockResolvedValueOnce(sse([{ seq: 1, type: 'user_message' }]))
+    const onEvent = vi.fn()
+    const sub = followSession('s1', onEvent)
+    sub.close()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(onEvent).not.toHaveBeenCalled()
+  })
+
   it('stops on authorization failures', async () => {
     fetchMock.mockResolvedValueOnce(new Response('', { status: 403 }))
     const sub = followSession('s1', () => {})

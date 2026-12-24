@@ -28,6 +28,7 @@ export function Composer({
   value,
   onChange,
   onSend,
+  sending,
   busy,
   pinned,
   onPinnedChange,
@@ -44,7 +45,8 @@ export function Composer({
   value: string
   onChange: (text: string) => void
   onSend: () => void
-  /** The assistant is still on the previous message. */
+  /** 点击发送后，在服务端回传提问前显示发送中。 */
+  sending: boolean
   busy: boolean
   pinned: PinnedDataset[]
   onPinnedChange: (list: PinnedDataset[]) => void
@@ -333,7 +335,7 @@ export function Composer({
             className="send gap-1.5 rounded-lg px-3.5"
             isDisabled={busy || missing || !!unavailable || !value.trim()}
           >
-            <span>发送</span>
+            <span>{sending ? '发送中…' : '发送'}</span>
             <SendHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>

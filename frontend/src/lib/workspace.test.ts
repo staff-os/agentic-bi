@@ -84,7 +84,7 @@ describe('turns', () => {
     ]
     const turns = groupTurns(events)
     expect(turns.map((t) => t.status)).toEqual([
-      'running',
+      'done',
       'done',
       'clarify',
       'confirm',
@@ -101,7 +101,7 @@ describe('turns', () => {
       '审查结论',
     ])
     expect(nth(turns, 4).steps.map((s) => s.state)).toEqual(['done', 'failed', 'todo'])
-    expect(nth(turns, 5).steps.map((s) => s.state)).toEqual(['running', 'todo', 'todo'])
+    expect(nth(turns, 5).steps).toEqual([])
     expect(nth(turns, 5).at).toBe(nth(turns, 5).user?.at)
     expect(visibleReplies(nth(turns, 1)).map((e) => e.type)).toEqual(['answer'])
     expect(TURN_STATUS[nth(turns, 3).status]).toBe('等你确认')
@@ -252,11 +252,31 @@ describe('turns', () => {
     expect(planNodes(log).old).toEqual(nodes)
   })
 
+  it('口径卡不重启已完成的提问，同文重问单独保留', () => {
+    const question = () => ev('user_message', { text: '有哪些合同' })
+    const log = [
+      question(),
+      ev('intent', { intent: 'DISCOVERY' }),
+      ev('dialogue'),
+      ev('turn_done'),
+      ev('settlement_proposed'),
+      question(),
+      question(),
+    ]
+    const turns = groupTurns(log)
+    expect(turns.map((t) => t.status)).toEqual(['done', 'interrupted', 'running'])
+    expect(visibleReplies(nth(turns, 0)).map((e) => e.type)).toEqual([
+      'dialogue',
+      'settlement_proposed',
+    ])
+    expect(nth(turns, 1).steps).toEqual([])
+  })
+
   it('handles an empty log and a turn with no replies yet', () => {
     expect(groupTurns([])).toEqual([])
     const t = nth(groupTurns([ev('user_message', { text: 'x' })]), 0)
     expect(t.status).toBe('running')
-    expect(nth(t.steps, 0).state).toBe('running')
+    expect(t.steps).toEqual([])
   })
 })
 
