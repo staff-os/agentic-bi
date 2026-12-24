@@ -194,7 +194,10 @@ class DirectSourcesTest {
         .extracting(TableMeta.Column::dataType)
         .containsExactly("UInt64", "String", "Decimal(10, 2)", "DateTime");
     assertThat(orders.columns()).noneMatch(TableMeta.Column::primaryKey);
-    assertThat(service.keys("t1", "ch", orders).current()).isTrue();
+    var keys = service.keys("t1", "ch", orders);
+    assertThat(keys.current()).isTrue();
+    assertThat(keys.primary()).isEmpty();
+    assertThat(keys.foreign()).isEmpty();
     assertThat(service.preview("t1", "ch", "mart", "orders", Set.of()).rows()).hasSize(2);
     JoinCheck join =
         service.checkJoin("t1", "ch", "orders", "orders", List.of("id"), List.of("id"));

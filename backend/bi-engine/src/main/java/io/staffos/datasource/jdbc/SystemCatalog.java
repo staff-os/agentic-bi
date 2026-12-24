@@ -1,7 +1,6 @@
 package io.staffos.datasource.jdbc;
 
-import io.staffos.datasource.DataSourceType;
-import io.staffos.datasource.DataSourceType.Protocol;
+import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.TableMeta;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -20,7 +19,7 @@ import org.jspecify.annotations.Nullable;
  * leaves out comments, and names types in ways the platform cannot use ({@code int identity},
  * {@code Nullable(Decimal(18, 2))}).
  */
-final class SystemCatalog {
+abstract class SystemCatalog implements JdbcCatalog {
   private static final String SQLSERVER_TABLES =
       """
       SELECT o.name AS table_name, CASE o.type WHEN 'V' THEN 'VIEW' ELSE 'TABLE' END AS kind,
@@ -81,38 +80,95 @@ final class SystemCatalog {
   /** Wrappers that change how a value is stored but not what it is. */
   private static final Set<String> TRANSPARENT = Set.of("NULLABLE", "LOWCARDINALITY");
 
-  private SystemCatalog() {}
+  static final SystemCatalog SQLSERVER =
+      new SystemCatalog(SQLSERVER_TABLES, SQLSERVER_COLUMNS) {
+        @Override
+        String namespace(ConnectionSettings settings) {
+          return String.valueOf(settings.schema());
+        }
 
-  /** The type is read here rather than through JDBC metadata. */
-  static boolean covers(DataSourceType type) {
-    return type.protocol() == Protocol.SQLSERVER || type.protocol() == Protocol.CLICKHOUSE;
+        @Override
+        public String typeName(String raw) {
+          return sqlServerType(raw);
+        }
+
+        @Override
+        boolean nullable(ResultSet rs, String raw) throws SQLException {
+          return rs.getInt("is_nullable") == 1;
+        }
+
+        @Override
+        KeyMetadata verifiedKeys(Connection c, TableMeta t) throws SQLException {
+          // 系统表已核对完整字段和注释，驱动只负责键及其顺序。
+          return KeyMetadata.fromDriver(
+              c, DriverCatalog.SCHEMA, t, KeyMetadata.ColumnSource.VERIFIED_SYSTEM_CATALOG);
+        }
+      };
+  static final SystemCatalog CLICKHOUSE =
+      new SystemCatalog(CLICKHOUSE_TABLES, CLICKHOUSE_COLUMNS) {
+        @Override
+        String namespace(ConnectionSettings settings) {
+          return String.valueOf(settings.database());
+        }
+
+        @Override
+        public String typeName(String raw) {
+          return clickHouseType(raw);
+        }
+
+        @Override
+        boolean nullable(ResultSet rs, String raw) {
+          return clickHouseNullable(raw);
+        }
+
+        @Override
+        KeyMetadata verifiedKeys(Connection c, TableMeta t) {
+          // 排序键允许重复，不能作为关联依据。
+          return new KeyMetadata(true, List.of(), List.of());
+        }
+      };
+
+  private final String tablesSql;
+  private final String columnsSql;
+
+  private SystemCatalog(String tablesSql, String columnsSql) {
+    this.tablesSql = tablesSql;
+    this.columnsSql = columnsSql;
   }
 
-  /** Tables and views of a schema, for ClickHouse a database, in name order. */
-  static MetadataReader.Snapshot read(
-      Connection c, DataSourceType type, String schema, int maxTables) throws SQLException {
-    return read(c, type, schema, "", maxTables);
+  abstract String namespace(ConnectionSettings settings);
+
+  abstract boolean nullable(ResultSet rs, String raw) throws SQLException;
+
+  abstract KeyMetadata verifiedKeys(Connection c, TableMeta table) throws SQLException;
+
+  @Override
+  public final MetadataReader.Snapshot read(
+      Connection c, ConnectionSettings settings, int maxTables) throws SQLException {
+    return read(c, namespace(settings), "", maxTables);
   }
 
-  /** One table as it is now; null when it is gone. */
-  static @Nullable TableMeta table(Connection c, DataSourceType type, String schema, String name)
+  @Override
+  public final KeyMetadata keys(Connection c, TableMeta table) throws SQLException {
+    if (!table.schema().equals(c.getSchema())) {
+      return KeyMetadata.unknown();
+    }
+    // 数据库可能忽略大小写。只接受名称和字段都精确匹配的实时记录。
+    var live = read(c, table.schema(), table.name(), Integer.MAX_VALUE).tables();
+    for (TableMeta candidate : live) {
+      if (candidate.name().equals(table.name()) && candidate.columns().equals(table.columns())) {
+        return verifiedKeys(c, table);
+      }
+    }
+    return KeyMetadata.unknown();
+  }
+
+  private MetadataReader.Snapshot read(Connection c, String schema, String only, int maxTables)
       throws SQLException {
-    // SQL Server may match another case; the exact name decides.
-    return read(c, type, schema, name, Integer.MAX_VALUE).tables().stream()
-        .filter(t -> t.name().equals(name))
-        .findFirst()
-        .orElse(null);
-  }
-
-  private static MetadataReader.Snapshot read(
-      Connection c, DataSourceType type, String schema, String only, int maxTables)
-      throws SQLException {
-    boolean clickHouse = type.protocol() == Protocol.CLICKHOUSE;
     Map<String, TableMeta> tables = new LinkedHashMap<>();
     Map<String, List<TableMeta.Column>> columns = new LinkedHashMap<>();
     boolean truncated = false;
-    try (PreparedStatement ps =
-            prepare(c, clickHouse ? CLICKHOUSE_TABLES : SQLSERVER_TABLES, schema, only);
+    try (PreparedStatement ps = prepare(c, tablesSql, schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         if (tables.size() >= maxTables) {
@@ -127,8 +183,7 @@ final class SystemCatalog {
         columns.put(name, new ArrayList<>());
       }
     }
-    try (PreparedStatement ps =
-            prepare(c, clickHouse ? CLICKHOUSE_COLUMNS : SQLSERVER_COLUMNS, schema, only);
+    try (PreparedStatement ps = prepare(c, columnsSql, schema, only);
         ResultSet rs = ps.executeQuery()) {
       while (rs.next()) {
         List<TableMeta.Column> of = columns.get(rs.getString("table_name"));
@@ -139,8 +194,8 @@ final class SystemCatalog {
         of.add(
             new TableMeta.Column(
                 rs.getString("column_name"),
-                clickHouse ? clickHouseType(raw) : sqlServerType(raw),
-                clickHouse ? clickHouseNullable(raw) : rs.getInt("is_nullable") == 1,
+                typeName(raw),
+                nullable(rs, raw),
                 rs.getInt("is_key") == 1,
                 text(rs.getString("remarks"))));
       }

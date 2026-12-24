@@ -98,17 +98,10 @@ public final class JdbcUrls {
 
   /** The JDBC URL for validated settings. */
   public static String url(DataSourceType type, ConnectionSettings s) {
-    return switch (type.protocol()) {
-      case MYSQL -> mysql(s);
-      case POSTGRESQL -> postgres(s);
-      case SQLSERVER -> sqlServer(s);
-      case CLICKHOUSE -> clickHouse(s);
-      case H2 -> "jdbc:h2:mem:" + s.database() + ";IFEXISTS=TRUE";
-      case NONE -> throw new BiException(ErrorCode.INVALID_REQUEST, type.label() + " 暂不支持，敬请期待");
-    };
+    return JdbcAdapter.of(type).url(s);
   }
 
-  private static String mysql(ConnectionSettings s) {
+  static String mysql(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     // Forced last so nothing can switch them back on.
     SslMode ssl = s.sslMode();
@@ -121,7 +114,7 @@ public final class JdbcUrls {
     return "jdbc:mysql://" + s.host() + ":" + s.port() + "/" + s.database() + query(q);
   }
 
-  private static String postgres(ConnectionSettings s) {
+  static String postgres(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     q.putIfAbsent("ApplicationName", "bi-platform");
     q.put("sslmode", pgSsl(s.sslMode()));
@@ -135,7 +128,7 @@ public final class JdbcUrls {
   }
 
   /** Values passed the allow-lists above, so none can hold the {@code ;} that ends a property. */
-  private static String sqlServer(ConnectionSettings s) {
+  static String sqlServer(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     q.putIfAbsent("applicationName", "bi-platform");
     q.put("databaseName", String.valueOf(s.database()));
@@ -148,7 +141,7 @@ public final class JdbcUrls {
     return sb.toString();
   }
 
-  private static String clickHouse(ConnectionSettings s) {
+  static String clickHouse(ConnectionSettings s) {
     Map<String, String> q = new LinkedHashMap<>(s.params());
     boolean ssl = s.sslMode() == SslMode.REQUIRED;
     q.put("ssl", String.valueOf(ssl));

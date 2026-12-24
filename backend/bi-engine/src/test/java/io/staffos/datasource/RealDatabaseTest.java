@@ -93,6 +93,8 @@ class RealDatabaseTest {
     TableMeta orders = service.tables("t1", "mysql_sales").get(0);
     assertThat(orders.remarks()).isEqualTo("订单");
     assertThat(orders.columns().get(1).remarks()).isEqualTo("大区");
+    assertThat(orders.schema()).isEqualTo(MYSQL.getDatabaseName());
+    assertThat(service.keys("t1", "mysql_sales", orders).primary()).containsExactly("id");
     var preview = service.preview("t1", "mysql_sales", orders.schema(), orders.name(), Set.of());
     assertThat(preview.rows()).hasSize(1);
   }
@@ -155,6 +157,8 @@ class RealDatabaseTest {
     assertThat(service.tables("t1", "pg_mart"))
         .extracting(TableMeta::qualifiedName)
         .containsExactly("mart.orders");
+    var orders = service.tables("t1", "pg_mart").getFirst();
+    assertThat(service.keys("t1", "pg_mart", orders).primary()).containsExactly("id");
     assertThat(service.preview("t1", "pg_mart", "mart", "orders", Set.of()).rows())
         .containsExactly(List.of(1, "华东"));
   }

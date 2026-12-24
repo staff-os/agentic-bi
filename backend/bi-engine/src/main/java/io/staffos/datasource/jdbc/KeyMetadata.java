@@ -3,6 +3,7 @@ package io.staffos.datasource.jdbc;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,34 +23,21 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
 
   public static KeyMetadata read(Connection c, DataSourceType type, TableMeta t)
       throws SQLException {
-    boolean mysql = type.protocol() == DataSourceType.Protocol.MYSQL;
-    var actual = mysql ? c.getCatalog() : c.getSchema();
-    if (actual == null || !actual.equals(t.schema())) {
-      return unknown();
-    }
-    if (SystemCatalog.covers(type)) {
-      return fromCatalog(c, type, t);
-    }
-    return fromDriver(c, mysql, true, t);
+    return JdbcAdapter.of(type).catalog().keys(c, t);
   }
 
-  private static KeyMetadata fromCatalog(Connection c, DataSourceType type, TableMeta t)
-      throws SQLException {
-    var live = SystemCatalog.table(c, type, t.schema(), t.name());
-    if (live == null || !live.columns().equals(t.columns())) {
-      return unknown();
-    }
-    // ClickHouse 的主键只决定排序，允许重复，也没有外键，不能作为关联依据。
-    return type.protocol() == DataSourceType.Protocol.CLICKHOUSE
-        ? new KeyMetadata(true, List.of(), List.of())
-        : fromDriver(c, false, false, t);
+  /** 只有系统目录已逐列核对过的表，才可以省略驱动的字段检查。 */
+  enum ColumnSource {
+    DRIVER,
+    VERIFIED_SYSTEM_CATALOG
   }
 
-  /** 从驱动读取主键和外键。{@code compare} 表示还要核对字段是否与同步记录一致。 */
-  private static KeyMetadata fromDriver(Connection c, boolean mysql, boolean compare, TableMeta t)
+  static KeyMetadata fromDriver(
+      Connection c, DriverCatalog namespace, TableMeta t, ColumnSource columns)
       throws SQLException {
-    String catalog = mysql ? t.schema() : null;
-    String schema = mysql ? null : t.schema();
+    var scope = namespace.scope(t.schema());
+    String catalog = scope.catalog();
+    String schema = scope.schema();
     var md = c.getMetaData();
     var pk = new TreeMap<Integer, String>();
     try (var rs = md.getPrimaryKeys(catalog, schema, t.name())) {
@@ -59,7 +47,7 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
         }
       }
     }
-    if (compare && !unchanged(md, mysql, catalog, schema, t, pk)) {
+    if (columns == ColumnSource.DRIVER && !unchanged(md, namespace, t, pk)) {
       return unknown();
     }
     Map<String, TreeMap<Integer, Pair>> keys = new TreeMap<>();
@@ -67,7 +55,7 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
     try (var rs = md.getImportedKeys(catalog, schema, t.name())) {
       while (rs.next()) {
         // 跨模式外键仅保留占用的主表列，防止回退到当前模式的同名表。
-        boolean same = t.schema().equals(rs.getString(mysql ? "PKTABLE_CAT" : "PKTABLE_SCHEM"));
+        boolean same = t.schema().equals(namespace.referencedNamespace(rs));
         String table = same ? rs.getString("PKTABLE_NAME") : "";
         String id = table + "|" + Objects.toString(rs.getString("FK_NAME"), "");
         targets.put(id, table);
@@ -91,22 +79,18 @@ public record KeyMetadata(boolean current, List<String> primary, List<Foreign> f
   }
 
   private static boolean unchanged(
-      java.sql.DatabaseMetaData md,
-      boolean mysql,
-      String catalog,
-      String schema,
-      TableMeta t,
-      Map<Integer, String> pk)
+      DatabaseMetaData md, DriverCatalog namespace, TableMeta t, Map<Integer, String> pk)
       throws SQLException {
+    var scope = namespace.scope(t.schema());
     // getColumns 的表名参数是模式。对返回结果再次按真实表名和模式名过滤。
     var cols = new TreeMap<Integer, TableMeta.Column>();
     String escape = md.getSearchStringEscape();
     String pattern =
         escape == null || escape.isEmpty() ? t.name() : t.name().replace("_", escape + "_");
-    try (var rs = md.getColumns(catalog, schema, pattern, "%")) {
+    try (var rs = md.getColumns(scope.catalog(), scope.schema(), pattern, "%")) {
       while (rs.next()) {
         if (!t.name().equals(rs.getString("TABLE_NAME"))
-            || !t.schema().equals(rs.getString(mysql ? "TABLE_CAT" : "TABLE_SCHEM"))) {
+            || !t.schema().equals(namespace.tableNamespace(rs))) {
           continue;
         }
         String name = rs.getString("COLUMN_NAME");
