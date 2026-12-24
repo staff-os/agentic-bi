@@ -51,7 +51,7 @@ async function waitForHealth(server: ChildProcess | null, timeoutMs: number): Pr
 
 async function main(): Promise<void> {
   const backend = path.join(root, 'backend')
-  const web = path.join(root, 'bi-web')
+  const web = path.join(root, 'frontend')
   const jar = path.join(backend, 'bi-app', 'target', 'bi-app.jar')
   let server: ChildProcess | null = null
   if (!reuseExistingServer) {

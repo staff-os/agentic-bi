@@ -10,7 +10,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="$REPO_ROOT/backend"
 JAR_PATH="$BACKEND_DIR/bi-app/target/bi-app.jar"
-WEB_DIR="$REPO_ROOT/bi-web"
+WEB_DIR="$REPO_ROOT/frontend"
 BACKEND_LOG="$REPO_ROOT/.server.log"
 
 REBUILD=false
@@ -60,7 +60,7 @@ if [[ "$REBUILD" == true || ! -f "$JAR_PATH" ]]; then
 fi
 
 if [[ "$BACKEND_ONLY" == false && ! -d "$WEB_DIR/node_modules" ]]; then
-  step "Installing frontend dependencies (bi-web)"
+  step "Installing frontend dependencies (frontend)"
   (cd "$WEB_DIR" && npm install)
 fi
 

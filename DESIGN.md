@@ -3,7 +3,7 @@
 > **设计方向：Monochrome Graphite（石墨极简）× Two-Column Research Brief（双栏研报流）**  
 > **对标参考**：Palantir Foundry × Vercel Dashboard × Claude Artifacts × 金融资管研报
 
-本文件是 `bi-web` 的唯一视觉与交互设计宪法，定义色彩纪律、表面层级、排版比例、双栏研报架构与组件工艺标准。所有新增或重构 UI 均须严格遵循本规范，并与 [`bi-web/AGENTS.md`](./bi-web/AGENTS.md) 中的工程门禁联动执行。
+本文件是 `frontend` 的唯一视觉与交互设计宪法，定义色彩纪律、表面层级、排版比例、双栏研报架构与组件工艺标准。所有新增或重构 UI 均须严格遵循本规范，并与 [`frontend/AGENTS.md`](./frontend/AGENTS.md) 中的工程门禁联动执行。
 
 前端通过 GHCR 镜像交付时沿用相同的构建产物与设计规范；独立体验和 StaffOS 平台只区分 Nginx 路由配置，不分叉界面主题或语义钩子。发布与部署约定见 [镜像发布说明](docs/design/container-publishing.md)。
 
@@ -27,7 +27,7 @@
 
 ## 2. 色彩系统与三主题 Token 矩阵
 
-所有颜色必须通过 [`bi-web/src/styles/tokens.css`](./bi-web/src/styles/tokens.css) 语义变量消费，严禁在 TSX 中散落随机十六进制色值。
+所有颜色必须通过 [`frontend/src/styles/tokens.css`](./frontend/src/styles/tokens.css) 语义变量消费，严禁在 TSX 中散落随机十六进制色值。
 
 ### 2.1 默认浅色主题：`light` — 石墨极简（Monochrome Graphite）
 
@@ -84,13 +84,13 @@
    - **分析计划（`PlanCard`）**：采用左侧极细竖线时间轴 + 小圆点状态图标；节点状态以克制的等宽文字标签展示，禁止 5 个高饱和绿色大胶囊同时出现。
    - **归因报告与事件锚卡（`ReportCard` / `ResearchArtifactPane`）**：采用白底/浅灰底卡片 + **3px 左侧强调竖条**（结论用墨黑/矿石青，异常事件单用绯红），取代整块铺满粉红或淡蓝底色。
    - **底部输入栏（`Composer`）**：作为左栏 Flex 底部停靠区块（`shrink-0` + `border-t`），**严禁**以绝对定位浮盖在滚动正文上方造成文字半行裁切。
-   - **全站非对话页容器**：继续严格复用 `PageShell`（`max-w-[1360px]`）、`PageHeader`、`BiDialog`、`BiSelect`，遵守 `bi-web/AGENTS.md` 中的表单 5 条铁律。
+   - **全站非对话页容器**：继续严格复用 `PageShell`（`max-w-[1360px]`）、`PageHeader`、`BiDialog`、`BiSelect`，遵守 `frontend/AGENTS.md` 中的表单 5 条铁律。
 
 ---
 
 ## 5. ECharts 图表联动规范
 
-[`bi-web/src/lib/chartTheme.ts`](./bi-web/src/lib/chartTheme.ts) 的 `light` 调色板与石墨极简体系对齐：
+[`frontend/src/lib/chartTheme.ts`](./frontend/src/lib/chartTheme.ts) 的 `light` 调色板与石墨极简体系对齐：
 - 主序列：`#18181B`（墨黑）→ `#0F766E`（矿石青）→ `#52525B`（深石墨）→ `#0D9488`（明青）→ `#71717A`（中灰）→ `#BE123C`（异动绯红）→ `#3F3F46` → `#A1A1AA`
 - 坐标轴线 `#E4E4E7`，网格线 `#F4F4F5`，悬浮 Tooltip 保持高对比纯白卡片与极细边框。
 

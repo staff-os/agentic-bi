@@ -13,10 +13,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The OpenAPI document is a reviewed contract: any API change shows up as a diff of
- * bi-api-contract/openapi.json. Regenerate with {@code -Dcontract.update=true}.
+ * docs/api/openapi.json. Regenerate with {@code -Dcontract.update=true}.
  */
 class ApiContractTest extends ApiTestSupport {
-  private static final Path CONTRACT = Path.of("..", "..", "bi-api-contract", "openapi.json");
+  private static final Path CONTRACT = Path.of("..", "..", "docs", "api", "openapi.json");
 
   @Test
   void theApiMatchesTheCommittedContract() throws Exception {

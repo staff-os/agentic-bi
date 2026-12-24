@@ -1,6 +1,6 @@
 # 前端 UI 设计系统（HeroUI v3 + Tailwind CSS v4）
 
-本文档说明 `bi-web` 的现代 UI 架构、三套 StaffOS 门户主题映射、公共组件原语、ECharts 主题联动以及 E2E/无障碍契约。
+本文档说明 `frontend` 的现代 UI 架构、三套 StaffOS 门户主题映射、公共组件原语、ECharts 主题联动以及 E2E/无障碍契约。
 
 ## 1. 技术栈与样式分层
 
@@ -38,7 +38,7 @@
 
 ## 4. UI 工程防线与表单排版规范（避免样式与布局回归）
 
-为避免 Tailwind v4 / HeroUI v3 共存及多页面迭代再次出现“宽度不一、弹窗贴左上角、表头错位、单选纵向堆叠、带提示字段上下错位、按钮隐藏、组件色被覆盖”等问题，所有前端改动需遵守以下硬性防线（详见 [bi-web/AGENTS.md](../../bi-web/AGENTS.md)）：
+为避免 Tailwind v4 / HeroUI v3 共存及多页面迭代再次出现“宽度不一、弹窗贴左上角、表头错位、单选纵向堆叠、带提示字段上下错位、按钮隐藏、组件色被覆盖”等问题，所有前端改动需遵守以下硬性防线（详见 [frontend/AGENTS.md](../../frontend/AGENTS.md)）：
 
 1. **统一容器原语**：新建或重构页面必须复用 `PageShell`、`PageHeader`、`BiDialog`、`BiSelect`，不得在业务页面手写零散容器宽度或裸 `<dialog>`。
 2. **禁止与 Tailwind v4 工具类及 HeroUI Slot 撞名**：
@@ -54,7 +54,7 @@
    - **控件全覆盖与防溢出**：所有表单容器、内联编辑表格（`table.fields` / `table.values`）及分析工作台（`.field-list` / `.config-zones`）内的 `<input>` / `<select>` / `<textarea>` 必须统一套用 `bi-components.css` 令牌样式并设置 `min-width: 0`。
    - **原生弹窗正文包裹与字号层级收口**：非 `BiDialog` 的原生 `<dialog>` 在 `<h3>` 后必须以 `<form>` / `.bi-dialog-body` / `.widget-dialog-layout` 包裹正文；所有旧/混合治理详情子页统一以 `14px` 为正文基准（`h2` `20px`、`h3` `15px`、`h4` `13px`、辅助说明 `12px–13px`），错误提示统一复用 `.notice.bad` / `p.error[role='alert']`，`<dl className="props">` 必须用 `<div>` 成对包裹 `<dt>` 与 `<dd>`，防止 Tailwind v4 Preflight 清空边距后造成字号倒挂或元素粘连。
 4. **静态单测 + E2E 运行时双门禁**：
-   - 静态门禁：`bi-web/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名、原生 `<dialog>` 正文包裹、`<dl className="props">` 成对包裹，并校验核心表单与子页排版 CSS 规则。
+   - 静态门禁：`frontend/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名、原生 `<dialog>` 正文包裹、`<dl className="props">` 成对包裹，并校验核心表单与子页排版 CSS 规则。
    - 运行时门禁：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验 8 项几何不变量：
      - `.bi-page-shell` 宽度等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
      - 所有可见 `<table>` 保持 `display: table` 且 `thead` 宽度与表格一致；

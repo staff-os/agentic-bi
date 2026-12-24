@@ -25,7 +25,7 @@ jobs:
           node-version: '24'
       - working-directory: backend
         run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
-      - working-directory: bi-web
+      - working-directory: frontend
         run: npm ci && npm run build
       - working-directory: e2e
         run: npm ci && npm run e2e:install:ci && npm run e2e:accessibility
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - working-directory: bi-web
+      - working-directory: frontend
         run: npm ci && npm audit --omit=dev --audit-level=high
       - uses: actions/setup-java@v4
         with:

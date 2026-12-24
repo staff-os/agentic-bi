@@ -84,14 +84,14 @@
 - [HintGovernance](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/HintGovernance.java) 校验编辑者与审批人、指标、口径、提案代号和回放摘要。摘要绑定租户、父版本、内容、目录修订、权限版本、业务日期、规则版本和部署词表。过期时返回冲突，要求重新回放或基于最新目录创建提案。
 - [HintStore](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/HintStore.java) 用提案代号防止并发覆盖。审批重放在事务外完成，短事务内校验父版本与目录修订、更新提案状态并插入唯一的下一版。实例读取当前租户发布内容；本机语义修订尚未同步时跳过新增词义。读库异常退回基础候选。
 - 未设置租户模式时沿用部署配置 `BI_HINTS_MODE`。通用默认值为 SHADOW，开发和浏览器 e2e 默认 ACTIVE。词义发布与模式变更独立生效。问数优先保留用户明确选择、已有直答和已验证问句。这里的管理动作不会重写历史答案。
-- [前端入口](../../bi-web/src/components/HintGovernance.tsx)和 [OpenAPI](../../bi-api-contract/openapi.json) 对应 `/api/v1/semantic/hint-proposals`、`hint-runs`、`hint-releases`。提案支持创建、编辑、回放、批准和驳回。查看历史版本后通过 restore 生成恢复提案，不提供直接覆盖正式版的接口。
+- [前端入口](../../frontend/src/components/HintGovernance.tsx)和 [OpenAPI](../api/openapi.json) 对应 `/api/v1/semantic/hint-proposals`、`hint-runs`、`hint-releases`。提案支持创建、编辑、回放、批准和驳回。查看历史版本后通过 restore 生成恢复提案，不提供直接覆盖正式版的接口。
 
 ### 测试命令
 
 ```powershell
 # backend 目录
 .\mvnw.cmd -pl bi-app -am test "-Dtest=HintGovernanceApiTest,ApiContractTest,HintResolverTest,QuestionEvaluationTest" "-Dsurefire.failIfNoSpecifiedTests=false"
-# bi-web 目录
+# frontend 目录
 npm run check
 npm run build
 # e2e 目录，先保证前端和后端产物为当前版本

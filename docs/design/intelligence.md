@@ -80,4 +80,4 @@ Neo4j 使用参数化 Cypher 按需同步和查询两层关系。应用端只接
 
 ## 回归
 
-在 backend 执行 Maven verify，在 bi-web 执行 npm run check 和 npm run build。SeriesAnalyticsTest 覆盖趋势、季节性、极值、置换与边界，PhaseThreeApiTest 验证接口和授权。e2e 默认套件覆盖预测明细和键盘时间轴。验证真实检索服务时使用专用隔离环境，开启演示数据，设置 E2E_REUSE_SERVER=1、E2E_BASE_URL、E2E_BI_GRAPH=1 和 E2E_CUCUMBER_TAGS=@phase-three，执行 npm run e2e。
+在 backend 执行 Maven verify，在 frontend 执行 npm run check 和 npm run build。SeriesAnalyticsTest 覆盖趋势、季节性、极值、置换与边界，PhaseThreeApiTest 验证接口和授权。e2e 默认套件覆盖预测明细和键盘时间轴。验证真实检索服务时使用专用隔离环境，开启演示数据，设置 E2E_REUSE_SERVER=1、E2E_BASE_URL、E2E_BI_GRAPH=1 和 E2E_CUCUMBER_TAGS=@phase-three，执行 npm run e2e。

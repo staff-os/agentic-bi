@@ -1,6 +1,6 @@
-# bi-web 前端工程、视觉设计与表单排版约束
+# frontend 前端工程、视觉设计与表单排版约束
 
-本文件定义 `bi-web`（React 19 + HeroUI v3 + Tailwind CSS v4）的硬性工程规则与视觉落地规范，任何新建或修改前端页面、对话研报视图、弹窗与表单的改动都必须同时遵守本文件与根目录 [`DESIGN.md`](../DESIGN.md)。
+本文件定义 `frontend`（React 19 + HeroUI v3 + Tailwind CSS v4）的硬性工程规则与视觉落地规范，任何新建或修改前端页面、对话研报视图、弹窗与表单的改动都必须同时遵守本文件与根目录 [`DESIGN.md`](../DESIGN.md)。
 
 ## 1. 严禁与 HeroUI v3 / Tailwind v4 类名碰撞
 

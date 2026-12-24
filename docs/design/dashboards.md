@@ -228,7 +228,7 @@
   - 打开后可用「返回「…」」回到原看板，筛选和下钻保持不变。
   - 目标被删除后，入口消失，原看板仍可查看和保存草稿，重新发布前需要改选或取消跳转。版本历史预览不提供跳转。
   - **回退版本**：旧版本不认识 `jump`，会导致整个看板无法读取。回退前需取消跳转并重新发布，且不要在旧版本中打开含跳转的历史版本。
-- **整板导出与链接分享**：支持整板导出 Excel（`POST /api/v1/dashboards/{id}/export`，包含「说明」总览页及各组件独立工作表，按导出人当前权限与组件上限取数并记审计 `dashboard.export`，外层保护上限 10,000 行）与浏览器打印/另存为 PDF；「复制链接」将当前筛选与下钻状态编码进站内鉴权 URL（`?dashboard=<id>&view=<encoded>`，详见 `bi-web/src/lib/dashboardView.ts` 与 `components/dashboard/viewerHooks.ts`）。
+- **整板导出与链接分享**：支持整板导出 Excel（`POST /api/v1/dashboards/{id}/export`，包含「说明」总览页及各组件独立工作表，按导出人当前权限与组件上限取数并记审计 `dashboard.export`，外层保护上限 10,000 行）与浏览器打印/另存为 PDF；「复制链接」将当前筛选与下钻状态编码进站内鉴权 URL（`?dashboard=<id>&view=<encoded>`，详见 `frontend/src/lib/dashboardView.ts` 与 `components/dashboard/viewerHooks.ts`）。
 
 ### 5.3 筛选器与联动
 
@@ -411,7 +411,7 @@
 
 ## 8. 模块与测试计划
 
-- 后端核心位于 `backend/bi-domain`（`io.staffos.dashboard`）与 `backend/bi-app`（`DashboardController`、Flyway V4/V23），前端位于 `bi-web/src/components/dashboard/`、`src/lib/dashboard.ts`、`src/lib/dashboardView.ts`、`src/lib/canvas.ts`。
+- 后端核心位于 `backend/bi-domain`（`io.staffos.dashboard`）与 `backend/bi-app`（`DashboardController`、Flyway V4/V23），前端位于 `frontend/src/components/dashboard/`、`src/lib/dashboard.ts`、`src/lib/dashboardView.ts`、`src/lib/canvas.ts`。
 - 单元（`backend/bi-domain`）：筛选器适用性（含派生指标、跨数据集共用维度）、时间筛选替换与保留对比、联动叠加、组件校验（类型与指标 / 维度个数、自由布局碰撞校验、页签、组件上限）、问数答案到组件的映射、权限判断、草稿 / 发布状态、版本历史（保留上限、恢复、冲突、失效引用）。
 - 接口（`backend/bi-app`）：创建 → 加组件 → 发布 → 另一个用户查看；alice 与 bob 看到不同大区的数据；查看者不能编辑；私有看板对他人不可见；筛选维度不在看板上被拒绝；数据集删除被看板引用拒绝；影响分析列出看板；整板导出与版本历史 API。
 - 前端单元：`dashboard.test.ts`、`dashboardView.test.ts`、`dashboardJump.test.ts`、`canvas.test.ts`。

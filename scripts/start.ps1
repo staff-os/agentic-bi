@@ -25,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $BackendDir = Join-Path $RepoRoot 'backend'
 $JarPath = Join-Path $BackendDir 'bi-app\target\bi-app.jar'
-$WebDir = Join-Path $RepoRoot 'bi-web'
+$WebDir = Join-Path $RepoRoot 'frontend'
 $BackendLog = Join-Path $RepoRoot '.server.log'
 $BackendErrLog = Join-Path $RepoRoot '.server-err.log'
 
@@ -85,7 +85,7 @@ if ($Rebuild -or -not (Test-Path $JarPath)) {
 }
 
 if (-not $BackendOnly -and -not (Test-Path (Join-Path $WebDir 'node_modules'))) {
-    Write-Step 'Installing frontend dependencies (bi-web)'
+    Write-Step 'Installing frontend dependencies (frontend)'
     Push-Location $WebDir
     try {
         & npm install

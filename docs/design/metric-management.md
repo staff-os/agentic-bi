@@ -235,7 +235,7 @@ create table metric_default (       -- 当前口径指针（批准与回滚写�
 | `backend/bi-engine`（`io.staffos.query`） | 编译器展开复合指标（结果列、合计、同环比） |
 | `backend/bi-domain`（`io.staffos.metrics`） | `MetricService`、`MetricGovernance`（分级会签、定时生效、生命周期）、目录、详情、草稿、试算、评审、回滚、双版本对比与启动重放 |
 | `backend/bi-app` | Flyway V9 / V12 / V14（`semantic_snapshot` 多实例同步）/ V17（`metric_approval`、`metric_lifecycle`）、JDBC 存储、`MetricReleaseJob`、站内信通知、`MetricController`、审计 |
-| `bi-web` | 指标目录（含语义检索与 MCP 入口）、指标详情（含关系图谱、双版本对比、生命周期管理与影响范围）、口径编辑（含分级会签与定时生效）、口径治理待评审列表 |
+| `frontend` | 指标目录（含语义检索与 MCP 入口）、指标详情（含关系图谱、双版本对比、生命周期管理与影响范围）、口径编辑（含分级会签与定时生效）、口径治理待评审列表 |
 
 ## 8. 测试计划
 

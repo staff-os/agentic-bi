@@ -1,20 +1,19 @@
 # AGENTS.md — 智析 BI（agentic-bi）仓库协作与工程指南
 
-本文件为所有在 `bi-platform` 仓库中协作的开发者与 AI Agent 提供全局架构边界、UI 设计规范引用与交付门禁。子模块规范见 [`bi-web/AGENTS.md`](./bi-web/AGENTS.md) 与 [`e2e/AGENTS.md`](./e2e/AGENTS.md)。
+本文件为所有在 `bi-platform` 仓库中协作的开发者与 AI Agent 提供全局架构边界、UI 设计规范引用与交付门禁。子模块规范见 [`frontend/AGENTS.md`](./frontend/AGENTS.md) 与 [`e2e/AGENTS.md`](./e2e/AGENTS.md)。
 
 ## 1. 仓库结构
 
 - `backend/`：Spring Boot 4（Java 21）模块化单体后端（语义查询协议 SemQ / `semq/v1`、Apache Calcite、快慢双路径 Agent、隔离审查 `bi-review`、行列级权限引擎）
-- `bi-web/`：React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + ECharts 6 前端工作台
-- `bi-api-contract/`：前后端接口契约
+- `frontend/`：React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + ECharts 6 前端工作台
 - `e2e/`：Playwright + Cucumber 端到端与 WCAG 2.1 AA 无障碍回归套件
-- `docs/`：架构与功能设计文档（`docs/design/`）与演示截图/架构图资产（`docs/assets/`）
+- `docs/`：架构与功能设计文档（`docs/design/`）、OpenAPI 接口契约（`docs/api/`）与演示截图/架构图资产（`docs/assets/`）
 
 ## 2. UI 设计系统强制约束
 
 进行任何前端界面开发、样式调整或组件重构前，**必须先阅读**：
 1. 根目录 [`DESIGN.md`](./DESIGN.md)：**石墨极简（Monochrome Graphite）** 设计 Token、85/10/5 色彩克制定律、双栏研报架构（Dialogue + Research Artifact）规范。
-2. [`bi-web/AGENTS.md`](./bi-web/AGENTS.md)：HeroUI v3 / Tailwind v4 类名防碰撞规则、表单排版 5 条铁律、E2E 语义钩子清单。
+2. [`frontend/AGENTS.md`](./frontend/AGENTS.md)：HeroUI v3 / Tailwind v4 类名防碰撞规则、表单排版 5 条铁律、E2E 语义钩子清单。
 
 **核心红线**：
 - 严禁回退为高饱和蓝气泡、多色亮绿「完成」药丸堆砌或无层次灰框布局；一切颜色必须绑定 `src/styles/tokens.css` 语义变量。
@@ -23,7 +22,7 @@
 
 ## 3. 构建与验证门禁
 
-- **前端门禁**（在 `bi-web/` 下执行）：
+- **前端门禁**（在 `frontend/` 下执行）：
   ```bash
   npm run check   # prettier + eslint(--max-warnings 0) + tsc + vitest(含 formGuardrails)
   npm run build   # 生产构建校验

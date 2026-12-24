@@ -142,9 +142,9 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、图谱辅助问数、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.graph`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（自动建模、星型关联、计算/分组字段、SQL 视图）、指标分级会签与定时生效、自助分析（11 种计算函数、交叉表小计/转置、Java 内置时序预测与异常检测）、交互看板（自由画布/页签/轮播/版本历史）、订阅告警与经营周报、行列权限与部门树、新鲜度与影响分析 |
 | `backend/bi-app` | `io.staffos.app`, `io.staffos.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / 本地账号管理 / OIDC / StaffOS BFF 认证、审计切面、限流与配额、Flyway（V1–V29）、JDBC 存储、REST API、可重放 SSE、MCP Streamable HTTP、ShedLock 定时任务 |
-| `bi-web` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（浅色石墨极简 / 深海曜石 / StaffOS `blue-nssa` 三主题，支持移动端阅读） |
+| `frontend` | — | React 19 + TypeScript + HeroUI v3 + Tailwind CSS v4 + Lucide Icons + ECharts 6 前端（浅色石墨极简 / 深海曜石 / StaffOS `blue-nssa` 三主题，支持移动端阅读） |
 | `e2e` | — | Cucumber + Playwright 端到端回归与 axe WCAG 2.1 AA 无障碍 + 几何布局不变量扫描 |
-| `bi-api-contract` | — | 已评审的 OpenAPI 3.1 契约快照 |
+| `docs/api` | — | 已评审的 OpenAPI 3.1 契约快照 |
 
 ---
 
@@ -259,7 +259,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 | 门禁 | 命令 | 规则 |
 | --- | --- | --- |
-| 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd bi-web && npm run format` | google-java-format；Prettier |
+| 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd frontend && npm run format` | google-java-format；Prettier |
 | 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
 | 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（五种方言，`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
