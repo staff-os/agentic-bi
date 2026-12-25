@@ -29,4 +29,13 @@ class HostPolicyTest {
     assertThatThrownBy(() -> new HostPolicy(List.of(), true).allows("no-such-host.invalid"))
         .isInstanceOf(UnknownHostException.class);
   }
+
+  @Test
+  void blocksLoopbackAndAnyLocalWhenEnabled() throws Exception {
+    var strict = new HostPolicy(List.of(), true, true);
+    assertThat(strict.allows("127.0.0.1")).isFalse();
+    assertThat(strict.allows("localhost")).isFalse();
+    assertThat(strict.allows("0.0.0.0")).isFalse();
+    assertThat(strict.allows("10.0.0.1")).isTrue();
+  }
 }

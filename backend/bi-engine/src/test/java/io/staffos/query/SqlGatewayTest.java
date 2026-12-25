@@ -141,4 +141,49 @@ class SqlGatewayTest {
         .doesNotContain(" AS \"D\"", "u&", "U&")
         .endsWith("ORDER BY \"D\".\"AREA\" DESC FETCH NEXT 5 ROWS ONLY");
   }
+
+  @Test
+  void nestedCteCannotShadowOuterPhysicalTableOrBypassPermissions() {
+    var east = DemoModel.analyst("e", "华东");
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT * FROM (WITH secret_tbl AS (SELECT 1 AS x) SELECT * FROM secret_tbl) a"
+                    + " JOIN secret_tbl b ON 1 = 1",
+                "warehouse",
+                east))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+
+    String rewritten =
+        F.gateway
+            .rewrite(
+                "SELECT b.area FROM (WITH dim_region AS (SELECT 1 AS x) SELECT * FROM dim_region) a"
+                    + " JOIN dim_region b ON 1 = 1",
+                "warehouse",
+                east)
+            .replaceAll("\\s+", " ");
+    assertThat(rewritten).contains("\"area\" IN ('华东')");
+  }
+
+  @Test
+  void orderByAndGroupBySubqueriesAreRewrittenAndChecked() {
+    var east = DemoModel.analyst("e", "华东");
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT area FROM dim_region"
+                    + " ORDER BY (SELECT COUNT(*) FROM unregistered_secret)",
+                "warehouse",
+                east))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+
+    assertThatThrownBy(() ->
+            F.gateway.rewrite(
+                "SELECT area FROM dim_region"
+                    + " GROUP BY area, (SELECT COUNT(*) FROM unregistered_secret)",
+                "warehouse",
+                east))
+        .isInstanceOfSatisfying(
+            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+  }
 }

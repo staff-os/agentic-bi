@@ -109,8 +109,6 @@ class ArchitectureTest {
           .resideOutsideOfPackage("io.staffos.app.store..")
           .and()
           .resideOutsideOfPackage("io.staffos.app.config..")
-          .and()
-          .doNotHaveFullyQualifiedName("io.staffos.app.web.DataSourceController")
           .should()
           .callMethodWhere(wholeSnapshot());
 

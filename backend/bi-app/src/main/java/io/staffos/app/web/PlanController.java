@@ -88,7 +88,14 @@ public class PlanController {
       @RequestBody Map<String, Object> params) {
     Scope scope = CurrentScope.get();
     agent.plan(id, scope).node(nodeId);
-    executor.submit(() -> agent.edit(id, nodeId, params, scope));
+    executor.submit(() -> {
+      try {
+        agent.edit(id, nodeId, params, scope);
+      } catch (RuntimeException e) {
+        org.slf4j.LoggerFactory.getLogger(PlanController.class)
+            .error("Uncaught failure in async plan edit for plan {}", id, e);
+      }
+    });
     return ResponseEntity.accepted().body(Map.of("accepted", true));
   }
 }

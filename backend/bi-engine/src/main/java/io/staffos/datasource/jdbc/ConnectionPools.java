@@ -2,9 +2,13 @@ package io.staffos.datasource.jdbc;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.datasource.ConnectionSettings;
 import io.staffos.datasource.DataSourceType;
+import java.net.UnknownHostException;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,8 +37,8 @@ public final class ConnectionPools implements AutoCloseable {
 
   private final ConcurrentMap<String, Entry> pools = new ConcurrentHashMap<>();
   private final PoolRetirer retirer;
-
   private final VendorDrivers drivers;
+  private final HostPolicy hosts;
 
   public ConnectionPools() {
     this(VendorDrivers.none());
@@ -44,16 +48,25 @@ public final class ConnectionPools implements AutoCloseable {
    * @param drivers drivers the deployment provides
    */
   public ConnectionPools(VendorDrivers drivers) {
-    this(new PoolRetirer(), drivers);
+    this(new PoolRetirer(), drivers, new HostPolicy(List.of(), true));
+  }
+
+  /**
+   * @param drivers drivers the deployment provides
+   * @param hosts host access policy enforced when opening pools
+   */
+  public ConnectionPools(VendorDrivers drivers, HostPolicy hosts) {
+    this(new PoolRetirer(), drivers, hosts);
   }
 
   ConnectionPools(PoolRetirer retirer) {
-    this(retirer, VendorDrivers.none());
+    this(retirer, VendorDrivers.none(), new HostPolicy(List.of(), true));
   }
 
-  private ConnectionPools(PoolRetirer retirer, VendorDrivers drivers) {
+  private ConnectionPools(PoolRetirer retirer, VendorDrivers drivers, HostPolicy hosts) {
     this.retirer = retirer;
     this.drivers = drivers;
+    this.hosts = hosts;
   }
 
   /**
@@ -90,6 +103,15 @@ public final class ConnectionPools implements AutoCloseable {
 
   private HikariDataSource open(String key, Target target, String password) {
     ConnectionSettings s = target.settings();
+    if (target.type() != DataSourceType.H2 && s.host() != null && !s.host().isBlank()) {
+      try {
+        if (!hosts.allows(s.host())) {
+          throw new BiException(ErrorCode.INVALID_REQUEST, "数据源地址 " + s.host() + " 被安全策略禁止连接");
+        }
+      } catch (UnknownHostException e) {
+        throw new BiException(ErrorCode.INVALID_REQUEST, "无法解析数据源地址 " + s.host(), e);
+      }
+    }
     HikariConfig c = new HikariConfig();
     c.setPoolName("ds-" + key);
     JdbcAdapter adapter = JdbcAdapter.of(target.type());

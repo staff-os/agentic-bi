@@ -5,6 +5,10 @@ spring:
     username: sa
     password: ""
 
+springdoc:
+  api-docs:
+    enabled: true
+
 bi:
   # 只供演示，用概念描述区分容易混淆的业务对象和统计方式。
   hint-vectors:
@@ -79,6 +83,7 @@ bi:
   datasource:
     secret-key: ZGV2LW9ubHktZGF0YXNvdXJjZS1rZXktMzJieXRlcyE=
     allow-embedded: true
+    block-loopback: false
   platform:
     demo:
       enabled: true

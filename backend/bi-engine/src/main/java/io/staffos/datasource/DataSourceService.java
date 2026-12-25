@@ -466,6 +466,12 @@ public final class DataSourceService implements AutoCloseable {
     SqlDatasetInspector.validateSyntaxAndTables(baseSql, store.tables(source.key()), source.type());
     requireColumns(tenant, key, lookup, lookupColumns);
     try (Connection c = connection(source)) {
+      Set<String> validBaseCols = SqlDatasetInspector.columns(c, baseSql);
+      for (String col : baseColumns) {
+        if (col == null || !validBaseCols.contains(col.toLowerCase(java.util.Locale.ROOT))) {
+          throw new BiException(ErrorCode.INVALID_REQUEST, "关联键字段「" + col + "」不在 SQL 结果列中");
+        }
+      }
       return TableProfiler.checkJoinSql(
           c,
           baseSql.strip(),
@@ -666,8 +672,17 @@ public final class DataSourceService implements AutoCloseable {
         pool(r.key())
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据源 " + r.key() + " 没有可用连接"));
     Connection c = ds.getConnection();
-    c.setReadOnly(true);
-    return c;
+    try {
+      c.setReadOnly(true);
+      return c;
+    } catch (SQLException | RuntimeException e) {
+      try {
+        c.close();
+      } catch (SQLException suppressed) {
+        e.addSuppressed(suppressed);
+      }
+      throw e;
+    }
   }
 
   /**

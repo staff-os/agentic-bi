@@ -379,7 +379,7 @@ public class DatasetController {
   public CollectedValues collectValues(
       @PathVariable String key, @PathVariable String field, @RequestBody DatasetSpec draft) {
     Scope scope = steward();
-    return service.collectValues(scope.tenant(), key, draft, field);
+    return service.collectValues(scope.tenant(), key, draft, field, scope);
   }
 
   @PostMapping("/{key}/calc/check")

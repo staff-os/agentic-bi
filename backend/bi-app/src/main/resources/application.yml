@@ -38,6 +38,7 @@ management:
 
 springdoc:
   api-docs:
+    enabled: ${BI_API_DOCS_ENABLED:false}
     path: /v3/api-docs
 
 bi:
@@ -95,6 +96,7 @@ bi:
     # How often saved database connections are tested; PT0S turns it off.
     check-interval: ${BI_DATASOURCE_CHECK_INTERVAL:PT15M}
     block-link-local: true
+    block-loopback: ${BI_DATASOURCE_BLOCK_LOOPBACK:true}
     blocked-hosts:
       - metadata.google.internal
       - metadata.tencentyun.com

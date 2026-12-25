@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -46,6 +48,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {
+  private static final Logger LOG = LoggerFactory.getLogger(SessionController.class);
   private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
   private final AgentService agent;
   private final SessionEventStore events;
@@ -170,7 +173,13 @@ public class SessionController {
     if (c != null && "dataset".equals(c.kind())) {
       agent.limitedTo(List.of(c.value()), scope);
     }
-    executor.submit(() -> agent.ask(id, msg.text(), scope, how));
+    executor.submit(() -> {
+      try {
+        agent.ask(id, msg.text(), scope, how);
+      } catch (RuntimeException e) {
+        LOG.error("Uncaught failure in async session ask for session {}", id, e);
+      }
+    });
     return ResponseEntity.accepted()
         .body(Map.of("accepted", true, "settlementCards", cards.size()));
   }

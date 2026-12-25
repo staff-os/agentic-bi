@@ -64,8 +64,8 @@ public class LocalAccountBootstrap implements ApplicationRunner {
       return;
     }
     PlatformProperties.Demo demo = platform.demo();
-    boolean demoMode =
-        (demo != null && demo.enabled()) || environment.acceptsProfiles(Profiles.of("dev", "e2e"));
+    boolean devOrE2e = environment.acceptsProfiles(Profiles.of("dev", "e2e"));
+    boolean demoMode = (demo != null && demo.enabled()) || devOrE2e;
     SecurityProperties.Local local = security.local();
     String configured = local == null ? null : local.bootstrapPassword();
     boolean hasConfigured = configured != null && !configured.isBlank();
@@ -74,7 +74,7 @@ public class LocalAccountBootstrap implements ApplicationRunner {
     boolean generated = false;
     if (hasConfigured) {
       rawPassword = configured.trim();
-    } else if (demoMode) {
+    } else if (devOrE2e) {
       rawPassword = DEFAULT_DEMO_PASSWORD;
     } else if (accounts.count(DEFAULT_TENANT) == 0) {
       rawPassword = PasswordRules.temporary();

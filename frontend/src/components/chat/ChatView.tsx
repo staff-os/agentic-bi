@@ -20,6 +20,7 @@ import {
   type DataChoice,
   type PinnedDataset,
 } from '../../lib/workspace'
+import { ErrorBoundary } from '../ErrorBoundary'
 import { SessionMenu } from '../workspace/SessionMenu'
 import { AssistantTurn, UserMessage, type TurnContext } from './AssistantTurn'
 import type { ModelOptions } from '../../lib/models'
@@ -542,13 +543,19 @@ export function ChatView({
         </section>
 
         {artifactVisible && activeArtifact && (
-          <ResearchArtifactPane
-            key={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
-            snapshot={activeArtifact}
-            datasetNames={datasetNames}
-            onOpenAnalysis={onOpenAnalysis}
-            onClose={() => setArtifactPref({ sid: current, open: false })}
-          />
+          <ErrorBoundary
+            title="研报面板渲染异常"
+            compact
+            resetKey={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
+          >
+            <ResearchArtifactPane
+              key={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
+              snapshot={activeArtifact}
+              datasetNames={datasetNames}
+              onOpenAnalysis={onOpenAnalysis}
+              onClose={() => setArtifactPref({ sid: current, open: false })}
+            />
+          </ErrorBoundary>
         )}
       </div>
     </main>

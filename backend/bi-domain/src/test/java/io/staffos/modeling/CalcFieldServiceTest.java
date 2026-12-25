@@ -214,7 +214,8 @@ class CalcFieldServiceTest {
         .hasMessageContaining("不是分组字段");
 
     ModelingService.CollectedValues values =
-        fx.service.collectValues(ModelingFixture.TENANT, "traffic_daily", r.draft(), "channel_cat");
+        fx.service.collectValues(
+            ModelingFixture.TENANT, "traffic_daily", r.draft(), "channel_cat", ModelingFixture.SAM);
     assertThat(values.values())
         .extracting(v -> v.value())
         .containsExactlyInAnyOrder("内容", "搜索", "其他");

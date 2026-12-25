@@ -103,7 +103,12 @@ class SqlDatasetServiceTest {
     assertThat(preview.rows()).isNotEmpty();
     assertThat(
             fx.service
-                .collectValues(ModelingFixture.TENANT, "sql_traffic", saved.draft(), "channel")
+                .collectValues(
+                    ModelingFixture.TENANT,
+                    "sql_traffic",
+                    saved.draft(),
+                    "channel",
+                    ModelingFixture.SAM)
                 .values())
         .isNotEmpty();
 

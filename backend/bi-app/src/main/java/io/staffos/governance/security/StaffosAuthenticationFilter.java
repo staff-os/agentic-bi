@@ -125,9 +125,46 @@ public final class StaffosAuthenticationFilter extends OncePerRequestFilter {
     return auth != null && auth.regionMatches(true, 0, "Bearer ", 0, 7);
   }
 
+  private static boolean isSameOriginForMutation(HttpServletRequest request) {
+    String method = request.getMethod();
+    if ("GET".equalsIgnoreCase(method)
+        || "HEAD".equalsIgnoreCase(method)
+        || "OPTIONS".equalsIgnoreCase(method)
+        || "TRACE".equalsIgnoreCase(method)) {
+      return true;
+    }
+    String origin = request.getHeader(HttpHeaders.ORIGIN);
+    if (origin == null || origin.isBlank()) {
+      return true;
+    }
+    try {
+      URI parsed = URI.create(origin.strip());
+      String expectedHost = request.getHeader("X-Forwarded-Host");
+      if (expectedHost == null || expectedHost.isBlank()) {
+        expectedHost = request.getServerName();
+      } else {
+        int comma = expectedHost.indexOf(',');
+        if (comma >= 0) {
+          expectedHost = expectedHost.substring(0, comma);
+        }
+        int colon = expectedHost.indexOf(':');
+        if (colon >= 0) {
+          expectedHost = expectedHost.substring(0, colon);
+        }
+      }
+      return parsed.getHost() != null && parsed.getHost().equalsIgnoreCase(expectedHost.strip());
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
+  }
+
   private record GatewayHeaders(String sid, String userId, String tenantId) {}
 
   private @Nullable ScopeAuthentication authenticate(HttpServletRequest request) {
+    if (!isSameOriginForMutation(request)) {
+      LOG.warn("Rejected cross-origin {} request with StaffOS session cookie", request.getMethod());
+      return null;
+    }
     GatewayHeaders headers = extractGatewayHeaders(request);
     if (headers == null) {
       return null;

@@ -429,12 +429,13 @@ public final class ModelingService {
    */
   public record CollectedValues(List<ValueCount> values, boolean truncated) {}
 
-  public CollectedValues collectValues(String tenant, String key, DatasetSpec draft, String field) {
+  public CollectedValues collectValues(
+      String tenant, String key, DatasetSpec draft, String field, Scope scope) {
     FieldSpec f =
         draft
             .field(field)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "字段 " + field + " 不存在"));
-    List<ValueCount> values = calcValues.distinct(tenant, key, draft, f, MAX_VALUES + 1);
+    List<ValueCount> values = calcValues.distinct(tenant, key, draft, f, MAX_VALUES + 1, scope);
     boolean truncated = values.size() > MAX_VALUES;
     return new CollectedValues(truncated ? values.subList(0, MAX_VALUES) : values, truncated);
   }

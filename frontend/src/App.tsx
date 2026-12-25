@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AccountsView } from './components/account/AccountsView'
 import { PasswordDialog, PasswordForm } from './components/account/PasswordForm'
 import { AnalysisView } from './components/analysis/AnalysisView'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ChatView } from './components/chat/ChatView'
 import { MyData } from './components/chat/MyData'
 import { DataSourcesView } from './components/datasource/DataSourcesView'
@@ -1068,7 +1069,9 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           sidebar
         )}
         <div className="mine-main relative flex min-w-0 flex-col overflow-auto bg-background">
-          <LineageAccess value={canTrace}>{org ? orgContent : mineContent}</LineageAccess>
+          <ErrorBoundary title="当前模块渲染异常" resetKey={`${tab}-${visit}`}>
+            <LineageAccess value={canTrace}>{org ? orgContent : mineContent}</LineageAccess>
+          </ErrorBoundary>
         </div>
       </div>
       {changingPassword && (

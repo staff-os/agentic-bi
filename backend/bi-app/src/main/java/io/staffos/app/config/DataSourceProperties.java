@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param allowEmbedded offer the H2 in-memory type (development and tests only)
  * @param blockedHosts host names and addresses the platform never connects to
  * @param blockLinkLocal refuse link-local addresses such as cloud metadata endpoints
+ * @param blockLoopback refuse loopback and unspecified addresses (localhost, 127.0.0.0/8, ::1)
  * @param maxTables most tables one metadata sync reads
  * @param previewRows rows a table preview shows
  */
@@ -20,5 +21,6 @@ public record DataSourceProperties(
     boolean allowEmbedded,
     @Nullable List<String> blockedHosts,
     @Nullable Boolean blockLinkLocal,
+    @Nullable Boolean blockLoopback,
     int maxTables,
     int previewRows) {}

@@ -1,4 +1,4 @@
--- params: [0, 2026-10-01, 2026-11-30, 华东, 华南, 2026-10-01, 2026-11-30, 华东, 华南, 2026-10-01, 2026-11-30]
+-- params: [0, 2026-10-01, 2026-11-30, 华东, 华南, 2026-10-01, 2026-11-30, 华东, 华南, 2026-10-01, 2026-11-30, 华东, 华南]
 -- columns: [area, period, gmv, stock_qty]
 -- warnings: [stock_qty 为半可加指标，沿时间取期末值]
 WITH b AS (SELECT r.area AS area, DATEFROMPARTS(YEAR(f.dt),
@@ -9,8 +9,8 @@ MONTH(f.dt),
   UNION ALL
 SELECT r.area AS area, DATEFROMPARTS(YEAR(i.dt),
 MONTH(i.dt),
-1) AS period, CAST(NULL AS FLOAT) AS gmv, CAST(SUM(CAST(i.stock_qty AS DECIMAL(38, 10))) AS FLOAT) AS stock_qty FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt BETWEEN ? AND ? AND r.area IN (?, ?) AND i.dt IN (SELECT MAX(x.dt) FROM fct_inventory_di x WHERE x.dt BETWEEN ? AND ? GROUP BY DATEFROMPARTS(YEAR(x.dt),
-MONTH(x.dt),
+1) AS period, CAST(NULL AS FLOAT) AS gmv, CAST(SUM(CAST(i.stock_qty AS DECIMAL(38, 10))) AS FLOAT) AS stock_qty FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt BETWEEN ? AND ? AND r.area IN (?, ?) AND i.dt IN (SELECT MAX(i.dt) FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt BETWEEN ? AND ? AND r.area IN (?, ?) GROUP BY DATEFROMPARTS(YEAR(i.dt),
+MONTH(i.dt),
 1)) GROUP BY r.area, DATEFROMPARTS(YEAR(i.dt),
 MONTH(i.dt),
 1)),

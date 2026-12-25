@@ -1,8 +1,8 @@
--- params: [2026-11-30, 2026-12-14, 2026-12-05, 2026-12-06, 2026-12-12, 2026-12-13, 华东, 华南, 2026-11-30, 2026-12-14, 2026-12-05, 2026-12-06, 2026-12-12, 2026-12-13]
+-- params: [2026-11-30, 2026-12-14, 2026-12-05, 2026-12-06, 2026-12-12, 2026-12-13, 华东, 华南, 2026-11-30, 2026-12-14, 2026-12-05, 2026-12-06, 2026-12-12, 2026-12-13, 华东, 华南]
 -- columns: [period, stock_qty]
 -- warnings: [stock_qty 为半可加指标，沿时间取期末值]
 WITH b AS (SELECT TRUNC(TRUNC(i.dt),
-'IW') AS period, CAST(SUM(i.stock_qty) AS NUMBER) AS stock_qty FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt >= ? AND i.dt < ? AND TRUNC(i.dt) IN (?, ?, ?, ?) AND r.area IN (?, ?) AND TRUNC(i.dt) IN (SELECT MAX(TRUNC(x.dt)) FROM fct_inventory_di x WHERE x.dt >= ? AND x.dt < ? AND TRUNC(x.dt) IN (?, ?, ?, ?) GROUP BY TRUNC(TRUNC(x.dt),
+'IW') AS period, CAST(SUM(i.stock_qty) AS NUMBER) AS stock_qty FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt >= ? AND i.dt < ? AND TRUNC(i.dt) IN (?, ?, ?, ?) AND r.area IN (?, ?) AND TRUNC(i.dt) IN (SELECT MAX(TRUNC(i.dt)) FROM fct_inventory_di i JOIN dim_region r ON i.region_code = r.region_code WHERE i.dt >= ? AND i.dt < ? AND TRUNC(i.dt) IN (?, ?, ?, ?) AND r.area IN (?, ?) GROUP BY TRUNC(TRUNC(i.dt),
 'IW')) GROUP BY TRUNC(TRUNC(i.dt),
 'IW')),
 m AS (SELECT period, MAX(stock_qty) AS stock_qty FROM b GROUP BY period)

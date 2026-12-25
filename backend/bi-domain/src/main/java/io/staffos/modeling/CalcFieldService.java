@@ -115,62 +115,84 @@ public final class CalcFieldService {
 
   /** The most frequent values of a field (a column or a calculated field), most frequent first. */
   List<ValueCount> distinct(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
     if (field.calculated()) {
-      return values(tenant, key, draft, field, limit);
+      return values(tenant, key, draft, field, limit, scope);
+    }
+    if (field.sensitivity() > scope.clearance()) {
+      return List.of();
     }
     if (draft.base().customSql() && field.alias().equals(draft.base().alias())) {
-      return sqlBaseValues(tenant, key, draft, field, limit);
+      return sqlBaseValues(tenant, key, draft, field, limit, scope);
     }
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
-    String table =
-        draft
-            .tableOf(field.alias())
-            .orElseThrow(() ->
-                new BiException(
-                    ErrorCode.INVALID_REQUEST, "字段所在的表已不在数据集中", Map.of("field", "field")));
-    return dataSources.distinctValues(tenant, source.key(), table, field.column(), limit);
-  }
-
-  private List<ValueCount> sqlBaseValues(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
-    DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
+    draft
+        .tableOf(field.alias())
+        .orElseThrow(() ->
+            new BiException(ErrorCode.INVALID_REQUEST, "字段所在的表已不在数据集中", Map.of("field", "field")));
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     Dataset ds = SpecCompiler.dataset(draft, dialect);
     String expr = field.alias() + "." + field.column();
+    List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + expr
             + " AS v, COUNT(*) AS n FROM "
             + SpecCompiler.from(ds)
-            + " WHERE "
-            + expr
-            + " IS NOT NULL GROUP BY "
+            + where(ds, expr + " IS NOT NULL", scope, params)
+            + " GROUP BY "
             + expr
             + " ORDER BY n DESC"
             + CalcRenderer.of(dialect).limit(limit);
-    TablePreview p = dataSources.select(tenant, source.key(), sql, List.of(), Map.of(), limit);
+    TablePreview p = dataSources.select(tenant, source.key(), sql, params, Map.of(), limit);
+    return p.rows().stream()
+        .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
+        .toList();
+  }
+
+  private List<ValueCount> sqlBaseValues(
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
+    DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
+    String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
+    Dataset ds = SpecCompiler.dataset(draft, dialect);
+    String expr = field.alias() + "." + field.column();
+    List<Object> params = new ArrayList<>();
+    String sql =
+        "SELECT "
+            + expr
+            + " AS v, COUNT(*) AS n FROM "
+            + SpecCompiler.from(ds)
+            + where(ds, expr + " IS NOT NULL", scope, params)
+            + " GROUP BY "
+            + expr
+            + " ORDER BY n DESC"
+            + CalcRenderer.of(dialect).limit(limit);
+    TablePreview p = dataSources.select(tenant, source.key(), sql, params, Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
         .toList();
   }
 
   private List<ValueCount> values(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
     Context c = context(tenant, key, draft, field);
     CalcSql.Rendered r = render(c, field);
+    int sensitivity = Math.max(field.sensitivity(), r.sensitivity());
+    if (sensitivity > scope.clearance()) {
+      return List.of();
+    }
+    List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + r.sql()
             + " AS v, COUNT(*) AS n FROM "
             + SpecCompiler.from(c.dataset())
-            + " WHERE ("
-            + r.sql()
-            + ") IS NOT NULL GROUP BY "
+            + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
+            + " GROUP BY "
             + r.sql()
             + " ORDER BY n DESC"
             + CalcRenderer.of(c.dialect()).limit(limit);
-    TablePreview p = dataSources.select(tenant, c.source().key(), sql, List.of(), Map.of(), limit);
+    TablePreview p = dataSources.select(tenant, c.source().key(), sql, params, Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
         .toList();
