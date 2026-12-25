@@ -8,6 +8,10 @@ import io.staffos.query.demo.DemoModel;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
 import io.staffos.review.Evidence;
+import io.staffos.semantic.model.Aggregation;
+import io.staffos.semantic.model.Enums.Additivity;
+import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.MetricCaliber;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -137,5 +141,57 @@ class DrilldownTest {
         .get()
         .satisfies(n -> assertThat(n.summary()).contains("渠道取值过多，没有判断"));
     assertThat(Objects.requireNonNull(run.review()).passed()).isTrue();
+  }
+
+  /** 对比期为负数时，减少亏损是上涨，不能写成下降。 */
+  @Test
+  void aSmallerLossIsARise() {
+    AgentFixture f = AttributionGraphTest.fixture(List.of(), List.of());
+    var jdbc = new JdbcTemplate(f.warehouse);
+    jdbc.update("UPDATE fct_trade_di SET pay_amount = -pay_amount");
+    jdbc.update(
+        "UPDATE fct_trade_di SET pay_amount = pay_amount * 0.5 WHERE channel = '直播' AND dt >= ?",
+        AttributionCases.MONDAY);
+    AnalysisReport report = explain(f, Map.of());
+    assertThat((double) evidence(report, "confirm").rows().getFirst().get("change")).isPositive();
+    assertThat(evidence(report, "drill:channel").rows().getFirst()).containsEntry("channel", "直播");
+    assertThat(report.conclusion()).contains("周环比 +");
+  }
+
+  /** 各渠道的最大值相加不是总体的最大值，只列变化，不写贡献度。 */
+  @Test
+  void theLargestValueHasNoShares() {
+    AgentFixture f =
+        AttributionGraphTest.fixture(
+            List.of(new AttributionCases.Effect("1 = 1", 0.5, 0.5)), List.of());
+    f.semantics.update(b -> {
+      var model = f.semantics.current();
+      var gmv = model.metric("gmv").orElseThrow();
+      var c = model.caliber(gmv.defaultCaliber()).orElseThrow();
+      var field = Objects.requireNonNull(c.aggregation()).field();
+      return b.putCaliber(
+          new MetricCaliber(
+              c.id(),
+              c.metric(),
+              c.version(),
+              c.dataset(),
+              new Aggregation(AggFunction.MAX, field),
+              null,
+              null,
+              c.filters(),
+              c.timeField(),
+              Additivity.SEMI_ADDITIVE,
+              c.scenario(),
+              c.effectiveFrom(),
+              c.effectiveTo(),
+              c.status(),
+              c.approver(),
+              null,
+              c.replaces()));
+    });
+    AnalysisReport report = explain(f, Map.of());
+    assertThat(evidence(report, "drill:channel").columns()).doesNotContain("contribution");
+    assertThat(report.claims()).extracting(Claim::text).noneMatch(t -> t.contains("贡献了"));
+    assertThat(report.evidence()).extracting(Evidence::id).doesNotContain("path:gmv");
   }
 }

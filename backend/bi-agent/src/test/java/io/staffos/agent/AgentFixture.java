@@ -104,7 +104,7 @@ final class AgentFixture {
             List.of(
                 new SemanticQueryTool(queries),
                 new MetricChangeTool(queries, 0.03, 0.002),
-                new DrilldownTool(queries),
+                new DrilldownTool(semantics, queries),
                 new LayeredDrillTool(semantics, queries, 0.03),
                 new MetricPartsTool(semantics, queries),
                 new EventRecallTool(semantics, time, permissions),

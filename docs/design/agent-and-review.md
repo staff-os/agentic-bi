@@ -112,9 +112,9 @@ flowchart TB
 ### 5.1 物理隔离保证
 
 - 通过 `ArchitectureTest.REVIEW_IS_ISOLATED` 在编译/测试期强制限定：`io.staffos.review..` 只能依赖 JDK、JSpecify 和 `io.staffos.common..`。
-- `ReviewAgent` 看不到提问上下文、模型提示词、SQL、数据库或工具源码，**只接收一份纯数据对象 `AnalysisReport`（`claims` + `evidence`）以及问题要求的日期区间 `Period asked`**。
+- `ReviewAgent` 看不到提问上下文、模型提示词、SQL、数据库或工具源码，**只接收纯数据：`AnalysisReport`（`claims` + `evidence`）、问题要求的日期区间 `Period asked`，以及核对归因逻辑用的 `ReviewInput`**。
 
-### 5.2 五项硬性核查规则
+### 5.2 五项基本核查
 
 | 核查项 | 规则逻辑 | 触发判定 |
 | --- | --- | --- |
@@ -124,11 +124,41 @@ flowchart TB
 | **4. 事实必须有数有据** | `Claim.Kind.FACT` 正文包含数字但 `figures` 为空时视为无据陈述 | `INSUFFICIENT_EVIDENCE` |
 | **5. 推断必须引用证据** | `Claim.Kind.INFERENCE` 既无 `figures` 也无 `evidenceIds` 时视为凭空推断 | `INSUFFICIENT_EVIDENCE` |
 
-### 5.3 可信度定级（`Credibility`）
+### 5.3 归因逻辑核对
+
+数字与证据一致，不代表归因成立。例如只读到部分取值时，贡献度加起来仍是 100%。`StructureReview` 从证据表重新计算，工具只说明表的含义（`Shape`），不传入计算结果。
+
+| 检查项 | 规则 | 不满足时 |
+| --- | --- | --- |
+| `DECLARED` | 含贡献度的证据必须说明拆解方式 | 证据不足 |
+| `CLOSURE` | 各取值的本期、对比期、变化量合计等于总数。变化量的容差以总变化为分母，因为 0.5% 的总量缺口可能占到变化量的很大一部分 | 不通过 |
+| `COVERAGE` | 取值全部列出且不重复 | 未列全、脱敏后重名为证据不足，重复为不通过 |
+| `CONTRIBUTION` | 变化量、贡献度重算一致，结论中的取值确实变化最大。总变化接近 0 时不应有贡献度 | 不通过 |
+| `SUMMABLE` | 比率、去重计数、最大值、最小值不能有贡献度，也不能逐层定位 | 不通过 |
+| `SIGNIFICANCE` | 总变化重算一致。变化不显著时，不能逐层定位或写主要原因 | 不通过 |
+| `LAYERS` | 从变化最集中的维度开始。每层与完整拆解一致，上一层自身变化显著，第二层起占比过半，最多三层。写明最终取值占全部变化的比例 | 不通过，没写比例为证据不足 |
+| `CAUSE` | 主要原因只能是能解释下降的故障，且影响范围的每个维度都与问题筛选、逐层定位或单维度首位一致 | 冲突为不通过，有维度没拆解过为证据不足 |
+
+- 显著性门槛取自 `bi.platform.analysis`，由审查自己持有，不从工具输出读取。
+- 最终取值占全部变化不到一半时，可信度最高为中。
+- `Shape`、`Cause` 和逐层拆解的明细只交给审查，不进入会话事件、报告和接口。
+- 闭合和重算只能证明算术正确，不能证明因果。
+
+| `BI_REVIEW_STRUCTURE` | 问数与周期报告 | 告警的自动分析 |
+| --- | --- | --- |
+| `OFF` | 不核对 | 始终核对，未通过时不附结论，告警照常发送 |
+| `SHADOW`（默认） | 只统计，审查结果不变 | 同上 |
+| `ACTIVE` | 参与判定。周报未通过时停发并转人工复核 | 同上 |
+
+启用前在 `/actuator/prometheus` 查看 `bi_review_structure_total`，按 `entry`（`chat`、`report`、`alert`）和 `result`（`sound`、`problem`）区分。`bi_review_structure_problems_total` 按检查项 `check` 统计。指标不含问句、用户和指标名。修改后重启 API 实例生效。
+
+三个入口共用 [Reviews.java](../../backend/bi-agent/src/main/java/io/staffos/agent/Reviews.java)。周期报告的日期由任务的周期另行折算，不取自计划参数。
+
+### 5.4 可信度定级（`Credibility`）
 
 - 存在任意 `FAIL` → `Verdict.FAIL`，`Credibility.LOW`（阻断告警结论附带，研报显式标红提示审查未通过）
 - 无 `FAIL` 但存在 `INSUFFICIENT_EVIDENCE` → `Verdict.INSUFFICIENT_EVIDENCE`，`Credibility.MEDIUM`
-- 全部通过且存在未核验外部证据（`evidence.unverified == true`，如业务事件线索） → `Verdict.PASS`，`Credibility.MEDIUM`（封顶中可信）
+- 全部通过且存在未核验外部证据（`evidence.unverified == true`，如业务事件线索），或逐层定位只解释了不到一半的变化 → `Verdict.PASS`，`Credibility.MEDIUM`（封顶中可信）
 - 全部通过且均为确定性查询证据 → `Verdict.PASS`，`Credibility.HIGH`
 
 ---
@@ -145,4 +175,4 @@ flowchart TB
 
 - 意图与对话：`DialogueTest`、`SessionStreamTest`、`@dialogue`
 - 问数与评测：`QuestionParserTest`、`FollowUpTest`、`QuestionEvaluationTest`（428 题）、`DatasetChoiceTest`、`PinnedDatasetTest`、`UnfamiliarBusinessTest`、`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`
-- 归因与审查：`AgentServiceTest`、`AgentApiTest`、`BaselineTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`ReviewAgentTest`、`AlertAnalysisTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`
+- 归因与审查：`AgentServiceTest`、`AgentApiTest`、`BaselineTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`ReviewAgentTest`、`StructureReviewTest`、`ReviewsTest`、`AlertAnalysisTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`

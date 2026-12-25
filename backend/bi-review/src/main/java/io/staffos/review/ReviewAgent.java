@@ -21,18 +21,19 @@ import org.jspecify.annotations.Nullable;
  *   <li>Unverified evidence caps credibility at medium.
  *   <li>Dated evidence must cover the dates asked for, or at least the same dates throughout.
  * </ul>
+ *
+ * <p>给出 {@link ReviewInput} 时还核对归因逻辑，见 {@link Structure.Check}。
  */
 public final class ReviewAgent {
   private static final Pattern NUMBER = Pattern.compile("\\d+(\\.\\d+)?\\s*(%|万|亿|元)?");
-  private final double tolerance;
+  private final ReviewRules rules;
 
-  /** Reviewer with relative tolerance (0.005 = 0.5%). */
-  public ReviewAgent(double tolerance) {
-    this.tolerance = tolerance;
+  public ReviewAgent(ReviewRules rules) {
+    this.rules = rules;
   }
 
   public ReviewAgent() {
-    this(0.005);
+    this(ReviewRules.DEFAULTS);
   }
 
   /** Reviews a report whose question did not say which dates it is about. */
@@ -46,6 +47,20 @@ public final class ReviewAgent {
    * @param asked the dates the question asked for, or null when it named none
    */
   public ReviewResult review(AnalysisReport report, @Nullable Period asked) {
+    return review(report, asked, Structure.CLEAN);
+  }
+
+  /** 审查报告，并核对归因逻辑。 */
+  public ReviewResult review(ReviewInput input) {
+    return review(input.report(), input.asked(), structure(input));
+  }
+
+  /** 只核对归因逻辑，供影子模式比较。 */
+  public Structure structure(ReviewInput input) {
+    return StructureReview.check(rules, input);
+  }
+
+  private ReviewResult review(AnalysisReport report, @Nullable Period asked, Structure structure) {
     Map<String, Evidence> evidence = new HashMap<>();
     report.evidence().forEach(e -> evidence.put(e.id(), e));
     List<Issue> issues = new ArrayList<>();
@@ -85,6 +100,7 @@ public final class ReviewAgent {
         issues.add(new Issue(i, Verdict.INSUFFICIENT_EVIDENCE, "推断没有引用任何证据"));
       }
     }
+    structure.findings().forEach(f -> issues.add(f.issue()));
     Verdict verdict = Verdict.PASS;
     for (Issue issue : issues) {
       if (issue.severity() == Verdict.FAIL) {
@@ -97,7 +113,7 @@ public final class ReviewAgent {
         switch (verdict) {
           case FAIL -> Credibility.LOW;
           case INSUFFICIENT_EVIDENCE -> Credibility.MEDIUM;
-          case PASS -> unverified ? Credibility.MEDIUM : Credibility.HIGH;
+          case PASS -> unverified || structure.partial() ? Credibility.MEDIUM : Credibility.HIGH;
         };
     return new ReviewResult(verdict, credibility, issues, checked);
   }
@@ -148,7 +164,8 @@ public final class ReviewAgent {
     }
     double actual = n.doubleValue();
     double scale = Math.max(Math.abs(actual), 1e-9);
-    if (Math.abs(actual - f.value()) / scale > tolerance && Math.abs(actual - f.value()) > 1e-9) {
+    if (Math.abs(actual - f.value()) / scale > rules.tolerance()
+        && Math.abs(actual - f.value()) > 1e-9) {
       return String.format("%s：报告写 %.6g，证据为 %.6g", f.label(), f.value(), actual);
     }
     return null;

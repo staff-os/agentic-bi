@@ -8,6 +8,7 @@ import io.staffos.query.protocol.SemanticQuery.MetricRef;
 import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.Evidence;
+import io.staffos.review.Shape;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -18,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /** 在贡献最大的取值内继续拆解，最多三层。每层先看该取值自身的变化是否显著，再在候选维度中取最集中的一项；下一层没有明显集中时停止。只用于可加指标，比率的差值不能逐层相加。 */
@@ -46,6 +48,8 @@ public final class LayeredDrillTool implements AnalysisTool {
    * 一层的结果。
    *
    * @param share 占上一层变化的比例
+   * @param column 维度列名
+   * @param siblings 这一层的完整拆解，供审查核对
    */
   private record Layer(
       String dimension,
@@ -54,7 +58,9 @@ public final class LayeredDrillTool implements AnalysisTool {
       double current,
       double previous,
       double delta,
-      double share) {}
+      double share,
+      String column,
+      Evidence siblings) {}
 
   @Override
   public ToolOutput run(ToolCall call) {
@@ -119,7 +125,9 @@ public final class LayeredDrillTool implements AnalysisTool {
             (double) top.get("current"),
             (double) top.get("previous"),
             (double) top.get("delta"),
-            share)
+            share,
+            String.valueOf(out.data().get("column")),
+            e)
         : null;
   }
 
@@ -200,6 +208,15 @@ public final class LayeredDrillTool implements AnalysisTool {
       return null;
     }
     String column = r.columns().getFirst().name();
+    Evidence siblings =
+        new Evidence(
+            call.nodeId() + "/" + (path.size() + 1),
+            "「" + path.getLast().value() + "」按" + r.columns().getFirst().label() + "拆解",
+            List.of(column, "current", "previous", "delta"),
+            r.rows().stream().map(row -> cells(row, column, metric, compare)).toList(),
+            false,
+            r.lineage().queryFingerprint(),
+            Fmt.period(r.lineage().resolvedTime()));
     Layer top = null;
     double total = path.getLast().delta();
     for (Map<String, Object> row : r.rows()) {
@@ -218,10 +235,24 @@ public final class LayeredDrillTool implements AnalysisTool {
                 current,
                 previous,
                 delta,
-                share);
+                share,
+                column,
+                siblings);
       }
     }
     return top;
+  }
+
+  private static Map<String, Object> cells(
+      Map<String, Object> row, String column, String metric, String compare) {
+    double current = MetricChangeTool.num(row.get(metric));
+    double previous = MetricChangeTool.num(row.get(metric + "_" + compare + "_prev"));
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put(column, String.valueOf(row.get(column)));
+    out.put("current", current);
+    out.put("previous", previous);
+    out.put("delta", current - previous);
+    return out;
   }
 
   private static ToolOutput output(ToolCall call, List<Layer> path, Evidence base, String why) {
@@ -230,6 +261,9 @@ public final class LayeredDrillTool implements AnalysisTool {
     }
     List<Map<String, Object>> rows = new ArrayList<>();
     List<String> steps = new ArrayList<>();
+    List<Shape.Layer> shape = new ArrayList<>();
+    List<Evidence> supporting = new ArrayList<>();
+    double overall = 1;
     for (int i = 0; i < path.size(); i++) {
       Layer l = path.get(i);
       Map<String, Object> row = new LinkedHashMap<>();
@@ -240,6 +274,12 @@ public final class LayeredDrillTool implements AnalysisTool {
       row.put("previous", l.previous());
       row.put("delta", l.delta());
       row.put("contribution", l.share());
+      overall *= l.share();
+      row.put("overall", overall);
+      shape.add(new Shape.Layer(l.dimension(), l.siblings().id(), l.column()));
+      if (i > 0) {
+        supporting.add(l.siblings());
+      }
       rows.add(row);
       steps.add(
           String.format(
@@ -249,15 +289,33 @@ public final class LayeredDrillTool implements AnalysisTool {
         new Evidence(
             call.nodeId(),
             "逐层定位",
-            List.of("layer", "dimension", "value", "current", "previous", "delta", "contribution"),
+            List.of(
+                "layer",
+                "dimension",
+                "value",
+                "current",
+                "previous",
+                "delta",
+                "contribution",
+                "overall"),
             rows,
             false,
             base.source(),
             base.period());
     return new ToolOutput(
-        "逐层定位：" + String.join("，", steps) + "；" + why,
+        "逐层定位：" + String.join("，", steps) + String.format("，最终占全部变化的 %.1f%%；", overall * 100) + why,
         evidence,
-        Map.of("layers", path.stream().map(Layer::value).toList()),
+        Map.of(
+            "layers",
+            path.stream().map(Layer::value).toList(),
+            "located",
+            path.stream().collect(Collectors.toMap(Layer::dimension, Layer::value)),
+            "overall",
+            overall,
+            ToolOutput.SHAPE,
+            new Shape.Path(call.nodeId(), call.required("metric"), shape),
+            ToolOutput.SUPPORTING,
+            supporting),
         false);
   }
 }

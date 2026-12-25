@@ -9,6 +9,7 @@ import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.time.ResolvedTime;
 import io.staffos.review.Evidence;
+import io.staffos.review.Shape;
 import io.staffos.skill.BuiltinTools;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -70,7 +71,8 @@ public final class MetricChangeTool implements AnalysisTool {
     double change =
         points
             ? num(row.get(column + "_diff"))
-            : diff ? rate(current, previous) : num(row.get(column));
+            // 对比期为负数时，除以对比期会把增减方向写反。
+            : rate(current, previous);
     // 本期没有数据时不能按 0 计算，否则会写成下降 100%。
     Baseline.Gap gap =
         empty
@@ -123,6 +125,9 @@ public final class MetricChangeTool implements AnalysisTool {
     data.put("lineage", r.lineage());
     data.put("sql", r.sql());
     data.put("freshness", r.freshness());
+    if (gap == null) {
+      data.put(ToolOutput.SHAPE, new Shape.Total(call.nodeId(), metric, points));
+    }
     boolean halt = !significant && Boolean.parseBoolean(call.param("halt_if_flat", "false"));
     return new ToolOutput(summary, evidence, data, halt);
   }

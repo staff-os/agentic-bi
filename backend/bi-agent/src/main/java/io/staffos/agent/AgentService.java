@@ -31,6 +31,7 @@ import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.AnalysisReport;
+import io.staffos.review.Period;
 import io.staffos.review.ReviewAgent;
 import io.staffos.review.ReviewResult;
 import io.staffos.semantic.model.Dimension;
@@ -58,7 +59,7 @@ public final class AgentService {
   private final Planner planner = new Planner();
   private final PlanExecutor executor;
   private final PlanRunner runner;
-  private final ReviewAgent reviewer;
+  private final Reviews reviews;
   private final SessionEventStore events;
   private final SessionStore sessions;
   private final Clock clock;
@@ -118,8 +119,8 @@ public final class AgentService {
     this.dialogue = new Dialogue(semantics, parser, router, events);
     this.skills = skills;
     this.executor = executor;
-    this.runner = new PlanRunner(semantics, queries, executor, reviewer, events, sessions);
-    this.reviewer = reviewer;
+    this.reviews = new Reviews(reviewer);
+    this.runner = new PlanRunner(semantics, queries, executor, reviews, events, sessions);
     this.events = events;
     this.sessions = sessions;
     this.clock = clock;
@@ -127,6 +128,11 @@ public final class AgentService {
 
   public void useAttributionGraph(AttributionGraph graph) {
     planning.use(graph);
+  }
+
+  /** 设置归因逻辑检查的模式。没有设置时参与审查。 */
+  public void reviewing(Reviews.Mode mode, Reviews.Observer observer) {
+    reviews.use(mode, observer);
   }
 
   /** 接入自动选数据集。没有接入时保持原来的反问。 */
@@ -742,14 +748,24 @@ public final class AgentService {
     Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
     executor.run(graph, outputs, scope, null, PlanRunner.SILENT);
     AnalysisReport report = PlanRunner.report(outputs);
-    ReviewResult review = report == null ? null : reviewer.review(report);
+    ReviewResult review =
+        reviews.review(Reviews.Entry.REPORT, report, outputs, null, period(skillName, variables));
     return new SkillRun(graph.id(), graph.nodes(), report, review);
+  }
+
+  /** 周期报告统计的日期，由任务的周期另行折算，不取自计划参数。 */
+  private @Nullable Period period(String skillName, Map<String, Object> variables) {
+    if (!skillName.equals("weekly-business-report")) {
+      return null;
+    }
+    var p = queries.period(TimeRange.relative(ReportPeriod.of(variables).range(), null));
+    return new Period(p.start(), p.end());
   }
 
   /** 按告警规则归因，不经过会话；以 {@code scope} 的权限取数。 */
   public SkillRun attribute(
       String metric, String range, String compare, Map<String, List<String>> where, Scope scope) {
-    return new UnattendedAttribution(semantics, queries, planning, skills, executor, reviewer)
+    return new UnattendedAttribution(semantics, queries, planning, skills, executor, reviews)
         .run(metric, range, compare, where, scope);
   }
 

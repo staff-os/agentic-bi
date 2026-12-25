@@ -1,6 +1,6 @@
 # 可信度提升与自动化准入方案
 
-> **状态：待评审。第 7 节第 1 项（下钻漏读）已于 2026-12-25 修复，其余尚未实现。** 同日对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
+> **状态：** 第 7 节第 1 至 4 项（下钻漏读和审查扩维）已于 2026-12-25 实现，第 5 至 9 项尚未开始。同日对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
 
 目标是让两项默认不生效的能力具备按租户开启的条件：自动选数据集、告警触发后的自动归因。做法分两部分：用真实业务题证明问数有多准（P0-1），让独立审查能发现归因逻辑错误（P0-2）。
 
@@ -30,7 +30,7 @@
 
 ### 3.1 下钻只看到前 20 行
 
-> 已修复，由 `DrilldownTest` 覆盖。以下是修复前的结果。审查目前仍不能独立发现这类错误，须由第 4 节的 S1 补上。
+> 已修复，由 `DrilldownTest` 覆盖。以下是修复前的结果。把下钻临时改回只读 20 行后，新的审查能独立发现，并指出「共 34 个取值，只列出 20 个」。
 
 `DrilldownTool` 和 `LayeredDrillTool` 设置了 `limit=200`，但读取的是 `QueryService.execute` 返回的预览行，行数由 `bi.limits.preview-rows` 控制，默认 20。
 
@@ -47,6 +47,8 @@
 贡献度的分母是「读到的行」的变化合计，因此永远等于 100%。只检查「贡献度加总为 100%」发现不了问题，必须与第一步得到的总变化比较。
 
 ### 3.2 审查放行了已知的错误归因
+
+> 已解决。以下是改动前的结果和试跑数据，改动后的成绩见[图谱辅助归因](graph-attribution.md#对照结果)。
 
 `AttributionGraphTest` 的 21 道样例中，原版有 3 道写错主要原因，三份报告都通过了审查。例如实际是浙江下滑，报告却写成上海机房断电，因为两地同属华东。
 
@@ -85,6 +87,14 @@
 因此 300 道题是合适的最低数量，但前提是其中有足够多的题触发自动选用。
 
 ## 4. P0-2：审查扩维
+
+> 已实现，当前规则以[归因逻辑核对](agent-and-review.md#53-归因逻辑核对)为准。与下文设计的差别：
+>
+> - `Breakdown` 只传取值总数 `values`，不传是否截断，因为取值过多时工具不再给出证据。
+> - `Path` 按层给出维度和完整拆解表。门槛中的层数上限和 50% 占比是固定值，不可配置。
+> - 事件不单独声明结构，由 `Cause` 指明指标、证据和事件编号。
+> - 计数器分为 `bi_review_structure_total{entry,mode,result}` 和 `bi_review_structure_problems_total{entry,mode,check}`。
+> - 归因工具的变化率改为除以对比期的绝对值。对比期为负数时，原来的公式会把增减方向写反。
 
 ### 4.1 原则
 
@@ -316,9 +326,9 @@ CREATE TABLE automation_admission (
 | 顺序 | 内容 | 规模 | 依赖 | 验收 |
 | --- | --- | --- | --- | --- |
 | 1（已完成） | 修复下钻只读 20 行 | S | 无 | 34 个渠道时首位为 z30；201 个取值时不写首位；逐层定位和周报同样覆盖 |
-| 2 | 补 `ReviewAgentTest`，新增 `Shape` 和 S1 至 S5 | M | 1 | 每项检查至少有通过、不通过、证据不足和容差边界四类用例；21 道样例无误报 |
-| 3 | S6、S7 和 `WriteReportTool` 修改 | M | 2 | `OFF` 下错误归因由 3 降为 0；`ACTIVE` 保持 21/21 |
-| 4 | 合并三处审查入口，增加开关和计数 | S | 2 | 影子模式下报告与事件内容不变；周报核对报告周期 |
+| 2（已完成） | 补 `ReviewAgentTest`，新增 `Shape` 和 S1 至 S5 | M | 1 | 每项检查至少有通过、不通过、证据不足和容差边界四类用例；21 道样例无误报 |
+| 3（已完成） | S6、S7 和 `WriteReportTool` 修改 | M | 2 | `OFF` 下错误归因由 3 降为 0；`ACTIVE` 保持 21/21 |
+| 4（已完成） | 合并三处审查入口，增加开关和计数 | S | 2 | 影子模式下报告与事件内容不变；周报核对报告周期 |
 | 5 | 盲测评分工具与 Excel 模板 | M | 无 | 第 3.3 节的 4 种写法判为正确；原有拒绝规则不放宽 |
 | 6 | 重跑 220 题并归类，补前几类解析 | M | 无 | 冻结题集的错误执行不增加 |
 | 7 | 影子一致性统计与准入看板 | M | 5 | 跨租户隔离；并发修改只有一次成功；自动退回可复现 |
@@ -329,7 +339,7 @@ CREATE TABLE automation_admission (
 
 ### 回归范围
 
-- 第 1 至 4 项：`ReviewAgentTest`、`AgentServiceTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`BaselineTest`、`AlertAnalysisTest`、`OperationsTest`、`ArchitectureTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@graph-attribution`、`@alert-analysis`、`@operations`
+- 第 1 至 4 项：`ReviewAgentTest`、`StructureReviewTest`、`ReviewsTest`、`AgentServiceTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`BaselineTest`、`AlertAnalysisTest`、`OperationsTest`、`ArchitectureTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@graph-attribution`、`@alert-analysis`、`@operations`
 - 第 5、6 项：`python -B -m unittest discover -s scripts/p4`、`TabularQuestionTest`、`PinnedDatasetTest`、`QuestionEvaluationTest`、`UnfamiliarBusinessTest`
 - 第 7、8 项：`DatasetChoiceTest`、`DatasetChoiceApiTest`、`TenantIsolationTest`、`MonitorApiTest`、`ApiContractTest`、`datasetChoice.test.ts`、`@dataset-choice`
 
