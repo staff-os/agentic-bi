@@ -137,7 +137,7 @@ flowchart TB
 
 - **用户记忆（`memory`）**：支持个人常用问题收藏（`SavedQuestion`，每人上限 50 条）与回答点赞/差评反馈（`AnswerFeedback`）。
 - **已验证问句（`VerifiedQuestionService`）**：记录经验证的标准问法与 `SemanticQuery`，严格按租户隔离（`SemanticModel.verifiedQueries(tenant)`），既用于推荐也作为 `SemanticQueryContextPacker` 的 Few-shot 证据。
-- **沉淀检测（`SettlementDetector` & `EvolutionService`）**：从脱敏反馈与差评修正中识别高频口径缺口，生成 `SettlementCard` 供管理员回放试编译后沉淀进语义本体，严禁复制会话原文或业务行数据。
+- **沉淀检测（`SettlementDetector` & `EvolutionService`）**：从用户在对话里说出的口径或别名生成 `SettlementCard`，由管理员处理。口径修改经已验证问句回放后提交指标评审，由另一位管理员批准才生效；别名确认后生效。卡片保留触发它的那句原话供管理员核对，仅本租户管理员可见，会话删除后清空；原话不得进入反馈信号、候选、审计或外部索引。规则见[对话沉淀卡片](metric-management.md#46-对话沉淀卡片)。
 
 ---
 
