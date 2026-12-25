@@ -94,6 +94,9 @@ public final class MetricRuleReader {
 
   /** 读取 SELECT 中别名为 {@code alias} 的聚合或比率。 */
   public Formula formula(String alias) {
+    if (select().getHaving() != null || select().getQualify() != null) {
+      throw new UnsupportedRule("SQL 用 HAVING 或 QUALIFY 筛掉了部分结果，指标无法带上这类条件");
+    }
     List<SqlNode> found = new ArrayList<>();
     for (SqlNode item : select().getSelectList()) {
       if (item instanceof SqlBasicCall as
@@ -136,11 +139,17 @@ public final class MetricRuleReader {
     }
     AggFunction function = distinct ? AggFunction.COUNT_DISTINCT : AggFunction.valueOf(name);
     SqlNode value = c.operand(0);
+    if (value instanceof SqlIdentifier id && id.isStar() && id.names.size() > 1) {
+      throw new UnsupportedRule("暂不支持 " + text(n) + "，它不计未匹配的行，与 COUNT(*) 不同");
+    }
     boolean everyRow =
         value instanceof SqlIdentifier id && id.isStar()
             || value instanceof SqlLiteral l && l.getValue() != null;
     if (function == AggFunction.COUNT && everyRow) {
       return new Aggregate(function, null, null);
+    }
+    if (!reads(value)) {
+      throw new UnsupportedRule(text(n) + " 没有引用任何列");
     }
     return value instanceof SqlIdentifier id
         ? new Aggregate(function, column(id), null)
