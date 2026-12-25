@@ -31,9 +31,16 @@ final class Replayer {
     /** 按维度拆分时最多保留的取值个数。试算随版本保存，不能存下全部取值。 */
     static final int SPLIT_ROWS = 20;
 
-    private static final Comparator<Replay.Compared> LARGEST_FIRST =
+    private static final Comparator<Replay.Compared> LARGEST_DIFFERENCE_FIRST =
             Comparator.comparingDouble(Replayer::difference)
                     .reversed()
+                    .thenComparing(Replay.Compared::label);
+
+    /** 新指标没有旧口径可比，按数值排列，负数排在正数之后，没有数据的排在最后。 */
+    private static final Comparator<Replay.Compared> HIGHEST_VALUE_FIRST =
+            Comparator.comparing(
+                            Replay.Compared::after,
+                            Comparator.nullsLast(Comparator.<Double>reverseOrder()))
                     .thenComparing(Replay.Compared::label);
 
     private static final Options NO_CACHE = new Options("none", null, "bypass", null);
@@ -67,7 +74,11 @@ final class Replayer {
         if (dimension != null) {
             QueryResult r = byDimension(model, metric, before, after, dimension, scope);
             coverage = new Replay.Coverage(r.rows().size(), r.truncated());
-            split = pairs(r, metric).stream().sorted(LARGEST_FIRST).limit(SPLIT_ROWS).toList();
+            split =
+                    pairs(r, metric).stream()
+                            .sorted(before == null ? HIGHEST_VALUE_FIRST : LARGEST_DIFFERENCE_FIRST)
+                            .limit(SPLIT_ROWS)
+                            .toList();
         }
         return new Replay(weeks, dimension, split, coverage, scope.userId(), clock.instant());
     }

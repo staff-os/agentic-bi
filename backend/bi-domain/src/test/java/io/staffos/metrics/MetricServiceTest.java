@@ -286,6 +286,21 @@ class MetricServiceTest {
     }
 
     @Test
+    void aSplitOfANewMetricPutsNegativeValuesLast() {
+        // 渠道001 到 渠道025 为 -1000 到 -25000，渠道026 到 渠道030 为 26 到 30。
+        f.addChannels(30, i -> i <= 25 ? i * -1000 : i);
+        Replay run = f.service.previewComposite(SAM, aov(), "channel");
+        assertThat(run.breakdown())
+                .hasSize(Replayer.SPLIT_ROWS)
+                .extracting(Replay.Compared::after)
+                .isSortedAccordingTo(Comparator.reverseOrder());
+        assertThat(run.breakdown())
+                .extracting(Replay.Compared::label)
+                .contains("渠道026", "渠道030")
+                .doesNotContain("渠道025");
+    }
+
+    @Test
     void aFullyMaskedSplitOfANewMetricKeepsEveryValue() {
         f.addChannels(30, i -> i * 1000);
         f.maskChannels(MaskPattern.FULL);

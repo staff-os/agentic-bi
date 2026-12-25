@@ -9,9 +9,9 @@ import org.jspecify.annotations.Nullable;
  *
  * @param weeks one row per complete week, oldest first
  * @param dimension the dimension last week was split by, if any
- * @param breakdown last week by {@code dimension}, largest difference first, at most {@link
- *     Replayer#SPLIT_ROWS} values; each row is one value, and rows can share a label when the
- *     dimension is masked for {@code by}
+ * @param breakdown last week by {@code dimension}, largest difference first (for a new metric,
+ *     highest value first), at most {@link Replayer#SPLIT_ROWS} values; each row is one value, and
+ *     rows can share a label when the dimension is masked for {@code by}
  * @param coverage how much of the split {@code breakdown} shows; null without a split and on runs
  *     saved before this was recorded, which only compared preview rows
  * @param by whose permissions the numbers were computed with
