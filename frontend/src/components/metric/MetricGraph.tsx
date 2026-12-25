@@ -22,8 +22,8 @@ import { BiDialog } from '../ui'
 echarts.use([GraphChart, TooltipComponent, SVGRenderer])
 
 const LAYOUT_OPTIONS: { value: MetricGraphLayout; label: string }[] = [
-  { value: 'force', label: '力导向' },
   { value: 'radial', label: '中心辐射' },
+  { value: 'force', label: '力导向' },
   { value: 'circular', label: '环形分布' },
 ]
 
@@ -114,7 +114,7 @@ export function MetricGraph({ metric, open }: { metric: string; open: (key: stri
   const [loaded, setLoaded] = useState<{ metric: string; data: Neighborhood } | null>(null)
   const [selected, setSelected] = useState('metric:' + metric)
   const [errorState, setErrorState] = useState<{ metric: string; message: string } | null>(null)
-  const [layout, setLayout] = useState<MetricGraphLayout>('force')
+  const [layout, setLayout] = useState<MetricGraphLayout>('radial')
   const [filter, setFilter] = useState<MetricGraphFilter>('all')
   const [view, setView] = useState<'graph' | 'list'>('graph')
   const [zoom, setZoom] = useState(1)

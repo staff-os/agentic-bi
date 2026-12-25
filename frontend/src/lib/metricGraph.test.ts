@@ -105,7 +105,7 @@ describe('metricGraph', () => {
       0.5,
     )
     expect(series.data.find((d) => d.id === 'metric:order_cnt')?.label.show).toBe(false)
-    expect(series.links[0]?.label.show).toBe(true)
+    expect(series.links[0]?.label.show).toBe(false)
     expect(series.links[2]?.label.show).toBe(false)
   })
 

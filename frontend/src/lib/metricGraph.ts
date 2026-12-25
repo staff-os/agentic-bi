@@ -79,14 +79,16 @@ export function radialPositions(graph: Neighborhood): Map<string, { x: number; y
 
   positions.set(graph.root, { x: 0, y: 0 })
 
-  const r1 = ring1.length > 8 ? 190 : 155
-  const r2 = ring2.length > 14 ? 340 : 285
+  const rx1 = ring1.length > 8 ? 220 : 185
+  const ry1 = ring1.length > 8 ? 160 : 135
+  const rx2 = ring2.length > 14 ? 390 : 330
+  const ry2 = ring2.length > 14 ? 265 : 225
   const angle1 = new Map<string, number>()
 
   ring1.forEach((n, i) => {
     const a = (i / Math.max(1, ring1.length)) * Math.PI * 2 - Math.PI / 2
     angle1.set(n.id, a)
-    positions.set(n.id, { x: Math.round(Math.cos(a) * r1), y: Math.round(Math.sin(a) * r1) })
+    positions.set(n.id, { x: Math.round(Math.cos(a) * rx1), y: Math.round(Math.sin(a) * ry1) })
   })
 
   // Sort hop-2 nodes near their connected hop-1 neighbor to reduce edge crossings.
@@ -104,7 +106,7 @@ export function radialPositions(graph: Neighborhood): Map<string, { x: number; y
 
   orderedRing2.forEach((n, i) => {
     const a = (i / Math.max(1, orderedRing2.length)) * Math.PI * 2 - Math.PI / 2
-    positions.set(n.id, { x: Math.round(Math.cos(a) * r2), y: Math.round(Math.sin(a) * r2) })
+    positions.set(n.id, { x: Math.round(Math.cos(a) * rx2), y: Math.round(Math.sin(a) * ry2) })
   })
 
   return positions
@@ -192,18 +194,20 @@ export function buildMetricGraphOption(
         color: isRoot || isSelected ? baseColor : tokens.pieBorder,
         borderColor: isSelected ? accentColor : baseColor,
         borderWidth: isSelected ? 3 : isRoot ? 2.5 : 1.8,
-        opacity: isRelated ? 1 : 0.24,
-        shadowBlur: isSelected || isRoot ? 12 : 0,
-        shadowColor: isSelected || isRoot ? 'rgba(15, 118, 110, 0.26)' : 'transparent',
+        opacity: isRelated ? 1 : 0.38,
+        shadowBlur: isSelected || isRoot ? 14 : 0,
+        shadowColor: isSelected || isRoot ? 'rgba(15, 118, 110, 0.28)' : 'transparent',
       },
       label: {
-        show: isRelated,
+        show: isRelated || layout !== 'force',
         position: 'bottom' as const,
-        distance: 7,
-        color: tokens.text,
-        fontSize: isRoot || isSelected ? 13 : 12,
+        distance: 8,
+        color: isRelated ? tokens.text : tokens.muted,
+        fontSize: isRoot || isSelected ? 13 : isRelated ? 12 : 11,
         fontWeight: isRoot || isSelected ? 600 : 400,
-        opacity: isRelated ? 1 : 0.25,
+        opacity: isRelated ? 1 : 0.55,
+        textBorderColor: tokens.pieBorder,
+        textBorderWidth: 3,
       },
     }
   })
@@ -221,14 +225,15 @@ export function buildMetricGraphOption(
       value: e.relation,
       lineStyle: {
         color: isHighlighted ? accentColor : tokens.muted,
-        width: isHighlighted ? 2 : 1.1,
-        opacity: isRelated ? (isHighlighted ? 0.9 : 0.45) : 0.14,
+        width: isHighlighted ? 2.2 : 1.1,
+        opacity: isRelated ? (isHighlighted ? 0.9 : 0.45) : 0.16,
         curveness: layout === 'circular' ? 0.22 : 0.08,
       },
       label: {
-        show: hasFocus
-          ? adj.edges.has(idx) && adj.edges.size <= 16
-          : isHighlighted && graph.edges.length <= 16,
+        // Keep edges uncluttered by default; show relation pills on hover or when drilling into a non-root node.
+        show: Boolean(
+          hasFocus && focus !== graph.root && adj.edges.has(idx) && adj.edges.size <= 8,
+        ),
         formatter: e.relation,
         fontSize: 11,
         color: isHighlighted ? accentColor : tokens.muted,
@@ -293,9 +298,9 @@ export function buildMetricGraphOption(
         ...(layout === 'force'
           ? {
               force: {
-                repulsion: 900,
+                repulsion: 1200,
                 gravity: 0.04,
-                edgeLength: [130, 210],
+                edgeLength: [155, 240],
                 friction: 0.6,
                 layoutAnimation: false,
               },
