@@ -76,9 +76,9 @@ public final class SpecCompiler {
   /**
    * 底表和全部关联表。底表分段时合并各段，日期参数按出现顺序加入 {@code params}，因此须在其他条件之前调用。
    *
-   * @param readBy 使用这些表的其余 SQL，据此确定需要的列
+   * @param usedIn 使用这些表的其余 SQL，据此确定需要的列
    */
-  static String from(Dataset ds, String readBy, String dialect, List<Object> params) {
+  static String from(Dataset ds, String usedIn, String dialect, List<Object> params) {
     StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
@@ -88,7 +88,7 @@ public final class SpecCompiler {
           .append(" ON ")
           .append(j.on());
     }
-    var base = CaliberTimeline.baseSource(ds, readBy + sb, Dialect.of(dialect));
+    var base = CaliberTimeline.baseSource(ds, usedIn + sb, Dialect.of(dialect));
     params.addAll(base.params());
     return base.text() + sb;
   }

@@ -195,10 +195,10 @@ public final class CaliberTimeline {
   /**
    * 读取全部日期的底表片段，用于预览、检查等没有时间范围的查询。日期为空的记录不属于任何一段，不会读取。
    *
-   * @param readBy 使用底表别名的 SQL 文本，据此确定需要的列
+   * @param usedIn 使用底表别名的 SQL 文本，据此确定需要的列
    */
-  public static BaseSource baseSource(Dataset ds, String readBy, Dialect dialect) {
-    Sql sql = resolveTableFamilySource(ds, null, columnsRead(ds, readBy), dialect);
+  public static BaseSource baseSource(Dataset ds, String usedIn, Dialect dialect) {
+    Sql sql = resolveTableFamilySource(ds, null, columnsRead(ds, usedIn), dialect);
     return new BaseSource(sql.text(), sql.params());
   }
 

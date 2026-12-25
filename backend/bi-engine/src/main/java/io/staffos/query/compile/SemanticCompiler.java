@@ -585,8 +585,8 @@ public final class SemanticCompiler {
     if (br.lastValue()) {
       where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), switched, grain));
     }
-    String readBy = select.text() + where.text() + String.join(", ", groupBy);
-    Sql from = BaseTables.from(ds, aliases, switched, readBy, ctx.dialect());
+    String usedIn = select.text() + where.text() + String.join(", ", groupBy);
+    Sql from = BaseTables.from(ds, aliases, switched, usedIn, ctx.dialect());
     Sql sql = select.add(" FROM ").add(from).add(where);
     if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
       sql.add(" GROUP BY " + String.join(", ", groupBy));

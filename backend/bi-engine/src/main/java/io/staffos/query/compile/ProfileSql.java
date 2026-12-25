@@ -76,12 +76,12 @@ public final class ProfileSql {
       days = new Period(day, day);
       where.add(" WHERE ").add(on(time, day, day, dialect));
     }
-    String readBy =
+    String usedIn =
         where.text() + String.join(", ", keys.stream().map(DatasetField::expr).toList());
     Sql sql =
         new Sql()
             .add("SELECT COUNT(*) AS k, SUM(q.n) AS n FROM (SELECT COUNT(*) AS n")
-            .add(from(ds, time, days, readBy, dialect))
+            .add(from(ds, time, days, usedIn, dialect))
             .add(where);
     sql.add(" GROUP BY ")
         .add(String.join(", ", keys.stream().map(DatasetField::expr).toList()))
@@ -94,7 +94,7 @@ public final class ProfileSql {
       Dataset ds,
       @Nullable DatasetField time,
       @Nullable Period days,
-      String readBy,
+      String usedIn,
       Dialect dialect) {
     TableFamily family = ds.family();
     boolean switched =
@@ -107,7 +107,7 @@ public final class ProfileSql {
         .add(" FROM ")
         .add(
             CaliberTimeline.resolveTableFamilySource(
-                ds, switched ? days : null, CaliberTimeline.columnsRead(ds, readBy), dialect))
+                ds, switched ? days : null, CaliberTimeline.columnsRead(ds, usedIn), dialect))
         .add(" " + ds.baseAlias());
   }
 

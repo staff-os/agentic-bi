@@ -104,10 +104,10 @@ final class BaseTables {
 
   /**
    * @param period 选择分段底表的日期范围；为空时读取全部分段
-   * @param readBy 使用底表列的其余 SQL，分段合并时只取其中出现的列
+   * @param usedIn 使用底表列的其余 SQL，分段合并时只取其中出现的列
    */
   static Sql from(
-      Dataset ds, Set<String> aliases, @Nullable Period period, String readBy, Dialect dialect) {
+      Dataset ds, Set<String> aliases, @Nullable Period period, String usedIn, Dialect dialect) {
     StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       if (aliases.contains(j.alias())) {
@@ -119,7 +119,7 @@ final class BaseTables {
             .append(j.on());
       }
     }
-    Set<String> columns = CaliberTimeline.columnsRead(ds, readBy + sb);
+    Set<String> columns = CaliberTimeline.columnsRead(ds, usedIn + sb);
     return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect)
         .add(sb.toString());
   }
