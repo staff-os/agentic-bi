@@ -122,11 +122,13 @@ public final class QueryService implements Today {
 
     /** Compiles against a given model snapshot (for verifying a candidate change). */
     public CompiledQuery compile(SemanticQuery query, SemanticModel model, Scope scope) {
+        return compile(query, model, scope, limits.maxLimit());
+    }
+
+    private CompiledQuery compile(
+            SemanticQuery query, SemanticModel model, Scope scope, int maxLimit) {
         return compiler.compile(
-                query,
-                model,
-                scope,
-                new SemanticCompiler.Limits(limits.defaultLimit(), limits.maxLimit()));
+                query, model, scope, new SemanticCompiler.Limits(limits.defaultLimit(), maxLimit));
     }
 
     /** Parses, compiles and runs a query for a user. */
@@ -209,11 +211,15 @@ public final class QueryService implements Today {
 
     /**
      * 在指定的语义模型上取回全部行，不使用缓存。{@link #execute(SemanticQuery, SemanticModel, Scope)}
-     * 只返回预览行，对结果求和时须用这个方法。查询没有写行数时放宽到系统上限，仍取不完时结果标记为截断。
+     * 只返回预览行，对结果求和时须用这个方法。查询没有写行数时放宽到系统上限，并多取一行来区分“正好达到上限”与“还有更多行”，仍取不完时结果标记为截断，多出的行不返回。
      */
     public QueryResult allRows(SemanticQuery query, SemanticModel model, Scope scope) {
+        boolean probe = query.limit() == null;
         int limit = Objects.requireNonNullElse(query.limit(), limits.maxLimit());
-        CompiledQuery compiled = compile(query.withLimit(limit), model, scope);
+        CompiledQuery compiled =
+                probe
+                        ? compile(query.withLimit(limit + 1), model, scope, limit + 1)
+                        : compile(query, model, scope);
         return run(
                 compiled, scope, versions.version(compiled.dataSource()), new Rows(limit, limit));
     }

@@ -253,6 +253,16 @@ class MetricServiceTest {
         assertThat(run.coverage()).isEqualTo(new Replay.Coverage(30, true));
     }
 
+    /** 取值个数刚好等于行数上限时已经读全。 */
+    @Test
+    void aSplitThatExactlyFillsTheRowLimitIsComplete() {
+        Duration timeout = Duration.ofSeconds(30);
+        MetricFixture exact = new MetricFixture(new QueryLimits(20, 64, 20, timeout, timeout));
+        exact.addChannels(60, i -> i * 1000);
+        Replay run = split(exact, gmvUpTo(1_000_000, "dt"));
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(64, false));
+    }
+
     @Test
     void aSplitOfANewMetricListsTheLargestValuesFirst() {
         f.addChannels(60, i -> i * 1000);
