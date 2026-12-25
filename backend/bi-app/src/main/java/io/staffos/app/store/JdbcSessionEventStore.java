@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,8 +32,9 @@ public class JdbcSessionEventStore implements SessionEventStore {
   private final @Nullable GapLedger gaps;
   private final @Nullable HintRuntime runtime;
   private static final System.Logger LOG = System.getLogger(JdbcSessionEventStore.class.getName());
+  private static final int LOCK_STRIPES = 64;
   private final Map<String, Feed> listeners = new ConcurrentHashMap<>();
-  private final Map<String, Object> locks = new ConcurrentHashMap<>();
+  private final ReentrantLock[] writeLocks = new ReentrantLock[LOCK_STRIPES];
 
   public JdbcSessionEventStore(JdbcClient jdbc, JsonMapper json, Clock clock) {
     this(jdbc, json, clock, null, null);
@@ -50,14 +52,21 @@ public class JdbcSessionEventStore implements SessionEventStore {
     this.jdbc = jdbc;
     this.json = json;
     this.clock = clock;
+    for (int i = 0; i < LOCK_STRIPES; i++) {
+      writeLocks[i] = new ReentrantLock();
+    }
   }
 
   @Override
   public SessionEvent append(String sessionId, String type, Map<String, Object> payload) {
     String body = json.writeValueAsString(payload);
     SessionEvent event;
-    synchronized (locks.computeIfAbsent(sessionId, k -> new Object())) {
+    ReentrantLock lock = writeLocks[Math.floorMod(sessionId.hashCode(), LOCK_STRIPES)];
+    lock.lock();
+    try {
       event = insert(sessionId, type, payload, body, 0);
+    } finally {
+      lock.unlock();
     }
     if (gaps != null) {
       try {
@@ -159,6 +168,7 @@ public class JdbcSessionEventStore implements SessionEventStore {
   private final class Feed {
     private final String sessionId;
     private final List<Consumer<SessionEvent>> clients = new CopyOnWriteArrayList<>();
+    private final ReentrantLock feedLock = new ReentrantLock();
     private long cursor;
 
     private Feed(String sessionId) {
@@ -170,15 +180,29 @@ public class JdbcSessionEventStore implements SessionEventStore {
               .single();
     }
 
-    private synchronized void notifyLocal(SessionEvent e) {
-      if (e.seq() == cursor + 1) {
-        publish(e);
-      } else if (e.seq() > cursor) {
-        catchUp();
+    private void notifyLocal(SessionEvent e) {
+      feedLock.lock();
+      try {
+        if (e.seq() == cursor + 1) {
+          publish(e);
+        } else if (e.seq() > cursor) {
+          catchUpLocked();
+        }
+      } finally {
+        feedLock.unlock();
       }
     }
 
-    private synchronized void catchUp() {
+    private void catchUp() {
+      feedLock.lock();
+      try {
+        catchUpLocked();
+      } finally {
+        feedLock.unlock();
+      }
+    }
+
+    private void catchUpLocked() {
       for (var e : after(sessionId, cursor)) {
         publish(e);
       }
@@ -196,6 +220,5 @@ public class JdbcSessionEventStore implements SessionEventStore {
   public void deleteSession(String sessionId) {
     jdbc.sql("DELETE FROM session_event WHERE session_id = ?").param(sessionId).update();
     listeners.remove(sessionId);
-    locks.remove(sessionId);
   }
 }

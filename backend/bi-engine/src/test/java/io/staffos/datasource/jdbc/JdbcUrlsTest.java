@@ -28,6 +28,7 @@ class JdbcUrlsTest {
         .contains("serverTimezone=Asia%2FShanghai")
         .contains("sslMode=PREFERRED")
         .contains("connectTimeout=10000")
+        .contains("socketTimeout=135000")
         .contains("allowLoadLocalInfile=false")
         .contains("allowUrlInLocalInfile=false")
         .contains("autoDeserialize=false")
@@ -150,7 +151,7 @@ class JdbcUrlsTest {
     assertThat(JdbcUrls.url(DataSourceType.SQLSERVER, s))
         .isEqualTo(
             "jdbc:sqlserver://ms.internal:1433;applicationName=bi-platform;databaseName=sales;"
-                + "encrypt=true;trustServerCertificate=true;loginTimeout=10");
+                + "encrypt=true;trustServerCertificate=true;loginTimeout=10;socketTimeout=135000");
   }
 
   @Test

@@ -173,6 +173,7 @@ public final class JdbcUrls {
     SslMode ssl = s.sslMode();
     q.put("sslMode", ssl == null ? "PREFERRED" : ssl.name());
     q.put("connectTimeout", String.valueOf(s.timeoutSeconds() * 1000));
+    q.put("socketTimeout", String.valueOf(Math.max(s.timeoutSeconds(), 135) * 1000));
     q.put("allowLoadLocalInfile", "false");
     q.put("allowUrlInLocalInfile", "false");
     q.put("autoDeserialize", "false");
@@ -186,6 +187,7 @@ public final class JdbcUrls {
     q.put("sslmode", pgSsl(s.sslMode()));
     q.put("connectTimeout", String.valueOf(s.timeoutSeconds()));
     q.put("loginTimeout", String.valueOf(s.timeoutSeconds()));
+    q.put("socketTimeout", String.valueOf(Math.max(s.timeoutSeconds(), 135)));
     q.put("readOnly", "true");
     if (s.schema() != null) {
       q.put("currentSchema", s.schema());
@@ -202,6 +204,7 @@ public final class JdbcUrls {
     // Encrypted without checking the certificate, the same as REQUIRED on MySQL and PostgreSQL.
     q.put("trustServerCertificate", "true");
     q.put("loginTimeout", String.valueOf(s.timeoutSeconds()));
+    q.put("socketTimeout", String.valueOf(Math.max(s.timeoutSeconds(), 135) * 1000));
     StringBuilder sb = new StringBuilder("jdbc:sqlserver://" + s.host() + ":" + s.port());
     q.forEach((k, v) -> sb.append(';').append(k).append('=').append(v));
     return sb.toString();
@@ -215,6 +218,7 @@ public final class JdbcUrls {
       q.put("ssl_mode", "TRUST");
     }
     q.put("connection_timeout", String.valueOf(s.timeoutSeconds() * 1000));
+    q.putIfAbsent("socket_timeout", String.valueOf(Math.max(s.timeoutSeconds(), 135) * 1000));
     q.put("client_name", "bi-platform");
     // Row limits set on a statement stop the query on the server.
     q.put("jdbc_use_max_result_rows", "true");

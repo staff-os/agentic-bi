@@ -4,15 +4,21 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Hashing;
 import io.staffos.common.Scope;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Keeps full results for download and for evidence, owned by the user who ran the query. Bounded
- * LRU in memory; a production deployment backs it with object storage.
+ * LRU in memory with an optional shared backend for multi-instance deployments.
  */
 public final class ResultStore {
+  /** Soft cap on total rows retained in JVM heap across all cached results. */
+  private static final int MAX_CACHED_ROWS = 200_000;
+
   /**
    * A stored result.
    *
@@ -24,14 +30,32 @@ public final class ResultStore {
   public record Stored(
       String owner, String tenant, List<Map<String, Object>> rows, Lineage lineage) {}
 
-  private final Map<String, Stored> entries;
+  /** Optional durable/shared store backing cross-instance reads. */
+  public interface Backend {
+    void put(String id, Stored stored);
 
-  public ResultStore(int capacity) {
-    this.entries = new io.staffos.common.LruMap<>(capacity);
+    Optional<Stored> find(String id);
   }
 
-  public synchronized void put(String id, Stored stored) {
-    entries.put(id, stored);
+  private final Map<String, Stored> entries;
+  private final @Nullable Backend backend;
+  private final ReentrantLock lock = new ReentrantLock();
+  private long cachedRows;
+
+  public ResultStore(int capacity) {
+    this(capacity, null);
+  }
+
+  public ResultStore(int capacity, @Nullable Backend backend) {
+    this.entries = new io.staffos.common.LruMap<>(capacity);
+    this.backend = backend;
+  }
+
+  public void put(String id, Stored stored) {
+    cachePut(id, stored);
+    if (backend != null) {
+      backend.put(id, stored);
+    }
   }
 
   /**
@@ -44,8 +68,8 @@ public final class ResultStore {
    * @param scope the user the result is served to
    * @return the id this user reads the rows under, or empty when the rows are no longer kept
    */
-  public synchronized Optional<String> share(String id, Scope scope) {
-    Stored s = entries.get(id);
+  public Optional<String> share(String id, Scope scope) {
+    Stored s = lookup(id);
     if (s == null || !s.tenant().equals(scope.tenant())) {
       return Optional.empty();
     }
@@ -53,13 +77,13 @@ public final class ResultStore {
       return Optional.of(id);
     }
     String own = "res_" + Hashing.shortSha256(id + "|" + scope.userId());
-    entries.put(own, new Stored(scope.userId(), scope.tenant(), s.rows(), s.lineage()));
+    put(own, new Stored(scope.userId(), scope.tenant(), s.rows(), s.lineage()));
     return Optional.of(own);
   }
 
   /** Returns the stored result if the caller owns it (or is an admin of the same tenant). */
-  public synchronized Stored get(String id, Scope scope) {
-    Stored s = entries.get(id);
+  public Stored get(String id, Scope scope) {
+    Stored s = lookup(id);
     if (s == null) {
       throw new BiException(ErrorCode.NOT_FOUND, "Result " + id + " is gone or never existed");
     }
@@ -69,5 +93,41 @@ public final class ResultStore {
           ErrorCode.PERMISSION_DENIED, "Result " + id + " belongs to another user");
     }
     return s;
+  }
+
+  private @Nullable Stored lookup(String id) {
+    lock.lock();
+    try {
+      Stored hit = entries.get(id);
+      if (hit != null) {
+        return hit;
+      }
+    } finally {
+      lock.unlock();
+    }
+    if (backend == null) {
+      return null;
+    }
+    Optional<Stored> loaded = backend.find(id);
+    loaded.ifPresent(s -> cachePut(id, s));
+    return loaded.orElse(null);
+  }
+
+  private void cachePut(String id, Stored stored) {
+    lock.lock();
+    try {
+      Stored prev = entries.put(id, stored);
+      if (prev != null) {
+        cachedRows -= prev.rows().size();
+      }
+      cachedRows += stored.rows().size();
+      Iterator<Map.Entry<String, Stored>> it = entries.entrySet().iterator();
+      while (cachedRows > MAX_CACHED_ROWS && entries.size() > 1 && it.hasNext()) {
+        cachedRows -= it.next().getValue().rows().size();
+        it.remove();
+      }
+    } finally {
+      lock.unlock();
+    }
   }
 }

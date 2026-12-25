@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -90,22 +89,35 @@ public class QueryController {
   }
 
   @Audited("result.download")
+  @io.swagger.v3.oas.annotations.responses.ApiResponse(
+      responseCode = "200",
+      description = "OK",
+      content =
+          @io.swagger.v3.oas.annotations.media.Content(
+              mediaType = "text/csv",
+              schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string")))
   @GetMapping(path = "/results/{id}/csv", produces = "text/csv")
-  public ResponseEntity<String> csv(@PathVariable String id) {
+  public void csv(@PathVariable String id, jakarta.servlet.http.HttpServletResponse response)
+      throws java.io.IOException {
     ResultStore.Stored s = queries.stored(id, CurrentScope.get());
     exports.check(s.lineage(), CurrentScope.get());
     List<String> cols = s.rows().isEmpty() ? List.of() : List.copyOf(s.rows().get(0).keySet());
-    StringBuilder sb =
-        new StringBuilder(
-                cols.stream().map(QueryController::header).collect(Collectors.joining(",")))
-            .append('\n');
+    response.setCharacterEncoding(java.nio.charset.StandardCharsets.UTF_8.name());
+    response.setContentType("text/csv;charset=UTF-8");
+    response.setHeader("Content-Disposition", "attachment; filename=\"" + id + ".csv\"");
+    var w = new java.io.BufferedWriter(response.getWriter());
+    w.write(cols.stream().map(QueryController::header).collect(Collectors.joining(",")));
+    w.write('\n');
     for (Map<String, Object> row : s.rows()) {
-      sb.append(cols.stream().map(c -> cell(row.get(c))).collect(Collectors.joining(",")))
-          .append('\n');
+      for (int i = 0; i < cols.size(); i++) {
+        if (i > 0) {
+          w.write(',');
+        }
+        w.write(cell(row.get(cols.get(i))));
+      }
+      w.write('\n');
     }
-    return ResponseEntity.ok()
-        .header("Content-Disposition", "attachment; filename=\"" + id + ".csv\"")
-        .body(sb.toString());
+    w.flush();
   }
 
   @Audited("sql.execute")

@@ -31,13 +31,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Metric management: caliber changes from draft to approval, rollback, and composite metrics.
  * Approved versions are applied to the semantic layer and stored, so {@link #restore()} can put
  * them back after a restart.
  */
-public final class MetricService {
+public class MetricService {
   private static final System.Logger LOG = System.getLogger(MetricService.class.getName());
 
   private final SemanticRepository semantics;
@@ -169,8 +170,8 @@ public final class MetricService {
   // ---------------------------------------------------------------- review
 
   /** Approves a version: it becomes the metric's caliber and everyone affected is told. */
-  public synchronized CaliberChange approve(
-      Scope scope, String key, int version, @Nullable String comment) {
+  @Transactional
+  public CaliberChange approve(Scope scope, String key, int version, @Nullable String comment) {
     CaliberChange c = reviewable(scope, key, version);
     SemanticModel before = semantics.current(scope);
     Metric old = before.metric(key).orElse(null);
@@ -232,7 +233,8 @@ public final class MetricService {
   }
 
   /** Goes back to the metric's previous active version. */
-  public synchronized MetricCaliber rollback(Scope scope, String key, String reason) {
+  @Transactional
+  public MetricCaliber rollback(Scope scope, String key, String reason) {
     Access.requireSteward(scope);
     String why = DefinitionCheck.reason(reason);
     SemanticModel m = semantics.current(scope);
