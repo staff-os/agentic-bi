@@ -159,7 +159,8 @@ public final class SemanticQueryDifference {
   private static Set<String> dimensionKeys(SemanticQuery q) {
     Set<String> out = new TreeSet<>();
     for (SemanticQuery.DimensionRef d : q.dimensions()) {
-      out.add(d.level() != null && !d.level().isBlank() ? d.level() : d.dimension());
+      String level = d.level();
+      out.add(level != null && !level.isBlank() ? level : d.dimension());
     }
     return out;
   }
@@ -187,13 +188,16 @@ public final class SemanticQueryDifference {
     if (time == null) {
       return "";
     }
-    String grain = time.grain() == null ? "" : time.grain();
-    String range =
-        time.range() == null
-            ? ""
-            : (time.range().relative() != null
-                ? time.range().relative() + (time.range().n() == null ? "" : ":" + time.range().n())
-                : "absolute");
-    return grain + "@" + range;
+    String grain = Objects.toString(time.grain(), "");
+    TimeSpec.TimeRange span = time.range();
+    if (span == null) {
+      return grain + "@";
+    }
+    String relative = span.relative();
+    if (relative == null) {
+      return grain + "@absolute";
+    }
+    Integer n = span.n();
+    return grain + "@" + relative + (n == null ? "" : ":" + n);
   }
 }

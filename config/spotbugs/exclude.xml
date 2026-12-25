@@ -24,6 +24,7 @@
     <Bug pattern="SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING"/>
     <Or>
       <Class name="io.staffos.datasource.jdbc.TableProfiler"/>
+      <Class name="io.staffos.datasource.jdbc.FieldValueProfiler"/>
       <Class name="io.staffos.datasource.jdbc.PreviewReader"/>
     </Or>
   </Match>

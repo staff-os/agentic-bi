@@ -43,6 +43,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
@@ -129,6 +130,10 @@ public class OntologyEnrichmentService {
     return validated(scope, datasetKey, request).response();
   }
 
+  private static String stripped(@Nullable String text) {
+    return text == null ? "" : text.strip();
+  }
+
   /** A validated extraction together with the parsed source it came from. */
   private record Validated(
       RuleSuggestionResponse response,
@@ -139,11 +144,9 @@ public class OntologyEnrichmentService {
       Scope scope, String datasetKey, @Nullable RuleSuggestionRequest request) {
     requireSteward(scope);
     DatasetSpec draft = resolveDraft(scope, datasetKey);
-    String rawSql =
-        request != null && request.sql() != null && !request.sql().isBlank()
-            ? request.sql()
-            : draft.base().sql();
-    if (rawSql == null || rawSql.isBlank()) {
+    String given = request == null ? "" : stripped(request.sql());
+    String rawSql = given.isEmpty() ? stripped(draft.base().sql()) : given;
+    if (rawSql.isEmpty()) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请提供只读参考 SQL 或选择自定义 SQL 数据集");
     }
     DataSourceRecord source = dataSources.get(scope.tenant(), draft.dataSource());
@@ -152,10 +155,10 @@ public class OntologyEnrichmentService {
         QueryRuleExtractor.extract(rawSql, syncedTables, source.type());
     RuleValidationGate.ValidationReport report =
         RuleValidationGate.validate(extracted.rules(), extracted.nodeIndex(), null);
-    String ref =
-        request != null && request.sourceReference() != null && !request.sourceReference().isBlank()
-            ? request.sourceReference().strip()
-            : (draft.base().customSql() ? "dataset:" + datasetKey : "reference_sql");
+    String ref = request == null ? "" : stripped(request.sourceReference());
+    if (ref.isEmpty()) {
+      ref = draft.base().customSql() ? "dataset:" + datasetKey : "reference_sql";
+    }
     return new Validated(
         new RuleSuggestionResponse(datasetKey, ref, report.accepted(), report.rejected()),
         extracted,
@@ -318,13 +321,13 @@ public class OntologyEnrichmentService {
     if (request == null || request.original() == null || request.edited() == null) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "缺少原始或编辑后的语义查询");
     }
-    DifferenceSummary summary =
-        SemanticQueryDifference.compare(request.original(), request.edited());
+    SemanticQuery edited = request.edited();
+    DifferenceSummary summary = SemanticQueryDifference.compare(request.original(), edited);
     if (!summary.empty()) {
-      String dsKey =
-          request.datasetKey() != null && !request.datasetKey().isBlank()
-              ? request.datasetKey().strip()
-              : (request.edited().dataset() != null ? request.edited().dataset() : "unknown");
+      String dsKey = stripped(request.datasetKey());
+      if (dsKey.isEmpty()) {
+        dsKey = Objects.toString(edited.dataset(), "unknown");
+      }
       differenceStore.record(
           scope.tenant(),
           request.sessionId(),

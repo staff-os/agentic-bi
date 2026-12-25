@@ -210,10 +210,11 @@ public final class QueryRuleExtractor {
     String target = alias == null ? opName.toLowerCase(Locale.ROOT) + "_metric" : alias;
     String fp = fingerprint(call);
     nodeIndex.put(fp, call);
+    SqlLiteral quantifier = call.getFunctionQuantifier();
     String agg =
         "COUNT".equals(opName)
-                && call.getFunctionQuantifier() != null
-                && "DISTINCT".equalsIgnoreCase(call.getFunctionQuantifier().toString())
+                && quantifier != null
+                && "DISTINCT".equalsIgnoreCase(quantifier.toString())
             ? "COUNT_DISTINCT"
             : opName;
     List<String> inlineFilters = new ArrayList<>();
@@ -249,7 +250,8 @@ public final class QueryRuleExtractor {
       nodeIndex.put(branchFp, whenNode);
       branches.add(new CaseRuleBranch(i + 1, condSql, actionSql, branchFp));
     }
-    String elseSql = sqlCase.getElseOperand() == null ? null : cleanSql(sqlCase.getElseOperand());
+    SqlNode elseNode = sqlCase.getElseOperand();
+    String elseSql = elseNode == null ? null : cleanSql(elseNode);
     return new CaseRuleGroup(targetAlias, branches, elseSql, groupFp);
   }
 
