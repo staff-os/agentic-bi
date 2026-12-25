@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,6 +12,8 @@ import com.jayway.jsonpath.JsonPath;
 import io.staffos.app.store.JdbcSettlementCardStore;
 import io.staffos.evolution.CardStatus;
 import io.staffos.evolution.SettlementCard;
+import io.staffos.metrics.CaliberChange;
+import io.staffos.metrics.MetricChangeStore;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +28,7 @@ class SettlementCardApiTest extends ApiTestSupport {
   private static final String CARDS = "/api/v1/evolution/cards";
 
   @Autowired JdbcClient db;
+  @Autowired MetricChangeStore changes;
 
   private String session(String token) throws Exception {
     return JsonPath.read(body(json(post("/api/v1/sessions"), token, "{}")), "$.id");
@@ -118,6 +122,27 @@ class SettlementCardApiTest extends ApiTestSupport {
                 q("{'comment':'线下也要算'}")))
         .andExpect(status().isOk());
     assertThat((String) JsonPath.read(card(sam, first), "$.status")).isEqualTo("DRAFT");
+
+    // 原样重新提交仍可从卡片批准；改过内容后只能在指标评审中处理。
+    String change = "/api/v1/metrics/order_cnt/changes/" + version;
+    mvc.perform(as(post(change + "/submit"), sam)).andExpect(status().isOk());
+    assertThat((String) JsonPath.read(card(sam, first), "$.status")).isEqualTo("VERIFYING");
+    mvc.perform(as(post(change + "/withdraw"), sam)).andExpect(status().isOk());
+    var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
+    var definition =
+        (tools.jackson.databind.node.ObjectNode)
+            mapper.readTree(mapper.writeValueAsString(changes.change(caliber).get().definition()));
+    var filters = (tools.jackson.databind.node.ArrayNode) definition.get("filters");
+    ((tools.jackson.databind.node.ObjectNode) filters.get(filters.size() - 1))
+        .putArray("values")
+        .add("直播");
+    mvc.perform(json(put(change), sam, "{\"definition\":" + definition + ",\"reason\":\"改为剔除直播\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(as(post(change + "/submit"), sam)).andExpect(status().isOk());
+    assertThat((String) JsonPath.read(card(sam, first), "$.status")).isEqualTo("REVISED");
+    mvc.perform(as(post(CARDS + "/" + first + "/activate"), token("ada")))
+        .andExpect(status().isConflict());
+    assertThat(changes.change(caliber).get().status()).isEqualTo(CaliberChange.Status.REVIEW);
   }
 
   @Test

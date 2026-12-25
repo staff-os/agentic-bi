@@ -2,6 +2,7 @@ package io.staffos.evolution;
 
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.FieldFilter;
+import io.staffos.semantic.model.MetricCaliber;
 import java.util.List;
 
 /**
@@ -29,6 +30,9 @@ public interface CaliberReviews {
   String submit(Scope steward, String metric, List<FieldFilter> filters, String reason);
 
   State state(String caliber);
+
+  /** Whether a submitted version still computes the same as {@code proposed}. */
+  boolean computes(String caliber, MetricCaliber proposed);
 
   /** Approves a version; refused for the steward who submitted it. */
   void approve(Scope steward, String metric, String caliber);

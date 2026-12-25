@@ -18,8 +18,10 @@ import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.FieldFilter;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.service.CaliberGovernance;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.time.Clock;
@@ -99,6 +101,24 @@ class EvolutionServiceTest {
     @Override
     public State state(String caliber) {
       return states.getOrDefault(caliber, State.GONE);
+    }
+
+    @Override
+    public boolean computes(String caliber, MetricCaliber proposed) {
+      return semantics
+          .current()
+          .caliber(caliber)
+          .orElseThrow()
+          .contentSignature()
+          .equals(proposed.contentSignature());
+    }
+
+    /** The submitter took the version back, changed its filters and submitted it again. */
+    void resubmit(String caliber, List<FieldFilter> filters) {
+      MetricCaliber c = semantics.current().caliber(caliber).orElseThrow();
+      semantics.update(b ->
+          b.putCaliber(
+              c.nextDraft(c.version(), filters, "改过").withStatus(CaliberStatus.REVIEW, null)));
     }
 
     @Override
@@ -289,6 +309,24 @@ class EvolutionServiceTest {
         .containsExactly(CardStatus.ACTIVE);
     reviews.rollback(other, "gmv", "先恢复");
     assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
+  }
+
+  @Test
+  void aResubmittedChangeCannotBeApprovedFromACardThatDescribesAnother() {
+    String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
+    String caliber = evolution.confirm(id, steward).caliber();
+    var submitted = semantics.current().caliber(caliber).orElseThrow().filters();
+    String before = reviews.current("gmv");
+
+    reviews.resubmit(caliber, submitted.subList(0, submitted.size() - 1));
+    assertThat(evolution.card(id, other).status()).isEqualTo(CardStatus.REVISED);
+    assertThatThrownBy(() -> evolution.activate(id, other)).hasMessageContaining("与卡片不一致");
+    assertThatThrownBy(() -> evolution.reject(id, other)).hasMessageContaining("待评审的指标变更");
+    assertThat(reviews.current("gmv")).isEqualTo(before);
+
+    // Submitted again as described, the card can be approved.
+    reviews.resubmit(caliber, submitted);
+    assertThat(evolution.activate(id, other).status()).isEqualTo(CardStatus.ACTIVE);
   }
 
   @Test

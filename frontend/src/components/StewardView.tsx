@@ -16,6 +16,7 @@ import { CorrectionDialog, VerifiedQuestionList } from './VerifiedQuestions'
 const STATUS: Record<string, string> = {
   PENDING: '待确认',
   VERIFYING: '评审中',
+  REVISED: '内容已修改，评审中',
   DRAFT: '已退回修改',
   ACTIVE: '已生效',
   REJECTED: '已驳回',
@@ -311,6 +312,11 @@ export function StewardView({
                             {c.confirmedBy === user
                               ? '你已提交评审，需由另一位数据管理员批准后生效。'
                               : `由 ${c.confirmedBy} 提交评审，批准后生效。`}
+                          </p>
+                        )}
+                        {c.status === 'REVISED' && (
+                          <p className="m-0 text-xs text-muted">
+                            待评审的口径与这张卡片的描述和回放结果不一致，请在上方「待评审的指标变更」中核对后处理。
                           </p>
                         )}
                         {c.status === 'DRAFT' && (
