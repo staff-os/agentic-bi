@@ -77,10 +77,10 @@ bi:
     max-query-timeout: 120s
     requests-per-minute: 120
     plan-parallelism: 8
-  # 告警触发后的自动分析，每人每天的次数上限，0 为全部关闭。规则默认不启用。
+  # 告警触发后的自动分析，每人每天的次数上限，0 为全部关闭。规则默认不启用，租户管理员可在口径治理页的「自动化准入」改为新建规则默认启用。
   alerts:
     analyses-per-day: ${BI_ALERT_ANALYSES_PER_DAY:5}
-  # 没有指定数据集时自动选择：OFF 关闭，SHADOW 只统计会选什么，ACTIVE 直接使用或请用户选择。租户管理员可在口径治理页切换。
+  # 没有指定数据集时自动选择：OFF 关闭，SHADOW 只统计会选什么，ACTIVE 直接使用或请用户选择。租户管理员可在口径治理页的「自动化准入」核对条件并切换。
   dataset-choice:
     mode: ${BI_DATASET_CHOICE:SHADOW}
   # 图谱辅助问数：OFF 关闭，SHADOW 只统计差异，ACTIVE 才改变澄清选项。

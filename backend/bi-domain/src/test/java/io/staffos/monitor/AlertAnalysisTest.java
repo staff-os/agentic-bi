@@ -126,10 +126,36 @@ class AlertAnalysisTest {
         assertThat(people).endsWith("sam");
     }
 
+    private List<String> rated(Scope s) {
+        return fx.inboxService.list(s, null).getFirst().body().actions().stream()
+                .filter(a -> a.kind().equals("rate_analysis"))
+                .map(MessageBody.MessageAction::target)
+                .toList();
+    }
+
+    @Test
+    void onlyAConclusionCanBeRated() {
+        run(drop(true, MonitorFixture.ALICE));
+        var first = rated(MonitorFixture.ALICE);
+        assertThat(first).hasSize(1);
+        fx.clock.advance(Duration.ofSeconds(1));
+        // 另一条规则沿用同一结论，评价也是同一份。
+        run(drop(true, MonitorFixture.ALICE));
+        assertThat(rated(MonitorFixture.ALICE)).isEqualTo(first);
+        fx.clock.advance(Duration.ofSeconds(1));
+        run(drop(false, MonitorFixture.ALICE));
+        assertThat(rated(MonitorFixture.ALICE)).isEmpty();
+        answer = r -> new Result(State.FLAT, "变化不显著");
+        run(drop(true, MonitorFixture.SAM));
+        assertThat(latest(MonitorFixture.SAM)).contains("没有得出原因");
+        assertThat(rated(MonitorFixture.SAM)).isEmpty();
+    }
+
     @Test
     void aConclusionThatFailedTheReviewIsNotSent() {
         answer = r -> new Result(State.REJECTED, "GMV 数字与证据不符");
         run(drop(true, MonitorFixture.ALICE));
+        assertThat(rated(MonitorFixture.ALICE)).isEmpty();
         assertThat(latest(MonitorFixture.ALICE))
                 .contains("GMV")
                 .contains("自动分析：分析没有通过审查，未附结论。")

@@ -95,6 +95,39 @@
         },
         "type" : "object"
       },
+      "AdmissionChange" : {
+        "properties" : {
+          "acknowledged" : {
+            "type" : "boolean"
+          },
+          "revalidate" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "enum" : [ "OFF", "OBSERVING", "ENABLED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "AdmissionView" : {
+        "properties" : {
+          "canManage" : {
+            "type" : "boolean"
+          },
+          "capabilities" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CapabilityView"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "AdoptRulesRequest" : {
         "properties" : {
           "draft" : {
@@ -343,6 +376,15 @@
           },
           "total" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "AnalysisRating" : {
+        "properties" : {
+          "rating" : {
+            "enum" : [ "ACCURATE", "INACCURATE" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -914,6 +956,45 @@
         },
         "type" : "object"
       },
+      "CapabilityView" : {
+        "properties" : {
+          "actor" : {
+            "type" : "string"
+          },
+          "capability" : {
+            "enum" : [ "DATASET_CHOICE", "ALERT_ANALYSIS" ],
+            "type" : "string"
+          },
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "conditions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Condition"
+            },
+            "type" : "array"
+          },
+          "ready" : {
+            "type" : "boolean"
+          },
+          "recent" : {
+            "$ref" : "#/components/schemas/Recent"
+          },
+          "returned" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "enum" : [ "OFF", "OBSERVING", "ENABLED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "CaseRuleBranch" : {
         "properties" : {
           "actionSql" : {
@@ -1295,6 +1376,34 @@
           "topic" : {
             "enum" : [ "REFUND", "STOCK", "TRADE", "CONVERSION" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Condition" : {
+        "properties" : {
+          "current" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "met" : {
+            "type" : "boolean"
+          },
+          "missing" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "string"
+          },
+          "samples" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -2586,6 +2695,30 @@
           "value" : {
             "format" : "double",
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "EvaluationDraft" : {
+        "properties" : {
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "enum" : [ "DATASET_BLIND", "ATTRIBUTION_CASES", "ALERT_REPLAY" ],
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "wrong" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5052,6 +5185,9 @@
       },
       "MonitorCapabilities" : {
         "properties" : {
+          "analyzeByDefault" : {
+            "type" : "boolean"
+          },
           "canCreate" : {
             "type" : "boolean"
           }
@@ -6244,6 +6380,18 @@
         },
         "type" : "object"
       },
+      "RatedAnalysis" : {
+        "properties" : {
+          "finding" : {
+            "type" : "string"
+          },
+          "rating" : {
+            "enum" : [ "ACCURATE", "INACCURATE" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Rating" : {
         "properties" : {
           "comment" : {
@@ -6272,6 +6420,27 @@
             "maxItems" : 5,
             "minItems" : 0,
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Recent" : {
+        "properties" : {
+          "checked" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "limit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "window" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -9239,6 +9408,89 @@
           }
         },
         "tags" : [ "sso-controller" ]
+      }
+    },
+    "/api/v1/automation/admissions" : {
+      "get" : {
+        "operationId" : "automationAdmissions",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdmissionView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "automation-controller" ]
+      }
+    },
+    "/api/v1/automation/admissions/{capability}" : {
+      "put" : {
+        "operationId" : "changeAutomationAdmission",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "capability",
+          "required" : true,
+          "schema" : {
+            "enum" : [ "DATASET_CHOICE", "ALERT_ANALYSIS" ],
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdmissionChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdmissionView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "automation-controller" ]
+      }
+    },
+    "/api/v1/automation/evaluations" : {
+      "post" : {
+        "operationId" : "recordAutomationEvaluation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EvaluationDraft"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdmissionView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "automation-controller" ]
       }
     },
     "/api/v1/dashboards" : {
@@ -13088,6 +13340,63 @@
           }
         },
         "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/monitor/analyses" : {
+      "get" : {
+        "operationId" : "myAnalyses",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/RatedAnalysis"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-rating-controller" ]
+      }
+    },
+    "/api/v1/monitor/analyses/{finding}/rating" : {
+      "put" : {
+        "operationId" : "rateAnalysis",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "finding",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnalysisRating"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnalysisRating"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "analysis-rating-controller" ]
       }
     },
     "/api/v1/monitor/capabilities" : {

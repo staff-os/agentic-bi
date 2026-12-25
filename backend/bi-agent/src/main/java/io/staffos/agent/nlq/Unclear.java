@@ -1,6 +1,6 @@
 package io.staffos.agent.nlq;
 
-/** 限定数据集的问题没有回答的原因。只用于评测归类，不返回给客户端。 */
+/** 限定数据集的问题没有回答的原因。用于评测归类和运行统计，不返回给客户端。 */
 public enum Unclear {
     TIME_OR_RANK("时间、排名或对比"),
     SEVERAL("多个返回对象"),

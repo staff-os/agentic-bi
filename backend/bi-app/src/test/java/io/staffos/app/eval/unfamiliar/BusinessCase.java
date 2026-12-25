@@ -203,7 +203,7 @@ final class BusinessCase implements AutoCloseable {
                             SessionEvent reply,
                             DatasetChoices.Mode used,
                             DatasetPicker.Decision decision,
-                            boolean chosen) {
+                            @org.jspecify.annotations.Nullable String chosen) {
                         seen.add(decision);
                     }
                 });

@@ -111,6 +111,7 @@ class MonitorApiTest extends ApiTestSupport {
             assertThat(texts).as(user).hasSize(1);
             assertThat(texts.getFirst()).contains("同期发生，待核实：「直播推流平台故障").doesNotContain("主要原因");
         }
+        rateOwnAnalysisOnly(id);
         int made =
                 jdbc.sql("SELECT COUNT(*) FROM alert_analysis WHERE result IS NOT NULL")
                         .query(Integer.class)
@@ -121,6 +122,33 @@ class MonitorApiTest extends ApiTestSupport {
                 .isEqualTo(made);
         mvc.perform(as(delete("/api/v1/monitor/items/" + id), sam))
                 .andExpect(status().isNoContent());
+    }
+
+    private void rateOwnAnalysisOnly(String id) throws Exception {
+        String alice = token("alice");
+        List<String> findings =
+                JsonPath.read(
+                        body(as(get("/api/v1/inbox?kind=ALERT"), alice)),
+                        "$[?(@.itemId=='"
+                                + id
+                                + "')].body.actions[?(@.kind=='rate_analysis')].target");
+        assertThat(findings).hasSize(1);
+        String analyses = "/api/v1/monitor/analyses";
+        String path = analyses + "/" + findings.getFirst() + "/rating";
+        String mine = "$[?(@.finding=='" + findings.getFirst() + "')].rating";
+        assertThat((List<String>) JsonPath.read(body(as(get(analyses), alice)), mine))
+                .containsOnlyNulls()
+                .hasSize(1);
+        String no = q("{'rating':'INACCURATE'}");
+        for (String other : List.of("sam", "bob", "ada")) {
+            assertThat(body(as(get(analyses), token(other)))).doesNotContain(findings.getFirst());
+            mvc.perform(json(put(path), token(other), no)).andExpect(status().isNotFound());
+        }
+        mvc.perform(json(put(path), alice, "{}")).andExpect(status().isBadRequest());
+        mvc.perform(json(put(path), alice, no)).andExpect(status().isOk());
+        mvc.perform(json(put(path), alice, q("{'rating':'ACCURATE'}"))).andExpect(status().isOk());
+        assertThat((List<String>) JsonPath.read(body(as(get(analyses), alice)), mine))
+                .containsExactly("ACCURATE");
     }
 
     @Test

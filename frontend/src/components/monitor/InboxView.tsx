@@ -2,6 +2,7 @@ import { Alert, Button, Card, Spinner } from '@heroui/react'
 import { Bell, CheckCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
+import type { Rating } from '../../lib/automation'
 import {
   MESSAGE_KIND_LABEL,
   shortTime,
@@ -39,6 +40,8 @@ export function InboxView({
   const [kind, setKind] = useState<MessageKind | ''>('')
   const [messages, setMessages] = useState<InboxMessage[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** 本人可以评价的自动分析，未列出的已过期 */
+  const [ratings, setRatings] = useState<Record<string, Rating | null>>({})
   /** 从到期提醒进入时，展开申请面板并选好用户组 */
   const [renew, setRenew] = useState<{ group: string; n: number } | null>(null)
 
@@ -59,6 +62,33 @@ export function InboxView({
       active = false
     }
   }, [kind, revision])
+
+  const rateable = (messages ?? []).some((m) =>
+    m.body.actions.some((a) => a.kind === 'rate_analysis'),
+  )
+  useEffect(() => {
+    if (!rateable) return
+    let active = true
+    api.monitor.analyses().then(
+      (all) => {
+        if (active) setRatings(Object.fromEntries(all.map((a) => [a.finding, a.rating ?? null])))
+      },
+      () => undefined,
+    )
+    return () => {
+      active = false
+    }
+  }, [rateable, revision])
+
+  const rate = async (finding: string, rating: Rating) => {
+    try {
+      await api.monitor.rate(finding, rating)
+      setRatings((all) => ({ ...all, [finding]: rating }))
+      setError(null)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   const markRead = async (m: InboxMessage) => {
     if (m.readAt) return
@@ -185,20 +215,32 @@ export function InboxView({
                   <Block key={i} block={b} />
                 ))}
 
+                {m.body.actions
+                  .filter((a) => a.kind === 'rate_analysis' && a.target in ratings)
+                  .map((a) => (
+                    <AnalysisRating
+                      key={a.target}
+                      value={ratings[a.target] ?? null}
+                      onRate={(r) => void rate(a.target, r)}
+                    />
+                  ))}
+
                 {(m.body.actions.length > 0 || !m.readAt) && (
                   <div className="row-actions flex flex-wrap items-center gap-2 border-t border-separator/70 pt-3">
-                    {m.body.actions.map((a) => (
-                      <Button
-                        type="button"
-                        key={a.kind + a.target}
-                        variant={a.kind === 'ask' ? 'primary' : 'secondary'}
-                        size="sm"
-                        className={a.kind === 'ask' ? 'primary' : undefined}
-                        onPress={() => follow(m, a)}
-                      >
-                        {a.label}
-                      </Button>
-                    ))}
+                    {m.body.actions
+                      .filter((a) => a.kind !== 'rate_analysis')
+                      .map((a) => (
+                        <Button
+                          type="button"
+                          key={a.kind + a.target}
+                          variant={a.kind === 'ask' ? 'primary' : 'secondary'}
+                          size="sm"
+                          className={a.kind === 'ask' ? 'primary' : undefined}
+                          onPress={() => follow(m, a)}
+                        >
+                          {a.label}
+                        </Button>
+                      ))}
                     {!m.readAt && (
                       <button
                         type="button"
@@ -216,6 +258,35 @@ export function InboxView({
         ))}
       </ul>
     </section>
+  )
+}
+
+/** 收件人评价自动分析的结论，可以改选。 */
+function AnalysisRating({ value, onRate }: { value: Rating | null; onRate: (r: Rating) => void }) {
+  const options: [Rating, string][] = [
+    ['ACCURATE', '准确'],
+    ['INACCURATE', '不准确'],
+  ]
+  return (
+    <div
+      role="group"
+      aria-label="评价自动分析"
+      className="flex flex-wrap items-center gap-2 text-xs text-muted"
+    >
+      <span>{value ? '已记录你的评价：' : '自动分析的结论准确吗？'}</span>
+      {options.map(([key, label]) => (
+        <Button
+          key={key}
+          type="button"
+          size="sm"
+          variant={value === key ? 'primary' : 'secondary'}
+          aria-pressed={value === key}
+          onPress={() => onRate(key)}
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
   )
 }
 

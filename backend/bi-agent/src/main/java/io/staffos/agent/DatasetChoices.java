@@ -6,6 +6,7 @@ import io.staffos.agent.DatasetPicker.Status;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.Turn;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
@@ -29,12 +30,17 @@ public final class DatasetChoices {
     public interface Control {
         Mode mode(String tenant);
 
+        /** 影子模式下系统选过数据又仍然反问，用户现在限定数据重问同一个问题。 */
+        default boolean comparable(String sessionId, String question) {
+            return false;
+        }
+
         /**
          * 记录一次判断。
          *
-         * @param chosen 用户点选了一份数据，而不是系统判断
+         * @param chosen 用户指定的数据，系统判断时为空
          */
-        void observe(SessionEvent reply, Mode mode, Decision decision, boolean chosen);
+        void observe(SessionEvent reply, Mode mode, Decision decision, @Nullable String chosen);
     }
 
     /** 选用了哪份数据，以及可以换成哪几份。 */
@@ -55,14 +61,14 @@ public final class DatasetChoices {
      *
      * @param outcome 代替原解析的结果：直接回答，或请用户选择数据集；为空时保持原样
      * @param used 直接回答时用的数据
-     * @param chosen 数据是用户点选的
+     * @param chosen 用户指定的数据，系统判断时为空
      */
     record Reply(
             Mode mode,
             Decision decision,
             @Nullable ParseOutcome outcome,
             @Nullable Used used,
-            boolean chosen) {}
+            @Nullable String chosen) {}
 
     private final DatasetPicker picker;
     private final Control control;
@@ -74,13 +80,21 @@ public final class DatasetChoices {
 
     /** 原解析需要反问，或者问题写明了数据集名称时才介入，其他情况返回 null。 */
     @Nullable Reply consider(
+            String sessionId,
             String question,
-            boolean context,
+            List<String> datasets,
+            Turn turn,
             ParseOutcome parsed,
             SemanticModel model,
             Scope scope) {
+        if (turn.choice() != null) {
+            return null;
+        }
+        if (!datasets.isEmpty()) {
+            return compared(sessionId, question, datasets, model, scope);
+        }
         Mode mode = control.mode(scope.tenant());
-        if (context && !standalone(question, model, scope)) {
+        if (turn.previous() != null && !standalone(question, model, scope)) {
             return null;
         }
         boolean unclear = parsed instanceof ParseOutcome.Clarify;
@@ -89,15 +103,15 @@ public final class DatasetChoices {
         }
         Decision d = picker.decide(question, model, scope);
         if (mode == Mode.SHADOW || d.status() == Status.NONE) {
-            return new Reply(mode, d, null, null, false);
+            return new Reply(mode, d, null, null, null);
         }
         List<Candidate> able = d.able();
         if (d.status() == Status.PICKED) {
             Candidate only = able.getFirst();
-            return new Reply(mode, d, only.answer(), new Used(only, others(d, only.key())), false);
+            return new Reply(mode, d, only.answer(), new Used(only, others(d, only.key())), null);
         }
         if (!unclear) {
-            return new Reply(mode, d, null, null, false);
+            return new Reply(mode, d, null, null, null);
         }
         var options =
                 able.stream().map(c -> new ParseOutcome.Clarify.Option(c.name(), c.key())).toList();
@@ -106,7 +120,27 @@ public final class DatasetChoices {
                 d,
                 new ParseOutcome.Clarify("这几份数据都能回答，你想用哪一份？", KIND, question, options),
                 null,
-                false);
+                null);
+    }
+
+    /**
+     * 影子模式：用户限定一份数据重问同一个问题时再判断一次，核对系统会不会选同一份。回复不变。
+     *
+     * <p>不要求这次得到回答。系统选错时，用户要的那份往往正是规则答不了的，只比较答出来的会高估一致率。
+     */
+    private @Nullable Reply compared(
+            String sessionId,
+            String question,
+            List<String> datasets,
+            SemanticModel model,
+            Scope scope) {
+        if (datasets.size() != 1
+                || control.mode(scope.tenant()) != Mode.SHADOW
+                || !control.comparable(sessionId, question)) {
+            return null;
+        }
+        Decision d = picker.decide(question, model, scope);
+        return new Reply(Mode.SHADOW, d, null, null, datasets.getFirst());
     }
 
     /** 会话里已有回答时，只处理自己说了指标的新问题，追问仍沿用上一轮的数据。 */
@@ -126,7 +160,7 @@ public final class DatasetChoices {
         Decision d = picker.decide(question, model, scope);
         String name = model.dataset(dataset).orElseThrow().name();
         var used = new Used(new Candidate(dataset, name, 0, answer), others(d, dataset));
-        return new Reply(control.mode(scope.tenant()), d, answer, used, true);
+        return new Reply(control.mode(scope.tenant()), d, answer, used, dataset);
     }
 
     private static List<Candidate> others(Decision d, String key) {

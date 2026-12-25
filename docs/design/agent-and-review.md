@@ -72,7 +72,7 @@ flowchart TB
 ### 3.2 单表问数与自动选数据集
 
 - **限定数据集问数（`TableIntent` / `TableVocabulary` / `TableExecutionCheck` / `TableFollowUp`）**：当用户限定单份数据集（或自动选定唯一数据集）时，支持直接查询业务明细与关联维表属性；仅当 `TableFollowUp` 能完整往返还原所有条件时才保留追问状态。
-- **自动选数据集（`DatasetPicker` & `DatasetChoices`）**：当用户未指定数据集且多份数据集含同名指标或模糊实体时，在可见数据集内综合字段、维值、指标、词义与名称打分，仅对 Top-3 试编译；唯一通过且分差足够才自动选用并在回答顶部标注可切换，否则返回候选列表澄清。默认影子模式（`BI_DATASET_CHOICE=SHADOW`），错误执行率要求为 `0`。
+- **自动选数据集（`DatasetPicker` & `DatasetChoices`）**：当用户未指定数据集且多份数据集含同名指标或模糊实体时，在可见数据集内综合字段、维值、指标、词义与名称打分，仅对 Top-3 试编译；唯一通过且分差足够才自动选用并在回答顶部标注可切换，否则返回候选列表澄清。默认影子模式（`BI_DATASET_CHOICE=SHADOW`），由 `AutomationAdmissions` 按租户核对启用条件并在被多次换掉时自动退回，错误执行率要求为 `0`。
 
 ### 3.3 多轮上下文与追问（`QuestionFrame` & `FollowUps`）
 

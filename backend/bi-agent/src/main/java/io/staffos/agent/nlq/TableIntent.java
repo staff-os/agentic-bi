@@ -32,7 +32,7 @@ public final class TableIntent {
                     "(?:多少|几)(?:个|家|部|只|支|座|条|所|种|名|位|行|间)(?:公司|企业|城市|证券|股票|电影|影院|门店|客户|品牌|产品|记录|项目|地区|银行|学校)|有几(?:家|只|支|部|座|条)(?:[?啊呢]|$)");
     static final Pattern COMPARISON =
             Pattern.compile(
-                    "(不超过|不低于|不少于|不高于|大于等于|小于等于|超过|高于|大于|多于|低于|不到|小于|少于|低过|超出|不足|等于|达到|>=|<=|>|<|=|超|为|是|在)\\s*(-?\\d+(?:\\.\\d+)?)(万亿|千亿|百亿|千万|百万|十万|亿|万|千|百)?(%|美元|元|块|股|人次|平方米|平米|平)?(以上|以下)?");
+                    "(不超过|不低于|不少于|不高于|大于等于|小于等于|超过|高于|大于|多于|低于|不到|小于|少于|低过|超出|不足|等于|达到|>=|<=|>|<|=|超|为|是|在)了?\\s*(-?\\d+(?:\\.\\d+)?)(万亿|千亿|百亿|千万|百万|十万|亿|万|千|百)?(%|美元|元|块|股|人次|平方米|平方|平米|平|公里|公斤|[个家人名枚株台套件张次天只瓶支本条辆户岁米块双对箱桶袋])?(以上|以下)?");
     private static final Pattern PENDING =
             Pattern.compile(
                     "大于|小于|高于|低于|不少于|不足|不超过|超过|少于|多于|以上|以下|不到|等于|不止|同时满足|至少|至多|之间|[<>]|除了|剔除|不含|非本|未达|不包括|排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|占比|比重|比例|增长|下降|去重|不同|还有|、|或者|以及|和|与|及|还是|分别按");
@@ -40,13 +40,23 @@ public final class TableIntent {
             Pattern.compile(
                     "排名|前[一二三四五六七八九十0-9]|同比|环比|趋势|去年|今年|昨天|今天|[上本这下]个?[月周季]|近\\d+|\\d{2,4}年|每[日天月年]");
     private static final Pattern SUM =
-            Pattern.compile("合计|总计|总和|求和|一共|加起来|总共|相加|加在一起|总额|共计|累加|合起来");
+            Pattern.compile("合计|总计|总和|求和|一共|加起来|总共|相加|加在一起|总额|共计|累加|合起来|共有|总有|总量|总数|总是多少");
     private static final Pattern AVG = Pattern.compile("平均|均值|算术均");
     private static final Pattern MAX = Pattern.compile("最大|最高|最多|峰值");
     private static final Pattern MIN = Pattern.compile("最小|最低|最少");
     private static final Pattern DETAIL = Pattern.compile("分别|逐条|逐笔|各自|明细|每一条|逐行");
     private static final Pattern UNRESOLVED =
             Pattern.compile("不|没有|排除|之外|或者|(?<![如假])若|[=\\d]|按.+分|排名|每日|每天|每月|每年|所有|哪些|哪家|哪一");
+
+    /** 逐条记录的属性，加在一起没有意义。 */
+    private static final Pattern SEPARATE =
+            Pattern.compile("日期|时间|年月|年份|编号|编码|代码|号码|单价|[均市收定]盘?价|比率|比例|占比|[率%]");
+
+    private static final Pattern QUANTITY = Pattern.compile("数量|人数|[台件套册个家]数");
+    private static final Pattern TOTAL_COUNT =
+            Pattern.compile(
+                    "(?:公司|企业|区域|城市|股票|证券|项目|产品|门店|客户|记录)(?:一共|总共|共)有多少个?[?。]*$|(?:多少|几)[个家条种]");
+    private static final String UNREAD = "没有识别到「";
     private static final String CLARIFY = "请明确要查看的字段、筛选条件，以及要逐条查看还是计算总数。";
 
     /** 如“门店”既是其他表的渠道别名又是本表字段，仅当所有冲突片段在限定表有精确解释时继续。 */
@@ -132,14 +142,19 @@ public final class TableIntent {
         if (turn.choice() == null && turn.previous() == null && datasets.size() == 1) {
             var ds = model.dataset(datasets.getFirst()).orElse(null);
             if (ds != null) {
-                var vocabulary = TableVocabulary.build(model, ds, scope);
+                var vocabulary = TableVocabulary.build(model, ds, scope, true);
                 if (vocabulary != null) {
                     ParseOutcome table = resolve(question, text, vocabulary, parsed);
                     if (table instanceof ParseOutcome.Understood u) {
                         return continued(u, parsed);
                     }
                     // 单表识别不处理时间、排名和多列，这些由常规解析给出。
-                    ParseOutcome general = guard(question, text, model, parsed);
+                    ParseOutcome general =
+                            report(
+                                    question,
+                                    text,
+                                    vocabulary,
+                                    guard(question, text, model, parsed));
                     return general instanceof ParseOutcome.Understood
                             ? general
                             : unclear(table, general);
@@ -149,6 +164,57 @@ public final class TableIntent {
         return guard(question, text, model, parsed);
     }
 
+    /** 常规解析不知道报表列能不能相加，也会把筛选用的列当成计数对象，这两种结果不能采用。 */
+    private static ParseOutcome report(
+            String question, String text, TableVocabulary dict, ParseOutcome general) {
+        if (!(general instanceof ParseOutcome.Understood u)) {
+            return general;
+        }
+        var q = u.query();
+        var filtered = leaves(q).stream().map(f -> String.valueOf(f.field())).toList();
+        boolean counted = false;
+        for (var ref : q.metrics()) {
+            for (var column : dict.columns()) {
+                for (var entry : column.metrics().entrySet()) {
+                    if (!entry.getValue().key().equals(ref.metric())) {
+                        continue;
+                    }
+                    boolean records = entry.getKey() == AggFunction.COUNT;
+                    counted |= records || QUANTITY.matcher(column.name()).find();
+                    if (records && filtered.contains(column.dimension())
+                            || entry.getKey() == AggFunction.SUM
+                                    && !q.detailRows()
+                                    && SEPARATE.matcher(column.name()).find()) {
+                        return clarify(question, CLARIFY, Unclear.AGGREGATION);
+                    }
+                }
+            }
+        }
+        if (!compared(text, q)) {
+            return clarify(question, "有数值条件没有用上，请写明是哪一列以及比较范围。", Unclear.NESTED);
+        }
+        return !counted && TOTAL_COUNT.matcher(text).find()
+                ? clarify(question, "请明确要计数的对象，以及是否需要去重。", Unclear.AGGREGATION)
+                : general;
+    }
+
+    /** 问题写了「大于 100」一类条件时，查询里必须有数值筛选。 */
+    private static boolean compared(String text, SemanticQuery q) {
+        boolean asked =
+                COMPARISON
+                        .matcher(text)
+                        .results()
+                        .anyMatch(m -> m.group(5) != null || !m.group(1).matches("[为是在]|达到|等于|="));
+        return !asked
+                || q.having() != null
+                || leaves(q).stream().anyMatch(f -> f.value() instanceof Number);
+    }
+
+    private static List<FilterNode> leaves(SemanticQuery q) {
+        FilterNode where = q.filters();
+        return where == null ? List.of() : where.leaves();
+    }
+
     /** 常规解析能指出没读懂的是哪几个字，比单表识别的说明具体。口径没有发布时仍以单表的为准。 */
     private static ParseOutcome unclear(ParseOutcome table, ParseOutcome general) {
         if (!(table instanceof ParseOutcome.Clarify t)
@@ -156,6 +222,10 @@ public final class TableIntent {
             return table;
         }
         Unclear why = t.reason();
+        // 常规解析只说「大于 10 需要分组」时，没读懂的词才是真正的原因。
+        if (t.question().startsWith(UNREAD) && !g.question().startsWith(UNREAD)) {
+            return t;
+        }
         return why == null || why == Unclear.UNPUBLISHED || "append".equals(g.kind())
                 ? t
                 : g.because(why);
@@ -265,7 +335,7 @@ public final class TableIntent {
 
     private static ParseOutcome resolve(
             String question, String text, TableVocabulary dict, ParseOutcome prior) {
-        var hits = dict.hits(text);
+        var hits = TableNames.complete(text, dict, dict.hits(text));
         if (hits.isEmpty() && !COUNT.matcher(text).find()) {
             return prior instanceof ParseOutcome.Clarify c
                     ? c.because(Unclear.VALUE)
@@ -275,7 +345,12 @@ public final class TableIntent {
         if (request == null) {
             return clarify(question, CLARIFY, Unclear.NESTED);
         }
-        String rest = request.remaining().replace("有没有", "有").replace("不好意思", "");
+        String rest =
+                request.remaining()
+                        .replace(" ", "")
+                        .replace("有没有", "有")
+                        .replace("不好意思", "")
+                        .replaceAll("[能是可好]不[能是可好]", "");
         if (PENDING.matcher(rest).find() || UNRESOLVED.matcher(rest).find()) {
             return clarify(
                     question,
@@ -302,57 +377,108 @@ public final class TableIntent {
         return operations;
     }
 
+    /**
+     * 要返回的列和统计方式。
+     *
+     * @param rows 逐条列出，不汇总
+     */
+    private record Wanted(Column column, AggFunction operation, boolean rows) {}
+
     private static ParseOutcome bind(
             String question,
             TableVocabulary dict,
             ParseOutcome prior,
             Request request,
             String rest) {
-        boolean count = COUNT.matcher(rest).find();
-        boolean detail = DETAIL.matcher(rest).find();
         Set<Column> requested = new LinkedHashSet<>();
         request.targets().forEach(h -> requested.add(h.column()));
-        Column target;
-        AggFunction operation;
-        boolean rows = false;
-        if (count && requested.isEmpty()) {
-            target = entity(dict, rest);
-            if (target == null
-                    || detail
-                    || AVG.matcher(rest).find()
-                    || MAX.matcher(rest).find()
-                    || MIN.matcher(rest).find()) {
-                return clarify(question, "请明确要计数的对象，以及是否需要去重。", Unclear.AGGREGATION);
+        Set<Column> bound = new LinkedHashSet<>(request.values().keySet());
+        request.conditions().forEach(c -> bound.add(c.hit().column()));
+        Wanted wanted = null;
+        if (requested.isEmpty()) {
+            wanted = implied(dict, request.remaining(), rest, bound);
+        } else if (requested.size() == 1 && !STRONG_COUNT.matcher(rest).find()) {
+            Column column = requested.iterator().next();
+            if (TableTarget.another(rest, column)) {
+                return clarify(question, CLARIFY, Unclear.SEVERAL);
             }
-            operation = AggFunction.COUNT;
-        } else {
-            if (requested.size() != 1 || STRONG_COUNT.matcher(rest).find()) {
-                return clarify(
-                        question,
-                        CLARIFY,
-                        requested.size() > 1 ? Unclear.SEVERAL : Unclear.AGGREGATION);
-            }
-            target = requested.iterator().next();
-            var operations = operations(rest);
-            if (operations.size() > 1 || detail && !operations.isEmpty()) {
-                return clarify(question, CLARIFY, Unclear.AGGREGATION);
-            }
-            rows = operations.isEmpty();
-            operation = rows ? AggFunction.SUM : operations.getFirst();
+            wanted = read(column, rest);
         }
-        var metric = target.metric(operation);
+        if (wanted == null) {
+            return clarify(
+                    question,
+                    requested.isEmpty() && COUNT.matcher(rest).find()
+                            ? "请明确要计数的对象，以及是否需要去重。"
+                            : CLARIFY,
+                    requested.size() > 1 ? Unclear.SEVERAL : Unclear.AGGREGATION);
+        }
+        var target = wanted.column();
+        var metric = target.metric(wanted.operation());
         if (metric == null) {
             return clarify(question, "当前数据集没有与所需统计方式对应的已发布指标。", Unclear.UNPUBLISHED);
         }
         if (request.conditions().isEmpty()
                 && request.values().isEmpty()
-                && !complete(rest, target, rows)) {
-            if (prior instanceof ParseOutcome.Clarify) {
-                return prior;
-            }
-            return clarify(question, CLARIFY, Unclear.VALUE);
+                && !complete(rest, target, wanted.rows())) {
+            return prior instanceof ParseOutcome.Clarify c
+                    ? c.reason() == null ? c.because(Unclear.VALUE) : c
+                    : clarify(question, CLARIFY, Unclear.VALUE);
         }
-        return query(question, dict, request, target, metric.key(), rows, operation);
+        bound.add(target);
+        var unread = TableUnread.words(request.remaining(), bound, dict);
+        if (!unread.isEmpty()) {
+            return clarify(
+                    question,
+                    UNREAD + String.join("」「", unread) + "」，忽略它会影响结果。请写出完整名称，或说明对应哪一列。",
+                    Unclear.VALUE);
+        }
+        return query(
+                question, dict, request, target, metric.key(), wanted.rows(), wanted.operation());
+    }
+
+    /** 问题没有写出数值列名时，先看是数记录还是读取表里的数字。 */
+    private static @Nullable Wanted implied(
+            TableVocabulary dict, String remaining, String rest, Set<Column> bound) {
+        var choice = TableTarget.find(remaining, dict, bound);
+        if (choice != null && !choice.counting()) {
+            var wanted = read(choice.column(), rest);
+            return wanted != null
+                            && wanted.rows()
+                            && choice.total()
+                            && !dict.units()
+                            && !DETAIL.matcher(rest).find()
+                    ? new Wanted(wanted.column(), AggFunction.SUM, false)
+                    : wanted;
+        }
+        Column target = choice == null ? null : choice.column();
+        if (target == null && COUNT.matcher(rest).find()) {
+            Column named = entity(dict, rest);
+            target = named == null || bound.contains(named) ? null : named;
+        }
+        if (target == null
+                || DETAIL.matcher(rest).find()
+                || AVG.matcher(rest).find()
+                || MAX.matcher(rest).find()
+                || MIN.matcher(rest).find()) {
+            return null;
+        }
+        return new Wanted(target, AggFunction.COUNT, false);
+    }
+
+    private static @Nullable Wanted read(Column column, String text) {
+        // 「全国最低价」这类列本身就是统计结果，不再取一次最低。
+        String label = column.name();
+        String rest = text;
+        for (String word : List.of("最低", "最高", "最大", "最小", "平均", "总数", "总量", "合计", "累计")) {
+            rest = label.contains(word) ? rest.replace(word, "") : rest;
+        }
+        var operations = operations(rest);
+        if (operations.size() > 1 || !operations.isEmpty() && DETAIL.matcher(rest).find()) {
+            return null;
+        }
+        return operations.isEmpty()
+                ? new Wanted(column, AggFunction.SUM, true)
+                : new Wanted(column, operations.getFirst(), false);
     }
 
     private static boolean complete(String rest, Column target, boolean rows) {
@@ -475,6 +601,9 @@ public final class TableIntent {
                             .mapToInt(Condition::end)
                             .findFirst()
                             .orElse(left.end());
+            if (start > right.start()) {
+                return null;
+            }
             String gap = text.substring(start, right.start());
             if (!gap.matches(".*(?:或者|或是|或|和|与|以及|并且|而且|同时|还有|及|、).*")) {
                 continue;
@@ -484,17 +613,14 @@ public final class TableIntent {
                 if (gap.length() > 12 || !gap.matches("(?:和|与|或|还有|以及|或者|[、,]|那个|这个|及|还有那个)+")) {
                     return null;
                 }
-            } else if (conditions.stream().anyMatch(c -> c.hit().equals(left))
-                    && conditions.stream().anyMatch(c -> c.hit().equals(right))) {
-                if (or && (conditions.size() != 2 || !values.isEmpty())) {
+            } else if (!constrains(left, conditions) || !constrains(right, conditions)) {
+                return null;
+            } else if (or) {
+                // 「或」和「且」混在一起时有多种理解，只处理恰好两个条件。
+                if (conditions.size() + values.size() != 2 || hits.size() - targets.size() != 2) {
                     return null;
                 }
-                either = or;
-            } else if (or
-                    || !left.entity()
-                    || !right.entity()
-                    || !gap.matches("(?:并且|而且|同时|以及|和|与|,)+")) {
-                return null;
+                either = true;
             }
             remaining.replace(
                     start,
@@ -503,8 +629,11 @@ public final class TableIntent {
                             .matcher(gap)
                             .replaceAll(m -> " ".repeat(m.group().length())));
         }
-        return new Request(
-                targets, values, conditions, either, remaining.toString().replace(" ", ""));
+        return new Request(targets, values, conditions, either, remaining.toString());
+    }
+
+    private static boolean constrains(Hit hit, List<Condition> conditions) {
+        return hit.entity() || conditions.stream().anyMatch(c -> c.hit().equals(hit));
     }
 
     static @Nullable String operator(String op, @Nullable String suffix) {
@@ -632,7 +761,7 @@ public final class TableIntent {
                             field.dimension(),
                             vals.size() == 1 ? "eq" : "in",
                             vals.size() == 1 ? vals.getFirst() : vals));
-            notes.add(field.name() + "：" + String.join("、", vals));
+            notes.add((req.either() ? "或 " : "") + field.name() + "：" + String.join("、", vals));
             if (detail && vals.size() > 1) {
                 dims.add(DimensionRef.of(field.dimension()));
             }

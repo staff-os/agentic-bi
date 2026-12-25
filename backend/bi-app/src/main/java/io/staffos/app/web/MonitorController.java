@@ -1,7 +1,10 @@
 package io.staffos.app.web;
 
+import io.staffos.app.intelligence.AutomationAdmissions;
+import io.staffos.app.intelligence.AutomationAdmissions.Capability;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
 import io.staffos.monitor.MonitorCodec;
@@ -17,6 +20,7 @@ import io.staffos.monitor.MonitorSpec.AlertSpec;
 import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -43,9 +47,18 @@ public class MonitorController {
 
     private final io.staffos.app.store.MailQueue mail;
 
+    private final AutomationAdmissions admissions;
+    private final int analysesPerDay;
+
     public MonitorController(
-            MonitorService service, MonitorCodec codec, io.staffos.app.store.MailQueue mail) {
+            MonitorService service,
+            MonitorCodec codec,
+            io.staffos.app.store.MailQueue mail,
+            AutomationAdmissions admissions,
+            @Value("${bi.alerts.analyses-per-day:5}") int analysesPerDay) {
         this.mail = mail;
+        this.admissions = admissions;
+        this.analysesPerDay = analysesPerDay;
         this.service = service;
         this.codec = codec;
     }
@@ -54,8 +67,9 @@ public class MonitorController {
      * What the caller may do.
      *
      * @param canCreate the caller may create subscriptions and alerts
+     * @param analyzeByDefault a new alert rule starts with the automatic analysis turned on
      */
-    public record MonitorCapabilities(boolean canCreate) {}
+    public record MonitorCapabilities(boolean canCreate, boolean analyzeByDefault) {}
 
     /**
      * A subscription or alert rule as the UI shows it.
@@ -106,7 +120,11 @@ public class MonitorController {
 
     @GetMapping("/capabilities")
     public MonitorCapabilities monitorCapabilities() {
-        return new MonitorCapabilities(MonitorService.canCreate(CurrentScope.get()));
+        Scope scope = CurrentScope.get();
+        return new MonitorCapabilities(
+                MonitorService.canCreate(scope),
+                analysesPerDay > 0
+                        && admissions.enabled(scope.tenant(), Capability.ALERT_ANALYSIS));
     }
 
     @GetMapping("/recipients")

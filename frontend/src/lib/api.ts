@@ -1,7 +1,14 @@
 import { accountsApi } from './accounts'
 import { hintApi } from './hints'
+import type {
+  AdmissionChange,
+  AdmissionView,
+  Capability,
+  EvaluationDraft,
+  RatedAnalysis,
+  Rating,
+} from './automation'
 import type { ChoiceView } from './datasetChoice'
-import type { Mode } from './hints'
 import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
 import type {
@@ -272,10 +279,18 @@ export const api = {
   },
   datasetChoice: {
     get: () => call<ChoiceView>('/api/v1/semantic/dataset-choice'),
-    change: (revision: number, mode: Mode) =>
-      call<ChoiceView>('/api/v1/semantic/dataset-choice', {
+  },
+  automation: {
+    get: () => call<AdmissionView>('/api/v1/automation/admissions'),
+    change: (capability: Capability, body: AdmissionChange) =>
+      call<AdmissionView>(`/api/v1/automation/admissions/${capability}`, {
         method: 'PUT',
-        body: JSON.stringify({ revision, mode }),
+        body: JSON.stringify(body),
+      }),
+    record: (draft: EvaluationDraft) =>
+      call<AdmissionView>('/api/v1/automation/evaluations', {
+        method: 'POST',
+        body: JSON.stringify(draft),
       }),
   },
   holidays: {
@@ -614,7 +629,14 @@ function monitorApi() {
   const post = <T>(path: string, body?: unknown) =>
     call<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
   return {
-    capabilities: () => call<{ canCreate: boolean }>(`${base}/capabilities`),
+    capabilities: () =>
+      call<{ canCreate: boolean; analyzeByDefault: boolean }>(`${base}/capabilities`),
+    analyses: () => call<RatedAnalysis[]>(`${base}/analyses`),
+    rate: (finding: string, rating: Rating) =>
+      call<{ rating: Rating }>(`${base}/analyses/${encodeURIComponent(finding)}/rating`, {
+        method: 'PUT',
+        body: JSON.stringify({ rating }),
+      }),
     recipients: () => call<Recipient[]>(`${base}/recipients`),
     list: (kind?: ItemKind) => call<MonitorItemView[]>(`${base}/items${query({ kind })}`),
     get: (id: string) => call<MonitorItemView>(item(id)),

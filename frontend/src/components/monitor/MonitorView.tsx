@@ -50,6 +50,7 @@ export function MonitorView({
   const [kind, setKind] = useState<MonitorTab>(incident ? 'INCIDENT' : 'ALERT')
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [canCreate, setCanCreate] = useState(false)
+  const [analyze, setAnalyze] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [runsOf, setRunsOf] = useState<{ id: string; runs: MonitorRun[] | null } | null>(null)
@@ -71,7 +72,10 @@ export function MonitorView({
   useEffect(() => {
     api.catalog().then(setCatalog, () => setCatalog(null))
     api.monitor.capabilities().then(
-      (c) => setCanCreate(c.canCreate),
+      (c) => {
+        setCanCreate(c.canCreate)
+        setAnalyze(c.analyzeByDefault)
+      },
       () => setCanCreate(false),
     )
   }, [])
@@ -470,7 +474,7 @@ export function MonitorView({
           initial={
             dialog.item && dialog.item.spec.type === 'alert'
               ? alertForm(dialog.item.name, dialog.item.spec)
-              : newAlert(catalog.metrics[0]?.key ?? '', me)
+              : newAlert(catalog.metrics[0]?.key ?? '', me, analyze)
           }
           editing={dialog.item}
           onSaved={(v) => {

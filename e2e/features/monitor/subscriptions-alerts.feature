@@ -50,6 +50,11 @@ Feature: Subscriptions, alerts and messages
     Then I should be told "「E2E 自动分析」检查完成：触发 1 人"
     When I open the messages
     Then the message "【告警】E2E 自动分析 · 华东" should show "同期发生，待核实：「直播推流平台故障" but not "主要原因"
+    When I rate the analysis in the message "【告警】E2E 自动分析 · 华东" as "准确"
+    And I open the "口径治理" tab
+    And I open the messages
+    Then the analysis in the message "【告警】E2E 自动分析 · 华东" should be rated "准确"
+    And the page should have no "AA" accessibility violations
 
   @alert-analysis
   Scenario: A recipient follows an anomaly from the message

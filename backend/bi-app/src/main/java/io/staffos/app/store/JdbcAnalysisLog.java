@@ -1,5 +1,6 @@
 package io.staffos.app.store;
 
+import io.staffos.monitor.AlertAnalyst.State;
 import io.staffos.monitor.AnalysisLog;
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -23,9 +24,14 @@ public class JdbcAnalysisLog implements AnalysisLog {
 
     @Override
     public Optional<Entry> find(String tenant, String user, String finding) {
-        return jdbc.sql("SELECT result FROM alert_analysis" + ONE)
+        return jdbc.sql("SELECT result, verdict FROM alert_analysis" + ONE)
                 .params(tenant, user, finding)
-                .query((rs, row) -> new Entry(rs.getString("result")))
+                .query((rs, row) -> {
+                    String verdict = rs.getString("verdict");
+                    return new Entry(
+                            rs.getString("result"),
+                            verdict == null ? null : State.valueOf(verdict));
+                })
                 .optional();
     }
 
@@ -57,9 +63,9 @@ public class JdbcAnalysisLog implements AnalysisLog {
     }
 
     @Override
-    public void finish(String tenant, String user, String finding, String text) {
-        jdbc.sql("UPDATE alert_analysis SET result = ?" + ONE)
-                .params(text, tenant, user, finding)
+    public void finish(String tenant, String user, String finding, State verdict, String text) {
+        jdbc.sql("UPDATE alert_analysis SET result = ?, verdict = ?" + ONE)
+                .params(text, verdict.name(), tenant, user, finding)
                 .update();
     }
 
