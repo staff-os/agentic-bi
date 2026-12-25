@@ -227,11 +227,13 @@ export function StewardView({
   user,
   onAsk,
   onOpenMetric,
+  onOpenDataset,
 }: {
   /** The signed-in user, who may not approve a caliber change they submitted. */
   user?: string
   onAsk?: (question: string) => void
   onOpenMetric?: (key: string) => void
+  onOpenDataset?: (key: string) => void
 } = {}) {
   const [cards, setCards] = useState<SettlementCard[] | null>(null)
   const [publishes, setPublishes] = useState(0)
@@ -267,7 +269,7 @@ export function StewardView({
       {cards === null && !error && <p role="status">正在读取治理权限…</p>}
       {cards !== null && (
         <>
-          <HintGovernance />
+          <HintGovernance onOpenMetric={onOpenMetric} onOpenDataset={onOpenDataset} />
           {!error && <MetricReviews onOpenMetric={onOpenMetric} />}
 
           <section className="flex flex-col gap-3">

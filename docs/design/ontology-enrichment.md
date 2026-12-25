@@ -22,10 +22,10 @@ flowchart LR
     end
 
     VP -->|"非敏感兜底值提示"| CP
-    SR -->|"采纳计算字段草稿"| CT
+    SR -->|"采纳关联、计算字段、指标到草稿"| CT
     CP --> CT
     CT --> DIFF
-    DIFF -->|"高频编辑模式反哺口径"| ENRICH
+    DIFF -->|"管理员跟进或忽略"| ENRICH
     DIAG -->|"定位 ONTOLOGY / RECALL / MODEL 缺口"| ENRICH
 ```
 
@@ -46,18 +46,31 @@ flowchart LR
 
 ## 3. 生产 SQL 规则抽取与三道关校验（`QueryRuleExtractor` + `RuleValidationGate`）
 
-- **代码位置**：[QueryRuleExtractor.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/QueryRuleExtractor.java)、[RuleValidationGate.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/RuleValidationGate.java)、[RuleProvenance.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/RuleProvenance.java)、[CaseExpressionWriter.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/CaseExpressionWriter.java)、[AdoptedRules.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/AdoptedRules.java)、[OntologyEnrichmentService.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/OntologyEnrichmentService.java)
+- **代码位置**：[QueryRuleExtractor.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/QueryRuleExtractor.java)、[RuleValidationGate.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/RuleValidationGate.java)、[RuleProvenance.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/RuleProvenance.java)、[CaseExpressionWriter.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/CaseExpressionWriter.java)、[MetricRuleReader.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/MetricRuleReader.java)、[RuleAdoption.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/RuleAdoption.java)、[AdoptedRules.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/AdoptedRules.java)、[AdoptedMetrics.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/AdoptedMetrics.java)、[OntologyEnrichmentService.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/OntologyEnrichmentService.java)
 - **机制**：
   - 复用 `SqlDatasetInspector` 的只读与已同步表校验，通过 Apache Calcite AST 纯静态抽取 `CASE WHEN` 规则组、静态业务 `WHERE` 过滤（自动跳过日期分区列）、等值 `JOIN` 关系与聚合/比率公式，**绝不执行用户 SQL**。
   - 经三道关校验防幻觉：① 归一化指纹比对；② AST 回溯定位源节点；③ 必填字段、分支连续性与表达式校验。
-  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（静态抽取与三道关校验）、`POST /api/v1/datasets/{key}/rule-suggestions/adopt`（服务端重新三道关校验，改写并试编译后采纳为计算字段草案，持久化 `RuleProvenance`）、`GET/POST /api/v1/datasets/{key}/rule-drift`（按 `sourceSqlHash` 检测上游 SQL 规则漂移），仅数据管理员/平台管理员可用。
-- **采纳规则**：
+  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（静态抽取与三道关校验）、`POST /api/v1/datasets/{key}/rule-suggestions/adopt`（服务端重新三道关校验，把选中的关联、`CASE WHEN`、指标公式和过滤条件加入草稿，持久化 `RuleProvenance`）、`GET/POST /api/v1/datasets/{key}/rule-drift`（按 `sourceSqlHash` 检测上游 SQL 规则漂移），仅数据管理员/平台管理员可用。
+- **通用原则**：只采纳能等价改写的写法，其余说明原因并拒绝。结果只进入草稿，不保存、不发布。所选规则有一条不能采纳时，全部不采纳。
+- **采纳关联**：
+  - 支持内连接，以及从主表出发的左连接。`ON` 只能是主表列与关联表列相等，不能带其他条件。
+  - 采纳时检查当前源数据，关联列在关联表中不唯一时拒绝，因为主表的行会被重复计算。
+  - 草稿中已有相同关联时不重复添加；关联方式或关联列不同时拒绝。
+- **采纳指标**：
+  - 支持 `SUM`、`COUNT`、`COUNT(DISTINCT 列)`、`AVG`、`MIN`、`MAX`，以及两个聚合相除。聚合里的表达式会建成隐藏的计算字段；`COUNT(*)` 统计行数。
+  - 指标总是带上原 SQL 的全部过滤条件。只支持列与固定数字或文本比较，以及 `IN`、`NOT IN`、`IS NULL`；有一个条件不能改写就拒绝。
+  - 主时间字段上的连续日期范围不写进指标，由查询时选择的日期决定，并提示用户。其他日期条件拒绝。
+  - 原 SQL 的关联都要在草稿中。平台只在用到某张表的字段时才关联它，因此指标没有用到内连接的表时拒绝，否则未匹配的行会被算进来。
+  - 从子查询、公用表表达式取数，或使用 `UNION`、`SUM(DISTINCT …)`、乘以 100 的比率，都不能采纳。
+  - 比率按小数计算。求和默认可以跨日期累加，库存、余额需要手工改为「期末值」。采纳后会列出这些提示。
+  - 指标标识取 SQL 别名，不能与目录中的指标重复。已发布的指标只能走[口径评审](metric-management.md)。
+- **单独采纳过滤条件**：加入草稿中尚未发布的指标，相同条件不重复添加。
+- **采纳 `CASE WHEN`**：
   - 从语法树改写成计算字段表达式，列写成 `[字段标识]`，再按数据源方言试编译。`BETWEEN` 改写为等价的比较，`CASE x WHEN …` 改写为等值条件。
   - 列按 SQL 中的表别名找到物理表，再对应到草稿字段。来自子查询或 CTE、多表时没写别名、同一张表关联多次，都不猜测，直接拒绝。
   - `LIKE`、除法（整数相除在各数据库中结果不同）、子查询、日期常量、含反斜杠的文本，以及 `COALESCE`、`ABS`、`ROUND`、`UPPER`、`LOWER` 以外的函数不能采纳，请手工新建计算字段。
   - 文本结果作为维度并自动建立语义维度，数字结果作为度量，密级取引用字段中的最高值。角色可在字段页修改。
   - 不覆盖草稿中已有的字段。之前采纳的规则可以再次采纳来更新表达式，名称和维度保留。
-  - 所选规则有一条不能采纳时全部不采纳，并逐条说明原因。
 
 ## 4. 脱敏轻量值域画像（`FieldValueProfile`）
 
@@ -66,14 +79,19 @@ flowchart LR
   - 经 `DataSourceService.pool` 在 8 秒表预算、单列 2 秒超时、10,000 行采样上限内采集列统计量，低基数非敏感列（`distinctCount <= 50`）记录 Top 值并识别 `-1`/`UNKNOWN`/`N/A` 等兜底编码。
   - **敏感列零取样**：密级 `>= 2` 或命中 PII 命名规则的列仅计算库内计数，绝不读取或存储任何原值、最值或样本分布。
   - 接口：`POST /api/v1/datasets/{key}/value-profiles/refresh`、`GET /api/v1/datasets/{key}/value-profiles`，并经 `ContextRecallBridge` 为 `SemanticQueryContextPacker` 注入非敏感维度的兜底值提示。
-- **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」（支持勾选 `CASE WHEN` 规则一键采纳到草稿、撤销及上游 SQL 指纹漂移提示），沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
+- **前端入口**：[ModelingAdvice.tsx](../../frontend/src/components/dataset/ModelingAdvice.tsx) 在自动建模弹窗内以默认折叠的 `<details>` 分区集成「值域画像与兜底值检测」及「从生产 SQL 抽取业务规则」（[RuleSuggestions.tsx](../../frontend/src/components/dataset/RuleSuggestions.tsx)，支持勾选关联、`CASE WHEN`、指标和过滤条件采纳到草稿、撤销及上游 SQL 变化提示），沿用石墨极简 Token、`.bi-table` 与 `.bi-num` 等宽数字规范。
 
 ## 5. `SemanticQuery` 编辑 Diff 反馈飞轮（P2-1）
 
-- **代码位置**：[SemanticQueryDifference.java](../../backend/bi-engine/src/main/java/io/staffos/query/protocol/SemanticQueryDifference.java)、[V43__semantic_query_difference.sql](../../backend/bi-app/src/main/resources/db/migration/V43__semantic_query_difference.sql)、[SemanticQueryDifferenceStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/SemanticQueryDifferenceStore.java)、[OntologyEnrichmentController.java](../../backend/bi-app/src/main/java/io/staffos/app/web/OntologyEnrichmentController.java)、[AnalysisWorkbench.tsx](../../frontend/src/components/analysis/AnalysisWorkbench.tsx)、[KnowledgeGaps.tsx](../../frontend/src/components/KnowledgeGaps.tsx)
+- **代码位置**：[SemanticQueryDifference.java](../../backend/bi-engine/src/main/java/io/staffos/query/protocol/SemanticQueryDifference.java)、[V43__semantic_query_difference.sql](../../backend/bi-app/src/main/resources/db/migration/V43__semantic_query_difference.sql)、[SemanticQueryDifferenceStore.java](../../backend/bi-app/src/main/java/io/staffos/app/store/SemanticQueryDifferenceStore.java)、[OntologyEnrichmentController.java](../../backend/bi-app/src/main/java/io/staffos/app/web/OntologyEnrichmentController.java)、[AnalysisWorkbench.tsx](../../frontend/src/components/analysis/AnalysisWorkbench.tsx)、[QueryDifferences.tsx](../../frontend/src/components/QueryDifferences.tsx)、[V46__query_difference_review.sql](../../backend/bi-app/src/main/resources/db/migration/V46__query_difference_review.sql)
 - **机制**：
   - 对比 AI 初稿 `SemanticQuery` 与人工编辑后的 `SemanticQuery`，仅提取脱敏结构化差异（`DATASET_SWITCHED`、`METRIC_REPLACED`、`FILTER_ADDED`、`DIMENSION_CHANGED` 等），**严禁记录原始问句文本、业务行或敏感过滤原值**。
-  - 用户从问数点击「在分析中打开」并手工修改执行查询后，`AnalysisWorkbench` 异步去重上报脱敏结构化差异（绝不阻塞取数）；管理员在「企业 → 口径治理 → 知识缺口」页面查看按租户聚合的高频编辑模式（`POST/GET /api/v1/semantic/query-differences`），辅助沉淀口径内置过滤或指标定义。
+  - 用户从问数点击「在分析中打开」并手工修改执行查询后，`AnalysisWorkbench` 异步去重上报脱敏结构化差异（绝不阻塞取数）；管理员在「企业 → 口径治理 → 知识缺口」页面查看按租户聚合的高频编辑模式（`POST/GET /api/v1/semantic/query-differences`）。
+  - 按编辑内容、数据集和编辑后使用的指标归组。指标只保存目录中存在的标识，升级前的记录没有指标。
+- **后续操作**：
+  - 每条差异给出下一步建议，可以直接打开指标、数据集或概念目录。平台不记录过滤取值，因此不自动生成口径，修改仍走口径评审或概念提案。
+  - 「标记已处理」后不再列出，再次出现时重新列出并从头计数。「忽略」后不再列出。两者都能在处理记录中恢复，并写入审计。
+  - 接口：`POST /api/v1/semantic/query-differences/review`、`GET /api/v1/semantic/query-differences/reviews`，仅数据管理员和平台管理员可用，按租户隔离。
 
 ## 6. 按业务日期的口径提示与底表切换（P2-2）
 
@@ -92,6 +110,6 @@ flowchart LR
 
 ## 回归覆盖范围
 
-- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`CaseExpressionWriterTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`TableFamilyTest`、`CaliberDatesTest`、`SegmentedTablesTest`、`DateSwitchApiTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`CaseExpressionWriterTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`TableFamilyTest`、`CaliberDatesTest`、`SegmentedTablesTest`、`DateSwitchApiTest`、`OntologyEnrichmentApiTest`、`RuleAdoptionApiTest`（采纳后的取数与直接运行原 SQL 逐项比对）、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
 - 前端：`modelAdvice.test.ts`、`dataset.test.ts`、`metrics.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。
-- 浏览器：`@date-switch`（配置分段、空档拒绝、跨段合计、口径生效日期评审、三处提示、回滚）。
+- 浏览器：`@sql-rules`（采纳关联和指标、拒绝原因、发布）、`@query-diff`（跟进、处理、恢复编辑差异）、`@date-switch`（配置分段、空档拒绝、跨段合计、口径生效日期评审、三处提示、回滚）。

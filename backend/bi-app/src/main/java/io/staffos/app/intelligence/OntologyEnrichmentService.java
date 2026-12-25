@@ -4,7 +4,7 @@ import io.staffos.app.store.FieldValueProfileStore;
 import io.staffos.app.store.RuleProvenanceStore;
 import io.staffos.app.store.RuleProvenanceStore.StoredProvenance;
 import io.staffos.app.store.SemanticQueryDifferenceStore;
-import io.staffos.app.store.SemanticQueryDifferenceStore.DifferencePattern;
+import io.staffos.app.store.SemanticQueryDifferenceStore.PatternId;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -13,9 +13,7 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.FieldValueProfile;
 import io.staffos.datasource.TableMeta;
-import io.staffos.datasource.jdbc.CaseExpressionWriter.UnsupportedRule;
 import io.staffos.datasource.jdbc.ExtractedSqlRules;
-import io.staffos.datasource.jdbc.ExtractedSqlRules.CaseRuleGroup;
 import io.staffos.datasource.jdbc.FallbackValueDetector;
 import io.staffos.datasource.jdbc.FieldValueProfiler;
 import io.staffos.datasource.jdbc.QueryRuleExtractor;
@@ -27,7 +25,6 @@ import io.staffos.query.protocol.SemanticQueryDifference;
 import io.staffos.query.protocol.SemanticQueryDifference.DifferenceSummary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
-import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.RuleProvenance;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -38,6 +35,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +55,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class OntologyEnrichmentService {
   private static final int SENSITIVE_LEVEL = 2;
+  private static final int MAX_METRICS = 10;
+  private static final int MAX_REVIEWS = 50;
 
   private final ModelingService modeling;
   private final DataSourceService dataSources;
@@ -83,16 +83,57 @@ public class OntologyEnrichmentService {
     this.clock = clock;
   }
 
+  /**
+   * 要采纳的规则。各列表为空表示不采纳该类规则。
+   *
+   * @param selectedCaseAliases {@code CASE WHEN} 的别名
+   * @param selectedJoins 关联的指纹
+   * @param selectedMetrics 指标公式的别名
+   * @param selectedFilters 过滤条件的指纹
+   * @param filterMetrics 把过滤条件加入草稿中的哪些指标；新采纳的指标总是带上原 SQL 的全部条件
+   */
   public record AdoptRulesRequest(
       DatasetSpec draft,
       @Nullable String sql,
       @Nullable String sourceReference,
-      List<String> selectedCaseAliases) {}
+      @Nullable List<String> selectedCaseAliases,
+      @Nullable List<String> selectedJoins,
+      @Nullable List<String> selectedMetrics,
+      @Nullable List<String> selectedFilters,
+      @Nullable List<String> filterMetrics) {
 
+    RuleAdoption.Selection selection() {
+      return new RuleAdoption.Selection(
+          set(selectedCaseAliases),
+          set(selectedJoins),
+          set(selectedMetrics),
+          set(selectedFilters),
+          set(filterMetrics));
+    }
+
+    private static Set<String> set(@Nullable List<String> values) {
+      return values == null ? Set.of() : new LinkedHashSet<>(values);
+    }
+  }
+
+  /**
+   * @param adoptedFilters 写成「指标:列」
+   * @param notes 采纳后需要核对的事项
+   */
   public record AdoptRulesResponse(
-      DatasetSpec draft, List<String> adoptedFields, String sourceSqlHash) {}
+      DatasetSpec draft,
+      List<String> adoptedFields,
+      List<String> adoptedJoins,
+      List<String> adoptedMetrics,
+      List<String> adoptedFilters,
+      List<String> notes,
+      String sourceSqlHash) {}
 
+  /**
+   * @param kind 计算字段、关联、指标或过滤条件
+   */
   public record DriftedRule(
+      String kind,
       String fieldKey,
       String sourceReference,
       String recordedSqlHash,
@@ -165,71 +206,58 @@ public class OntologyEnrichmentService {
         source.type());
   }
 
-  /**
-   * Re-extracts and validates selected {@code CASE WHEN} rules server-side, adds them to the
-   * returned draft as calculated fields that compile on its data source (without auto-saving), and
-   * persists {@link RuleProvenance} for drift detection. Nothing is adopted when one of them cannot
-   * be written as a calculated field.
-   */
+  /** 在服务端重新抽取并校验选中的规则，加入返回的草稿（不保存），并登记 {@link RuleProvenance} 用于检测漂移。有一条不能等价表达时全部不采纳。 */
   public AdoptRulesResponse adoptRules(Scope scope, String datasetKey, AdoptRulesRequest request) {
     requireSteward(scope);
-    if (request == null
-        || request.draft() == null
-        || request.selectedCaseAliases() == null
-        || request.selectedCaseAliases().isEmpty()) {
+    if (request == null || request.draft() == null) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请先选择要采纳的抽取规则");
     }
-    resolveDraft(scope, datasetKey);
+    RuleAdoption.Selection selected = request.selection();
+    if (selected.cases().isEmpty()
+        && selected.joins().isEmpty()
+        && selected.metrics().isEmpty()
+        && selected.filters().isEmpty()) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请先选择要采纳的抽取规则");
+    }
+    if (!datasetKey.equals(request.draft().key())) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "草稿与当前数据集不一致");
+    }
     Validated source =
         validated(
             scope, datasetKey, new RuleSuggestionRequest(request.sql(), request.sourceReference()));
     RuleSuggestionResponse validated = source.response();
-    Set<String> wanted = new LinkedHashSet<>(request.selectedCaseAliases());
-    Set<String> dimensions =
-        semantics.current(scope).dimensions().stream()
-            .map(Dimension::key)
-            .collect(Collectors.toSet());
-    DatasetSpec next = request.draft();
-    List<CaseRuleGroup> adopted = new ArrayList<>();
-    List<String> problems = new ArrayList<>();
-    for (CaseRuleGroup group : validated.rules().caseGroups()) {
-      if (!wanted.remove(group.targetAlias())) {
-        continue;
-      }
-      boolean replaces =
-          provenanceStore
-              .find(scope.tenant(), "DATASET_FIELD", datasetKey + ":" + group.targetAlias())
-              .isPresent();
-      try {
-        next = AdoptedRules.add(next, group, source.source(), source.type(), replaces, dimensions);
-        adopted.add(group);
-      } catch (UnsupportedRule e) {
-        problems.add("「" + group.targetAlias() + "」" + e.getMessage());
-      }
-    }
-    wanted.forEach(alias -> problems.add("「" + alias + "」未通过三道关校验或不存在"));
-    // 有一条不能采纳就都不采纳，由用户取消勾选后重试。
-    if (!problems.isEmpty()) {
-      throw new BiException(
-          ErrorCode.INVALID_REQUEST, "以下规则不能采纳为计算字段：" + String.join("；", problems));
-    }
+    RuleAdoption adoption =
+        new RuleAdoption(
+            modeling,
+            provenanceStore,
+            scope,
+            semantics.current(scope),
+            request.draft(),
+            validated.rules(),
+            source.source(),
+            source.type());
+    adoption.apply(selected);
     Instant now = clock.instant();
-    String sourceType = next.base().customSql() ? "CUSTOM_SQL_DATASET" : "REFERENCE_SQL";
-    for (CaseRuleGroup group : adopted) {
+    String sourceType = request.draft().base().customSql() ? "CUSTOM_SQL_DATASET" : "REFERENCE_SQL";
+    for (RuleAdoption.Adopted rule : adoption.adopted()) {
       provenanceStore.save(
           scope.tenant(),
-          "DATASET_FIELD",
-          datasetKey + ":" + group.targetAlias(),
+          rule.kind(),
+          datasetKey + ":" + rule.name(),
           new RuleProvenance(
               sourceType,
               validated.sourceReference(),
               validated.rules().sourceSqlHash(),
-              group.nodeFingerprint(),
+              rule.fingerprint(),
               now));
     }
     return new AdoptRulesResponse(
-        next,
-        adopted.stream().map(CaseRuleGroup::targetAlias).toList(),
+        adoption.draft(),
+        adoption.fields(),
+        adoption.joins(),
+        adoption.metrics(),
+        adoption.filters(),
+        adoption.notes(),
         validated.rules().sourceSqlHash());
   }
 
@@ -239,7 +267,10 @@ public class OntologyEnrichmentService {
     requireSteward(scope);
     DatasetSpec draft = resolveDraft(scope, datasetKey);
     List<StoredProvenance> stored =
-        provenanceStore.listByPrefix(scope.tenant(), "DATASET_FIELD", datasetKey + ":");
+        RuleAdoption.KINDS.keySet().stream()
+            .flatMap(kind ->
+                provenanceStore.listByPrefix(scope.tenant(), kind, datasetKey + ":").stream())
+            .toList();
     String sql = currentSql != null && !currentSql.isBlank() ? currentSql : draft.base().sql();
     if (sql == null || sql.isBlank()) {
       return new RuleDriftReport(datasetKey, false, null, stored.size(), List.of());
@@ -258,6 +289,7 @@ public class OntologyEnrichmentService {
                 : sp.objectKey();
         drifted.add(
             new DriftedRule(
+                Objects.requireNonNull(RuleAdoption.KINDS.get(sp.objectKind())),
                 fieldKey,
                 sp.provenance().sourceReference(),
                 sp.provenance().sourceSqlHash(),
@@ -333,6 +365,7 @@ public class OntologyEnrichmentService {
           request.sessionId(),
           dsKey,
           summary.signature(),
+          metricsOf(scope, edited),
           summary.changes(),
           scope.userId(),
           clock.instant());
@@ -340,13 +373,125 @@ public class OntologyEnrichmentService {
     return summary;
   }
 
-  /** Aggregates recurring structural query-edit patterns for steward governance review. */
-  public List<DifferencePattern> listDifferencePatterns(Scope scope, int days, int limit) {
+  /** 只保留当前用户看得到的指标标识，请求中的其他文本不入库。 */
+  private String metricsOf(Scope scope, SemanticQuery query) {
+    SemanticModel model = semantics.current(scope);
+    return query.metrics().stream()
+        .map(SemanticQuery.MetricRef::metric)
+        .filter(key -> model.metric(key).isPresent())
+        .distinct()
+        .sorted()
+        .limit(MAX_METRICS)
+        .collect(Collectors.joining(","));
+  }
+
+  public record MetricName(String key, String name) {}
+
+  /**
+   * 一种反复出现的编辑方式。
+   *
+   * @param metrics 编辑后查询使用的指标，只含当前管理员看得到的
+   */
+  public record DifferenceItem(
+      String signature,
+      String datasetKey,
+      List<MetricName> metrics,
+      String metricKeys,
+      long occurrences,
+      long distinctUsers,
+      List<SemanticQueryDifference.ChangeEntry> changes,
+      Instant latestAt) {}
+
+  /** 汇总尚未处理的编辑方式。处理后又出现的会重新列出，只统计处理之后的次数。 */
+  public List<DifferenceItem> listDifferencePatterns(Scope scope, int days, int limit) {
     requireSteward(scope);
     int boundedDays = Math.max(1, Math.min(days, 365));
     int boundedLimit = Math.max(1, Math.min(limit, 100));
     Instant since = clock.instant().minus(boundedDays, ChronoUnit.DAYS);
-    return differenceStore.aggregatePatterns(scope.tenant(), since, boundedLimit);
+    SemanticModel model = semantics.current(scope);
+    return differenceStore.aggregatePatterns(scope.tenant(), since, boundedLimit).stream()
+        .map(p ->
+            new DifferenceItem(
+                p.signature(),
+                p.datasetKey(),
+                names(scope, model, p.metrics()),
+                p.metrics(),
+                p.occurrences(),
+                p.distinctUsers(),
+                p.changes(),
+                p.latestAt()))
+        .toList();
+  }
+
+  private static List<MetricName> names(Scope scope, SemanticModel model, String keys) {
+    return Arrays.stream(keys.split(","))
+        .flatMap(key -> model.metric(key).stream())
+        .filter(m -> SemanticSearch.visible(model, m.domain(), scope))
+        .map(m -> new MetricName(m.key(), m.name()))
+        .toList();
+  }
+
+  /** 对一种编辑方式的处理。 */
+  public enum ReviewState {
+    /** 已处理，再次出现时重新列出。 */
+    HANDLED,
+    /** 不需要处理，不再列出。 */
+    IGNORED,
+    /** 撤销之前的处理。 */
+    OPEN
+  }
+
+  public record DifferenceReviewRequest(
+      String signature, String datasetKey, @Nullable String metricKeys, ReviewState state) {}
+
+  public record DifferenceReview(
+      String signature,
+      String datasetKey,
+      List<MetricName> metrics,
+      String metricKeys,
+      String state,
+      String reviewedBy,
+      Instant reviewedAt,
+      List<SemanticQueryDifference.ChangeEntry> changes) {}
+
+  /** 记录管理员对一种编辑方式的处理，不改动任何口径。 */
+  public void reviewDifference(Scope scope, DifferenceReviewRequest request) {
+    requireSteward(scope);
+    if (request == null
+        || request.signature() == null
+        || request.datasetKey() == null
+        || request.state() == null) {
+      throw new BiException(ErrorCode.INVALID_REQUEST, "请选择要处理的编辑差异");
+    }
+    PatternId id =
+        new PatternId(request.signature(), request.datasetKey(), stripped(request.metricKeys()));
+    if (!differenceStore.exists(scope.tenant(), id)) {
+      throw new BiException(ErrorCode.NOT_FOUND, "这条编辑差异不存在");
+    }
+    if (request.state() == ReviewState.OPEN) {
+      differenceStore.reopen(scope.tenant(), id);
+    } else {
+      differenceStore.review(
+          scope.tenant(), id, request.state().name(), scope.userId(), clock.instant());
+    }
+  }
+
+  /** 最近处理过的编辑方式，可以恢复。 */
+  public List<DifferenceReview> listDifferenceReviews(Scope scope) {
+    requireSteward(scope);
+    SemanticModel model = semantics.current(scope);
+    return differenceStore.reviews(scope.tenant(), MAX_REVIEWS).stream()
+        .map(r ->
+            new DifferenceReview(
+                r.id().signature(),
+                r.id().datasetKey(),
+                names(scope, model, r.id().metrics()),
+                r.id().metrics(),
+                r.state(),
+                r.reviewedBy(),
+                r.reviewedAt(),
+                r.changes()))
+        .toList();
   }
 
   /**

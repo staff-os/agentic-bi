@@ -1,6 +1,10 @@
 import { expect, it } from 'vitest'
 import {
+  adoptionSummary,
   countExtractedRules,
+  formatFilterRule,
+  formatMetricRule,
+  suggestedRules,
   formatDriftSummary,
   formatFallbackSummary,
   formatNullRate,
@@ -130,6 +134,37 @@ it('值域画像脱敏摘要与规则计数正确处理敏感列与兜底值', (
     skippedReasons: [],
   }
   expect(countExtractedRules(rules)).toBe(3)
+  // 指标会带上全部条件，过滤条件默认不单独勾选。
+  expect(suggestedRules(rules)).toEqual({
+    cases: ['channel_group'],
+    joins: [],
+    metrics: ['gmv'],
+    filters: [],
+    filterMetrics: [],
+  })
+  const filter = {
+    tableAlias: 'f',
+    columnName: 'is_test',
+    operator: 'eq',
+    values: ['0'],
+    nodeFingerprint: 'ccc',
+  }
+  expect(formatFilterRule(filter)).toBe('is_test 等于 0')
+  expect(formatFilterRule({ ...filter, operator: 'is_null', values: [] })).toBe('is_test 为空')
+  expect(rules.metricFormulas.map(formatMetricRule)).toEqual(['gmv: SUM(f.gmv)'])
+  const none = {
+    draft: {} as DatasetSpec,
+    adoptedFields: [],
+    adoptedJoins: [],
+    adoptedMetrics: [],
+    adoptedFilters: [],
+    notes: [],
+    sourceSqlHash: '',
+  }
+  expect(adoptionSummary(none)).toContain('没有变化')
+  expect(adoptionSummary({ ...none, adoptedJoins: ['dim_region'], adoptedMetrics: ['gmv'] })).toBe(
+    '已加入当前草稿，尚未保存：1 条关联（dim_region），1 个指标（gmv）。请核对名称和单位。',
+  )
 
   const drift: RuleDriftReport = {
     datasetKey: 'ds_demo',
@@ -138,6 +173,7 @@ it('值域画像脱敏摘要与规则计数正确处理敏感列与兜底值', (
     trackedRules: 1,
     driftedRules: [
       {
+        kind: '计算字段',
         fieldKey: 'channel_group',
         sourceReference: 'prod_v1',
         recordedSqlHash: 'aaaa',
@@ -146,6 +182,6 @@ it('值域画像脱敏摘要与规则计数正确处理敏感列与兜底值', (
       },
     ],
   }
-  expect(formatDriftSummary(drift)).toContain('channel_group')
+  expect(formatDriftSummary(drift)).toContain('计算字段 channel_group')
   expect(formatDriftSummary({ ...drift, hasDrift: false, driftedRules: [] })).toBe('')
 })

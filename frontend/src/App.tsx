@@ -765,6 +765,10 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
             go('catalog')
             setOpenMetric(key)
           }}
+          onOpenDataset={(key) => {
+            go('dataset')
+            setOpenDataset(key)
+          }}
           onAsk={(q) => ask(q, true)}
         />
       )}

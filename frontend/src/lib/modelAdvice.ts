@@ -1,4 +1,4 @@
-import type { DatasetSpec, KeyPair, MetricSpec, Role } from './dataset'
+import { OP_LABEL, type DatasetSpec, type KeyPair, type MetricSpec, type Role } from './dataset'
 
 export type SuggestedRelation = {
   id: string
@@ -152,10 +152,74 @@ export type RuleSuggestionResponse = {
 export type AdoptRulesResponse = {
   draft: DatasetSpec
   adoptedFields: string[]
+  adoptedJoins: string[]
+  adoptedMetrics: string[]
+  /** 写成「指标:列」 */
+  adoptedFilters: string[]
+  /** 采纳后需要核对的事项 */
+  notes: string[]
   sourceSqlHash: string
 }
 
+/** 勾选的规则。计算字段和指标用别名，关联和过滤条件用指纹。 */
+export type RuleSelection = {
+  cases: string[]
+  joins: string[]
+  metrics: string[]
+  filters: string[]
+  /** 过滤条件加入草稿中的哪些指标 */
+  filterMetrics: string[]
+}
+
+export const noRules: RuleSelection = {
+  cases: [],
+  joins: [],
+  metrics: [],
+  filters: [],
+  filterMetrics: [],
+}
+
+/** 默认勾选除过滤条件以外的规则：指标会自动带上全部条件。 */
+export function suggestedRules(rules: ExtractedSqlRules): RuleSelection {
+  return {
+    ...noRules,
+    cases: rules.caseGroups.map((g) => g.targetAlias),
+    joins: rules.joins.map((j) => j.nodeFingerprint),
+    metrics: rules.metricFormulas.map((m) => m.targetAlias),
+  }
+}
+
+export function formatFilterRule(f: ExtractedSqlRules['filters'][number]): string {
+  const op = f.operator === 'is_not_null' ? '不为空' : (OP_LABEL[f.operator] ?? f.operator)
+  return [f.columnName, op, f.values.join(', ')].filter(Boolean).join(' ')
+}
+
+export function formatMetricRule(m: ExtractedSqlRules['metricFormulas'][number]): string {
+  const body = m.denominatorSql
+    ? `${m.expressionSql} / ${m.denominatorSql}`
+    : `${m.aggregation}(${m.expressionSql})`
+  return `${m.targetAlias}: ${body}`
+}
+
+export function adoptionSummary(res: AdoptRulesResponse): string {
+  const parts = (
+    [
+      ['条关联', res.adoptedJoins],
+      ['个计算字段', res.adoptedFields],
+      ['个指标', res.adoptedMetrics],
+      ['个过滤条件', res.adoptedFilters],
+    ] as const
+  )
+    .filter(([, names]) => names.length > 0)
+    .map(([unit, names]) => `${names.length} ${unit}（${names.join('、')}）`)
+  return parts.length
+    ? `已加入当前草稿，尚未保存：${parts.join('，')}。请核对名称和单位。`
+    : '草稿中已有这些规则，没有变化。'
+}
+
 export type DriftedRule = {
+  /** 计算字段、关联、指标或过滤条件 */
+  kind: string
   fieldKey: string
   sourceReference: string
   recordedSqlHash: string
@@ -173,7 +237,7 @@ export type RuleDriftReport = {
 
 export function formatDriftSummary(report: RuleDriftReport): string {
   if (!report.hasDrift || !report.driftedRules.length) return ''
-  const names = report.driftedRules.map((d) => d.fieldKey).join('、')
+  const names = report.driftedRules.map((d) => `${d.kind} ${d.fieldKey}`).join('、')
   return `检测到 ${report.driftedRules.length} 条已采纳规则的上游 SQL 指纹已漂移（${names}），建议重新核对。`
 }
 

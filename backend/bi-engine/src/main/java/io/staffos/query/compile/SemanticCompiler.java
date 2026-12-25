@@ -665,7 +665,9 @@ public final class SemanticCompiler {
         aliases.addAll(cf.uses());
         value
             .add(i == 0 ? "" : " AND ")
-            .add(Predicates.predicate(cf.expr(), ff.op(), ff.values(), ctx.dialect()));
+            .add(
+                Predicates.predicate(
+                    cf.expr(), ff.op(), Predicates.typed(ff.values(), cf), ctx.dialect()));
       }
       value.add(" THEN " + f.expr() + " END");
     }

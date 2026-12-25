@@ -87,7 +87,14 @@ class OntologyEnrichmentApiTest {
             sam,
             created.key(),
             new OntologyEnrichmentService.AdoptRulesRequest(
-                created.draft(), referenceSql, "prod_traffic_v1", List.of("channel_group")));
+                created.draft(),
+                referenceSql,
+                "prod_traffic_v1",
+                List.of("channel_group"),
+                null,
+                null,
+                null,
+                null));
     assertThat(adopted.adoptedFields()).containsExactly("channel_group");
     assertThat(adopted.draft().field("channel_group"))
         .isPresent()
@@ -200,7 +207,11 @@ class OntologyEnrichmentApiTest {
                     + " CASE WHEN f.visitor_phone IS NULL THEN '无' ELSE '有' END AS has_phone"
                     + " FROM fct_traffic_di f",
                 null,
-                List.of("grp", "busy", "has_phone")));
+                List.of("grp", "busy", "has_phone"),
+                null,
+                null,
+                null,
+                null));
     var grp = again.draft().field("grp").orElseThrow();
     assertThat(grp.calc().expression()).contains("搜索");
     assertThat(grp.dimension()).isEqualTo(first.draft().field("grp").orElseThrow().dimension());
@@ -223,7 +234,11 @@ class OntologyEnrichmentApiTest {
             dataset.draft(),
             "SELECT " + select + " FROM fct_traffic_di f",
             "prod",
-            List.of(aliases)));
+            List.of(aliases),
+            null,
+            null,
+            null,
+            null));
   }
 
   @Test
@@ -331,5 +346,89 @@ class OntologyEnrichmentApiTest {
           assertThat(p.occurrences()).isGreaterThanOrEqualTo(2);
         });
     assertThat(enrichment.listDifferencePatterns(otherTenant, 90, 20)).isEmpty();
+
+    // 按编辑后使用的指标归组，处理后不再列出；再次出现时重新计数。
+    var item = patterns.stream().filter(p -> p.signature().equals(summary.signature())).findFirst();
+    assertThat(item.orElseThrow().metrics())
+        .extracting(OntologyEnrichmentService.MetricName::key)
+        .containsExactly("gmv");
+    review(sam, item.orElseThrow(), OntologyEnrichmentService.ReviewState.HANDLED);
+    assertThat(signatures(sam)).doesNotContain(summary.signature());
+    assertThat(enrichment.listDifferenceReviews(sam))
+        .anySatisfy(r -> {
+          assertThat(r.state()).isEqualTo("HANDLED");
+          assertThat(r.reviewedBy()).isEqualTo("sam");
+          assertThat(r.changes()).isNotEmpty();
+        });
+    enrichment.recordQueryDifference(
+        sam,
+        new OntologyEnrichmentService.QueryDifferenceRequest(
+            "sess-3", "ds_trade", original, edited));
+    assertThat(enrichment.listDifferencePatterns(sam, 90, 20))
+        .filteredOn(p -> p.signature().equals(summary.signature()))
+        .singleElement()
+        .satisfies(p -> assertThat(p.occurrences()).isEqualTo(1));
+
+    // 忽略后即使再次出现也不列出，恢复后重新列出全部记录。
+    review(sam, item.orElseThrow(), OntologyEnrichmentService.ReviewState.IGNORED);
+    enrichment.recordQueryDifference(
+        sam,
+        new OntologyEnrichmentService.QueryDifferenceRequest(
+            "sess-4", "ds_trade", original, edited));
+    assertThat(signatures(sam)).doesNotContain(summary.signature());
+    review(sam, item.orElseThrow(), OntologyEnrichmentService.ReviewState.OPEN);
+    assertThat(signatures(sam)).contains(summary.signature());
+
+    // 其他租户和普通用户都不能处理。
+    assertThatThrownBy(() ->
+            review(otherTenant, item.orElseThrow(), OntologyEnrichmentService.ReviewState.IGNORED))
+        .isInstanceOf(BiException.class);
+    Scope analyst =
+        new Scope(sam.tenant(), sam.workspace(), "ann", java.util.Set.of(), sam.attributes(), 0);
+    assertThatThrownBy(() -> enrichment.listDifferenceReviews(analyst))
+        .isInstanceOf(BiException.class);
+  }
+
+  private void review(
+      Scope scope,
+      OntologyEnrichmentService.DifferenceItem item,
+      OntologyEnrichmentService.ReviewState state) {
+    enrichment.reviewDifference(
+        scope,
+        new OntologyEnrichmentService.DifferenceReviewRequest(
+            item.signature(), item.datasetKey(), item.metricKeys(), state));
+  }
+
+  private List<String> signatures(Scope scope) {
+    return enrichment.listDifferencePatterns(scope, 90, 100).stream()
+        .map(OntologyEnrichmentService.DifferenceItem::signature)
+        .toList();
+  }
+
+  @Test
+  void ignoresMetricKeysThatAreNotInTheCatalog() {
+    Scope sam = DemoModel.steward("sam");
+    SemanticQuery before = metricQuery("gmv");
+    SemanticQuery after = metricQuery("张三的手机号是多少");
+    enrichment.recordQueryDifference(
+        sam, new OntologyEnrichmentService.QueryDifferenceRequest("s", "ds_trade", before, after));
+    assertThat(enrichment.listDifferencePatterns(sam, 90, 100))
+        .allSatisfy(p -> assertThat(p.metricKeys()).doesNotContain("张三"));
+  }
+
+  private static SemanticQuery metricQuery(String metric) {
+    return new SemanticQuery(
+        "semq/v1",
+        "ds_trade",
+        List.of(SemanticQuery.MetricRef.of(metric)),
+        List.of(),
+        List.of(),
+        null,
+        null,
+        new TimeSpec(
+            null, null, TimeSpec.TimeRange.relative("last_week", null), List.of(), null, null),
+        List.of(),
+        100,
+        null);
   }
 }

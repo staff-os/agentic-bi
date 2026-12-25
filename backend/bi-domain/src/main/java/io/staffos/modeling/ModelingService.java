@@ -358,37 +358,30 @@ public final class ModelingService {
 
   /** Suggests keys and fields for adding {@code table} to the (unsaved) draft. */
   public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
-    DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = SqlDatasets.modelable(source);
-    TableMeta base = SqlDatasets.baseMeta(dataSources, tenant, source, draft);
-    TableMeta lookup = SqlDatasets.synced(dataSources, tenant, source, table);
-    if (!SpecValidator.safeTable(lookup.name(), type)) {
-      throw invalid("table", "表名 " + lookup.name() + " 含有平台暂不支持的字符或大小写");
-    }
-    List<KeyPair> keys = FieldInference.suggestKeys(base, lookup);
-    String alias = FieldInference.alias(lookup.name(), new HashSet<>(draft.aliases()));
-    Set<String> lookupKeys = new HashSet<>();
-    keys.forEach(k -> lookupKeys.add(k.lookupColumn()));
-    Set<String> taken = new HashSet<>();
-    draft.fields().forEach(f -> taken.add(f.key()));
-    FieldInference.Result inferred =
-        FieldInference.infer(
-            lookup,
-            type,
-            alias,
-            lookupKeys,
-            taken,
-            semantics.forTenant(tenant),
-            draft.dimensions(),
-            draft.key());
-    JoinSpec join =
-        new JoinSpec(
-            lookup.name(),
-            alias,
-            JoinType.LEFT,
-            io.staffos.semantic.model.Enums.Cardinality.MANY_TO_ONE,
-            keys);
-    return new JoinSuggestion(join, inferred.fields(), inferred.dimensions(), inferred.skipped());
+    return suggestJoin(tenant, key, draft, table, JoinType.LEFT, List.of());
+  }
+
+  /**
+   * 按给定的关联列生成关联和字段。
+   *
+   * @param given 关联列，按不区分大小写的列名对应到已同步的列；为空时自动推荐
+   */
+  public JoinSuggestion suggestJoin(
+      String tenant,
+      String key,
+      DatasetSpec draft,
+      String table,
+      JoinType joinType,
+      List<KeyPair> given) {
+    return JoinDrafts.suggest(
+        dataSources,
+        sourceOf(tenant, key, draft),
+        semantics.forTenant(tenant),
+        tenant,
+        draft,
+        table,
+        joinType,
+        given);
   }
 
   public AutoModeler automatic(Scope scope, String key, DatasetSpec draft, long version) {

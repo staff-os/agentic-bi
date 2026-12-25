@@ -1,24 +1,21 @@
 import { Button } from '@heroui/react'
-import { DatabaseZap, FileCode2, WandSparkles } from 'lucide-react'
+import { DatabaseZap, WandSparkles } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { ROLE_LABEL, type DatasetSpec } from '../../lib/dataset'
 import { formatTime } from '../../lib/datasource'
 import {
-  countExtractedRules,
-  formatDriftSummary,
   formatFallbackSummary,
   formatNullRate,
   relationEvidence,
   suggestedChoices,
   type Advice,
   type FieldValueProfile,
-  type RuleDriftReport,
-  type RuleSuggestionResponse,
 } from '../../lib/modelAdvice'
 import { Field } from '../Field'
 import { BiDialog } from '../ui'
 import type { EditorContext } from './DatasetEditor'
+import { RuleSuggestions } from './RuleSuggestions'
 
 const statuses = { READY: '可采用', REVIEW: '待核实', BLOCKED: '已阻止' }
 type Review = { draft: DatasetSpec; version: number; plan: Advice }
@@ -40,12 +37,6 @@ export function ModelingAdvice({
   const [profileBusy, setProfileBusy] = useState(false)
   const [profileError, setProfileError] = useState('')
   const [referenceSql, setReferenceSql] = useState('')
-  const [ruleResult, setRuleResult] = useState<RuleSuggestionResponse>()
-  const [selectedRuleAliases, setSelectedRuleAliases] = useState<string[]>([])
-  const [driftReport, setDriftReport] = useState<RuleDriftReport>()
-  const [ruleStatus, setRuleStatus] = useState('')
-  const [ruleBusy, setRuleBusy] = useState(false)
-  const [ruleError, setRuleError] = useState('')
   const epoch = useRef(0)
   const close = () => {
     epoch.current++
@@ -53,8 +44,6 @@ export function ModelingAdvice({
     working(false)
     fail('')
     setProfileError('')
-    setRuleError('')
-    setRuleStatus('')
   }
   const inspect = async () => {
     const id = ++epoch.current
@@ -66,22 +55,11 @@ export function ModelingAdvice({
       show({ draft, version: view.version, plan })
       choose(suggestedChoices(plan, draft))
       setProfiles([])
-      setRuleResult(undefined)
-      setSelectedRuleAliases([])
-      setDriftReport(undefined)
-      setRuleStatus('')
       setProfileError('')
-      setRuleError('')
       void api.datasets
         .listValueProfiles(datasetKey)
         .then((list) => {
           if (epoch.current === id) setProfiles(list)
-        })
-        .catch(() => undefined)
-      void api.datasets
-        .checkRuleDrift(datasetKey)
-        .then((report) => {
-          if (epoch.current === id) setDriftReport(report)
         })
         .catch(() => undefined)
     } catch (e) {
@@ -101,66 +79,6 @@ export function ModelingAdvice({
       if (epoch.current === id) setProfileError((e as Error).message)
     } finally {
       if (epoch.current === id) setProfileBusy(false)
-    }
-  }
-  const extractRules = async () => {
-    if (!referenceSql.trim()) {
-      setRuleError('请输入只读参考 SQL')
-      return
-    }
-    const id = epoch.current
-    setRuleBusy(true)
-    setRuleError('')
-    setRuleStatus('')
-    try {
-      const trimmed = referenceSql.trim()
-      const res = await api.datasets.extractRules(datasetKey, trimmed, 'reference_sql')
-      if (epoch.current !== id) return
-      setRuleResult(res)
-      setSelectedRuleAliases(res.rules.caseGroups.map((g) => g.targetAlias))
-      void api.datasets
-        .checkRuleDrift(datasetKey, trimmed)
-        .then((report) => {
-          if (epoch.current === id) setDriftReport(report)
-        })
-        .catch(() => undefined)
-    } catch (e) {
-      if (epoch.current === id) setRuleError((e as Error).message)
-    } finally {
-      if (epoch.current === id) setRuleBusy(false)
-    }
-  }
-  const adoptSelectedRules = async () => {
-    if (!ruleResult || !selectedRuleAliases.length || ruleBusy || busy) return
-    const id = epoch.current
-    setRuleBusy(true)
-    setRuleError('')
-    setRuleStatus('')
-    try {
-      const res = await api.datasets.adoptRules(
-        datasetKey,
-        draft,
-        referenceSql.trim(),
-        ruleResult.sourceReference,
-        selectedRuleAliases,
-      )
-      if (epoch.current !== id) return
-      clearChecks()
-      setDraft(res.draft)
-      remember({ before: draft, after: res.draft })
-      setRuleStatus(
-        `已采纳 ${res.adoptedFields.length} 条计算字段（${res.adoptedFields.join('、')}）至当前草稿并登记溯源指纹 ${res.sourceSqlHash}，尚未保存。`,
-      )
-      void api.datasets
-        .checkRuleDrift(datasetKey, referenceSql.trim())
-        .then((report) => {
-          if (epoch.current === id) setDriftReport(report)
-        })
-        .catch(() => undefined)
-    } catch (e) {
-      if (epoch.current === id) setRuleError((e as Error).message)
-    } finally {
-      if (epoch.current === id) setRuleBusy(false)
     }
   }
   const stale = review && (draft !== review.draft || view.version !== review.version)
@@ -504,154 +422,17 @@ export function ModelingAdvice({
                 )}
               </div>
             </details>
-            <details className="border-t border-separator pt-3">
-              <summary className="cursor-pointer text-sm font-semibold">
-                从生产 SQL 抽取业务规则
-                {ruleResult ? ` · 已校验 ${countExtractedRules(ruleResult.rules)} 条` : ''}
-              </summary>
-              <div className="mt-3 flex flex-col gap-3">
-                <Field
-                  label="参考只读 SQL"
-                  hint="仅基于 Apache Calcite 静态解析 AST 并执行三道关防幻觉校验，绝不执行 SQL。"
-                >
-                  {(id) => (
-                    <textarea
-                      id={id}
-                      className="bi-input mono w-full"
-                      rows={4}
-                      placeholder="粘贴线上只读 SELECT 语句（支持 CASE WHEN、WHERE 过滤、JOIN 与指标聚合）"
-                      value={referenceSql}
-                      onChange={(e) => setReferenceSql(e.target.value)}
-                    />
-                  )}
-                </Field>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs text-muted">
-                    {ruleResult
-                      ? `源码指纹 ${ruleResult.rules.sourceSqlHash} · 通过 ${countExtractedRules(ruleResult.rules)} 条 · 拦截 ${ruleResult.rejected.length} 条`
-                      : '仅允许引用当前数据源已同步的物理表'}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    isDisabled={ruleBusy || busy}
-                    onPress={() => void extractRules()}
-                  >
-                    <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {ruleBusy ? '解析校验中…' : '静态抽取并校验'}
-                  </Button>
-                </div>
-                {ruleError && (
-                  <p role="alert" className="m-0 text-xs text-danger">
-                    {ruleError}
-                  </p>
-                )}
-                {driftReport && driftReport.hasDrift && (
-                  <p
-                    role="status"
-                    className="m-0 border-l-3 border-danger bg-surface-secondary px-3 py-2 text-xs text-foreground"
-                  >
-                    {formatDriftSummary(driftReport)}
-                  </p>
-                )}
-                {ruleStatus && (
-                  <p
-                    role="status"
-                    className="m-0 rounded-lg bg-surface-secondary px-3 py-2 text-xs text-foreground"
-                  >
-                    {ruleStatus}
-                  </p>
-                )}
-                {ruleResult && (
-                  <div className="flex flex-col gap-2 rounded-xl bg-surface-secondary px-4 py-3 text-xs">
-                    {ruleResult.rules.caseGroups.length > 0 && (
-                      <div>
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <strong>CASE WHEN 规则组（{ruleResult.rules.caseGroups.length}）</strong>
-                          <Button
-                            size="sm"
-                            variant="primary"
-                            isDisabled={ruleBusy || busy || selectedRuleAliases.length === 0}
-                            onPress={() => void adoptSelectedRules()}
-                          >
-                            采纳选中规则到草稿（{selectedRuleAliases.length}）
-                          </Button>
-                        </div>
-                        {ruleResult.rules.caseGroups.map((g) => (
-                          <div key={g.nodeFingerprint} className="mt-2 pl-1">
-                            <div className="bi-choice-group">
-                              <label className="bi-choice min-w-0 break-words">
-                                <input
-                                  type="checkbox"
-                                  disabled={ruleBusy || busy}
-                                  checked={selectedRuleAliases.includes(g.targetAlias)}
-                                  onChange={(e) =>
-                                    setSelectedRuleAliases((prev) =>
-                                      e.target.checked
-                                        ? [...prev, g.targetAlias]
-                                        : prev.filter((x) => x !== g.targetAlias),
-                                    )
-                                  }
-                                />
-                                <span className="mono">{g.targetAlias}</span>
-                                <span className="text-muted">
-                                  · {g.branches.length} 个分支
-                                  {g.elseActionSql ? ` · ELSE ${g.elseActionSql}` : ''}
-                                </span>
-                              </label>
-                            </div>
-                            {g.branches.map((b) => (
-                              <div key={b.branchFingerprint} className="mono pl-6 text-muted">
-                                #{b.branchOrder} WHEN {b.conditionSql} THEN {b.actionSql}
-                              </div>
-                            ))}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {ruleResult.rules.filters.length > 0 && (
-                      <div>
-                        <strong>静态业务过滤（{ruleResult.rules.filters.length}）</strong>
-                        {ruleResult.rules.filters.map((f) => (
-                          <div key={f.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
-                            {f.columnName} {f.operator} {f.values.join(', ')}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {ruleResult.rules.joins.length > 0 && (
-                      <div>
-                        <strong>等值关联依据（{ruleResult.rules.joins.length}）</strong>
-                        {ruleResult.rules.joins.map((j) => (
-                          <div key={j.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
-                            {j.joinType} {j.leftTable}({j.leftColumns.join(', ')}) = {j.rightTable}(
-                            {j.rightColumns.join(', ')})
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {ruleResult.rules.metricFormulas.length > 0 && (
-                      <div>
-                        <strong>
-                          指标聚合 / 比率公式（{ruleResult.rules.metricFormulas.length}）
-                        </strong>
-                        {ruleResult.rules.metricFormulas.map((m) => (
-                          <div key={m.nodeFingerprint} className="mono mt-1 pl-2 text-muted">
-                            {m.targetAlias}: {m.aggregation}({m.expressionSql}
-                            {m.denominatorSql ? ` / ${m.denominatorSql}` : ''})
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {ruleResult.rules.skippedReasons.length > 0 && (
-                      <div className="text-muted">
-                        跳过说明：{ruleResult.rules.skippedReasons.join('；')}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </details>
+            <RuleSuggestions
+              ctx={ctx}
+              sql={referenceSql}
+              onSql={setReferenceSql}
+              disabled={busy}
+              onAdopted={(before, after) => {
+                clearChecks()
+                setDraft(after)
+                remember({ before, after })
+              }}
+            />
           </div>
         </BiDialog>
       )}

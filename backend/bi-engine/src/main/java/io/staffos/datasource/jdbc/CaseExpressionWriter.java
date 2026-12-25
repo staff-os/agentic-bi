@@ -59,6 +59,21 @@ public final class CaseExpressionWriter {
     return new CaseExpressionWriter(source.tables(), fields).caseWhen(rule);
   }
 
+  /** 改写任意标量表达式。 */
+  static String expression(ExtractionResult source, SqlNode node, Fields fields) {
+    return new CaseExpressionWriter(source.tables(), fields).write(node);
+  }
+
+  /** 列对应的字段标识。 */
+  static String column(ExtractionResult source, SqlIdentifier id, Fields fields) {
+    return new CaseExpressionWriter(source.tables(), fields).field(id);
+  }
+
+  /** 列所在的物理表，不含 Schema。 */
+  static String table(ExtractionResult source, SqlIdentifier id) {
+    return new CaseExpressionWriter(source.tables(), (table, column) -> table).field(id);
+  }
+
   private String caseWhen(SqlCase c) {
     if (c.getValueOperand() != null) {
       throw new UnsupportedRule("暂不支持这种 CASE 写法");
