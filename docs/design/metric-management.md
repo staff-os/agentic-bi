@@ -249,10 +249,10 @@ create table metric_default (       -- 当前口径指针（批准与回滚写�
 | 模块 | 内容 |
 | --- | --- |
 | `backend/bi-core`（`io.staffos.semantic`） | `MetricCaliber` 表达式与复合指标校验、白话定义与差异（`CaliberText`）、语义关系图 |
-| `backend/bi-engine`（`io.staffos.query`） | 编译器展开复合指标（结果列、合计、同环比） |
+| `backend/bi-engine`（`io.staffos.query`） | 编译器展开复合指标（结果列、合计、同环比）；`CaliberTimeline` 处理跨期口径版本警告与表族分段 `UNION ALL` 路由 |
 | `backend/bi-domain`（`io.staffos.metrics`） | `MetricService`、`MetricGovernance`（分级会签、定时生效、生命周期）、目录、详情、草稿、试算、评审、回滚、双版本对比与启动重放 |
 | `backend/bi-app` | Flyway V9 / V12 / V14（`semantic_snapshot` 多实例同步）/ V17（`metric_approval`、`metric_lifecycle`）、JDBC 存储、`MetricReleaseJob`、站内信通知、`MetricController`、审计 |
-| `frontend` | 指标目录（含语义检索与 MCP 入口）、指标详情（含关系图谱、双版本对比、生命周期管理与影响范围）、口径编辑（含分级会签与定时生效）、口径治理待评审列表 |
+| `frontend` | 指标目录（含语义检索与 MCP 入口）、指标详情（含 ECharts 交互式关系拓扑图 `MetricGraph.tsx`、双版本对比、生命周期管理与影响范围）、口径编辑（含分级会签与定时生效）、口径治理待评审列表 |
 
 ## 8. 测试计划
 
@@ -266,10 +266,10 @@ create table metric_default (       -- 当前口径指针（批准与回滚写�
   5. 回滚后口径回到 v1。
 - 无障碍：指标目录、详情、口径编辑、评审面板。
 
-## 9. v1 不做
+## 9. 能力边界与演进说明
 
-- 派生指标对象、复合套复合、跨数据源的复合指标在同一查询中合并以外的计算（如加权）；
-- 按业务日期区间自动选择口径。定时发布只切换默认版本。
+- 不建独立派生指标对象，不支持复合指标套复合指标，也不支持跨数据源的复合指标在单次查询中做加权以外的跨库计算；
+- **口径时间版本切换**：定时发布用于切换默认生效版本；若指标配置了带 `effectiveFrom`/`effectiveTo` 的历史与生效口径（或配置了按业务日期分表的同结构表族 `TimePartitionBinding`），编译期由 `CaliberTimeline` 自动输出跨期口径切换警告，并为同结构表族生成分段 `UNION ALL` 子查询（详见 [本体增强](ontology-enrichment.md#6-口径时间版本切换与表族路由p2-2)）。自动跨异构口径分段重算聚合仍需显式拆分查询。
 
 ## 10. 实现说明
 

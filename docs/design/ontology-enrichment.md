@@ -1,6 +1,33 @@
 # 本体增强：按需召回、五层评测归因、SQL 规则抽取与值域画像
 
-本文记录面向企业级大目录与复杂存量 SQL 场景的四项本体增强能力（P0 与 P1），所有实现均遵循「模型只产 `semq/v1`、确定性编译与权限下推、敏感列零取样、租户强隔离、规则仅入草稿」红线。
+本文记录面向企业级大目录与复杂存量 SQL 场景的六项本体增强能力（P0、P1 与 P2），所有实现均遵循「模型只产 `semq/v1`、确定性编译与权限下推、敏感列零取样、租户强隔离、规则仅入草稿」红线。
+
+## 整体闭环架构
+
+```mermaid
+flowchart LR
+    subgraph ENRICH["建模期本体富化 (只入草稿)"]
+        VP["脱敏值域画像<br/>FieldValueProfiler + FallbackValueDetector"]
+        SR["生产 SQL 规则抽取与三道关<br/>QueryRuleExtractor + RuleValidationGate<br/>RuleProvenance 漂移检测"]
+    end
+
+    subgraph RUNTIME["运行期精准召回与编译"]
+        CP["五路按需上下文包<br/>SemanticQueryContextPacker"]
+        CT["口径时间线与表族路由<br/>CaliberTimeline + TimePartitionBinding"]
+    end
+
+    subgraph FEEDBACK["反馈与诊断飞轮"]
+        DIFF["编辑 Diff 脱敏飞轮<br/>SemanticQueryDifference → KnowledgeGaps"]
+        DIAG["五层评测诊断与四因归因<br/>EvaluationDiagnosis"]
+    end
+
+    VP -->|"非敏感兜底值提示"| CP
+    SR -->|"采纳计算字段草稿"| CT
+    CP --> CT
+    CT --> DIFF
+    DIFF -->|"高频编辑模式反哺口径"| ENRICH
+    DIAG -->|"定位 ONTOLOGY / RECALL / MODEL 缺口"| ENRICH
+```
 
 ## 1. 按需多路召回上下文包（`SemanticQueryContextPacker`）
 
