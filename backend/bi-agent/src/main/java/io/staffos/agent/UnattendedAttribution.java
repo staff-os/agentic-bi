@@ -11,8 +11,6 @@ import io.staffos.query.QueryService;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Period;
-import io.staffos.review.ReviewAgent;
-import io.staffos.review.ReviewResult;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.skill.SkillRegistry;
 import java.util.List;
@@ -28,7 +26,7 @@ final class UnattendedAttribution {
   private final ReportPlanning planning;
   private final SkillRegistry skills;
   private final PlanExecutor executor;
-  private final ReviewAgent reviewer;
+  private final Reviews reviews;
   private final Planner planner = new Planner();
 
   UnattendedAttribution(
@@ -37,13 +35,13 @@ final class UnattendedAttribution {
       ReportPlanning planning,
       SkillRegistry skills,
       PlanExecutor executor,
-      ReviewAgent reviewer) {
+      Reviews reviews) {
     this.semantics = semantics;
     this.queries = queries;
     this.planning = planning;
     this.skills = skills;
     this.executor = executor;
-    this.reviewer = reviewer;
+    this.reviews = reviews;
   }
 
   SkillRun run(
@@ -75,8 +73,13 @@ final class UnattendedAttribution {
     executor.run(graph, outputs, scope, frame.filterNode(), PlanRunner.SILENT);
     AnalysisReport report = PlanRunner.report(outputs);
     var asked = queries.period(TimeRange.relative(range, null));
-    ReviewResult review =
-        report == null ? null : reviewer.review(report, new Period(asked.start(), asked.end()));
+    var review =
+        reviews.review(
+            Reviews.Entry.ALERT,
+            report,
+            outputs,
+            frame.filterNode(),
+            new Period(asked.start(), asked.end()));
     return new SkillRun(graph.id(), graph.nodes(), report, review);
   }
 }

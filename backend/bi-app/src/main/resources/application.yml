@@ -89,6 +89,9 @@ bi:
   # 图谱辅助归因：OFF 关闭，SHADOW 只统计差异，ACTIVE 才会在归因计划里增加步骤。
   graph-attribution:
     mode: ${BI_GRAPH_ATTRIBUTION:SHADOW}
+  # 审查核对归因逻辑（合计、贡献度、显著性、逐层定位、主要原因）：OFF 关闭，SHADOW 只统计，ACTIVE 参与判定。告警的自动分析始终核对。
+  review:
+    structure: ${BI_REVIEW_STRUCTURE:SHADOW}
   datasource:
     # Base64 AES-256 key for stored data source passwords. Required; keep it outside the database.
     secret-key: ${BI_DATASOURCE_SECRET_KEY:}

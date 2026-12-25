@@ -93,7 +93,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `bi-core` | `io.staffos.common`、`io.staffos.semantic.*` | 领域公共原语（`Scope`、`ErrorCode`、`MaskPattern`）、不可变语义本体模型（`SemanticModel`、`Dataset`、`Metric`、`MetricCaliber`、`Dimension`、`VerifiedQuery`、`TimePartitionBinding`）、租户视图过滤与语义搜索 | 纯 Java 21（零 Web/SQL/Agent 依赖） |
 | `bi-engine` | `io.staffos.dialect`、`io.staffos.datasource.*`、`io.staffos.query.*` | `semq/v1` 协议解析、时间与节假日解析、口径切换提示与分段底表编译、Apache Calcite 确定性编译、7 种数据库方言适配、行列级权限与脱敏引擎、只读 `SqlGateway`、多协议 `JdbcAdapter` 与连接池管理、结果缓存与暂存、字段血缘追踪、值域画像与 SQL 规则静态抽取 | Apache Calcite 1.42、HikariCP、多库 JDBC 驱动 |
-| `bi-review` | `io.staffos.review` | 分析报告独立审查（数值容差核对、日期范围核对、证据引用完整性、未核验线索降级与可信度定级） | 仅依赖 `bi-core` 公共类与 JDK |
+| `bi-review` | `io.staffos.review` | 分析报告独立审查（数值容差核对、日期范围核对、证据引用完整性、未核验线索降级、归因逻辑重算与可信度定级） | 仅依赖 `bi-core` 公共类与 JDK |
 | `bi-agent` | `io.staffos.agent.*`、`io.staffos.skill`、`io.staffos.evolution` | 意图路由（`IntentRouter`）、对话分流（`Dialogue`）、规则+大模型混合 NLQ 解析（`RuleBasedQuestionParser` / `LlmQuestionParser` / `SemanticQueryContextPacker`）、自动选数据集、DAG 归因规划与并发执行、分析工具箱、会话事件流、持续进化沉淀卡片 | Spring AI 2.1、`bi-engine`、`bi-review` |
 | `bi-domain` | `io.staffos.modeling`、`metrics`、`analysis`、`dashboard`、`freshness`、`quality`、`monitor`、`permission`、`scheduler`、`graph` | 数据集建模与计算字段、自动建模、指标目录与分级会签治理、自助分析与时序算法（预测/MAD/置换检验）、交互式看板与交叉表/下钻/跳转、更新时效与质量检查、订阅告警与异常跟踪、权限服务、周期报告调度 | `bi-core`、`bi-engine` |
 | `bi-app` | `io.staffos.app.*`、`io.staffos.governance.*` | Spring Boot 组装入口、REST/SSE/MCP 控制器、安全认证（本地账号/JWT/OIDC/StaffOS）、Resilience4j 限流与审计切面、JDBC 存储与 Flyway 迁移（V1–V46）、ShedLock 定时任务、pgvector/Neo4j/影响分析/企业血缘中心/概念治理/本体增强编排服务 | Spring Boot 4、Flyway、ShedLock、Resilience4j、SpringDoc |

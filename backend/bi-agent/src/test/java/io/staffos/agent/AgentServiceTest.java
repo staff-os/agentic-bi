@@ -400,8 +400,19 @@ class AgentServiceTest {
       assertThat(south.review().passed()).isTrue();
       var east =
           F.agent.runSkill("weekly-business-report", options, DemoModel.analyst("alice", "华东"));
-      assertThat(east.report().conclusion()).contains("INC-2041", "主要原因");
+      // 故障涉及大区和渠道，只拆一个维度时还不能确认。
+      assertThat(east.report().conclusion())
+          .contains("可能原因：同期有「直播推流平台故障", "还没有按它涉及的全部维度拆解")
+          .doesNotContain("主要原因");
+      assertThat(east.review().passed()).isTrue();
     }
+    var both =
+        F.agent.runSkill(
+            "weekly-business-report",
+            Map.of("metrics", List.of("gmv"), "dimensions", List.of("area", "channel")),
+            DemoModel.analyst("alice", "华东"));
+    assertThat(both.report().conclusion()).contains("INC-2041", "主要原因");
+    assertThat(both.review().passed()).isTrue();
   }
 
   @Test

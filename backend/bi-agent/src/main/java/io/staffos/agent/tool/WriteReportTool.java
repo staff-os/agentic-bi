@@ -1,6 +1,7 @@
 package io.staffos.agent.tool;
 
 import io.staffos.review.AnalysisReport;
+import io.staffos.review.Cause;
 import io.staffos.review.Claim;
 import io.staffos.review.Evidence;
 import io.staffos.review.Figure;
@@ -13,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Writes the report from earlier steps' outputs. Every number in a fact cites its evidence cell, so
  * the reviewer can check it without knowing how the analysis ran. An event becomes the "main cause"
- * only when its scope matches what the drill-downs found; otherwise it is a "possible cause".
+ * only when its whole scope matches where the change was found; otherwise it is a "possible cause".
  */
 public final class WriteReportTool implements AnalysisTool {
 
@@ -57,32 +58,52 @@ public final class WriteReportTool implements AnalysisTool {
         composition = composition(d.get("drivers"));
       } else if (d.get("layers") instanceof List<?> layers) {
         claims.add(pathClaim(e.getKey(), out));
-        path = "逐层定位到「" + String.join("」→「", layers.stream().map(String::valueOf).toList()) + "」。";
+        path = drills.locate(d, layers);
       } else if (d.containsKey("events")) {
         eventsData = d;
         eventsId = e.getKey();
       }
     }
-    String conclusion = headline == null ? "" : headline + "。";
-    if (significant) {
-      conclusion += composition + path;
-    }
+    String conclusion = opening(headline, significant ? composition + path : "");
     // 无人查看过程的告警分析只陈述同期事件，不判断它是否为原因。
     boolean alert = "alert".equals(kind);
     if (significant && path.isEmpty() && (alert || eventsId == null)) {
       conclusion += concentrated(drills.tops);
     }
+    List<Cause> causes = new ArrayList<>();
     if (eventsId != null && significant) {
-      Claim cause =
-          alert
-              ? coincidence(eventsId, eventsData, change)
-              : causeClaim(eventsId, eventsData, drills, change);
+      drills.fixed.putAll(ToolCall.fixed(call.filters()));
+      Map<?, ?> main = alert ? null : mainCause(eventsData, drills, change);
+      Claim cause;
+      if (main != null) {
+        cause = mainClaim(eventsId, main, drills);
+        causes.add(new Cause(claims.size(), primary, eventsId, String.valueOf(main.get("id"))));
+      } else {
+        cause = unconfirmed(alert, eventsId, eventsData, drills, change);
+      }
       claims.add(cause);
       conclusion += cause.text();
     }
     String title = "weekly".equals(kind) ? call.param("title", "经营周报") : "异动归因报告";
     AnalysisReport report = new AnalysisReport(title, conclusion, claims, evidence);
-    return new ToolOutput(conclusion, null, Map.of("report", report), false);
+    return new ToolOutput(
+        conclusion, null, Map.of("report", report, ToolOutput.CAUSES, causes), false);
+  }
+
+  private static String opening(@Nullable String headline, String located) {
+    return (headline == null ? "" : headline + "。") + located;
+  }
+
+  /** 没有能确认的主要原因时，只写同期事件或可能原因。 */
+  private static Claim unconfirmed(
+      boolean alert,
+      String eventsId,
+      Map<String, Object> eventsData,
+      Drills drills,
+      double change) {
+    return alert
+        ? coincidence(eventsId, eventsData, change)
+        : possibleClaim(eventsId, eventsData, drills, change);
   }
 
   /** What the drill-downs found, by dimension. */
@@ -90,6 +111,12 @@ public final class WriteReportTool implements AnalysisTool {
     private final List<String> ids = new ArrayList<>();
     private final List<String> tops = new ArrayList<>();
     private final Map<String, String> topByDimension = new java.util.LinkedHashMap<>();
+
+    /** 逐层定位到的取值，按维度。 */
+    private final Map<String, String> path = new java.util.LinkedHashMap<>();
+
+    /** 问题已限定的取值，按维度。 */
+    private final Map<String, List<String>> fixed = new java.util.LinkedHashMap<>();
 
     /** 每个维度的首位取值都与总变化同向。 */
     private boolean aligned = true;
@@ -101,7 +128,29 @@ public final class WriteReportTool implements AnalysisTool {
       String top = String.valueOf(d.get("top"));
       ids.add(nodeId);
       tops.add(top);
-      topByDimension.putIfAbsent(String.valueOf(d.get("dimension")), top);
+      if (!Boolean.TRUE.equals(d.get("masked"))) {
+        topByDimension.putIfAbsent(String.valueOf(d.get("dimension")), top);
+      }
+    }
+
+    /** 记下逐层定位到的取值，返回写进结论的话。 */
+    private String locate(Map<String, Object> d, List<?> layers) {
+      if (d.get("located") instanceof Map<?, ?> found) {
+        found.forEach((dim, value) -> path.put(String.valueOf(dim), String.valueOf(value)));
+      }
+      return String.format(
+          "逐层定位到「%s」，占全部变化的 %.1f%%。",
+          String.join("」→「", layers.stream().map(String::valueOf).toList()),
+          (double) d.get("overall") * 100);
+    }
+
+    /** 变化出现在这个维度的哪个取值。逐层定位比单个维度的首位取值更细，以它为准。 */
+    private @Nullable String found(String dimension) {
+      return path.getOrDefault(dimension, topByDimension.get(dimension));
+    }
+
+    private boolean knows(String dimension) {
+      return found(dimension) != null || fixed.containsKey(dimension);
     }
   }
 
@@ -146,6 +195,8 @@ public final class WriteReportTool implements AnalysisTool {
         figures.add(
             new Figure(
                 name + " 贡献度", (double) layer.get("contribution"), nodeId, row, "contribution"));
+        figures.add(
+            new Figure(name + " 占全部变化", (double) layer.get("overall"), nodeId, row, "overall"));
       }
     }
     return new Claim(out.summary(), Claim.Kind.FACT, figures, List.of());
@@ -208,49 +259,81 @@ public final class WriteReportTool implements AnalysisTool {
     return new Claim(text, Claim.Kind.INFERENCE, List.of(), List.of(eventsId));
   }
 
-  /**
-   * An event explains the change when, on every dimension its scope covers, the drill-down's top
-   * value lies inside the scope, and it covers at least one drilled dimension. Dimensions the event
-   * says nothing about are neutral.
-   */
-  private static Claim causeClaim(
-      String eventsId, Map<String, Object> eventsData, Drills drills, double change) {
-    List<Map<?, ?>> events = events(eventsData);
+  /** 能解释这次变化的事件：事件范围的每个维度都已定位或由问题限定，并且取值吻合。没有拆解过的维度无法核对，不能写成主要原因。 */
+  private static @Nullable Map<?, ?> mainCause(
+      Map<String, Object> eventsData, Drills drills, double change) {
+    // 故障仅能解释下降。相反方向的变化不因渠道相同就判为主因。
+    if (change >= 0 || !drills.aligned) {
+      return null;
+    }
+    return events(eventsData).stream()
+        .filter(ev -> !ev.containsKey("via") && "incident".equals(ev.get("type")))
+        .filter(ev ->
+            !matched(ev, drills).isEmpty()
+                && ((Map<?, ?>) ev.get("scope"))
+                    .entrySet().stream().allMatch(s -> within(s, drills)))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /** 事件范围包含的定位结果，不含问题自己限定的取值。 */
+  private static List<String> matched(Map<?, ?> event, Drills drills) {
+    List<String> out = new ArrayList<>();
+    if (event.get("scope") instanceof Map<?, ?> scope) {
+      scope.forEach((dimension, values) -> {
+        String found = drills.found(String.valueOf(dimension));
+        if (found != null && values instanceof List<?> l && l.contains(found)) {
+          out.add(found);
+        }
+      });
+    }
+    return out;
+  }
+
+  private static boolean within(Map.Entry<?, ?> scoped, Drills drills) {
+    if (!(scoped.getValue() instanceof List<?> values)) {
+      return false;
+    }
+    String dimension = String.valueOf(scoped.getKey());
+    String found = drills.found(dimension);
+    return found != null
+        ? values.contains(found)
+        : drills.fixed.getOrDefault(dimension, List.of()).stream().anyMatch(values::contains);
+  }
+
+  /** 已知的维度都吻合，只是还有维度没有拆解过。 */
+  private static boolean unchecked(Map<?, ?> event, Drills drills) {
+    return event.get("scope") instanceof Map<?, ?> scope
+        && !scope.keySet().stream().allMatch(d -> drills.knows(String.valueOf(d)))
+        && scope.entrySet().stream()
+            .filter(s -> drills.knows(String.valueOf(s.getKey())))
+            .allMatch(s -> within(s, drills));
+  }
+
+  private static List<String> cites(String eventsId, Drills drills) {
     List<String> cites = new ArrayList<>(drills.ids);
     cites.add(eventsId);
-    for (Map<?, ?> ev : events) {
-      if (ev.containsKey("via")) {
-        continue;
-      }
-      Map<?, ?> scope = ev.get("scope") instanceof Map<?, ?> m ? m : Map.of();
-      List<String> matched = new ArrayList<>();
-      boolean conflict = false;
-      for (Map.Entry<String, String> t : drills.topByDimension.entrySet()) {
-        if (!(scope.get(t.getKey()) instanceof List<?> scoped)) {
-          continue;
-        }
-        if (scoped.contains(t.getValue())) {
-          matched.add(t.getValue());
-        } else {
-          conflict = true;
-        }
-      }
-      // 故障仅能解释下降。相反方向的变化不因渠道相同就判为主因。
-      boolean directionMatches = "incident".equals(ev.get("type")) && change < 0;
-      if (!matched.isEmpty() && !conflict && drills.aligned && directionMatches) {
-        return new Claim(
-            String.format(
-                "主要原因：%s（%s ~ %s，来源：%s），与下钻定位的「%s」吻合。",
-                ev.get("name"),
-                ev.get("start"),
-                ev.get("end"),
-                ev.get("source"),
-                String.join("」「", matched)),
-            Claim.Kind.INFERENCE,
-            List.of(),
-            cites);
-      }
-    }
+    return cites;
+  }
+
+  private static Claim mainClaim(String eventsId, Map<?, ?> ev, Drills drills) {
+    return new Claim(
+        String.format(
+            "主要原因：%s（%s ~ %s，来源：%s），与下钻定位的「%s」吻合。",
+            ev.get("name"),
+            ev.get("start"),
+            ev.get("end"),
+            ev.get("source"),
+            String.join("」「", matched(ev, drills))),
+        Claim.Kind.INFERENCE,
+        List.of(),
+        cites(eventsId, drills));
+  }
+
+  private static Claim possibleClaim(
+      String eventsId, Map<String, Object> eventsData, Drills drills, double change) {
+    List<Map<?, ?>> events = events(eventsData);
+    List<String> cites = cites(eventsId, drills);
     events.removeIf(ev -> "incident".equals(ev.get("type")) && change >= 0);
     if (!events.isEmpty()) {
       Map<?, ?> ev = events.get(0);
@@ -263,7 +346,9 @@ public final class WriteReportTool implements AnalysisTool {
             cites);
       }
       return new Claim(
-          String.format("可能原因：同期有「%s」，但其范围与下钻结果不完全吻合，需要进一步核实。", ev.get("name")),
+          String.format(
+              "可能原因：同期有「%s」，但%s，需要进一步核实。",
+              ev.get("name"), unchecked(ev, drills) ? "还没有按它涉及的全部维度拆解" : "其范围与下钻结果不完全吻合"),
           Claim.Kind.INFERENCE,
           List.of(),
           cites);

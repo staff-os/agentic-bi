@@ -170,6 +170,7 @@ class AttributionGraphTest {
     lines.addAll(table);
     Path out = Path.of("target", "attribution-eval.md");
     Files.write(out, lines);
+    assertThat(off[1]).as(String.join("\n", lines)).isZero();
     assertThat(active[1]).as(String.join("\n", lines)).isZero();
     assertThat(active[0]).as(String.join("\n", lines)).isEqualTo(AttributionCases.ALL.size());
     assertThat(active[0]).isGreaterThan(off[0]);
@@ -203,14 +204,14 @@ class AttributionGraphTest {
     assertThat(south.nodes().toString()).doesNotContain("同期事件涉及", "上海");
   }
 
-  /** 管理员不受行权限约束，能看到只写了省份的事件。原计划没有按省份拆解，只能写可能原因。 */
+  /** 管理员不受行权限约束，能看到只写了省份的事件。原计划没有按省份拆解，靠逐层定位确认；事件范围与定位不符时不能写成主要原因。 */
   @Test
   void anEventOutsideTheOriginalDimensionsCanNowBeConfirmed() {
     Case c = sample("hidden-scope");
     AgentFixture f = fixture(c.effects(), c.events());
     Scope admin = DemoModel.admin("ada");
     f.attribution(Mode.OFF);
-    assertThat(run(f, c.question(), admin).conclusion()).contains("可能原因").doesNotContain("主要原因");
+    assertThat(run(f, c.question(), admin).conclusion()).contains("主要原因：未标大区的事件", "上海");
     f.attribution(Mode.ACTIVE);
     assertThat(run(f, c.question(), admin).conclusion()).contains("主要原因：未标大区的事件", "上海");
   }

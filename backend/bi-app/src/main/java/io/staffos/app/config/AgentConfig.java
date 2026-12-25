@@ -3,6 +3,7 @@ package io.staffos.app.config;
 import io.staffos.agent.AgentService;
 import io.staffos.agent.AttributionGraph;
 import io.staffos.agent.QuestionService;
+import io.staffos.agent.Reviews;
 import io.staffos.agent.SessionStore;
 import io.staffos.agent.VerifiedQuestionService;
 import io.staffos.agent.event.SessionEventStore;
@@ -34,6 +35,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.gateway.SqlGateway;
 import io.staffos.query.time.TimeResolver;
 import io.staffos.review.ReviewAgent;
+import io.staffos.review.ReviewRules;
 import io.staffos.semantic.service.CaliberGovernance;
 import io.staffos.semantic.service.DependentAssetProvider;
 import io.staffos.semantic.service.SemanticRepository;
@@ -72,14 +74,13 @@ public class AgentConfig {
       TimeResolver time,
       io.staffos.query.acl.PermissionEngine permissions,
       PlatformProperties props) {
-    PlatformProperties.Analysis a =
-        props.analysis() == null ? new PlatformProperties.Analysis(0.03, 0.002) : props.analysis();
+    PlatformProperties.Analysis a = analysis(props);
     return new ToolBox(
         tools,
         List.of(
             new SemanticQueryTool(queries),
             new MetricChangeTool(queries, a.ratioThreshold(), a.pointThreshold()),
-            new DrilldownTool(queries),
+            new DrilldownTool(semantics, queries),
             new LayeredDrillTool(semantics, queries, a.ratioThreshold()),
             new MetricPartsTool(semantics, queries),
             new EventRecallTool(semantics, time, permissions),
@@ -194,9 +195,57 @@ public class AgentConfig {
                 .increment());
   }
 
+  private static PlatformProperties.Analysis analysis(PlatformProperties props) {
+    return props.analysis() == null
+        ? new PlatformProperties.Analysis(0.03, 0.002)
+        : props.analysis();
+  }
+
+  /** 每次归因逻辑检查计一次，有问题时按检查项另计。不含指标名、问句和用户。 */
+  private static Reviews.Observer counted(io.micrometer.core.instrument.MeterRegistry meters) {
+    return (entry, mode, found) -> {
+      String from = entry.name().toLowerCase(java.util.Locale.ROOT);
+      String used = mode.name().toLowerCase(java.util.Locale.ROOT);
+      meters
+          .counter(
+              "bi.review.structure",
+              "entry",
+              from,
+              "mode",
+              used,
+              "result",
+              found.findings().isEmpty() ? "sound" : "problem")
+          .increment();
+      found.findings().stream()
+          .map(f -> f.check().name().toLowerCase(java.util.Locale.ROOT))
+          .distinct()
+          .forEach(check ->
+              meters
+                  .counter(
+                      "bi.review.structure.problems", "entry", from, "mode", used, "check", check)
+                  .increment());
+    };
+  }
+
+  /** 归因的增补与审查：显著性门槛与指标对比工具一致，由审查自己持有。 */
+  record AttributionSetup(
+      AttributionGraph graph, ReviewAgent reviewer, Reviews.Mode mode, Reviews.Observer observer) {}
+
+  @Bean
+  AttributionSetup attributionSetup(
+      AttributionGraph graph,
+      PlatformProperties props,
+      ReviewSettings review,
+      io.micrometer.core.instrument.MeterRegistry meters) {
+    PlatformProperties.Analysis a = analysis(props);
+    var rules =
+        new ReviewRules(ReviewRules.DEFAULTS.tolerance(), a.ratioThreshold(), a.pointThreshold());
+    return new AttributionSetup(graph, new ReviewAgent(rules), review.structure(), counted(meters));
+  }
+
   @Bean
   AgentService agentService(
-      AttributionGraph attribution,
+      AttributionSetup attribution,
       SemanticRepository semantics,
       QueryService queries,
       QuestionParser parser,
@@ -212,11 +261,12 @@ public class AgentConfig {
             parser,
             skills,
             planExecutor,
-            new ReviewAgent(),
+            attribution.reviewer(),
             events,
             sessions,
             clock);
-    service.useAttributionGraph(attribution);
+    service.reviewing(attribution.mode(), attribution.observer());
+    service.useAttributionGraph(attribution.graph());
     return service;
   }
 

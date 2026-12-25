@@ -5,6 +5,8 @@ import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
@@ -68,6 +70,30 @@ public record ToolCall(
   private static io.staffos.common.BiException incomplete() {
     return new io.staffos.common.BiException(
         io.staffos.common.ErrorCode.INVALID_QUERY, "计划的时间范围不完整，请重新提问生成分析");
+  }
+
+  /** 筛选条件限定的取值，按维度。只取必须同时满足的「等于」条件，「或」连接的条件不能确定取值。 */
+  public static Map<String, List<String>> fixed(@Nullable FilterNode filters) {
+    Map<String, List<String>> out = new LinkedHashMap<>();
+    collect(filters, out);
+    return out;
+  }
+
+  private static void collect(@Nullable FilterNode node, Map<String, List<String>> out) {
+    if (node == null) {
+      return;
+    }
+    List<FilterNode> and = node.and();
+    if (and != null) {
+      and.forEach(n -> collect(n, out));
+    } else if (node.isLeaf() && ("eq".equals(node.op()) || "in".equals(node.op()))) {
+      Object v = node.value();
+      out.putIfAbsent(
+          String.valueOf(node.field()),
+          v instanceof List<?> l
+              ? l.stream().map(String::valueOf).toList()
+              : List.of(String.valueOf(v)));
+    }
   }
 
   public String required(String name) {

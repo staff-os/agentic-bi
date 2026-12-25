@@ -144,7 +144,8 @@ class ReviewAgentTest {
     assertThat(one(fact("GMV", gmv(1005.1, "a")), e).verdict()).isEqualTo(Verdict.FAIL);
     assertThat(one(fact("GMV", gmv(-1000, "a")), e).verdict()).isEqualTo(Verdict.FAIL);
     ReviewResult strict =
-        new ReviewAgent(0).review(report(List.of(fact("GMV", gmv(1000.01, "a"))), e));
+        new ReviewAgent(new ReviewRules(0, 0.03, 0.002))
+            .review(report(List.of(fact("GMV", gmv(1000.01, "a"))), e));
     assertThat(strict.verdict()).isEqualTo(Verdict.FAIL);
   }
 

@@ -146,7 +146,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 | --- | --- | --- |
 | `backend/bi-core` | `io.staffos.common`, `io.staffos.semantic` | 核心底座与语义层：Scope（租户、角色、行属性、密级）、错误码、ID、脱敏工具；语义模型（域、数据集、指标、口径版本、维度、事件、已验证查询）、YAML 加载、口径治理与影响分析、关系图 |
 | `backend/bi-engine` | `io.staffos.query`, `io.staffos.datasource` | 查询引擎与数据源：语义查询协议（SemQ，`semq/v1`）编译（跨数据集、同环比、半可加、派生/复合指标、明细行 `rollup=detail`）、权限注入、多方言（H2 / PostgreSQL / MySQL / StarRocks / Doris / SQL Server / ClickHouse / Oracle）、结果缓存、Calcite SQL 网关、演示数仓；数据源白名单校验、AES-256-GCM 凭据加密、只读连接池、元数据同步与表预览 |
-| `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐数核对研报中的数值与证据（0.5% 容差），编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
+| `backend/bi-review` | `io.staffos.review` | 隔离审查 Agent：逐数核对研报中的数值与证据（0.5% 容差），并重算归因的合计、贡献度、显著性和逐层定位，编译期隔离引擎与 Agent 实现，仅依赖 `bi-core` |
 | `backend/bi-agent` | `io.staffos.agent`, `io.staffos.skill`, `io.staffos.evolution` | 智能分析与知识演化：对话分流与目录发现、问句解析（规则 + 可选 LLM + 单表实体消歧）、图谱辅助问数、业务词义与组合召回、多轮追问与澄清、归因计划与虚拟线程 DAG 执行、图表建议、四层技能库（`SKILL.md`）与口径沉淀 |
 | `backend/bi-domain` | `io.staffos.modeling`, `io.staffos.metrics`, `io.staffos.analysis`, `io.staffos.dashboard`, `io.staffos.monitor`, `io.staffos.permission`, `io.staffos.freshness`, `io.staffos.graph`, `io.staffos.scheduler` | BI 核心业务域：数据集建模（自动建模、星型关联、计算/分组字段、SQL 视图）、指标分级会签与定时生效、自助分析（11 种计算函数、交叉表小计/转置、Java 内置时序预测与异常检测）、交互看板（自由画布/页签/轮播/版本历史）、订阅告警与经营周报、行列权限与部门树、新鲜度与影响分析 |
 | `backend/bi-app` | `io.staffos.app`, `io.staffos.governance` | 启动装配与平台治理：Spring Boot 入口、JWT / 本地账号管理 / OIDC / StaffOS BFF 认证、审计切面、限流与配额、Flyway（V1–V29）、JDBC 存储、REST API、可重放 SSE、MCP Streamable HTTP、ShedLock 定时任务 |
@@ -245,6 +245,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | `BI_PGVECTOR_ENABLED` / `BI_NEO4J_URL` / `BI_GRAPH_MODE` / `BI_GRAPH_ASSIST` / `BI_GRAPH_ATTRIBUTION` / `BI_MCP_ORIGINS` | 可选 pgvector 向量检索、Neo4j 关系图/影响分析、图谱辅助问数与归因、MCP CORS 白名单 |
 | `BI_HINTS_MODE` | 业务词义建议部署级默认开关：`OFF` / `SHADOW`（通用默认）/ `ACTIVE`（开发环境默认，租户可在线覆盖） |
 | `BI_DATASET_CHOICE` | 几份数据有同名指标、问题又没有指定时，是否由系统选择：`OFF` / `SHADOW`（默认，只统计）/ `ACTIVE`。租户管理员可在「口径治理」中单独切换，见[自动选数据集](docs/design/unfamiliar-business.md#自动选数据集) |
+| `BI_REVIEW_STRUCTURE` | 审查是否核对归因逻辑（合计、贡献度、显著性、逐层定位和主要原因）：`OFF` / `SHADOW`（默认，只统计）/ `ACTIVE`。告警的自动分析始终核对，见[归因逻辑核对](docs/design/agent-and-review.md#53-归因逻辑核对) |
 | `BI_REPORT_MAIL_DOMAINS` | 周报可以发往的站外邮箱域名，逗号分隔。只用于按创建者权限生成的周报，且须由管理员批准。不设置则只能发给有账号的用户 |
 | `BI_PLATFORM_SHARED_EDITOR` | 多租户共用部署时，唯一可以修改共用指标的租户。不设置则任一租户的数据管理员都能改，改动影响所有租户，见[租户归属](docs/design/tenant-ownership.md) |
 

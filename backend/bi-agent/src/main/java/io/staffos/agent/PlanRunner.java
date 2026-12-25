@@ -18,7 +18,6 @@ import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.Lineage;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Period;
-import io.staffos.review.ReviewAgent;
 import io.staffos.review.ReviewResult;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.ArrayList;
@@ -33,7 +32,7 @@ final class PlanRunner {
   private final SemanticRepository semantics;
   private final QueryService queries;
   private final PlanExecutor executor;
-  private final ReviewAgent reviewer;
+  private final Reviews reviews;
   private final SessionEventStore events;
   private final SessionStore sessions;
 
@@ -41,13 +40,13 @@ final class PlanRunner {
       SemanticRepository semantics,
       QueryService queries,
       PlanExecutor executor,
-      ReviewAgent reviewer,
+      Reviews reviews,
       SessionEventStore events,
       SessionStore sessions) {
     this.semantics = semantics;
     this.queries = queries;
     this.executor = executor;
-    this.reviewer = reviewer;
+    this.reviews = reviews;
     this.events = events;
     this.sessions = sessions;
   }
@@ -116,7 +115,7 @@ final class PlanRunner {
           listener(sid, planId, st.scope()),
           () -> controlled && sessions.runState(planId) != RunState.RUNNING);
       report = report(st.outputs());
-      review = report == null ? null : reviewer.review(report, asked);
+      review = reviews.review(Reviews.Entry.CHAT, report, st.outputs(), st.filters(), asked);
     } catch (RuntimeException ex) {
       if (!controlled) {
         throw ex;
