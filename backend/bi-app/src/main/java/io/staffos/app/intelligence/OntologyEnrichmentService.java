@@ -13,23 +13,21 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.FieldValueProfile;
 import io.staffos.datasource.TableMeta;
+import io.staffos.datasource.jdbc.CaseExpressionWriter.UnsupportedRule;
 import io.staffos.datasource.jdbc.ExtractedSqlRules;
-import io.staffos.datasource.jdbc.ExtractedSqlRules.CaseRuleBranch;
 import io.staffos.datasource.jdbc.ExtractedSqlRules.CaseRuleGroup;
 import io.staffos.datasource.jdbc.FallbackValueDetector;
 import io.staffos.datasource.jdbc.FieldValueProfiler;
 import io.staffos.datasource.jdbc.QueryRuleExtractor;
 import io.staffos.datasource.jdbc.RuleValidationGate;
 import io.staffos.modeling.DatasetSpec;
-import io.staffos.modeling.DatasetSpec.Calc;
-import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.ModelingService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQueryDifference;
 import io.staffos.query.protocol.SemanticQueryDifference.DifferenceSummary;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
-import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.RuleProvenance;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -46,7 +44,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -58,7 +56,6 @@ import org.springframework.stereotype.Service;
 @Service
 public class OntologyEnrichmentService {
   private static final int SENSITIVE_LEVEL = 2;
-  private static final Pattern ALIAS_PREFIX = Pattern.compile("\\b[a-zA-Z_][a-zA-Z0-9_]*\\.");
 
   private final ModelingService modeling;
   private final DataSourceService dataSources;
@@ -129,6 +126,17 @@ public class OntologyEnrichmentService {
    */
   public RuleSuggestionResponse suggestRules(
       Scope scope, String datasetKey, @Nullable RuleSuggestionRequest request) {
+    return validated(scope, datasetKey, request).response();
+  }
+
+  /** A validated extraction together with the parsed source it came from. */
+  private record Validated(
+      RuleSuggestionResponse response,
+      QueryRuleExtractor.ExtractionResult source,
+      DataSourceType type) {}
+
+  private Validated validated(
+      Scope scope, String datasetKey, @Nullable RuleSuggestionRequest request) {
     requireSteward(scope);
     DatasetSpec draft = resolveDraft(scope, datasetKey);
     String rawSql =
@@ -148,13 +156,17 @@ public class OntologyEnrichmentService {
         request != null && request.sourceReference() != null && !request.sourceReference().isBlank()
             ? request.sourceReference().strip()
             : (draft.base().customSql() ? "dataset:" + datasetKey : "reference_sql");
-    return new RuleSuggestionResponse(datasetKey, ref, report.accepted(), report.rejected());
+    return new Validated(
+        new RuleSuggestionResponse(datasetKey, ref, report.accepted(), report.rejected()),
+        extracted,
+        source.type());
   }
 
   /**
-   * Re-extracts and validates selected {@code CASE WHEN} rules server-side, appends them as
-   * calculated fields to the returned draft (without auto-saving), and persists {@link
-   * RuleProvenance} for drift detection.
+   * Re-extracts and validates selected {@code CASE WHEN} rules server-side, adds them to the
+   * returned draft as calculated fields that compile on its data source (without auto-saving), and
+   * persists {@link RuleProvenance} for drift detection. Nothing is adopted when one of them cannot
+   * be written as a calculated field.
    */
   public AdoptRulesResponse adoptRules(Scope scope, String datasetKey, AdoptRulesRequest request) {
     requireSteward(scope);
@@ -165,34 +177,42 @@ public class OntologyEnrichmentService {
       throw new BiException(ErrorCode.INVALID_REQUEST, "请先选择要采纳的抽取规则");
     }
     resolveDraft(scope, datasetKey);
-    RuleSuggestionResponse validated =
-        suggestRules(
+    Validated source =
+        validated(
             scope, datasetKey, new RuleSuggestionRequest(request.sql(), request.sourceReference()));
+    RuleSuggestionResponse validated = source.response();
     Set<String> wanted = new LinkedHashSet<>(request.selectedCaseAliases());
+    Set<String> dimensions =
+        semantics.current(scope).dimensions().stream()
+            .map(Dimension::key)
+            .collect(Collectors.toSet());
     DatasetSpec next = request.draft();
-    List<String> adopted = new ArrayList<>();
-    Instant now = clock.instant();
-    String sourceType = next.base().customSql() ? "CUSTOM_SQL_DATASET" : "REFERENCE_SQL";
+    List<CaseRuleGroup> adopted = new ArrayList<>();
+    List<String> problems = new ArrayList<>();
     for (CaseRuleGroup group : validated.rules().caseGroups()) {
       if (!wanted.remove(group.targetAlias())) {
         continue;
       }
-      String expr = renderCaseExpression(group);
-      FieldSpec calcField =
-          new FieldSpec(
-              group.targetAlias(),
-              next.base().alias(),
-              "",
-              "VARCHAR",
-              SemanticType.DIMENSION,
-              group.targetAlias(),
-              "由生产 SQL 静态抽取（指纹 " + group.nodeFingerprint() + "）",
-              0,
-              false,
-              null,
-              false,
-              Calc.expression(expr));
-      next = next.withField(calcField);
+      boolean replaces =
+          provenanceStore
+              .find(scope.tenant(), "DATASET_FIELD", datasetKey + ":" + group.targetAlias())
+              .isPresent();
+      try {
+        next = AdoptedRules.add(next, group, source.source(), source.type(), replaces, dimensions);
+        adopted.add(group);
+      } catch (UnsupportedRule e) {
+        problems.add("「" + group.targetAlias() + "」" + e.getMessage());
+      }
+    }
+    wanted.forEach(alias -> problems.add("「" + alias + "」未通过三道关校验或不存在"));
+    // 有一条不能采纳就都不采纳，由用户取消勾选后重试。
+    if (!problems.isEmpty()) {
+      throw new BiException(
+          ErrorCode.INVALID_REQUEST, "以下规则不能采纳为计算字段：" + String.join("；", problems));
+    }
+    Instant now = clock.instant();
+    String sourceType = next.base().customSql() ? "CUSTOM_SQL_DATASET" : "REFERENCE_SQL";
+    for (CaseRuleGroup group : adopted) {
       provenanceStore.save(
           scope.tenant(),
           "DATASET_FIELD",
@@ -203,12 +223,11 @@ public class OntologyEnrichmentService {
               validated.rules().sourceSqlHash(),
               group.nodeFingerprint(),
               now));
-      adopted.add(group.targetAlias());
     }
-    if (adopted.isEmpty()) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "所选规则未通过三道关校验或不存在");
-    }
-    return new AdoptRulesResponse(next, List.copyOf(adopted), validated.rules().sourceSqlHash());
+    return new AdoptRulesResponse(
+        next,
+        adopted.stream().map(CaseRuleGroup::targetAlias).toList(),
+        validated.rules().sourceSqlHash());
   }
 
   /** Compares stored {@link RuleProvenance} hashes for {@code datasetKey} against current SQL. */
@@ -245,25 +264,6 @@ public class OntologyEnrichmentService {
     }
     return new RuleDriftReport(
         datasetKey, !drifted.isEmpty(), currentHash, stored.size(), List.copyOf(drifted));
-  }
-
-  private static String renderCaseExpression(CaseRuleGroup group) {
-    StringBuilder sb = new StringBuilder("CASE");
-    for (CaseRuleBranch branch : group.branches()) {
-      sb.append(" WHEN ")
-          .append(stripTableAlias(branch.conditionSql()))
-          .append(" THEN ")
-          .append(stripTableAlias(branch.actionSql()));
-    }
-    if (group.elseActionSql() != null && !group.elseActionSql().isBlank()) {
-      sb.append(" ELSE ").append(stripTableAlias(group.elseActionSql()));
-    }
-    sb.append(" END");
-    return sb.toString();
-  }
-
-  private static String stripTableAlias(String fragment) {
-    return ALIAS_PREFIX.matcher(fragment).replaceAll("");
   }
 
   /** Profiles the base physical table of {@code datasetKey} and persists sanitized profiles. */
