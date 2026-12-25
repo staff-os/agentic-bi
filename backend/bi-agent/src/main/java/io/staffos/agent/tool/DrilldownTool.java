@@ -17,9 +17,13 @@ import java.util.Map;
 
 /**
  * Breaks a change down by one dimension. For additive metrics each value's contribution is its
- * change divided by the total change; ratio metrics are ranked by their own difference.
+ * change divided by the total change; ratio metrics are ranked by their own difference. All values
+ * are read, not the preview; with more than {@link #MAX_VALUES} none is singled out.
  */
 public final class DrilldownTool implements AnalysisTool {
+  /** 一个维度最多读取的取值数。超过时不知道剩下的取值怎么变，不能判断谁变化最大。 */
+  static final int MAX_VALUES = 200;
+
   private final QueryService queries;
 
   public DrilldownTool(QueryService queries) {
@@ -54,13 +58,28 @@ public final class DrilldownTool implements AnalysisTool {
             null,
             new TimeSpec(null, null, call.range(), List.of(compare), null, null),
             List.of(),
-            200,
+            MAX_VALUES,
             null);
-    QueryResult r = queries.execute(q, call.scope());
+    QueryResult r = queries.page(q, call.scope());
     String dimCol = r.columns().get(0).name();
     String dimLabel = r.columns().get(0).label();
     OutputColumn mcol =
         r.columns().stream().filter(c -> c.name().equals(metric)).findFirst().orElseThrow();
+    if (r.truncated()) {
+      return new ToolOutput(
+          "按" + dimLabel + "拆解的取值超过 " + MAX_VALUES + " 个，没有判断哪个取值变化最大",
+          null,
+          Map.of(
+              "dimension",
+              dimension,
+              "lineage",
+              r.lineage(),
+              "sql",
+              r.sql(),
+              "freshness",
+              r.freshness()),
+          false);
+    }
     String format = mcol.format() == null ? "number" : mcol.format();
     boolean points =
         r.columns().stream().anyMatch(c -> c.name().equals(metric + "_" + compare + "_diff"));
