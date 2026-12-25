@@ -6,8 +6,8 @@ import re
 import unicodedata
 
 KINDS = ("rows", "first", "names", "detail")
-# 只抵消浮点误差。订单数差一单也要能看出来。
-EXACT = 1e-9
+# 只抵消浮点误差，两个数都不超过两位小数时不使用。差一单、差一分钱都要能看出来。
+EXACT = 1e-12
 NEAR = 1e-6
 # 四舍五入造成的差别不会超过这个比例。
 ROUNDED = 5e-3
@@ -44,6 +44,15 @@ def written_places(value):
     return max(0, -Decimal(repr(value)).normalize().as_tuple().exponent)
 
 
+def same_number(expected, actual):
+    if expected == actual:
+        return True
+    # 件数和金额都能写准确，不相等就是不同的数。
+    if written_places(expected) <= 2 and written_places(actual) <= 2:
+        return False
+    return math.isclose(expected, actual, rel_tol=EXACT, abs_tol=1e-12)
+
+
 def cell(expected, actual, places=None):
     """相同时返回空文本，需要人工判断时返回原因，不同时返回 None。"""
     if expected is None or actual is None:
@@ -52,7 +61,7 @@ def cell(expected, actual, places=None):
         other = actual if expected is None else expected
         return "没有数据与 0 需人工区分" if number(other) and other == 0 else None
     if number(expected) and number(actual):
-        if math.isclose(expected, actual, rel_tol=EXACT, abs_tol=1e-12):
+        if same_number(expected, actual):
             return ""
         if places is not None:
             return "" if rounds_to(expected, actual, places) else None

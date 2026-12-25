@@ -71,6 +71,32 @@ class ResultTests(Judged):
         self.check("错误执行", gold([[13]]), answer([{"pay": 12}]))
         self.check("错误执行", gold([[1]]), answer([{"pay": True}]))
 
+    def test_large_amounts_that_differ_are_never_correct(self):
+        for expected, actual in (
+            (1_000_000_000, 1_000_000_001),
+            (1_000_000_000, 1_000_000_001.0),
+            (1_000_000_000_000, 1_000_000_001_000),
+            (10_000_000_000_000_000, 10_000_000_000_000_001),
+            (1_234_567_890.12, 1_234_567_890.13),
+            (100_000_000_000.01, 100_000_000_000.02),
+            (1_000_000_000, 1_000_000_000.5),
+            (1_000_000_000.3333, 1_000_000_001.3333),
+        ):
+            with self.subTest(expected=expected, actual=actual):
+                self.check("待复核", gold([[expected]]), answer([{"pay": actual}]), reason="接近")
+                self.check("待复核", gold([[actual]]), answer([{"pay": expected}]), reason="接近")
+
+    def test_float_noise_is_still_correct(self):
+        for expected, actual in (
+            (1_000_000_000, 1_000_000_000.0),
+            (0.3, 0.1 + 0.2),
+            (87_199_908.36, 87_199_908.36000001),
+            (1 / 3, 0.333333333333333),
+            (100.1 * 3, 300.3),
+        ):
+            with self.subTest(expected=expected, actual=actual):
+                self.check("正确", gold([[expected]]), answer([{"pay": actual}]))
+
     def test_large_counts_need_every_digit(self):
         self.check("待复核", gold([[5_000_000]]), answer([{"pay": 5_000_003}]), reason="接近")
         self.check("错误执行", gold([[5_000_000]]), answer([{"pay": 5_100_000}]))
