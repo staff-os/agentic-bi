@@ -1423,6 +1423,18 @@
         },
         "type" : "object"
       },
+      "Coverage" : {
+        "properties" : {
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "CreateDashboardRequest" : {
         "properties" : {
           "description" : {
@@ -6483,6 +6495,9 @@
           },
           "by" : {
             "type" : "string"
+          },
+          "coverage" : {
+            "$ref" : "#/components/schemas/Coverage"
           },
           "dimension" : {
             "type" : "string"

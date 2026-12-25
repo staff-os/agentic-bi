@@ -42,7 +42,10 @@ export interface Compared {
 export interface Replay {
   weeks: Compared[]
   dimension: string | null
+  /** 差值最大的取值，最多 20 个 */
   breakdown: Compared[]
+  /** 拆分共读到多少个取值，以及是否被行数上限截断；没有拆分或升级前保存的试算没有这一项 */
+  coverage?: { total: number; truncated: boolean } | null
   by: string
   at: string
 }
@@ -370,6 +373,30 @@ export function replaySummary(r: Replay): string {
     if (w.change !== null && Math.abs(w.change) > Math.abs(largest.change ?? 0)) largest = w
   }
   return `近 ${r.weeks.length} 周平均 ${percent(avg)}，最大 ${percent(largest.change)}（${weekLabel(largest.label)}）`
+}
+
+/** 升级前保存的试算，每个口径最多取这么多个取值。 */
+const PREVIEW_ROWS = 20
+
+/** 按维度拆分的对比没有列全时的说明，已列全时为空。 */
+export function splitNote(r: Replay): string | null {
+  if (!r.dimension) return null
+  const shown = r.breakdown.length
+  if (!r.coverage) {
+    return shown >= PREVIEW_ROWS
+      ? `这次试算保存于升级前，每个口径最多取了 ${PREVIEW_ROWS} 个取值，对比可能有遗漏或错位。仍在评审的，请由提交人撤回后重新试算并提交。`
+      : null
+  }
+  const { total, truncated } = r.coverage
+  const fresh = r.weeks.every((w) => w.before === null)
+  const order = fresh ? '按数值' : '按新旧差值'
+  if (truncated) {
+    const listed = shown > 0 ? `${order}从大到小列出 ${shown} 个` : '没有可以对比的取值'
+    return `取值过多，超过查询行数上限，只读到 ${total} 个，对比不完整。${listed}${fresh ? '' : '，只在一侧读到的取值没有列出'}。`
+  }
+  return total > shown
+    ? `共 ${total} 个取值，${order}从大到小列出 ${shown} 个，省略 ${total - shown} 个。`
+    : null
 }
 
 /** The version a rollback goes back to: the latest earlier version still usable. */

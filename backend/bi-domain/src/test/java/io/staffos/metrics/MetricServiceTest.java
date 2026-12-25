@@ -11,6 +11,7 @@ import io.staffos.common.ErrorCode;
 import io.staffos.metrics.CaliberChange.Status;
 import io.staffos.metrics.MetricService.NewComposite;
 import io.staffos.metrics.MetricViews.MetricDetail;
+import io.staffos.query.QueryLimits;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Enums.Additivity;
@@ -22,7 +23,10 @@ import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.DependentAssetProvider.AssetUse;
 import io.staffos.semantic.service.InMemorySemanticRepository;
+import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 class MetricServiceTest {
@@ -166,6 +170,99 @@ class MetricServiceTest {
                 .isInstanceOf(BiException.class)
                 .extracting(e -> ((BiException) e).code())
                 .isEqualTo(ErrorCode.NOT_FOUND);
+    }
+
+    /** gmv 只统计金额不超过 {@code ceiling} 的成交，按 {@code timeField} 归属日期。 */
+    private static Definition gmvUpTo(int ceiling, String timeField) {
+        return new Definition(
+                new Aggregation(AggFunction.SUM, "pay_amount"),
+                null,
+                null,
+                List.of(
+                        new FieldFilter("is_test_account", "eq", List.of(0)),
+                        new FieldFilter("pay_amount", "lte", List.of(ceiling))),
+                timeField,
+                Additivity.ADDITIVE,
+                null);
+    }
+
+    private static Replay split(MetricFixture f, Definition d) {
+        f.service.create(SAM, "gmv", d, "调整统计范围");
+        return f.service.replay(SAM, "gmv", 3, "channel");
+    }
+
+    @Test
+    void aSplitKeepsTheLargestDifferencesOfAllValues() {
+        // 渠道001 到 渠道060 各成交 1000 到 60000，连同原有 4 个渠道共 64 个取值。
+        // 新口径去掉超过 30000 的成交，差值最大的渠道按名称排在 20 名之后。
+        f.addChannels(60, i -> i * 1000);
+        Replay run = split(f, gmvUpTo(30_000, "dt"));
+        assertThat(run.breakdown())
+                .extracting(Replay.Compared::label)
+                .contains("渠道060", "渠道059", "渠道058");
+        assertThat(run.breakdown()).hasSize(Replayer.SPLIT_ROWS);
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(64, false));
+        assertThat(run.breakdown().subList(4, 20))
+                .extracting(Replay.Compared::label)
+                .containsExactlyElementsOf(
+                        IntStream.range(0, 16).mapToObj(i -> "渠道%03d".formatted(60 - i)).toList());
+        assertThat(run.breakdown().get(4))
+                .isEqualTo(new Replay.Compared("渠道060", 60_000.0, null, null));
+    }
+
+    @Test
+    void aValueBothCalibersHaveIsNeverShownOnOneSideOnly() {
+        // 新口径按结算日期统计。前 30 个渠道不在上周结算，新口径因此少 30 个取值，
+        // 两个口径各自的前 20 个取值不同。
+        f.addChannels(60, i -> i * 1000);
+        f.addSettlementDate(30);
+        Replay run = split(f, gmvUpTo(1_000_000, "settle_dt"));
+        assertThat(run.breakdown())
+                .filteredOn(r -> r.label().startsWith("渠道"))
+                .isNotEmpty()
+                .allSatisfy(r -> {
+                    int i = Integer.parseInt(r.label().substring(2));
+                    assertThat(r.before()).as("旧口径 " + r.label()).isEqualTo(i * 1000.0);
+                    if (i <= 30) {
+                        assertThat(r.after()).as("新口径 " + r.label()).isNull();
+                    } else {
+                        assertThat(r.after()).as("新口径 " + r.label()).isEqualTo(i * 1000.0);
+                    }
+                });
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(64, false));
+    }
+
+    @Test
+    void aSplitBeyondTheRowLimitSaysSoAndLeavesOutUnpairedValues() {
+        Duration timeout = Duration.ofSeconds(30);
+        MetricFixture small = new MetricFixture(new QueryLimits(20, 30, 20, timeout, timeout));
+        small.addChannels(60, i -> i * 1000);
+        small.addSettlementDate(30);
+        Replay run = split(small, gmvUpTo(1_000_000, "settle_dt"));
+        // 旧口径只读到 渠道028，新口径从 渠道031 读起。没读到不等于没有数据，不能列成单侧有值。
+        assertThat(run.breakdown())
+                .isNotEmpty()
+                .allMatch(r -> r.before() != null && r.after() != null);
+        assertThat(run.coverage()).isNotNull();
+        assertThat(run.coverage().truncated()).isTrue();
+    }
+
+    @Test
+    void aSplitOfANewMetricListsTheLargestValuesFirst() {
+        f.addChannels(60, i -> i * 1000);
+        Replay run = f.service.previewComposite(SAM, aov(), "channel");
+        assertThat(run.breakdown().getFirst().label()).isEqualTo("渠道060");
+        assertThat(run.breakdown()).hasSize(Replayer.SPLIT_ROWS);
+        assertThat(run.breakdown())
+                .extracting(Replay.Compared::after)
+                .isSortedAccordingTo(Comparator.reverseOrder());
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(64, false));
+    }
+
+    @Test
+    void aRunWithoutASplitHasNoCoverage() {
+        f.service.create(SAM, "gmv", gmvPositive(), "原因");
+        assertThat(f.service.replay(SAM, "gmv", 3, null).coverage()).isNull();
     }
 
     @Test

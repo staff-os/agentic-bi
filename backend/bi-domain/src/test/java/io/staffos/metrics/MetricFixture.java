@@ -13,6 +13,8 @@ import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.TimeResolver;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.service.DependentAssetProvider;
 import io.staffos.semantic.service.DependentAssetProvider.AssetUse;
 import io.staffos.semantic.service.InMemorySemanticRepository;
@@ -26,7 +28,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntToDoubleFunction;
 import org.h2.jdbcx.JdbcDataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Metric management over the demo model and warehouse, anchored on 2026-12-15. */
 final class MetricFixture {
@@ -64,27 +68,31 @@ final class MetricFixture {
     final List<MetricNotifier.Recipient> told = new ArrayList<>();
     final List<MetricNotifier.Notice> notices = new ArrayList<>();
     final List<AssetUse> uses = new ArrayList<>();
+    final JdbcDataSource warehouse = new JdbcDataSource();
     final QueryService queries;
     final MetricService service;
 
     MetricFixture() {
+        this(QueryLimits.DEFAULTS);
+    }
+
+    MetricFixture(QueryLimits limits) {
         Clock queryClock = Clock.fixed(ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZONE);
-        JdbcDataSource ds = new JdbcDataSource();
-        ds.setURL(
+        warehouse.setURL(
                 "jdbc:h2:mem:metrics"
                         + System.identityHashCode(this)
                         + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
-        DemoWarehouse.load(ds, ANCHOR);
+        DemoWarehouse.load(warehouse, ANCHOR);
         queries =
                 new QueryService(
                         semantics,
                         new SemanticCompiler(
                                 new PermissionEngine(DatasetPolicies.NONE),
                                 new TimeResolver(queryClock, ZONE, 1)),
-                        new JdbcQueryExecutor(Map.of("warehouse", ds)),
+                        new JdbcQueryExecutor(Map.of("warehouse", warehouse)),
                         new ResultCache(queryClock, Duration.ofMinutes(10), 100),
                         new ResultStore(100),
-                        QueryLimits.DEFAULTS,
+                        limits,
                         ObservationRegistry.NOOP);
         MetricNotifier notifier =
                 (recipients, notice) -> {
@@ -106,6 +114,50 @@ final class MetricFixture {
         service =
                 new MetricService(
                         semantics, queries, store, notifier, List.of(provider), new TickingClock());
+    }
+
+    /** 上周一新增若干渠道，每个渠道一笔成交，金额由 {@code amount} 按序号（从 1 开始）给出。 */
+    void addChannels(int count, IntToDoubleFunction amount) {
+        JdbcTemplate jdbc = new JdbcTemplate(warehouse);
+        for (int i = 1; i <= count; i++) {
+            jdbc.update(
+                    "INSERT INTO fct_trade_di VALUES (?, 'SH', ?, ?, 0, 1, 1, 1, 0, '13800000000')",
+                    DemoWarehouse.lastWeekMonday(ANCHOR),
+                    "渠道%03d".formatted(i),
+                    amount.applyAsDouble(i));
+        }
+    }
+
+    /** 交易表增加结算日期。新增渠道中序号不超过 {@code late} 的晚一周结算，其余当天结算。 */
+    void addSettlementDate(int late) {
+        JdbcTemplate jdbc = new JdbcTemplate(warehouse);
+        jdbc.execute("ALTER TABLE fct_trade_di ADD COLUMN settle_dt DATE");
+        jdbc.update(
+                "UPDATE fct_trade_di SET settle_dt = CASE WHEN channel BETWEEN '渠道001' AND ? THEN"
+                        + " dt + 7 ELSE dt END",
+                "渠道%03d".formatted(late));
+        Dataset d = semantics.current().dataset("ds_trade").orElseThrow();
+        List<Dataset.DatasetField> fields = new ArrayList<>(d.fields());
+        fields.add(
+                new Dataset.DatasetField(
+                        "settle_dt", "f.settle_dt", "date", SemanticType.TIME, 0, null, "结算日期"));
+        semantics.update(b ->
+                b.putDataset(
+                        new Dataset(
+                                d.key(),
+                                d.name(),
+                                d.domain(),
+                                d.type(),
+                                d.grain(),
+                                d.dataSource(),
+                                d.baseTable(),
+                                d.baseAlias(),
+                                d.joins(),
+                                d.timeField(),
+                                d.freshnessSla(),
+                                fields,
+                                d.baseSql(),
+                                d.family())));
     }
 
     /** A fresh service over the same store and a freshly loaded model, as after a restart. */

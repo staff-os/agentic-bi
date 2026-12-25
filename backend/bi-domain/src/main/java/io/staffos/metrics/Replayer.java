@@ -13,6 +13,7 @@ import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.SemanticModel;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,6 +25,14 @@ import org.jspecify.annotations.Nullable;
 final class Replayer {
     /** Complete weeks compared. */
     static final int WEEKS = 8;
+
+    /** 按维度拆分时最多保留的取值个数。试算随版本保存，不能存下全部取值。 */
+    static final int SPLIT_ROWS = 20;
+
+    private static final Comparator<Replay.Compared> LARGEST_FIRST =
+            Comparator.comparingDouble(Replayer::difference)
+                    .reversed()
+                    .thenComparing(Replay.Compared::label);
 
     private static final Options NO_CACHE = new Options("none", null, "bypass", null);
 
@@ -52,15 +61,43 @@ final class Replayer {
                 before == null ? Map.of() : weekly(model, metric, before, scope);
         List<Replay.Compared> weeks = rows(weeksBefore, weeksAfter);
         List<Replay.Compared> split = List.of();
+        Replay.Coverage coverage = null;
         if (dimension != null) {
-            Map<String, Double> a = byDimension(model, metric, after, dimension, scope);
-            Map<String, Double> b =
+            Split a = byDimension(model, metric, after, dimension, scope);
+            Split b =
                     before == null
-                            ? Map.of()
+                            ? new Split(Map.of(), false)
                             : byDimension(model, metric, before, dimension, scope);
-            split = rows(b, a);
+            List<Replay.Compared> all = rows(b.values(), a.values());
+            coverage = new Replay.Coverage(all.size(), a.truncated() || b.truncated());
+            split =
+                    all.stream()
+                            // 结果被截断的一侧没有某个取值，可能只是没有读到，不能当作没有数据。
+                            .filter(r -> a.knows(r.label()) && b.knows(r.label()))
+                            .sorted(LARGEST_FIRST)
+                            .limit(SPLIT_ROWS)
+                            .toList();
         }
-        return new Replay(weeks, dimension, split, scope.userId(), clock.instant());
+        return new Replay(weeks, dimension, split, coverage, scope.userId(), clock.instant());
+    }
+
+    /**
+     * 一个口径按维度拆开的值。
+     *
+     * @param truncated 结果达到行数上限，可能还有取值没有读到
+     */
+    private record Split(Map<String, Double> values, boolean truncated) {
+        /** 能否确定这个取值有没有数据。 */
+        boolean knows(String label) {
+            return !truncated || values.containsKey(label);
+        }
+    }
+
+    /** 新旧差值，没有数据的一侧按 0 计。 */
+    private static double difference(Replay.Compared r) {
+        double before = r.before() == null ? 0 : r.before();
+        double after = r.after() == null ? 0 : r.after();
+        return Math.abs(after - before);
     }
 
     /** The metric's weekly values under its current caliber. */
@@ -82,13 +119,14 @@ final class Replayer {
         return values(r, "period");
     }
 
-    private Map<String, Double> byDimension(
+    private Split byDimension(
             SemanticModel model, String metric, String caliber, String dimension, Scope scope) {
         TimeSpec time =
                 new TimeSpec(
                         null, null, TimeRange.relative("last_week", null), List.of(), null, null);
+        // execute 只返回预览行，两个口径各自的前几行可能不是同一批取值，须取全部行再配对。
         QueryResult r =
-                queries.execute(
+                queries.allRows(
                         query(metric, caliber, List.of(DimensionRef.of(dimension)), time),
                         model,
                         scope);
@@ -98,7 +136,7 @@ final class Replayer {
                         .map(OutputColumn::name)
                         .findFirst()
                         .orElse(dimension);
-        return values(r, column);
+        return new Split(values(r, column), r.truncated());
     }
 
     private static SemanticQuery query(
