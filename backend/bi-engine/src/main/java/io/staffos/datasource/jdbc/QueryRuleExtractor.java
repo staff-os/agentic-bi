@@ -9,6 +9,7 @@ import io.staffos.datasource.jdbc.ExtractedSqlRules.FilterRuleCandidate;
 import io.staffos.datasource.jdbc.ExtractedSqlRules.JoinRuleCandidate;
 import io.staffos.datasource.jdbc.ExtractedSqlRules.MetricFormulaCandidate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,6 +27,7 @@ import org.apache.calcite.sql.SqlNodeList;
 import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlWith;
+import org.apache.calcite.sql.SqlWithItem;
 import org.apache.calcite.sql.fun.SqlCase;
 import org.apache.calcite.sql.parser.SqlParseException;
 import org.apache.calcite.sql.parser.SqlParser;
@@ -55,9 +57,18 @@ public final class QueryRuleExtractor {
 
   /**
    * Extraction output together with the canonical AST node index for {@link RuleValidationGate}.
+   *
+   * @param cases the {@code CASE} of each extracted group by its alias, for {@link
+   *     CaseExpressionWriter}
+   * @param tables the table behind each alias of the top-level {@code FROM}; an alias of a subquery
+   *     or common table expression maps to an empty name
    */
   public record ExtractionResult(
-      ExtractedSqlRules rules, Map<String, SqlNode> nodeIndex, SqlNode rootNode) {}
+      ExtractedSqlRules rules,
+      Map<String, SqlNode> nodeIndex,
+      SqlNode rootNode,
+      Map<String, SqlCase> cases,
+      Map<String, String> tables) {}
 
   /** Validates {@code rawSql} against {@code syncedTables} and extracts structured rules. */
   public static ExtractionResult extract(
@@ -78,6 +89,7 @@ public final class QueryRuleExtractor {
     nodeIndex.put(sourceHash, root);
 
     List<CaseRuleGroup> caseGroups = new ArrayList<>();
+    Map<String, SqlCase> cases = new LinkedHashMap<>();
     List<FilterRuleCandidate> filters = new ArrayList<>();
     List<JoinRuleCandidate> joins = new ArrayList<>();
     List<MetricFormulaCandidate> metrics = new ArrayList<>();
@@ -89,7 +101,9 @@ public final class QueryRuleExtractor {
       return new ExtractionResult(
           new ExtractedSqlRules(sourceHash, caseGroups, filters, joins, metrics, skipped),
           Map.copyOf(nodeIndex),
-          root);
+          root,
+          Map.of(),
+          Map.of());
     }
 
     Map<String, String> aliasToTable = new LinkedHashMap<>();
@@ -98,7 +112,7 @@ public final class QueryRuleExtractor {
     // 1. SELECT list: CASE WHEN groups and aggregate/ratio metric formulas.
     if (top.getSelectList() != null) {
       for (SqlNode item : top.getSelectList()) {
-        extractSelectItem(item, caseGroups, metrics, skipped, nodeIndex);
+        extractSelectItem(item, caseGroups, cases, metrics, skipped, nodeIndex);
       }
     }
 
@@ -113,7 +127,9 @@ public final class QueryRuleExtractor {
     return new ExtractionResult(
         new ExtractedSqlRules(sourceHash, caseGroups, filters, joins, metrics, skipped),
         Map.copyOf(nodeIndex),
-        root);
+        root,
+        Map.copyOf(cases),
+        physicalTables(root, top.getFrom(), aliasToTable));
   }
 
   /** Canonicalizes a SQL fragment by flattening whitespace, quotes, and keyword casing. */
@@ -142,6 +158,7 @@ public final class QueryRuleExtractor {
   private static void extractSelectItem(
       SqlNode item,
       List<CaseRuleGroup> caseGroups,
+      Map<String, SqlCase> cases,
       List<MetricFormulaCandidate> metrics,
       List<String> skipped,
       Map<String, SqlNode> nodeIndex) {
@@ -162,6 +179,7 @@ public final class QueryRuleExtractor {
       CaseRuleGroup group = buildCaseGroup(alias, sqlCase, nodeIndex);
       if (!group.branches().isEmpty()) {
         caseGroups.add(group);
+        cases.putIfAbsent(alias, sqlCase);
       }
       return;
     }
@@ -410,6 +428,34 @@ public final class QueryRuleExtractor {
       String full = String.join(".", tableId.names).toLowerCase(Locale.ROOT);
       String simple = tableId.names.get(tableId.names.size() - 1).toLowerCase(Locale.ROOT);
       out.put(simple, full);
+    }
+  }
+
+  /** 子查询和 CTE 的别名对应空名称，避免把它们的列当成同名物理表的列。 */
+  private static Map<String, String> physicalTables(
+      SqlNode root, @Nullable SqlNode from, Map<String, String> aliasToTable) {
+    Map<String, String> out = new LinkedHashMap<>(aliasToTable);
+    Set<String> derived = new HashSet<>();
+    SqlNode query = root instanceof SqlOrderBy ob ? ob.query : root;
+    if (query instanceof SqlWith with) {
+      for (SqlNode item : with.withList) {
+        derived.add(((SqlWithItem) item).name.getSimple().toLowerCase(Locale.ROOT));
+      }
+    }
+    out.replaceAll((alias, table) -> derived.contains(table) ? "" : table);
+    subqueryAliases(from, out);
+    return Map.copyOf(out);
+  }
+
+  private static void subqueryAliases(@Nullable SqlNode from, Map<String, String> out) {
+    if (from instanceof SqlJoin join) {
+      subqueryAliases(join.getLeft(), out);
+      subqueryAliases(join.getRight(), out);
+    } else if (from instanceof SqlBasicCall call
+        && call.getKind() == SqlKind.AS
+        && !(call.operand(0) instanceof SqlIdentifier)
+        && call.operand(1) instanceof SqlIdentifier alias) {
+      out.put(alias.getSimple().toLowerCase(Locale.ROOT), "");
     }
   }
 
