@@ -111,12 +111,10 @@ public final class CaliberTimeline {
     }
     List<String> branches = new ArrayList<>();
     for (TimePartitionBinding b : active) {
-      LocalDate from =
-          b.effectiveFrom() == null || b.effectiveFrom().isBefore(queryStart)
-              ? queryStart
-              : b.effectiveFrom();
-      LocalDate to =
-          b.effectiveTo() == null || b.effectiveTo().isAfter(queryEnd) ? queryEnd : b.effectiveTo();
+      LocalDate opens = b.effectiveFrom();
+      LocalDate closes = b.effectiveTo();
+      LocalDate from = opens == null || opens.isBefore(queryStart) ? queryStart : opens;
+      LocalDate to = closes == null || closes.isAfter(queryEnd) ? queryEnd : closes;
       branches.add(
           "SELECT * FROM "
               + b.targetTable()
