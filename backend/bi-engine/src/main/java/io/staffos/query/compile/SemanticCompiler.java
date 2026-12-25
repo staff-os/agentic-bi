@@ -384,7 +384,8 @@ public final class SemanticCompiler {
                                 .orElseThrow(() -> incompatible(ds, d.dim().key(), model));
                 MaskPattern mask = permissions.access(ds, f, scope);
                 if (mask != null) {
-                    masks.putIfAbsent(d.column(), mask);
+                    // 各数据集的取值合并在同一列，只能按最严的方式显示。
+                    masks.merge(d.column(), mask, MaskPattern::strictest);
                 }
             }
         }
