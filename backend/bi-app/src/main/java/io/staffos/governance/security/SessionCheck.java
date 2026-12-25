@@ -9,34 +9,34 @@ import org.springframework.security.oauth2.server.resource.InvalidBearerTokenExc
  * or resetting its password takes effect at once instead of when the token expires.
  */
 final class SessionCheck {
-  private final SecurityProperties props;
-  private final ObjectProvider<LocalAccountStore> accounts;
+    private final SecurityProperties props;
+    private final ObjectProvider<LocalAccountStore> accounts;
 
-  SessionCheck(SecurityProperties props, ObjectProvider<LocalAccountStore> accounts) {
-    this.props = props;
-    this.accounts = accounts;
-  }
-
-  /** The account behind a local session, as it is now. */
-  LocalAccount account(Jwt jwt) {
-    LocalAccountStore store = accounts.getIfAvailable();
-    if (!props.localAuthEnabled() || store == null) {
-      throw ended();
+    SessionCheck(SecurityProperties props, ObjectProvider<LocalAccountStore> accounts) {
+        this.props = props;
+        this.accounts = accounts;
     }
-    return store
-        .findByUsername(String.valueOf(jwt.getClaimAsString("tenant")), jwt.getSubject())
-        .filter(LocalAccount::enabled)
-        .filter(a -> a.sessionVersion() == SessionTokens.version(jwt))
-        .orElseThrow(SessionCheck::ended);
-  }
 
-  void requireSso() {
-    if (props.ssoClient() == null) {
-      throw ended();
+    /** The account behind a local session, as it is now. */
+    LocalAccount account(Jwt jwt) {
+        LocalAccountStore store = accounts.getIfAvailable();
+        if (!props.localAuthEnabled() || store == null) {
+            throw ended();
+        }
+        return store.findByUsername(
+                        String.valueOf(jwt.getClaimAsString("tenant")), jwt.getSubject())
+                .filter(LocalAccount::enabled)
+                .filter(a -> a.sessionVersion() == SessionTokens.version(jwt))
+                .orElseThrow(SessionCheck::ended);
     }
-  }
 
-  private static InvalidBearerTokenException ended() {
-    return new InvalidBearerTokenException("The session has ended");
-  }
+    void requireSso() {
+        if (props.ssoClient() == null) {
+            throw ended();
+        }
+    }
+
+    private static InvalidBearerTokenException ended() {
+        return new InvalidBearerTokenException("The session has ended");
+    }
 }

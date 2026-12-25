@@ -32,147 +32,147 @@ import org.jspecify.annotations.Nullable;
  * @param replaces 批准时被替换的口径版本，回滚后据此跳过不再使用的版本；部署目录和升级前的版本为空
  */
 public record MetricCaliber(
-    String id,
-    String metric,
-    int version,
-    String dataset,
-    @Nullable Aggregation aggregation,
-    @Nullable Aggregation numerator,
-    @Nullable Aggregation denominator,
-    List<FieldFilter> filters,
-    String timeField,
-    Additivity additivity,
-    String scenario,
-    @Nullable LocalDate effectiveFrom,
-    @Nullable LocalDate effectiveTo,
-    CaliberStatus status,
-    @Nullable String approver,
-    @Nullable String expression,
-    @Nullable String replaces) {
+        String id,
+        String metric,
+        int version,
+        String dataset,
+        @Nullable Aggregation aggregation,
+        @Nullable Aggregation numerator,
+        @Nullable Aggregation denominator,
+        List<FieldFilter> filters,
+        String timeField,
+        Additivity additivity,
+        String scenario,
+        @Nullable LocalDate effectiveFrom,
+        @Nullable LocalDate effectiveTo,
+        CaliberStatus status,
+        @Nullable String approver,
+        @Nullable String expression,
+        @Nullable String replaces) {
 
-  public MetricCaliber {
-    filters = io.staffos.common.Copies.list(filters);
-  }
+    public MetricCaliber {
+        filters = io.staffos.common.Copies.list(filters);
+    }
 
-  /** True for a composite metric's caliber. */
-  public boolean isComposite() {
-    return expression != null;
-  }
+    /** True for a composite metric's caliber. */
+    public boolean isComposite() {
+        return expression != null;
+    }
 
-  public boolean isRatio() {
-    return numerator != null && denominator != null;
-  }
+    public boolean isRatio() {
+        return numerator != null && denominator != null;
+    }
 
-  /** The same version with another status (and approver when one is given). */
-  public MetricCaliber withStatus(CaliberStatus next, @Nullable String by) {
-    return new MetricCaliber(
-        id,
-        metric,
-        version,
-        dataset,
-        aggregation,
-        numerator,
-        denominator,
-        filters,
-        timeField,
-        additivity,
-        scenario,
-        effectiveFrom,
-        effectiveTo,
-        next,
-        by == null ? approver : by,
-        expression,
-        replaces);
-  }
+    /** The same version with another status (and approver when one is given). */
+    public MetricCaliber withStatus(CaliberStatus next, @Nullable String by) {
+        return new MetricCaliber(
+                id,
+                metric,
+                version,
+                dataset,
+                aggregation,
+                numerator,
+                denominator,
+                filters,
+                timeField,
+                additivity,
+                scenario,
+                effectiveFrom,
+                effectiveTo,
+                next,
+                by == null ? approver : by,
+                expression,
+                replaces);
+    }
 
-  /** 同一版本，补上批准时确定的生效日期和被替换的版本。 */
-  public MetricCaliber effective(@Nullable LocalDate from, @Nullable String replaced) {
-    return new MetricCaliber(
-        id,
-        metric,
-        version,
-        dataset,
-        aggregation,
-        numerator,
-        denominator,
-        filters,
-        timeField,
-        additivity,
-        scenario,
-        from,
-        effectiveTo,
-        status,
-        approver,
-        expression,
-        replaced);
-  }
+    /** 同一版本，补上批准时确定的生效日期和被替换的版本。 */
+    public MetricCaliber effective(@Nullable LocalDate from, @Nullable String replaced) {
+        return new MetricCaliber(
+                id,
+                metric,
+                version,
+                dataset,
+                aggregation,
+                numerator,
+                denominator,
+                filters,
+                timeField,
+                additivity,
+                scenario,
+                from,
+                effectiveTo,
+                status,
+                approver,
+                expression,
+                replaced);
+    }
 
-  /** A new draft version derived from this one with different filters. */
-  public MetricCaliber nextDraft(int nextVersion, List<FieldFilter> nextFilters, String why) {
-    return new MetricCaliber(
-        metric + "@v" + nextVersion,
-        metric,
-        nextVersion,
-        dataset,
-        aggregation,
-        numerator,
-        denominator,
-        nextFilters,
-        timeField,
-        additivity,
-        why,
-        null,
-        null,
-        CaliberStatus.DRAFT,
-        null,
-        expression,
-        null);
-  }
+    /** A new draft version derived from this one with different filters. */
+    public MetricCaliber nextDraft(int nextVersion, List<FieldFilter> nextFilters, String why) {
+        return new MetricCaliber(
+                metric + "@v" + nextVersion,
+                metric,
+                nextVersion,
+                dataset,
+                aggregation,
+                numerator,
+                denominator,
+                nextFilters,
+                timeField,
+                additivity,
+                why,
+                null,
+                null,
+                CaliberStatus.DRAFT,
+                null,
+                expression,
+                null);
+    }
 
-  /**
-   * This version renumbered as another version of the same metric, with a new status. Used when a
-   * stored change is applied to the semantic layer.
-   */
-  public MetricCaliber asVersion(int nextVersion, CaliberStatus nextStatus, String why) {
-    return new MetricCaliber(
-        metric + "@v" + nextVersion,
-        metric,
-        nextVersion,
-        dataset,
-        aggregation,
-        numerator,
-        denominator,
-        filters,
-        timeField,
-        additivity,
-        why,
-        effectiveFrom,
-        effectiveTo,
-        nextStatus,
-        approver,
-        expression,
-        replaces);
-  }
+    /**
+     * This version renumbered as another version of the same metric, with a new status. Used when a
+     * stored change is applied to the semantic layer.
+     */
+    public MetricCaliber asVersion(int nextVersion, CaliberStatus nextStatus, String why) {
+        return new MetricCaliber(
+                metric + "@v" + nextVersion,
+                metric,
+                nextVersion,
+                dataset,
+                aggregation,
+                numerator,
+                denominator,
+                filters,
+                timeField,
+                additivity,
+                why,
+                effectiveFrom,
+                effectiveTo,
+                nextStatus,
+                approver,
+                expression,
+                replaces);
+    }
 
-  /**
-   * Content identity used by the conflict arbiter: everything except status, approver and effective
-   * dates.
-   */
-  public String contentSignature() {
-    return dataset
-        + "|"
-        + aggregation
-        + "|"
-        + numerator
-        + "|"
-        + denominator
-        + "|"
-        + filters
-        + "|"
-        + timeField
-        + "|"
-        + additivity
-        + "|"
-        + expression;
-  }
+    /**
+     * Content identity used by the conflict arbiter: everything except status, approver and effective
+     * dates.
+     */
+    public String contentSignature() {
+        return dataset
+                + "|"
+                + aggregation
+                + "|"
+                + numerator
+                + "|"
+                + denominator
+                + "|"
+                + filters
+                + "|"
+                + timeField
+                + "|"
+                + additivity
+                + "|"
+                + expression;
+    }
 }

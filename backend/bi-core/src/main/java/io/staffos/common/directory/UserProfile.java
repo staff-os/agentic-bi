@@ -17,19 +17,19 @@ import org.jspecify.annotations.Nullable;
  */
 public record UserProfile(Scope scope, String name, @Nullable String email, Instant seenAt) {
 
-  /** Profiles older than this no longer stand for the user's permissions. */
-  public static final Duration MAX_AGE = Duration.ofDays(30);
+    /** Profiles older than this no longer stand for the user's permissions. */
+    public static final Duration MAX_AGE = Duration.ofDays(30);
 
-  public String tenant() {
-    return scope.tenant();
-  }
+    public String tenant() {
+        return scope.tenant();
+    }
 
-  public String userId() {
-    return scope.userId();
-  }
+    public String userId() {
+        return scope.userId();
+    }
 
-  /** Whether the recorded permissions are too old to act on. */
-  public boolean stale(Instant now) {
-    return seenAt.plus(MAX_AGE).isBefore(now);
-  }
+    /** Whether the recorded permissions are too old to act on. */
+    public boolean stale(Instant now) {
+        return seenAt.plus(MAX_AGE).isBefore(now);
+    }
 }

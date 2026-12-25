@@ -16,31 +16,31 @@ import org.jspecify.annotations.Nullable;
  * @param error why it could not be completed; null when it was
  */
 public record QualityResult(
-    Instant checkedAt,
-    @Nullable LocalDate day,
-    long rows,
-    List<Finding> findings,
-    List<String> failing,
-    @Nullable String error) {
-  public QualityResult {
-    findings = io.staffos.common.Copies.list(findings);
-    failing = io.staffos.common.Copies.list(failing);
-  }
+        Instant checkedAt,
+        @Nullable LocalDate day,
+        long rows,
+        List<Finding> findings,
+        List<String> failing,
+        @Nullable String error) {
+    public QualityResult {
+        findings = io.staffos.common.Copies.list(findings);
+        failing = io.staffos.common.Copies.list(failing);
+    }
 
-  /** How a check ended. */
-  public enum Outcome {
-    PASS,
-    FAIL,
-    /** There was not enough data to tell. */
-    UNKNOWN
-  }
+    /** How a check ended. */
+    public enum Outcome {
+        PASS,
+        FAIL,
+        /** There was not enough data to tell. */
+        UNKNOWN
+    }
 
-  /**
-   * One check.
-   *
-   * @param id stable id: null:field, keys or rows
-   * @param name what was checked
-   * @param detail what was found, in words
-   */
-  public record Finding(String id, String name, Outcome outcome, String detail) {}
+    /**
+     * One check.
+     *
+     * @param id stable id: null:field, keys or rows
+     * @param name what was checked
+     * @param detail what was found, in words
+     */
+    public record Finding(String id, String name, Outcome outcome, String detail) {}
 }

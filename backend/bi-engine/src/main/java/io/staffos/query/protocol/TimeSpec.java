@@ -21,82 +21,82 @@ import org.jspecify.annotations.Nullable;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record TimeSpec(
-    @Nullable String field,
-    @Nullable String grain,
-    @Nullable TimeRange range,
-    List<String> compare,
-    @Nullable String timezone,
-    @Nullable String calendar,
-    @Nullable String days) {
+        @Nullable String field,
+        @Nullable String grain,
+        @Nullable TimeRange range,
+        List<String> compare,
+        @Nullable String timezone,
+        @Nullable String calendar,
+        @Nullable String days) {
 
-  /** Period over period: the adjoining period of the same length, the 环比 of a rolling range. */
-  public static final String POP = "pop";
+    /** Period over period: the adjoining period of the same length, the 环比 of a rolling range. */
+    public static final String POP = "pop";
 
-  /** Days worked, make-up weekends included. */
-  public static final String WORKDAY = "workday";
+    /** Days worked, make-up weekends included. */
+    public static final String WORKDAY = "workday";
 
-  /** Days not worked: public holidays and ordinary weekends. */
-  public static final String OFFDAY = "offday";
+    /** Days not worked: public holidays and ordinary weekends. */
+    public static final String OFFDAY = "offday";
 
-  /** Announced public holidays only. */
-  public static final String HOLIDAY = "holiday";
+    /** Announced public holidays only. */
+    public static final String HOLIDAY = "holiday";
 
-  public TimeSpec {
-    compare = io.staffos.common.Copies.list(compare);
-  }
-
-  /** Every day of the range. */
-  public TimeSpec(
-      @Nullable String field,
-      @Nullable String grain,
-      @Nullable TimeRange range,
-      List<String> compare,
-      @Nullable String timezone,
-      @Nullable String calendar) {
-    this(field, grain, range, compare, timezone, calendar, null);
-  }
-
-  /**
-   * A relative range ({@code relative}, optional {@code n}) or an absolute one ({@code start},
-   * {@code end}).
-   *
-   * @param relative e.g. last_n_weeks, this_month, ytd
-   * @param n count for last_n_* ranges
-   * @param start absolute start, inclusive
-   * @param end absolute end, inclusive
-   * @param lastYear the same holiday a year earlier, which a holiday is compared with; its dates
-   *     move, so shifting by a year would miss it
-   */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record TimeRange(
-      @Nullable String relative,
-      @Nullable Integer n,
-      @Nullable LocalDate start,
-      @Nullable LocalDate end,
-      @JsonProperty("last_year") @Nullable Span lastYear) {
-
-    public TimeRange(
-        @Nullable String relative,
-        @Nullable Integer n,
-        @Nullable LocalDate start,
-        @Nullable LocalDate end) {
-      this(relative, n, start, end, null);
+    public TimeSpec {
+        compare = io.staffos.common.Copies.list(compare);
     }
 
-    public static TimeRange relative(String name, @Nullable Integer n) {
-      return new TimeRange(name, n, null, null);
+    /** Every day of the range. */
+    public TimeSpec(
+            @Nullable String field,
+            @Nullable String grain,
+            @Nullable TimeRange range,
+            List<String> compare,
+            @Nullable String timezone,
+            @Nullable String calendar) {
+        this(field, grain, range, compare, timezone, calendar, null);
     }
 
-    public static TimeRange absolute(LocalDate start, LocalDate end) {
-      return new TimeRange(null, null, start, end);
-    }
-  }
+    /**
+     * A relative range ({@code relative}, optional {@code n}) or an absolute one ({@code start},
+     * {@code end}).
+     *
+     * @param relative e.g. last_n_weeks, this_month, ytd
+     * @param n count for last_n_* ranges
+     * @param start absolute start, inclusive
+     * @param end absolute end, inclusive
+     * @param lastYear the same holiday a year earlier, which a holiday is compared with; its dates
+     *     move, so shifting by a year would miss it
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record TimeRange(
+            @Nullable String relative,
+            @Nullable Integer n,
+            @Nullable LocalDate start,
+            @Nullable LocalDate end,
+            @JsonProperty("last_year") @Nullable Span lastYear) {
 
-  /**
-   * A run of days.
-   *
-   * @param start first day, inclusive
-   * @param end last day, inclusive
-   */
-  public record Span(LocalDate start, LocalDate end) {}
+        public TimeRange(
+                @Nullable String relative,
+                @Nullable Integer n,
+                @Nullable LocalDate start,
+                @Nullable LocalDate end) {
+            this(relative, n, start, end, null);
+        }
+
+        public static TimeRange relative(String name, @Nullable Integer n) {
+            return new TimeRange(name, n, null, null);
+        }
+
+        public static TimeRange absolute(LocalDate start, LocalDate end) {
+            return new TimeRange(null, null, start, end);
+        }
+    }
+
+    /**
+     * A run of days.
+     *
+     * @param start first day, inclusive
+     * @param end last day, inclusive
+     */
+    public record Span(LocalDate start, LocalDate end) {}
 }

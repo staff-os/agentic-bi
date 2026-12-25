@@ -13,19 +13,19 @@ import org.jspecify.annotations.Nullable;
  * @param label human-readable version label shown in lineage and SQL comments
  */
 public record TimePartitionBinding(
-    String targetTable,
-    @Nullable LocalDate effectiveFrom,
-    @Nullable LocalDate effectiveTo,
-    @Nullable String label) {
+        String targetTable,
+        @Nullable LocalDate effectiveFrom,
+        @Nullable LocalDate effectiveTo,
+        @Nullable String label) {
 
-  /** Returns true when this binding overlaps {@code [start, end]}. */
-  public boolean overlaps(LocalDate start, LocalDate end) {
-    if (effectiveFrom != null && end.isBefore(effectiveFrom)) {
-      return false;
+    /** Returns true when this binding overlaps {@code [start, end]}. */
+    public boolean overlaps(LocalDate start, LocalDate end) {
+        if (effectiveFrom != null && end.isBefore(effectiveFrom)) {
+            return false;
+        }
+        if (effectiveTo != null && start.isAfter(effectiveTo)) {
+            return false;
+        }
+        return true;
     }
-    if (effectiveTo != null && start.isAfter(effectiveTo)) {
-      return false;
-    }
-    return true;
-  }
 }

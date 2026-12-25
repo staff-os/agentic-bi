@@ -35,40 +35,40 @@ import org.jspecify.annotations.Nullable;
  * @param maskedFields display names of columns masked for the caller
  */
 public record CompiledQuery(
-    SemanticQuery query,
-    String dataSource,
-    Dialect dialect,
-    String sql,
-    List<Object> params,
-    List<OutputColumn> columns,
-    List<String> calibers,
-    List<String> datasets,
-    @Nullable ResolvedTime resolvedTime,
-    int limit,
-    boolean hasTotalRow,
-    List<String> warnings,
-    String fingerprint,
-    String sqlHash,
-    String aclFingerprint,
-    long modelVersion,
-    Map<String, MaskPattern> masks,
-    Map<String, Map<String, String>> labels,
-    List<Lineage.MetricTrace> metricTraces,
-    List<Lineage.FieldTrace> fieldTraces,
-    List<String> rowFilters,
-    List<String> maskedFields) {
+        SemanticQuery query,
+        String dataSource,
+        Dialect dialect,
+        String sql,
+        List<Object> params,
+        List<OutputColumn> columns,
+        List<String> calibers,
+        List<String> datasets,
+        @Nullable ResolvedTime resolvedTime,
+        int limit,
+        boolean hasTotalRow,
+        List<String> warnings,
+        String fingerprint,
+        String sqlHash,
+        String aclFingerprint,
+        long modelVersion,
+        Map<String, MaskPattern> masks,
+        Map<String, Map<String, String>> labels,
+        List<Lineage.MetricTrace> metricTraces,
+        List<Lineage.FieldTrace> fieldTraces,
+        List<String> rowFilters,
+        List<String> maskedFields) {
 
-  public CompiledQuery {
-    params = List.copyOf(params);
-    columns = List.copyOf(columns);
-    calibers = List.copyOf(calibers);
-    datasets = List.copyOf(datasets);
-    warnings = List.copyOf(warnings);
-    masks = Map.copyOf(masks);
-    labels = Map.copyOf(labels);
-    metricTraces = metricTraces == null ? List.of() : List.copyOf(metricTraces);
-    fieldTraces = fieldTraces == null ? List.of() : List.copyOf(fieldTraces);
-    rowFilters = rowFilters == null ? List.of() : List.copyOf(rowFilters);
-    maskedFields = maskedFields == null ? List.of() : List.copyOf(maskedFields);
-  }
+    public CompiledQuery {
+        params = List.copyOf(params);
+        columns = List.copyOf(columns);
+        calibers = List.copyOf(calibers);
+        datasets = List.copyOf(datasets);
+        warnings = List.copyOf(warnings);
+        masks = Map.copyOf(masks);
+        labels = Map.copyOf(labels);
+        metricTraces = metricTraces == null ? List.of() : List.copyOf(metricTraces);
+        fieldTraces = fieldTraces == null ? List.of() : List.copyOf(fieldTraces);
+        rowFilters = rowFilters == null ? List.of() : List.copyOf(rowFilters);
+        maskedFields = maskedFields == null ? List.of() : List.copyOf(maskedFields);
+    }
 }

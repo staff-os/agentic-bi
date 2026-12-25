@@ -18,41 +18,43 @@ import java.util.Map;
  * @param removeNodes nodes to drop
  */
 public record PlanEdits(List<String> addDimensions, List<String> removeNodes) {
-  public static final PlanEdits NONE = new PlanEdits(List.of(), List.of());
+    public static final PlanEdits NONE = new PlanEdits(List.of(), List.of());
 
-  public PlanEdits {
-    addDimensions = io.staffos.common.Copies.list(addDimensions);
-    removeNodes = io.staffos.common.Copies.list(removeNodes);
-  }
+    public PlanEdits {
+        addDimensions = io.staffos.common.Copies.list(addDimensions);
+        removeNodes = io.staffos.common.Copies.list(removeNodes);
+    }
 
-  TaskGraph apply(String planId, TaskGraph graph, SemanticModel model) {
-    TaskGraph g = new TaskGraph(planId, graph.skill(), graph.nodes());
-    for (String nodeId : removeNodes()) {
-      g.remove(nodeId);
+    TaskGraph apply(String planId, TaskGraph graph, SemanticModel model) {
+        TaskGraph g = new TaskGraph(planId, graph.skill(), graph.nodes());
+        for (String nodeId : removeNodes()) {
+            g.remove(nodeId);
+        }
+        for (String dim : addDimensions()) {
+            TaskNode template =
+                    g.nodes().stream()
+                            .filter(n -> "dimension_drilldown".equals(n.tool()))
+                            .findFirst()
+                            .orElseThrow(() ->
+                                    new BiException(
+                                            ErrorCode.INVALID_QUERY,
+                                            "This plan has no drill-down step"));
+            String label = model.dimension(dim).map(Dimension::name).orElse(dim);
+            Map<String, Object> params = new LinkedHashMap<>(template.params());
+            params.put("dimension", dim);
+            TaskNode node =
+                    new TaskNode(
+                            template.step() + ":" + dim,
+                            template.step(),
+                            "按 " + label + " 拆解变化",
+                            template.tool(),
+                            params,
+                            template.dependsOn(),
+                            NodeStatus.TODO,
+                            null,
+                            null);
+            g.add(node, template.id());
+        }
+        return g;
     }
-    for (String dim : addDimensions()) {
-      TaskNode template =
-          g.nodes().stream()
-              .filter(n -> "dimension_drilldown".equals(n.tool()))
-              .findFirst()
-              .orElseThrow(() ->
-                  new BiException(ErrorCode.INVALID_QUERY, "This plan has no drill-down step"));
-      String label = model.dimension(dim).map(Dimension::name).orElse(dim);
-      Map<String, Object> params = new LinkedHashMap<>(template.params());
-      params.put("dimension", dim);
-      TaskNode node =
-          new TaskNode(
-              template.step() + ":" + dim,
-              template.step(),
-              "按 " + label + " 拆解变化",
-              template.tool(),
-              params,
-              template.dependsOn(),
-              NodeStatus.TODO,
-              null,
-              null);
-      g.add(node, template.id());
-    }
-    return g;
-  }
 }

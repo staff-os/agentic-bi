@@ -7,14 +7,14 @@ import org.jspecify.annotations.Nullable;
 
 /** Feedback on answers, one per answer. */
 public interface AnswerFeedbackStore {
-  Optional<AnswerFeedback> find(String sessionId, long seq);
+    Optional<AnswerFeedback> find(String sessionId, long seq);
 
-  /** Inserts or replaces the feedback on that answer. */
-  void save(AnswerFeedback feedback);
+    /** Inserts or replaces the feedback on that answer. */
+    void save(AnswerFeedback feedback);
 
-  /** A tenant's feedback changed since a time, latest first; all ratings when rating is null. */
-  List<AnswerFeedback> recent(String tenant, @Nullable String rating, Instant since, int limit);
+    /** A tenant's feedback changed since a time, latest first; all ratings when rating is null. */
+    List<AnswerFeedback> recent(String tenant, @Nullable String rating, Instant since, int limit);
 
-  /** Drops feedback last changed before a time. */
-  void purgeBefore(Instant time);
+    /** Drops feedback last changed before a time. */
+    void purgeBefore(Instant time);
 }

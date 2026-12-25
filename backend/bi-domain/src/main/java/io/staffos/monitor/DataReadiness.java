@@ -8,24 +8,24 @@ import org.jspecify.annotations.Nullable;
 @FunctionalInterface
 public interface DataReadiness {
 
-  /** Everything always counts as ready and nothing is known about dates. */
-  DataReadiness ALWAYS = (tenant, metrics, through) -> Check.READY;
+    /** Everything always counts as ready and nothing is known about dates. */
+    DataReadiness ALWAYS = (tenant, metrics, through) -> Check.READY;
 
-  /**
-   * The outcome of a check.
-   *
-   * @param ready the data is there
-   * @param reason what is missing; empty when ready
-   * @param latest the earliest latest date among the datasets read, when known
-   */
-  record Check(boolean ready, String reason, @Nullable LocalDate latest) {
-    static final Check READY = new Check(true, "", null);
-  }
+    /**
+     * The outcome of a check.
+     *
+     * @param ready the data is there
+     * @param reason what is missing; empty when ready
+     * @param latest the earliest latest date among the datasets read, when known
+     */
+    record Check(boolean ready, String reason, @Nullable LocalDate latest) {
+        static final Check READY = new Check(true, "", null);
+    }
 
-  /**
-   * Checks the datasets behind the metrics.
-   *
-   * @param through the last day the send reports on, when it needs data through that day
-   */
-  Check check(String tenant, List<String> metrics, @Nullable LocalDate through);
+    /**
+     * Checks the datasets behind the metrics.
+     *
+     * @param through the last day the send reports on, when it needs data through that day
+     */
+    Check check(String tenant, List<String> metrics, @Nullable LocalDate through);
 }

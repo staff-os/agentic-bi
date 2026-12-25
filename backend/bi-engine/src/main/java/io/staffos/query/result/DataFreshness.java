@@ -15,15 +15,15 @@ import org.jspecify.annotations.Nullable;
  * @param latestAt latest hour found, for datasets that are updated hourly; null for the others
  */
 public record DataFreshness(
-    String dataset,
-    String name,
-    @Nullable LocalDate latest,
-    String status,
-    @Nullable String note,
-    @Nullable LocalDateTime latestAt) {
+        String dataset,
+        String name,
+        @Nullable LocalDate latest,
+        String status,
+        @Nullable String note,
+        @Nullable LocalDateTime latestAt) {
 
-  /** The data is behind its declared update time. */
-  public boolean late() {
-    return "LATE".equals(status);
-  }
+    /** The data is behind its declared update time. */
+    public boolean late() {
+        return "LATE".equals(status);
+    }
 }

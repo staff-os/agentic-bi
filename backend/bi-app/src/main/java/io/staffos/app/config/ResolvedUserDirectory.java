@@ -12,38 +12,38 @@ import java.util.Optional;
  */
 final class ResolvedUserDirectory implements UserDirectory {
 
-  /**
-   * Hands the resolved directory to configuration that must not see it as a second {@link
-   * UserDirectory} bean (the recorded one stays the only bean of that type).
-   *
-   * @param directory the recorded directory with grants applied
-   */
-  record Holder(UserDirectory directory) {}
+    /**
+     * Hands the resolved directory to configuration that must not see it as a second {@link
+     * UserDirectory} bean (the recorded one stays the only bean of that type).
+     *
+     * @param directory the recorded directory with grants applied
+     */
+    record Holder(UserDirectory directory) {}
 
-  private final UserDirectory recorded;
-  private final ScopeResolver grants;
+    private final UserDirectory recorded;
+    private final ScopeResolver grants;
 
-  ResolvedUserDirectory(UserDirectory recorded, ScopeResolver grants) {
-    this.recorded = recorded;
-    this.grants = grants;
-  }
+    ResolvedUserDirectory(UserDirectory recorded, ScopeResolver grants) {
+        this.recorded = recorded;
+        this.grants = grants;
+    }
 
-  @Override
-  public void record(UserProfile profile) {
-    recorded.record(profile);
-  }
+    @Override
+    public void record(UserProfile profile) {
+        recorded.record(profile);
+    }
 
-  @Override
-  public Optional<UserProfile> find(String tenant, String userId) {
-    return recorded.find(tenant, userId).map(this::resolved);
-  }
+    @Override
+    public Optional<UserProfile> find(String tenant, String userId) {
+        return recorded.find(tenant, userId).map(this::resolved);
+    }
 
-  @Override
-  public List<UserProfile> list(String tenant) {
-    return recorded.list(tenant).stream().map(this::resolved).toList();
-  }
+    @Override
+    public List<UserProfile> list(String tenant) {
+        return recorded.list(tenant).stream().map(this::resolved).toList();
+    }
 
-  private UserProfile resolved(UserProfile p) {
-    return new UserProfile(grants.resolve(p.scope()), p.name(), p.email(), p.seenAt());
-  }
+    private UserProfile resolved(UserProfile p) {
+        return new UserProfile(grants.resolve(p.scope()), p.name(), p.email(), p.seenAt());
+    }
 }

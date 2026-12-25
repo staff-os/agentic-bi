@@ -26,83 +26,83 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/questions")
 public class VerifiedQuestionController {
-  private final VerifiedQuestionService verified;
+    private final VerifiedQuestionService verified;
 
-  public VerifiedQuestionController(VerifiedQuestionService verified) {
-    this.verified = verified;
-  }
+    public VerifiedQuestionController(VerifiedQuestionService verified) {
+        this.verified = verified;
+    }
 
-  /**
-   * A corrected question to try.
-   *
-   * @param question the question as it should have been asked
-   */
-  public record CorrectionRequest(@NotBlank @Size(max = 200) String question) {}
+    /**
+     * A corrected question to try.
+     *
+     * @param question the question as it should have been asked
+     */
+    public record CorrectionRequest(@NotBlank @Size(max = 200) String question) {}
 
-  /**
-   * A checked trial to publish.
-   *
-   * @param question the corrected question
-   * @param query the query the trial returned, unchanged
-   * @param modelVersion the model version the trial returned
-   * @param wordings corrected, original or both
-   */
-  public record PublishVerifiedRequest(
-      @NotBlank @Size(max = 200) String question,
-      @NotBlank @Size(max = 8000) String query,
-      long modelVersion,
-      @NotEmpty @Size(max = 2) List<@NotBlank String> wordings) {}
+    /**
+     * A checked trial to publish.
+     *
+     * @param question the corrected question
+     * @param query the query the trial returned, unchanged
+     * @param modelVersion the model version the trial returned
+     * @param wordings corrected, original or both
+     */
+    public record PublishVerifiedRequest(
+            @NotBlank @Size(max = 200) String question,
+            @NotBlank @Size(max = 8000) String query,
+            long modelVersion,
+            @NotEmpty @Size(max = 2) List<@NotBlank String> wordings) {}
 
-  /**
-   * Confirms a reviewed entry.
-   *
-   * @param modelVersion the model version the review returned
-   */
-  public record ConfirmVerifiedRequest(long modelVersion) {}
+    /**
+     * Confirms a reviewed entry.
+     *
+     * @param modelVersion the model version the review returned
+     */
+    public record ConfirmVerifiedRequest(long modelVersion) {}
 
-  @GetMapping("/verified")
-  public List<VerifiedQuestion> listVerified() {
-    return verified.list(CurrentScope.get());
-  }
+    @GetMapping("/verified")
+    public List<VerifiedQuestion> listVerified() {
+        return verified.list(CurrentScope.get());
+    }
 
-  @Audited("question.verified.preview")
-  @PostMapping("/feedback/{sessionId}/{seq}/verified/preview")
-  public VerifiedTrial preview(
-      @PathVariable String sessionId,
-      @PathVariable long seq,
-      @RequestBody @Valid CorrectionRequest req) {
-    return verified.preview(CurrentScope.get(), sessionId, seq, req.question());
-  }
+    @Audited("question.verified.preview")
+    @PostMapping("/feedback/{sessionId}/{seq}/verified/preview")
+    public VerifiedTrial preview(
+            @PathVariable String sessionId,
+            @PathVariable long seq,
+            @RequestBody @Valid CorrectionRequest req) {
+        return verified.preview(CurrentScope.get(), sessionId, seq, req.question());
+    }
 
-  @Audited("question.verified.publish")
-  @PostMapping("/feedback/{sessionId}/{seq}/verified")
-  public List<VerifiedQuestion> publish(
-      @PathVariable String sessionId,
-      @PathVariable long seq,
-      @RequestBody @Valid PublishVerifiedRequest req) {
-    return verified.publish(
-        CurrentScope.get(),
-        sessionId,
-        seq,
-        new VerifiedDraft(req.question(), req.query(), req.modelVersion(), req.wordings()));
-  }
+    @Audited("question.verified.publish")
+    @PostMapping("/feedback/{sessionId}/{seq}/verified")
+    public List<VerifiedQuestion> publish(
+            @PathVariable String sessionId,
+            @PathVariable long seq,
+            @RequestBody @Valid PublishVerifiedRequest req) {
+        return verified.publish(
+                CurrentScope.get(),
+                sessionId,
+                seq,
+                new VerifiedDraft(req.question(), req.query(), req.modelVersion(), req.wordings()));
+    }
 
-  @Audited("question.verified.review")
-  @PostMapping("/verified/{id}/review")
-  public VerifiedTrial reviewVerified(@PathVariable String id) {
-    return verified.review(CurrentScope.get(), id);
-  }
+    @Audited("question.verified.review")
+    @PostMapping("/verified/{id}/review")
+    public VerifiedTrial reviewVerified(@PathVariable String id) {
+        return verified.review(CurrentScope.get(), id);
+    }
 
-  @Audited("question.verified.confirm")
-  @PostMapping("/verified/{id}/confirm")
-  public VerifiedQuestion confirmVerified(
-      @PathVariable String id, @RequestBody @Valid ConfirmVerifiedRequest req) {
-    return verified.confirm(CurrentScope.get(), id, req.modelVersion());
-  }
+    @Audited("question.verified.confirm")
+    @PostMapping("/verified/{id}/confirm")
+    public VerifiedQuestion confirmVerified(
+            @PathVariable String id, @RequestBody @Valid ConfirmVerifiedRequest req) {
+        return verified.confirm(CurrentScope.get(), id, req.modelVersion());
+    }
 
-  @Audited("question.verified.disable")
-  @PostMapping("/verified/{id}/disable")
-  public VerifiedQuestion disable(@PathVariable String id) {
-    return verified.disable(CurrentScope.get(), id);
-  }
+    @Audited("question.verified.disable")
+    @PostMapping("/verified/{id}/disable")
+    public VerifiedQuestion disable(@PathVariable String id) {
+        return verified.disable(CurrentScope.get(), id);
+    }
 }

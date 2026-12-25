@@ -24,80 +24,80 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/semantic")
 public class HintGovernanceController {
-  private final HintGovernance governance;
+    private final HintGovernance governance;
 
-  private final HintRuntime runtime;
+    private final HintRuntime runtime;
 
-  public HintGovernanceController(HintGovernance governance, HintRuntime runtime) {
-    this.governance = governance;
-    this.runtime = runtime;
-  }
+    public HintGovernanceController(HintGovernance governance, HintRuntime runtime) {
+        this.governance = governance;
+        this.runtime = runtime;
+    }
 
-  @Audited("hint.mode")
-  @PutMapping("/hint-mode")
-  public HintRuntime.Setting changeHintMode(@RequestBody HintRuntime.Change request) {
-    return runtime.update(CurrentScope.get(), request);
-  }
+    @Audited("hint.mode")
+    @PutMapping("/hint-mode")
+    public HintRuntime.Setting changeHintMode(@RequestBody HintRuntime.Change request) {
+        return runtime.update(CurrentScope.get(), request);
+    }
 
-  @Audited("hint.rollback")
-  @PostMapping("/hint-mode/rollback")
-  public HintRuntime.Setting rollbackHintMode(@RequestParam long revision) {
-    return runtime.rollback(CurrentScope.get(), revision);
-  }
+    @Audited("hint.rollback")
+    @PostMapping("/hint-mode/rollback")
+    public HintRuntime.Setting rollbackHintMode(@RequestParam long revision) {
+        return runtime.rollback(CurrentScope.get(), revision);
+    }
 
-  @GetMapping("/hint-proposals")
-  public Workspace hintWorkspace() {
-    return governance.workspace(CurrentScope.get());
-  }
+    @GetMapping("/hint-proposals")
+    public Workspace hintWorkspace() {
+        return governance.workspace(CurrentScope.get());
+    }
 
-  @GetMapping("/hint-proposals/{id}")
-  public Proposal hintProposal(@PathVariable String id) {
-    return governance.detail(CurrentScope.get(), id);
-  }
+    @GetMapping("/hint-proposals/{id}")
+    public Proposal hintProposal(@PathVariable String id) {
+        return governance.detail(CurrentScope.get(), id);
+    }
 
-  @Audited("hint.create")
-  @PostMapping("/hint-proposals")
-  public Proposal createHint(@RequestBody DraftRequest request) {
-    return governance.save(CurrentScope.get(), null, request);
-  }
+    @Audited("hint.create")
+    @PostMapping("/hint-proposals")
+    public Proposal createHint(@RequestBody DraftRequest request) {
+        return governance.save(CurrentScope.get(), null, request);
+    }
 
-  @Audited("hint.edit")
-  @PutMapping("/hint-proposals/{id}")
-  public Proposal editHint(@PathVariable String id, @RequestBody DraftRequest request) {
-    return governance.save(CurrentScope.get(), id, request);
-  }
+    @Audited("hint.edit")
+    @PutMapping("/hint-proposals/{id}")
+    public Proposal editHint(@PathVariable String id, @RequestBody DraftRequest request) {
+        return governance.save(CurrentScope.get(), id, request);
+    }
 
-  @Audited("hint.evaluate")
-  @PostMapping("/hint-proposals/{id}/evaluate")
-  public HintReplay evaluateHint(@PathVariable String id, @RequestParam long generation) {
-    return governance.evaluate(CurrentScope.get(), id, generation);
-  }
+    @Audited("hint.evaluate")
+    @PostMapping("/hint-proposals/{id}/evaluate")
+    public HintReplay evaluateHint(@PathVariable String id, @RequestParam long generation) {
+        return governance.evaluate(CurrentScope.get(), id, generation);
+    }
 
-  @GetMapping("/hint-runs/{id}")
-  public HintReplay hintReplay(@PathVariable String id) {
-    return governance.run(CurrentScope.get(), id);
-  }
+    @GetMapping("/hint-runs/{id}")
+    public HintReplay hintReplay(@PathVariable String id) {
+        return governance.run(CurrentScope.get(), id);
+    }
 
-  @Audited("hint.publish")
-  @PostMapping("/hint-proposals/{id}/publish")
-  public Proposal publishHint(@PathVariable String id, @RequestBody HintReviewRequest request) {
-    return governance.review(CurrentScope.get(), id, request, true);
-  }
+    @Audited("hint.publish")
+    @PostMapping("/hint-proposals/{id}/publish")
+    public Proposal publishHint(@PathVariable String id, @RequestBody HintReviewRequest request) {
+        return governance.review(CurrentScope.get(), id, request, true);
+    }
 
-  @Audited("hint.reject")
-  @PostMapping("/hint-proposals/{id}/reject")
-  public Proposal rejectHint(@PathVariable String id, @RequestBody HintReviewRequest request) {
-    return governance.review(CurrentScope.get(), id, request, false);
-  }
+    @Audited("hint.reject")
+    @PostMapping("/hint-proposals/{id}/reject")
+    public Proposal rejectHint(@PathVariable String id, @RequestBody HintReviewRequest request) {
+        return governance.review(CurrentScope.get(), id, request, false);
+    }
 
-  @GetMapping("/hint-releases/{version}")
-  public Release hintRelease(@PathVariable long version) {
-    return governance.version(CurrentScope.get(), version);
-  }
+    @GetMapping("/hint-releases/{version}")
+    public Release hintRelease(@PathVariable long version) {
+        return governance.version(CurrentScope.get(), version);
+    }
 
-  @Audited("hint.restore")
-  @PostMapping("/hint-releases/{version}/restore")
-  public Proposal restoreHint(@PathVariable long version, @RequestBody RestoreRequest request) {
-    return governance.restore(CurrentScope.get(), version, request);
-  }
+    @Audited("hint.restore")
+    @PostMapping("/hint-releases/{version}/restore")
+    public Proposal restoreHint(@PathVariable long version, @RequestBody RestoreRequest request) {
+        return governance.restore(CurrentScope.get(), version, request);
+    }
 }

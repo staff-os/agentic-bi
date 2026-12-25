@@ -13,8 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param reason why, for a rollback
  */
 public record DefaultPointer(
-    String metric,
-    String caliberId,
-    String changedBy,
-    Instant changedAt,
-    @Nullable String reason) {}
+        String metric,
+        String caliberId,
+        String changedBy,
+        Instant changedAt,
+        @Nullable String reason) {}

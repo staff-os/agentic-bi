@@ -12,6 +12,6 @@ import java.lang.annotation.Target;
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
 public @interface Audited {
-  /** Action name, e.g. {@code query.execute}. */
-  String value();
+    /** Action name, e.g. {@code query.execute}. */
+    String value();
 }

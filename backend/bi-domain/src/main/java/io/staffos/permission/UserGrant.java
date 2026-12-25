@@ -17,14 +17,14 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt last edit
  */
 public record UserGrant(
-    String tenant,
-    String userId,
-    Map<String, List<String>> attrs,
-    @Nullable Integer clearance,
-    String updatedBy,
-    Instant updatedAt) {
+        String tenant,
+        String userId,
+        Map<String, List<String>> attrs,
+        @Nullable Integer clearance,
+        String updatedBy,
+        Instant updatedAt) {
 
-  public UserGrant {
-    attrs = Copies.map(attrs);
-  }
+    public UserGrant {
+        attrs = Copies.map(attrs);
+    }
 }

@@ -17,21 +17,21 @@ import org.springframework.core.annotation.Order;
 @Configuration(proxyBeanMethods = false)
 public class ModelingConfig {
 
-  @Bean
-  ModelingService modelingService(
-      DatasetStore store,
-      DataSourceService dataSources,
-      SemanticRepository semantics,
-      QueryService queries,
-      PermissionEngine permissions,
-      Clock clock) {
-    return new ModelingService(store, dataSources, semantics, queries, permissions, clock);
-  }
+    @Bean
+    ModelingService modelingService(
+            DatasetStore store,
+            DataSourceService dataSources,
+            SemanticRepository semantics,
+            QueryService queries,
+            PermissionEngine permissions,
+            Clock clock) {
+        return new ModelingService(store, dataSources, semantics, queries, permissions, clock);
+    }
 
-  /** After built-in sources are synced, published datasets join the YAML model. */
-  @EventListener(ApplicationReadyEvent.class)
-  @Order(10)
-  void loadPublished(ApplicationReadyEvent event) {
-    event.getApplicationContext().getBean(ModelingService.class).loadPublished();
-  }
+    /** After built-in sources are synced, published datasets join the YAML model. */
+    @EventListener(ApplicationReadyEvent.class)
+    @Order(10)
+    void loadPublished(ApplicationReadyEvent event) {
+        event.getApplicationContext().getBean(ModelingService.class).loadPublished();
+    }
 }

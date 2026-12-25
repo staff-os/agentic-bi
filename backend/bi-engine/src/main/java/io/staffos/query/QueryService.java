@@ -37,331 +37,344 @@ import java.util.Optional;
  * result and return a preview with lineage. Every execution is observed (timer + trace span).
  */
 public final class QueryService implements Today {
-  /** 分析整页的行数上限。 */
-  public static final int PAGE_ROWS = 1000;
+    /** 分析整页的行数上限。 */
+    public static final int PAGE_ROWS = 1000;
 
-  private final SemanticRepository semantics;
-  private final SemanticCompiler compiler;
-  private final QueryExecutor executor;
-  private final ResultCache cache;
-  private final ResultStore store;
-  private final QueryLimits limits;
-  private final ObservationRegistry observations;
-  private final DataVersions versions;
-  private final FreshnessLookup freshness;
-  private final QueryParser parser = new QueryParser();
-  private final ValueCache valueCache = new ValueCache();
+    private final SemanticRepository semantics;
+    private final SemanticCompiler compiler;
+    private final QueryExecutor executor;
+    private final ResultCache cache;
+    private final ResultStore store;
+    private final QueryLimits limits;
+    private final ObservationRegistry observations;
+    private final DataVersions versions;
+    private final FreshnessLookup freshness;
+    private final QueryParser parser = new QueryParser();
+    private final ValueCache valueCache = new ValueCache();
 
-  public QueryService(
-      SemanticRepository semantics,
-      SemanticCompiler compiler,
-      QueryExecutor executor,
-      ResultCache cache,
-      ResultStore store,
-      QueryLimits limits,
-      ObservationRegistry observations) {
-    this(
-        semantics,
-        compiler,
-        executor,
-        cache,
-        store,
-        limits,
-        observations,
-        executor::dataVersion,
-        FreshnessLookup.NONE);
-  }
-
-  public QueryService(
-      SemanticRepository semantics,
-      SemanticCompiler compiler,
-      QueryExecutor executor,
-      ResultCache cache,
-      ResultStore store,
-      QueryLimits limits,
-      ObservationRegistry observations,
-      DataVersions versions,
-      FreshnessLookup freshness) {
-    this.versions = versions;
-    this.freshness = freshness;
-    this.semantics = semantics;
-    this.compiler = compiler;
-    this.executor = executor;
-    this.cache = cache;
-    this.store = store;
-    this.limits = limits;
-    this.observations = observations;
-  }
-
-  public QueryParser parser() {
-    return parser;
-  }
-
-  @Override
-  public HolidayCalendar holidays(String tenant) {
-    return compiler.time().holidays(tenant);
-  }
-
-  /** The day relative periods are counted from. */
-  @Override
-  public java.time.LocalDate today() {
-    return compiler.today();
-  }
-
-  /** The dates a range covers today, resolved the way queries resolve it. */
-  @Override
-  public io.staffos.query.time.ResolvedTime.Period period(
-      io.staffos.query.protocol.TimeSpec.@org.jspecify.annotations.Nullable TimeRange range) {
-    return compiler.period(range);
-  }
-
-  /** Compiles without executing; used for explain, replay verification and tests. */
-  public CompiledQuery compile(SemanticQuery query, Scope scope) {
-    return compile(query, semantics.current(scope), scope);
-  }
-
-  /** Compiles against a given model snapshot (for verifying a candidate change). */
-  public CompiledQuery compile(SemanticQuery query, SemanticModel model, Scope scope) {
-    return compiler.compile(
-        query, model, scope, new SemanticCompiler.Limits(limits.defaultLimit(), limits.maxLimit()));
-  }
-
-  /** Parses, compiles and runs a query for a user. */
-  public QueryResult execute(SemanticQuery query, Scope scope) {
-    return cached(compile(query, scope), scope, new Rows(limits.previewRows(), Integer.MAX_VALUE));
-  }
-
-  /** 看板组件的整页数据：返回查询行数上限内的全部行，并使用结果缓存。为区分“正好达到上限”与“还有更多行”，执行时多取一行，多出的行不进入结果、下载和缓存。 */
-  public QueryResult page(SemanticQuery query, Scope scope) {
-    int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
-    boolean probe = limit < limits.maxLimit();
-    CompiledQuery compiled = compile(probe ? query.withLimit(limit + 1) : query, scope);
-    return cached(compiled, scope, new Rows(limit, limit));
-  }
-
-  /**
-   * 一次取数返回和暂存的行数。
-   *
-   * @param shown 随结果返回的行数
-   * @param kept 暂存供下载的行数
-   */
-  private record Rows(int shown, int kept) {}
-
-  private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
-    String dataVersion = versions.version(compiled.dataSource());
-    String key =
-        Hashing.shortSha256(
-            compiled.fingerprint()
-                + "|"
-                // Row rules can name single users, which only shows in the filters of the SQL.
-                + compiled.sqlHash()
-                + "|"
-                + compiled.calibers()
-                + "|"
-                + compiled.aclFingerprint()
-                + "|"
-                + compiled.modelVersion()
-                + "|"
-                + dataVersion
-                + "|"
-                + rows);
-    String cacheMode = compiled.query().effectiveOptions().cache();
-    if (!"bypass".equals(cacheMode)) {
-      Optional<QueryResult> hit = cache.get(key);
-      // The caller downloads under their own id; without stored rows the entry counts as a miss.
-      Optional<String> own = hit.flatMap(r -> store.share(r.resultId(), scope));
-      if (own.isPresent()) {
-        return current(hit.get().asCached(own.get()), compiled, scope);
-      }
-      if ("only".equals(cacheMode)) {
-        throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
-      }
+    public QueryService(
+            SemanticRepository semantics,
+            SemanticCompiler compiler,
+            QueryExecutor executor,
+            ResultCache cache,
+            ResultStore store,
+            QueryLimits limits,
+            ObservationRegistry observations) {
+        this(
+                semantics,
+                compiler,
+                executor,
+                cache,
+                store,
+                limits,
+                observations,
+                executor::dataVersion,
+                FreshnessLookup.NONE);
     }
-    QueryResult result =
-        Observation.createNotStarted("bi.query", observations)
-            .lowCardinalityKeyValue("dataSource", compiled.dataSource())
-            .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
-            .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
-            .observe(() -> run(compiled, scope, dataVersion, rows));
-    cache.put(key, Objects.requireNonNull(result));
-    return current(result, compiled, scope);
-  }
 
-  /** The result with the datasets' freshness as of now (cached results included). */
-  private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
-    return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
-  }
-
-  /**
-   * Runs a query against a given model snapshot, bypassing the cache. Used to replay verified
-   * queries under a candidate caliber before it is activated.
-   */
-  public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
-    CompiledQuery compiled = compile(query, model, scope);
-    var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
-    return run(compiled, scope, versions.version(compiled.dataSource()), rows);
-  }
-
-  /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
-  public QueryResult analysisPage(SemanticQuery query, Scope scope) {
-    var compiled = compile(query, scope);
-    var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE);
-    return current(
-        run(compiled, scope, versions.version(compiled.dataSource()), rows), compiled, scope);
-  }
-
-  /** 用追加计算列后的整页数据替换本次查询暂存的结果，使下载内容与页面一致。 */
-  public void replaceRows(QueryResult result, List<Map<String, Object>> rows, Scope scope) {
-    store.put(
-        result.resultId(),
-        new ResultStore.Stored(scope.userId(), scope.tenant(), rows, result.lineage()));
-  }
-
-  private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion, Rows rows) {
-    Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
-    Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
-    if (timeout.compareTo(limits.maxTimeout()) > 0) {
-      timeout = limits.maxTimeout();
+    public QueryService(
+            SemanticRepository semantics,
+            SemanticCompiler compiler,
+            QueryExecutor executor,
+            ResultCache cache,
+            ResultStore store,
+            QueryLimits limits,
+            ObservationRegistry observations,
+            DataVersions versions,
+            FreshnessLookup freshness) {
+        this.versions = versions;
+        this.freshness = freshness;
+        this.semantics = semantics;
+        this.compiler = compiler;
+        this.executor = executor;
+        this.cache = cache;
+        this.store = store;
+        this.limits = limits;
+        this.observations = observations;
     }
-    RowSet rs =
-        executor.execute(
-            compiled.dataSource(),
-            compiled.sql(),
-            compiled.params(),
-            timeout,
-            compiled.limit() + (compiled.hasTotalRow() ? 1 : 0));
-    List<Map<String, Object>> detail = new ArrayList<>();
-    Map<String, Object> total = null;
-    for (Map<String, Object> row : rs.rows()) {
-      Object flag = row.get("bi_is_total");
-      Map<String, Object> clean = new LinkedHashMap<>(row);
-      clean.remove("bi_is_total");
-      compiled.masks().forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
-      compiled
-          .labels()
-          .forEach((col, words) ->
-              clean.computeIfPresent(
-                  col, (k, v) -> words.getOrDefault(String.valueOf(v).strip(), v.toString())));
-      if (flag != null && ((Number) flag).intValue() == 1) {
-        total = clean;
-      } else {
-        detail.add(clean);
-      }
+
+    public QueryParser parser() {
+        return parser;
     }
-    boolean truncated = detail.size() >= compiled.limit();
-    if (detail.size() > rows.kept()) {
-      detail = new ArrayList<>(detail.subList(0, rows.kept()));
+
+    @Override
+    public HolidayCalendar holidays(String tenant) {
+        return compiler.time().holidays(tenant);
     }
-    Lineage lineage =
-        new Lineage(
-            compiled.fingerprint(),
-            compiled.sqlHash(),
-            compiled.calibers(),
-            compiled.datasets(),
-            compiled.resolvedTime(),
-            dataVersion,
-            compiled.aclFingerprint(),
-            compiled.modelVersion(),
-            false,
-            compiled.metricTraces(),
-            compiled.fieldTraces(),
-            compiled.rowFilters(),
-            compiled.maskedFields(),
-            compiled.params().stream().map(String::valueOf).toList());
-    String resultId = Ids.newId("res");
-    store.put(resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
-    List<Map<String, Object>> preview = detail.subList(0, Math.min(rows.shown(), detail.size()));
-    return new QueryResult(
-        "ok",
-        compiled.columns(),
-        preview,
-        total,
-        detail.size(),
-        truncated,
-        resultId,
-        lineage,
-        compiled.warnings(),
-        false,
-        compiled.sql(),
-        List.of());
-  }
 
-  /**
-   * 维度的实际取值。
-   *
-   * @param values 当前用户有权看到的取值
-   * @param complete 是否读全；为 false 时取值过多，只能用 {@code only} 核对
-   */
-  public record DimensionValues(List<String> values, boolean complete) {
-    public DimensionValues {
-      values = List.copyOf(values);
+    /** The day relative periods are counted from. */
+    @Override
+    public java.time.LocalDate today() {
+        return compiler.today();
     }
-  }
 
-  /** 单次读取的取值上限和最长等待时间。取值只用于识别名称，读不到时按未识别处理。 */
-  private static final int MAX_VALUES = 5000;
+    /** The dates a range covers today, resolved the way queries resolve it. */
+    @Override
+    public io.staffos.query.time.ResolvedTime.Period period(
+            io.staffos.query.protocol.TimeSpec.@org.jspecify.annotations.Nullable TimeRange range) {
+        return compiler.period(range);
+    }
 
-  private static final Duration VALUES_TIMEOUT = Duration.ofSeconds(3);
+    /** Compiles without executing; used for explain, replay verification and tests. */
+    public CompiledQuery compile(SemanticQuery query, Scope scope) {
+        return compile(query, semantics.current(scope), scope);
+    }
 
-  /**
-   * 读取维度在一个数据集中的取值，按 SQL 和参数缓存，因此不同行权限的用户互不共享。
-   *
-   * @param only 只核对这些值是否存在；为空时读取全部取值
-   * @return 无权查看、超时或查询失败时为空
-   */
-  public Optional<DimensionValues> values(
-      String dimension,
-      io.staffos.semantic.model.Dataset dataset,
-      SemanticModel model,
-      Scope scope,
-      List<String> only) {
-    return compiler
-        .values(model, dataset, dimension, scope, only, MAX_VALUES + 1)
-        .flatMap(q ->
-            valueCache.get(
+    /** Compiles against a given model snapshot (for verifying a candidate change). */
+    public CompiledQuery compile(SemanticQuery query, SemanticModel model, Scope scope) {
+        return compiler.compile(
+                query,
+                model,
+                scope,
+                new SemanticCompiler.Limits(limits.defaultLimit(), limits.maxLimit()));
+    }
+
+    /** Parses, compiles and runs a query for a user. */
+    public QueryResult execute(SemanticQuery query, Scope scope) {
+        return cached(
+                compile(query, scope), scope, new Rows(limits.previewRows(), Integer.MAX_VALUE));
+    }
+
+    /** 看板组件的整页数据：返回查询行数上限内的全部行，并使用结果缓存。为区分“正好达到上限”与“还有更多行”，执行时多取一行，多出的行不进入结果、下载和缓存。 */
+    public QueryResult page(SemanticQuery query, Scope scope) {
+        int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
+        boolean probe = limit < limits.maxLimit();
+        CompiledQuery compiled = compile(probe ? query.withLimit(limit + 1) : query, scope);
+        return cached(compiled, scope, new Rows(limit, limit));
+    }
+
+    /**
+     * 一次取数返回和暂存的行数。
+     *
+     * @param shown 随结果返回的行数
+     * @param kept 暂存供下载的行数
+     */
+    private record Rows(int shown, int kept) {}
+
+    private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
+        String dataVersion = versions.version(compiled.dataSource());
+        String key =
                 Hashing.shortSha256(
-                    String.join(
-                        "|",
-                        q.dataSource(),
-                        versions.version(q.dataSource()),
-                        q.sql(),
-                        q.params().toString())),
-                () -> read(q)));
-  }
-
-  private Optional<DimensionValues> read(ValueQuery q) {
-    try {
-      RowSet rows =
-          executor.execute(q.dataSource(), q.sql(), q.params(), VALUES_TIMEOUT, MAX_VALUES + 1);
-      List<String> values =
-          rows.rows().stream()
-              .flatMap(r -> r.values().stream())
-              .filter(Objects::nonNull)
-              .map(v -> v.toString().strip())
-              .filter(v -> !v.isEmpty())
-              .distinct()
-              .toList();
-      boolean complete = rows.rows().size() <= MAX_VALUES;
-      return Optional.of(new DimensionValues(complete ? values : List.of(), complete));
-    } catch (BiException e) {
-      return Optional.empty();
+                        compiled.fingerprint()
+                                + "|"
+                                // Row rules can name single users, which only shows in the filters
+                                // of the SQL.
+                                + compiled.sqlHash()
+                                + "|"
+                                + compiled.calibers()
+                                + "|"
+                                + compiled.aclFingerprint()
+                                + "|"
+                                + compiled.modelVersion()
+                                + "|"
+                                + dataVersion
+                                + "|"
+                                + rows);
+        String cacheMode = compiled.query().effectiveOptions().cache();
+        if (!"bypass".equals(cacheMode)) {
+            Optional<QueryResult> hit = cache.get(key);
+            // The caller downloads under their own id; without stored rows the entry counts as a
+            // miss.
+            Optional<String> own = hit.flatMap(r -> store.share(r.resultId(), scope));
+            if (own.isPresent()) {
+                return current(hit.get().asCached(own.get()), compiled, scope);
+            }
+            if ("only".equals(cacheMode)) {
+                throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
+            }
+        }
+        QueryResult result =
+                Observation.createNotStarted("bi.query", observations)
+                        .lowCardinalityKeyValue("dataSource", compiled.dataSource())
+                        .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
+                        .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
+                        .observe(() -> run(compiled, scope, dataVersion, rows));
+        cache.put(key, Objects.requireNonNull(result));
+        return current(result, compiled, scope);
     }
-  }
 
-  /** Full rows of a stored result, checked against the caller. */
-  public ResultStore.Stored result(String resultId, Scope scope) {
-    return store.get(resultId, scope);
-  }
-
-  /** 供之后单独读取或下载。本人权限变化（包括临时权限到期）后，之前查出的行不再给出。 */
-  public ResultStore.Stored stored(String resultId, Scope scope) {
-    ResultStore.Stored s = store.get(resultId, scope);
-    if (s.owner().equals(scope.userId())
-        && !s.lineage()
-            .aclFingerprint()
-            .equals(compiler.accessFingerprint(semantics.current(scope), scope))) {
-      throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在查询后有调整，请重新查询");
+    /** The result with the datasets' freshness as of now (cached results included). */
+    private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
+        return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
     }
-    return s;
-  }
+
+    /**
+     * Runs a query against a given model snapshot, bypassing the cache. Used to replay verified
+     * queries under a candidate caliber before it is activated.
+     */
+    public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
+        CompiledQuery compiled = compile(query, model, scope);
+        var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
+        return run(compiled, scope, versions.version(compiled.dataSource()), rows);
+    }
+
+    /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
+    public QueryResult analysisPage(SemanticQuery query, Scope scope) {
+        var compiled = compile(query, scope);
+        var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE);
+        return current(
+                run(compiled, scope, versions.version(compiled.dataSource()), rows),
+                compiled,
+                scope);
+    }
+
+    /** 用追加计算列后的整页数据替换本次查询暂存的结果，使下载内容与页面一致。 */
+    public void replaceRows(QueryResult result, List<Map<String, Object>> rows, Scope scope) {
+        store.put(
+                result.resultId(),
+                new ResultStore.Stored(scope.userId(), scope.tenant(), rows, result.lineage()));
+    }
+
+    private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion, Rows rows) {
+        Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
+        Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
+        if (timeout.compareTo(limits.maxTimeout()) > 0) {
+            timeout = limits.maxTimeout();
+        }
+        RowSet rs =
+                executor.execute(
+                        compiled.dataSource(),
+                        compiled.sql(),
+                        compiled.params(),
+                        timeout,
+                        compiled.limit() + (compiled.hasTotalRow() ? 1 : 0));
+        List<Map<String, Object>> detail = new ArrayList<>();
+        Map<String, Object> total = null;
+        for (Map<String, Object> row : rs.rows()) {
+            Object flag = row.get("bi_is_total");
+            Map<String, Object> clean = new LinkedHashMap<>(row);
+            clean.remove("bi_is_total");
+            compiled.masks()
+                    .forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
+            compiled.labels()
+                    .forEach((col, words) ->
+                            clean.computeIfPresent(
+                                    col,
+                                    (k, v) ->
+                                            words.getOrDefault(
+                                                    String.valueOf(v).strip(), v.toString())));
+            if (flag != null && ((Number) flag).intValue() == 1) {
+                total = clean;
+            } else {
+                detail.add(clean);
+            }
+        }
+        boolean truncated = detail.size() >= compiled.limit();
+        if (detail.size() > rows.kept()) {
+            detail = new ArrayList<>(detail.subList(0, rows.kept()));
+        }
+        Lineage lineage =
+                new Lineage(
+                        compiled.fingerprint(),
+                        compiled.sqlHash(),
+                        compiled.calibers(),
+                        compiled.datasets(),
+                        compiled.resolvedTime(),
+                        dataVersion,
+                        compiled.aclFingerprint(),
+                        compiled.modelVersion(),
+                        false,
+                        compiled.metricTraces(),
+                        compiled.fieldTraces(),
+                        compiled.rowFilters(),
+                        compiled.maskedFields(),
+                        compiled.params().stream().map(String::valueOf).toList());
+        String resultId = Ids.newId("res");
+        store.put(
+                resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+        List<Map<String, Object>> preview =
+                detail.subList(0, Math.min(rows.shown(), detail.size()));
+        return new QueryResult(
+                "ok",
+                compiled.columns(),
+                preview,
+                total,
+                detail.size(),
+                truncated,
+                resultId,
+                lineage,
+                compiled.warnings(),
+                false,
+                compiled.sql(),
+                List.of());
+    }
+
+    /**
+     * 维度的实际取值。
+     *
+     * @param values 当前用户有权看到的取值
+     * @param complete 是否读全；为 false 时取值过多，只能用 {@code only} 核对
+     */
+    public record DimensionValues(List<String> values, boolean complete) {
+        public DimensionValues {
+            values = List.copyOf(values);
+        }
+    }
+
+    /** 单次读取的取值上限和最长等待时间。取值只用于识别名称，读不到时按未识别处理。 */
+    private static final int MAX_VALUES = 5000;
+
+    private static final Duration VALUES_TIMEOUT = Duration.ofSeconds(3);
+
+    /**
+     * 读取维度在一个数据集中的取值，按 SQL 和参数缓存，因此不同行权限的用户互不共享。
+     *
+     * @param only 只核对这些值是否存在；为空时读取全部取值
+     * @return 无权查看、超时或查询失败时为空
+     */
+    public Optional<DimensionValues> values(
+            String dimension,
+            io.staffos.semantic.model.Dataset dataset,
+            SemanticModel model,
+            Scope scope,
+            List<String> only) {
+        return compiler.values(model, dataset, dimension, scope, only, MAX_VALUES + 1)
+                .flatMap(q ->
+                        valueCache.get(
+                                Hashing.shortSha256(
+                                        String.join(
+                                                "|",
+                                                q.dataSource(),
+                                                versions.version(q.dataSource()),
+                                                q.sql(),
+                                                q.params().toString())),
+                                () -> read(q)));
+    }
+
+    private Optional<DimensionValues> read(ValueQuery q) {
+        try {
+            RowSet rows =
+                    executor.execute(
+                            q.dataSource(), q.sql(), q.params(), VALUES_TIMEOUT, MAX_VALUES + 1);
+            List<String> values =
+                    rows.rows().stream()
+                            .flatMap(r -> r.values().stream())
+                            .filter(Objects::nonNull)
+                            .map(v -> v.toString().strip())
+                            .filter(v -> !v.isEmpty())
+                            .distinct()
+                            .toList();
+            boolean complete = rows.rows().size() <= MAX_VALUES;
+            return Optional.of(new DimensionValues(complete ? values : List.of(), complete));
+        } catch (BiException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** Full rows of a stored result, checked against the caller. */
+    public ResultStore.Stored result(String resultId, Scope scope) {
+        return store.get(resultId, scope);
+    }
+
+    /** 供之后单独读取或下载。本人权限变化（包括临时权限到期）后，之前查出的行不再给出。 */
+    public ResultStore.Stored stored(String resultId, Scope scope) {
+        ResultStore.Stored s = store.get(resultId, scope);
+        if (s.owner().equals(scope.userId())
+                && !s.lineage()
+                        .aclFingerprint()
+                        .equals(compiler.accessFingerprint(semantics.current(scope), scope))) {
+            throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在查询后有调整，请重新查询");
+        }
+        return s;
+    }
 }

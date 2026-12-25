@@ -13,25 +13,25 @@ import org.jspecify.annotations.Nullable;
  *     checked
  */
 public record QualityRule(
-    boolean enabled, List<NullLimit> nulls, List<String> keys, @Nullable Integer rowChange) {
-  public static final int MAX_FIELDS = 20;
-  public static final int MAX_KEYS = 5;
+        boolean enabled, List<NullLimit> nulls, List<String> keys, @Nullable Integer rowChange) {
+    public static final int MAX_FIELDS = 20;
+    public static final int MAX_KEYS = 5;
 
-  public static final QualityRule NONE = new QualityRule(false, List.of(), List.of(), null);
+    public static final QualityRule NONE = new QualityRule(false, List.of(), List.of(), null);
 
-  public QualityRule {
-    nulls = io.staffos.common.Copies.list(nulls);
-    keys = io.staffos.common.Copies.list(keys);
-  }
+    public QualityRule {
+        nulls = io.staffos.common.Copies.list(nulls);
+        keys = io.staffos.common.Copies.list(keys);
+    }
 
-  /**
-   * A field that should have a value.
-   *
-   * @param maxPercent share of rows that may miss it, 0 to 100
-   */
-  public record NullLimit(String field, int maxPercent) {}
+    /**
+     * A field that should have a value.
+     *
+     * @param maxPercent share of rows that may miss it, 0 to 100
+     */
+    public record NullLimit(String field, int maxPercent) {}
 
-  public boolean checksNothing() {
-    return nulls.isEmpty() && keys.isEmpty() && rowChange == null;
-  }
+    public boolean checksNothing() {
+        return nulls.isEmpty() && keys.isEmpty() && rowChange == null;
+    }
 }

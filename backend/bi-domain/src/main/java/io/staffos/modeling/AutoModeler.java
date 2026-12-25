@@ -32,355 +32,372 @@ import org.jspecify.annotations.Nullable;
 
 /** 对当前草稿生成只读建议。采用时从服务端重新计算，只允许选择本次有效的条目。 */
 public final class AutoModeler {
-  public record BusinessField(
-      String key,
-      String name,
-      SemanticType role,
-      @Nullable String dimension,
-      String reason,
-      boolean protectedField,
-      boolean rename,
-      String dataType,
-      boolean nullable,
-      int primaryPosition) {}
+    public record BusinessField(
+            String key,
+            String name,
+            SemanticType role,
+            @Nullable String dimension,
+            String reason,
+            boolean protectedField,
+            boolean rename,
+            String dataType,
+            boolean nullable,
+            int primaryPosition) {}
 
-  public record Relation(
-      String id,
-      String table,
-      String role,
-      List<KeyPair> keys,
-      String basis,
-      String status,
-      String reason,
-      boolean completed,
-      boolean unique,
-      long sampled,
-      long matched,
-      long nullRows,
-      long elapsedMs,
-      String evidence) {}
+    public record Relation(
+            String id,
+            String table,
+            String role,
+            List<KeyPair> keys,
+            String basis,
+            String status,
+            String reason,
+            boolean completed,
+            boolean unique,
+            long sampled,
+            long matched,
+            long nullRows,
+            long elapsedMs,
+            String evidence) {}
 
-  public record Advice(
-      String signature,
-      String kind,
-      String grain,
-      String grainBasis,
-      @Nullable String timeField,
-      @Nullable Instant syncedAt,
-      List<BusinessField> fields,
-      List<MetricSpec> metrics,
-      List<Relation> relations,
-      List<String> warnings) {}
+    public record Advice(
+            String signature,
+            String kind,
+            String grain,
+            String grainBasis,
+            @Nullable String timeField,
+            @Nullable Instant syncedAt,
+            List<BusinessField> fields,
+            List<MetricSpec> metrics,
+            List<Relation> relations,
+            List<String> warnings) {}
 
-  public record Adoption(long version, DatasetSpec draft, String signature, List<String> choices) {}
+    public record Adoption(
+            long version, DatasetSpec draft, String signature, List<String> choices) {}
 
-  private final String tenant;
-  private final DatasetSpec draft;
-  private final DataSourceService sources;
-  private final DataSourceRecord source;
-  private final SemanticModel model;
-  private final TableMeta base;
-  private final KeyMetadata keys;
-  private final List<TableMeta> tables;
-  private final List<DatasetSpec> published;
+    private final String tenant;
+    private final DatasetSpec draft;
+    private final DataSourceService sources;
+    private final DataSourceRecord source;
+    private final SemanticModel model;
+    private final TableMeta base;
+    private final KeyMetadata keys;
+    private final List<TableMeta> tables;
+    private final List<DatasetSpec> published;
 
-  AutoModeler(
-      String tenant,
-      DatasetSpec draft,
-      DataSourceService sources,
-      DataSourceRecord source,
-      SemanticModel model,
-      DatasetStore store) {
-    this.tenant = tenant;
-    this.draft = draft;
-    this.sources = sources;
-    this.source = source;
-    this.model = model;
-    this.tables = sources.tables(tenant, source.key());
-    this.base = SqlDatasets.synced(sources, tenant, source, draft.base().table());
-    this.keys =
-        source.type() == DataSourceType.FILE
-            ? KeyMetadata.unknown()
-            : sources.keys(tenant, source.key(), base);
-    this.published =
-        store.list(tenant).stream()
-            .filter(r -> tenant.equals(r.tenant()) || "*".equals(r.tenant()))
-            .filter(r -> !r.key().equals(draft.key()))
-            .map(DatasetRecord::published)
-            .filter(Objects::nonNull)
-            .toList();
-  }
+    AutoModeler(
+            String tenant,
+            DatasetSpec draft,
+            DataSourceService sources,
+            DataSourceRecord source,
+            SemanticModel model,
+            DatasetStore store) {
+        this.tenant = tenant;
+        this.draft = draft;
+        this.sources = sources;
+        this.source = source;
+        this.model = model;
+        this.tables = sources.tables(tenant, source.key());
+        this.base = SqlDatasets.synced(sources, tenant, source, draft.base().table());
+        this.keys =
+                source.type() == DataSourceType.FILE
+                        ? KeyMetadata.unknown()
+                        : sources.keys(tenant, source.key(), base);
+        this.published =
+                store.list(tenant).stream()
+                        .filter(r -> tenant.equals(r.tenant()) || "*".equals(r.tenant()))
+                        .filter(r -> !r.key().equals(draft.key()))
+                        .map(DatasetRecord::published)
+                        .filter(Objects::nonNull)
+                        .toList();
+    }
 
-  private RelationFinder finder() {
-    return new RelationFinder(tenant, sources, source, draft, base, keys, tables, published);
-  }
+    private RelationFinder finder() {
+        return new RelationFinder(tenant, sources, source, draft, base, keys, tables, published);
+    }
 
-  /** 尚未采用、但结构上可以关联的维表。 */
-  List<TableMeta> unusedLookups() {
-    return finder().unused();
-  }
+    /** 尚未采用、但结构上可以关联的维表。 */
+    List<TableMeta> unusedLookups() {
+        return finder().unused();
+    }
 
-  static AutoModeler open(
-      Scope scope,
-      DatasetRecord stored,
-      DatasetSpec draft,
-      DataSourceRecord source,
-      DataSourceService sources,
-      SemanticModel model,
-      DatasetStore store) {
-    if (!scope.isAdmin() && !scope.hasRole(Scope.DATA_STEWARD)
-        || !SemanticSearch.visible(model, draft.domain(), scope)
-        || !draft.domain().equals(stored.draft().domain())) {
-      throw new BiException(ErrorCode.PERMISSION_DENIED, "请在可管理的业务域中使用自动建模");
-    }
-    if (!stored.key().equals(draft.key()) || draft.base().customSql()) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "请选择当前数据集的物理主表");
-    }
-    SqlDatasets.modelable(source);
-    return new AutoModeler(scope.tenant(), draft, sources, source, model, store);
-  }
-
-  public Advice preview(Scope scope, long version) {
-    var warnings = new ArrayList<String>();
-    var fields = ModelConcepts.describe(draft, base, model, keys.primary());
-    ModelConcepts.drift(draft, base, warnings);
-    String kind = ModelConcepts.kind(base, fields);
-    String grain = ModelConcepts.grain(fields, keys.primary());
-    String basis = keys.primary().isEmpty() ? "根据可见标识、维度与时间字段推测，请核实" : "按主键顺序识别";
-    var time =
-        FieldInference.timeField(
-            draft.fields().stream()
-                .filter(f -> !f.hidden() && f.alias().equals(draft.base().alias()))
-                .toList());
-    List<Relation> relations = List.of();
-    boolean file = source.type() == DataSourceType.FILE;
-    if (file) {
-      warnings.add("文件与外部快照仅提供字段和粒度建议，不推断表关联。");
-    } else {
-      relations = finder().find(warnings);
-    }
-    var lastSync = source.lastSync();
-    if (lastSync != null && lastSync.truncated()) {
-      warnings.add("元数据同步已截断，只分析已同步的表。");
-    }
-    if (!draft.grain().isBlank()) {
-      warnings.add("保留已有行粒度，不覆盖人工设置。");
-    }
-    if (!file && !keys.current()) {
-      throw new BiException(ErrorCode.CONFLICT, "无法核实主表结构和键，请同步元数据并检查驱动权限");
-    }
-    var ideas = new MetricIdeas(draft, base, keys.primary(), model, kind);
-    var metrics =
-        fields.stream()
-            .filter(f -> !file)
-            .filter(f ->
-                draft.field(f.key()).orElseThrow().sensitivity() <= scope.clearance()
-                    || scope.isAdmin())
-            .flatMap(f -> ideas.of(f).stream())
-            .toList();
-    var signature =
-        Hashing.sha256(
-            List.of(
-                    tenant,
-                    scope.permissionFingerprint(),
-                    version,
-                    draft,
-                    model.version(),
-                    source.version(),
-                    Objects.toString(lastSync, ""),
-                    base,
-                    keys,
-                    metrics,
-                    relations.stream().map(r -> r.id() + r.status() + r.evidence()).toList())
-                .toString());
-    return new Advice(
-        signature,
-        kind,
-        grain,
-        basis,
-        time,
-        lastSync == null ? null : lastSync.at(),
-        fields,
-        metrics,
-        relations,
-        List.copyOf(warnings));
-  }
-
-  public DatasetSpec apply(Scope scope, Adoption request) {
-    var plan = preview(scope, request.version());
-    if (!plan.signature().equals(request.signature())) {
-      throw new BiException(ErrorCode.CONFLICT, "结构、模型或关联检查已经变化，请重新分析");
-    }
-    var ids = new HashSet<>(request.choices());
-    if (ids.isEmpty() || ids.size() != request.choices().size()) {
-      throw invalid();
-    }
-    String grain = draft.grain();
-    String time = draft.timeField();
-    if (grain.isBlank() && !plan.grain().isBlank() && ids.remove("grain")) {
-      grain = plan.grain();
-    }
-    if ((time == null || time.isBlank()) && plan.timeField() != null && ids.remove("time")) {
-      time = plan.timeField();
-    }
-    var next = draft;
-    var tables = tableUses(plan, ids);
-    for (var f : plan.fields()) {
-      if (f.rename() && ids.remove("field:" + f.key())) {
-        next = next.withField(ModelConcepts.rename(next.field(f.key()).orElseThrow(), f.name()));
-      }
-    }
-    for (var r : plan.relations()) {
-      if ("READY".equals(r.status()) && ids.remove("join:" + r.id())) {
-        next = append(next, r, scope, tables.get(r.table()) > 1);
-      }
-    }
-    List<MetricSpec> metrics = new ArrayList<>(next.metrics());
-    for (var m : plan.metrics()) {
-      if (ids.remove("metric:" + m.key())) {
-        metrics.add(m);
-      }
-    }
-    if (!ids.isEmpty()) {
-      throw invalid();
-    }
-    return new DatasetSpec(
-        next.key(),
-        next.name(),
-        next.description(),
-        next.domain(),
-        next.dataSource(),
-        grain,
-        next.freshnessSla(),
-        next.base(),
-        next.joins(),
-        time,
-        next.fields(),
-        next.dimensions(),
-        metrics,
-        next.segments());
-  }
-
-  /** 采用后每张表被关联几次；同一张表关联多次时，字段名要带上角色。 */
-  private Map<String, Long> tableUses(Advice plan, Set<String> ids) {
-    return java.util.stream.Stream.concat(
-            draft.joins().stream().map(JoinSpec::table),
-            plan.relations().stream()
-                .filter(r -> "READY".equals(r.status()) && ids.contains("join:" + r.id()))
-                .map(Relation::table))
-        .collect(Collectors.groupingBy(t -> t, Collectors.counting()));
-  }
-
-  private static BiException invalid() {
-    return new BiException(ErrorCode.INVALID_REQUEST, "请选择当前可采用的建议");
-  }
-
-  private DatasetSpec append(DatasetSpec spec, Relation r, Scope scope, boolean several) {
-    var lookup =
-        tables.stream()
-            .filter(t -> t.name().equals(r.table()) && t.schema().equals(base.schema()))
-            .findFirst()
-            .orElseThrow();
-    String alias = FieldInference.alias(lookup.name(), new HashSet<>(spec.aliases()));
-    var hidden =
-        r.keys().stream()
-            .map(KeyPair::lookupColumn)
-            .filter(k ->
-                lookup.columns().stream()
-                    .noneMatch(c -> c.name().equalsIgnoreCase(k) && FieldInference.businessCode(c)))
-            .collect(Collectors.toSet());
-    var taken = spec.fields().stream().map(FieldSpec::key).collect(Collectors.toSet());
-    var safe =
-        new TableMeta(
-            lookup.schema(),
-            lookup.name(),
-            lookup.type(),
-            null,
-            lookup.columns().stream().filter(c -> !ModelConcepts.sensitive(c)).toList());
-    var fields =
-        FieldInference.infer(
-            safe,
-            source.type(),
-            alias,
-            hidden,
-            taken,
-            model,
-            spec.dimensions(),
-            draft.key(),
-            naming(lookup, r, several));
-    List<FieldSpec> nextFields = new ArrayList<>(spec.fields());
-    Set<String> used = new HashSet<>();
-    for (var f : fields.fields()) {
-      var dimension = f.dimension();
-      if (f.role() != SemanticType.DIMENSION || f.hidden() || dimension == null) {
-        continue;
-      }
-      var dim = model.dimension(dimension);
-      if (dim.isPresent() && !SemanticSearch.visible(model, dim.get().domain(), scope)) {
-        continue;
-      }
-      if (nextFields.stream().noneMatch(x -> dimension.equals(x.dimension()))) {
-        nextFields.add(f);
-        used.add(dimension);
-      }
-    }
-    List<DimensionSpec> dims = new ArrayList<>(spec.dimensions());
-    fields.dimensions().stream().filter(x -> used.contains(x.key())).forEach(dims::add);
-    List<JoinSpec> joins = new ArrayList<>(spec.joins());
-    joins.add(
-        new JoinSpec(
-            lookup.name(),
-            alias,
-            JoinType.LEFT,
-            r.role().equals("一对一扩展") ? Cardinality.ONE_TO_ONE : Cardinality.MANY_TO_ONE,
-            r.keys(),
-            r.evidence()));
-    return spec.withModel(joins, nextFields, dims);
-  }
-
-  /** 同一张维表承担多个角色时，字段名带上角色，且不与单一角色的维度合并。 */
-  private FieldInference.Lookup naming(TableMeta lookup, Relation r, boolean several) {
-    String noun = FieldNames.noun(lookup.remarks());
-    var key = r.keys().getLast();
-    String role = "";
-    if (several) {
-      role =
-          FieldNames.role(
-              FieldNames.remarks(base, key.baseColumn()),
-              FieldNames.remarks(lookup, key.lookupColumn()),
-              noun);
-      if (role.isEmpty()) {
-        role = key.baseColumn() + "·";
-      }
-    }
-    var shared = new java.util.HashMap<String, String>();
-    var foreign = new HashSet<String>();
-    for (var spec : published) {
-      for (var f : spec.fields()) {
-        String dimension = f.dimension();
-        if (dimension == null || f.calculated()) {
-          continue;
+    static AutoModeler open(
+            Scope scope,
+            DatasetRecord stored,
+            DatasetSpec draft,
+            DataSourceRecord source,
+            DataSourceService sources,
+            SemanticModel model,
+            DatasetStore store) {
+        if (!scope.isAdmin() && !scope.hasRole(Scope.DATA_STEWARD)
+                || !SemanticSearch.visible(model, draft.domain(), scope)
+                || !draft.domain().equals(stored.draft().domain())) {
+            throw new BiException(ErrorCode.PERMISSION_DENIED, "请在可管理的业务域中使用自动建模");
         }
-        boolean origin =
-            spec.dataSource().equals(source.key())
-                && spec.tableOf(f.alias()).filter(lookup.name()::equals).isPresent();
-        if (!origin && spec.dimension(dimension).isPresent()) {
-          foreign.add(dimension);
-        } else if (origin
-            && role.isEmpty()
-            && spec.joins().stream().filter(j -> j.table().equals(lookup.name())).count() <= 1) {
-          shared.putIfAbsent(f.column(), dimension);
+        if (!stored.key().equals(draft.key()) || draft.base().customSql()) {
+            throw new BiException(ErrorCode.INVALID_REQUEST, "请选择当前数据集的物理主表");
         }
-      }
+        SqlDatasets.modelable(source);
+        return new AutoModeler(scope.tenant(), draft, sources, source, model, store);
     }
-    return new FieldInference.Lookup(noun, role, shared, foreign);
-  }
 
-  JoinCheck verify(JoinSpec join) {
-    if (!finder().matches(join)) {
-      return new JoinCheck(false, false, List.of(), 0, 0, "表结构或关联依据已变化，请移除后重新分析");
+    public Advice preview(Scope scope, long version) {
+        var warnings = new ArrayList<String>();
+        var fields = ModelConcepts.describe(draft, base, model, keys.primary());
+        ModelConcepts.drift(draft, base, warnings);
+        String kind = ModelConcepts.kind(base, fields);
+        String grain = ModelConcepts.grain(fields, keys.primary());
+        String basis = keys.primary().isEmpty() ? "根据可见标识、维度与时间字段推测，请核实" : "按主键顺序识别";
+        var time =
+                FieldInference.timeField(
+                        draft.fields().stream()
+                                .filter(f -> !f.hidden() && f.alias().equals(draft.base().alias()))
+                                .toList());
+        List<Relation> relations = List.of();
+        boolean file = source.type() == DataSourceType.FILE;
+        if (file) {
+            warnings.add("文件与外部快照仅提供字段和粒度建议，不推断表关联。");
+        } else {
+            relations = finder().find(warnings);
+        }
+        var lastSync = source.lastSync();
+        if (lastSync != null && lastSync.truncated()) {
+            warnings.add("元数据同步已截断，只分析已同步的表。");
+        }
+        if (!draft.grain().isBlank()) {
+            warnings.add("保留已有行粒度，不覆盖人工设置。");
+        }
+        if (!file && !keys.current()) {
+            throw new BiException(ErrorCode.CONFLICT, "无法核实主表结构和键，请同步元数据并检查驱动权限");
+        }
+        var ideas = new MetricIdeas(draft, base, keys.primary(), model, kind);
+        var metrics =
+                fields.stream()
+                        .filter(f -> !file)
+                        .filter(f ->
+                                draft.field(f.key()).orElseThrow().sensitivity()
+                                                <= scope.clearance()
+                                        || scope.isAdmin())
+                        .flatMap(f -> ideas.of(f).stream())
+                        .toList();
+        var signature =
+                Hashing.sha256(
+                        List.of(
+                                        tenant,
+                                        scope.permissionFingerprint(),
+                                        version,
+                                        draft,
+                                        model.version(),
+                                        source.version(),
+                                        Objects.toString(lastSync, ""),
+                                        base,
+                                        keys,
+                                        metrics,
+                                        relations.stream()
+                                                .map(r -> r.id() + r.status() + r.evidence())
+                                                .toList())
+                                .toString());
+        return new Advice(
+                signature,
+                kind,
+                grain,
+                basis,
+                time,
+                lastSync == null ? null : lastSync.at(),
+                fields,
+                metrics,
+                relations,
+                List.copyOf(warnings));
     }
-    return RelationFinder.probe(
-        sources, tenant, source.key(), base.name(), join.table(), join.keys());
-  }
+
+    public DatasetSpec apply(Scope scope, Adoption request) {
+        var plan = preview(scope, request.version());
+        if (!plan.signature().equals(request.signature())) {
+            throw new BiException(ErrorCode.CONFLICT, "结构、模型或关联检查已经变化，请重新分析");
+        }
+        var ids = new HashSet<>(request.choices());
+        if (ids.isEmpty() || ids.size() != request.choices().size()) {
+            throw invalid();
+        }
+        String grain = draft.grain();
+        String time = draft.timeField();
+        if (grain.isBlank() && !plan.grain().isBlank() && ids.remove("grain")) {
+            grain = plan.grain();
+        }
+        if ((time == null || time.isBlank()) && plan.timeField() != null && ids.remove("time")) {
+            time = plan.timeField();
+        }
+        var next = draft;
+        var tables = tableUses(plan, ids);
+        for (var f : plan.fields()) {
+            if (f.rename() && ids.remove("field:" + f.key())) {
+                next =
+                        next.withField(
+                                ModelConcepts.rename(next.field(f.key()).orElseThrow(), f.name()));
+            }
+        }
+        for (var r : plan.relations()) {
+            if ("READY".equals(r.status()) && ids.remove("join:" + r.id())) {
+                next = append(next, r, scope, tables.get(r.table()) > 1);
+            }
+        }
+        List<MetricSpec> metrics = new ArrayList<>(next.metrics());
+        for (var m : plan.metrics()) {
+            if (ids.remove("metric:" + m.key())) {
+                metrics.add(m);
+            }
+        }
+        if (!ids.isEmpty()) {
+            throw invalid();
+        }
+        return new DatasetSpec(
+                next.key(),
+                next.name(),
+                next.description(),
+                next.domain(),
+                next.dataSource(),
+                grain,
+                next.freshnessSla(),
+                next.base(),
+                next.joins(),
+                time,
+                next.fields(),
+                next.dimensions(),
+                metrics,
+                next.segments());
+    }
+
+    /** 采用后每张表被关联几次；同一张表关联多次时，字段名要带上角色。 */
+    private Map<String, Long> tableUses(Advice plan, Set<String> ids) {
+        return java.util.stream.Stream.concat(
+                        draft.joins().stream().map(JoinSpec::table),
+                        plan.relations().stream()
+                                .filter(r ->
+                                        "READY".equals(r.status())
+                                                && ids.contains("join:" + r.id()))
+                                .map(Relation::table))
+                .collect(Collectors.groupingBy(t -> t, Collectors.counting()));
+    }
+
+    private static BiException invalid() {
+        return new BiException(ErrorCode.INVALID_REQUEST, "请选择当前可采用的建议");
+    }
+
+    private DatasetSpec append(DatasetSpec spec, Relation r, Scope scope, boolean several) {
+        var lookup =
+                tables.stream()
+                        .filter(t -> t.name().equals(r.table()) && t.schema().equals(base.schema()))
+                        .findFirst()
+                        .orElseThrow();
+        String alias = FieldInference.alias(lookup.name(), new HashSet<>(spec.aliases()));
+        var hidden =
+                r.keys().stream()
+                        .map(KeyPair::lookupColumn)
+                        .filter(k ->
+                                lookup.columns().stream()
+                                        .noneMatch(c ->
+                                                c.name().equalsIgnoreCase(k)
+                                                        && FieldInference.businessCode(c)))
+                        .collect(Collectors.toSet());
+        var taken = spec.fields().stream().map(FieldSpec::key).collect(Collectors.toSet());
+        var safe =
+                new TableMeta(
+                        lookup.schema(),
+                        lookup.name(),
+                        lookup.type(),
+                        null,
+                        lookup.columns().stream()
+                                .filter(c -> !ModelConcepts.sensitive(c))
+                                .toList());
+        var fields =
+                FieldInference.infer(
+                        safe,
+                        source.type(),
+                        alias,
+                        hidden,
+                        taken,
+                        model,
+                        spec.dimensions(),
+                        draft.key(),
+                        naming(lookup, r, several));
+        List<FieldSpec> nextFields = new ArrayList<>(spec.fields());
+        Set<String> used = new HashSet<>();
+        for (var f : fields.fields()) {
+            var dimension = f.dimension();
+            if (f.role() != SemanticType.DIMENSION || f.hidden() || dimension == null) {
+                continue;
+            }
+            var dim = model.dimension(dimension);
+            if (dim.isPresent() && !SemanticSearch.visible(model, dim.get().domain(), scope)) {
+                continue;
+            }
+            if (nextFields.stream().noneMatch(x -> dimension.equals(x.dimension()))) {
+                nextFields.add(f);
+                used.add(dimension);
+            }
+        }
+        List<DimensionSpec> dims = new ArrayList<>(spec.dimensions());
+        fields.dimensions().stream().filter(x -> used.contains(x.key())).forEach(dims::add);
+        List<JoinSpec> joins = new ArrayList<>(spec.joins());
+        joins.add(
+                new JoinSpec(
+                        lookup.name(),
+                        alias,
+                        JoinType.LEFT,
+                        r.role().equals("一对一扩展") ? Cardinality.ONE_TO_ONE : Cardinality.MANY_TO_ONE,
+                        r.keys(),
+                        r.evidence()));
+        return spec.withModel(joins, nextFields, dims);
+    }
+
+    /** 同一张维表承担多个角色时，字段名带上角色，且不与单一角色的维度合并。 */
+    private FieldInference.Lookup naming(TableMeta lookup, Relation r, boolean several) {
+        String noun = FieldNames.noun(lookup.remarks());
+        var key = r.keys().getLast();
+        String role = "";
+        if (several) {
+            role =
+                    FieldNames.role(
+                            FieldNames.remarks(base, key.baseColumn()),
+                            FieldNames.remarks(lookup, key.lookupColumn()),
+                            noun);
+            if (role.isEmpty()) {
+                role = key.baseColumn() + "·";
+            }
+        }
+        var shared = new java.util.HashMap<String, String>();
+        var foreign = new HashSet<String>();
+        for (var spec : published) {
+            for (var f : spec.fields()) {
+                String dimension = f.dimension();
+                if (dimension == null || f.calculated()) {
+                    continue;
+                }
+                boolean origin =
+                        spec.dataSource().equals(source.key())
+                                && spec.tableOf(f.alias())
+                                        .filter(lookup.name()::equals)
+                                        .isPresent();
+                if (!origin && spec.dimension(dimension).isPresent()) {
+                    foreign.add(dimension);
+                } else if (origin
+                        && role.isEmpty()
+                        && spec.joins().stream()
+                                        .filter(j -> j.table().equals(lookup.name()))
+                                        .count()
+                                <= 1) {
+                    shared.putIfAbsent(f.column(), dimension);
+                }
+            }
+        }
+        return new FieldInference.Lookup(noun, role, shared, foreign);
+    }
+
+    JoinCheck verify(JoinSpec join) {
+        if (!finder().matches(join)) {
+            return new JoinCheck(false, false, List.of(), 0, 0, "表结构或关联依据已变化，请移除后重新分析");
+        }
+        return RelationFinder.probe(
+                sources, tenant, source.key(), base.name(), join.table(), join.keys());
+    }
 }

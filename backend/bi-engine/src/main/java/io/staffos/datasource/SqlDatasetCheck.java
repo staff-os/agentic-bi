@@ -11,16 +11,18 @@ import java.util.List;
  * @param referencedTables synced table names referenced by the SQL
  */
 public record SqlDatasetCheck(
-    String sql,
-    List<TableMeta.Column> columns,
-    List<List<Object>> rows,
-    List<String> referencedTables) {
-  public SqlDatasetCheck {
-    columns = List.copyOf(columns);
-    rows =
-        rows.stream()
-            .map(r -> java.util.Collections.unmodifiableList(new java.util.ArrayList<>(r)))
-            .toList();
-    referencedTables = List.copyOf(referencedTables);
-  }
+        String sql,
+        List<TableMeta.Column> columns,
+        List<List<Object>> rows,
+        List<String> referencedTables) {
+    public SqlDatasetCheck {
+        columns = List.copyOf(columns);
+        rows =
+                rows.stream()
+                        .map(r ->
+                                java.util.Collections.unmodifiableList(
+                                        new java.util.ArrayList<>(r)))
+                        .toList();
+        referencedTables = List.copyOf(referencedTables);
+    }
 }

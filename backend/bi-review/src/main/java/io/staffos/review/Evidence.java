@@ -17,26 +17,26 @@ import org.jspecify.annotations.Nullable;
  *     is background and need not match the question
  */
 public record Evidence(
-    String id,
-    String title,
-    List<String> columns,
-    List<Map<String, Object>> rows,
-    boolean unverified,
-    String source,
-    @Nullable Period period) {
-  public Evidence {
-    columns = io.staffos.common.Copies.list(columns);
-    rows = io.staffos.common.Copies.list(rows);
-  }
+        String id,
+        String title,
+        List<String> columns,
+        List<Map<String, Object>> rows,
+        boolean unverified,
+        String source,
+        @Nullable Period period) {
+    public Evidence {
+        columns = io.staffos.common.Copies.list(columns);
+        rows = io.staffos.common.Copies.list(rows);
+    }
 
-  /** Evidence without dates of its own. */
-  public Evidence(
-      String id,
-      String title,
-      List<String> columns,
-      List<Map<String, Object>> rows,
-      boolean unverified,
-      String source) {
-    this(id, title, columns, rows, unverified, source, null);
-  }
+    /** Evidence without dates of its own. */
+    public Evidence(
+            String id,
+            String title,
+            List<String> columns,
+            List<Map<String, Object>> rows,
+            boolean unverified,
+            String source) {
+        this(id, title, columns, rows, unverified, source, null);
+    }
 }

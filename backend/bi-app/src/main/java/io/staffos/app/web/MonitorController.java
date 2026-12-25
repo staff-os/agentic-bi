@@ -38,194 +38,195 @@ import tools.jackson.databind.JsonNode;
 @RestController
 @RequestMapping("/api/v1/monitor")
 public class MonitorController {
-  private final MonitorService service;
-  private final MonitorCodec codec;
+    private final MonitorService service;
+    private final MonitorCodec codec;
 
-  private final io.staffos.app.store.MailQueue mail;
+    private final io.staffos.app.store.MailQueue mail;
 
-  public MonitorController(
-      MonitorService service, MonitorCodec codec, io.staffos.app.store.MailQueue mail) {
-    this.mail = mail;
-    this.service = service;
-    this.codec = codec;
-  }
-
-  /**
-   * What the caller may do.
-   *
-   * @param canCreate the caller may create subscriptions and alerts
-   */
-  public record MonitorCapabilities(boolean canCreate) {}
-
-  /**
-   * A subscription or alert rule as the UI shows it.
-   *
-   * @param id id
-   * @param kind SUBSCRIPTION or ALERT
-   * @param name name
-   * @param owner who created it
-   * @param spec what it does, in the request format
-   * @param enabled whether it runs on schedule
-   * @param pausedReason why it was paused automatically, if it was
-   * @param failures failed runs in a row
-   * @param cadence when it runs, as it reads
-   * @param next next scheduled run, or null when paused
-   * @param target dashboard title, or metric and split
-   * @param condition the alert condition as it reads
-   * @param last the latest run
-   * @param canEdit whether the caller may change it
-   * @param updatedAt last change
-   * @param version for optimistic updates
-   * @param waiting why a due run is being held until its data is updated, or null
-   */
-  public record MonitorItemView(
-      String id,
-      MonitorItem.Kind kind,
-      String name,
-      String owner,
-      JsonNode spec,
-      boolean enabled,
-      @Nullable String pausedReason,
-      int failures,
-      String cadence,
-      @Nullable Instant next,
-      String target,
-      @Nullable String condition,
-      @Nullable MonitorRun last,
-      boolean canEdit,
-      Instant updatedAt,
-      long version,
-      @Nullable String waiting) {}
-
-  /**
-   * Pause or resume.
-   *
-   * @param enabled true to resume
-   */
-  public record EnabledRequest(boolean enabled) {}
-
-  @GetMapping("/capabilities")
-  public MonitorCapabilities monitorCapabilities() {
-    return new MonitorCapabilities(MonitorService.canCreate(CurrentScope.get()));
-  }
-
-  @GetMapping("/recipients")
-  public List<Recipient> listRecipients() {
-    return service.recipients(CurrentScope.get());
-  }
-
-  @GetMapping("/items")
-  public List<MonitorItemView> listMonitorItems(
-      @RequestParam(required = false) MonitorItem.@Nullable Kind kind) {
-    return service.list(CurrentScope.get(), kind).stream().map(this::view).toList();
-  }
-
-  @GetMapping("/items/{id}")
-  public MonitorItemView getMonitorItem(@PathVariable String id) {
-    return view(service.get(CurrentScope.get(), id));
-  }
-
-  @PostMapping(path = "/subscriptions", consumes = MediaType.APPLICATION_JSON_VALUE)
-  @ResponseStatus(HttpStatus.CREATED)
-  @Audited("subscription.create")
-  public MonitorItemView createSubscription(@RequestBody String body) {
-    Named n = codec.named(body);
-    requireKind(n.spec(), MonitorItem.Kind.SUBSCRIPTION);
-    return view(service.create(CurrentScope.get(), n.name(), n.spec()));
-  }
-
-  @PostMapping(path = "/alerts", consumes = MediaType.APPLICATION_JSON_VALUE)
-  @ResponseStatus(HttpStatus.CREATED)
-  @Audited("alert.create")
-  public MonitorItemView createAlert(@RequestBody String body) {
-    Named n = codec.named(body);
-    requireKind(n.spec(), MonitorItem.Kind.ALERT);
-    return view(service.create(CurrentScope.get(), n.name(), n.spec()));
-  }
-
-  @PostMapping(path = "/alerts/try", consumes = MediaType.APPLICATION_JSON_VALUE)
-  public Trial tryAlert(@RequestBody String body) {
-    MonitorSpec spec = codec.read(body);
-    if (!(spec instanceof AlertSpec a)) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "只有告警规则可以试运行");
+    public MonitorController(
+            MonitorService service, MonitorCodec codec, io.staffos.app.store.MailQueue mail) {
+        this.mail = mail;
+        this.service = service;
+        this.codec = codec;
     }
-    return service.tryAlert(CurrentScope.get(), a);
-  }
 
-  @PutMapping(path = "/items/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
-  @Audited("monitor.update")
-  public MonitorItemView updateMonitorItem(
-      @PathVariable String id, @RequestParam long version, @RequestBody String body) {
-    Named n = codec.named(body);
-    return view(service.update(CurrentScope.get(), id, version, n.name(), n.spec()));
-  }
+    /**
+     * What the caller may do.
+     *
+     * @param canCreate the caller may create subscriptions and alerts
+     */
+    public record MonitorCapabilities(boolean canCreate) {}
 
-  @DeleteMapping("/items/{id}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("monitor.delete")
-  public void deleteMonitorItem(@PathVariable String id) {
-    service.delete(CurrentScope.get(), id);
-  }
+    /**
+     * A subscription or alert rule as the UI shows it.
+     *
+     * @param id id
+     * @param kind SUBSCRIPTION or ALERT
+     * @param name name
+     * @param owner who created it
+     * @param spec what it does, in the request format
+     * @param enabled whether it runs on schedule
+     * @param pausedReason why it was paused automatically, if it was
+     * @param failures failed runs in a row
+     * @param cadence when it runs, as it reads
+     * @param next next scheduled run, or null when paused
+     * @param target dashboard title, or metric and split
+     * @param condition the alert condition as it reads
+     * @param last the latest run
+     * @param canEdit whether the caller may change it
+     * @param updatedAt last change
+     * @param version for optimistic updates
+     * @param waiting why a due run is being held until its data is updated, or null
+     */
+    public record MonitorItemView(
+            String id,
+            MonitorItem.Kind kind,
+            String name,
+            String owner,
+            JsonNode spec,
+            boolean enabled,
+            @Nullable String pausedReason,
+            int failures,
+            String cadence,
+            @Nullable Instant next,
+            String target,
+            @Nullable String condition,
+            @Nullable MonitorRun last,
+            boolean canEdit,
+            Instant updatedAt,
+            long version,
+            @Nullable String waiting) {}
 
-  @PutMapping("/items/{id}/enabled")
-  @Audited("monitor.enable")
-  public MonitorItemView setMonitorItemEnabled(
-      @PathVariable String id, @RequestBody EnabledRequest request) {
-    return view(service.setEnabled(CurrentScope.get(), id, request.enabled()));
-  }
+    /**
+     * Pause or resume.
+     *
+     * @param enabled true to resume
+     */
+    public record EnabledRequest(boolean enabled) {}
 
-  @PostMapping("/items/{id}/run")
-  @Audited("monitor.run")
-  public MonitorRun runMonitorItem(@PathVariable String id) {
-    return service.runNow(CurrentScope.get(), id);
-  }
-
-  @GetMapping("/items/{id}/mail")
-  public List<io.staffos.app.store.MailQueue.Status> monitorMail(@PathVariable String id) {
-    service.get(CurrentScope.get(), id);
-    return mail.history(id);
-  }
-
-  @PostMapping("/items/{id}/mail/{messageId}/retry")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("monitor.mail.retry")
-  public void retryMonitorMail(@PathVariable String id, @PathVariable long messageId) {
-    service.get(CurrentScope.get(), id);
-    mail.retry(id, messageId);
-  }
-
-  @GetMapping("/items/{id}/runs")
-  public List<MonitorRun> listMonitorRuns(@PathVariable String id) {
-    return service.runs(CurrentScope.get(), id);
-  }
-
-  private static void requireKind(MonitorSpec spec, MonitorItem.Kind kind) {
-    boolean alert = spec instanceof AlertSpec;
-    if (alert != (kind == MonitorItem.Kind.ALERT)) {
-      throw new BiException(
-          ErrorCode.INVALID_REQUEST, kind == MonitorItem.Kind.ALERT ? "这里只能新建告警规则" : "这里只能新建订阅");
+    @GetMapping("/capabilities")
+    public MonitorCapabilities monitorCapabilities() {
+        return new MonitorCapabilities(MonitorService.canCreate(CurrentScope.get()));
     }
-  }
 
-  private MonitorItemView view(ItemView v) {
-    MonitorItem i = v.item();
-    return new MonitorItemView(
-        i.id(),
-        v.kind(),
-        i.name(),
-        i.owner(),
-        codec.tree(i.spec()),
-        i.enabled(),
-        i.pausedReason(),
-        i.failures(),
-        v.cadence(),
-        v.next(),
-        v.target(),
-        v.condition(),
-        v.last(),
-        v.canEdit(),
-        i.updatedAt(),
-        i.version(),
-        v.waiting());
-  }
+    @GetMapping("/recipients")
+    public List<Recipient> listRecipients() {
+        return service.recipients(CurrentScope.get());
+    }
+
+    @GetMapping("/items")
+    public List<MonitorItemView> listMonitorItems(
+            @RequestParam(required = false) MonitorItem.@Nullable Kind kind) {
+        return service.list(CurrentScope.get(), kind).stream().map(this::view).toList();
+    }
+
+    @GetMapping("/items/{id}")
+    public MonitorItemView getMonitorItem(@PathVariable String id) {
+        return view(service.get(CurrentScope.get(), id));
+    }
+
+    @PostMapping(path = "/subscriptions", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @Audited("subscription.create")
+    public MonitorItemView createSubscription(@RequestBody String body) {
+        Named n = codec.named(body);
+        requireKind(n.spec(), MonitorItem.Kind.SUBSCRIPTION);
+        return view(service.create(CurrentScope.get(), n.name(), n.spec()));
+    }
+
+    @PostMapping(path = "/alerts", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @Audited("alert.create")
+    public MonitorItemView createAlert(@RequestBody String body) {
+        Named n = codec.named(body);
+        requireKind(n.spec(), MonitorItem.Kind.ALERT);
+        return view(service.create(CurrentScope.get(), n.name(), n.spec()));
+    }
+
+    @PostMapping(path = "/alerts/try", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Trial tryAlert(@RequestBody String body) {
+        MonitorSpec spec = codec.read(body);
+        if (!(spec instanceof AlertSpec a)) {
+            throw new BiException(ErrorCode.INVALID_REQUEST, "只有告警规则可以试运行");
+        }
+        return service.tryAlert(CurrentScope.get(), a);
+    }
+
+    @PutMapping(path = "/items/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Audited("monitor.update")
+    public MonitorItemView updateMonitorItem(
+            @PathVariable String id, @RequestParam long version, @RequestBody String body) {
+        Named n = codec.named(body);
+        return view(service.update(CurrentScope.get(), id, version, n.name(), n.spec()));
+    }
+
+    @DeleteMapping("/items/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("monitor.delete")
+    public void deleteMonitorItem(@PathVariable String id) {
+        service.delete(CurrentScope.get(), id);
+    }
+
+    @PutMapping("/items/{id}/enabled")
+    @Audited("monitor.enable")
+    public MonitorItemView setMonitorItemEnabled(
+            @PathVariable String id, @RequestBody EnabledRequest request) {
+        return view(service.setEnabled(CurrentScope.get(), id, request.enabled()));
+    }
+
+    @PostMapping("/items/{id}/run")
+    @Audited("monitor.run")
+    public MonitorRun runMonitorItem(@PathVariable String id) {
+        return service.runNow(CurrentScope.get(), id);
+    }
+
+    @GetMapping("/items/{id}/mail")
+    public List<io.staffos.app.store.MailQueue.Status> monitorMail(@PathVariable String id) {
+        service.get(CurrentScope.get(), id);
+        return mail.history(id);
+    }
+
+    @PostMapping("/items/{id}/mail/{messageId}/retry")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("monitor.mail.retry")
+    public void retryMonitorMail(@PathVariable String id, @PathVariable long messageId) {
+        service.get(CurrentScope.get(), id);
+        mail.retry(id, messageId);
+    }
+
+    @GetMapping("/items/{id}/runs")
+    public List<MonitorRun> listMonitorRuns(@PathVariable String id) {
+        return service.runs(CurrentScope.get(), id);
+    }
+
+    private static void requireKind(MonitorSpec spec, MonitorItem.Kind kind) {
+        boolean alert = spec instanceof AlertSpec;
+        if (alert != (kind == MonitorItem.Kind.ALERT)) {
+            throw new BiException(
+                    ErrorCode.INVALID_REQUEST,
+                    kind == MonitorItem.Kind.ALERT ? "这里只能新建告警规则" : "这里只能新建订阅");
+        }
+    }
+
+    private MonitorItemView view(ItemView v) {
+        MonitorItem i = v.item();
+        return new MonitorItemView(
+                i.id(),
+                v.kind(),
+                i.name(),
+                i.owner(),
+                codec.tree(i.spec()),
+                i.enabled(),
+                i.pausedReason(),
+                i.failures(),
+                v.cadence(),
+                v.next(),
+                v.target(),
+                v.condition(),
+                v.last(),
+                v.canEdit(),
+                i.updatedAt(),
+                i.version(),
+                v.waiting());
+    }
 }

@@ -12,8 +12,12 @@ import java.util.Map;
  * @param column column holding the value
  */
 public record Figure(
-    String label, double value, String evidenceId, Map<String, Object> rowMatch, String column) {
-  public Figure {
-    rowMatch = io.staffos.common.Copies.map(rowMatch);
-  }
+        String label,
+        double value,
+        String evidenceId,
+        Map<String, Object> rowMatch,
+        String column) {
+    public Figure {
+        rowMatch = io.staffos.common.Copies.map(rowMatch);
+    }
 }

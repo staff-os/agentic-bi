@@ -25,28 +25,28 @@ import org.springframework.web.bind.annotation.RestController;
 @EnableAutoConfiguration
 @ComponentScan(basePackages = "io.staffos.governance")
 public class GovernanceTestApp {
-  static final List<AuditRecord> AUDIT = new CopyOnWriteArrayList<>();
+    static final List<AuditRecord> AUDIT = new CopyOnWriteArrayList<>();
 
-  @Bean
-  Clock clock() {
-    return Clock.systemUTC();
-  }
-
-  @Bean
-  AuditSink auditSink() {
-    return AUDIT::add;
-  }
-
-  @RestController
-  @Profile("governance-test")
-  static class Probe {
-    @Audited("probe.echo")
-    @GetMapping("/api/v1/probe/{name}")
-    public Scope echo(@PathVariable String name) {
-      if ("missing".equals(name)) {
-        throw new BiException(ErrorCode.NOT_FOUND, "nothing called " + name);
-      }
-      return CurrentScope.get();
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
     }
-  }
+
+    @Bean
+    AuditSink auditSink() {
+        return AUDIT::add;
+    }
+
+    @RestController
+    @Profile("governance-test")
+    static class Probe {
+        @Audited("probe.echo")
+        @GetMapping("/api/v1/probe/{name}")
+        public Scope echo(@PathVariable String name) {
+            if ("missing".equals(name)) {
+                throw new BiException(ErrorCode.NOT_FOUND, "nothing called " + name);
+            }
+            return CurrentScope.get();
+        }
+    }
 }

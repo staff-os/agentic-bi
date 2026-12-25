@@ -26,128 +26,132 @@ import org.jspecify.annotations.Nullable;
  * nodes already done (from an earlier run) are kept, so after an edit only reset nodes run.
  */
 public final class PlanExecutor {
-  private final ToolBox tools;
-  private final ExecutorService executor;
-  private final Duration nodeTimeout;
+    private final ToolBox tools;
+    private final ExecutorService executor;
+    private final Duration nodeTimeout;
 
-  public PlanExecutor(ToolBox tools, ExecutorService executor, Duration nodeTimeout) {
-    this.tools = tools;
-    this.executor = executor;
-    this.nodeTimeout = nodeTimeout;
-  }
-
-  /**
-   * Runs until no node can make progress.
-   *
-   * @param graph the plan
-   * @param outputs outputs by node id; read for done nodes and updated as nodes finish
-   * @param scope the user
-   * @param filters question filters applied to every query
-   * @param listener state change callback
-   */
-  public void run(
-      TaskGraph graph,
-      Map<String, ToolOutput> outputs,
-      Scope scope,
-      @Nullable FilterNode filters,
-      PlanListener listener) {
-    run(graph, outputs, scope, filters, listener, () -> false);
-  }
-
-  /** 只由调度线程更新节点，取消后丢弃已提交任务的迟到结果。 */
-  public void run(
-      TaskGraph graph,
-      Map<String, ToolOutput> outputs,
-      Scope scope,
-      @Nullable FilterNode filters,
-      PlanListener listener,
-      BooleanSupplier stopping) {
-    CompletionService<Map.Entry<String, ToolOutput>> done =
-        new ExecutorCompletionService<>(executor);
-    Map<Future<Map.Entry<String, ToolOutput>>, String> inflight = new HashMap<>();
-    try {
-      while (true) {
-        for (TaskNode node : graph.ready()) {
-          if (stopping.getAsBoolean()) {
-            return;
-          }
-          graph.start(node.id());
-          listener.started(graph.node(node.id()));
-          Map<String, ToolOutput> upstream = new LinkedHashMap<>();
-          for (TaskNode n : graph.nodes()) {
-            if (n.status() == NodeStatus.DONE && outputs.containsKey(n.id())) {
-              upstream.put(n.id(), outputs.get(n.id()));
-            }
-          }
-          if (stopping.getAsBoolean()) {
-            return;
-          }
-          ToolCall call = new ToolCall(node.id(), node.params(), scope, filters, upstream);
-          inflight.put(
-              done.submit(() -> Map.entry(node.id(), tools.tool(node.tool()).run(call))),
-              node.id());
-        }
-        if (inflight.isEmpty()) {
-          return;
-        }
-        Future<Map.Entry<String, ToolOutput>> f;
-        try {
-          long deadline = System.nanoTime() + nodeTimeout.toNanos();
-          do {
-            long remaining = deadline - System.nanoTime();
-            f =
-                done.poll(
-                    Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(150)), TimeUnit.NANOSECONDS);
-            if (stopping.getAsBoolean()) {
-              return;
-            }
-          } while (f == null && System.nanoTime() < deadline);
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          return;
-        }
-        if (f == null) {
-          for (Map.Entry<Future<Map.Entry<String, ToolOutput>>, String> e : inflight.entrySet()) {
-            e.getKey().cancel(true);
-            fail(graph, e.getValue(), "超时（" + nodeTimeout.toSeconds() + "s）", listener);
-          }
-          inflight.clear();
-          continue;
-        }
-        String nodeId = inflight.remove(f);
-        try {
-          ToolOutput out = f.get().getValue();
-          outputs.put(nodeId, out);
-          graph.done(nodeId, out.summary());
-          listener.done(graph.node(nodeId), out);
-          if (out.halt()) {
-            List<String> abandoned = graph.abandonPending(out.summary());
-            if (!abandoned.isEmpty()) {
-              listener.abandoned(abandoned, out.summary());
-            }
-          }
-        } catch (ExecutionException e) {
-          Throwable cause = e.getCause();
-          String msg =
-              cause instanceof BiException be
-                  ? be.code() + ": " + be.getMessage()
-                  : String.valueOf(cause);
-          fail(graph, nodeId, msg, listener);
-        } catch (InterruptedException e) {
-          Thread.currentThread().interrupt();
-          return;
-        }
-      }
-    } finally {
-      inflight.keySet().forEach(x -> x.cancel(true));
+    public PlanExecutor(ToolBox tools, ExecutorService executor, Duration nodeTimeout) {
+        this.tools = tools;
+        this.executor = executor;
+        this.nodeTimeout = nodeTimeout;
     }
-  }
 
-  private static void fail(TaskGraph graph, String nodeId, String msg, PlanListener listener) {
-    List<String> abandoned = graph.fail(nodeId, msg);
-    listener.failed(graph.node(nodeId), msg);
-    if (!abandoned.isEmpty()) {
-      listener.abandoned(abandoned, "上游节点 " + nodeId + " 失败");
+    /**
+     * Runs until no node can make progress.
+     *
+     * @param graph the plan
+     * @param outputs outputs by node id; read for done nodes and updated as nodes finish
+     * @param scope the user
+     * @param filters question filters applied to every query
+     * @param listener state change callback
+     */
+    public void run(
+            TaskGraph graph,
+            Map<String, ToolOutput> outputs,
+            Scope scope,
+            @Nullable FilterNode filters,
+            PlanListener listener) {
+        run(graph, outputs, scope, filters, listener, () -> false);
     }
-  }
+
+    /** 只由调度线程更新节点，取消后丢弃已提交任务的迟到结果。 */
+    public void run(
+            TaskGraph graph,
+            Map<String, ToolOutput> outputs,
+            Scope scope,
+            @Nullable FilterNode filters,
+            PlanListener listener,
+            BooleanSupplier stopping) {
+        CompletionService<Map.Entry<String, ToolOutput>> done =
+                new ExecutorCompletionService<>(executor);
+        Map<Future<Map.Entry<String, ToolOutput>>, String> inflight = new HashMap<>();
+        try {
+            while (true) {
+                for (TaskNode node : graph.ready()) {
+                    if (stopping.getAsBoolean()) {
+                        return;
+                    }
+                    graph.start(node.id());
+                    listener.started(graph.node(node.id()));
+                    Map<String, ToolOutput> upstream = new LinkedHashMap<>();
+                    for (TaskNode n : graph.nodes()) {
+                        if (n.status() == NodeStatus.DONE && outputs.containsKey(n.id())) {
+                            upstream.put(n.id(), outputs.get(n.id()));
+                        }
+                    }
+                    if (stopping.getAsBoolean()) {
+                        return;
+                    }
+                    ToolCall call =
+                            new ToolCall(node.id(), node.params(), scope, filters, upstream);
+                    inflight.put(
+                            done.submit(
+                                    () -> Map.entry(node.id(), tools.tool(node.tool()).run(call))),
+                            node.id());
+                }
+                if (inflight.isEmpty()) {
+                    return;
+                }
+                Future<Map.Entry<String, ToolOutput>> f;
+                try {
+                    long deadline = System.nanoTime() + nodeTimeout.toNanos();
+                    do {
+                        long remaining = deadline - System.nanoTime();
+                        f =
+                                done.poll(
+                                        Math.min(remaining, TimeUnit.MILLISECONDS.toNanos(150)),
+                                        TimeUnit.NANOSECONDS);
+                        if (stopping.getAsBoolean()) {
+                            return;
+                        }
+                    } while (f == null && System.nanoTime() < deadline);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                if (f == null) {
+                    for (Map.Entry<Future<Map.Entry<String, ToolOutput>>, String> e :
+                            inflight.entrySet()) {
+                        e.getKey().cancel(true);
+                        fail(graph, e.getValue(), "超时（" + nodeTimeout.toSeconds() + "s）", listener);
+                    }
+                    inflight.clear();
+                    continue;
+                }
+                String nodeId = inflight.remove(f);
+                try {
+                    ToolOutput out = f.get().getValue();
+                    outputs.put(nodeId, out);
+                    graph.done(nodeId, out.summary());
+                    listener.done(graph.node(nodeId), out);
+                    if (out.halt()) {
+                        List<String> abandoned = graph.abandonPending(out.summary());
+                        if (!abandoned.isEmpty()) {
+                            listener.abandoned(abandoned, out.summary());
+                        }
+                    }
+                } catch (ExecutionException e) {
+                    Throwable cause = e.getCause();
+                    String msg =
+                            cause instanceof BiException be
+                                    ? be.code() + ": " + be.getMessage()
+                                    : String.valueOf(cause);
+                    fail(graph, nodeId, msg, listener);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        } finally {
+            inflight.keySet().forEach(x -> x.cancel(true));
+        }
+    }
+
+    private static void fail(TaskGraph graph, String nodeId, String msg, PlanListener listener) {
+        List<String> abandoned = graph.fail(nodeId, msg);
+        listener.failed(graph.node(nodeId), msg);
+        if (!abandoned.isEmpty()) {
+            listener.abandoned(abandoned, "上游节点 " + nodeId + " 失败");
+        }
+    }
 }

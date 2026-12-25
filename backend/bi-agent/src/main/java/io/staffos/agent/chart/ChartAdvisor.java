@@ -13,66 +13,69 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ChartAdvisor {
 
-  /**
-   * The columns the question is about: shares, daily averages or a ratio when asked for, else
-   * metrics.
-   */
-  public static List<OutputColumn> asked(QueryResult r) {
-    List<OutputColumn> calculated =
-        r.columns().stream()
-            .filter(c -> "derived".equals(c.role()))
-            .filter(c -> c.ref() != null && c.ref().matches("expr:(?:share|daily|ratio)\\(.*"))
-            .toList();
-    return calculated.isEmpty()
-        ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()
-        : calculated;
-  }
+    /**
+     * The columns the question is about: shares, daily averages or a ratio when asked for, else
+     * metrics.
+     */
+    public static List<OutputColumn> asked(QueryResult r) {
+        List<OutputColumn> calculated =
+                r.columns().stream()
+                        .filter(c -> "derived".equals(c.role()))
+                        .filter(c ->
+                                c.ref() != null
+                                        && c.ref().matches("expr:(?:share|daily|ratio)\\(.*"))
+                        .toList();
+        return calculated.isEmpty()
+                ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()
+                : calculated;
+    }
 
-  /** The change a result is ranked by, or null when it is ranked by something else. */
-  static @Nullable OutputColumn rankedChange(QueryResult r, SemanticQuery query) {
-    if (query.orderBy().isEmpty() || query.limit() == null) {
-      return null;
+    /** The change a result is ranked by, or null when it is ranked by something else. */
+    static @Nullable OutputColumn rankedChange(QueryResult r, SemanticQuery query) {
+        if (query.orderBy().isEmpty() || query.limit() == null) {
+            return null;
+        }
+        String by = query.orderBy().getFirst().field();
+        return r.columns().stream()
+                .filter(c -> c.name().equals(by))
+                .filter(c ->
+                        "compare".equals(c.role())
+                                || c.ref() != null && c.ref().startsWith("expr:delta("))
+                .findFirst()
+                .orElse(null);
     }
-    String by = query.orderBy().getFirst().field();
-    return r.columns().stream()
-        .filter(c -> c.name().equals(by))
-        .filter(
-            c -> "compare".equals(c.role()) || c.ref() != null && c.ref().startsWith("expr:delta("))
-        .findFirst()
-        .orElse(null);
-  }
 
-  /** As {@link #advise(QueryResult)}, showing the change when the question ranks by it. */
-  public ChartSpec advise(QueryResult r, SemanticQuery query) {
-    ChartSpec chart = advise(r);
-    OutputColumn change = rankedChange(r, query);
-    return change == null || !chart.type().equals("bar")
-        ? chart
-        : new ChartSpec(
-            chart.type(),
-            chart.x(),
-            List.of(change.name()),
-            chart.series(),
-            "percent".equals(change.format()));
-  }
+    /** As {@link #advise(QueryResult)}, showing the change when the question ranks by it. */
+    public ChartSpec advise(QueryResult r, SemanticQuery query) {
+        ChartSpec chart = advise(r);
+        OutputColumn change = rankedChange(r, query);
+        return change == null || !chart.type().equals("bar")
+                ? chart
+                : new ChartSpec(
+                        chart.type(),
+                        chart.x(),
+                        List.of(change.name()),
+                        chart.series(),
+                        "percent".equals(change.format()));
+    }
 
-  public ChartSpec advise(QueryResult r) {
-    List<OutputColumn> dims =
-        r.columns().stream().filter(c -> "dimension".equals(c.role())).toList();
-    List<OutputColumn> asked = asked(r);
-    List<String> metrics = asked.stream().map(OutputColumn::name).toList();
-    boolean percent = asked.stream().allMatch(c -> "percent".equals(c.format()));
-    boolean time = r.columns().stream().anyMatch(c -> "time".equals(c.role()));
-    if (time && dims.size() <= 1) {
-      return new ChartSpec(
-          "line", "period", metrics, dims.isEmpty() ? null : dims.get(0).name(), percent);
+    public ChartSpec advise(QueryResult r) {
+        List<OutputColumn> dims =
+                r.columns().stream().filter(c -> "dimension".equals(c.role())).toList();
+        List<OutputColumn> asked = asked(r);
+        List<String> metrics = asked.stream().map(OutputColumn::name).toList();
+        boolean percent = asked.stream().allMatch(c -> "percent".equals(c.format()));
+        boolean time = r.columns().stream().anyMatch(c -> "time".equals(c.role()));
+        if (time && dims.size() <= 1) {
+            return new ChartSpec(
+                    "line", "period", metrics, dims.isEmpty() ? null : dims.get(0).name(), percent);
+        }
+        if (dims.isEmpty() && r.rows().size() <= 1) {
+            return new ChartSpec("kpi", null, metrics, null, percent);
+        }
+        if (dims.size() == 1 && !time) {
+            return new ChartSpec("bar", dims.get(0).name(), metrics, null, percent);
+        }
+        return new ChartSpec("table", null, metrics, null, percent);
     }
-    if (dims.isEmpty() && r.rows().size() <= 1) {
-      return new ChartSpec("kpi", null, metrics, null, percent);
-    }
-    if (dims.size() == 1 && !time) {
-      return new ChartSpec("bar", dims.get(0).name(), metrics, null, percent);
-    }
-    return new ChartSpec("table", null, metrics, null, percent);
-  }
 }

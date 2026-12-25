@@ -51,173 +51,173 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @Configuration
 public class CoreConfig {
 
-  /** Warehouse connection pools, closed on shutdown. */
-  public static final class WarehousePools implements AutoCloseable {
-    private final Map<String, DataSource> pools;
+    /** Warehouse connection pools, closed on shutdown. */
+    public static final class WarehousePools implements AutoCloseable {
+        private final Map<String, DataSource> pools;
 
-    WarehousePools(Map<String, DataSource> pools) {
-      this.pools = Map.copyOf(pools);
+        WarehousePools(Map<String, DataSource> pools) {
+            this.pools = Map.copyOf(pools);
+        }
+
+        public Map<String, DataSource> pools() {
+            return pools;
+        }
+
+        @Override
+        public void close() {
+            pools.values()
+                    .forEach(p -> {
+                        if (p instanceof HikariDataSource h) {
+                            h.close();
+                        }
+                    });
+        }
     }
 
-    public Map<String, DataSource> pools() {
-      return pools;
+    @Bean
+    ZoneId businessZone(PlatformProperties props) {
+        return ZoneId.of(props.timezone());
     }
 
-    @Override
-    public void close() {
-      pools
-          .values()
-          .forEach(p -> {
-            if (p instanceof HikariDataSource h) {
-              h.close();
+    /** Demo anchors dates on a configured day; time still moves so tokens and logs stay real. */
+    @Bean
+    Clock clock(PlatformProperties props, ZoneId zone) {
+        Clock system = Clock.system(zone);
+        LocalDate anchor = props.demo() == null ? null : props.demo().anchor();
+        if (anchor == null) {
+            return system;
+        }
+        LocalDate today = LocalDate.now(system);
+        return Clock.offset(system, Duration.ofDays(anchor.toEpochDay() - today.toEpochDay()));
+    }
+
+    @Bean
+    TimeResolver timeResolver(
+            Clock clock, ZoneId zone, PlatformProperties props, HolidayCalendars holidays) {
+        return new TimeResolver(clock, zone, props.fiscalStartMonth(), holidays::of);
+    }
+
+    @Bean
+    SharedSemantics semanticRepository(
+            PlatformProperties props,
+            Clock clock,
+            JdbcClient jdbc,
+            tools.jackson.databind.json.JsonMapper json)
+            throws IOException {
+        String sharedEditor = Objects.requireNonNullElse(props.sharedEditor(), "").strip();
+        if (props.demo() != null && props.demo().enabled()) {
+            return new SharedSemantics(
+                    DemoModel.load(LocalDate.now(clock)), jdbc, json, sharedEditor);
+        }
+        List<InputStream> docs = new ArrayList<>();
+        PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+        for (String location : props.semanticModels()) {
+            for (Resource r : resolver.getResources(location)) {
+                docs.add(r.getInputStream());
             }
-          });
+        }
+        try {
+            SemanticModel model = new SemanticModelLoader().load(docs);
+            return new SharedSemantics(model, jdbc, json, sharedEditor);
+        } finally {
+            for (InputStream in : docs) {
+                in.close();
+            }
+        }
     }
-  }
 
-  @Bean
-  ZoneId businessZone(PlatformProperties props) {
-    return ZoneId.of(props.timezone());
-  }
-
-  /** Demo anchors dates on a configured day; time still moves so tokens and logs stay real. */
-  @Bean
-  Clock clock(PlatformProperties props, ZoneId zone) {
-    Clock system = Clock.system(zone);
-    LocalDate anchor = props.demo() == null ? null : props.demo().anchor();
-    if (anchor == null) {
-      return system;
+    @Bean(destroyMethod = "close")
+    WarehousePools warehousePools(PlatformProperties props, Clock clock) {
+        Map<String, DataSource> pools = new LinkedHashMap<>();
+        if (props.demo() != null && props.demo().enabled()) {
+            HikariDataSource demo =
+                    pool(
+                            "warehouse",
+                            new PlatformProperties.Warehouse(
+                                    "jdbc:h2:mem:warehouse;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+                                    "sa",
+                                    "",
+                                    8));
+            DemoWarehouse.load(demo, LocalDate.now(clock));
+            pools.put("warehouse", demo);
+        }
+        if (props.warehouses() != null) {
+            props.warehouses().forEach((k, w) -> pools.put(k, pool(k, w)));
+        }
+        return new WarehousePools(pools);
     }
-    LocalDate today = LocalDate.now(system);
-    return Clock.offset(system, Duration.ofDays(anchor.toEpochDay() - today.toEpochDay()));
-  }
 
-  @Bean
-  TimeResolver timeResolver(
-      Clock clock, ZoneId zone, PlatformProperties props, HolidayCalendars holidays) {
-    return new TimeResolver(clock, zone, props.fiscalStartMonth(), holidays::of);
-  }
-
-  @Bean
-  SharedSemantics semanticRepository(
-      PlatformProperties props,
-      Clock clock,
-      JdbcClient jdbc,
-      tools.jackson.databind.json.JsonMapper json)
-      throws IOException {
-    String sharedEditor = Objects.requireNonNullElse(props.sharedEditor(), "").strip();
-    if (props.demo() != null && props.demo().enabled()) {
-      return new SharedSemantics(DemoModel.load(LocalDate.now(clock)), jdbc, json, sharedEditor);
+    private static HikariDataSource pool(String name, PlatformProperties.Warehouse w) {
+        HikariConfig c = new HikariConfig();
+        c.setPoolName("warehouse-" + name);
+        c.setJdbcUrl(w.url());
+        c.setUsername(w.username());
+        c.setPassword(w.password());
+        c.setMaximumPoolSize(w.maxPoolSize() <= 0 ? 8 : w.maxPoolSize());
+        c.setReadOnly(true);
+        return new HikariDataSource(c);
     }
-    List<InputStream> docs = new ArrayList<>();
-    PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
-    for (String location : props.semanticModels()) {
-      for (Resource r : resolver.getResources(location)) {
-        docs.add(r.getInputStream());
-      }
+
+    @Bean
+    QueryExecutor queryExecutor(DataSourceService dataSources) {
+        return new JdbcQueryExecutor(dataSources::pool);
     }
-    try {
-      SemanticModel model = new SemanticModelLoader().load(docs);
-      return new SharedSemantics(model, jdbc, json, sharedEditor);
-    } finally {
-      for (InputStream in : docs) {
-        in.close();
-      }
+
+    @Bean
+    PermissionEngine permissionEngine(PermissionDirectory permissions) {
+        return new PermissionEngine(permissions);
     }
-  }
 
-  @Bean(destroyMethod = "close")
-  WarehousePools warehousePools(PlatformProperties props, Clock clock) {
-    Map<String, DataSource> pools = new LinkedHashMap<>();
-    if (props.demo() != null && props.demo().enabled()) {
-      HikariDataSource demo =
-          pool(
-              "warehouse",
-              new PlatformProperties.Warehouse(
-                  "jdbc:h2:mem:warehouse;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
-                  "sa",
-                  "",
-                  8));
-      DemoWarehouse.load(demo, LocalDate.now(clock));
-      pools.put("warehouse", demo);
+    @Bean
+    ExportGuard exportGuard(PermissionDirectory permissions, SharedSemantics semantics) {
+        return new ExportGuard(permissions, semantics);
     }
-    if (props.warehouses() != null) {
-      props.warehouses().forEach((k, w) -> pools.put(k, pool(k, w)));
+
+    @Bean
+    QueryLimits queryLimits(ResourceLimits limits) {
+        return new QueryLimits(
+                limits.defaultRows(),
+                limits.maxRows(),
+                limits.previewRows(),
+                limits.queryTimeout(),
+                limits.maxQueryTimeout());
     }
-    return new WarehousePools(pools);
-  }
 
-  private static HikariDataSource pool(String name, PlatformProperties.Warehouse w) {
-    HikariConfig c = new HikariConfig();
-    c.setPoolName("warehouse-" + name);
-    c.setJdbcUrl(w.url());
-    c.setUsername(w.username());
-    c.setPassword(w.password());
-    c.setMaximumPoolSize(w.maxPoolSize() <= 0 ? 8 : w.maxPoolSize());
-    c.setReadOnly(true);
-    return new HikariDataSource(c);
-  }
+    @Bean
+    ResultStore resultStore(io.staffos.app.store.JdbcResultBackend backend) {
+        return new ResultStore(2_000, backend);
+    }
 
-  @Bean
-  QueryExecutor queryExecutor(DataSourceService dataSources) {
-    return new JdbcQueryExecutor(dataSources::pool);
-  }
+    @Bean
+    QueryService queryService(
+            SemanticRepository semantics,
+            PermissionEngine permissions,
+            TimeResolver time,
+            QueryExecutor executor,
+            ResultStore store,
+            QueryLimits limits,
+            Clock clock,
+            ObservationRegistry observations,
+            FreshnessService freshness) {
+        return new QueryService(
+                semantics,
+                new SemanticCompiler(permissions, time),
+                executor,
+                new ResultCache(clock, Duration.ofMinutes(10), 5_000),
+                store,
+                limits,
+                observations,
+                freshness,
+                freshness);
+    }
 
-  @Bean
-  PermissionEngine permissionEngine(PermissionDirectory permissions) {
-    return new PermissionEngine(permissions);
-  }
-
-  @Bean
-  ExportGuard exportGuard(PermissionDirectory permissions, SharedSemantics semantics) {
-    return new ExportGuard(permissions, semantics);
-  }
-
-  @Bean
-  QueryLimits queryLimits(ResourceLimits limits) {
-    return new QueryLimits(
-        limits.defaultRows(),
-        limits.maxRows(),
-        limits.previewRows(),
-        limits.queryTimeout(),
-        limits.maxQueryTimeout());
-  }
-
-  @Bean
-  ResultStore resultStore(io.staffos.app.store.JdbcResultBackend backend) {
-    return new ResultStore(2_000, backend);
-  }
-
-  @Bean
-  QueryService queryService(
-      SemanticRepository semantics,
-      PermissionEngine permissions,
-      TimeResolver time,
-      QueryExecutor executor,
-      ResultStore store,
-      QueryLimits limits,
-      Clock clock,
-      ObservationRegistry observations,
-      FreshnessService freshness) {
-    return new QueryService(
-        semantics,
-        new SemanticCompiler(permissions, time),
-        executor,
-        new ResultCache(clock, Duration.ofMinutes(10), 5_000),
-        store,
-        limits,
-        observations,
-        freshness,
-        freshness);
-  }
-
-  @Bean
-  SqlGateway sqlGateway(
-      SemanticRepository semantics,
-      PermissionEngine permissions,
-      QueryExecutor executor,
-      ResultStore store,
-      QueryLimits limits) {
-    return new SqlGateway(semantics, permissions, executor, store, limits);
-  }
+    @Bean
+    SqlGateway sqlGateway(
+            SemanticRepository semantics,
+            PermissionEngine permissions,
+            QueryExecutor executor,
+            ResultStore store,
+            QueryLimits limits) {
+        return new SqlGateway(semantics, permissions, executor, store, limits);
+    }
 }

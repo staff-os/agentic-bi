@@ -13,49 +13,49 @@ import org.springframework.stereotype.Component;
 @Aspect
 @Component
 public class AuditAspect {
-  private final AuditSink sink;
-  private final Clock clock;
+    private final AuditSink sink;
+    private final Clock clock;
 
-  public AuditAspect(AuditSink sink, Clock clock) {
-    this.sink = sink;
-    this.clock = clock;
-  }
+    public AuditAspect(AuditSink sink, Clock clock) {
+        this.sink = sink;
+        this.clock = clock;
+    }
 
-  @Around("@annotation(audited)")
-  public Object audit(ProceedingJoinPoint pjp, Audited audited) throws Throwable {
-    long start = System.nanoTime();
-    String target = "";
-    for (Object arg : pjp.getArgs()) {
-      if (arg instanceof String s) {
-        target = s;
-        break;
-      }
+    @Around("@annotation(audited)")
+    public Object audit(ProceedingJoinPoint pjp, Audited audited) throws Throwable {
+        long start = System.nanoTime();
+        String target = "";
+        for (Object arg : pjp.getArgs()) {
+            if (arg instanceof String s) {
+                target = s;
+                break;
+            }
+        }
+        String outcome = "ok";
+        try {
+            return pjp.proceed();
+        } catch (BiException e) {
+            outcome = e.code().name();
+            throw e;
+        } catch (RuntimeException e) {
+            outcome = "INTERNAL";
+            throw e;
+        } finally {
+            Scope scope;
+            try {
+                scope = CurrentScope.get();
+            } catch (BiException e) {
+                scope = null;
+            }
+            sink.record(
+                    new AuditRecord(
+                            clock.instant(),
+                            scope == null ? "-" : scope.tenant(),
+                            scope == null ? "anonymous" : scope.userId(),
+                            audited.value(),
+                            target,
+                            outcome,
+                            (System.nanoTime() - start) / 1_000_000));
+        }
     }
-    String outcome = "ok";
-    try {
-      return pjp.proceed();
-    } catch (BiException e) {
-      outcome = e.code().name();
-      throw e;
-    } catch (RuntimeException e) {
-      outcome = "INTERNAL";
-      throw e;
-    } finally {
-      Scope scope;
-      try {
-        scope = CurrentScope.get();
-      } catch (BiException e) {
-        scope = null;
-      }
-      sink.record(
-          new AuditRecord(
-              clock.instant(),
-              scope == null ? "-" : scope.tenant(),
-              scope == null ? "anonymous" : scope.userId(),
-              audited.value(),
-              target,
-              outcome,
-              (System.nanoTime() - start) / 1_000_000));
-    }
-  }
 }

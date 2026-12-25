@@ -13,8 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param percent y values are ratios to show as percentages
  */
 public record ChartSpec(
-    String type, @Nullable String x, List<String> y, @Nullable String series, boolean percent) {
-  public ChartSpec {
-    y = io.staffos.common.Copies.list(y);
-  }
+        String type, @Nullable String x, List<String> y, @Nullable String series, boolean percent) {
+    public ChartSpec {
+        y = io.staffos.common.Copies.list(y);
+    }
 }

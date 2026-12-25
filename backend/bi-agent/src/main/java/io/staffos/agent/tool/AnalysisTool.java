@@ -2,7 +2,7 @@ package io.staffos.agent.tool;
 
 /** Implementation of a built-in tool. */
 public interface AnalysisTool {
-  String name();
+    String name();
 
-  ToolOutput run(ToolCall call);
+    ToolOutput run(ToolCall call);
 }

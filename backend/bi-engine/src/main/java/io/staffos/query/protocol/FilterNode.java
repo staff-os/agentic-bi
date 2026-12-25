@@ -17,38 +17,38 @@ import org.jspecify.annotations.Nullable;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record FilterNode(
-    @Nullable List<FilterNode> and,
-    @Nullable List<FilterNode> or,
-    @Nullable String field,
-    @Nullable String op,
-    @Nullable Object value) {
+        @Nullable List<FilterNode> and,
+        @Nullable List<FilterNode> or,
+        @Nullable String field,
+        @Nullable String op,
+        @Nullable Object value) {
 
-  public static FilterNode leaf(String field, String op, Object value) {
-    return new FilterNode(null, null, field, op, value);
-  }
-
-  public static FilterNode or(List<FilterNode> children) {
-    return new FilterNode(null, children, null, null, null);
-  }
-
-  public static FilterNode and(List<FilterNode> children) {
-    return new FilterNode(List.copyOf(children), null, null, null, null);
-  }
-
-  @JsonIgnore
-  public boolean isLeaf() {
-    return field != null;
-  }
-
-  /** Every leaf in the tree, depth first. */
-  public List<FilterNode> leaves() {
-    if (isLeaf()) {
-      return List.of(this);
+    public static FilterNode leaf(String field, String op, Object value) {
+        return new FilterNode(null, null, field, op, value);
     }
-    List<FilterNode> out = new java.util.ArrayList<>();
-    for (FilterNode c : and != null ? and : or != null ? or : List.<FilterNode>of()) {
-      out.addAll(c.leaves());
+
+    public static FilterNode or(List<FilterNode> children) {
+        return new FilterNode(null, children, null, null, null);
     }
-    return out;
-  }
+
+    public static FilterNode and(List<FilterNode> children) {
+        return new FilterNode(List.copyOf(children), null, null, null, null);
+    }
+
+    @JsonIgnore
+    public boolean isLeaf() {
+        return field != null;
+    }
+
+    /** Every leaf in the tree, depth first. */
+    public List<FilterNode> leaves() {
+        if (isLeaf()) {
+            return List.of(this);
+        }
+        List<FilterNode> out = new java.util.ArrayList<>();
+        for (FilterNode c : and != null ? and : or != null ? or : List.<FilterNode>of()) {
+            out.addAll(c.leaves());
+        }
+        return out;
+    }
 }

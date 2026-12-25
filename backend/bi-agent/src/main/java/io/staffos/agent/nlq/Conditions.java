@@ -29,104 +29,106 @@ import org.jspecify.annotations.Nullable;
  * @param rest the question with these conditions blanked out, as long as the question
  */
 record Conditions(
-    Map<String, List<String>> excluded,
-    List<Threshold> thresholds,
-    @Nullable String unclear,
-    @Nullable String instead,
-    @Nullable String limit,
-    Limits.@Nullable Rank rank,
-    @Nullable String measure,
-    String rest) {
+        Map<String, List<String>> excluded,
+        List<Threshold> thresholds,
+        @Nullable String unclear,
+        @Nullable String instead,
+        @Nullable String limit,
+        Limits.@Nullable Rank rank,
+        @Nullable String measure,
+        String rest) {
 
-  private static final String EXCLUDE =
-      "(?:除了?|除去|除开|不含|不包括|不包含|不算|(?<!要)不要|(?<!看)不看|(?<!是)不是|(?<!有)没有|排除掉?|剔除掉?|扣除|去掉|去除|非)";
-  private static final String AND = "\\s*[、和与及跟]?\\s*";
+    private static final String EXCLUDE =
+            "(?:除了?|除去|除开|不含|不包括|不包含|不算|(?<!要)不要|(?<!看)不看|(?<!是)不是|(?<!有)没有|排除掉?|剔除掉?|扣除|去掉|去除|非)";
+    private static final String AND = "\\s*[、和与及跟]?\\s*";
 
-  /**
-   * @param timeless the question with its time phrases blanked out
-   * @param metrics the metrics asked for, or the previous answer's for a follow-up
-   * @param calc share, daily or ratio when the question asks for it
-   * @param ratio the division the question asks for, or null
-   */
-  static Conditions read(
-      String question,
-      String timeless,
-      List<Hit> hits,
-      List<String> metrics,
-      @Nullable String calc,
-      @Nullable Ratio ratio,
-      SemanticModel model,
-      Scope scope) {
-    StringBuilder rest = new StringBuilder(timeless);
-    Map<String, List<String>> excluded = exclusions(hits, rest);
-    Limits limits = new Limits(question, rest, hits, metrics, calc, ratio, model, scope).read();
-    return new Conditions(
-        excluded,
-        limits.thresholds(),
-        limits.unclear(),
-        limits.instead(),
-        limits.first(),
-        limits.rank(),
-        limits.measure(),
-        rest.toString());
-  }
-
-  /** What the ranking goes by, as in {@link QuestionFrame#by()}; null unless it is a change. */
-  @Nullable String rankedBy() {
-    if (rank == null) {
-      return null;
+    /**
+     * @param timeless the question with its time phrases blanked out
+     * @param metrics the metrics asked for, or the previous answer's for a follow-up
+     * @param calc share, daily or ratio when the question asks for it
+     * @param ratio the division the question asks for, or null
+     */
+    static Conditions read(
+            String question,
+            String timeless,
+            List<Hit> hits,
+            List<String> metrics,
+            @Nullable String calc,
+            @Nullable Ratio ratio,
+            SemanticModel model,
+            Scope scope) {
+        StringBuilder rest = new StringBuilder(timeless);
+        Map<String, List<String>> excluded = exclusions(hits, rest);
+        Limits limits = new Limits(question, rest, hits, metrics, calc, ratio, model, scope).read();
+        return new Conditions(
+                excluded,
+                limits.thresholds(),
+                limits.unclear(),
+                limits.instead(),
+                limits.first(),
+                limits.rank(),
+                limits.measure(),
+                rest.toString());
     }
-    // 比率的变化只有百分点一种说法。
-    boolean amount = QuestionFrame.AMOUNT.equals(measure) && Threshold.CHANGE.equals(rank.kind());
-    return amount ? QuestionFrame.AMOUNT : rank.kind();
-  }
 
-  /** Whether a limit or ranking needs a period to compare with. */
-  boolean ofChange() {
-    return rank != null || thresholds.stream().anyMatch(Threshold::ofChange);
-  }
-
-  // ------------------------------------------------------------------ exclusions
-
-  private static Map<String, List<String>> exclusions(List<Hit> hits, StringBuilder rest) {
-    List<Hit> values = hits.stream().filter(h -> h.kind() == Kind.DIMENSION_VALUE).toList();
-    if (values.isEmpty()) {
-      return Map.of();
-    }
-    String one = words(values.stream().map(Hit::matchedText));
-    Stream<String> names =
-        hits.stream().filter(h -> h.kind() == Kind.DIMENSION).map(Hit::matchedText);
-    String item = one + words(Stream.concat(names, values.stream().map(Hit::name))) + "?";
-    String list = "(" + item + "(?:" + AND + item + ")*)(?!\\s*(?:筛选|条件|限制))";
-    Map<String, List<String>> out = new LinkedHashMap<>();
-    for (String form :
-        List.of(EXCLUDE + "\\s*" + list + "(?:以外|之外|外)?", list + "\\s*(?:以外|之外|除外|不算|不计|剔除)")) {
-      Matcher m = Pattern.compile(form, Pattern.CASE_INSENSITIVE).matcher(rest.toString());
-      while (m.find()) {
-        String span = m.group(1).toLowerCase(Locale.ROOT);
-        for (Hit h : values) {
-          if (span.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
-            List<String> of = out.computeIfAbsent(h.key(), k -> new ArrayList<>());
-            if (!of.contains(h.value())) {
-              of.add(h.value());
-            }
-          }
+    /** What the ranking goes by, as in {@link QuestionFrame#by()}; null unless it is a change. */
+    @Nullable String rankedBy() {
+        if (rank == null) {
+            return null;
         }
-        blank(rest, m.start(), m.end());
-      }
+        // 比率的变化只有百分点一种说法。
+        boolean amount =
+                QuestionFrame.AMOUNT.equals(measure) && Threshold.CHANGE.equals(rank.kind());
+        return amount ? QuestionFrame.AMOUNT : rank.kind();
     }
-    return out;
-  }
 
-  private static String words(Stream<String> texts) {
-    return texts
-        .distinct()
-        .sorted(Comparator.comparingInt(String::length).reversed())
-        .map(Pattern::quote)
-        .collect(Collectors.joining("|", "(?:", ")"));
-  }
+    /** Whether a limit or ranking needs a period to compare with. */
+    boolean ofChange() {
+        return rank != null || thresholds.stream().anyMatch(Threshold::ofChange);
+    }
 
-  static void blank(StringBuilder s, int from, int to) {
-    s.replace(from, to, " ".repeat(to - from));
-  }
+    // ------------------------------------------------------------------ exclusions
+
+    private static Map<String, List<String>> exclusions(List<Hit> hits, StringBuilder rest) {
+        List<Hit> values = hits.stream().filter(h -> h.kind() == Kind.DIMENSION_VALUE).toList();
+        if (values.isEmpty()) {
+            return Map.of();
+        }
+        String one = words(values.stream().map(Hit::matchedText));
+        Stream<String> names =
+                hits.stream().filter(h -> h.kind() == Kind.DIMENSION).map(Hit::matchedText);
+        String item = one + words(Stream.concat(names, values.stream().map(Hit::name))) + "?";
+        String list = "(" + item + "(?:" + AND + item + ")*)(?!\\s*(?:筛选|条件|限制))";
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (String form :
+                List.of(
+                        EXCLUDE + "\\s*" + list + "(?:以外|之外|外)?",
+                        list + "\\s*(?:以外|之外|除外|不算|不计|剔除)")) {
+            Matcher m = Pattern.compile(form, Pattern.CASE_INSENSITIVE).matcher(rest.toString());
+            while (m.find()) {
+                String span = m.group(1).toLowerCase(Locale.ROOT);
+                for (Hit h : values) {
+                    if (span.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
+                        List<String> of = out.computeIfAbsent(h.key(), k -> new ArrayList<>());
+                        if (!of.contains(h.value())) {
+                            of.add(h.value());
+                        }
+                    }
+                }
+                blank(rest, m.start(), m.end());
+            }
+        }
+        return out;
+    }
+
+    private static String words(Stream<String> texts) {
+        return texts.distinct()
+                .sorted(Comparator.comparingInt(String::length).reversed())
+                .map(Pattern::quote)
+                .collect(Collectors.joining("|", "(?:", ")"));
+    }
+
+    static void blank(StringBuilder s, int from, int to) {
+        s.replace(from, to, " ".repeat(to - from));
+    }
 }

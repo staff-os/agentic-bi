@@ -18,21 +18,21 @@ import org.jspecify.annotations.Nullable;
  * @param error why it failed
  */
 public record TaskNode(
-    String id,
-    String step,
-    String title,
-    String tool,
-    Map<String, Object> params,
-    List<String> dependsOn,
-    NodeStatus status,
-    @Nullable String summary,
-    @Nullable String error) {
-  public TaskNode {
-    params = io.staffos.common.Copies.map(params);
-    dependsOn = io.staffos.common.Copies.list(dependsOn);
-  }
+        String id,
+        String step,
+        String title,
+        String tool,
+        Map<String, Object> params,
+        List<String> dependsOn,
+        NodeStatus status,
+        @Nullable String summary,
+        @Nullable String error) {
+    public TaskNode {
+        params = io.staffos.common.Copies.map(params);
+        dependsOn = io.staffos.common.Copies.list(dependsOn);
+    }
 
-  TaskNode with(NodeStatus s, @Nullable String summary, @Nullable String error) {
-    return new TaskNode(id, step, title, tool, params, dependsOn, s, summary, error);
-  }
+    TaskNode with(NodeStatus s, @Nullable String summary, @Nullable String error) {
+        return new TaskNode(id, step, title, tool, params, dependsOn, s, summary, error);
+    }
 }

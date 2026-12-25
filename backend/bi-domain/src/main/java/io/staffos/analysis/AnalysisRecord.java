@@ -16,28 +16,30 @@ import java.time.Instant;
  * @param updatedAt when it last changed, for optimistic locking
  */
 public record AnalysisRecord(
-    String id,
-    String tenant,
-    String owner,
-    String title,
-    String description,
-    AnalysisLayout layout,
-    boolean shared,
-    Instant createdAt,
-    Instant updatedAt) {
+        String id,
+        String tenant,
+        String owner,
+        String title,
+        String description,
+        AnalysisLayout layout,
+        boolean shared,
+        Instant createdAt,
+        Instant updatedAt) {
 
-  public AnalysisRecord {
-    description = description == null ? "" : description;
-  }
+    public AnalysisRecord {
+        description = description == null ? "" : description;
+    }
 
-  /** A copy with new content and time. */
-  public AnalysisRecord edited(
-      String title, String description, AnalysisLayout layout, Instant at) {
-    return new AnalysisRecord(id, tenant, owner, title, description, layout, shared, createdAt, at);
-  }
+    /** A copy with new content and time. */
+    public AnalysisRecord edited(
+            String title, String description, AnalysisLayout layout, Instant at) {
+        return new AnalysisRecord(
+                id, tenant, owner, title, description, layout, shared, createdAt, at);
+    }
 
-  /** A copy shared or unshared. */
-  public AnalysisRecord sharing(boolean shared, Instant at) {
-    return new AnalysisRecord(id, tenant, owner, title, description, layout, shared, createdAt, at);
-  }
+    /** A copy shared or unshared. */
+    public AnalysisRecord sharing(boolean shared, Instant at) {
+        return new AnalysisRecord(
+                id, tenant, owner, title, description, layout, shared, createdAt, at);
+    }
 }

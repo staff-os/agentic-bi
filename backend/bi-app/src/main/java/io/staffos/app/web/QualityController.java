@@ -20,38 +20,38 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/quality/datasets")
 public class QualityController {
-  private final QualityService quality;
+    private final QualityService quality;
 
-  public QualityController(QualityService quality) {
-    this.quality = quality;
-  }
+    public QualityController(QualityService quality) {
+        this.quality = quality;
+    }
 
-  @GetMapping
-  public List<QualitySummary> listQuality() {
-    return quality.list(steward().tenant());
-  }
+    @GetMapping
+    public List<QualitySummary> listQuality() {
+        return quality.list(steward().tenant());
+    }
 
-  @GetMapping("/{key}")
-  public DatasetQuality getQuality(@PathVariable String key) {
-    return quality.get(steward(), key);
-  }
+    @GetMapping("/{key}")
+    public DatasetQuality getQuality(@PathVariable String key) {
+        return quality.get(steward(), key);
+    }
 
-  /** Sets what is checked; an enabled rule is checked at once. */
-  @PutMapping("/{key}")
-  @Audited("quality.update")
-  public DatasetQuality saveQuality(@PathVariable String key, @RequestBody QualityRule rule) {
-    return quality.save(steward(), key, rule);
-  }
+    /** Sets what is checked; an enabled rule is checked at once. */
+    @PutMapping("/{key}")
+    @Audited("quality.update")
+    public DatasetQuality saveQuality(@PathVariable String key, @RequestBody QualityRule rule) {
+        return quality.save(steward(), key, rule);
+    }
 
-  @PostMapping("/{key}/check")
-  @Audited("quality.check")
-  public DatasetQuality checkQuality(@PathVariable String key) {
-    return quality.check(steward(), key);
-  }
+    @PostMapping("/{key}/check")
+    @Audited("quality.check")
+    public DatasetQuality checkQuality(@PathVariable String key) {
+        return quality.check(steward(), key);
+    }
 
-  private static Scope steward() {
-    Scope scope = CurrentScope.get();
-    Access.requireSteward(scope);
-    return scope;
-  }
+    private static Scope steward() {
+        Scope scope = CurrentScope.get();
+        Access.requireSteward(scope);
+        return scope;
+    }
 }

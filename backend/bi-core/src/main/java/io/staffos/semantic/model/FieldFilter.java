@@ -10,7 +10,7 @@ import java.util.List;
  * @param values one value for scalar operators, several for in / between
  */
 public record FieldFilter(String field, String op, List<Object> values) {
-  public FieldFilter {
-    values = io.staffos.common.Copies.list(values);
-  }
+    public FieldFilter {
+        values = io.staffos.common.Copies.list(values);
+    }
 }

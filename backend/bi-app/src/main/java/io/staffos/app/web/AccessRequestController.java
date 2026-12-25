@@ -17,34 +17,34 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/permissions/requests")
 public class AccessRequestController {
-  private final AccessRequests requests;
+    private final AccessRequests requests;
 
-  public AccessRequestController(AccessRequests requests) {
-    this.requests = requests;
-  }
+    public AccessRequestController(AccessRequests requests) {
+        this.requests = requests;
+    }
 
-  @GetMapping("/options")
-  public List<AccessRequests.Option> groupOptions() {
-    return requests.options(CurrentScope.get());
-  }
+    @GetMapping("/options")
+    public List<AccessRequests.Option> groupOptions() {
+        return requests.options(CurrentScope.get());
+    }
 
-  @GetMapping
-  public List<AccessRequests.Request> accessRequests(
-      @RequestParam(defaultValue = "false") boolean review) {
-    return requests.list(CurrentScope.get(), review);
-  }
+    @GetMapping
+    public List<AccessRequests.Request> accessRequests(
+            @RequestParam(defaultValue = "false") boolean review) {
+        return requests.list(CurrentScope.get(), review);
+    }
 
-  @PostMapping
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("permission.request")
-  public void submitAccessRequest(@RequestBody AccessRequests.Submission submission) {
-    requests.submit(CurrentScope.get(), submission);
-  }
+    @PostMapping
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("permission.request")
+    public void submitAccessRequest(@RequestBody AccessRequests.Submission submission) {
+        requests.submit(CurrentScope.get(), submission);
+    }
 
-  @PostMapping("/{id}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("permission.decide")
-  public void decideAccessRequest(@PathVariable String id, @RequestParam boolean approve) {
-    requests.decide(CurrentScope.get(), id, approve);
-  }
+    @PostMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("permission.decide")
+    public void decideAccessRequest(@PathVariable String id, @RequestParam boolean approve) {
+        requests.decide(CurrentScope.get(), id, approve);
+    }
 }

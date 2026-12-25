@@ -15,20 +15,24 @@ import org.springframework.web.bind.annotation.RestController;
 @Hidden
 @RestController
 public class StaffosManifestController {
-  private static final MediaType YAML = MediaType.parseMediaType("application/yaml;charset=UTF-8");
-  private final String manifest;
-  private final String sha256;
+    private static final MediaType YAML =
+            MediaType.parseMediaType("application/yaml;charset=UTF-8");
+    private final String manifest;
+    private final String sha256;
 
-  public StaffosManifestController() throws IOException {
-    ClassPathResource resource = new ClassPathResource("staffos/product-manifest.yaml");
-    try (InputStream in = resource.getInputStream()) {
-      this.manifest = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    public StaffosManifestController() throws IOException {
+        ClassPathResource resource = new ClassPathResource("staffos/product-manifest.yaml");
+        try (InputStream in = resource.getInputStream()) {
+            this.manifest = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        this.sha256 = Hashing.sha256(this.manifest);
     }
-    this.sha256 = Hashing.sha256(this.manifest);
-  }
 
-  @GetMapping(value = "/.well-known/staffos-manifest.yaml", produces = "application/yaml")
-  public ResponseEntity<String> manifest() {
-    return ResponseEntity.ok().contentType(YAML).header("X-Manifest-Sha256", sha256).body(manifest);
-  }
+    @GetMapping(value = "/.well-known/staffos-manifest.yaml", produces = "application/yaml")
+    public ResponseEntity<String> manifest() {
+        return ResponseEntity.ok()
+                .contentType(YAML)
+                .header("X-Manifest-Sha256", sha256)
+                .body(manifest);
+    }
 }

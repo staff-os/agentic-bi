@@ -274,7 +274,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 | 门禁 | 命令 | 规则 |
 | --- | --- | --- |
-| 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd frontend && npm run format` | google-java-format；Prettier |
+| 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd frontend && npm run format` | google-java-format（AOSP 4 空格，绑定 `compile` 阶段）；Prettier；根目录 `.editorconfig` |
 | 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
 | 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（七种方言，`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
