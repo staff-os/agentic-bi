@@ -174,8 +174,19 @@ public final class StaffosAuthenticationFilter extends OncePerRequestFilter {
         if (normalizedOrigin.equalsIgnoreCase(serverHost)) {
             return true;
         }
-        return isInternalServiceHost(serverHost)
-                && isCorsPreflightedContentType(request.getContentType());
+        return isInternalServiceHost(serverHost) && isCorsPreflightedRequest(request);
+    }
+
+    private static boolean isCorsPreflightedRequest(HttpServletRequest request) {
+        String method = request.getMethod();
+        if (!"POST".equalsIgnoreCase(method)) {
+            return true;
+        }
+        String requestedWith = request.getHeader("X-Requested-With");
+        if (requestedWith != null && !requestedWith.isBlank()) {
+            return true;
+        }
+        return isCorsPreflightedContentType(request.getContentType());
     }
 
     private static List<String> collectForwardedHosts(HttpServletRequest request) {

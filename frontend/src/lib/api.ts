@@ -214,6 +214,10 @@ function anonymous<T>(path: string, body?: unknown): Promise<T> {
 
 async function send<T>(path: string, init: RequestInit, token: string | null): Promise<T> {
   const headers = new Headers(init.headers)
+  const method = (init.method ?? 'GET').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD' && !headers.has('X-Requested-With')) {
+    headers.set('X-Requested-With', 'fetch')
+  }
   if (token) headers.set('Authorization', `Bearer ${token}`)
   if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type'))
     headers.set('Content-Type', 'application/json')

@@ -385,6 +385,33 @@ class StaffosAuthenticationFilterTest {
         filter.doFilter(internalJson, new MockHttpServletResponse(), new MockFilterChain());
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
 
+        // 2b. Empty-body POST (e.g. datasource connection test) with X-Requested-With header
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest emptyPost =
+                new MockHttpServletRequest("POST", "/api/v1/datasources/oracle_test/test");
+        emptyPost.setServerName("bi-api");
+        emptyPost.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        emptyPost.addHeader("X-Platform-Session-Id", "sid-1");
+        emptyPost.addHeader("X-Platform-User-Id", "2001");
+        emptyPost.addHeader("X-Platform-Tenant-Id", "0");
+        emptyPost.addHeader("Origin", "http://10.0.14.60:20000");
+        emptyPost.addHeader("X-Requested-With", "fetch");
+        filter.doFilter(emptyPost, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
+        // 2c. DELETE behind internal host without forwarded host is CORS-preflighted
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest internalDelete =
+                new MockHttpServletRequest("DELETE", "/api/v1/datasources/oracle_test");
+        internalDelete.setServerName("bi-api");
+        internalDelete.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        internalDelete.addHeader("X-Platform-Session-Id", "sid-1");
+        internalDelete.addHeader("X-Platform-User-Id", "2001");
+        internalDelete.addHeader("X-Platform-Tenant-Id", "0");
+        internalDelete.addHeader("Origin", "http://10.0.14.60:20000");
+        filter.doFilter(internalDelete, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
         // 3. Cross-site form POST behind internal host without forwarded host is still blocked
         SecurityContextHolder.clearContext();
         MockHttpServletRequest crossSiteForm =
