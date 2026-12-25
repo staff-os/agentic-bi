@@ -111,6 +111,9 @@ public final class EvolutionService {
   /** Approves the caliber change under review, which its submitter cannot do. */
   public SettlementCard activate(String id, Scope steward) {
     requireSteward(steward);
+    if (card(id, steward).status() == CardStatus.REVISED) {
+      throw new BiException(ErrorCode.CONFLICT, "口径内容与卡片不一致，请在「待评审的指标变更」中核对后处理");
+    }
     SettlementCard c = expect(id, CardStatus.VERIFYING, steward);
     reviews.approve(steward, text(c, "metric"), Objects.requireNonNull(c.caliber()));
     return card(id, steward);
@@ -137,7 +140,9 @@ public final class EvolutionService {
   public SettlementCard reject(String id, Scope steward) {
     requireSteward(steward);
     SettlementCard c = card(id, steward);
-    if (c.status() == CardStatus.VERIFYING || c.status() == CardStatus.DRAFT) {
+    if (c.status() == CardStatus.VERIFYING
+        || c.status() == CardStatus.REVISED
+        || c.status() == CardStatus.DRAFT) {
       throw new BiException(ErrorCode.CONFLICT, "口径修改已提交评审，请在「待评审的指标变更」中处理");
     }
     if (c.status() != CardStatus.PENDING) {
@@ -153,7 +158,7 @@ public final class EvolutionService {
       return c;
     }
     return switch (reviews.state(caliber)) {
-      case REVIEW -> c;
+      case REVIEW -> asDescribed(c, caliber, model) ? c : c.shown(CardStatus.REVISED);
       case DRAFT -> c.shown(CardStatus.DRAFT);
       case GONE -> c.shown(CardStatus.REJECTED);
       case APPROVED ->
@@ -162,6 +167,16 @@ public final class EvolutionService {
                   ? CardStatus.ROLLED_BACK
                   : CardStatus.ACTIVE);
     };
+  }
+
+  /** Whether the version under review is still the change the card describes. */
+  private boolean asDescribed(SettlementCard c, String caliber, SemanticModel model) {
+    try {
+      return reviews.computes(caliber, proposed(c, model));
+    } catch (BiException e) {
+      // 指标、数据集或维度已变化，卡片描述的修改不再成立。
+      return false;
+    }
   }
 
   /** Whether the metric went back to a version from before {@code caliber}. */
@@ -207,6 +222,17 @@ public final class EvolutionService {
     String metricKey = text(c, "metric");
     semantics.requireEditable(Owned.METRIC, metricKey, steward);
     SemanticModel model = semantics.current(steward);
+    MetricCaliber proposed = proposed(c, model);
+    Metric metric = model.metric(metricKey).orElseThrow();
+    ReplayReport trial = replay(model, metric, proposed, steward);
+    String submitted = reviews.submit(steward, metricKey, proposed.filters(), "对话沉淀：" + c.title());
+    ReplayReport report = new ReplayReport(submitted, trial.rows(), trial.maxAbsChange());
+    return save(c.decided(CardStatus.VERIFYING, steward.userId(), submitted, report));
+  }
+
+  /** The metric's current caliber with the card's condition added. */
+  private static MetricCaliber proposed(SettlementCard c, SemanticModel model) {
+    String metricKey = text(c, "metric");
     Metric metric = model.metric(metricKey).orElseThrow(() -> outdated("指标"));
     MetricCaliber base =
         model.caliber(String.valueOf(metric.defaultCaliber())).orElseThrow(() -> outdated("口径"));
@@ -223,11 +249,7 @@ public final class EvolutionService {
     filters.add(new FieldFilter(field.key(), text(c, "op"), List.of(text(c, "value"))));
     int version =
         model.calibersOf(metricKey).stream().mapToInt(MetricCaliber::version).max().orElse(0) + 1;
-    ReplayReport trial =
-        replay(model, metric, base.nextDraft(version, filters, c.title()), steward);
-    String submitted = reviews.submit(steward, metricKey, filters, "对话沉淀：" + c.title());
-    ReplayReport report = new ReplayReport(submitted, trial.rows(), trial.maxAbsChange());
-    return save(c.decided(CardStatus.VERIFYING, steward.userId(), submitted, report));
+    return base.nextDraft(version, filters, c.title());
   }
 
   /**

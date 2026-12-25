@@ -8,8 +8,10 @@ import io.staffos.metrics.CaliberChange;
 import io.staffos.metrics.Definition;
 import io.staffos.metrics.MetricChangeStore;
 import io.staffos.metrics.MetricService;
+import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.List;
@@ -68,6 +70,19 @@ public class MetricCaliberReviews implements CaliberReviews {
               case ACTIVE, RETIRED -> State.APPROVED;
             })
         .orElse(State.GONE);
+  }
+
+  @Override
+  public boolean computes(String caliber, MetricCaliber proposed) {
+    return changes
+        .change(caliber)
+        .map(c ->
+            c.definition()
+                .toCaliber(
+                    c.metric(), c.version(), c.dataset(), c.reason(), CaliberStatus.REVIEW, null)
+                .contentSignature()
+                .equals(proposed.contentSignature()))
+        .orElse(false);
   }
 
   @Override

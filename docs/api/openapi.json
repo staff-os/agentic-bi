@@ -7003,7 +7003,7 @@
             "$ref" : "#/components/schemas/ReplayReport"
           },
           "status" : {
-            "enum" : [ "PENDING", "VERIFYING", "DRAFT", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
+            "enum" : [ "PENDING", "VERIFYING", "REVISED", "DRAFT", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
             "type" : "string"
           },
           "tenant" : {
