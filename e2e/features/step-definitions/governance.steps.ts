@@ -59,6 +59,15 @@ Then(
   },
 )
 
+Then(
+  'the card {string} should say that nothing was compared',
+  async function (this: BiWorld, title: string) {
+    const card = this.page.getByRole('listitem', { name: title }).first()
+    await expect(card).toContainText('回放：没有可比较的结果，该指标没有可用的已验证问句')
+    await expect(card).not.toContainText('最大变化')
+  },
+)
+
 Then('I should be refused access to the steward queue', async function (this: BiWorld) {
   await expect(this.page.getByRole('alert')).toContainText(/steward|管理员/)
 })

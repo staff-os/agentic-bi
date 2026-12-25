@@ -8,6 +8,7 @@ import { HolidaySettings } from './HolidaySettings'
 import { reasonLabel, shortTime, type AnswerFeedback } from '../lib/conversation'
 import { formatTime } from '../lib/datasource'
 import { percent, type CaliberReview } from '../lib/metrics'
+import { replaySummary } from '../lib/settlement'
 import type { SettlementCard } from '../lib/types'
 import type { VerifiedQuestion } from '../lib/verified'
 import { EmptyState, PageHeader, PageShell, StatusChip } from './ui'
@@ -305,11 +306,7 @@ export function StewardView({
                           来源：{c.evidence || '原会话已删除'}
                         </p>
                         {c.replay && (
-                          <p className="bi-num m-0 text-xs text-muted">
-                            回放：最大变化 {(c.replay.maxAbsChange * 100).toFixed(2)}%
-                            {(c.replay.incomplete?.length ?? 0) > 0 &&
-                              `，另有 ${String(c.replay.incomplete?.length)} 条已验证问句结果过多，没有比较`}
-                          </p>
+                          <p className="bi-num m-0 text-xs text-muted">{replaySummary(c.replay)}</p>
                         )}
                         {c.status === 'VERIFYING' && (
                           <p className="m-0 text-xs text-muted">

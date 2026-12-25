@@ -27,6 +27,21 @@ Feature: Settling knowledge from conversations
     When I roll back the card "支付转化率 口径剔除"
     Then the card "支付转化率 口径剔除" should be "已回滚"
 
+  Scenario: A caliber that no verified question covers says nothing was compared
+    Given I am signed in as "sam"
+    When I ask "以后期末库存都不含华东"
+    Then I should be told the proposal awaits a data steward
+    When I open the "口径治理" tab
+    And I confirm the card "期末库存 口径剔除"
+    Then the card "期末库存 口径剔除" should be "评审中"
+    And the card "期末库存 口径剔除" should say that nothing was compared
+    Given I am signed in as "ada"
+    When I open the "口径治理" tab
+    And I approve the card "期末库存 口径剔除"
+    Then the card "期末库存 口径剔除" should be "已生效"
+    When I roll back the card "期末库存 口径剔除"
+    Then the card "期末库存 口径剔除" should be "已回滚"
+
   Scenario: Analysts cannot open the steward queue
     Given I am signed in as "alice"
     When I open the "口径治理" tab
