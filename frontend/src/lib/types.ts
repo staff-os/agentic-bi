@@ -213,7 +213,10 @@ export interface SettlementCard {
   status: string
   title: string
   proposedBy: string
+  /** The user's words; empty once their conversation is deleted. */
   evidence: string
+  /** The steward who confirmed or rejected it. */
+  confirmedBy: string | null
   caliber: string | null
   replay: { caliber: string; maxAbsChange: number; rows: unknown[] } | null
 }

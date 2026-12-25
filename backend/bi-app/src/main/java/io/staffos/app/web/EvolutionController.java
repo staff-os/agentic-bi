@@ -5,6 +5,7 @@ import io.staffos.evolution.SettlementCard;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
 import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +28,8 @@ public class EvolutionController {
     return evolution.cards(CurrentScope.get());
   }
 
+  /** 提交评审和更新卡片一起成功或一起撤销，避免留下没有卡片对应的口径草稿。 */
+  @Transactional
   @Audited("evolution.confirm")
   @PostMapping("/{id}/confirm")
   public SettlementCard confirm(@PathVariable String id) {

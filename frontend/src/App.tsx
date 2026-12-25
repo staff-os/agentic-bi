@@ -780,6 +780,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       {tab === 'steward' && (
         <StewardView
           key={visit}
+          user={user}
           onOpenMetric={(key) => {
             go('catalog')
             setOpenMetric(key)
