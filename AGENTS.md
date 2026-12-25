@@ -75,6 +75,8 @@
 
 修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。自动选数据集（`DatasetPicker`、`DatasetChoices`）另跑 DatasetChoiceTest、DatasetChoiceApiTest、TenantIsolationTest、datasetChoice.test.ts 和 @dataset-choice：错误执行必须为 0，影子模式须保留原回复，`datasets/holdout.txt` 与 `school.sql` 已冻结。限定一份数据的问数另跑 PinnedDatasetTest 和 TabularQuestionTest，`tables/holdout.txt` 与 `library.sql` 已冻结。单表识别的结果只有在 `TableFollowUp` 能完整还原条件时才可追问。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
 
+修改盲测评分、运行脚本或出题模板（`scripts/p4`）时，运行 `python -B -m unittest discover -s scripts/p4` 和 `scripts/p4/tableqa`。数字不对必须记为错误执行，拿不准的记为待复核，不得计为正确。题目、答案和成绩不得入库。见[真实业务盲测](docs/design/business-blind-validation.md)。
+
 大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
 
 修改业务词义后台时另跑 HintRuntimeTest、HintGovernanceApiTest、ApiContractTest、`@hint-runtime` 和 `@hint-governance`，核对在线切换、版本冲突、跨租户隔离、反馈改评、会话删除及 `tenant-active.md`、`tenant-restored.md`。模式回退只切换租户设置，恢复映射仍须新提案和双人审批。

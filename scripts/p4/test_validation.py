@@ -6,8 +6,18 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from run import check_pair, main, model_check
-from validation import load_pack, paired_cost, score, summarize
+from run import check_switches, complete, main, model_check
+from validation import (
+    grouped,
+    interval,
+    load_pack,
+    paired_cost,
+    picking,
+    rate,
+    score,
+    summarize,
+    validate_gold,
+)
 
 
 def write_rows(path, rows):
@@ -98,20 +108,44 @@ class InputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "冻结"):
                 main()
 
-    def test_check_modes(self):
-        class Service:
-            def call(self, method, path):
-                return {"mode": "ACTIVE", "version": 1}
+    def test_dataset_is_optional(self):
+        questions = pack(self.folder)
+        questions[0]["datasets"] = []
+        questions[1]["department"] = "财务"
+        write_rows(self.folder / "cases.jsonl", questions)
+        self.assertEqual(load_pack(self.folder)[0]["0"]["datasets"], [])
 
-        with self.assertRaisesRegex(ValueError, "开关"):
-            check_pair({(1, "S"): Service()}, (1, 2), "S", {}, False)
+    def test_answer_labels(self):
+        good = dict(type="answer", reference="日报", period=["2026-12-14", "2026-12-14"], rows=[[1]])
+        validate_gold(good)
+        validate_gold(dict(good, period=None, rows=[]))
+        for change, word in (
+            (dict(period=["2026-12-15", "2026-12-14"]), "日期"),
+            (dict(period=["2026-13-01", "2026-13-02"]), "日期"),
+            (dict(period=["20261214", "20261214"]), "日期"),
+            (dict(rows=[[1], [1, 2]]), "列不一致"),
+            (dict(rows=[[]]), "为空"),
+            (dict(rows=None), "结果行"),
+            (dict(match="top"), "比较方式"),
+            (dict(match="detail", rows=[["A"]]), "整数"),
+            (dict(match="first", rows=[[1], [2]]), "一行"),
+            (dict(decimals=[2, 2]), "小数"),
+            (dict(query={"metrics": []}), "语义查询"),
+            (dict(reference=" "), "依据"),
+        ):
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValueError, word):
+                    validate_gold(dict(good, **change))
+        del good["period"]
+        with self.assertRaisesRegex(ValueError, "日期"):
+            validate_gold(good)
 
 
 class ScoringTests(unittest.TestCase):
     def setUp(self):
         self.query = dict(version="semq/v1", metrics=[{"metric": "pay"}])
         self.rows = [{"store": "A", "pay": 12}, {"store": "B", "pay": 24}]
-        self.gold = dict(type="answer", query=self.query, rows=self.rows)
+        self.gold = dict(type="answer", period=None, query=self.query, rows=self.rows)
         self.response = dict(
             type="answer",
             payload=dict(query=self.query, result=dict(rows=list(reversed(self.rows)), rowCount=2)),
@@ -119,7 +153,10 @@ class ScoringTests(unittest.TestCase):
 
     def test_exact_rows_and_conditions(self):
         self.assertEqual(score(self.gold, [self.response]), "正确")
+        # 数字碰巧相同不算通过，由人工判断条件是否等价。
         self.response["payload"]["query"] = dict(self.query, filters={"field": "city"})
+        self.assertEqual(score(self.gold, [self.response]), "待复核")
+        self.response["payload"]["result"]["rows"] = [self.rows[0], {"store": "B", "pay": 25}]
         self.assertEqual(score(self.gold, [self.response]), "错误执行")
 
     def test_duplicate_join_and_unexpected_execution(self):
@@ -164,6 +201,100 @@ class ScoringTests(unittest.TestCase):
             ),
             "未命中",
         )
+
+
+class StatisticsTests(unittest.TestCase):
+    def test_sample_sizes_in_the_plan(self):
+        """方案第 3.4 节的样本量。"""
+        for n, errors, target in ((59, 0, 0.95), (93, 1, 0.95), (124, 2, 0.95), (149, 0, 0.98)):
+            with self.subTest(n=n):
+                self.assertGreaterEqual(rate(n - errors, n)["lower95"], target)
+                self.assertLess(rate(n - 1 - errors, n - 1)["lower95"], target)
+        self.assertLessEqual(rate(0, 299)["upper95"], 0.01)
+        self.assertGreater(rate(0, 298)["upper95"], 0.01)
+
+    def test_interval(self):
+        low, high = interval(8, 10)
+        self.assertAlmostEqual(low, 0.44390, 4)
+        self.assertAlmostEqual(high, 0.97479, 4)
+        self.assertEqual(interval(0, 5)[0], 0)
+        self.assertEqual(interval(5, 5)[1], 1)
+
+    def test_unresolved_widens_the_range(self):
+        known, unknown = rate(0, 100), rate(0, 100, 3)
+        self.assertGreater(unknown["upper95"], known["upper95"])
+        self.assertIsNone(rate(0, 0))
+
+    def test_groups_and_picks(self):
+        cases = {
+            "a": dict(datasets=[], department="财务"),
+            "b": dict(datasets=["d"]),
+            "c": dict(datasets=[], department="财务"),
+        }
+        answers = {
+            "a": dict(type="answer"),
+            "b": dict(type="answer"),
+            "c": dict(type="clarification"),
+        }
+        results = dict(a="正确", b="错误执行", c="错误执行")
+        groups = grouped(cases, answers, results)
+        self.assertEqual(
+            set(groups["by_kind"]),
+            {"应回答，不指定数据集", "应回答，指定数据集", "应反问，不指定数据集"},
+        )
+        self.assertEqual(groups["by_department"]["财务"]["questions"], 2)
+        picks = picking(results, {"a": "x", "c": "y"})
+        self.assertEqual((picks["picked"], picks["wrong_execution"]), (2, 1))
+        self.assertEqual(picks["accuracy"]["rate"], 0.5)
+        self.assertIsNone(picking(results, {})["accuracy"])
+
+
+class RunTests(unittest.TestCase):
+    def test_only_the_chosen_switch_differs(self):
+        class Service:
+            def __init__(self, hints, choice):
+                self.modes = {
+                    "/semantic/hint-proposals": dict(
+                        mode=hints, version=1, active=dict(concepts=[])
+                    ),
+                    "/semantic/dataset-choice": dict(mode=choice, revision=1),
+                }
+
+            def call(self, method, path):
+                return self.modes[path]
+
+        def check(vary, first, second):
+            clients = {(1, "S"): Service(*first), (2, "S"): Service(*second)}
+            return check_switches(clients, (1, 2), "S", vary)
+
+        self.assertTrue(check("hints", ("OFF", "OFF"), ("ACTIVE", "OFF")))
+        self.assertTrue(check("dataset-choice", ("ACTIVE", "OFF"), ("ACTIVE", "ACTIVE")))
+        for vary, first, second in (
+            ("dataset-choice", ("OFF", "OFF"), ("ACTIVE", "ACTIVE")),
+            ("dataset-choice", ("OFF", "SHADOW"), ("OFF", "ACTIVE")),
+            ("hints", ("OFF", "OFF"), ("ACTIVE", "SHADOW")),
+            ("hints", ("ACTIVE", "OFF"), ("OFF", "OFF")),
+        ):
+            with self.subTest(vary=vary, first=first, second=second):
+                with self.assertRaisesRegex(ValueError, "开关"):
+                    check(vary, first, second)
+
+    def test_full_result_replaces_the_preview(self):
+        class Service:
+            def call(self, method, path):
+                if path != "/results/r-1":
+                    raise RuntimeError("BI HTTP 403")
+                return dict(rows=[{"pay": i} for i in range(25)])
+
+        def event(key):
+            result = dict(rows=[{"pay": 0}], rowCount=25, resultId=key)
+            return dict(type="answer", payload=dict(result=result))
+
+        full, denied = event("r-1"), event("r-2")
+        complete(Service(), [full, denied])
+        self.assertEqual(len(full["payload"]["result"]["rows"]), 25)
+        # 没有导出权限时保留预览，由评分记为结果不完整。
+        self.assertEqual(len(denied["payload"]["result"]["rows"]), 1)
 
 
 class AdminTests(unittest.TestCase):
