@@ -115,7 +115,7 @@
 
 数据集「影响分析」按全部可见资产统计，先筛选再分页。关系图按服务端核验的整条路径追踪，不得从文字还原依赖、跨版本合并或拼接不同图表的订阅。回归 impactGraph.test.ts。修改共用 GraphRelations 时同时回归字段血缘与影响分析。当前引用传版本 0，草稿变更传已保存版本。企业数据血缘另跑 @lineage-center、@freshness、@operations、@datasource-upkeep 和 @dashboard-versions。全局目录和图必须按当前租户及资产权限生成，按版本与订阅图表限定路径。物理绑定只在本地处理。影响分析回归 ImpactApiTest、ImpactPathsTest、impact.test.ts、@impact 及数据集发布场景。真实图服务使用专用回环 Neo4j，按 docs/design/impact.md 启用缺边恢复与 ImpactScaleTest 对照测试。图谱不得包含原始查询、收件人或用户属性。试编译不得发布、取数或投递。
 
-已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SettlementCardApiTest、GovernanceApiTest、SemanticModelTest、verified.test.ts、@settlement 和 @verified-question。沉淀卡片的口径修改只能经 `CaliberReviews` 提交指标评审，不得由确认人自行启用；待评审内容与卡片描述不一致时，不得从卡片批准。卡片可保留触发它的那句原话，仅本租户管理员可见，会话删除后必须清空，不得复制到信号、候选、审计或外部索引。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。
+已验证问句、差评修正或口径沉淀卡片相关改动回归 VerifiedQuestionServiceTest、VerifiedQuestionApiTest、EvolutionServiceTest、SettlementCardApiTest、GovernanceApiTest、SemanticModelTest、verified.test.ts、@settlement 和 @verified-question。沉淀卡片的口径修改只能经 `CaliberReviews` 提交指标评审，不得由确认人自行启用；待评审内容与卡片描述不一致时，不得从卡片批准。卡片可保留触发它的那句原话，仅本租户管理员可见，会话删除后必须清空，不得复制到信号、候选、审计或外部索引。口径回放须用 `QueryService.allRows` 按全部行求和，不得用预览行，取不完的问句不得参与对比。读取已验证问句须经 `SemanticModel.verifiedQueries(tenant)`，问句文本不得出现在其他租户的目录、回放、影响分析、错误提示或审计中。
 
 从回答设为告警、报告下载或会话搜索相关改动回归 ReportMarkdownTest、ReportDownloadApiTest、SessionSearchApiTest、alertFromAnswer.test.ts 和 @chat-actions。告警表达不了的条件必须列给用户，不得静默丢弃。报告文件由服务端按下载人当前权限生成，没有 SQL 查看权限时不得出现 SQL 和物理表名。会话搜索只返回本人、本租户的会话。
 

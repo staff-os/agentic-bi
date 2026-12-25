@@ -8,8 +8,10 @@ import java.util.List;
  * @param caliber candidate caliber id
  * @param rows one row per verified query
  * @param maxAbsChange largest relative change of a query's metric total
+ * @param incomplete verified queries left out because their results exceed the row limit
  */
-public record ReplayReport(String caliber, List<Row> rows, double maxAbsChange) {
+public record ReplayReport(
+        String caliber, List<Row> rows, double maxAbsChange, List<String> incomplete) {
     /**
      * One replayed query.
      *
@@ -24,5 +26,7 @@ public record ReplayReport(String caliber, List<Row> rows, double maxAbsChange) 
 
     public ReplayReport {
         rows = io.staffos.common.Copies.list(rows);
+        // 升级前保存的回放没有这一项。
+        incomplete = io.staffos.common.Copies.list(incomplete);
     }
 }

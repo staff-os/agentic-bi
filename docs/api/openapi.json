@@ -6670,6 +6670,12 @@
           "caliber" : {
             "type" : "string"
           },
+          "incomplete" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "maxAbsChange" : {
             "format" : "double",
             "type" : "number"

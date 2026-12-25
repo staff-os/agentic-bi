@@ -2,6 +2,7 @@ package io.staffos.evolution;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.staffos.common.BiException;
@@ -44,7 +45,12 @@ class EvolutionServiceTest {
     private final Scope other = DemoModel.admin("ada");
     private final Scope analyst = DemoModel.analyst("alice", "华东", "华南", "华北");
     private InMemorySemanticRepository semantics;
+    private static final Duration LIMIT = Duration.ofSeconds(30);
     private QueryService queries;
+
+    /** 最多返回 30 行，用来检查取不完的情况。 */
+    private QueryService shortResults;
+
     private EvolutionService evolution;
     private MemoryCards cards;
     private Reviews reviews;
@@ -63,20 +69,24 @@ class EvolutionServiceTest {
                         + System.nanoTime()
                         + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
         DemoWarehouse.load(ds, ANCHOR);
-        queries =
-                new QueryService(
-                        semantics,
-                        new SemanticCompiler(
-                                new PermissionEngine(),
-                                new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1)),
-                        new JdbcQueryExecutor(Map.of("warehouse", ds)),
-                        new ResultCache(clock, Duration.ofMinutes(1), 10),
-                        new ResultStore(10),
-                        QueryLimits.DEFAULTS,
-                        ObservationRegistry.NOOP);
+        queries = service(ds, QueryLimits.DEFAULTS);
+        shortResults = service(ds, new QueryLimits(20, 30, 20, LIMIT, LIMIT));
         cards = new MemoryCards();
         reviews = new Reviews(semantics);
         evolution = new EvolutionService(semantics, reviews, cards, queries, clock);
+    }
+
+    private QueryService service(JdbcDataSource ds, QueryLimits limits) {
+        return new QueryService(
+                semantics,
+                new SemanticCompiler(
+                        new PermissionEngine(),
+                        new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1)),
+                new JdbcQueryExecutor(Map.of("warehouse", ds)),
+                new ResultCache(clock, Duration.ofMinutes(1), 10),
+                new ResultStore(10),
+                limits,
+                ObservationRegistry.NOOP);
     }
 
     /** Metric management's review: the submitter cannot approve. */
@@ -280,6 +290,86 @@ class EvolutionServiceTest {
         assertThat(evolution.confirm(id, steward).replay().rows())
                 .extracting(ReplayReport.Row::verifiedQuery)
                 .containsExactlyInAnyOrder("vq_channel_gmv_last_week", "vq_t1");
+    }
+
+    private void verified(String id, String query) {
+        semantics.update(b ->
+                b.putVerifiedQuery(
+                        new io.staffos.semantic.model.VerifiedQuery(
+                                id,
+                                id,
+                                id,
+                                query,
+                                List.of("gmv"),
+                                List.of(),
+                                "sam",
+                                0,
+                                clock.instant(),
+                                VerifiedQueryStatus.ACTIVE,
+                                "t1")));
+    }
+
+    private double gmv(String time, String filter) {
+        String where = "{\"field\":\"channel\",\"op\":\"" + filter + "\",\"value\":\"线下\"}";
+        String query =
+                "{\"version\":\"semq/v1\",\"metrics\":[{\"metric\":\"gmv\"}],"
+                        + (filter.isEmpty() ? "" : "\"filters\":" + where + ",")
+                        + "\"time\":{\"range\":"
+                        + time
+                        + "}}";
+        var r = queries.execute(queries.parser().parse(query), steward);
+        return ((Number) r.rows().getFirst().get("gmv")).doubleValue();
+    }
+
+    private static String daily(int days, String more) {
+        return "{\"version\":\"semq/v1\",\"metrics\":[{\"metric\":\"gmv\"}],"
+                + "\"time\":{\"grain\":\"day\",\"range\":"
+                + last(days)
+                + "}"
+                + more
+                + "}";
+    }
+
+    private static String last(int days) {
+        return "{\"relative\":\"last_n_days\",\"n\":" + days + "}";
+    }
+
+    private ReplayReport replay(EvolutionService service) {
+        String id = service.observe("s1", "以后GMV都不含线下渠道", analyst).getFirst().id();
+        return service.confirm(id, steward).replay();
+    }
+
+    @Test
+    void theReplayAddsUpEveryRowOfALongResult() {
+        verified("vq_daily", daily(60, ""));
+        double all = gmv(last(60), "");
+        double online = gmv(last(60), "ne");
+        assertThat(online).isLessThan(all);
+        ReplayReport report = replay(evolution);
+        assertThat(report.incomplete()).isEmpty();
+        assertThat(report.rows())
+                .filteredOn(r -> r.verifiedQuery().equals("vq_daily"))
+                .singleElement()
+                .satisfies(r -> {
+                    assertThat(r.before()).isCloseTo(all, within(0.01));
+                    assertThat(r.after()).isCloseTo(online, within(0.01));
+                    assertThat(r.change()).isCloseTo((online - all) / all, within(1e-9));
+                });
+    }
+
+    @Test
+    void aResultThatCannotBeReadInFullIsNotCompared() {
+        verified("vq_long", daily(60, ""));
+        verified("vq_fits", daily(25, ""));
+        verified("vq_top", daily(60, ",\"limit\":5"));
+        ReplayReport report =
+                replay(new EvolutionService(semantics, reviews, cards, shortResults, clock));
+        assertThat(report.incomplete()).containsExactly("vq_long");
+        assertThat(report.rows())
+                .extracting(ReplayReport.Row::verifiedQuery)
+                .contains("vq_fits", "vq_top")
+                .doesNotContain("vq_long");
+        assertThat(report.maxAbsChange()).isPositive();
     }
 
     @Test

@@ -218,5 +218,11 @@ export interface SettlementCard {
   /** The steward who confirmed or rejected it. */
   confirmedBy: string | null
   caliber: string | null
-  replay: { caliber: string; maxAbsChange: number; rows: unknown[] } | null
+  replay: {
+    caliber: string
+    maxAbsChange: number
+    rows: unknown[]
+    /** 结果过多、没有比较的已验证问句 */
+    incomplete?: string[]
+  } | null
 }

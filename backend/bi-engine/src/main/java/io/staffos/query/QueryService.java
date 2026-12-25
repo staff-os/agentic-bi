@@ -199,13 +199,23 @@ public final class QueryService implements Today {
     }
 
     /**
-     * Runs a query against a given model snapshot, bypassing the cache. Used to replay verified
-     * queries under a candidate caliber before it is activated.
+     * Runs a query against a given model snapshot, bypassing the cache. Returns the preview rows.
      */
     public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
         CompiledQuery compiled = compile(query, model, scope);
         var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
         return run(compiled, scope, versions.version(compiled.dataSource()), rows);
+    }
+
+    /**
+     * 在指定的语义模型上取回全部行，不使用缓存。{@link #execute(SemanticQuery, SemanticModel, Scope)}
+     * 只返回预览行，对结果求和时须用这个方法。查询没有写行数时放宽到系统上限，仍取不完时结果标记为截断。
+     */
+    public QueryResult allRows(SemanticQuery query, SemanticModel model, Scope scope) {
+        int limit = Objects.requireNonNullElse(query.limit(), limits.maxLimit());
+        CompiledQuery compiled = compile(query.withLimit(limit), model, scope);
+        return run(
+                compiled, scope, versions.version(compiled.dataSource()), new Rows(limit, limit));
     }
 
     /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */

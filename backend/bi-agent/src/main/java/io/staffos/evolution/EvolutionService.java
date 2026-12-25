@@ -229,7 +229,8 @@ public final class EvolutionService {
         ReplayReport trial = replay(model, metric, proposed, steward);
         String submitted =
                 reviews.submit(steward, metricKey, proposed.filters(), "对话沉淀：" + c.title());
-        ReplayReport report = new ReplayReport(submitted, trial.rows(), trial.maxAbsChange());
+        ReplayReport report =
+                new ReplayReport(submitted, trial.rows(), trial.maxAbsChange(), trial.incomplete());
         return save(c.decided(CardStatus.VERIFYING, steward.userId(), submitted, report));
     }
 
@@ -275,19 +276,27 @@ public final class EvolutionService {
                         .putMetric(metric.withDefaultCaliber(candidate.id()))
                         .build();
         List<ReplayReport.Row> rows = new ArrayList<>();
+        List<String> incomplete = new ArrayList<>();
         double max = 0;
         for (VerifiedQuery vq : current.verifiedQueries(scope.tenant())) {
             if (vq.disabled() || !vq.metrics().contains(metricKey)) {
                 continue;
             }
             SemanticQuery q = queries.parser().parse(vq.query());
-            double before = total(queries.execute(q, current, scope), metricKey);
-            double after = total(queries.execute(q, trial, scope), metricKey);
+            QueryResult now = queries.allRows(q, current, scope);
+            QueryResult then = queries.allRows(q, trial, scope);
+            // 自带行数的问句（如前三名）取满即为完整。其他问句取不完时，合计没有意义。
+            if (q.limit() == null && (now.truncated() || then.truncated())) {
+                incomplete.add(vq.id());
+                continue;
+            }
+            double before = total(now, metricKey);
+            double after = total(then, metricKey);
             double change = before == 0 ? 0 : (after - before) / Math.abs(before);
             max = Math.max(max, Math.abs(change));
             rows.add(new ReplayReport.Row(vq.id(), vq.question(), before, after, change));
         }
-        return new ReplayReport(candidate.id(), rows, max);
+        return new ReplayReport(candidate.id(), rows, max, incomplete);
     }
 
     private static double total(QueryResult r, String metric) {
