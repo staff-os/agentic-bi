@@ -1,15 +1,23 @@
 import { BiDialog } from './ui'
 import { GraphRelations } from './GraphRelations'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { impactNames, type ImpactNetwork } from '../lib/impact'
 import { layoutImpact, traceImpact } from '../lib/impactGraph'
+
+const currentAnchorLabels: Record<string, string> = {
+  metric: '当前指标',
+  dataset: '当前数据集',
+  field: '当前字段',
+}
 
 export function ImpactGraph({
   current,
   draft,
+  anchorId,
 }: {
   current: ImpactNetwork
   draft?: ImpactNetwork | null
+  anchorId?: string
 }) {
   const [before, setBefore] = useState(false)
   const graph = draft && !before ? draft : current
@@ -30,7 +38,7 @@ export function ImpactGraph({
         )}
       </div>
       {graph.nodes.length ? (
-        <NetworkView key={String(before)} graph={graph} />
+        <NetworkView key={String(before)} graph={graph} anchorId={anchorId} />
       ) : (
         <p className="muted">此版本没有可见的变更路径。</p>
       )}
@@ -40,7 +48,7 @@ export function ImpactGraph({
 
 const pageSize = 60
 
-function NetworkView({ graph }: { graph: ImpactNetwork }) {
+function NetworkView({ graph, anchorId }: { graph: ImpactNetwork; anchorId?: string }) {
   const [full, setFull] = useState(false)
   const marker = useId()
   const canvas = useRef<HTMLDivElement>(null)
@@ -53,6 +61,29 @@ function NetworkView({ graph }: { graph: ImpactNetwork }) {
     routes.slice(page * pageSize, (page + 1) * pageSize),
   )
   const pages = Math.ceil(routes.length / pageSize)
+  const hasAnchor = Boolean(anchorId && points.has(anchorId))
+
+  // Center the current resource node inside the scroll viewport when the graph overflows,
+  // without stealing keyboard focus or filtering routes.
+  useEffect(() => {
+    if (!hasAnchor || selected) return
+    const frame = requestAnimationFrame(() => {
+      const area = canvas.current
+      if (!area) return
+      const button = area.querySelector<HTMLButtonElement>('[data-current="true"]')
+      if (!button) return
+      const nextLeft =
+        area.scrollWidth > area.clientWidth
+          ? Math.max(0, button.offsetLeft - area.clientWidth / 2 + button.offsetWidth / 2)
+          : 0
+      const nextTop =
+        area.scrollHeight > area.clientHeight
+          ? Math.max(0, button.offsetTop - area.clientHeight / 2 + button.offsetHeight / 2)
+          : 0
+      area.scrollTo(nextLeft, nextTop)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [anchorId, full, graph, hasAnchor, selected])
   function select(id: string, nextPage = 0) {
     setSelected(id)
     setPage(nextPage)
@@ -111,19 +142,22 @@ function NetworkView({ graph }: { graph: ImpactNetwork }) {
           {[...points].map(([id, pos]) => {
             const node = nodes.get(id)
             if (!node) return null
+            const isCurrent = Boolean(anchorId && id === anchorId)
             const kind = impactNames[node.kind] ?? node.kind
+            const caption = isCurrent ? (currentAnchorLabels[node.kind] ?? '当前' + kind) : kind
             return (
               <button
                 key={id}
                 type="button"
                 className="bi-network-node"
+                data-current={isCurrent ? 'true' : undefined}
                 aria-pressed={selected === id}
                 aria-label={kind + ' · ' + node.name}
                 title={node.name}
                 style={{ left: pos.x, top: pos.y - 26 }}
                 onClick={() => select(selected === id ? '' : id)}
               >
-                <span>{kind}</span>
+                <span>{caption}</span>
                 <strong>{node.name}</strong>
               </button>
             )

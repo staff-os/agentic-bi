@@ -56,7 +56,7 @@ public record MessageBody(List<MessageBlock> blocks, List<MessageAction> actions
     /**
      * A button on the message.
      *
-     * @param kind {@code open_dashboard}, {@code ask} or {@code open_item}
+     * @param kind {@code open_dashboard}, {@code ask}, {@code open_item} or {@code rate_analysis}
      * @param label button text
      * @param target dashboard id, question or item id
      */

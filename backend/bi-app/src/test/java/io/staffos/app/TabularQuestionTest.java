@@ -54,6 +54,7 @@ class TabularQuestionTest extends ApiTestSupport {
     @Autowired SessionEventStore events;
     @Autowired QueryService queries;
     @Autowired JsonMapper json;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
     private static final String KEY = "branch_sales";
 
     private static MetricSpec metric(String field, String name, AggFunction fn) {
@@ -207,6 +208,25 @@ class TabularQuestionTest extends ApiTestSupport {
                         "南街店去年租金明细")) {
             assertThat(ask(q).type()).as(q).isNotEqualTo("answer");
         }
+    }
+
+    @Test
+    void countsWhyQuestionsWereNotAnsweredWithoutKeepingThem() {
+        var before = unclear("value");
+        assertThat(ask("西山库区南街店的租金是多少").type()).isEqualTo("clarification");
+        assertThat(unclear("value")).isEqualTo(before + 1);
+        assertThat(ask("南街店的租金是多少").type()).isEqualTo("answer");
+        assertThat(unclear("value")).isEqualTo(before + 1);
+        assertThat(meters.find("bi.question.unclear").counters())
+                .allSatisfy(c ->
+                        assertThat(c.getId().getTags())
+                                .singleElement()
+                                .satisfies(tag -> assertThat(tag.getKey()).isEqualTo("reason")));
+    }
+
+    private double unclear(String reason) {
+        var counter = meters.find("bi.question.unclear").tag("reason", reason).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     @Test

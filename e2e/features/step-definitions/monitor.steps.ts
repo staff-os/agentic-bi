@@ -336,6 +336,28 @@ When(
   },
 )
 
+const analysisRating = (w: BiWorld, title: string): Locator =>
+  message(w, title).getByRole('group', { name: '评价自动分析' })
+
+When(
+  'I rate the analysis in the message {string} as {string}',
+  async function (this: BiWorld, title: string, rating: string) {
+    await analysisRating(this, title).getByRole('button', { name: rating, exact: true }).click()
+  },
+)
+
+Then(
+  'the analysis in the message {string} should be rated {string}',
+  async function (this: BiWorld, title: string, rating: string) {
+    const group = analysisRating(this, title)
+    await expect(group).toContainText('已记录你的评价')
+    await expect(group.getByRole('button', { name: rating, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  },
+)
+
 When('I mark the message {string} as read', async function (this: BiWorld, title: string) {
   const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
   await m.getByRole('button', { name: '标为已读' }).click()

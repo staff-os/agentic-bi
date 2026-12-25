@@ -158,6 +158,7 @@ export interface MessageAction {
     | 'ask'
     | 'open_item'
     | 'open_incident'
+    | 'rate_analysis'
     | 'open_dataset'
     | 'open_datasource'
     | 'open_metric'
@@ -518,8 +519,11 @@ export function removeCondition(f: AlertForm, i: number): AlertForm {
   return { ...f, conditions: f.conditions.filter((_, j) => j !== i) }
 }
 
-/** A new alert on a metric: week over week down more than 10%, checked Mondays at 09:00. */
-export function newAlert(metric: string, me: string): AlertForm {
+/**
+ * A new alert on a metric: week over week down more than 10%, checked Mondays at 09:00. Whether it
+ * starts with the automatic analysis is up to the tenant.
+ */
+export function newAlert(metric: string, me: string, analyze = false): AlertForm {
   return {
     name: '',
     metric,
@@ -532,7 +536,7 @@ export function newAlert(metric: string, me: string): AlertForm {
     recipients: [me],
     channels: ['inbox'],
     readiness: DEFAULT_READINESS,
-    analyze: false,
+    analyze,
   }
 }
 

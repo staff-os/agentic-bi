@@ -23,12 +23,15 @@ export function AnswerAlert({
 }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [open, setOpen] = useState(false)
+  const [analyze, setAnalyze] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<MonitorItemView | null>(null)
   const start = async () => {
     setError(null)
     try {
-      setCatalog(await api.catalog())
+      const [found, can] = await Promise.all([api.catalog(), api.monitor.capabilities()])
+      setCatalog(found)
+      setAnalyze(can.analyzeByDefault)
       setOpen(true)
     } catch (e) {
       setError((e as Error).message)
@@ -73,7 +76,7 @@ export function AnswerAlert({
         <AlertDialog
           me={me}
           catalog={catalog}
-          initial={draft.form}
+          initial={{ ...draft.form, analyze }}
           dropped={draft.dropped}
           onSaved={setSaved}
           onClose={() => setOpen(false)}

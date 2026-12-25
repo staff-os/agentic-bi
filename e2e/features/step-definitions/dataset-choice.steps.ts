@@ -102,7 +102,21 @@ const panel = (w: BiWorld) => w.page.getByRole('region', { name: '自动选数�
 
 When('I set the dataset choice mode to {string}', async function (this: BiWorld, mode: string) {
   await panel(this).getByLabel('选数据集模式').selectOption({ label: mode })
-  await panel(this).getByRole('button', { name: '应用', exact: true }).click()
+  const apply = panel(this).getByRole('button', { name: '应用', exact: true })
+  // 条件没有全部满足时，须先确认了解才能启用。
+  await expect(apply).toBeDisabled()
+  await panel(this)
+    .getByLabel(/已了解还有 \d+ 项条件未满足/)
+    .check()
+  await apply.click()
+})
+
+Then('the dataset choice should need {string}', async function (this: BiWorld, name: string) {
+  const row = panel(this)
+    .getByRole('table', { name: '自动选数据集的启用条件' })
+    .getByRole('row')
+    .filter({ hasText: name })
+  await expect(row).toContainText('未满足，还差 59 次')
 })
 
 Then('the dataset choice mode should be {string}', async function (this: BiWorld, mode: string) {

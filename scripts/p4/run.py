@@ -11,17 +11,40 @@ import time
 import requests
 
 from validation import (
+    admission,
     digest,
+    grouped,
     indexed,
+    judge,
     load_pack,
     paired_cost,
     read_lines,
     normalize,
+    picked_dataset,
+    picking,
     require,
     same,
-    score,
     summarize,
 )
+
+
+# 两端唯一允许不同的开关，以及读取它的接口。
+SWITCHES = {"hints": "/semantic/hint-proposals", "dataset-choice": "/semantic/dataset-choice"}
+
+
+def complete(client, history):
+    """问数事件只带预览行。分组较多时读取全部结果，读不到时保留预览，记为待复核。"""
+    for event in history:
+        result = event["payload"].get("result") if event["type"] == "answer" else None
+        if not result or result.get("rowCount") == len(result.get("rows") or []):
+            continue
+        key = str(result.get("resultId"))
+        require(re.fullmatch("[A-Za-z0-9_-]+", key), "无效的结果编号")
+        try:
+            result["rows"] = client.call("GET", "/results/" + key)["rows"]
+        except (requests.RequestException, RuntimeError):
+            continue
+    return history
 
 
 class BI:
@@ -62,7 +85,7 @@ class BI:
             while time.monotonic() < deadline:
                 history = self.call("GET", path + "/history")
                 if any(e["type"] == "turn_done" for e in history):
-                    return history
+                    return complete(self, history)
                 time.sleep(0.12)
             raise TimeoutError()
         finally:
@@ -111,13 +134,28 @@ def extra_inputs(folder):
     )
 
 
-def check_pair(clients, ports, steward, cases, smoke):
-    versions = []
+def check_switches(clients, ports, steward, vary):
+    """要对照的开关一端关闭、一端启用，其他开关两端相同。"""
+    views = {
+        name: [clients[port, steward].call("GET", path) for port in ports]
+        for name, path in SWITCHES.items()
+    }
+    for name, pair in views.items():
+        modes = [view["mode"] for view in pair]
+        if name == vary:
+            require(modes == ["OFF", "ACTIVE"], "实例的开关与评测分组不符：" + name)
+        else:
+            require(modes[0] == modes[1], "两端只能有一个开关不同：" + name)
+    return views
+
+
+def check_pair(clients, ports, steward, cases, smoke, vary):
+    views = check_switches(clients, ports, steward, vary)
+    versions = [workspace["version"] for workspace in views["hints"]]
+    modes = {name: [view["mode"] for view in pair] for name, pair in views.items()}
+    revisions = [view.get("revision") for view in views["dataset-choice"]]
     excluded = set()
-    for port, mode in zip(ports, ("OFF", "ACTIVE")):
-        workspace = clients[port, steward].call("GET", "/semantic/hint-proposals")
-        require(workspace["mode"] == mode, "实例本体开关与评测分组不符")
-        versions.append(workspace["version"])
+    for workspace in views["hints"]:
         for concept in workspace["active"]["concepts"]:
             for category in ("positive", "negative"):
                 excluded.update(normalize(q) for q in concept[category])
@@ -144,11 +182,15 @@ def check_pair(clients, ports, steward, cases, smoke):
             not any(normalize(c["question"]) in excluded for c in cases.values()),
             "命中已验证问句或本体示例，请从独立题集中移除",
         )
-    return dict(versions=versions, catalogs=snapshots)
+    return dict(versions=versions, modes=modes, revisions=revisions, catalogs=snapshots)
 
 
-def execute(cases, answers, models, cost, ports, smoke, steward, model_id):
+def execute(cases, answers, models, cost, ports, smoke, steward, model_id, vary):
     require(ports[0] != ports[1] and all(0 < p <= 65535 for p in ports), "需要两个隔离实例")
+    require(
+        vary != "dataset-choice" or any(not c["datasets"] for c in cases.values()),
+        "对照自动选数据集需要不指定数据集的题",
+    )
     clients = {}
     for actor in {r["actor"] for r in cases.values()} | {steward}:
         require(re.fullmatch("[A-Z][A-Z0-9_]*", actor), "无效身份代号")
@@ -156,32 +198,48 @@ def execute(cases, answers, models, cost, ports, smoke, steward, model_id):
             client = BI(port, actor, smoke)
             clients[port, actor] = client
 
-    snapshot = check_pair(clients, ports, steward, cases, smoke)
+    snapshot = check_pair(clients, ports, steward, cases, smoke, vary)
     modeling = {}
     for key, m in models.items():
         client = clients[ports[1], steward]
         modeling[key] = model_check(m, client.advice(m["dataset"], m["source"]))
-    results = [{}, {}]
+    results, reasons, picked = [{}, {}], [{}, {}], [{}, {}]
     for i, (key, case) in enumerate(cases.items()):
         # 交替请求顺序，减少负载或缓存热身只影响其中一组的情况。
         for side in (i % 2, 1 - i % 2):
             client = clients[ports[side], case["actor"]]
             try:
                 history = client.ask(case, model_id)
-                verdict = score(answers[key], history)
+                verdict, reason = judge(answers[key], history)
+                dataset = picked_dataset(history)
+                if dataset:
+                    picked[side][key] = dataset
             except (requests.RequestException, TimeoutError):
-                verdict = "运行失败"
+                verdict, reason = "运行失败", "连接失败或超时"
             results[side][key] = verdict
+            if reason:
+                reasons[side][key] = reason
     a, b = results
-    require(snapshot == check_pair(clients, ports, steward, cases, smoke), "运行时目录或版本有变化")
+    require(
+        snapshot == check_pair(clients, ports, steward, cases, smoke, vary),
+        "运行时目录、开关或版本有变化",
+    )
+    baseline, enabled = (
+        dict(summarize(r), **grouped(cases, answers, r), dataset_choice=picking(r, p))
+        for r, p in zip(results, picked)
+    )
     return dict(
         snapshot=snapshot,
         model_id=model_id,
-        baseline=summarize(a),
-        ontology=summarize(b),
+        vary=vary,
+        baseline=baseline,
+        enabled=enabled,
         improved=[k for k in a if a[k] != "正确" and b[k] == "正确"],
         regressed=[k for k in a if a[k] == "正确" and b[k] != "正确"],
         details={k: [a[k], b[k]] for k in cases},
+        reasons={
+            k: [r.get(k, "") for r in reasons] for k in cases if any(k in r for r in reasons)
+        },
         modeling=modeling or None,
         maintenance=cost,
     )
@@ -192,6 +250,12 @@ def main():
     parser.add_argument("action", choices=("freeze", "run"))
     parser.add_argument("folder", type=Path)
     parser.add_argument("--ports", type=int, nargs=2, metavar=("OFF", "ACTIVE"))
+    parser.add_argument(
+        "--vary",
+        choices=tuple(SWITCHES),
+        default="hints",
+        help="两端唯一不同的开关：业务词义建议，或自动选数据集",
+    )
     parser.add_argument("--smoke", action="store_true", help="仅限隔离的演示实例，不计入业务盲测")
     args = parser.parse_args()
     folder = args.folder.resolve()
@@ -223,17 +287,24 @@ def main():
         args.smoke,
         settings["steward"],
         settings.get("model_id", "rules"),
+        args.vary,
     )
     report["manifest"] = manifest
     report["status"] = (
         "仅演练"
         if args.smoke
         else "不完整"
-        if any(report[k]["unresolved"] for k in ("baseline", "ontology"))
-        or not models
-        or not cost
-        or cost["periods"] < 2
+        if any(report[k]["unresolved"] for k in ("baseline", "enabled"))
+        # 建模与维护工时只用来评价业务词义建议。
+        or args.vary == "hints"
+        and (not models or not cost or cost["periods"] < 2)
         else "待业务复核"
+    )
+    # 演练和只对照业务词义建议的报告不能用来开启自动选数据集。
+    report["admission"] = (
+        admission(cases, report["enabled"]["dataset_choice"])
+        if args.vary == "dataset-choice" and not args.smoke
+        else None
     )
     with output.open("x", encoding="utf8") as out:
         json.dump(report, out, ensure_ascii=False, indent=2)

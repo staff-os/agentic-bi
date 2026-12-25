@@ -43,6 +43,7 @@ export interface ImpactNetwork {
 export interface ImpactPreview {
   currentGraph?: ImpactNetwork | null
   draftGraph?: ImpactNetwork | null
+  focusId?: string
   previewId: string
   modelVersion: number
   checkedAt: number

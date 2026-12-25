@@ -102,7 +102,11 @@ export function ImpactPanel({
             </p>
           )}
           {preview.currentGraph && (
-            <ImpactGraph current={preview.currentGraph} draft={preview.draftGraph} />
+            <ImpactGraph
+              current={preview.currentGraph}
+              draft={preview.draftGraph}
+              anchorId={preview.focusId}
+            />
           )}
           {preview.items.length === 0 ? (
             <p>当前可见范围内未找到已确认的引用。</p>
