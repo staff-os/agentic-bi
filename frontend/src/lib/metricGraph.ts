@@ -150,7 +150,10 @@ export function buildMetricGraphOption(
   },
 ) {
   const hops = computeHops(graph)
-  const radial = layout === 'radial' ? radialPositions(graph) : null
+  // Provide deterministic initial coordinates for both radial and force layouts:
+  // in ECharts 6 force layout, a `fixed: true` node without x/y produces NaN coordinates
+  // and causes the entire graph canvas to render blank.
+  const initialPositions = layout === 'circular' ? null : radialPositions(graph)
   const focus = selected && graph.nodes.some((n) => n.id === selected) ? selected : ''
   const adj = adjacencyOf(graph, focus)
   const hasFocus = Boolean(focus && focus !== graph.root)
@@ -171,7 +174,7 @@ export function buildMetricGraphOption(
     const isRelated = !hasFocus || adj.nodes.has(n.id)
     const hop = hops.get(n.id) ?? 2
     const baseColor = typeColors[n.type]
-    const pos = radial?.get(n.id)
+    const pos = initialPositions?.get(n.id)
     const size = isRoot ? 38 : hop === 1 ? 28 : 22
 
     return {

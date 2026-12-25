@@ -334,4 +334,99 @@ class StaffosAuthenticationFilterTest {
         assertThatThrownBy(() -> StaffosAuthenticationFilter.create(blank, ScopeResolver.IDENTITY))
                 .isInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    void validatesMutationOriginAcrossGatewayHeadersAndBlocksCrossSiteCsrf() throws Exception {
+        JsonNode adminPayload =
+                mePayload(
+                        2001L,
+                        0L,
+                        "admin",
+                        "平台管理员",
+                        true,
+                        List.of("ROLE_SUPER_ADMIN"),
+                        List.of("bi:entry"),
+                        List.of("bi"),
+                        true,
+                        false,
+                        false,
+                        null);
+        StaffosAuthenticationFilter filter =
+                new StaffosAuthenticationFilter(
+                        config(Duration.ZERO),
+                        ScopeResolver.IDENTITY,
+                        (cookie, sid) -> adminPayload,
+                        CLOCK);
+
+        // 1. RFC 7239 Forwarded header from Spring Cloud Gateway
+        MockHttpServletRequest forwarded =
+                new MockHttpServletRequest("POST", "/api/v1/semantic/impact/preview");
+        forwarded.setServerName("bi-api");
+        forwarded.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        forwarded.addHeader("X-Platform-Session-Id", "sid-1");
+        forwarded.addHeader("X-Platform-User-Id", "2001");
+        forwarded.addHeader("X-Platform-Tenant-Id", "0");
+        forwarded.addHeader("Origin", "http://10.0.14.60:20000");
+        forwarded.addHeader("Forwarded", "proto=http;host=\"10.0.14.60:20000\";for=10.0.14.1");
+        filter.doFilter(forwarded, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
+        // 2. Internal Docker service host without Forwarded/X-Forwarded-Host, JSON API POST
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest internalJson =
+                new MockHttpServletRequest("POST", "/api/v1/semantic/impact/preview");
+        internalJson.setServerName("bi-api");
+        internalJson.setContentType("application/json;charset=UTF-8");
+        internalJson.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        internalJson.addHeader("X-Platform-Session-Id", "sid-1");
+        internalJson.addHeader("X-Platform-User-Id", "2001");
+        internalJson.addHeader("X-Platform-Tenant-Id", "0");
+        internalJson.addHeader("Origin", "http://10.0.14.60:20000");
+        filter.doFilter(internalJson, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+
+        // 3. Cross-site form POST behind internal host without forwarded host is still blocked
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest crossSiteForm =
+                new MockHttpServletRequest("POST", "/api/v1/semantic/impact/preview");
+        crossSiteForm.setServerName("bi-api");
+        crossSiteForm.setContentType("application/x-www-form-urlencoded");
+        crossSiteForm.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        crossSiteForm.addHeader("X-Platform-Session-Id", "sid-1");
+        crossSiteForm.addHeader("X-Platform-User-Id", "2001");
+        crossSiteForm.addHeader("X-Platform-Tenant-Id", "0");
+        crossSiteForm.addHeader("Origin", "https://evil.example.com");
+        filter.doFilter(crossSiteForm, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+
+        // 4. Explicit cross-site Sec-Fetch-Site is always blocked even for JSON
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest crossSiteFetch =
+                new MockHttpServletRequest("POST", "/api/v1/semantic/impact/preview");
+        crossSiteFetch.setServerName("bi-api");
+        crossSiteFetch.setContentType("application/json");
+        crossSiteFetch.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        crossSiteFetch.addHeader("X-Platform-Session-Id", "sid-1");
+        crossSiteFetch.addHeader("X-Platform-User-Id", "2001");
+        crossSiteFetch.addHeader("X-Platform-Tenant-Id", "0");
+        crossSiteFetch.addHeader("Origin", "https://evil.example.com");
+        crossSiteFetch.addHeader("Sec-Fetch-Site", "cross-site");
+        filter.doFilter(crossSiteFetch, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+
+        // 5. Mismatched X-Forwarded-Host is blocked even for JSON
+        SecurityContextHolder.clearContext();
+        MockHttpServletRequest mismatchXfh =
+                new MockHttpServletRequest("POST", "/api/v1/semantic/impact/preview");
+        mismatchXfh.setServerName("bi-api");
+        mismatchXfh.setContentType("application/json");
+        mismatchXfh.setCookies(new Cookie("STAFFOS_SID", "sid-1"));
+        mismatchXfh.addHeader("X-Platform-Session-Id", "sid-1");
+        mismatchXfh.addHeader("X-Platform-User-Id", "2001");
+        mismatchXfh.addHeader("X-Platform-Tenant-Id", "0");
+        mismatchXfh.addHeader("Origin", "https://evil.example.com");
+        mismatchXfh.addHeader("X-Forwarded-Host", "10.0.14.60:20000");
+        filter.doFilter(mismatchXfh, new MockHttpServletResponse(), new MockFilterChain());
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
 }

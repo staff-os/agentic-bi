@@ -1,3 +1,7 @@
+import { GraphChart } from 'echarts/charts'
+import { TooltipComponent } from 'echarts/components'
+import * as echarts from 'echarts/core'
+import { SVGRenderer } from 'echarts/renderers'
 import { describe, expect, it } from 'vitest'
 import { chartTokens } from './chartTheme'
 import type { Neighborhood } from './intelligence'
@@ -7,7 +11,10 @@ import {
   computeHops,
   filterNeighborhood,
   radialPositions,
+  type MetricGraphLayout,
 } from './metricGraph'
+
+echarts.use([GraphChart, TooltipComponent, SVGRenderer])
 
 const sample: Neighborhood = {
   root: 'metric:gmv',
@@ -98,5 +105,32 @@ describe('metricGraph', () => {
     })
     expect(circOpt.series[0]?.layout).toBe('circular')
     expect(circOpt.series[0]?.links[0]?.lineStyle.curveness).toBeGreaterThan(0.15)
+  })
+
+  it('renders non-empty SVG primitives without NaN across force, radial, and circular layouts', () => {
+    const layouts: MetricGraphLayout[] = ['force', 'radial', 'circular']
+    for (const layout of layouts) {
+      const chart = echarts.init(null, undefined, {
+        renderer: 'svg',
+        ssr: true,
+        width: 800,
+        height: 460,
+      })
+      try {
+        chart.setOption(
+          buildMetricGraphOption(sample, {
+            layout,
+            selected: sample.root,
+            tokens: chartTokens('light'),
+          }),
+        )
+        const svg = chart.renderToSVGString()
+        expect(svg).not.toContain('NaN')
+        expect((svg.match(/<path /g) ?? []).length).toBeGreaterThanOrEqual(sample.nodes.length)
+        expect(svg).toContain('GMV')
+      } finally {
+        chart.dispose()
+      }
+    }
   })
 })

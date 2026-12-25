@@ -15,7 +15,10 @@ import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -138,26 +141,119 @@ public final class StaffosAuthenticationFilter extends OncePerRequestFilter {
         if (origin == null || origin.isBlank()) {
             return true;
         }
-        try {
-            URI parsed = URI.create(origin.strip());
-            String expectedHost = request.getHeader("X-Forwarded-Host");
-            if (expectedHost == null || expectedHost.isBlank()) {
-                expectedHost = request.getServerName();
-            } else {
-                int comma = expectedHost.indexOf(',');
-                if (comma >= 0) {
-                    expectedHost = expectedHost.substring(0, comma);
-                }
-                int colon = expectedHost.indexOf(':');
-                if (colon >= 0) {
-                    expectedHost = expectedHost.substring(0, colon);
-                }
+        String fetchSite = request.getHeader("Sec-Fetch-Site");
+        if (fetchSite != null && !fetchSite.isBlank()) {
+            String site = fetchSite.strip().toLowerCase(Locale.ROOT);
+            if ("same-origin".equals(site) || "none".equals(site)) {
+                return true;
             }
-            return parsed.getHost() != null
-                    && parsed.getHost().equalsIgnoreCase(expectedHost.strip());
+            if ("cross-site".equals(site)) {
+                return false;
+            }
+        }
+        String originHost;
+        try {
+            originHost = URI.create(origin.strip()).getHost();
         } catch (IllegalArgumentException e) {
             return false;
         }
+        if (originHost == null || originHost.isBlank()) {
+            return false;
+        }
+        String normalizedOrigin = stripBrackets(originHost.strip());
+        List<String> forwardedHosts = collectForwardedHosts(request);
+        if (!forwardedHosts.isEmpty()) {
+            for (String candidate : forwardedHosts) {
+                if (normalizedOrigin.equalsIgnoreCase(candidate)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        String serverHost = stripBrackets(request.getServerName());
+        if (normalizedOrigin.equalsIgnoreCase(serverHost)) {
+            return true;
+        }
+        return isInternalServiceHost(serverHost)
+                && isCorsPreflightedContentType(request.getContentType());
+    }
+
+    private static List<String> collectForwardedHosts(HttpServletRequest request) {
+        List<String> hosts = new ArrayList<>();
+        String xfh = request.getHeader("X-Forwarded-Host");
+        if (xfh != null && !xfh.isBlank()) {
+            for (String part : xfh.split(",")) {
+                String host = extractHost(part);
+                if (!host.isEmpty()) {
+                    hosts.add(host);
+                }
+            }
+        }
+        String forwarded = request.getHeader("Forwarded");
+        if (forwarded != null && !forwarded.isBlank()) {
+            for (String entry : forwarded.split(",")) {
+                for (String param : entry.split(";")) {
+                    String trimmed = param.strip();
+                    if (trimmed.length() > 5 && trimmed.regionMatches(true, 0, "host=", 0, 5)) {
+                        String raw = trimmed.substring(5).strip();
+                        if (raw.length() >= 2 && raw.startsWith("\"") && raw.endsWith("\"")) {
+                            raw = raw.substring(1, raw.length() - 1);
+                        }
+                        String host = extractHost(raw);
+                        if (!host.isEmpty()) {
+                            hosts.add(host);
+                        }
+                    }
+                }
+            }
+        }
+        return hosts;
+    }
+
+    private static String extractHost(String hostWithOptionalPort) {
+        String trimmed = hostWithOptionalPort == null ? "" : hostWithOptionalPort.strip();
+        if (trimmed.isEmpty()) {
+            return "";
+        }
+        if (trimmed.startsWith("[")) {
+            int end = trimmed.indexOf(']');
+            return end > 1 ? trimmed.substring(1, end).strip() : "";
+        }
+        int colon = trimmed.indexOf(':');
+        return (colon >= 0 ? trimmed.substring(0, colon) : trimmed).strip();
+    }
+
+    private static String stripBrackets(@Nullable String host) {
+        if (host == null) {
+            return "";
+        }
+        String trimmed = host.strip();
+        if (trimmed.startsWith("[") && trimmed.endsWith("]") && trimmed.length() > 2) {
+            return trimmed.substring(1, trimmed.length() - 1);
+        }
+        return trimmed;
+    }
+
+    private static boolean isInternalServiceHost(String host) {
+        return !host.isEmpty()
+                && !host.contains(".")
+                && !host.contains(":")
+                && !"localhost".equalsIgnoreCase(host);
+    }
+
+    private static boolean isCorsPreflightedContentType(@Nullable String contentType) {
+        if (contentType == null || contentType.isBlank()) {
+            return false;
+        }
+        int semicolon = contentType.indexOf(';');
+        String mediaType =
+                (semicolon >= 0 ? contentType.substring(0, semicolon) : contentType)
+                        .strip()
+                        .toLowerCase(Locale.ROOT);
+        return !mediaType.isEmpty()
+                && !"application/x-www-form-urlencoded".equals(mediaType)
+                && !"multipart/form-data".equals(mediaType)
+                && !"text/plain".equals(mediaType);
     }
 
     private record GatewayHeaders(String sid, String userId, String tenantId) {}
@@ -165,8 +261,11 @@ public final class StaffosAuthenticationFilter extends OncePerRequestFilter {
     private @Nullable ScopeAuthentication authenticate(HttpServletRequest request) {
         if (!isSameOriginForMutation(request)) {
             LOG.warn(
-                    "Rejected cross-origin {} request with StaffOS session cookie",
-                    request.getMethod());
+                    "Rejected cross-origin {} request with StaffOS session cookie (origin={},"
+                            + " serverHost={})",
+                    request.getMethod(),
+                    request.getHeader(HttpHeaders.ORIGIN),
+                    request.getServerName());
             return null;
         }
         GatewayHeaders headers = extractGatewayHeaders(request);
