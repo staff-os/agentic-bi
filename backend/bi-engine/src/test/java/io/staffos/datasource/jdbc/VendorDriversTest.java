@@ -117,7 +117,7 @@ class VendorDriversTest {
     private static ConnectionSettings settings(String schema, SslMode ssl) {
         ConnectionSettings s =
                 new ConnectionSettings(
-                                "ora.internal",
+                                "127.0.0.1",
                                 null,
                                 "pdb1.example.com",
                                 schema,
@@ -167,7 +167,7 @@ class VendorDriversTest {
                 assertThat(c.getMetaData().getDatabaseProductName()).isEqualTo("Oracle");
             }
             assertThat(System.getProperty("fake.oracle.url"))
-                    .isEqualTo("jdbc:oracle:thin:@//ora.internal:1521/pdb1.example.com");
+                    .isEqualTo("jdbc:oracle:thin:@//127.0.0.1:1521/pdb1.example.com");
             assertThat(System.getProperty("fake.oracle.encryption")).isEqualTo("REQUIRED");
             assertThat(System.getProperty("fake.oracle.sql"))
                     .isEqualTo("ALTER SESSION SET CURRENT_SCHEMA = \"MART\"");

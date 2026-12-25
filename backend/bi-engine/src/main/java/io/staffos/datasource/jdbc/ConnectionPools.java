@@ -104,14 +104,15 @@ public final class ConnectionPools implements AutoCloseable {
 
     private HikariDataSource open(String key, Target target, String password) {
         ConnectionSettings s = target.settings();
-        if (target.type() != DataSourceType.H2 && s.host() != null && !s.host().isBlank()) {
+        String host = s.host();
+        if (target.type() != DataSourceType.H2 && host != null && !host.isBlank()) {
             try {
-                if (!hosts.allows(s.host())) {
+                if (!hosts.allows(host)) {
                     throw new BiException(
-                            ErrorCode.INVALID_REQUEST, "数据源地址 " + s.host() + " 被安全策略禁止连接");
+                            ErrorCode.INVALID_REQUEST, "数据源地址 " + host + " 被安全策略禁止连接");
                 }
             } catch (UnknownHostException e) {
-                throw new BiException(ErrorCode.INVALID_REQUEST, "无法解析数据源地址 " + s.host(), e);
+                throw new BiException(ErrorCode.INVALID_REQUEST, "无法解析数据源地址 " + host, e);
             }
         }
         HikariConfig c = new HikariConfig();

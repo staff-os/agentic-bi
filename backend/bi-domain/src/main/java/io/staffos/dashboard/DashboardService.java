@@ -740,11 +740,11 @@ public class DashboardService implements DependentAssetProvider {
         model.metric(metricKey).ifPresent(m -> names.addAll(namesOf(m)));
         List<String> out = new ArrayList<>();
         for (DashboardRecord r : store.list(tenant)) {
+            DashboardSpec published = r.published();
             boolean uses =
                     r.draft().metricRefs().stream().anyMatch(names::contains)
-                            || (r.published() != null
-                                    && r.published().metricRefs().stream()
-                                            .anyMatch(names::contains));
+                            || (published != null
+                                    && published.metricRefs().stream().anyMatch(names::contains));
             if (uses) {
                 out.add("看板：" + r.visible().title() + "（" + r.id() + "）");
             }
