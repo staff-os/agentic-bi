@@ -2,9 +2,12 @@ package io.staffos.query.compile.dialect;
 
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.AggFunction;
+import java.util.regex.Pattern;
 
 /** 查询编译方言基类，提供标准 SQL 默认实现。分桶以周一为每周第一天。 */
 public abstract class QueryDialect {
+  private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+
   private final String doubleType;
 
   protected QueryDialect(String doubleType) {
@@ -25,6 +28,18 @@ public abstract class QueryDialect {
 
   public String day(String expr) {
     return "CAST(" + expr + " AS DATE)";
+  }
+
+  /** 按方言引用已同步的表名或列名。名称须能不加引号找到，这里再次校验，避免写入未经检查的内容。 */
+  public final String identifier(String name) {
+    if (!IDENTIFIER.matcher(name).matches()) {
+      throw new IllegalArgumentException("Unsafe identifier " + name);
+    }
+    return quote(name);
+  }
+
+  protected String quote(String name) {
+    return '"' + name + '"';
   }
 
   public String dateParam() {

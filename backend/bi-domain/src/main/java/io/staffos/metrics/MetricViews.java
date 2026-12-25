@@ -99,6 +99,7 @@ public final class MetricViews {
    * @param reviewedAt when
    * @param comment reviewer's comment
    * @param replay the test run saved at submission
+   * @param applies 这个版本适用的业务日期，例如「2026-06-01 起」；已回滚或被取代的版本为「不再适用」
    */
   public record CaliberVersion(
       String caliberId,
@@ -114,7 +115,8 @@ public final class MetricViews {
       @Nullable String reviewedBy,
       @Nullable Instant reviewedAt,
       @Nullable String comment,
-      @Nullable Replay replay) {}
+      @Nullable Replay replay,
+      String applies) {}
 
   /**
    * Where a metric's numbers come from.

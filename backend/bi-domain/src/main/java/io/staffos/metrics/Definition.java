@@ -5,6 +5,7 @@ import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.CaliberStatus;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.MetricCaliber;
+import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
@@ -19,6 +20,7 @@ import org.jspecify.annotations.Nullable;
  * @param timeField dataset field the time range applies to; empty for a composite
  * @param additivity roll-up rule
  * @param expression arithmetic over atomic metric keys, for a composite metric
+ * @param effectiveFrom 口径生效日期，即从哪个业务日期起适用新口径，只用于提示口径变化。留空时取批准生效当天；与平台何时切换当前口径（计划生效时间）无关
  */
 public record Definition(
     @Nullable Aggregation aggregation,
@@ -27,7 +29,20 @@ public record Definition(
     List<FieldFilter> filters,
     String timeField,
     Additivity additivity,
-    @Nullable String expression) {
+    @Nullable String expression,
+    @Nullable LocalDate effectiveFrom) {
+
+  /** 没有指定生效日期的定义。 */
+  public Definition(
+      @Nullable Aggregation aggregation,
+      @Nullable Aggregation numerator,
+      @Nullable Aggregation denominator,
+      List<FieldFilter> filters,
+      String timeField,
+      Additivity additivity,
+      @Nullable String expression) {
+    this(aggregation, numerator, denominator, filters, timeField, additivity, expression, null);
+  }
 
   public Definition {
     filters = filters == null ? List.of() : List.copyOf(filters);
@@ -44,7 +59,14 @@ public record Definition(
         c.filters(),
         c.timeField(),
         c.additivity(),
-        c.expression());
+        c.expression(),
+        c.effectiveFrom());
+  }
+
+  /** 同一计算方式，换一个生效日期。 */
+  Definition from(@Nullable LocalDate date) {
+    return new Definition(
+        aggregation, numerator, denominator, filters, timeField, additivity, expression, date);
   }
 
   /** A composite metric's definition. */
@@ -78,10 +100,11 @@ public record Definition(
         expression == null ? timeField : "",
         expression == null ? additivity : Additivity.NON_ADDITIVE,
         scenario,
-        null,
+        effectiveFrom,
         null,
         status,
         approver,
-        expression);
+        expression,
+        null);
   }
 }

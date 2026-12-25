@@ -153,7 +153,7 @@ public final class SemanticModel {
     Set<String> used = new HashSet<>();
     for (Dataset ds : b.datasets.values()) {
       sources.add(ds.dataSource());
-      used.add(tableId(ds.dataSource(), ds.baseTable()));
+      ds.baseTables().forEach(t -> used.add(tableId(ds.dataSource(), t)));
       ds.joins().forEach(j -> used.add(tableId(ds.dataSource(), j.table())));
     }
     b.tables

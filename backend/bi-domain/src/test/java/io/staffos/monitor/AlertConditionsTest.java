@@ -240,7 +240,8 @@ class AlertConditionsTest {
             ds.timeField(),
             ds.freshnessSla(),
             fields,
-            ds.baseSql());
+            ds.baseSql(),
+            null);
     return m.toBuilder()
         .datasets(m.datasets().stream().map(d -> d == ds ? changed : d).toList())
         .build();

@@ -64,7 +64,8 @@ class SemanticModelTest {
                 d.timeField(),
                 d.freshnessSla(),
                 fields,
-                d.baseSql()))
+                d.baseSql(),
+                null))
         .build();
   }
 
@@ -188,6 +189,7 @@ class SemanticModelTest {
             "dt",
             ds.freshnessSla(),
             ds.fields(),
+            null,
             null);
     var repo = new InMemorySemanticRepository(model);
     assertThatThrownBy(() -> repo.update(b -> b.datasets(List.of(fanOut))))

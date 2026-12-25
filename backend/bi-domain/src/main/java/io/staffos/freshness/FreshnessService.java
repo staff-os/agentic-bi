@@ -2,6 +2,7 @@ package io.staffos.freshness;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.query.compile.Dialect;
 import io.staffos.query.exec.DataVersions;
 import io.staffos.query.exec.QueryExecutor;
 import io.staffos.query.result.DataFreshness;
@@ -163,7 +164,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
     Instant now = clock.instant();
     int probed = 0;
     for (Dataset ds : semantics.current().datasets()) {
-      if (FreshnessProbe.sql(ds).isEmpty()) {
+      if (!FreshnessProbe.probeable(ds)) {
         continue;
       }
       FreshnessState s = state(ds);
@@ -268,7 +269,8 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
   }
 
   private void probe(Dataset ds) {
-    Optional<String> sql = FreshnessProbe.sql(ds);
+    var source = semantics.current().dataSource(ds.dataSource()).orElseThrow();
+    var sql = FreshnessProbe.sql(ds, Dialect.of(source.dialect()));
     FreshnessState s = state(ds);
     Instant now = clock.instant();
     if (sql.isEmpty()) {
@@ -293,7 +295,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
 
   private DatasetFreshness view(Dataset ds) {
     FreshnessState s = state(ds);
-    boolean probeable = FreshnessProbe.sql(ds).isPresent();
+    boolean probeable = FreshnessProbe.probeable(ds);
     Optional<FreshnessRule> rule = FreshnessProbe.rule(ds);
     LocalDate expected = rule.map(r -> r.expected(now())).orElse(null);
     boolean hourly = hourly(ds);
@@ -319,7 +321,7 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
 
   private FreshnessStatus status(Dataset ds, FreshnessState s) {
     Optional<FreshnessRule> rule = FreshnessProbe.rule(ds);
-    if (rule.isEmpty() || FreshnessProbe.sql(ds).isEmpty()) {
+    if (rule.isEmpty() || !FreshnessProbe.probeable(ds)) {
       return FreshnessStatus.UNDECLARED;
     }
     if (s.unknown() || hourMissing(ds, s)) {

@@ -25,6 +25,7 @@ import io.staffos.semantic.service.SemanticModelValidator;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -110,7 +111,8 @@ public final class MetricService {
             null,
             null,
             now,
-            scope.tenant());
+            scope.tenant(),
+            null);
     store.insert(c);
     return c;
   }
@@ -149,7 +151,9 @@ public final class MetricService {
     CaliberChange c = mine(scope, key, version, Status.DRAFT);
     SemanticModel m = semantics.current(scope);
     MetricCaliber current = m.metric(key).map(x -> MetricQueries.current(m, x)).orElse(null);
-    if (current != null && same(current, proposed(c))) {
+    var from = c.definition().effectiveFrom();
+    boolean redated = current != null && from != null && !from.equals(current.effectiveFrom());
+    if (current != null && same(current, proposed(c)) && !redated) {
       throw new BiException(ErrorCode.INVALID_REQUEST, "新口径与当前口径没有变化，不能提交");
     }
     Replay run = run(scope, c, dimension);
@@ -171,10 +175,11 @@ public final class MetricService {
   /** Approves a version: it becomes the metric's caliber and everyone affected is told. */
   public synchronized CaliberChange approve(
       Scope scope, String key, int version, @Nullable String comment) {
-    CaliberChange c = reviewable(scope, key, version);
+    CaliberChange proposal = reviewable(scope, key, version);
     SemanticModel before = semantics.current(scope);
     Metric old = before.metric(key).orElse(null);
     MetricCaliber replaced = old == null ? null : MetricQueries.current(before, old);
+    CaliberChange c = proposal.approvedOn(LocalDate.now(clock), replaced);
     String metricName = apply(c, scope.userId());
     var now = now();
     CaliberChange next = c.decided(Status.ACTIVE, scope.userId(), blank(comment), now);
@@ -195,7 +200,7 @@ public final class MetricService {
             metricName,
             c.caliberId(),
             replaced == null ? null : CaliberText.describe(replaced, after),
-            CaliberText.describe(proposed(c), after),
+            CaliberText.describe(proposed(c), after) + c.applies(),
             c.reason(),
             scope.userId(),
             blank(comment)));
@@ -353,7 +358,8 @@ public final class MetricService {
             null,
             null,
             now,
-            scope.tenant());
+            scope.tenant(),
+            null);
     store.insert(c);
     Replay run;
     try {
@@ -517,9 +523,7 @@ public final class MetricService {
           }
           CaliberStatus s =
               c.status() == Status.ACTIVE ? CaliberStatus.ACTIVE : CaliberStatus.RETIRED;
-          return b.putCaliber(
-              c.definition()
-                  .toCaliber(c.metric(), c.version(), c.dataset(), c.reason(), s, c.reviewedBy()));
+          return b.putCaliber(c.caliber(s, c.reviewedBy()));
         });
         applied++;
       } catch (SemanticModelException | BiException e) {

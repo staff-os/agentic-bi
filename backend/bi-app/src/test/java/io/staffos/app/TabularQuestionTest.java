@@ -144,7 +144,8 @@ class TabularQuestionTest extends ApiTestSupport {
             "dt",
             fields,
             List.of(dim),
-            metrics);
+            metrics,
+            List.of());
     var saved = modeling.save("t1", "ada", KEY, spec, 0);
     modeling.publish("t1", "ada", KEY, saved.version());
   }

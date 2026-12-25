@@ -152,7 +152,13 @@ export function DatasetEditor({
   const ctx: EditorContext = {
     datasetKey,
     draft,
-    setDraft,
+    setDraft: (next) => {
+      setDraft(next)
+      // 分段改过后，上次检查的结果已经过时。
+      if (next.segments !== draft.segments) {
+        setIssues((list) => list.filter((i) => i.target !== 'segments'))
+      }
+    },
     readOnly: view.readOnly,
     options,
     view,

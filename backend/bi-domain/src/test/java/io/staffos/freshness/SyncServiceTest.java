@@ -85,6 +85,18 @@ class SyncServiceTest {
         .containsExactly("表 dim 不存在", "表 fct 缺少列 region_code（关联条件）");
   }
 
+  /** 分段底表中的每一张都要检查，不能只看主表。 */
+  @Test
+  void everySegmentTableIsChecked() throws Exception {
+    f.sql("CREATE TABLE fct_old AS SELECT * FROM fct", "ALTER TABLE fct_old DROP COLUMN amount");
+    f.dataSources.sync(T, "sales");
+    var tables = f.dataSources.tables(T, "sales");
+    assertThat(SyncService.problems(FreshnessFixture.segmented("fct_old"), tables))
+        .containsExactly("表 fct_old 缺少列 amount（字段 amount）");
+    assertThat(SyncService.problems(FreshnessFixture.segmented("fct_gone"), tables))
+        .containsExactly("表 fct_gone 不存在");
+  }
+
   @Test
   void aFailedOrRemovedSourceIsRecorded() throws Exception {
     f.sync.save(T, "sam", "sales", true, "04:30", SyncFrequency.DAILY);
@@ -259,7 +271,8 @@ class SyncServiceTest {
             new DatasetField("dt", "f.dt", "date", SemanticType.TIME, 0, null, "统计日期"),
             new DatasetField("area", "f.region", "varchar", SemanticType.DIMENSION, 0, null, "大区"),
             new DatasetField("amount", "f.amount", "decimal", SemanticType.MEASURE, 0, null, "")),
-        sql);
+        sql,
+        null);
   }
 
   @Test

@@ -1,5 +1,8 @@
 package io.staffos.freshness;
 
+import io.staffos.query.compile.CaliberTimeline;
+import io.staffos.query.compile.CaliberTimeline.BaseSource;
+import io.staffos.query.compile.Dialect;
 import io.staffos.query.exec.QueryExecutor;
 import io.staffos.query.exec.RowSet;
 import io.staffos.semantic.model.Dataset;
@@ -15,7 +18,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -36,10 +38,25 @@ final class FreshnessProbe {
    * The probe SQL, or empty when the dataset has no time field on its base table. Uses only
    * identifiers from the semantic model, or the partition column its rule names.
    */
-  static Optional<String> sql(Dataset ds) {
+  static Optional<BaseSource> sql(Dataset ds, Dialect dialect) {
+    return expression(ds)
+        .map(expr -> {
+          BaseSource base = CaliberTimeline.baseSource(ds, expr, dialect);
+          return new BaseSource(
+              "SELECT MAX(" + expr + ") AS latest FROM " + base.text() + " " + ds.baseAlias(),
+              base.params());
+        });
+  }
+
+  /** 是否能检查最新日期。 */
+  static boolean probeable(Dataset ds) {
+    return expression(ds).isPresent();
+  }
+
+  private static Optional<String> expression(Dataset ds) {
     String column = rule(ds).map(FreshnessRule::column).orElse(null);
     if (column != null) {
-      return Optional.of(max(ds, ds.baseAlias() + "." + column));
+      return Optional.of(ds.baseAlias() + "." + column);
     }
     String key = ds.timeField();
     if (key == null || key.isBlank()) {
@@ -56,11 +73,7 @@ final class FreshnessProbe {
         return Optional.empty();
       }
     }
-    return Optional.of(max(ds, expr));
-  }
-
-  private static String max(Dataset ds, String expr) {
-    return "SELECT MAX(" + expr + ") AS latest FROM " + ds.fromSource() + " " + ds.baseAlias();
+    return Optional.of(expr);
   }
 
   /** The declared rule; empty when there is none or it is malformed. */
@@ -73,8 +86,8 @@ final class FreshnessProbe {
   }
 
   /** Runs the probe; null when the table is empty. */
-  static @Nullable Object latest(QueryExecutor executor, Dataset ds, String sql) {
-    RowSet rs = executor.execute(ds.dataSource(), sql, List.of(), TIMEOUT, 1);
+  static @Nullable Object latest(QueryExecutor executor, Dataset ds, BaseSource sql) {
+    RowSet rs = executor.execute(ds.dataSource(), sql.text(), sql.params(), TIMEOUT, 1);
     if (rs.rows().isEmpty()) {
       return null;
     }

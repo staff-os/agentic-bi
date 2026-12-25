@@ -59,7 +59,8 @@ class CompositeMetricTest {
                 null,
                 CaliberStatus.ACTIVE,
                 "ada",
-                "gmv / order_cnt"))
+                "gmv / order_cnt",
+                null))
         .build();
   }
 

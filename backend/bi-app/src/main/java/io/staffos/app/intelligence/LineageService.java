@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /** 从本租户的实时投影读取资产定义。物理表列只在本次请求中补充，不发送到图服务。 */
@@ -142,7 +143,7 @@ public class LineageService {
 
   private static LineageResult physical(ImpactGraph g, ImpactPaths paths, LineageTarget target) {
     Set<GraphRef> roots = new LinkedHashSet<>();
-    Map<String, Binding> fields = new HashMap<>();
+    Map<String, List<Binding>> fields = new HashMap<>();
     Map<String, String> sources = new HashMap<>();
     for (var ds : g.model.datasets()) {
       var ref = new GraphRef("dataset", ds.key());
@@ -155,10 +156,7 @@ public class LineageService {
       roots.add(ref);
       sources.put(ref.id(), ds.dataSource());
       for (var f : ds.fields()) {
-        var binding = binding(ds, f);
-        if (binding != null) {
-          fields.put(GraphRef.field(ds.key(), f.key()).id(), binding);
-        }
+        fields.put(GraphRef.field(ds.key(), f.key()).id(), bindings(ds, f));
       }
     }
     paths.collect(roots, g.incoming, true);
@@ -168,29 +166,44 @@ public class LineageService {
     network.nodes().forEach(n -> lookup.put(n.id(), n));
     var routes = new ArrayList<List<String>>();
     for (var path : network.routes()) {
-      var binding = path.size() > 1 ? fields.get(path.get(1)) : null;
-      if (!matches(target, binding)) {
-        continue;
-      }
+      List<Binding> bound =
+          path.size() > 1 ? fields.getOrDefault(path.get(1), List.of()) : List.of();
       var source = sources.get(path.getFirst());
-      var route = new ArrayList<String>();
-      route.add(add(nodes, "source", source, source));
-      if (binding != null) {
-        String table = source + "\n" + binding.table();
-        route.add(add(nodes, "table", table, binding.table()));
-        route.add(add(nodes, "column", table + "\n" + binding.column(), binding.column()));
+      if (bound.isEmpty() && matches(target, null)) {
+        routes.add(route(nodes, lookup, source, null, path));
       }
-      for (var id : path) {
-        nodes.putIfAbsent(id, lookup.get(id));
+      // 底表按日期分段时，字段来自每一张底表。
+      for (var binding : bound) {
+        if (matches(target, binding)) {
+          routes.add(route(nodes, lookup, source, binding, path));
+        }
       }
-      route.addAll(path);
-      routes.add(route);
     }
     return new LineageResult(
         !paths.incomplete(), new ImpactNetwork(List.copyOf(nodes.values()), routes));
   }
 
-  private static boolean matches(LineageTarget target, Binding b) {
+  private static List<String> route(
+      Map<String, ImpactNode> nodes,
+      Map<String, ImpactNode> lookup,
+      String source,
+      @Nullable Binding binding,
+      List<String> path) {
+    var route = new ArrayList<String>();
+    route.add(add(nodes, "source", source, source));
+    if (binding != null) {
+      String table = source + "\n" + binding.table();
+      route.add(add(nodes, "table", table, binding.table()));
+      route.add(add(nodes, "column", table + "\n" + binding.column(), binding.column()));
+    }
+    for (var id : path) {
+      nodes.putIfAbsent(id, lookup.get(id));
+    }
+    route.addAll(path);
+    return route;
+  }
+
+  private static boolean matches(LineageTarget target, @Nullable Binding b) {
     if (target.table() == null) {
       return target.column() == null;
     }
@@ -199,23 +212,21 @@ public class LineageService {
         && (target.column() == null || b.column().equalsIgnoreCase(target.column()));
   }
 
-  private static Binding binding(Dataset ds, Dataset.DatasetField field) {
+  private static List<Binding> bindings(Dataset ds, Dataset.DatasetField field) {
     if (ds.customSql() || field.calculated() || !field.inputs().isEmpty()) {
-      return null;
+      return List.of();
     }
     String alias = field.alias();
-    String table =
+    List<String> tables =
         ds.baseAlias().equals(alias)
-            ? ds.baseTable()
+            ? ds.baseTables()
             : ds.joins().stream()
                 .filter(j -> j.alias().equals(alias))
                 .map(Dataset.Join::table)
-                .findFirst()
-                .orElse(null);
-    if (table == null || table.isBlank()) {
-      return null;
-    }
-    return new Binding(table, field.expr().substring(field.expr().indexOf('.') + 1));
+                .limit(1)
+                .toList();
+    String column = field.expr().substring(field.expr().indexOf('.') + 1);
+    return tables.stream().filter(t -> !t.isBlank()).map(t -> new Binding(t, column)).toList();
   }
 
   private static String add(Map<String, ImpactNode> nodes, String kind, String key, String name) {

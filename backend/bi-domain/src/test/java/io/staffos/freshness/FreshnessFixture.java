@@ -15,6 +15,8 @@ import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.Cardinality;
 import io.staffos.semantic.model.Enums.DatasetType;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.TableFamily;
+import io.staffos.semantic.model.TimePartitionBinding;
 import io.staffos.semantic.service.InMemorySemanticRepository;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -166,7 +168,33 @@ final class FreshnessFixture implements AutoCloseable {
             new DatasetField("dt", "f.dt", "date", SemanticType.TIME, 0, null, "统计日期"),
             new DatasetField("area", "d.area", "varchar", SemanticType.DIMENSION, 0, null, "大区"),
             new DatasetField("amount", "f.amount", "decimal", SemanticType.MEASURE, 0, null, "")),
+        null,
         null);
+  }
+
+  /** 销售数据集，2026-12-01 之前读取 {@code old}。 */
+  static Dataset segmented(String old) {
+    Dataset d = dataset("T+1 06:00");
+    LocalDate cut = LocalDate.of(2026, 12, 1);
+    return new Dataset(
+        d.key(),
+        d.name(),
+        d.domain(),
+        d.type(),
+        d.grain(),
+        d.dataSource(),
+        d.baseTable(),
+        d.baseAlias(),
+        d.joins(),
+        d.timeField(),
+        d.freshnessSla(),
+        d.fields(),
+        null,
+        new TableFamily(
+            List.of(
+                new TimePartitionBinding(old, null, cut.minusDays(1), null),
+                new TimePartitionBinding("fct", cut, null, null)),
+            List.of("dt", "region_code", "amount")));
   }
 
   /** Publishes the sales dataset with the given update time, next to the demo datasets. */

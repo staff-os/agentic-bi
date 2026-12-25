@@ -48,14 +48,23 @@
   - 对比 AI 初稿 `SemanticQuery` 与人工编辑后的 `SemanticQuery`，仅提取脱敏结构化差异（`DATASET_SWITCHED`、`METRIC_REPLACED`、`FILTER_ADDED`、`DIMENSION_CHANGED` 等），**严禁记录原始问句文本、业务行或敏感过滤原值**。
   - 用户从问数点击「在分析中打开」并手工修改执行查询后，`AnalysisWorkbench` 异步去重上报脱敏结构化差异（绝不阻塞取数）；管理员在「企业 → 口径治理 → 知识缺口」页面查看按租户聚合的高频编辑模式（`POST/GET /api/v1/semantic/query-differences`），辅助沉淀口径内置过滤或指标定义。
 
-## 6. 口径时间版本切换与表族路由（P2-2）
+## 6. 按业务日期的口径提示与底表切换（P2-2）
 
-- **代码位置**：[TimePartitionBinding.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/TimePartitionBinding.java)、[CaliberTimeline.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/CaliberTimeline.java)、[SemanticCompiler.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/SemanticCompiler.java)
-- **机制**：
-  - 编译期经 `CaliberTimeline.analyze(...)` 检查指标带 `effectiveFrom`/`effectiveTo` 的生效与历史口径；当查询区间跨越切换日时，自动在编译 `warnings` 中输出跨期口径切换提示，不静默混算。
-  - `CaliberTimeline.resolveTableFamilySource(...)` 为同结构表族（新旧底表按业务日期切换）生成确定性分段 `UNION ALL` 子查询（单分区直连原表，零开销）。
+两项都从页面配置，经评审或发布后进入语义层，对问数、自助分析和看板同时生效。
+
+- **代码位置**：[CaliberTimeline.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/CaliberTimeline.java)、[BaseTables.java](../../backend/bi-engine/src/main/java/io/staffos/query/compile/BaseTables.java)、[TableFamily.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/TableFamily.java)、[TimePartitionBinding.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/TimePartitionBinding.java)、[SegmentChecks.java](../../backend/bi-domain/src/main/java/io/staffos/modeling/SegmentChecks.java)、[SegmentsPanel.tsx](../../frontend/src/components/dataset/SegmentsPanel.tsx)
+- **口径生效日期**：在「指标目录 → 修改口径」填写。查询日期跨过切换日时，结果下方提示涉及哪几个口径，并写明本次各日期统一按哪个口径计算。它只提示，不改变取数，规则见[指标管理 §5.5](metric-management.md#55-口径生效日期)。
+- **分段底表**：在「数据集 → 表关系 → 按日期切换底表」配置各段的物理表和起止日期。编译时按主时间字段的查询范围选表：
+  - 只落在一段时直接读取那张表。
+  - 跨段时用 `UNION ALL` 合并，只取本次用到的列。每段用绑定参数限制自己的日期，同一天只来自一张表。
+  - 有日期没有对应的底表时拒绝查询，不返回偏小的结果。
+  - 标识符按数据源方言引用。行列权限、SQL 网关和字段血缘覆盖每一张底表。
+  - 没有配置分段的数据集，生成的 SQL 与原来完全相同。
+
+  配置规则与特殊情形见[数据集建模 §5.9](dataset-modeling.md#59-按日期切换底表)。
 
 ## 回归覆盖范围
 
-- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`CaseExpressionWriterTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
-- 前端：`modelAdvice.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。
+- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`CaseExpressionWriterTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`TableFamilyTest`、`CaliberDatesTest`、`SegmentedTablesTest`、`DateSwitchApiTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 前端：`modelAdvice.test.ts`、`dataset.test.ts`、`metrics.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。
+- 浏览器：`@date-switch`（配置分段、空档拒绝、跨段合计、口径生效日期评审、三处提示、回滚）。

@@ -461,6 +461,7 @@ export function WidgetCard({
             }}
           />
         )}
+        {data && !loading && !error && <Warnings widget={widget} data={data} />}
         {data && !error && <RowLimit widget={widget} result={data.result} />}
         {showQuery && widget.query && (
           <div className="widget-query mt-3 flex flex-col gap-2">
@@ -718,6 +719,19 @@ function WidgetContent({
       {clickable && <TableLinks result={result} picked={picked} onPick={onPick} />}
     </>
   )
+}
+
+/** 口径切换、底表分段等取数提示。明细表自带这些提示，其余图形在这里显示。 */
+function Warnings({ widget, data }: { widget: Widget; data: DataView }) {
+  const { result } = data
+  const shownByTable =
+    widget.kind !== 'kpi' && !data.pivot && result.rows.length > 0 && !chartView(widget, result)
+  if (shownByTable) return null
+  return result.warnings.map((w) => (
+    <p key={w} className="warning m-0 mt-2" role="note">
+      {w}
+    </p>
+  ))
 }
 
 /** Says that a widget stops at its row limit. Nothing when every row is shown. */
