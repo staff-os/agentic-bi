@@ -62,8 +62,9 @@ export function ReplayTable({
               </tr>
             </thead>
             <tbody>
-              {replay.breakdown.map((r) => (
-                <tr key={r.label}>
+              {/* 脱敏后不同的取值可能名称相同，不能用名称作 key。 */}
+              {replay.breakdown.map((r, i) => (
+                <tr key={i}>
                   <td>{r.label}</td>
                   {!fresh && <td className="num">{value(r.before, format, unit)}</td>}
                   <td className="num">{value(r.after, format, unit)}</td>

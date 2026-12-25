@@ -2,9 +2,11 @@ package io.staffos.metrics;
 
 import io.micrometer.observation.ObservationRegistry;
 import io.staffos.common.Scope;
+import io.staffos.common.mask.MaskPattern;
 import io.staffos.query.QueryLimits;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.DatasetPolicies;
+import io.staffos.query.acl.DatasetPolicy;
 import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.demo.DemoModel;
@@ -27,7 +29,9 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.IntToDoubleFunction;
 import org.h2.jdbcx.JdbcDataSource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,6 +73,7 @@ final class MetricFixture {
     final List<MetricNotifier.Notice> notices = new ArrayList<>();
     final List<AssetUse> uses = new ArrayList<>();
     final JdbcDataSource warehouse = new JdbcDataSource();
+    private DatasetPolicy tradePolicy = DatasetPolicy.OPEN;
     final QueryService queries;
     final MetricService service;
 
@@ -83,11 +88,25 @@ final class MetricFixture {
                         + System.identityHashCode(this)
                         + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
         DemoWarehouse.load(warehouse, ANCHOR);
+        DatasetPolicies policies =
+                new DatasetPolicies() {
+                    @Override
+                    public Optional<DatasetPolicy> find(String tenant, String dataset) {
+                        return "ds_trade".equals(dataset)
+                                ? Optional.of(tradePolicy)
+                                : Optional.empty();
+                    }
+
+                    @Override
+                    public long revision(String tenant) {
+                        return 0;
+                    }
+                };
         queries =
                 new QueryService(
                         semantics,
                         new SemanticCompiler(
-                                new PermissionEngine(DatasetPolicies.NONE),
+                                new PermissionEngine(policies),
                                 new TimeResolver(queryClock, ZONE, 1)),
                         new JdbcQueryExecutor(Map.of("warehouse", warehouse)),
                         new ResultCache(queryClock, Duration.ofMinutes(10), 100),
@@ -136,11 +155,45 @@ final class MetricFixture {
                 "UPDATE fct_trade_di SET settle_dt = CASE WHEN channel BETWEEN '渠道001' AND ? THEN"
                         + " dt + 7 ELSE dt END",
                 "渠道%03d".formatted(late));
+        changeTradeFields(fields ->
+                fields.add(
+                        new Dataset.DatasetField(
+                                "settle_dt",
+                                "f.settle_dt",
+                                "date",
+                                SemanticType.TIME,
+                                0,
+                                null,
+                                "结算日期")));
+    }
+
+    /** 渠道的密级调到所有人之上，按 {@code mask} 脱敏显示。 */
+    void maskChannels(MaskPattern mask) {
+        changeTradeFields(fields ->
+                fields.replaceAll(x ->
+                        "channel".equals(x.key())
+                                ? new Dataset.DatasetField(
+                                        x.key(),
+                                        x.expr(),
+                                        x.dataType(),
+                                        x.semanticType(),
+                                        4,
+                                        x.dimension(),
+                                        x.description())
+                                : x));
+        tradePolicy =
+                new DatasetPolicy(
+                        false,
+                        DatasetPolicy.Unmatched.NONE,
+                        DatasetPolicy.Targets.NOBODY,
+                        List.of(),
+                        List.of(new DatasetPolicy.ColumnMask("channel", mask)));
+    }
+
+    private void changeTradeFields(Consumer<List<Dataset.DatasetField>> change) {
         Dataset d = semantics.current().dataset("ds_trade").orElseThrow();
         List<Dataset.DatasetField> fields = new ArrayList<>(d.fields());
-        fields.add(
-                new Dataset.DatasetField(
-                        "settle_dt", "f.settle_dt", "date", SemanticType.TIME, 0, null, "结算日期"));
+        change.accept(fields);
         semantics.update(b ->
                 b.putDataset(
                         new Dataset(

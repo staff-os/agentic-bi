@@ -117,7 +117,7 @@
 
 账号、登录或单点登录相关改动回归 AuthLoginApiTest、AccountApiTest、LoginGuardTest、LoginAddressTest、SsoApiTest、StaffosAuthenticationFilterTest、accounts.test.ts、sso.test.ts、api.test.ts 与 @accounts。登录失败提示不得透露账号是否存在。停用账号、重置密码须立即使已有会话失效。临时密码只返回一次，不得写入审计或日志（首次启动自动生成的 admin 密码除外）。身份系统只用回环地址上的替身。详见[账号与登录](docs/design/accounts-and-sign-in.md)。
 
-修改语义模型读取、数据集或指标发布、口径评审、可见性判断时，回归 TenantIsolationTest、TenantViewTest、TenantOwnershipTest、ArchitectureTest、ModelingServiceTest、MetricServiceTest、SharedResultsApiTest 和 @metric-access。为用户执行的代码须经 `SemanticRepository.current(scope)` 或 `forTenant` 读取语义模型，不得用无参 `current()`；管理员角色不得跨租户。标识冲突、引用检查和错误提示不得带出其他租户的名称。新增语义对象时同时确定归属。修改指标试算（`Replayer`）时另跑 MetricApiTest、ReplayTable.test.tsx 和 metrics.test.ts：按维度拆分须用 `QueryService.allRows` 取全部行再配对，不得用预览行，省略或截断时必须注明，升级前保存的试算仍须能读取。见[租户归属](docs/design/tenant-ownership.md)。
+修改语义模型读取、数据集或指标发布、口径评审、可见性判断时，回归 TenantIsolationTest、TenantViewTest、TenantOwnershipTest、ArchitectureTest、ModelingServiceTest、MetricServiceTest、SharedResultsApiTest 和 @metric-access。为用户执行的代码须经 `SemanticRepository.current(scope)` 或 `forTenant` 读取语义模型，不得用无参 `current()`；管理员角色不得跨租户。标识冲突、引用检查和错误提示不得带出其他租户的名称。新增语义对象时同时确定归属。修改指标试算（`Replayer`）时另跑 MetricApiTest、ReplayTable.test.tsx 和 metrics.test.ts：按维度拆分须在一条 `QueryService.allRows` 查询里算出新旧口径，由数据库按原值配对，不得用预览行，也不得按显示名称配对或合并（脱敏后不同取值可能同名），省略或截断时必须注明，升级前保存的试算仍须能读取。见[租户归属](docs/design/tenant-ownership.md)。
 
 修改[字段血缘](docs/design/field-lineage.md)时回归 LineageTraceTest、CalcSqlTest、QueryApiTest、ApiContractTest、fieldGraph.test.ts 和 @field-lineage。按编译绑定建立依赖，禁止从展示文本推断。无 SQL 查看权限时服务端须移除物理表列、表达式、关联条件和绑定参数。
 

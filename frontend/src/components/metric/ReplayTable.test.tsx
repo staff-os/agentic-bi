@@ -43,9 +43,18 @@ describe('试算对比', () => {
     )
   })
 
-  it('被行数上限截断且没有可对比的取值时仍显示说明', () => {
-    const root = display({ breakdown: [], coverage: { total: 60, truncated: true } })
-    expect(root.textContent).toContain('对比不完整')
-    expect(root.querySelector('table[aria-label="上周按渠道"]')).toBeNull()
+  it('脱敏后名称相同的取值分别列出并说明', () => {
+    const masked = { ...row, label: '******' }
+    const root = display({
+      breakdown: [masked, { ...masked, before: 50, after: 50, change: 0 }],
+      coverage: { total: 2, truncated: false },
+    })
+    expect(root.querySelectorAll('table[aria-label="上周按渠道"] tbody tr')).toHaveLength(2)
+    expect(root.textContent).toContain('每一行仍是一个单独的取值')
+  })
+
+  it('被行数上限截断时说明对比不完整', () => {
+    const root = display({ coverage: { total: 10000, truncated: true } })
+    expect(root.textContent).toContain('只读到 10000 个，对比不完整')
   })
 })

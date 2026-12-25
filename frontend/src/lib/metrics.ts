@@ -378,24 +378,36 @@ export function replaySummary(r: Replay): string {
 /** 升级前保存的试算，每个口径最多取这么多个取值。 */
 const PREVIEW_ROWS = 20
 
-/** 按维度拆分的对比没有列全时的说明，已列全时为空。 */
+/** 按维度拆分的对比没有列全，或有取值名称相同时的说明，都没有时为空。 */
 export function splitNote(r: Replay): string | null {
   if (!r.dimension) return null
+  const notes = [coverageNote(r), sameNameNote(r)].filter(Boolean)
+  return notes.length ? notes.join('') : null
+}
+
+function coverageNote(r: Replay): string | null {
   const shown = r.breakdown.length
   if (!r.coverage) {
-    return shown >= PREVIEW_ROWS
-      ? `这次试算保存于升级前，每个口径最多取了 ${PREVIEW_ROWS} 个取值，对比可能有遗漏或错位。仍在评审的，请由提交人撤回后重新试算并提交。`
+    // 升级前脱敏后名称相同的取值只保留了一个，留下的数值不可靠。
+    const masked = r.breakdown.some((x) => x.label.includes('*'))
+    return masked || shown >= PREVIEW_ROWS
+      ? `这次试算保存于升级前，每个口径最多取了 ${PREVIEW_ROWS} 个取值，脱敏后同名的只保留一个，对比可能有遗漏或错位。仍在评审的，请由提交人撤回后重新试算并提交。`
       : null
   }
   const { total, truncated } = r.coverage
-  const fresh = r.weeks.every((w) => w.before === null)
-  const order = fresh ? '按数值' : '按新旧差值'
+  const order = r.weeks.every((w) => w.before === null) ? '按数值' : '按新旧差值'
   if (truncated) {
-    const listed = shown > 0 ? `${order}从大到小列出 ${shown} 个` : '没有可以对比的取值'
-    return `取值过多，超过查询行数上限，只读到 ${total} 个，对比不完整。${listed}${fresh ? '' : '，只在一侧读到的取值没有列出'}。`
+    return `取值过多，超过查询行数上限，只读到 ${total} 个，对比不完整。${order}从大到小列出 ${shown} 个。`
   }
   return total > shown
     ? `共 ${total} 个取值，${order}从大到小列出 ${shown} 个，省略 ${total - shown} 个。`
+    : null
+}
+
+function sameNameNote(r: Replay): string | null {
+  const names = new Set(r.breakdown.map((x) => x.label))
+  return names.size < r.breakdown.length
+    ? '部分取值脱敏后名称相同，每一行仍是一个单独的取值。'
     : null
 }
 

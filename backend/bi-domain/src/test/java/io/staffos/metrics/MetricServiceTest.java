@@ -5,9 +5,11 @@ import static io.staffos.metrics.MetricFixture.ALICE;
 import static io.staffos.metrics.MetricFixture.SAM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.mask.MaskPattern;
 import io.staffos.metrics.CaliberChange.Status;
 import io.staffos.metrics.MetricService.NewComposite;
 import io.staffos.metrics.MetricViews.MetricDetail;
@@ -233,18 +235,22 @@ class MetricServiceTest {
     }
 
     @Test
-    void aSplitBeyondTheRowLimitSaysSoAndLeavesOutUnpairedValues() {
+    void aSplitBeyondTheRowLimitSaysSoAndStillPairsWhatItRead() {
         Duration timeout = Duration.ofSeconds(30);
         MetricFixture small = new MetricFixture(new QueryLimits(20, 30, 20, timeout, timeout));
         small.addChannels(60, i -> i * 1000);
-        small.addSettlementDate(30);
+        small.addSettlementDate(10);
         Replay run = split(small, gmvUpTo(1_000_000, "settle_dt"));
-        // 旧口径只读到 渠道028，新口径从 渠道031 读起。没读到不等于没有数据，不能列成单侧有值。
+        // 两个口径在同一条查询里截断，读到的每个取值两侧都完整，单侧有值就是另一侧确实没有数据。
         assertThat(run.breakdown())
+                .filteredOn(r -> r.label().startsWith("渠道"))
                 .isNotEmpty()
-                .allMatch(r -> r.before() != null && r.after() != null);
-        assertThat(run.coverage()).isNotNull();
-        assertThat(run.coverage().truncated()).isTrue();
+                .allSatisfy(r -> {
+                    int i = Integer.parseInt(r.label().substring(2));
+                    assertThat(r.before()).isEqualTo(i * 1000.0);
+                    assertThat(r.after()).isEqualTo(i <= 10 ? null : Double.valueOf(i * 1000.0));
+                });
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(30, true));
     }
 
     @Test
@@ -257,6 +263,56 @@ class MetricServiceTest {
                 .extracting(Replay.Compared::after)
                 .isSortedAccordingTo(Comparator.reverseOrder());
         assertThat(run.coverage()).isEqualTo(new Replay.Coverage(64, false));
+    }
+
+    @Test
+    void valuesThatReadTheSameWhenMaskedAreComparedSeparately() {
+        // 5 个渠道脱敏后都显示为「渠****」。前 2 个不在上周结算，第 5 个超过新口径的金额上限。
+        f.addChannels(5, i -> i * 1000);
+        f.addSettlementDate(2);
+        f.maskChannels(MaskPattern.FIRST_CHAR);
+        Replay run = split(f, gmvUpTo(4_000, "settle_dt"));
+        assertThat(run.breakdown())
+                .filteredOn(r -> r.label().equals("渠****"))
+                .extracting(Replay.Compared::before, Replay.Compared::after)
+                .containsExactlyInAnyOrder(
+                        tuple(1000.0, null),
+                        tuple(2000.0, null),
+                        tuple(3000.0, 3000.0),
+                        tuple(4000.0, 4000.0),
+                        tuple(5000.0, null));
+        assertThat(run.breakdown()).noneMatch(r -> r.label().contains("渠道"));
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(9, false));
+    }
+
+    @Test
+    void aFullyMaskedSplitOfANewMetricKeepsEveryValue() {
+        f.addChannels(30, i -> i * 1000);
+        f.maskChannels(MaskPattern.FULL);
+        Replay run = f.service.previewComposite(SAM, aov(), "channel");
+        assertThat(run.breakdown())
+                .hasSize(Replayer.SPLIT_ROWS)
+                .allMatch(r -> r.label().equals(MaskPattern.FULL_MASK) && r.before() == null);
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(34, false));
+    }
+
+    @Test
+    void aChangedCompositeIsSplitUnderBothExpressions() {
+        f.service.createComposite(SAM, aov(), null);
+        f.service.approve(ADA, "aov", 1, null);
+        f.addChannels(3, i -> i * 1000);
+        f.maskChannels(MaskPattern.FIRST_CHAR);
+        f.service.create(SAM, "aov", Definition.composite("gmv / order_cnt * 2"), "改为双倍");
+        Replay run = f.service.replay(SAM, "aov", 2, "channel");
+        assertThat(run.coverage()).isEqualTo(new Replay.Coverage(7, false));
+        assertThat(run.breakdown())
+                .hasSize(7)
+                .allSatisfy(r -> {
+                    assertThat(r.before()).isNotNull();
+                    assertThat(r.after()).isEqualTo(r.before() * 2);
+                });
+        // 临时指标只在试算的副本里，不进入语义层。
+        assertThat(f.semantics.current().metric("replay_before")).isEmpty();
     }
 
     @Test

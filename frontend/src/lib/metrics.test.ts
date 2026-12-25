@@ -190,10 +190,7 @@ describe('numbers', () => {
 
     const cut = { total: 10000, truncated: true }
     expect(splitNote({ ...run, coverage: cut })).toContain('只读到 10000 个，对比不完整')
-    expect(splitNote({ ...run, breakdown: [], coverage: cut })).toContain('没有可以对比的取值')
-    expect(splitNote({ ...run, coverage: cut })).toContain('只在一侧读到的取值没有列出')
-    const fresh = { ...run, weeks: [{ ...row, before: null }], coverage: cut }
-    expect(splitNote(fresh)).not.toContain('只在一侧')
+    expect(splitNote({ ...run, coverage: cut })).toContain('按新旧差值从大到小列出 20 个')
   })
 
   it('提示升级前保存的拆分可能不完整', () => {
@@ -207,6 +204,8 @@ describe('numbers', () => {
     }
     expect(splitNote(old)).toContain('保存于升级前')
     expect(splitNote({ ...old, breakdown: [row] })).toBeNull()
+    const masked = { ...row, label: '渠****' }
+    expect(splitNote({ ...old, breakdown: [masked] })).toContain('脱敏后同名的只保留一个')
   })
 
   it('draws the trend as a line', () => {
