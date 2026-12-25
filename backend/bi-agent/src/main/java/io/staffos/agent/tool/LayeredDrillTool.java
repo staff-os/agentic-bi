@@ -77,6 +77,7 @@ public final class LayeredDrillTool implements AnalysisTool {
       return new ToolOutput("没有可以继续拆解的取值", null, Map.of(), false);
     }
     SemanticModel model = semantics.current(call.scope());
+    Set<String> skipped = new LinkedHashSet<>();
     String why = "已拆到第 " + MAX_LAYERS + " 层";
     while (path.size() < MAX_LAYERS) {
       Layer last = path.getLast();
@@ -84,9 +85,11 @@ public final class LayeredDrillTool implements AnalysisTool {
         why = "「" + last.value() + "」自身变化不显著";
         break;
       }
-      Layer next = next(call, model, path, pool);
+      Layer next = next(call, model, path, pool, skipped);
       if (next == null) {
-        why = "下一层没有明显集中的取值";
+        why =
+            "下一层没有明显集中的取值"
+                + (skipped.isEmpty() ? "" : "（" + String.join("、", skipped) + "取值过多，没有判断）");
         break;
       }
       path.add(next);
@@ -126,10 +129,11 @@ public final class LayeredDrillTool implements AnalysisTool {
   }
 
   private @Nullable Layer next(
-      ToolCall call, SemanticModel model, List<Layer> path, Set<String> pool) {
+      ToolCall call, SemanticModel model, List<Layer> path, Set<String> pool, Set<String> skipped) {
+    skipped.clear();
     Layer best = null;
     for (String dimension : candidates(model, path, pool)) {
-      Layer found = split(call, path, dimension);
+      Layer found = split(call, path, dimension, skipped);
       if (found != null && (best == null || found.share() > best.share())) {
         best = found;
       }
@@ -157,7 +161,9 @@ public final class LayeredDrillTool implements AnalysisTool {
     return List.copyOf(out);
   }
 
-  private @Nullable Layer split(ToolCall call, List<Layer> path, String dimension) {
+  /** 在已定位的范围内按一个维度拆解。取值没有读全时不判断，并把维度名称记入 {@code skipped}。 */
+  private @Nullable Layer split(
+      ToolCall call, List<Layer> path, String dimension, Set<String> skipped) {
     String metric = call.required("metric");
     String compare = call.param("compare", "wow");
     List<FilterNode> filters = new ArrayList<>();
@@ -177,7 +183,7 @@ public final class LayeredDrillTool implements AnalysisTool {
             null,
             new TimeSpec(null, null, call.range(), List.of(compare), null, null),
             List.of(),
-            200,
+            DrilldownTool.MAX_VALUES,
             null);
     try {
       queries.compile(q, call.scope());
@@ -185,7 +191,11 @@ public final class LayeredDrillTool implements AnalysisTool {
       // 指标不支持这个维度，换下一个。取数失败不在此列，会使本步骤失败。
       return null;
     }
-    QueryResult r = queries.execute(q, call.scope());
+    QueryResult r = queries.page(q, call.scope());
+    if (r.truncated()) {
+      skipped.add(r.columns().getFirst().label());
+      return null;
+    }
     if (r.rows().size() < 2 || !r.lineage().maskedFields().isEmpty()) {
       return null;
     }

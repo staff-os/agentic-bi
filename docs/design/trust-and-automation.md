@@ -1,12 +1,12 @@
 # 可信度提升与自动化准入方案
 
-> **状态：待评审，尚未实现。** 2026-12-25 对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
+> **状态：待评审。第 7 节第 1 项（下钻漏读）已于 2026-12-25 修复，其余尚未实现。** 同日对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
 
 目标是让两项默认不生效的能力具备按租户开启的条件：自动选数据集、告警触发后的自动归因。做法分两部分：用真实业务题证明问数有多准（P0-1），让独立审查能发现归因逻辑错误（P0-2）。
 
 ## 1. 结论
 
-1. **先修一个取数缺陷。** 归因下钻只读到结果的前 20 行，取值超过 20 个的维度会得出错误结论，而审查仍给出「通过、高可信」。经营周报用同一个工具，同样受影响。
+1. **先修一个取数缺陷（已修复）。** 修复前归因下钻只读到结果的前 20 行，取值超过 20 个的维度会得出错误结论，而审查仍给出「通过、高可信」。经营周报用同一个工具，同样受过影响。
 2. **审查扩维可行。** 在 21 道已知原因的样例上试跑，拟议规则拦住了原版全部 3 次错误归因，贡献度闭合检查没有误报。
 3. **盲测工具要先改评分，再请业务方出题。** 现在的评分会把写法不同、数字相同的正确回答判为「错误执行」，也测不了自动选数据集。
 4. **现有样本不足以支持默认开启。** 自动选用 33 次全对，按 95% 置信度只能说明准确率不低于 91.3%。
@@ -29,6 +29,8 @@
 临时测试运行后已删除，以下结果可按第 7 节的用例重建。
 
 ### 3.1 下钻只看到前 20 行
+
+> 已修复，由 `DrilldownTest` 覆盖。以下是修复前的结果。审查目前仍不能独立发现这类错误，须由第 4 节的 S1 补上。
 
 `DrilldownTool` 和 `LayeredDrillTool` 设置了 `limit=200`，但读取的是 `QueryService.execute` 返回的预览行，行数由 `bi.limits.preview-rows` 控制，默认 20。
 
@@ -163,8 +165,8 @@ public record ReviewRules(
 
 | 位置 | 修改 |
 | --- | --- |
-| `DrilldownTool`、`LayeredDrillTool.split` | 改用 `QueryService.page` 读取上限内的全部行。它会多取一行，`truncated` 因此准确 |
-| `DrilldownTool` | 贡献度的分母改用上游 `metric_change` 的总变化。超过 200 个取值时不写贡献度和首位，说明「取值过多，未判断」 |
+| `DrilldownTool`、`LayeredDrillTool.split`（已完成） | 改用 `QueryService.page` 读取上限内的全部行。它会多取一行，`truncated` 因此准确 |
+| `DrilldownTool` | 贡献度的分母改用上游 `metric_change` 的总变化。读全之后两者相等，因此修复漏读时没有改动。超过 200 个取值时不写贡献度和首位，并说明没有判断（已完成） |
 | `LayeredDrillTool` | 每层的完整拆解表放入 `supporting`，摘要增加「合计占全部变化的 X%」 |
 | `WriteReportTool.causeClaim` | 使用逐层定位的取值。与事件冲突或未拆解过时，写「可能原因」 |
 | `ToolOutput` | `data` 增加 `shape` 和 `supporting`，由 `PlanRunner` 收集，不写入事件 |
@@ -313,7 +315,7 @@ CREATE TABLE automation_admission (
 
 | 顺序 | 内容 | 规模 | 依赖 | 验收 |
 | --- | --- | --- | --- | --- |
-| 1 | 修复下钻只读 20 行 | S | 无 | 34 个渠道时首位为 z30；201 个取值时不写首位；逐层定位和周报同样覆盖 |
+| 1（已完成） | 修复下钻只读 20 行 | S | 无 | 34 个渠道时首位为 z30；201 个取值时不写首位；逐层定位和周报同样覆盖 |
 | 2 | 补 `ReviewAgentTest`，新增 `Shape` 和 S1 至 S5 | M | 1 | 每项检查至少有通过、不通过、证据不足和容差边界四类用例；21 道样例无误报 |
 | 3 | S6、S7 和 `WriteReportTool` 修改 | M | 2 | `OFF` 下错误归因由 3 降为 0；`ACTIVE` 保持 21/21 |
 | 4 | 合并三处审查入口，增加开关和计数 | S | 2 | 影子模式下报告与事件内容不变；周报核对报告周期 |
@@ -323,11 +325,11 @@ CREATE TABLE automation_admission (
 | 8 | 告警结论评价与自动归因准入 | M | 4、7 | 评价只限收件人本人；退回后告警照常发送 |
 | 9 | 正式盲测并按租户开启 | 依赖业务方 | 5、7 | 首次成绩存档，满足第 6.2 节 |
 
-第 1、5、6 项互不依赖，可以同时进行。第 1 项影响现有数字，应最先合并并写入发布说明。
+第 1、5、6 项互不依赖，可以同时进行。第 1 项会改变取值超过 20 个的维度在归因和周报中的结论，发布时须说明。
 
 ### 回归范围
 
-- 第 1 至 4 项：`ReviewAgentTest`、`AgentServiceTest`、`LayeredDrillTest`、`AttributionGraphTest`、`BaselineTest`、`AlertAnalysisTest`、`OperationsTest`、`ArchitectureTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@graph-attribution`、`@alert-analysis`、`@operations`
+- 第 1 至 4 项：`ReviewAgentTest`、`AgentServiceTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`BaselineTest`、`AlertAnalysisTest`、`OperationsTest`、`ArchitectureTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@graph-attribution`、`@alert-analysis`、`@operations`
 - 第 5、6 项：`python -B -m unittest discover -s scripts/p4`、`TabularQuestionTest`、`PinnedDatasetTest`、`QuestionEvaluationTest`、`UnfamiliarBusinessTest`
 - 第 7、8 项：`DatasetChoiceTest`、`DatasetChoiceApiTest`、`TenantIsolationTest`、`MonitorApiTest`、`ApiContractTest`、`datasetChoice.test.ts`、`@dataset-choice`
 

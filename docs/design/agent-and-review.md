@@ -89,7 +89,7 @@ flowchart TB
 1. **时间范围完整保留**：`ReportPlanning` 将相对周期的 `n` 或具体起止日期写入计划参数，所有工具统一经 `ToolCall.range` 还原时间；相对时间与起止日期互斥，滚动周期缺少 `n` 时直接报错，严禁按 `1` 计算。
 2. **动态 DAG 构建**：`Planner` 生成包含节点依赖关系的 `TaskGraph`：
    - 第 1 层：`MetricChangeTool`（总体波动与基线核验）
-   - 第 2 层（并发）：多维度 `DrilldownTool`（贡献度拆解）、可加指标 `LayeredDrillTool`（逐层定位，最多 3 层，每层重判显著性，仅定位不做因果断言）、比率/复合指标 `MetricPartsTool`（分子分母构成拆解）、`EventRecallTool`（经 `EventMatcher` 按权限召回同期业务事件，写作「同期发生，待核实」）
+   - 第 2 层（并发）：多维度 `DrilldownTool`（贡献度拆解，读取全部取值，超过 200 个时不判断谁变化最大）、可加指标 `LayeredDrillTool`（逐层定位，最多 3 层，每层重判显著性，仅定位不做因果断言）、比率/复合指标 `MetricPartsTool`（分子分母构成拆解）、`EventRecallTool`（经 `EventMatcher` 按权限召回同期业务事件，写作「同期发生，待核实」）
    - 第 3 层：`WriteReportTool`（汇总全部工具证据，按 `AnalysisReport` 结构生成带 `Claim`、`Figure` 与 `Evidence` 引用的归因研报）
 3. **提前终止与对比基线（`Baseline`）**：
    - `Baseline` 统一检查对比期数据完整性；对比期完全缺数据时立即停止拆解并说明无法计算变化率；变化不显著时提前结束，避免强行编造原因。
@@ -145,4 +145,4 @@ flowchart TB
 
 - 意图与对话：`DialogueTest`、`SessionStreamTest`、`@dialogue`
 - 问数与评测：`QuestionParserTest`、`FollowUpTest`、`QuestionEvaluationTest`（428 题）、`DatasetChoiceTest`、`PinnedDatasetTest`、`UnfamiliarBusinessTest`、`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`
-- 归因与审查：`AgentServiceTest`、`AgentApiTest`、`BaselineTest`、`LayeredDrillTest`、`AttributionGraphTest`、`ReviewAgentTest`、`AlertAnalysisTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`
+- 归因与审查：`AgentServiceTest`、`AgentApiTest`、`BaselineTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`ReviewAgentTest`、`AlertAnalysisTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`
