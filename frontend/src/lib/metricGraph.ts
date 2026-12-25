@@ -79,8 +79,8 @@ export function radialPositions(graph: Neighborhood): Map<string, { x: number; y
 
   positions.set(graph.root, { x: 0, y: 0 })
 
-  const r1 = ring1.length > 8 ? 165 : 140
-  const r2 = ring2.length > 14 ? 305 : 265
+  const r1 = ring1.length > 8 ? 190 : 155
+  const r2 = ring2.length > 14 ? 340 : 285
   const angle1 = new Map<string, number>()
 
   ring1.forEach((n, i) => {
@@ -154,9 +154,9 @@ export function buildMetricGraphOption(
   // in ECharts 6 force layout, a `fixed: true` node without x/y produces NaN coordinates
   // and causes the entire graph canvas to render blank.
   const initialPositions = layout === 'circular' ? null : radialPositions(graph)
-  const focus = selected && graph.nodes.some((n) => n.id === selected) ? selected : ''
+  const focus = selected && graph.nodes.some((n) => n.id === selected) ? selected : graph.root
   const adj = adjacencyOf(graph, focus)
-  const hasFocus = Boolean(focus && focus !== graph.root)
+  const hasFocus = Boolean(focus && graph.nodes.some((n) => n.id === focus))
 
   // Palette mapping: metric -> semantic teal (palette[1]), dataset -> primary ink (palette[0]), dimension -> muted graphite (palette[2])
   const typeColors: Record<GraphNode['type'], string> = {
@@ -192,18 +192,18 @@ export function buildMetricGraphOption(
         color: isRoot || isSelected ? baseColor : tokens.pieBorder,
         borderColor: isSelected ? accentColor : baseColor,
         borderWidth: isSelected ? 3 : isRoot ? 2.5 : 1.8,
-        opacity: isRelated ? 1 : 0.25,
-        shadowBlur: isSelected || isRoot ? 10 : 0,
-        shadowColor: isSelected || isRoot ? 'rgba(15, 118, 110, 0.22)' : 'transparent',
+        opacity: isRelated ? 1 : 0.24,
+        shadowBlur: isSelected || isRoot ? 12 : 0,
+        shadowColor: isSelected || isRoot ? 'rgba(15, 118, 110, 0.26)' : 'transparent',
       },
       label: {
-        show: true,
+        show: isRelated,
         position: 'bottom' as const,
-        distance: 6,
+        distance: 7,
         color: tokens.text,
-        fontSize: 12,
+        fontSize: isRoot || isSelected ? 13 : 12,
         fontWeight: isRoot || isSelected ? 600 : 400,
-        opacity: isRelated ? 1 : 0.3,
+        opacity: isRelated ? 1 : 0.25,
       },
     }
   })
@@ -221,12 +221,14 @@ export function buildMetricGraphOption(
       value: e.relation,
       lineStyle: {
         color: isHighlighted ? accentColor : tokens.muted,
-        width: isHighlighted ? 1.8 : 1.1,
-        opacity: isRelated ? (isHighlighted ? 0.88 : 0.45) : 0.12,
+        width: isHighlighted ? 2 : 1.1,
+        opacity: isRelated ? (isHighlighted ? 0.9 : 0.45) : 0.14,
         curveness: layout === 'circular' ? 0.22 : 0.08,
       },
       label: {
-        show: hasFocus ? adj.edges.has(idx) : isHighlighted && graph.edges.length <= 16,
+        show: hasFocus
+          ? adj.edges.has(idx) && adj.edges.size <= 16
+          : isHighlighted && graph.edges.length <= 16,
         formatter: e.relation,
         fontSize: 11,
         color: isHighlighted ? accentColor : tokens.muted,
@@ -277,10 +279,12 @@ export function buildMetricGraphOption(
         type: 'graph' as const,
         layout: layout === 'radial' ? ('none' as const) : layout,
         roam: true,
+        scaleLimit: { min: 0.4, max: 3 },
         zoom,
         draggable: true,
         edgeSymbol: ['none', 'arrow'],
         edgeSymbolSize: [4, 7],
+        labelLayout: { hideOverlap: true },
         categories: [
           { name: '指标', itemStyle: { color: typeColors.metric } },
           { name: '数据集', itemStyle: { color: typeColors.dataset } },
@@ -289,9 +293,10 @@ export function buildMetricGraphOption(
         ...(layout === 'force'
           ? {
               force: {
-                repulsion: 360,
-                gravity: 0.08,
-                edgeLength: [95, 165],
+                repulsion: 900,
+                gravity: 0.04,
+                edgeLength: [130, 210],
+                friction: 0.6,
                 layoutAnimation: false,
               },
             }
@@ -303,6 +308,7 @@ export function buildMetricGraphOption(
           : {}),
         emphasis: {
           focus: 'adjacency' as const,
+          label: { show: true },
           lineStyle: { width: 2.4, opacity: 1 },
           edgeLabel: { show: true },
         },

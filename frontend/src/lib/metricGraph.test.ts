@@ -89,6 +89,26 @@ describe('metricGraph', () => {
     expect(series.links[3]?.label.show).toBe(false)
   })
 
+  it('focuses the root metric and its direct neighbors by default while dimming hop-2 nodes', () => {
+    const option = buildMetricGraphOption(sample, {
+      layout: 'force',
+      selected: sample.root,
+      tokens: chartTokens('light'),
+    })
+    const series = option.series[0]
+    expect(series).toBeDefined()
+    if (!series) return
+    expect(series.data.find((d) => d.id === 'metric:gmv')?.itemStyle.opacity).toBe(1)
+    expect(series.data.find((d) => d.id === 'dataset:trade')?.itemStyle.opacity).toBe(1)
+    expect(series.data.find((d) => d.id === 'dataset:trade')?.label.show).toBe(true)
+    expect(series.data.find((d) => d.id === 'metric:order_cnt')?.itemStyle.opacity).toBeLessThan(
+      0.5,
+    )
+    expect(series.data.find((d) => d.id === 'metric:order_cnt')?.label.show).toBe(false)
+    expect(series.links[0]?.label.show).toBe(true)
+    expect(series.links[2]?.label.show).toBe(false)
+  })
+
   it('supports force and circular layouts across light and dark themes', () => {
     const forceOpt = buildMetricGraphOption(sample, {
       layout: 'force',
