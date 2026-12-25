@@ -8,24 +8,24 @@ import java.util.function.UnaryOperator;
  * is rejected and the previous snapshot stays current.
  */
 public final class InMemorySemanticRepository implements SemanticRepository {
-  private final SemanticModelValidator validator = new SemanticModelValidator();
-  private volatile SemanticModel current;
+    private final SemanticModelValidator validator = new SemanticModelValidator();
+    private volatile SemanticModel current;
 
-  public InMemorySemanticRepository(SemanticModel initial) {
-    validator.validate(initial);
-    this.current = initial;
-  }
+    public InMemorySemanticRepository(SemanticModel initial) {
+        validator.validate(initial);
+        this.current = initial;
+    }
 
-  @Override
-  public SemanticModel current() {
-    return current;
-  }
+    @Override
+    public SemanticModel current() {
+        return current;
+    }
 
-  @Override
-  public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
-    SemanticModel next = change.apply(current.toBuilder()).build();
-    validator.validate(next);
-    current = next;
-    return next;
-  }
+    @Override
+    public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
+        SemanticModel next = change.apply(current.toBuilder()).build();
+        validator.validate(next);
+        current = next;
+        return next;
+    }
 }

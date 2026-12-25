@@ -6,9 +6,9 @@ import java.util.List;
 @FunctionalInterface
 public interface FreshnessLookup {
 
-  /** No freshness information. */
-  FreshnessLookup NONE = (tenant, datasets) -> List.of();
+    /** No freshness information. */
+    FreshnessLookup NONE = (tenant, datasets) -> List.of();
 
-  /** Freshness of the given datasets, in the given order; unknown datasets are left out. */
-  List<DataFreshness> of(String tenant, List<String> datasets);
+    /** Freshness of the given datasets, in the given order; unknown datasets are left out. */
+    List<DataFreshness> of(String tenant, List<String> datasets);
 }

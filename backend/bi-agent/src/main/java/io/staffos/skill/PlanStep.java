@@ -15,14 +15,14 @@ import org.jspecify.annotations.Nullable;
  * @param params tool arguments; {@code ${var}} placeholders are filled from plan variables
  */
 public record PlanStep(
-    String id,
-    String title,
-    String tool,
-    List<String> dependsOn,
-    @Nullable String forEach,
-    Map<String, Object> params) {
-  public PlanStep {
-    dependsOn = io.staffos.common.Copies.list(dependsOn);
-    params = io.staffos.common.Copies.map(params);
-  }
+        String id,
+        String title,
+        String tool,
+        List<String> dependsOn,
+        @Nullable String forEach,
+        Map<String, Object> params) {
+    public PlanStep {
+        dependsOn = io.staffos.common.Copies.list(dependsOn);
+        params = io.staffos.common.Copies.map(params);
+    }
 }

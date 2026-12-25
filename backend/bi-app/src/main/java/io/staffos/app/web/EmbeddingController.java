@@ -18,34 +18,34 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/models/embedding")
 public class EmbeddingController {
-  private final EmbeddingSettings settings;
+    private final EmbeddingSettings settings;
 
-  public EmbeddingController(EmbeddingSettings settings) {
-    this.settings = settings;
-  }
+    public EmbeddingController(EmbeddingSettings settings) {
+        this.settings = settings;
+    }
 
-  @GetMapping
-  public EmbeddingView embeddingSettings() {
-    return settings.get(CurrentScope.get());
-  }
+    @GetMapping
+    public EmbeddingView embeddingSettings() {
+        return settings.get(CurrentScope.get());
+    }
 
-  @PostMapping("/test")
-  @Audited("embedding.test")
-  public EmbeddingProbe testEmbedding(
-      @RequestParam long revision, @RequestBody EmbeddingDraft draft) {
-    return settings.test(CurrentScope.get(), revision, draft);
-  }
+    @PostMapping("/test")
+    @Audited("embedding.test")
+    public EmbeddingProbe testEmbedding(
+            @RequestParam long revision, @RequestBody EmbeddingDraft draft) {
+        return settings.test(CurrentScope.get(), revision, draft);
+    }
 
-  @PutMapping
-  @Audited("embedding.save")
-  public EmbeddingView saveEmbedding(
-      @RequestParam long revision, @RequestBody EmbeddingDraft draft) {
-    return settings.save(CurrentScope.get(), revision, draft);
-  }
+    @PutMapping
+    @Audited("embedding.save")
+    public EmbeddingView saveEmbedding(
+            @RequestParam long revision, @RequestBody EmbeddingDraft draft) {
+        return settings.save(CurrentScope.get(), revision, draft);
+    }
 
-  @DeleteMapping
-  @Audited("embedding.reset")
-  public EmbeddingView resetEmbedding(@RequestParam long revision) {
-    return settings.reset(CurrentScope.get(), revision);
-  }
+    @DeleteMapping
+    @Audited("embedding.reset")
+    public EmbeddingView resetEmbedding(@RequestParam long revision) {
+        return settings.reset(CurrentScope.get(), revision);
+    }
 }

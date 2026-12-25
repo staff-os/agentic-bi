@@ -17,30 +17,39 @@ import org.jspecify.annotations.Nullable;
  * @param testedAt when
  */
 public record TestResult(
-    boolean ok,
-    @Nullable ErrorKind kind,
-    String title,
-    String hint,
-    String detail,
-    String product,
-    String version,
-    long latencyMs,
-    Instant testedAt) {
+        boolean ok,
+        @Nullable ErrorKind kind,
+        String title,
+        String hint,
+        String detail,
+        String product,
+        String version,
+        long latencyMs,
+        Instant testedAt) {
 
-  static final int MAX_DETAIL = 500;
+    static final int MAX_DETAIL = 500;
 
-  public static TestResult success(
-      String product, String version, long latencyMs, Instant testedAt) {
-    return new TestResult(
-        true, null, "连接成功", "平台始终以只读方式使用该连接；仍建议使用只读账号。", "", product, version, latencyMs, testedAt);
-  }
-
-  public static TestResult failure(
-      ErrorKind kind, String detail, long latencyMs, Instant testedAt) {
-    String d = detail == null ? "" : detail.strip();
-    if (d.length() > MAX_DETAIL) {
-      d = d.substring(0, MAX_DETAIL) + "…";
+    public static TestResult success(
+            String product, String version, long latencyMs, Instant testedAt) {
+        return new TestResult(
+                true,
+                null,
+                "连接成功",
+                "平台始终以只读方式使用该连接；仍建议使用只读账号。",
+                "",
+                product,
+                version,
+                latencyMs,
+                testedAt);
     }
-    return new TestResult(false, kind, kind.label(), kind.hint(), d, "", "", latencyMs, testedAt);
-  }
+
+    public static TestResult failure(
+            ErrorKind kind, String detail, long latencyMs, Instant testedAt) {
+        String d = detail == null ? "" : detail.strip();
+        if (d.length() > MAX_DETAIL) {
+            d = d.substring(0, MAX_DETAIL) + "…";
+        }
+        return new TestResult(
+                false, kind, kind.label(), kind.hint(), d, "", "", latencyMs, testedAt);
+    }
 }

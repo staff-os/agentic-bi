@@ -18,23 +18,23 @@ import java.util.Map;
  * @param confidence 0..1
  */
 public record BusinessEvent(
-    String id,
-    String type,
-    String name,
-    LocalDate start,
-    LocalDate end,
-    List<String> metrics,
-    Map<String, List<String>> scope,
-    String source,
-    double confidence) {
+        String id,
+        String type,
+        String name,
+        LocalDate start,
+        LocalDate end,
+        List<String> metrics,
+        Map<String, List<String>> scope,
+        String source,
+        double confidence) {
 
-  public BusinessEvent {
-    metrics = io.staffos.common.Copies.list(metrics);
-    scope = io.staffos.common.Copies.map(scope);
-  }
+    public BusinessEvent {
+        metrics = io.staffos.common.Copies.list(metrics);
+        scope = io.staffos.common.Copies.map(scope);
+    }
 
-  /** True when the event overlaps the closed range [from, to]. */
-  public boolean overlaps(LocalDate from, LocalDate to) {
-    return !end.isBefore(from) && !start.isAfter(to);
-  }
+    /** True when the event overlaps the closed range [from, to]. */
+    public boolean overlaps(LocalDate from, LocalDate to) {
+        return !end.isBefore(from) && !start.isAfter(to);
+    }
 }

@@ -38,221 +38,227 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/metrics")
 public class MetricController {
-  private final MetricService metrics;
+    private final MetricService metrics;
 
-  private final MetricGovernance governance;
+    private final MetricGovernance governance;
 
-  public MetricController(MetricService metrics, MetricGovernance governance) {
-    this.governance = governance;
-    this.metrics = metrics;
-  }
+    public MetricController(MetricService metrics, MetricGovernance governance) {
+        this.governance = governance;
+        this.metrics = metrics;
+    }
 
-  /**
-   * A caliber change as sent.
-   *
-   * @param definition how the new version computes
-   * @param reason why it changes
-   */
-  public record ChangeRequest(Definition definition, String reason) {}
+    /**
+     * A caliber change as sent.
+     *
+     * @param definition how the new version computes
+     * @param reason why it changes
+     */
+    public record ChangeRequest(Definition definition, String reason) {}
 
-  /**
-   * A test run as asked.
-   *
-   * @param dimension split last week by this dimension
-   */
-  public record ReplayRequest(@Nullable String dimension, @Nullable MetricPolicy policy) {}
+    /**
+     * A test run as asked.
+     *
+     * @param dimension split last week by this dimension
+     */
+    public record ReplayRequest(@Nullable String dimension, @Nullable MetricPolicy policy) {}
 
-  /**
-   * A reviewer's decision.
-   *
-   * @param comment the reviewer's comment; required to reject
-   */
-  public record ReviewRequest(@Nullable String comment) {}
+    /**
+     * A reviewer's decision.
+     *
+     * @param comment the reviewer's comment; required to reject
+     */
+    public record ReviewRequest(@Nullable String comment) {}
 
-  /**
-   * A rollback.
-   *
-   * @param reason why
-   */
-  public record RollbackRequest(String reason) {}
+    /**
+     * A rollback.
+     *
+     * @param reason why
+     */
+    public record RollbackRequest(String reason) {}
 
-  /**
-   * A new composite metric and the dimension to split its test run by.
-   *
-   * @param metric the metric
-   * @param dimension split last week by this dimension
-   */
-  public record CompositeRequest(
-      NewComposite metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
+    /**
+     * A new composite metric and the dimension to split its test run by.
+     *
+     * @param metric the metric
+     * @param dimension split last week by this dimension
+     */
+    public record CompositeRequest(
+            NewComposite metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
 
-  /**
-   * A new atomic metric and the dimension to split its test run by.
-   *
-   * @param metric the metric
-   * @param dimension split last week by this dimension
-   */
-  public record AtomicRequest(
-      NewAtomic metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
+    /**
+     * A new atomic metric and the dimension to split its test run by.
+     *
+     * @param metric the metric
+     * @param dimension split last week by this dimension
+     */
+    public record AtomicRequest(
+            NewAtomic metric, @Nullable String dimension, @Nullable MetricPolicy policy) {}
 
-  @GetMapping
-  public List<MetricEntry> listMetrics() {
-    return metrics.read().catalog(CurrentScope.get());
-  }
+    @GetMapping
+    public List<MetricEntry> listMetrics() {
+        return metrics.read().catalog(CurrentScope.get());
+    }
 
-  @GetMapping("/reviewers")
-  public List<MetricGovernance.Steward> reviewers() {
-    return governance.candidates(CurrentScope.get());
-  }
+    @GetMapping("/reviewers")
+    public List<MetricGovernance.Steward> reviewers() {
+        return governance.candidates(CurrentScope.get());
+    }
 
-  @PostMapping("/{key}/manage")
-  @Audited("metric.lifecycle")
-  public MetricDetail manage(
-      @PathVariable String key, @RequestBody MetricGovernance.Management op) {
-    governance.manage(CurrentScope.get(), key, op);
-    return metrics.read().detail(CurrentScope.get(), key);
-  }
+    @PostMapping("/{key}/manage")
+    @Audited("metric.lifecycle")
+    public MetricDetail manage(
+            @PathVariable String key, @RequestBody MetricGovernance.Management op) {
+        governance.manage(CurrentScope.get(), key, op);
+        return metrics.read().detail(CurrentScope.get(), key);
+    }
 
-  @GetMapping("/{key}/compare")
-  public Replay compare(@PathVariable String key, @RequestParam int left, @RequestParam int right) {
-    return metrics.read().compare(CurrentScope.get(), key, left, right);
-  }
+    @GetMapping("/{key}/compare")
+    public Replay compare(
+            @PathVariable String key, @RequestParam int left, @RequestParam int right) {
+        return metrics.read().compare(CurrentScope.get(), key, left, right);
+    }
 
-  @GetMapping("/{key}/changes/{version}/progress")
-  public ResponseEntity<MetricGovernance.Progress> progress(
-      @PathVariable String key, @PathVariable int version) {
-    return governance
-        .progress(CurrentScope.get(), key, version)
-        .map(ResponseEntity::ok)
-        .orElseGet(() -> ResponseEntity.noContent().build());
-  }
+    @GetMapping("/{key}/changes/{version}/progress")
+    public ResponseEntity<MetricGovernance.Progress> progress(
+            @PathVariable String key, @PathVariable int version) {
+        return governance
+                .progress(CurrentScope.get(), key, version)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
 
-  @GetMapping("/reviews")
-  public List<CaliberReview> listMetricReviews() {
-    return metrics.read().reviews(CurrentScope.get());
-  }
+    @GetMapping("/reviews")
+    public List<CaliberReview> listMetricReviews() {
+        return metrics.read().reviews(CurrentScope.get());
+    }
 
-  @GetMapping("/{key}")
-  public MetricDetail getMetric(@PathVariable String key) {
-    return metrics.read().detail(CurrentScope.get(), key);
-  }
+    @GetMapping("/{key}")
+    public MetricDetail getMetric(@PathVariable String key) {
+        return metrics.read().detail(CurrentScope.get(), key);
+    }
 
-  @GetMapping("/{key}/trend")
-  public List<Replay.Compared> getMetricTrend(@PathVariable String key) {
-    return metrics.read().trend(CurrentScope.get(), key);
-  }
+    @GetMapping("/{key}/trend")
+    public List<Replay.Compared> getMetricTrend(@PathVariable String key) {
+        return metrics.read().trend(CurrentScope.get(), key);
+    }
 
-  @PostMapping("/{key}/changes")
-  @Audited("metric.caliber.draft")
-  public ResponseEntity<CaliberChange> createMetricChange(
-      @PathVariable String key, @RequestBody ChangeRequest request) {
-    CaliberChange c =
-        metrics.create(CurrentScope.get(), key, request.definition(), request.reason());
-    return ResponseEntity.status(HttpStatus.CREATED).body(c);
-  }
+    @PostMapping("/{key}/changes")
+    @Audited("metric.caliber.draft")
+    public ResponseEntity<CaliberChange> createMetricChange(
+            @PathVariable String key, @RequestBody ChangeRequest request) {
+        CaliberChange c =
+                metrics.create(CurrentScope.get(), key, request.definition(), request.reason());
+        return ResponseEntity.status(HttpStatus.CREATED).body(c);
+    }
 
-  @PutMapping("/{key}/changes/{version}")
-  @Audited("metric.caliber.draft")
-  public CaliberChange updateMetricChange(
-      @PathVariable String key, @PathVariable int version, @RequestBody ChangeRequest request) {
-    return metrics.update(CurrentScope.get(), key, version, request.definition(), request.reason());
-  }
+    @PutMapping("/{key}/changes/{version}")
+    @Audited("metric.caliber.draft")
+    public CaliberChange updateMetricChange(
+            @PathVariable String key,
+            @PathVariable int version,
+            @RequestBody ChangeRequest request) {
+        return metrics.update(
+                CurrentScope.get(), key, version, request.definition(), request.reason());
+    }
 
-  @DeleteMapping("/{key}/changes/{version}")
-  @Audited("metric.caliber.delete")
-  public ResponseEntity<Void> deleteMetricChange(
-      @PathVariable String key, @PathVariable int version) {
-    metrics.delete(CurrentScope.get(), key, version);
-    return ResponseEntity.noContent().build();
-  }
+    @DeleteMapping("/{key}/changes/{version}")
+    @Audited("metric.caliber.delete")
+    public ResponseEntity<Void> deleteMetricChange(
+            @PathVariable String key, @PathVariable int version) {
+        metrics.delete(CurrentScope.get(), key, version);
+        return ResponseEntity.noContent().build();
+    }
 
-  @PostMapping("/{key}/changes/{version}/replay")
-  public Replay replayMetricChange(
-      @PathVariable String key,
-      @PathVariable int version,
-      @RequestBody(required = false) @Nullable ReplayRequest request) {
-    return metrics.replay(CurrentScope.get(), key, version, dimension(request));
-  }
+    @PostMapping("/{key}/changes/{version}/replay")
+    public Replay replayMetricChange(
+            @PathVariable String key,
+            @PathVariable int version,
+            @RequestBody(required = false) @Nullable ReplayRequest request) {
+        return metrics.replay(CurrentScope.get(), key, version, dimension(request));
+    }
 
-  @PostMapping("/{key}/changes/{version}/submit")
-  @Transactional
-  @Audited("metric.caliber.submit")
-  public CaliberChange submitMetricChange(
-      @PathVariable String key,
-      @PathVariable int version,
-      @RequestBody(required = false) @Nullable ReplayRequest request) {
-    var c = metrics.submit(CurrentScope.get(), key, version, dimension(request));
-    governance.register(CurrentScope.get(), c, request == null ? null : request.policy());
-    return c;
-  }
+    @PostMapping("/{key}/changes/{version}/submit")
+    @Transactional
+    @Audited("metric.caliber.submit")
+    public CaliberChange submitMetricChange(
+            @PathVariable String key,
+            @PathVariable int version,
+            @RequestBody(required = false) @Nullable ReplayRequest request) {
+        var c = metrics.submit(CurrentScope.get(), key, version, dimension(request));
+        governance.register(CurrentScope.get(), c, request == null ? null : request.policy());
+        return c;
+    }
 
-  @PostMapping("/{key}/changes/{version}/withdraw")
-  @Audited("metric.caliber.withdraw")
-  public CaliberChange withdrawMetricChange(@PathVariable String key, @PathVariable int version) {
-    return governance.withdraw(CurrentScope.get(), key, version);
-  }
+    @PostMapping("/{key}/changes/{version}/withdraw")
+    @Audited("metric.caliber.withdraw")
+    public CaliberChange withdrawMetricChange(@PathVariable String key, @PathVariable int version) {
+        return governance.withdraw(CurrentScope.get(), key, version);
+    }
 
-  @PostMapping("/{key}/changes/{version}/approve")
-  @Audited("metric.caliber.approve")
-  public CaliberChange approveMetricChange(
-      @PathVariable String key,
-      @PathVariable int version,
-      @RequestBody(required = false) @Nullable ReviewRequest request) {
-    return governance.decide(
-        CurrentScope.get(), key, version, true, request == null ? null : request.comment());
-  }
+    @PostMapping("/{key}/changes/{version}/approve")
+    @Audited("metric.caliber.approve")
+    public CaliberChange approveMetricChange(
+            @PathVariable String key,
+            @PathVariable int version,
+            @RequestBody(required = false) @Nullable ReviewRequest request) {
+        return governance.decide(
+                CurrentScope.get(), key, version, true, request == null ? null : request.comment());
+    }
 
-  @PostMapping("/{key}/changes/{version}/reject")
-  @Audited("metric.caliber.reject")
-  public CaliberChange rejectMetricChange(
-      @PathVariable String key, @PathVariable int version, @RequestBody ReviewRequest request) {
-    return governance.decide(CurrentScope.get(), key, version, false, request.comment());
-  }
+    @PostMapping("/{key}/changes/{version}/reject")
+    @Audited("metric.caliber.reject")
+    public CaliberChange rejectMetricChange(
+            @PathVariable String key,
+            @PathVariable int version,
+            @RequestBody ReviewRequest request) {
+        return governance.decide(CurrentScope.get(), key, version, false, request.comment());
+    }
 
-  @PostMapping("/{key}/rollback")
-  @Audited("metric.caliber.rollback")
-  public MetricCaliber rollbackMetric(
-      @PathVariable String key, @RequestBody RollbackRequest request) {
-    return metrics.rollback(CurrentScope.get(), key, request.reason());
-  }
+    @PostMapping("/{key}/rollback")
+    @Audited("metric.caliber.rollback")
+    public MetricCaliber rollbackMetric(
+            @PathVariable String key, @RequestBody RollbackRequest request) {
+        return metrics.rollback(CurrentScope.get(), key, request.reason());
+    }
 
-  @PostMapping("/composites")
-  @Transactional
-  @Audited("metric.composite.create")
-  public ResponseEntity<CaliberChange> createCompositeMetric(
-      @RequestBody CompositeRequest request) {
-    Scope scope = CurrentScope.get();
-    CaliberChange c = metrics.createComposite(scope, request.metric(), request.dimension());
-    governance.register(scope, c, request.policy());
-    return ResponseEntity.status(HttpStatus.CREATED).body(c);
-  }
+    @PostMapping("/composites")
+    @Transactional
+    @Audited("metric.composite.create")
+    public ResponseEntity<CaliberChange> createCompositeMetric(
+            @RequestBody CompositeRequest request) {
+        Scope scope = CurrentScope.get();
+        CaliberChange c = metrics.createComposite(scope, request.metric(), request.dimension());
+        governance.register(scope, c, request.policy());
+        return ResponseEntity.status(HttpStatus.CREATED).body(c);
+    }
 
-  @PostMapping("/composites/preview")
-  public Replay previewCompositeMetric(@RequestBody CompositeRequest request) {
-    return metrics.previewComposite(CurrentScope.get(), request.metric(), request.dimension());
-  }
+    @PostMapping("/composites/preview")
+    public Replay previewCompositeMetric(@RequestBody CompositeRequest request) {
+        return metrics.previewComposite(CurrentScope.get(), request.metric(), request.dimension());
+    }
 
-  @GetMapping("/atomics/options")
-  public List<AtomicDatasetOption> listAtomicOptions() {
-    return metrics.read().atomicOptions(CurrentScope.get());
-  }
+    @GetMapping("/atomics/options")
+    public List<AtomicDatasetOption> listAtomicOptions() {
+        return metrics.read().atomicOptions(CurrentScope.get());
+    }
 
-  @PostMapping("/atomics")
-  @Transactional
-  @Audited("metric.atomic.create")
-  public ResponseEntity<CaliberChange> createAtomicMetric(@RequestBody AtomicRequest request) {
-    Scope scope = CurrentScope.get();
-    CaliberChange c = metrics.createAtomic(scope, request.metric(), request.dimension());
-    governance.register(scope, c, request.policy());
-    return ResponseEntity.status(HttpStatus.CREATED).body(c);
-  }
+    @PostMapping("/atomics")
+    @Transactional
+    @Audited("metric.atomic.create")
+    public ResponseEntity<CaliberChange> createAtomicMetric(@RequestBody AtomicRequest request) {
+        Scope scope = CurrentScope.get();
+        CaliberChange c = metrics.createAtomic(scope, request.metric(), request.dimension());
+        governance.register(scope, c, request.policy());
+        return ResponseEntity.status(HttpStatus.CREATED).body(c);
+    }
 
-  @PostMapping("/atomics/preview")
-  public Replay previewAtomicMetric(@RequestBody AtomicRequest request) {
-    return metrics.previewAtomic(CurrentScope.get(), request.metric(), request.dimension());
-  }
+    @PostMapping("/atomics/preview")
+    public Replay previewAtomicMetric(@RequestBody AtomicRequest request) {
+        return metrics.previewAtomic(CurrentScope.get(), request.metric(), request.dimension());
+    }
 
-  private static @Nullable String dimension(@Nullable ReplayRequest r) {
-    String d = r == null ? null : r.dimension();
-    return d == null || d.isBlank() ? null : d;
-  }
+    private static @Nullable String dimension(@Nullable ReplayRequest r) {
+        String d = r == null ? null : r.dimension();
+        return d == null || d.isBlank() ? null : d;
+    }
 }

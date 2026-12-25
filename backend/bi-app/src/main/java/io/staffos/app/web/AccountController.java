@@ -24,66 +24,67 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/accounts")
 public class AccountController {
-  private final AccountAdmin accounts;
+    private final AccountAdmin accounts;
 
-  public AccountController(AccountAdmin accounts) {
-    this.accounts = accounts;
-  }
+    public AccountController(AccountAdmin accounts) {
+        this.accounts = accounts;
+    }
 
-  /**
-   * What the caller can do here.
-   *
-   * @param canManage whether the caller can manage built-in accounts
-   * @param roles roles that can be given to an account
-   */
-  public record AccountCapabilities(boolean canManage, List<String> roles) {}
+    /**
+     * What the caller can do here.
+     *
+     * @param canManage whether the caller can manage built-in accounts
+     * @param roles roles that can be given to an account
+     */
+    public record AccountCapabilities(boolean canManage, List<String> roles) {}
 
-  /** A new account. */
-  public record NewAccount(
-      @NotBlank String username,
-      @Nullable String displayName,
-      @Nullable String email,
-      @Nullable List<String> roles,
-      @Nullable Integer clearance) {}
+    /** A new account. */
+    public record NewAccount(
+            @NotBlank String username,
+            @Nullable String displayName,
+            @Nullable String email,
+            @Nullable List<String> roles,
+            @Nullable Integer clearance) {}
 
-  /** Whether the account may sign in. */
-  public record AccountState(boolean enabled) {}
+    /** Whether the account may sign in. */
+    public record AccountState(boolean enabled) {}
 
-  @GetMapping("/capabilities")
-  public AccountCapabilities capabilities() {
-    boolean manage = accounts.canManage(CurrentScope.get());
-    return new AccountCapabilities(manage, manage ? accounts.roles() : List.of());
-  }
+    @GetMapping("/capabilities")
+    public AccountCapabilities capabilities() {
+        boolean manage = accounts.canManage(CurrentScope.get());
+        return new AccountCapabilities(manage, manage ? accounts.roles() : List.of());
+    }
 
-  @GetMapping
-  public List<AccountView> list() {
-    return accounts.list(CurrentScope.get());
-  }
+    @GetMapping
+    public List<AccountView> list() {
+        return accounts.list(CurrentScope.get());
+    }
 
-  @PostMapping
-  @ResponseStatus(HttpStatus.CREATED)
-  public IssuedPassword create(@Valid @RequestBody NewAccount in) {
-    AccountDraft draft = new AccountDraft(in.displayName(), in.email(), in.roles(), in.clearance());
-    return accounts.create(in.username(), draft, CurrentScope.get());
-  }
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public IssuedPassword create(@Valid @RequestBody NewAccount in) {
+        AccountDraft draft =
+                new AccountDraft(in.displayName(), in.email(), in.roles(), in.clearance());
+        return accounts.create(in.username(), draft, CurrentScope.get());
+    }
 
-  @PutMapping("/{username}")
-  public AccountView update(@PathVariable String username, @RequestBody AccountDraft draft) {
-    return accounts.update(username, draft, CurrentScope.get());
-  }
+    @PutMapping("/{username}")
+    public AccountView update(@PathVariable String username, @RequestBody AccountDraft draft) {
+        return accounts.update(username, draft, CurrentScope.get());
+    }
 
-  @PutMapping("/{username}/state")
-  public AccountView state(@PathVariable String username, @RequestBody AccountState state) {
-    return accounts.enable(username, state.enabled(), CurrentScope.get());
-  }
+    @PutMapping("/{username}/state")
+    public AccountView state(@PathVariable String username, @RequestBody AccountState state) {
+        return accounts.enable(username, state.enabled(), CurrentScope.get());
+    }
 
-  @PostMapping("/{username}/password")
-  public IssuedPassword resetPassword(@PathVariable String username) {
-    return accounts.resetPassword(username, CurrentScope.get());
-  }
+    @PostMapping("/{username}/password")
+    public IssuedPassword resetPassword(@PathVariable String username) {
+        return accounts.resetPassword(username, CurrentScope.get());
+    }
 
-  @DeleteMapping("/{username}/lock")
-  public AccountView unlock(@PathVariable String username) {
-    return accounts.unlock(username, CurrentScope.get());
-  }
+    @DeleteMapping("/{username}/lock")
+    public AccountView unlock(@PathVariable String username) {
+        return accounts.unlock(username, CurrentScope.get());
+    }
 }

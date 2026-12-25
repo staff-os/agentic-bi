@@ -12,9 +12,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class AnalysisConfig {
 
-  @Bean
-  AnalysisService analysisService(
-      SemanticRepository semantics, QueryService queries, AnalysisStore store, Clock clock) {
-    return new AnalysisService(semantics, queries, store, clock);
-  }
+    @Bean
+    AnalysisService analysisService(
+            SemanticRepository semantics, QueryService queries, AnalysisStore store, Clock clock) {
+        return new AnalysisService(semantics, queries, store, clock);
+    }
 }

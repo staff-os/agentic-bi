@@ -18,45 +18,45 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/inbox")
 public class InboxController {
-  private final InboxService service;
+    private final InboxService service;
 
-  public InboxController(InboxService service) {
-    this.service = service;
-  }
+    public InboxController(InboxService service) {
+        this.service = service;
+    }
 
-  /**
-   * How many messages are unread.
-   *
-   * @param count unread messages
-   */
-  public record UnreadCount(int count) {}
+    /**
+     * How many messages are unread.
+     *
+     * @param count unread messages
+     */
+    public record UnreadCount(int count) {}
 
-  /**
-   * How many messages were marked read.
-   *
-   * @param marked messages marked
-   */
-  public record MarkedCount(int marked) {}
+    /**
+     * How many messages were marked read.
+     *
+     * @param marked messages marked
+     */
+    public record MarkedCount(int marked) {}
 
-  @GetMapping
-  public List<InboxMessage> listInbox(
-      @RequestParam(required = false) InboxMessage.@Nullable Kind kind) {
-    return service.list(CurrentScope.get(), kind);
-  }
+    @GetMapping
+    public List<InboxMessage> listInbox(
+            @RequestParam(required = false) InboxMessage.@Nullable Kind kind) {
+        return service.list(CurrentScope.get(), kind);
+    }
 
-  @GetMapping("/unread")
-  public UnreadCount unreadInbox() {
-    return new UnreadCount(service.unread(CurrentScope.get()));
-  }
+    @GetMapping("/unread")
+    public UnreadCount unreadInbox() {
+        return new UnreadCount(service.unread(CurrentScope.get()));
+    }
 
-  @PostMapping("/{id}/read")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void readInboxMessage(@PathVariable String id) {
-    service.read(CurrentScope.get(), id);
-  }
+    @PostMapping("/{id}/read")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void readInboxMessage(@PathVariable String id) {
+        service.read(CurrentScope.get(), id);
+    }
 
-  @PostMapping("/read-all")
-  public MarkedCount readAllInbox() {
-    return new MarkedCount(service.readAll(CurrentScope.get()));
-  }
+    @PostMapping("/read-all")
+    public MarkedCount readAllInbox() {
+        return new MarkedCount(service.readAll(CurrentScope.get()));
+    }
 }

@@ -22,80 +22,80 @@ import org.jspecify.annotations.Nullable;
  * @param dependsOn metric keys a derived or composite metric uses
  */
 public record Metric(
-    String key,
-    String name,
-    List<String> synonyms,
-    String description,
-    String domain,
-    MetricType type,
-    String unit,
-    String format,
-    Polarity polarity,
-    @Nullable String defaultCaliber,
-    String owner,
-    List<String> dependsOn,
-    @com.fasterxml.jackson.annotation.JsonInclude(
-            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        @Nullable Boolean offline) {
-  public Metric {
-    synonyms = io.staffos.common.Copies.list(synonyms);
-    dependsOn = io.staffos.common.Copies.list(dependsOn);
-  }
-
-  /** The same metric with a different default caliber. */
-  public Metric withDefaultCaliber(String caliberId) {
-    return new Metric(
-        key,
-        name,
-        synonyms,
-        description,
-        domain,
-        type,
-        unit,
-        format,
-        polarity,
-        caliberId,
-        owner,
-        dependsOn,
-        offline);
-  }
-
-  /** The same metric with one more synonym. */
-  public Metric withSynonym(String synonym) {
-    List<String> next = new java.util.ArrayList<>(synonyms);
-    if (!next.contains(synonym)) {
-      next.add(synonym);
+        String key,
+        String name,
+        List<String> synonyms,
+        String description,
+        String domain,
+        MetricType type,
+        String unit,
+        String format,
+        Polarity polarity,
+        @Nullable String defaultCaliber,
+        String owner,
+        List<String> dependsOn,
+        @com.fasterxml.jackson.annotation.JsonInclude(
+                        com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                @Nullable Boolean offline) {
+    public Metric {
+        synonyms = io.staffos.common.Copies.list(synonyms);
+        dependsOn = io.staffos.common.Copies.list(dependsOn);
     }
-    return new Metric(
-        key,
-        name,
-        next,
-        description,
-        domain,
-        type,
-        unit,
-        format,
-        polarity,
-        defaultCaliber,
-        owner,
-        dependsOn,
-        offline);
-  }
 
-  public Metric governed(String nextOwner, boolean disabled) {
-    return new Metric(
-        key,
-        name,
-        synonyms,
-        description,
-        domain,
-        type,
-        unit,
-        format,
-        polarity,
-        defaultCaliber,
-        nextOwner,
-        dependsOn,
-        disabled ? Boolean.TRUE : null);
-  }
+    /** The same metric with a different default caliber. */
+    public Metric withDefaultCaliber(String caliberId) {
+        return new Metric(
+                key,
+                name,
+                synonyms,
+                description,
+                domain,
+                type,
+                unit,
+                format,
+                polarity,
+                caliberId,
+                owner,
+                dependsOn,
+                offline);
+    }
+
+    /** The same metric with one more synonym. */
+    public Metric withSynonym(String synonym) {
+        List<String> next = new java.util.ArrayList<>(synonyms);
+        if (!next.contains(synonym)) {
+            next.add(synonym);
+        }
+        return new Metric(
+                key,
+                name,
+                next,
+                description,
+                domain,
+                type,
+                unit,
+                format,
+                polarity,
+                defaultCaliber,
+                owner,
+                dependsOn,
+                offline);
+    }
+
+    public Metric governed(String nextOwner, boolean disabled) {
+        return new Metric(
+                key,
+                name,
+                synonyms,
+                description,
+                domain,
+                type,
+                unit,
+                format,
+                polarity,
+                defaultCaliber,
+                nextOwner,
+                dependsOn,
+                disabled ? Boolean.TRUE : null);
+    }
 }

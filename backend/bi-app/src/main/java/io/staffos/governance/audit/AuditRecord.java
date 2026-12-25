@@ -14,10 +14,10 @@ import java.time.Instant;
  * @param millis duration
  */
 public record AuditRecord(
-    Instant at,
-    String tenant,
-    String user,
-    String action,
-    String target,
-    String outcome,
-    long millis) {}
+        Instant at,
+        String tenant,
+        String user,
+        String action,
+        String target,
+        String outcome,
+        long millis) {}

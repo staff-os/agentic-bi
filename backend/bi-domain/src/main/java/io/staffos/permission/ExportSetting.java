@@ -14,11 +14,12 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt 最后修改时间
  */
 public record ExportSetting(
-    boolean restricted,
-    Targets allowed,
-    long version,
-    @Nullable String updatedBy,
-    @Nullable Instant updatedAt) {
-  /** 没有设置过：能看到数据的人都可以导出。 */
-  public static final ExportSetting NONE = new ExportSetting(false, Targets.NOBODY, 0, null, null);
+        boolean restricted,
+        Targets allowed,
+        long version,
+        @Nullable String updatedBy,
+        @Nullable Instant updatedAt) {
+    /** 没有设置过：能看到数据的人都可以导出。 */
+    public static final ExportSetting NONE =
+            new ExportSetting(false, Targets.NOBODY, 0, null, null);
 }

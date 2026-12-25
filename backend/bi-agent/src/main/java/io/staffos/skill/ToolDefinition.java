@@ -12,8 +12,8 @@ import java.util.Map;
  * @param readOnly true when the tool changes nothing
  */
 public record ToolDefinition(
-    String name, String description, Map<String, Object> inputSchema, boolean readOnly) {
-  public ToolDefinition {
-    inputSchema = io.staffos.common.Copies.map(inputSchema);
-  }
+        String name, String description, Map<String, Object> inputSchema, boolean readOnly) {
+    public ToolDefinition {
+        inputSchema = io.staffos.common.Copies.map(inputSchema);
+    }
 }

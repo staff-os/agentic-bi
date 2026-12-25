@@ -15,30 +15,30 @@ import org.jspecify.annotations.Nullable;
  * @param error why the check did not complete
  */
 public record JoinCheck(
-    boolean completed,
-    boolean lookupUnique,
-    List<String> duplicates,
-    long sampledRows,
-    long matchedRows,
-    @Nullable String error,
-    long nullRows) {
+        boolean completed,
+        boolean lookupUnique,
+        List<String> duplicates,
+        long sampledRows,
+        long matchedRows,
+        @Nullable String error,
+        long nullRows) {
 
-  public JoinCheck(
-      boolean completed,
-      boolean lookupUnique,
-      List<String> duplicates,
-      long sampledRows,
-      long matchedRows,
-      @Nullable String error) {
-    this(completed, lookupUnique, duplicates, sampledRows, matchedRows, error, 0);
-  }
+    public JoinCheck(
+            boolean completed,
+            boolean lookupUnique,
+            List<String> duplicates,
+            long sampledRows,
+            long matchedRows,
+            @Nullable String error) {
+        this(completed, lookupUnique, duplicates, sampledRows, matchedRows, error, 0);
+    }
 
-  public JoinCheck {
-    duplicates = List.copyOf(duplicates);
-  }
+    public JoinCheck {
+        duplicates = List.copyOf(duplicates);
+    }
 
-  /** Share of sampled base rows that found a lookup row; 1 when the base table is empty. */
-  public double matchRate() {
-    return sampledRows == 0 ? 1.0 : (double) matchedRows / sampledRows;
-  }
+    /** Share of sampled base rows that found a lookup row; 1 when the base table is empty. */
+    public double matchRate() {
+        return sampledRows == 0 ? 1.0 : (double) matchedRows / sampledRows;
+    }
 }

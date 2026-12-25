@@ -16,11 +16,12 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 // 容器停止前释放测试上下文，避免后台任务继续访问已关闭的数据库。
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PostgresLearningTest extends LearningApiTest {
-  @Container @ServiceConnection
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    @Container @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-  @BeforeEach
-  void verifyDatabase() {
-    assertThat(jdbc.sql("SELECT version()").query(String.class).single()).startsWith("PostgreSQL");
-  }
+    @BeforeEach
+    void verifyDatabase() {
+        assertThat(jdbc.sql("SELECT version()").query(String.class).single())
+                .startsWith("PostgreSQL");
+    }
 }

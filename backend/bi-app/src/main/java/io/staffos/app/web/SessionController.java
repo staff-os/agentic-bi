@@ -53,266 +53,275 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {
-  private static final Logger LOG = LoggerFactory.getLogger(SessionController.class);
-  private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
-  private static final long SSE_HEARTBEAT_SECONDS = 25L;
-  private final ScheduledExecutorService heartbeats =
-      Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "sse-heartbeat");
-        t.setDaemon(true);
-        return t;
-      });
-  private final AgentService agent;
-  private final SessionEventStore events;
-  private final EvolutionService evolution;
-  private final ExecutorService executor;
-  private final io.staffos.app.config.ModelCatalog models;
-  private final SessionSearch search;
-  private final SessionReports reports;
+    private static final Logger LOG = LoggerFactory.getLogger(SessionController.class);
+    private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
+    private static final long SSE_HEARTBEAT_SECONDS = 25L;
+    private final ScheduledExecutorService heartbeats =
+            Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "sse-heartbeat");
+                t.setDaemon(true);
+                return t;
+            });
+    private final AgentService agent;
+    private final SessionEventStore events;
+    private final EvolutionService evolution;
+    private final ExecutorService executor;
+    private final io.staffos.app.config.ModelCatalog models;
+    private final SessionSearch search;
+    private final SessionReports reports;
 
-  public SessionController(
-      AgentService agent,
-      SessionEventStore events,
-      EvolutionService evolution,
-      ExecutorService agentExecutor,
-      io.staffos.app.config.ModelCatalog models,
-      SessionSearch search,
-      SessionReports reports) {
-    this.models = models;
-    this.search = search;
-    this.reports = reports;
-    this.agent = agent;
-    this.events = events;
-    this.evolution = evolution;
-    this.executor = agentExecutor;
-  }
-
-  /**
-   * New session.
-   *
-   * @param title title
-   */
-  public record NewSession(@Size(max = 200) String title) {}
-
-  /**
-   * A user message.
-   *
-   * @param text the message
-   * @param fresh ask it as a new question, without the previous answer as context
-   * @param choice the option picked on a clarification, when the message answers one
-   * @param datasets datasets the question is limited to (at most 3)
-   */
-  public record Message(
-      @NotBlank @Size(max = 2000) String text,
-      @Nullable Boolean fresh,
-      @Valid @Nullable Choice choice,
-      @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets,
-      @Nullable @Size(max = 64) String modelId) {}
-
-  /**
-   * Changes to a session.
-   *
-   * @param title new title
-   * @param pinned pin or unpin
-   */
-  public record SessionChange(@Nullable @Size(max = 200) String title, @Nullable Boolean pinned) {}
-
-  /**
-   * An option picked on a clarification.
-   *
-   * @param kind replace, append, value or dataset
-   * @param text the ambiguous words
-   * @param value the chosen metric name, dimension key, dataset key or replacement
-   * @param label what the button said
-   */
-  public record Choice(
-      @NotBlank @Pattern(regexp = "replace|append|value|dataset") String kind,
-      @NotBlank @Size(max = 2000) String text,
-      @NotBlank @Size(max = 200) String value,
-      @NotBlank @Size(max = 200) String label) {}
-
-  @Audited("session.create")
-  @PostMapping
-  public Session create(@RequestBody @Valid NewSession req) {
-    String title = req.title() == null || req.title().isBlank() ? "新对话" : req.title();
-    return agent.createSession(CurrentScope.get(), title);
-  }
-
-  @GetMapping
-  public List<Session> list() {
-    return agent.sessions(CurrentScope.get());
-  }
-
-  /** The caller's conversations whose title or questions contain the text, at most 50. */
-  @GetMapping("/search")
-  public List<SessionSearch.SessionHit> searchSessions(@RequestParam String q) {
-    return search.search(CurrentScope.get(), q);
-  }
-
-  @Audited("session.update")
-  @PatchMapping("/{id}")
-  public Session updateSession(@PathVariable String id, @RequestBody @Valid SessionChange change) {
-    return agent.updateSession(id, CurrentScope.get(), change.title(), change.pinned());
-  }
-
-  @Audited("session.delete")
-  @DeleteMapping("/{id}")
-  public ResponseEntity<Void> deleteSession(@PathVariable String id) {
-    agent.deleteSession(id, CurrentScope.get());
-    evolution.forget(id, CurrentScope.get());
-    return ResponseEntity.noContent().build();
-  }
-
-  @Audited("session.message")
-  @PostMapping("/{id}/messages")
-  public ResponseEntity<Map<String, Object>> message(
-      @PathVariable String id, @RequestBody @Valid Message msg) {
-    Scope scope = CurrentScope.get();
-    agent.session(id, scope);
-    String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
-    models.validateSelection(scope, modelId);
-    List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
-    for (SettlementCard c : cards) {
-      events.append(id, "settlement_proposed", Map.of("card", c));
-    }
-    Choice c = msg.choice();
-    AgentService.Ask how =
-        new AgentService.Ask(
-            Boolean.TRUE.equals(msg.fresh()),
-            c == null ? null : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
-            msg.datasets() == null ? List.of() : msg.datasets(),
-            modelId);
-    agent.limitedTo(how.datasets(), scope);
-    if (c != null && "dataset".equals(c.kind())) {
-      agent.limitedTo(List.of(c.value()), scope);
-    }
-    executor.submit(() -> {
-      try {
-        agent.ask(id, msg.text(), scope, how);
-      } catch (RuntimeException e) {
-        LOG.error("Uncaught failure in async session ask for session {}", id, e);
-      }
-    });
-    return ResponseEntity.accepted()
-        .body(Map.of("accepted", true, "settlementCards", cards.size()));
-  }
-
-  @GetMapping("/{id}/history")
-  public List<SessionEvent> history(
-      @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
-    Scope scope = CurrentScope.get();
-    agent.session(id, scope);
-    return events.after(id, after).stream().map(e -> agent.visibleEvent(e, scope)).toList();
-  }
-
-  /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
-  @Audited("report.download")
-  @GetMapping(path = "/{id}/reports/{seq}/markdown", produces = "text/markdown;charset=UTF-8")
-  public ResponseEntity<String> downloadSessionReport(
-      @PathVariable String id, @PathVariable long seq) {
-    Scope scope = CurrentScope.get();
-    agent.session(id, scope);
-    SessionReports.ReportFile file = reports.markdown(id, seq, scope);
-    return ResponseEntity.ok()
-        .header(
-            HttpHeaders.CONTENT_DISPOSITION,
-            ContentDisposition.attachment()
-                .filename(file.name(), StandardCharsets.UTF_8)
-                .build()
-                .toString())
-        .body(file.text());
-  }
-
-  @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-  public SseEmitter stream(
-      @PathVariable String id,
-      @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
-      @RequestParam(required = false) Long after) {
-    Scope scope = CurrentScope.get();
-    agent.session(id, scope);
-    long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
-    SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-    var ordered =
-        new OrderedEvents(Math.max(0, from), e -> send(emitter, agent.visibleEvent(e, scope)));
-    AutoCloseable sub = events.subscribe(id, ordered);
-    ScheduledFuture<?> ping =
-        heartbeats.scheduleAtFixedRate(
-            () -> {
-              try {
-                emitter.send(SseEmitter.event().comment("ping"));
-              } catch (IOException | IllegalStateException ex) {
-                emitter.complete();
-              }
-            },
-            SSE_HEARTBEAT_SECONDS,
-            SSE_HEARTBEAT_SECONDS,
-            TimeUnit.SECONDS);
-    Runnable close =
-        () -> {
-          ping.cancel(false);
-          try {
-            sub.close();
-          } catch (Exception ignored) {
-            // listener removal cannot fail in practice
-          }
-        };
-    emitter.onCompletion(close);
-    emitter.onTimeout(close);
-    emitter.onError(t -> close.run());
-    events.after(id, from).forEach(ordered);
-    return emitter;
-  }
-
-  /** 实时事件可能先于历史回放到达。只推进连续序号，避免新回答跳过用户提问或口径说明。 */
-  static final class OrderedEvents implements Consumer<SessionEvent> {
-    private static final int MAX_PENDING = 64;
-    private final Map<Long, SessionEvent> pending = new HashMap<>();
-    private final Consumer<SessionEvent> output;
-    private final ReentrantLock lock = new ReentrantLock();
-    private long sent;
-
-    OrderedEvents(long sent, Consumer<SessionEvent> output) {
-      this.sent = sent;
-      this.output = output;
+    public SessionController(
+            AgentService agent,
+            SessionEventStore events,
+            EvolutionService evolution,
+            ExecutorService agentExecutor,
+            io.staffos.app.config.ModelCatalog models,
+            SessionSearch search,
+            SessionReports reports) {
+        this.models = models;
+        this.search = search;
+        this.reports = reports;
+        this.agent = agent;
+        this.events = events;
+        this.evolution = evolution;
+        this.executor = agentExecutor;
     }
 
-    @Override
-    public void accept(SessionEvent event) {
-      lock.lock();
-      try {
-        if (event.seq() <= sent) {
-          return;
+    /**
+     * New session.
+     *
+     * @param title title
+     */
+    public record NewSession(@Size(max = 200) String title) {}
+
+    /**
+     * A user message.
+     *
+     * @param text the message
+     * @param fresh ask it as a new question, without the previous answer as context
+     * @param choice the option picked on a clarification, when the message answers one
+     * @param datasets datasets the question is limited to (at most 3)
+     */
+    public record Message(
+            @NotBlank @Size(max = 2000) String text,
+            @Nullable Boolean fresh,
+            @Valid @Nullable Choice choice,
+            @Nullable @Size(max = 3) List<@NotBlank @Size(max = 64) String> datasets,
+            @Nullable @Size(max = 64) String modelId) {}
+
+    /**
+     * Changes to a session.
+     *
+     * @param title new title
+     * @param pinned pin or unpin
+     */
+    public record SessionChange(
+            @Nullable @Size(max = 200) String title, @Nullable Boolean pinned) {}
+
+    /**
+     * An option picked on a clarification.
+     *
+     * @param kind replace, append, value or dataset
+     * @param text the ambiguous words
+     * @param value the chosen metric name, dimension key, dataset key or replacement
+     * @param label what the button said
+     */
+    public record Choice(
+            @NotBlank @Pattern(regexp = "replace|append|value|dataset") String kind,
+            @NotBlank @Size(max = 2000) String text,
+            @NotBlank @Size(max = 200) String value,
+            @NotBlank @Size(max = 200) String label) {}
+
+    @Audited("session.create")
+    @PostMapping
+    public Session create(@RequestBody @Valid NewSession req) {
+        String title = req.title() == null || req.title().isBlank() ? "新对话" : req.title();
+        return agent.createSession(CurrentScope.get(), title);
+    }
+
+    @GetMapping
+    public List<Session> list() {
+        return agent.sessions(CurrentScope.get());
+    }
+
+    /** The caller's conversations whose title or questions contain the text, at most 50. */
+    @GetMapping("/search")
+    public List<SessionSearch.SessionHit> searchSessions(@RequestParam String q) {
+        return search.search(CurrentScope.get(), q);
+    }
+
+    @Audited("session.update")
+    @PatchMapping("/{id}")
+    public Session updateSession(
+            @PathVariable String id, @RequestBody @Valid SessionChange change) {
+        return agent.updateSession(id, CurrentScope.get(), change.title(), change.pinned());
+    }
+
+    @Audited("session.delete")
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteSession(@PathVariable String id) {
+        agent.deleteSession(id, CurrentScope.get());
+        evolution.forget(id, CurrentScope.get());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Audited("session.message")
+    @PostMapping("/{id}/messages")
+    public ResponseEntity<Map<String, Object>> message(
+            @PathVariable String id, @RequestBody @Valid Message msg) {
+        Scope scope = CurrentScope.get();
+        agent.session(id, scope);
+        String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
+        models.validateSelection(scope, modelId);
+        List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
+        for (SettlementCard c : cards) {
+            events.append(id, "settlement_proposed", Map.of("card", c));
         }
-        pending.put(event.seq(), event);
-        drainLocked();
-        if (pending.size() > MAX_PENDING) {
-          long minSeq = pending.keySet().stream().mapToLong(Long::longValue).min().orElse(sent + 1);
-          sent = minSeq - 1;
-          drainLocked();
+        Choice c = msg.choice();
+        AgentService.Ask how =
+                new AgentService.Ask(
+                        Boolean.TRUE.equals(msg.fresh()),
+                        c == null
+                                ? null
+                                : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
+                        msg.datasets() == null ? List.of() : msg.datasets(),
+                        modelId);
+        agent.limitedTo(how.datasets(), scope);
+        if (c != null && "dataset".equals(c.kind())) {
+            agent.limitedTo(List.of(c.value()), scope);
         }
-      } finally {
-        lock.unlock();
-      }
+        executor.submit(() -> {
+            try {
+                agent.ask(id, msg.text(), scope, how);
+            } catch (RuntimeException e) {
+                LOG.error("Uncaught failure in async session ask for session {}", id, e);
+            }
+        });
+        return ResponseEntity.accepted()
+                .body(Map.of("accepted", true, "settlementCards", cards.size()));
     }
 
-    private void drainLocked() {
-      SessionEvent next;
-      while ((next = pending.remove(sent + 1)) != null) {
-        output.accept(next);
-        sent = next.seq();
-      }
+    @GetMapping("/{id}/history")
+    public List<SessionEvent> history(
+            @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
+        Scope scope = CurrentScope.get();
+        agent.session(id, scope);
+        return events.after(id, after).stream().map(e -> agent.visibleEvent(e, scope)).toList();
     }
-  }
 
-  private static void send(SseEmitter emitter, SessionEvent e) {
-    try {
-      emitter.send(
-          SseEmitter.event()
-              .id(String.valueOf(e.seq()))
-              .name(e.type())
-              .data(e, MediaType.APPLICATION_JSON));
-    } catch (IOException | IllegalStateException ex) {
-      emitter.completeWithError(ex);
+    /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
+    @Audited("report.download")
+    @GetMapping(path = "/{id}/reports/{seq}/markdown", produces = "text/markdown;charset=UTF-8")
+    public ResponseEntity<String> downloadSessionReport(
+            @PathVariable String id, @PathVariable long seq) {
+        Scope scope = CurrentScope.get();
+        agent.session(id, scope);
+        SessionReports.ReportFile file = reports.markdown(id, seq, scope);
+        return ResponseEntity.ok()
+                .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment()
+                                .filename(file.name(), StandardCharsets.UTF_8)
+                                .build()
+                                .toString())
+                .body(file.text());
     }
-  }
+
+    @GetMapping(path = "/{id}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter stream(
+            @PathVariable String id,
+            @RequestHeader(name = "Last-Event-ID", required = false) Long lastEventId,
+            @RequestParam(required = false) Long after) {
+        Scope scope = CurrentScope.get();
+        agent.session(id, scope);
+        long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
+        SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        var ordered =
+                new OrderedEvents(
+                        Math.max(0, from), e -> send(emitter, agent.visibleEvent(e, scope)));
+        AutoCloseable sub = events.subscribe(id, ordered);
+        ScheduledFuture<?> ping =
+                heartbeats.scheduleAtFixedRate(
+                        () -> {
+                            try {
+                                emitter.send(SseEmitter.event().comment("ping"));
+                            } catch (IOException | IllegalStateException ex) {
+                                emitter.complete();
+                            }
+                        },
+                        SSE_HEARTBEAT_SECONDS,
+                        SSE_HEARTBEAT_SECONDS,
+                        TimeUnit.SECONDS);
+        Runnable close =
+                () -> {
+                    ping.cancel(false);
+                    try {
+                        sub.close();
+                    } catch (Exception ignored) {
+                        // listener removal cannot fail in practice
+                    }
+                };
+        emitter.onCompletion(close);
+        emitter.onTimeout(close);
+        emitter.onError(t -> close.run());
+        events.after(id, from).forEach(ordered);
+        return emitter;
+    }
+
+    /** 实时事件可能先于历史回放到达。只推进连续序号，避免新回答跳过用户提问或口径说明。 */
+    static final class OrderedEvents implements Consumer<SessionEvent> {
+        private static final int MAX_PENDING = 64;
+        private final Map<Long, SessionEvent> pending = new HashMap<>();
+        private final Consumer<SessionEvent> output;
+        private final ReentrantLock lock = new ReentrantLock();
+        private long sent;
+
+        OrderedEvents(long sent, Consumer<SessionEvent> output) {
+            this.sent = sent;
+            this.output = output;
+        }
+
+        @Override
+        public void accept(SessionEvent event) {
+            lock.lock();
+            try {
+                if (event.seq() <= sent) {
+                    return;
+                }
+                pending.put(event.seq(), event);
+                drainLocked();
+                if (pending.size() > MAX_PENDING) {
+                    long minSeq =
+                            pending.keySet().stream()
+                                    .mapToLong(Long::longValue)
+                                    .min()
+                                    .orElse(sent + 1);
+                    sent = minSeq - 1;
+                    drainLocked();
+                }
+            } finally {
+                lock.unlock();
+            }
+        }
+
+        private void drainLocked() {
+            SessionEvent next;
+            while ((next = pending.remove(sent + 1)) != null) {
+                output.accept(next);
+                sent = next.seq();
+            }
+        }
+    }
+
+    private static void send(SseEmitter emitter, SessionEvent e) {
+        try {
+            emitter.send(
+                    SseEmitter.event()
+                            .id(String.valueOf(e.seq()))
+                            .name(e.type())
+                            .data(e, MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException ex) {
+            emitter.completeWithError(ex);
+        }
+    }
 }

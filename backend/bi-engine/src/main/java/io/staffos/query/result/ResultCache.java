@@ -12,32 +12,32 @@ import java.util.Optional;
  * previews; the full rows are in the {@link ResultStore}.
  */
 public final class ResultCache {
-  private record Entry(QueryResult result, Instant expires) {}
+    private record Entry(QueryResult result, Instant expires) {}
 
-  private final Clock clock;
-  private final Duration ttl;
-  private final Map<String, Entry> entries;
+    private final Clock clock;
+    private final Duration ttl;
+    private final Map<String, Entry> entries;
 
-  public ResultCache(Clock clock, Duration ttl, int capacity) {
-    this.clock = clock;
-    this.ttl = ttl;
-    this.entries = new io.staffos.common.LruMap<>(capacity);
-  }
-
-  public synchronized Optional<QueryResult> get(String key) {
-    Entry e = entries.get(key);
-    if (e == null || e.expires().isBefore(clock.instant())) {
-      entries.remove(key);
-      return Optional.empty();
+    public ResultCache(Clock clock, Duration ttl, int capacity) {
+        this.clock = clock;
+        this.ttl = ttl;
+        this.entries = new io.staffos.common.LruMap<>(capacity);
     }
-    return Optional.of(e.result());
-  }
 
-  public synchronized void put(String key, QueryResult result) {
-    entries.put(key, new Entry(result, clock.instant().plus(ttl)));
-  }
+    public synchronized Optional<QueryResult> get(String key) {
+        Entry e = entries.get(key);
+        if (e == null || e.expires().isBefore(clock.instant())) {
+            entries.remove(key);
+            return Optional.empty();
+        }
+        return Optional.of(e.result());
+    }
 
-  public synchronized int size() {
-    return entries.size();
-  }
+    public synchronized void put(String key, QueryResult result) {
+        entries.put(key, new Entry(result, clock.instant().plus(ttl)));
+    }
+
+    public synchronized int size() {
+        return entries.size();
+    }
 }

@@ -30,112 +30,112 @@ import org.jspecify.annotations.Nullable;
  * @param model 能查询各项的模型
  */
 public record MetricParts(
-    MetricCaliber caliber, String expression, List<Item> items, SemanticModel model) {
-  private static final String NUMERATOR = "part_numerator";
-  private static final String DENOMINATOR = "part_denominator";
-  private static final CaliberResolver CALIBERS = new CaliberResolver();
+        MetricCaliber caliber, String expression, List<Item> items, SemanticModel model) {
+    private static final String NUMERATOR = "part_numerator";
+    private static final String DENOMINATOR = "part_denominator";
+    private static final CaliberResolver CALIBERS = new CaliberResolver();
 
-  /** 其中一项。 */
-  public record Item(String key, String name) {}
+    /** 其中一项。 */
+    public record Item(String key, String name) {}
 
-  /** 按当前用户使用的口径拆解。单一聚合的指标没有构成，返回空。 */
-  public static Optional<MetricParts> of(SemanticModel model, String metricKey, Scope scope) {
-    Metric metric = model.metric(metricKey).orElse(null);
-    if (metric == null) {
-      return Optional.empty();
+    /** 按当前用户使用的口径拆解。单一聚合的指标没有构成，返回空。 */
+    public static Optional<MetricParts> of(SemanticModel model, String metricKey, Scope scope) {
+        Metric metric = model.metric(metricKey).orElse(null);
+        if (metric == null) {
+            return Optional.empty();
+        }
+        MetricCaliber c = CALIBERS.resolve(model, metricKey, null, scope.userId()).caliber();
+        String expression = c.expression();
+        if (expression != null) {
+            List<Item> items =
+                    MetricExpression.metrics(expression).stream()
+                            .map(k -> new Item(k, model.metric(k).map(Metric::name).orElse(k)))
+                            .toList();
+            return items.size() < 2
+                    ? Optional.empty()
+                    : Optional.of(new MetricParts(c, expression, items, model));
+        }
+        if (!c.isRatio()) {
+            return Optional.empty();
+        }
+        var ds = model.dataset(c.dataset()).orElse(null);
+        Aggregation top = Objects.requireNonNull(c.numerator());
+        Aggregation bottom = Objects.requireNonNull(c.denominator());
+        String over = CaliberText.part(top, ds);
+        String under = CaliberText.part(bottom, ds);
+        if (over.equals(under)) {
+            over += "（分子）";
+            under += "（分母）";
+        }
+        SemanticModel.Builder b = model.toBuilder().version(model.version());
+        register(b, metric, c, NUMERATOR, over, top);
+        register(b, metric, c, DENOMINATOR, under, bottom);
+        return Optional.of(
+                new MetricParts(
+                        c,
+                        NUMERATOR + " / " + DENOMINATOR,
+                        List.of(new Item(NUMERATOR, over), new Item(DENOMINATOR, under)),
+                        b.build()));
     }
-    MetricCaliber c = CALIBERS.resolve(model, metricKey, null, scope.userId()).caliber();
-    String expression = c.expression();
-    if (expression != null) {
-      List<Item> items =
-          MetricExpression.metrics(expression).stream()
-              .map(k -> new Item(k, model.metric(k).map(Metric::name).orElse(k)))
-              .toList();
-      return items.size() < 2
-          ? Optional.empty()
-          : Optional.of(new MetricParts(c, expression, items, model));
-    }
-    if (!c.isRatio()) {
-      return Optional.empty();
-    }
-    var ds = model.dataset(c.dataset()).orElse(null);
-    Aggregation top = Objects.requireNonNull(c.numerator());
-    Aggregation bottom = Objects.requireNonNull(c.denominator());
-    String over = CaliberText.part(top, ds);
-    String under = CaliberText.part(bottom, ds);
-    if (over.equals(under)) {
-      over += "（分子）";
-      under += "（分母）";
-    }
-    SemanticModel.Builder b = model.toBuilder().version(model.version());
-    register(b, metric, c, NUMERATOR, over, top);
-    register(b, metric, c, DENOMINATOR, under, bottom);
-    return Optional.of(
-        new MetricParts(
-            c,
-            NUMERATOR + " / " + DENOMINATOR,
-            List.of(new Item(NUMERATOR, over), new Item(DENOMINATOR, under)),
-            b.build()));
-  }
 
-  private static void register(
-      SemanticModel.Builder b,
-      Metric metric,
-      MetricCaliber c,
-      String key,
-      String name,
-      Aggregation aggregation) {
-    String id = key + "@v1";
-    b.putMetric(
-        new Metric(
-            key,
-            name,
-            List.of(),
-            name,
-            metric.domain(),
-            MetricType.ATOMIC,
-            "",
-            "number",
-            metric.polarity(),
-            id,
-            metric.owner(),
-            List.of(),
-            null));
-    b.putCaliber(
-        new MetricCaliber(
-            id,
-            key,
-            1,
-            c.dataset(),
-            aggregation,
-            null,
-            null,
-            c.filters(),
-            c.timeField(),
-            c.additivity(),
-            c.scenario(),
-            null,
-            null,
-            CaliberStatus.ACTIVE,
-            c.approver(),
-            null,
-            null));
-  }
+    private static void register(
+            SemanticModel.Builder b,
+            Metric metric,
+            MetricCaliber c,
+            String key,
+            String name,
+            Aggregation aggregation) {
+        String id = key + "@v1";
+        b.putMetric(
+                new Metric(
+                        key,
+                        name,
+                        List.of(),
+                        name,
+                        metric.domain(),
+                        MetricType.ATOMIC,
+                        "",
+                        "number",
+                        metric.polarity(),
+                        id,
+                        metric.owner(),
+                        List.of(),
+                        null));
+        b.putCaliber(
+                new MetricCaliber(
+                        id,
+                        key,
+                        1,
+                        c.dataset(),
+                        aggregation,
+                        null,
+                        null,
+                        c.filters(),
+                        c.timeField(),
+                        c.additivity(),
+                        c.scenario(),
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        c.approver(),
+                        null,
+                        null));
+    }
 
-  /** 一次查出各项的本期值和对比期值。 */
-  public SemanticQuery query(
-      TimeSpec.TimeRange range, String compare, @Nullable FilterNode filters) {
-    return new SemanticQuery(
-        SemanticQuery.VERSION,
-        null,
-        items.stream().map(i -> MetricRef.of(i.key())).toList(),
-        List.of(),
-        List.of(),
-        filters,
-        null,
-        new TimeSpec(null, null, range, List.of(compare), null, null),
-        List.of(),
-        null,
-        null);
-  }
+    /** 一次查出各项的本期值和对比期值。 */
+    public SemanticQuery query(
+            TimeSpec.TimeRange range, String compare, @Nullable FilterNode filters) {
+        return new SemanticQuery(
+                SemanticQuery.VERSION,
+                null,
+                items.stream().map(i -> MetricRef.of(i.key())).toList(),
+                List.of(),
+                List.of(),
+                filters,
+                null,
+                new TimeSpec(null, null, range, List.of(compare), null, null),
+                List.of(),
+                null,
+                null);
+    }
 }

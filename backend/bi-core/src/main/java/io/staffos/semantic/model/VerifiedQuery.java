@@ -27,52 +27,52 @@ import org.jspecify.annotations.Nullable;
  *     snapshots written before entries had an owner are read
  */
 public record VerifiedQuery(
-    String id,
-    String question,
-    String questionHash,
-    String query,
-    List<String> metrics,
-    List<String> dimensions,
-    String verifiedBy,
-    long hitCount,
-    Instant lastVerified,
-    VerifiedQueryStatus status,
-    @Nullable String tenant) {
+        String id,
+        String question,
+        String questionHash,
+        String query,
+        List<String> metrics,
+        List<String> dimensions,
+        String verifiedBy,
+        long hitCount,
+        Instant lastVerified,
+        VerifiedQueryStatus status,
+        @Nullable String tenant) {
 
-  public VerifiedQuery {
-    metrics = io.staffos.common.Copies.list(metrics);
-    dimensions = io.staffos.common.Copies.list(dimensions);
-  }
+    public VerifiedQuery {
+        metrics = io.staffos.common.Copies.list(metrics);
+        dimensions = io.staffos.common.Copies.list(dimensions);
+    }
 
-  /** Whether users of the tenant may hit or see this entry. */
-  public boolean visibleTo(String viewer) {
-    return tenant == null || tenant.equals(viewer);
-  }
+    /** Whether users of the tenant may hit or see this entry. */
+    public boolean visibleTo(String viewer) {
+        return tenant == null || tenant.equals(viewer);
+    }
 
-  public boolean disabled() {
-    return status == VerifiedQueryStatus.DISABLED;
-  }
+    public boolean disabled() {
+        return status == VerifiedQueryStatus.DISABLED;
+    }
 
-  public VerifiedQuery withStatus(VerifiedQueryStatus next) {
-    return with(verifiedBy, hitCount, lastVerified, next);
-  }
+    public VerifiedQuery withStatus(VerifiedQueryStatus next) {
+        return with(verifiedBy, hitCount, lastVerified, next);
+    }
 
-  /** Marked for review because a metric it uses changed. A disabled entry stays disabled. */
-  public VerifiedQuery flagged() {
-    return disabled() ? this : withStatus(VerifiedQueryStatus.NEEDS_REVIEW);
-  }
+    /** Marked for review because a metric it uses changed. A disabled entry stays disabled. */
+    public VerifiedQuery flagged() {
+        return disabled() ? this : withStatus(VerifiedQueryStatus.NEEDS_REVIEW);
+    }
 
-  /** In use again after somebody checked its result. */
-  public VerifiedQuery confirmed(String by, Instant at) {
-    return with(by, hitCount, at, VerifiedQueryStatus.ACTIVE);
-  }
+    /** In use again after somebody checked its result. */
+    public VerifiedQuery confirmed(String by, Instant at) {
+        return with(by, hitCount, at, VerifiedQueryStatus.ACTIVE);
+    }
 
-  public VerifiedQuery hit() {
-    return with(verifiedBy, hitCount + 1, lastVerified, status);
-  }
+    public VerifiedQuery hit() {
+        return with(verifiedBy, hitCount + 1, lastVerified, status);
+    }
 
-  private VerifiedQuery with(String by, long hits, Instant at, VerifiedQueryStatus next) {
-    return new VerifiedQuery(
-        id, question, questionHash, query, metrics, dimensions, by, hits, at, next, tenant);
-  }
+    private VerifiedQuery with(String by, long hits, Instant at, VerifiedQueryStatus next) {
+        return new VerifiedQuery(
+                id, question, questionHash, query, metrics, dimensions, by, hits, at, next, tenant);
+    }
 }

@@ -14,18 +14,18 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class DashboardConfig {
 
-  @Bean
-  DashboardCodec dashboardCodec(QueryService queries) {
-    return new DashboardCodec(queries.parser());
-  }
+    @Bean
+    DashboardCodec dashboardCodec(QueryService queries) {
+        return new DashboardCodec(queries.parser());
+    }
 
-  @Bean
-  DashboardService dashboardService(
-      DashboardStore store,
-      SemanticRepository semantics,
-      QueryService queries,
-      ExportGuard exports,
-      Clock clock) {
-    return new DashboardService(store, semantics, queries, exports, clock);
-  }
+    @Bean
+    DashboardService dashboardService(
+            DashboardStore store,
+            SemanticRepository semantics,
+            QueryService queries,
+            ExportGuard exports,
+            Clock clock) {
+        return new DashboardService(store, semantics, queries, exports, clock);
+    }
 }

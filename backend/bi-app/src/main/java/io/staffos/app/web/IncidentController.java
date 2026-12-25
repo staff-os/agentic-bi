@@ -25,86 +25,86 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/monitor/incidents")
 public class IncidentController {
-  private final AlertIncidents incidents;
+    private final AlertIncidents incidents;
 
-  public IncidentController(AlertIncidents incidents) {
-    this.incidents = incidents;
-  }
-
-  /**
-   * An anomaly as the UI shows it.
-   *
-   * @param id id
-   * @param itemId the alert rule
-   * @param rule the rule's name
-   * @param subject what is abnormal, e.g. 华东 GMV
-   * @param grain the period the rule checks: day, week or month
-   * @param status whether it goes on
-   * @param handling what the caller does about it
-   * @param note the caller's note
-   * @param started first day of the first period found
-   * @param latest first day of the last period found
-   * @param periods periods found
-   * @param figure the last figure found
-   * @param recovered first day of the period that was normal again
-   * @param updatedAt last change
-   */
-  public record IncidentView(
-      String id,
-      String itemId,
-      String rule,
-      String subject,
-      String grain,
-      Status status,
-      Handling handling,
-      @Nullable String note,
-      LocalDate started,
-      LocalDate latest,
-      int periods,
-      String figure,
-      @Nullable LocalDate recovered,
-      Instant updatedAt) {}
-
-  /**
-   * What the caller does about an anomaly.
-   *
-   * @param handling the new state
-   * @param note replaces the note; empty removes it
-   */
-  public record HandlingRequest(@Nullable Handling handling, @Nullable String note) {}
-
-  @GetMapping
-  public List<IncidentView> listIncidents() {
-    return incidents.list(CurrentScope.get()).stream().map(IncidentController::view).toList();
-  }
-
-  @PutMapping("/{id}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("alert.incident")
-  public void handleIncident(@PathVariable String id, @RequestBody HandlingRequest request) {
-    Handling how = request.handling();
-    if (how == null) {
-      throw new BiException(ErrorCode.INVALID_REQUEST, "请选择处理状态");
+    public IncidentController(AlertIncidents incidents) {
+        this.incidents = incidents;
     }
-    incidents.handle(CurrentScope.get(), id, how, request.note());
-  }
 
-  private static IncidentView view(AlertIncidents.View v) {
-    AlertIncident i = v.incident();
-    return new IncidentView(
-        i.id(),
-        i.itemId(),
-        v.rule(),
-        i.subject(),
-        v.grain().name().toLowerCase(java.util.Locale.ROOT),
-        i.status(),
-        i.handling(),
-        i.note(),
-        i.started(),
-        i.latest(),
-        i.periods(),
-        i.figure(),
-        i.recovered(),
-        i.updatedAt());
-  }
+    /**
+     * An anomaly as the UI shows it.
+     *
+     * @param id id
+     * @param itemId the alert rule
+     * @param rule the rule's name
+     * @param subject what is abnormal, e.g. 华东 GMV
+     * @param grain the period the rule checks: day, week or month
+     * @param status whether it goes on
+     * @param handling what the caller does about it
+     * @param note the caller's note
+     * @param started first day of the first period found
+     * @param latest first day of the last period found
+     * @param periods periods found
+     * @param figure the last figure found
+     * @param recovered first day of the period that was normal again
+     * @param updatedAt last change
+     */
+    public record IncidentView(
+            String id,
+            String itemId,
+            String rule,
+            String subject,
+            String grain,
+            Status status,
+            Handling handling,
+            @Nullable String note,
+            LocalDate started,
+            LocalDate latest,
+            int periods,
+            String figure,
+            @Nullable LocalDate recovered,
+            Instant updatedAt) {}
+
+    /**
+     * What the caller does about an anomaly.
+     *
+     * @param handling the new state
+     * @param note replaces the note; empty removes it
+     */
+    public record HandlingRequest(@Nullable Handling handling, @Nullable String note) {}
+
+    @GetMapping
+    public List<IncidentView> listIncidents() {
+        return incidents.list(CurrentScope.get()).stream().map(IncidentController::view).toList();
+    }
+
+    @PutMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("alert.incident")
+    public void handleIncident(@PathVariable String id, @RequestBody HandlingRequest request) {
+        Handling how = request.handling();
+        if (how == null) {
+            throw new BiException(ErrorCode.INVALID_REQUEST, "请选择处理状态");
+        }
+        incidents.handle(CurrentScope.get(), id, how, request.note());
+    }
+
+    private static IncidentView view(AlertIncidents.View v) {
+        AlertIncident i = v.incident();
+        return new IncidentView(
+                i.id(),
+                i.itemId(),
+                v.rule(),
+                i.subject(),
+                v.grain().name().toLowerCase(java.util.Locale.ROOT),
+                i.status(),
+                i.handling(),
+                i.note(),
+                i.started(),
+                i.latest(),
+                i.periods(),
+                i.figure(),
+                i.recovered(),
+                i.updatedAt());
+    }
 }

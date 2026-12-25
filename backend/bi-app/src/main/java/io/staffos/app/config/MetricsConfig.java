@@ -19,26 +19,26 @@ import org.springframework.core.annotation.Order;
 @Configuration(proxyBeanMethods = false)
 public class MetricsConfig {
 
-  @Bean
-  MetricNotifier metricNotifier(InboxStore inbox, Clock clock) {
-    return new InboxMetricNotifier(inbox, clock);
-  }
+    @Bean
+    MetricNotifier metricNotifier(InboxStore inbox, Clock clock) {
+        return new InboxMetricNotifier(inbox, clock);
+    }
 
-  @Bean
-  MetricService metricService(
-      SemanticRepository semantics,
-      QueryService queries,
-      MetricChangeStore store,
-      MetricNotifier notifier,
-      List<DependentAssetProvider> assets,
-      Clock clock) {
-    return new MetricService(semantics, queries, store, notifier, assets, clock);
-  }
+    @Bean
+    MetricService metricService(
+            SemanticRepository semantics,
+            QueryService queries,
+            MetricChangeStore store,
+            MetricNotifier notifier,
+            List<DependentAssetProvider> assets,
+            Clock clock) {
+        return new MetricService(semantics, queries, store, notifier, assets, clock);
+    }
 
-  /** After published datasets are back, approved calibers and composite metrics follow. */
-  @EventListener(ApplicationReadyEvent.class)
-  @Order(20)
-  void restoreMetrics(ApplicationReadyEvent event) {
-    event.getApplicationContext().getBean(MetricService.class).restore();
-  }
+    /** After published datasets are back, approved calibers and composite metrics follow. */
+    @EventListener(ApplicationReadyEvent.class)
+    @Order(20)
+    void restoreMetrics(ApplicationReadyEvent event) {
+        event.getApplicationContext().getBean(MetricService.class).restore();
+    }
 }

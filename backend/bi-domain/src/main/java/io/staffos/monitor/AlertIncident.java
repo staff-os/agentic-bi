@@ -27,79 +27,79 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt last change
  */
 public record AlertIncident(
-    String id,
-    String tenant,
-    String itemId,
-    String user,
-    @Nullable String member,
-    String subject,
-    Status status,
-    Handling handling,
-    @Nullable String note,
-    LocalDate started,
-    LocalDate latest,
-    int periods,
-    String figure,
-    @Nullable LocalDate recovered,
-    boolean analyzed,
-    Instant createdAt,
-    Instant updatedAt) {
+        String id,
+        String tenant,
+        String itemId,
+        String user,
+        @Nullable String member,
+        String subject,
+        Status status,
+        Handling handling,
+        @Nullable String note,
+        LocalDate started,
+        LocalDate latest,
+        int periods,
+        String figure,
+        @Nullable LocalDate recovered,
+        boolean analyzed,
+        Instant createdAt,
+        Instant updatedAt) {
 
-  /** Whether an anomaly goes on. */
-  public enum Status {
-    OPEN,
-    RECOVERED,
-    /** Nobody knows: the rule changed, or the person no longer receives it. */
-    ENDED
-  }
+    /** Whether an anomaly goes on. */
+    public enum Status {
+        OPEN,
+        RECOVERED,
+        /** Nobody knows: the rule changed, or the person no longer receives it. */
+        ENDED
+    }
 
-  /** What the recipient does about it. */
-  public enum Handling {
-    NEW,
-    ACKNOWLEDGED,
-    WORKING,
-    /** No more messages about this anomaly, its recovery included. */
-    CLOSED
-  }
+    /** What the recipient does about it. */
+    public enum Handling {
+        NEW,
+        ACKNOWLEDGED,
+        WORKING,
+        /** No more messages about this anomaly, its recovery included. */
+        CLOSED
+    }
 
-  /** Found again; a later period counts, the same period checked again does not. */
-  AlertIncident again(LocalDate period, String newFigure, Instant at) {
-    boolean later = period.isAfter(latest);
-    return new AlertIncident(
-        id,
-        tenant,
-        itemId,
-        user,
-        member,
-        subject,
-        status,
-        handling,
-        note,
-        started,
-        later ? period : latest,
-        later ? periods + 1 : periods,
-        newFigure,
-        recovered,
-        analyzed,
-        createdAt,
-        at);
-  }
+    /** Found again; a later period counts, the same period checked again does not. */
+    AlertIncident again(LocalDate period, String newFigure, Instant at) {
+        boolean later = period.isAfter(latest);
+        return new AlertIncident(
+                id,
+                tenant,
+                itemId,
+                user,
+                member,
+                subject,
+                status,
+                handling,
+                note,
+                started,
+                later ? period : latest,
+                later ? periods + 1 : periods,
+                newFigure,
+                recovered,
+                analyzed,
+                createdAt,
+                at);
+    }
 
-  AlertIncident finished(Status how, @Nullable LocalDate period, Instant at) {
-    return new AlertIncident(
-        id, tenant, itemId, user, member, subject, how, handling, note, started, latest, periods,
-        figure, period, analyzed, createdAt, at);
-  }
+    AlertIncident finished(Status how, @Nullable LocalDate period, Instant at) {
+        return new AlertIncident(
+                id, tenant, itemId, user, member, subject, how, handling, note, started, latest,
+                periods, figure, period, analyzed, createdAt, at);
+    }
 
-  AlertIncident handled(Handling how, @Nullable String text, Instant at) {
-    return new AlertIncident(
-        id, tenant, itemId, user, member, subject, status, how, text, started, latest, periods,
-        figure, recovered, analyzed, createdAt, at);
-  }
+    AlertIncident handled(Handling how, @Nullable String text, Instant at) {
+        return new AlertIncident(
+                id, tenant, itemId, user, member, subject, status, how, text, started, latest,
+                periods, figure, recovered, analyzed, createdAt, at);
+    }
 
-  AlertIncident withAnalysis() {
-    return new AlertIncident(
-        id, tenant, itemId, user, member, subject, status, handling, note, started, latest, periods,
-        figure, recovered, true, createdAt, updatedAt);
-  }
+    AlertIncident withAnalysis() {
+        return new AlertIncident(
+                id, tenant, itemId, user, member, subject, status, handling, note, started, latest,
+                periods, figure, recovered, true, createdAt, updatedAt);
+    }
 }

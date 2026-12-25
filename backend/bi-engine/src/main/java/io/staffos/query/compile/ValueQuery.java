@@ -10,7 +10,7 @@ import java.util.List;
  * @param params 绑定参数
  */
 public record ValueQuery(String dataSource, String sql, List<Object> params) {
-  public ValueQuery {
-    params = List.copyOf(params);
-  }
+    public ValueQuery {
+        params = List.copyOf(params);
+    }
 }

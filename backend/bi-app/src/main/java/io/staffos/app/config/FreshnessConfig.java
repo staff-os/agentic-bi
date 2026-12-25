@@ -30,51 +30,51 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class FreshnessConfig {
 
-  /** Probes go to the warehouse directly, not through the query service that reads them. */
-  @Bean
-  FreshnessService freshnessService(
-      SemanticRepository semantics,
-      QueryExecutor executor,
-      FreshnessStore store,
-      Clock clock,
-      ZoneId zone,
-      @Value("${bi.platform.freshness.interval:PT10M}") Duration interval) {
-    return new FreshnessService(semantics, executor, store, clock, zone, interval);
-  }
+    /** Probes go to the warehouse directly, not through the query service that reads them. */
+    @Bean
+    FreshnessService freshnessService(
+            SemanticRepository semantics,
+            QueryExecutor executor,
+            FreshnessStore store,
+            Clock clock,
+            ZoneId zone,
+            @Value("${bi.platform.freshness.interval:PT10M}") Duration interval) {
+        return new FreshnessService(semantics, executor, store, clock, zone, interval);
+    }
 
-  @Bean
-  FreshnessNotifier freshnessNotifier(
-      InboxStore inbox,
-      DataSourceService sources,
-      DatasetStore datasets,
-      SourceAlerts alerts,
-      JdbcAuditSink audit,
-      Clock clock) {
-    return new InboxFreshnessNotifier(inbox, sources, datasets, alerts, audit, clock);
-  }
+    @Bean
+    FreshnessNotifier freshnessNotifier(
+            InboxStore inbox,
+            DataSourceService sources,
+            DatasetStore datasets,
+            SourceAlerts alerts,
+            JdbcAuditSink audit,
+            Clock clock) {
+        return new InboxFreshnessNotifier(inbox, sources, datasets, alerts, audit, clock);
+    }
 
-  /** Runs syncs started by hand; a few at a time, since each holds a source's whole table list. */
-  @Bean(destroyMethod = "close")
-  ExecutorService syncExecutor() {
-    return Executors.newFixedThreadPool(4, Thread.ofPlatform().name("ds-sync-", 0).factory());
-  }
+    /** Runs syncs started by hand; a few at a time, since each holds a source's whole table list. */
+    @Bean(destroyMethod = "close")
+    ExecutorService syncExecutor() {
+        return Executors.newFixedThreadPool(4, Thread.ofPlatform().name("ds-sync-", 0).factory());
+    }
 
-  @Bean
-  SyncService syncService(
-      DataSourceService sources,
-      SemanticRepository semantics,
-      FreshnessStore store,
-      FreshnessNotifier notifier,
-      Clock clock,
-      ZoneId zone,
-      @Qualifier("syncExecutor") ExecutorService syncExecutor) {
-    return new SyncService(sources, semantics, store, notifier, clock, zone, syncExecutor);
-  }
+    @Bean
+    SyncService syncService(
+            DataSourceService sources,
+            SemanticRepository semantics,
+            FreshnessStore store,
+            FreshnessNotifier notifier,
+            Clock clock,
+            ZoneId zone,
+            @Qualifier("syncExecutor") ExecutorService syncExecutor) {
+        return new SyncService(sources, semantics, store, notifier, clock, zone, syncExecutor);
+    }
 
-  /** Subscriptions and alerts wait for the datasets behind their metrics. */
-  @Bean
-  SmartInitializingSingleton monitorReadiness(
-      MonitorService monitors, FreshnessService freshness, SemanticRepository semantics) {
-    return () -> monitors.useReadiness(new MetricReadiness(freshness, semantics));
-  }
+    /** Subscriptions and alerts wait for the datasets behind their metrics. */
+    @Bean
+    SmartInitializingSingleton monitorReadiness(
+            MonitorService monitors, FreshnessService freshness, SemanticRepository semantics) {
+        return () -> monitors.useReadiness(new MetricReadiness(freshness, semantics));
+    }
 }

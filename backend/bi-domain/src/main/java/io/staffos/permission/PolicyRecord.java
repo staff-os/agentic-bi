@@ -14,9 +14,9 @@ import java.time.Instant;
  * @param updatedAt last edit
  */
 public record PolicyRecord(
-    String tenant,
-    String dataset,
-    DatasetPolicy policy,
-    long version,
-    String updatedBy,
-    Instant updatedAt) {}
+        String tenant,
+        String dataset,
+        DatasetPolicy policy,
+        long version,
+        String updatedBy,
+        Instant updatedAt) {}

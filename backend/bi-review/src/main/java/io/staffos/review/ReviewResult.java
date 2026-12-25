@@ -11,35 +11,35 @@ import java.util.List;
  * @param checkedFigures how many figures were checked against evidence
  */
 public record ReviewResult(
-    Verdict verdict, Credibility credibility, List<Issue> issues, int checkedFigures) {
-  /** Verdicts. */
-  public enum Verdict {
-    PASS,
-    INSUFFICIENT_EVIDENCE,
-    FAIL
-  }
+        Verdict verdict, Credibility credibility, List<Issue> issues, int checkedFigures) {
+    /** Verdicts. */
+    public enum Verdict {
+        PASS,
+        INSUFFICIENT_EVIDENCE,
+        FAIL
+    }
 
-  /** Credibility ratings. */
-  public enum Credibility {
-    HIGH,
-    MEDIUM,
-    LOW
-  }
+    /** Credibility ratings. */
+    public enum Credibility {
+        HIGH,
+        MEDIUM,
+        LOW
+    }
 
-  /**
-   * A problem with one claim.
-   *
-   * @param claim index of the claim
-   * @param severity fail or insufficient
-   * @param problem what is wrong
-   */
-  public record Issue(int claim, Verdict severity, String problem) {}
+    /**
+     * A problem with one claim.
+     *
+     * @param claim index of the claim
+     * @param severity fail or insufficient
+     * @param problem what is wrong
+     */
+    public record Issue(int claim, Verdict severity, String problem) {}
 
-  public ReviewResult {
-    issues = io.staffos.common.Copies.list(issues);
-  }
+    public ReviewResult {
+        issues = io.staffos.common.Copies.list(issues);
+    }
 
-  public boolean passed() {
-    return verdict == Verdict.PASS;
-  }
+    public boolean passed() {
+        return verdict == Verdict.PASS;
+    }
 }

@@ -16,184 +16,190 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class DialogueTest {
-  private static final AgentFixture F = new AgentFixture();
-  private final Scope alice = DemoModel.steward("alice");
-  private final String sid = F.agent.createSession(alice, "问数分流").id();
+    private static final AgentFixture F = new AgentFixture();
+    private final Scope alice = DemoModel.steward("alice");
+    private final String sid = F.agent.createSession(alice, "问数分流").id();
 
-  private List<SessionEvent> ask(String q) {
-    long before = F.events.after(sid, 0).size();
-    F.agent.ask(sid, q, alice);
-    return F.events.after(sid, before);
-  }
-
-  private SessionEvent dialogue(String q) {
-    var turn = ask(q);
-    assertThat(turn)
-        .extracting(SessionEvent::type)
-        .containsExactly("user_message", "intent", "dialogue", "turn_done");
-    return turn.get(2);
-  }
-
-  @ParameterizedTest
-  @CsvSource({
-    "为什么天空是蓝色的, UNKNOWN",
-    "今天星期几, CHAT",
-    "只解释GMV口径，不要查上周的数据, METADATA",
-    "GMV的单位呢, METADATA",
-    "GMV属于哪个数据集, METADATA",
-    "你好，你是谁, CHAT",
-    "今天过得怎么样, CHAT",
-    "上周，GMV的定义是什么, METADATA",
-    "GMV代表什么, METADATA",
-    "GMV是怎么来的, METADATA",
-    "有什么可以用的指标, METADATA",
-    "有哪些可用的数据, DISCOVERY",
-    "你好！, CHAT",
-    "谢谢你, CHAT",
-    "Hi, CHAT",
-    "你是谁, CHAT",
-    "再见, CHAT",
-    "今天天气怎么样, CHAT",
-    "怎么使用, HELP",
-    "如何生成周报, HELP",
-    "你能做什么, HELP",
-    "帮我看看, UNKNOWN",
-    "有哪些可用的数据集, DISCOVERY",
-    "我能查哪些数据, DISCOVERY",
-    "有哪些数据源, DISCOVERY",
-    "有哪些指标, METADATA",
-    "交易渠道日汇总有哪些字段, METADATA",
-    "GMV 是怎么算的, METADATA",
-    "库存日快照有哪些指标, METADATA",
-    "支付转化率的定义, METADATA",
-    "GMV支持哪些维度, METADATA",
-    "什么是销售额, METADATA",
-    "可以按哪些维度分析, METADATA",
-    "GMV来自哪里, METADATA",
-    "有什么可用的指标, METADATA",
-    "GMV有哪些相关指标, DISCOVERY",
-    "GMV是什么, METADATA",
-    "GMV环比是什么, METADATA",
-    "日均GMV是什么, METADATA",
-    "上周GMV的口径是什么, METADATA",
-    "上周GMV是什么意思, METADATA",
-    "上周GMV的统计范围是什么, METADATA",
-    "最新的GMV定义是什么, METADATA",
-    "近30天GMV的单位是什么, METADATA"
-  })
-  void noDataWorkForConversation(String q, String intent) {
-    var turn = ask(q);
-    assertThat(turn)
-        .extracting(SessionEvent::type)
-        .containsExactly("user_message", "intent", "dialogue", "turn_done");
-    assertThat(turn.get(1).payload()).containsEntry("intent", intent);
-    assertThat(turn.get(2).payload()).doesNotContainKeys("query", "result", "frame", "chart");
-  }
-
-  /** 句尾「是什么」问的是数，不是口径。 */
-  @ParameterizedTest
-  @CsvSource({
-    "上周GMV最高的渠道是什么, QUERY",
-    "上周GMV最高的渠道是啥？, QUERY",
-    "上周GMV环比下降最多的十个渠道是什么, QUERY",
-    "GMV排名前三的省份是什么, QUERY",
-    "GMV最低的大区是什么呢, QUERY",
-    "上周GMV是什么, QUERY",
-    "上周GMV下滑的原因是什么, ANALYSIS",
-    "GMV下滑的原因是什么, ANALYSIS"
-  })
-  void askingWhatAFigureIsRunsAQuery(String q, String intent) {
-    var turn = ask(q);
-    assertThat(turn.get(1).payload()).containsEntry("intent", intent);
-    assertThat(turn).extracting(SessionEvent::type).doesNotContain("dialogue");
-  }
-
-  @Test
-  void definitionsAndDatasetFocus() {
-    assertThat(dialogue("有哪些可用的数据集").payload().toString()).contains("交易渠道日汇总", "库存日快照");
-    assertThat(dialogue("库存日快照有哪些指标").payload().toString()).contains("期末库存").doesNotContain("GMV");
-    assertThat(dialogue("它有哪些维度").payload().toString()).contains("品类").doesNotContain("渠道");
-    assertThat(dialogue("GMV怎么计算").payload().get("text").toString())
-        .contains("默认口径 v2", "支付金额", "求和", "剔除测试账号", "CNY")
-        .doesNotContain("pay_amount", "fct_");
-    assertThat(dialogue("可以按哪些维度分析").payload().get("text").toString())
-        .contains("GMV", "大区", "渠道")
-        .doesNotContain("品类");
-    var query = ask("那帮我看看上周各渠道的情况");
-    assertThat(query.get(2).payload()).containsEntry("standalone", "上周按渠道的GMV");
-  }
-
-  @Test
-  void neverReplacesQueryFrameWithAnAside() {
-    ask("上周GMV是多少");
-    dialogue("GMV的统计口径是什么？");
-    dialogue("谢谢");
-    assertThat(ask("那华东呢").get(2).payload()).containsEntry("standalone", "上周华东的GMV");
-    dialogue("支付转化率是怎么算的");
-    F.agent.ask(sid, "按渠道拆开", alice, new AgentService.Ask(true, null));
-    assertThat(F.events.after(sid, 0).getLast().payload())
-        .containsEntry("awaiting", "clarification");
-  }
-
-  @Test
-  void mixedRequestRunsExactlyOneQuery() {
-    var turn = ask("解释一下 GMV 的口径，再看看最近一个月的趋势");
-    assertThat(turn)
-        .extracting(SessionEvent::type)
-        .containsExactly("user_message", "intent", "dialogue", "answer", "turn_done");
-    assertThat(turn.get(2).payload()).containsEntry("metric", "gmv");
-    assertThat(turn.get(3).payload().get("frame").toString())
-        .contains("last_n_months", "gmv", "day");
-    assertThat(ask("你好，帮我查一下上周订单数，谢谢").get(2).payload()).containsEntry("standalone", "上周的订单数");
-  }
-
-  @Test
-  void noHiddenDataInCardsOrReferences() {
-    var guest = DemoModel.guest("guest");
-    var old = dialogue("GMV的口径是什么");
-    assertThat(F.agent.visibleEvent(old, guest).payload().toString()).doesNotContain("GMV", "gmv");
-    var id = F.agent.createSession(guest, "目录").id();
-    F.agent.ask(id, "有哪些可用的数据集", guest);
-    assertThat(F.events.after(id, 0).get(2).payload().toString())
-        .contains("订单数")
-        .doesNotContain("GMV", "退款金额", "支付金额");
-    F.agent.ask(
-        sid, "有哪些可用的数据集", alice, new AgentService.Ask(false, null, List.of("ds_inventory")));
-    var history = F.events.after(sid, 0);
-    assertThat(history.get(history.size() - 2).payload().toString())
-        .contains("库存日快照")
-        .doesNotContain("GMV", "渠道");
-  }
-
-  @Test
-  void onlyAmbiguousMessagesUseTheClassifierAndNoModelCanForceExecution() {
-    var calls = new AtomicInteger();
-    var fixture =
-        new AgentFixture(
-            new QuestionParser() {
-              @Override
-              public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
-                throw new AssertionError("非取数请求不能进入查询");
-              }
-
-              @Override
-              public Intent classify(String q, Scope scope, String id) {
-                return switch (calls.incrementAndGet()) {
-                  case 1 -> Intent.DISCOVERY;
-                  case 2 -> Intent.REPORT;
-                  default -> throw new IllegalArgumentException("不可用");
-                };
-              }
-            });
-    var id = fixture.agent.createSession(alice, "模型分流").id();
-    for (String q : List.of("你好", "GMV是什么", "从何开始探索", "讲个故事", "聊点别的")) {
-      fixture.agent.ask(id, q, alice);
+    private List<SessionEvent> ask(String q) {
+        long before = F.events.after(sid, 0).size();
+        F.agent.ask(sid, q, alice);
+        return F.events.after(sid, before);
     }
-    assertThat(calls).hasValue(3);
-    assertThat(
-            fixture.events.after(id, 0).stream()
-                .filter(e -> e.type().equals("intent"))
-                .map(e -> e.payload().get("intent")))
-        .containsExactly("CHAT", "METADATA", "DISCOVERY", "UNKNOWN", "UNKNOWN");
-  }
+
+    private SessionEvent dialogue(String q) {
+        var turn = ask(q);
+        assertThat(turn)
+                .extracting(SessionEvent::type)
+                .containsExactly("user_message", "intent", "dialogue", "turn_done");
+        return turn.get(2);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "为什么天空是蓝色的, UNKNOWN",
+        "今天星期几, CHAT",
+        "只解释GMV口径，不要查上周的数据, METADATA",
+        "GMV的单位呢, METADATA",
+        "GMV属于哪个数据集, METADATA",
+        "你好，你是谁, CHAT",
+        "今天过得怎么样, CHAT",
+        "上周，GMV的定义是什么, METADATA",
+        "GMV代表什么, METADATA",
+        "GMV是怎么来的, METADATA",
+        "有什么可以用的指标, METADATA",
+        "有哪些可用的数据, DISCOVERY",
+        "你好！, CHAT",
+        "谢谢你, CHAT",
+        "Hi, CHAT",
+        "你是谁, CHAT",
+        "再见, CHAT",
+        "今天天气怎么样, CHAT",
+        "怎么使用, HELP",
+        "如何生成周报, HELP",
+        "你能做什么, HELP",
+        "帮我看看, UNKNOWN",
+        "有哪些可用的数据集, DISCOVERY",
+        "我能查哪些数据, DISCOVERY",
+        "有哪些数据源, DISCOVERY",
+        "有哪些指标, METADATA",
+        "交易渠道日汇总有哪些字段, METADATA",
+        "GMV 是怎么算的, METADATA",
+        "库存日快照有哪些指标, METADATA",
+        "支付转化率的定义, METADATA",
+        "GMV支持哪些维度, METADATA",
+        "什么是销售额, METADATA",
+        "可以按哪些维度分析, METADATA",
+        "GMV来自哪里, METADATA",
+        "有什么可用的指标, METADATA",
+        "GMV有哪些相关指标, DISCOVERY",
+        "GMV是什么, METADATA",
+        "GMV环比是什么, METADATA",
+        "日均GMV是什么, METADATA",
+        "上周GMV的口径是什么, METADATA",
+        "上周GMV是什么意思, METADATA",
+        "上周GMV的统计范围是什么, METADATA",
+        "最新的GMV定义是什么, METADATA",
+        "近30天GMV的单位是什么, METADATA"
+    })
+    void noDataWorkForConversation(String q, String intent) {
+        var turn = ask(q);
+        assertThat(turn)
+                .extracting(SessionEvent::type)
+                .containsExactly("user_message", "intent", "dialogue", "turn_done");
+        assertThat(turn.get(1).payload()).containsEntry("intent", intent);
+        assertThat(turn.get(2).payload()).doesNotContainKeys("query", "result", "frame", "chart");
+    }
+
+    /** 句尾「是什么」问的是数，不是口径。 */
+    @ParameterizedTest
+    @CsvSource({
+        "上周GMV最高的渠道是什么, QUERY",
+        "上周GMV最高的渠道是啥？, QUERY",
+        "上周GMV环比下降最多的十个渠道是什么, QUERY",
+        "GMV排名前三的省份是什么, QUERY",
+        "GMV最低的大区是什么呢, QUERY",
+        "上周GMV是什么, QUERY",
+        "上周GMV下滑的原因是什么, ANALYSIS",
+        "GMV下滑的原因是什么, ANALYSIS"
+    })
+    void askingWhatAFigureIsRunsAQuery(String q, String intent) {
+        var turn = ask(q);
+        assertThat(turn.get(1).payload()).containsEntry("intent", intent);
+        assertThat(turn).extracting(SessionEvent::type).doesNotContain("dialogue");
+    }
+
+    @Test
+    void definitionsAndDatasetFocus() {
+        assertThat(dialogue("有哪些可用的数据集").payload().toString()).contains("交易渠道日汇总", "库存日快照");
+        assertThat(dialogue("库存日快照有哪些指标").payload().toString())
+                .contains("期末库存")
+                .doesNotContain("GMV");
+        assertThat(dialogue("它有哪些维度").payload().toString()).contains("品类").doesNotContain("渠道");
+        assertThat(dialogue("GMV怎么计算").payload().get("text").toString())
+                .contains("默认口径 v2", "支付金额", "求和", "剔除测试账号", "CNY")
+                .doesNotContain("pay_amount", "fct_");
+        assertThat(dialogue("可以按哪些维度分析").payload().get("text").toString())
+                .contains("GMV", "大区", "渠道")
+                .doesNotContain("品类");
+        var query = ask("那帮我看看上周各渠道的情况");
+        assertThat(query.get(2).payload()).containsEntry("standalone", "上周按渠道的GMV");
+    }
+
+    @Test
+    void neverReplacesQueryFrameWithAnAside() {
+        ask("上周GMV是多少");
+        dialogue("GMV的统计口径是什么？");
+        dialogue("谢谢");
+        assertThat(ask("那华东呢").get(2).payload()).containsEntry("standalone", "上周华东的GMV");
+        dialogue("支付转化率是怎么算的");
+        F.agent.ask(sid, "按渠道拆开", alice, new AgentService.Ask(true, null));
+        assertThat(F.events.after(sid, 0).getLast().payload())
+                .containsEntry("awaiting", "clarification");
+    }
+
+    @Test
+    void mixedRequestRunsExactlyOneQuery() {
+        var turn = ask("解释一下 GMV 的口径，再看看最近一个月的趋势");
+        assertThat(turn)
+                .extracting(SessionEvent::type)
+                .containsExactly("user_message", "intent", "dialogue", "answer", "turn_done");
+        assertThat(turn.get(2).payload()).containsEntry("metric", "gmv");
+        assertThat(turn.get(3).payload().get("frame").toString())
+                .contains("last_n_months", "gmv", "day");
+        assertThat(ask("你好，帮我查一下上周订单数，谢谢").get(2).payload()).containsEntry("standalone", "上周的订单数");
+    }
+
+    @Test
+    void noHiddenDataInCardsOrReferences() {
+        var guest = DemoModel.guest("guest");
+        var old = dialogue("GMV的口径是什么");
+        assertThat(F.agent.visibleEvent(old, guest).payload().toString())
+                .doesNotContain("GMV", "gmv");
+        var id = F.agent.createSession(guest, "目录").id();
+        F.agent.ask(id, "有哪些可用的数据集", guest);
+        assertThat(F.events.after(id, 0).get(2).payload().toString())
+                .contains("订单数")
+                .doesNotContain("GMV", "退款金额", "支付金额");
+        F.agent.ask(
+                sid,
+                "有哪些可用的数据集",
+                alice,
+                new AgentService.Ask(false, null, List.of("ds_inventory")));
+        var history = F.events.after(sid, 0);
+        assertThat(history.get(history.size() - 2).payload().toString())
+                .contains("库存日快照")
+                .doesNotContain("GMV", "渠道");
+    }
+
+    @Test
+    void onlyAmbiguousMessagesUseTheClassifierAndNoModelCanForceExecution() {
+        var calls = new AtomicInteger();
+        var fixture =
+                new AgentFixture(
+                        new QuestionParser() {
+                            @Override
+                            public ParseOutcome parse(String q, SemanticModel model, Scope scope) {
+                                throw new AssertionError("非取数请求不能进入查询");
+                            }
+
+                            @Override
+                            public Intent classify(String q, Scope scope, String id) {
+                                return switch (calls.incrementAndGet()) {
+                                    case 1 -> Intent.DISCOVERY;
+                                    case 2 -> Intent.REPORT;
+                                    default -> throw new IllegalArgumentException("不可用");
+                                };
+                            }
+                        });
+        var id = fixture.agent.createSession(alice, "模型分流").id();
+        for (String q : List.of("你好", "GMV是什么", "从何开始探索", "讲个故事", "聊点别的")) {
+            fixture.agent.ask(id, q, alice);
+        }
+        assertThat(calls).hasValue(3);
+        assertThat(
+                        fixture.events.after(id, 0).stream()
+                                .filter(e -> e.type().equals("intent"))
+                                .map(e -> e.payload().get("intent")))
+                .containsExactly("CHAT", "METADATA", "DISCOVERY", "UNKNOWN", "UNKNOWN");
+    }
 }

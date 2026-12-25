@@ -21,10 +21,10 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties("bi.limits")
 public record ResourceLimits(
-    @Min(1) @Max(100_000) int defaultRows,
-    @Min(1) @Max(1_000_000) int maxRows,
-    @Min(1) @Max(500) int previewRows,
-    @NotNull Duration queryTimeout,
-    @NotNull Duration maxQueryTimeout,
-    @Min(1) int requestsPerMinute,
-    @Min(1) @Max(64) int planParallelism) {}
+        @Min(1) @Max(100_000) int defaultRows,
+        @Min(1) @Max(1_000_000) int maxRows,
+        @Min(1) @Max(500) int previewRows,
+        @NotNull Duration queryTimeout,
+        @NotNull Duration maxQueryTimeout,
+        @Min(1) int requestsPerMinute,
+        @Min(1) @Max(64) int planParallelism) {}

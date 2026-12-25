@@ -40,143 +40,146 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/permissions")
 public class PermissionController {
-  private final io.staffos.app.store.AccessRequests requests;
-  private final PermissionService service;
-  private final PermissionPreview preview;
-  private final ExportGuard exports;
+    private final io.staffos.app.store.AccessRequests requests;
+    private final PermissionService service;
+    private final PermissionPreview preview;
+    private final ExportGuard exports;
 
-  public PermissionController(
-      PermissionService service,
-      PermissionPreview preview,
-      io.staffos.app.store.AccessRequests requests,
-      ExportGuard exports) {
-    this.exports = exports;
-    this.requests = requests;
-    this.service = service;
-    this.preview = preview;
-  }
+    public PermissionController(
+            PermissionService service,
+            PermissionPreview preview,
+            io.staffos.app.store.AccessRequests requests,
+            ExportGuard exports) {
+        this.exports = exports;
+        this.requests = requests;
+        this.service = service;
+        this.preview = preview;
+    }
 
-  /**
-   * What the caller may do.
-   *
-   * @param canManage the caller may manage data permissions
-   * @param canTrace 允许查看资产血缘
-   * @param canExport 可以导出数据，具体字段还受数据集的可导出密级限制
-   */
-  public record PermissionCapabilities(boolean canManage, boolean canExport, boolean canTrace) {}
+    /**
+     * What the caller may do.
+     *
+     * @param canManage the caller may manage data permissions
+     * @param canTrace 允许查看资产血缘
+     * @param canExport 可以导出数据，具体字段还受数据集的可导出密级限制
+     */
+    public record PermissionCapabilities(boolean canManage, boolean canExport, boolean canTrace) {}
 
-  /**
-   * 提交的导出权限。
-   *
-   * @param restricted 只允许指定的人导出
-   * @param allowed 可以导出的用户和用户组
-   */
-  public record ExportInput(boolean restricted, DatasetPolicy.@Nullable Targets allowed) {}
+    /**
+     * 提交的导出权限。
+     *
+     * @param restricted 只允许指定的人导出
+     * @param allowed 可以导出的用户和用户组
+     */
+    public record ExportInput(boolean restricted, DatasetPolicy.@Nullable Targets allowed) {}
 
-  @GetMapping("/capabilities")
-  public PermissionCapabilities permissionCapabilities() {
-    Scope scope = CurrentScope.get();
-    return new PermissionCapabilities(
-        scope.isAdmin(),
-        exports.allowed(scope),
-        scope.isAdmin() || scope.hasRole(Scope.DATA_STEWARD));
-  }
+    @GetMapping("/capabilities")
+    public PermissionCapabilities permissionCapabilities() {
+        Scope scope = CurrentScope.get();
+        return new PermissionCapabilities(
+                scope.isAdmin(),
+                exports.allowed(scope),
+                scope.isAdmin() || scope.hasRole(Scope.DATA_STEWARD));
+    }
 
-  @GetMapping("/datasets")
-  public List<DatasetPermissionSummary> listDatasetPermissions() {
-    return service.datasets(CurrentScope.get());
-  }
+    @GetMapping("/datasets")
+    public List<DatasetPermissionSummary> listDatasetPermissions() {
+        return service.datasets(CurrentScope.get());
+    }
 
-  @GetMapping("/datasets/{key}")
-  public DatasetPermissions getDatasetPermissions(@PathVariable String key) {
-    return service.dataset(CurrentScope.get(), key);
-  }
+    @GetMapping("/datasets/{key}")
+    public DatasetPermissions getDatasetPermissions(@PathVariable String key) {
+        return service.dataset(CurrentScope.get(), key);
+    }
 
-  @PutMapping("/datasets/{key}")
-  @Audited("permission.dataset.update")
-  public PolicyRecord saveDatasetPermissions(
-      @PathVariable String key, @RequestParam long version, @RequestBody DatasetPolicy policy) {
-    return service.savePolicy(CurrentScope.get(), key, version, policy);
-  }
+    @PutMapping("/datasets/{key}")
+    @Audited("permission.dataset.update")
+    public PolicyRecord saveDatasetPermissions(
+            @PathVariable String key,
+            @RequestParam long version,
+            @RequestBody DatasetPolicy policy) {
+        return service.savePolicy(CurrentScope.get(), key, version, policy);
+    }
 
-  @GetMapping("/export")
-  public ExportSetting getExportAccess() {
-    return service.export(CurrentScope.get());
-  }
+    @GetMapping("/export")
+    public ExportSetting getExportAccess() {
+        return service.export(CurrentScope.get());
+    }
 
-  @PutMapping("/export")
-  @Audited("permission.export.update")
-  public ExportSetting saveExportAccess(
-      @RequestParam long version, @RequestBody ExportInput input) {
-    return service.saveExport(CurrentScope.get(), version, input.restricted(), input.allowed());
-  }
+    @PutMapping("/export")
+    @Audited("permission.export.update")
+    public ExportSetting saveExportAccess(
+            @RequestParam long version, @RequestBody ExportInput input) {
+        return service.saveExport(CurrentScope.get(), version, input.restricted(), input.allowed());
+    }
 
-  @GetMapping("/groups")
-  public List<UserGroup> listUserGroups() {
-    return service.groups(CurrentScope.get());
-  }
+    @GetMapping("/groups")
+    public List<UserGroup> listUserGroups() {
+        return service.groups(CurrentScope.get());
+    }
 
-  @org.springframework.transaction.annotation.Transactional
-  @PostMapping("/groups")
-  @ResponseStatus(HttpStatus.CREATED)
-  @Audited("permission.group.create")
-  public UserGroup createUserGroup(@RequestBody GroupInput group) {
-    requests.lockGroups(CurrentScope.get());
-    return service.createGroup(CurrentScope.get(), group);
-  }
+    @org.springframework.transaction.annotation.Transactional
+    @PostMapping("/groups")
+    @ResponseStatus(HttpStatus.CREATED)
+    @Audited("permission.group.create")
+    public UserGroup createUserGroup(@RequestBody GroupInput group) {
+        requests.lockGroups(CurrentScope.get());
+        return service.createGroup(CurrentScope.get(), group);
+    }
 
-  @org.springframework.transaction.annotation.Transactional
-  @PutMapping("/groups/{id}")
-  @Audited("permission.group.update")
-  public UserGroup updateUserGroup(
-      @PathVariable String id, @RequestParam long version, @RequestBody GroupInput group) {
-    requests.lockGroups(CurrentScope.get());
-    return service.updateGroup(CurrentScope.get(), id, version, group);
-  }
+    @org.springframework.transaction.annotation.Transactional
+    @PutMapping("/groups/{id}")
+    @Audited("permission.group.update")
+    public UserGroup updateUserGroup(
+            @PathVariable String id, @RequestParam long version, @RequestBody GroupInput group) {
+        requests.lockGroups(CurrentScope.get());
+        return service.updateGroup(CurrentScope.get(), id, version, group);
+    }
 
-  @org.springframework.transaction.annotation.Transactional
-  @DeleteMapping("/groups/{id}")
-  @Audited("permission.group.delete")
-  public UserGroup deleteUserGroup(@PathVariable String id) {
-    requests.lockGroups(CurrentScope.get());
-    return service.deleteGroup(CurrentScope.get(), id);
-  }
+    @org.springframework.transaction.annotation.Transactional
+    @DeleteMapping("/groups/{id}")
+    @Audited("permission.group.delete")
+    public UserGroup deleteUserGroup(@PathVariable String id) {
+        requests.lockGroups(CurrentScope.get());
+        return service.deleteGroup(CurrentScope.get(), id);
+    }
 
-  /** 提前收回一个用户的临时权限。 */
-  @DeleteMapping("/groups/{id}/temporary/{userId}")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("permission.temporary.revoke")
-  public void revokeTemporaryAccess(@PathVariable String id, @PathVariable String userId) {
-    service.revokeTemporary(CurrentScope.get(), id, userId);
-  }
+    /** 提前收回一个用户的临时权限。 */
+    @DeleteMapping("/groups/{id}/temporary/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("permission.temporary.revoke")
+    public void revokeTemporaryAccess(@PathVariable String id, @PathVariable String userId) {
+        service.revokeTemporary(CurrentScope.get(), id, userId);
+    }
 
-  @GetMapping("/users")
-  public List<PermissionUser> listPermissionUsers() {
-    return service.users(CurrentScope.get());
-  }
+    @GetMapping("/users")
+    public List<PermissionUser> listPermissionUsers() {
+        return service.users(CurrentScope.get());
+    }
 
-  @PutMapping("/users/{userId}/grant")
-  @Audited("permission.grant.update")
-  public PermissionUser saveUserGrant(@PathVariable String userId, @RequestBody GrantInput grant) {
-    return service.saveGrant(CurrentScope.get(), userId, grant);
-  }
+    @PutMapping("/users/{userId}/grant")
+    @Audited("permission.grant.update")
+    public PermissionUser saveUserGrant(
+            @PathVariable String userId, @RequestBody GrantInput grant) {
+        return service.saveGrant(CurrentScope.get(), userId, grant);
+    }
 
-  @GetMapping("/explain")
-  @Audited("permission.preview")
-  public PermissionExplanation explainPermissions(
-      @RequestParam String user, @RequestParam String dataset) {
-    return preview.explain(CurrentScope.get(), user, dataset);
-  }
+    @GetMapping("/explain")
+    @Audited("permission.preview")
+    public PermissionExplanation explainPermissions(
+            @RequestParam String user, @RequestParam String dataset) {
+        return preview.explain(CurrentScope.get(), user, dataset);
+    }
 
-  @PostMapping("/preview/query")
-  @Audited("permission.preview")
-  public QueryResult previewQueryAs(@RequestBody PreviewRequest request) {
-    return preview.query(CurrentScope.get(), request);
-  }
+    @PostMapping("/preview/query")
+    @Audited("permission.preview")
+    public QueryResult previewQueryAs(@RequestBody PreviewRequest request) {
+        return preview.query(CurrentScope.get(), request);
+    }
 
-  @PostMapping("/preview/rows")
-  @Audited("permission.preview")
-  public TablePreview previewRowsAs(@RequestBody PreviewRequest request) {
-    return preview.rows(CurrentScope.get(), request);
-  }
+    @PostMapping("/preview/rows")
+    @Audited("permission.preview")
+    public TablePreview previewRowsAs(@RequestBody PreviewRequest request) {
+        return preview.rows(CurrentScope.get(), request);
+    }
 }

@@ -31,184 +31,201 @@ import org.jspecify.annotations.Nullable;
  * @param family 底表按业务日期切换时的各段绑定，未配置时为空
  */
 public record Dataset(
-    String key,
-    String name,
-    String domain,
-    DatasetType type,
-    String grain,
-    String dataSource,
-    String baseTable,
-    String baseAlias,
-    List<Join> joins,
-    String timeField,
-    String freshnessSla,
-    List<DatasetField> fields,
-    @Nullable String baseSql,
-    @Nullable TableFamily family) {
-
-  public Dataset {
-    baseTable = baseTable == null ? "" : baseTable;
-    joins = io.staffos.common.Copies.list(joins);
-    fields = io.staffos.common.Copies.list(fields);
-  }
-
-  /** Whether this dataset's base is a custom SQL subquery rather than a physical table. */
-  public boolean customSql() {
-    return baseSql != null && !baseSql.isBlank();
-  }
-
-  /**
-   * The SQL FROM target for the base relation: {@code (baseSql)} or {@code baseTable}.
-   * 底表分段时没有唯一的取数来源，须由编译器按时间范围选择。
-   */
-  public String fromSource() {
-    if (family != null) {
-      throw new IllegalStateException("数据集 " + key + " 的底表按日期分段，不能直接读取主表");
-    }
-    return customSql() ? "(" + baseSql + ")" : baseTable;
-  }
-
-  /** 底表涉及的全部物理表。自定义 SQL 没有可登记的底表，返回空。 */
-  public List<String> baseTables() {
-    if (customSql()) {
-      return List.of();
-    }
-    return family == null ? List.of(baseTable) : family.tables();
-  }
-
-  /** 底表中是否包含这张物理表，不区分大小写。 */
-  public boolean readsBase(String table) {
-    return baseTables().stream().anyMatch(t -> t.equalsIgnoreCase(table));
-  }
-
-  /** Human-readable label for the base source in lineage and summaries. */
-  public String baseLabel() {
-    return customSql() ? "自定义 SQL" : String.join("、", baseTables());
-  }
-
-  public Optional<DatasetField> field(String fieldKey) {
-    return fields.stream().filter(f -> f.key().equals(fieldKey)).findFirst();
-  }
-
-  /** The same dataset with other fields. */
-  Dataset withFields(List<DatasetField> next) {
-    return new Dataset(
-        key,
-        name,
-        domain,
-        type,
-        grain,
-        dataSource,
-        baseTable,
-        baseAlias,
-        joins,
-        timeField,
-        freshnessSla,
-        next,
-        baseSql,
-        family);
-  }
-
-  /** The field bound to a dimension in this dataset. */
-  public Optional<DatasetField> fieldForDimension(String dimensionKey) {
-    return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
-  }
-
-  /**
-   * A join from the base table to a lookup table.
-   *
-   * @param table physical table
-   * @param alias alias used in field expressions
-   * @param on join condition between aliased columns, e.g. {@code f.region_code = r.region_code}
-   * @param cardinality cardinality from the base table's side
-   * @param type inner or left; missing means inner, the behaviour of models written before left
-   *     joins existed
-   */
-  public record Join(
-      String table, String alias, String on, Cardinality cardinality, JoinType type) {
-    public Join {
-      type = type == null ? JoinType.INNER : type;
-    }
-
-    /** An inner join. */
-    public Join(String table, String alias, String on, Cardinality cardinality) {
-      this(table, alias, on, cardinality, JoinType.INNER);
-    }
-  }
-
-  /**
-   * A dataset field.
-   *
-   * @param key stable key, unique in the dataset
-   * @param expr column reference {@code alias.column}
-   * @param dataType SQL type name
-   * @param semanticType measure, dimension, time or identifier
-   * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
-   * @param dimension bound dimension key
-   * @param description what the field means
-   * @param inputs 计算字段直接引用的字段键
-   * @param uses table aliases the expression reads; for a plain column, its own alias
-   */
-  public record DatasetField(
-      String key,
-      String expr,
-      String dataType,
-      SemanticType semanticType,
-      int sensitivity,
-      @Nullable String dimension,
-      String description,
-      List<String> uses,
-      List<String> inputs) {
-    public DatasetField(
         String key,
-        String expr,
-        String dataType,
-        SemanticType semanticType,
-        int sensitivity,
-        @Nullable String dimension,
-        String description,
-        List<String> uses) {
-      this(key, expr, dataType, semanticType, sensitivity, dimension, description, uses, List.of());
+        String name,
+        String domain,
+        DatasetType type,
+        String grain,
+        String dataSource,
+        String baseTable,
+        String baseAlias,
+        List<Join> joins,
+        String timeField,
+        String freshnessSla,
+        List<DatasetField> fields,
+        @Nullable String baseSql,
+        @Nullable TableFamily family) {
+
+    public Dataset {
+        baseTable = baseTable == null ? "" : baseTable;
+        joins = io.staffos.common.Copies.list(joins);
+        fields = io.staffos.common.Copies.list(fields);
     }
 
-    private static final java.util.regex.Pattern COLUMN =
-        java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*");
-
-    public DatasetField {
-      inputs = inputs == null ? List.of() : List.copyOf(inputs);
-      uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
+    /** Whether this dataset's base is a custom SQL subquery rather than a physical table. */
+    public boolean customSql() {
+        return baseSql != null && !baseSql.isBlank();
     }
 
-    public DatasetField(
-        String key,
-        String expr,
-        String dataType,
-        SemanticType semanticType,
-        int sensitivity,
-        @Nullable String dimension,
-        String description) {
-      this(key, expr, dataType, semanticType, sensitivity, dimension, description, List.of());
+    /**
+     * The SQL FROM target for the base relation: {@code (baseSql)} or {@code baseTable}.
+     * 底表分段时没有唯一的取数来源，须由编译器按时间范围选择。
+     */
+    public String fromSource() {
+        if (family != null) {
+            throw new IllegalStateException("数据集 " + key + " 的底表按日期分段，不能直接读取主表");
+        }
+        return customSql() ? "(" + baseSql + ")" : baseTable;
     }
 
-    /** The same field without its dimension. */
-    DatasetField unbound() {
-      return new DatasetField(
-          key, expr, dataType, semanticType, sensitivity, null, description, uses, inputs);
+    /** 底表涉及的全部物理表。自定义 SQL 没有可登记的底表，返回空。 */
+    public List<String> baseTables() {
+        if (customSql()) {
+            return List.of();
+        }
+        return family == null ? List.of(baseTable) : family.tables();
     }
 
-    /** Whether the field is an expression over columns rather than one {@code alias.column}. */
-    public boolean calculated() {
-      return !COLUMN.matcher(expr).matches();
+    /** 底表中是否包含这张物理表，不区分大小写。 */
+    public boolean readsBase(String table) {
+        return baseTables().stream().anyMatch(t -> t.equalsIgnoreCase(table));
     }
 
-    /** The first table alias the field reads ({@code ""} when none). */
-    public String alias() {
-      return uses.isEmpty() ? "" : uses.get(0);
+    /** Human-readable label for the base source in lineage and summaries. */
+    public String baseLabel() {
+        return customSql() ? "自定义 SQL" : String.join("、", baseTables());
     }
 
-    private static List<String> prefix(String expr) {
-      int dot = expr.indexOf('.');
-      return dot < 0 ? List.of() : List.of(expr.substring(0, dot));
+    public Optional<DatasetField> field(String fieldKey) {
+        return fields.stream().filter(f -> f.key().equals(fieldKey)).findFirst();
     }
-  }
+
+    /** The same dataset with other fields. */
+    Dataset withFields(List<DatasetField> next) {
+        return new Dataset(
+                key,
+                name,
+                domain,
+                type,
+                grain,
+                dataSource,
+                baseTable,
+                baseAlias,
+                joins,
+                timeField,
+                freshnessSla,
+                next,
+                baseSql,
+                family);
+    }
+
+    /** The field bound to a dimension in this dataset. */
+    public Optional<DatasetField> fieldForDimension(String dimensionKey) {
+        return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
+    }
+
+    /**
+     * A join from the base table to a lookup table.
+     *
+     * @param table physical table
+     * @param alias alias used in field expressions
+     * @param on join condition between aliased columns, e.g. {@code f.region_code = r.region_code}
+     * @param cardinality cardinality from the base table's side
+     * @param type inner or left; missing means inner, the behaviour of models written before left
+     *     joins existed
+     */
+    public record Join(
+            String table, String alias, String on, Cardinality cardinality, JoinType type) {
+        public Join {
+            type = type == null ? JoinType.INNER : type;
+        }
+
+        /** An inner join. */
+        public Join(String table, String alias, String on, Cardinality cardinality) {
+            this(table, alias, on, cardinality, JoinType.INNER);
+        }
+    }
+
+    /**
+     * A dataset field.
+     *
+     * @param key stable key, unique in the dataset
+     * @param expr column reference {@code alias.column}
+     * @param dataType SQL type name
+     * @param semanticType measure, dimension, time or identifier
+     * @param sensitivity 0 public, 1 internal, 2 sensitive, 3 secret
+     * @param dimension bound dimension key
+     * @param description what the field means
+     * @param inputs 计算字段直接引用的字段键
+     * @param uses table aliases the expression reads; for a plain column, its own alias
+     */
+    public record DatasetField(
+            String key,
+            String expr,
+            String dataType,
+            SemanticType semanticType,
+            int sensitivity,
+            @Nullable String dimension,
+            String description,
+            List<String> uses,
+            List<String> inputs) {
+        public DatasetField(
+                String key,
+                String expr,
+                String dataType,
+                SemanticType semanticType,
+                int sensitivity,
+                @Nullable String dimension,
+                String description,
+                List<String> uses) {
+            this(
+                    key,
+                    expr,
+                    dataType,
+                    semanticType,
+                    sensitivity,
+                    dimension,
+                    description,
+                    uses,
+                    List.of());
+        }
+
+        private static final java.util.regex.Pattern COLUMN =
+                java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*");
+
+        public DatasetField {
+            inputs = inputs == null ? List.of() : List.copyOf(inputs);
+            uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
+        }
+
+        public DatasetField(
+                String key,
+                String expr,
+                String dataType,
+                SemanticType semanticType,
+                int sensitivity,
+                @Nullable String dimension,
+                String description) {
+            this(key, expr, dataType, semanticType, sensitivity, dimension, description, List.of());
+        }
+
+        /** The same field without its dimension. */
+        DatasetField unbound() {
+            return new DatasetField(
+                    key,
+                    expr,
+                    dataType,
+                    semanticType,
+                    sensitivity,
+                    null,
+                    description,
+                    uses,
+                    inputs);
+        }
+
+        /** Whether the field is an expression over columns rather than one {@code alias.column}. */
+        public boolean calculated() {
+            return !COLUMN.matcher(expr).matches();
+        }
+
+        /** The first table alias the field reads ({@code ""} when none). */
+        public String alias() {
+            return uses.isEmpty() ? "" : uses.get(0);
+        }
+
+        private static List<String> prefix(String expr) {
+            int dot = expr.indexOf('.');
+            return dot < 0 ? List.of() : List.of(expr.substring(0, dot));
+        }
+    }
 }

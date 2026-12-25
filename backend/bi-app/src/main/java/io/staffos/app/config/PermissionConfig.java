@@ -22,32 +22,32 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class PermissionConfig {
 
-  @Bean
-  PermissionDirectory permissionDirectory(
-      PermissionStore store,
-      Clock clock,
-      @Value("${bi.platform.permission-recheck:PT5S}") Duration recheck) {
-    return new PermissionDirectory(store, clock, recheck);
-  }
+    @Bean
+    PermissionDirectory permissionDirectory(
+            PermissionStore store,
+            Clock clock,
+            @Value("${bi.platform.permission-recheck:PT5S}") Duration recheck) {
+        return new PermissionDirectory(store, clock, recheck);
+    }
 
-  @Bean
-  PermissionService permissionService(
-      PermissionStore store,
-      PermissionDirectory directory,
-      SemanticRepository semantics,
-      UserDirectory users,
-      Clock clock) {
-    return new PermissionService(store, directory, semantics, users, clock);
-  }
+    @Bean
+    PermissionService permissionService(
+            PermissionStore store,
+            PermissionDirectory directory,
+            SemanticRepository semantics,
+            UserDirectory users,
+            Clock clock) {
+        return new PermissionService(store, directory, semantics, users, clock);
+    }
 
-  @Bean
-  PermissionPreview permissionPreview(
-      PermissionService service,
-      PermissionDirectory directory,
-      PermissionEngine engine,
-      SemanticRepository semantics,
-      QueryService queries,
-      ModelingService modeling) {
-    return new PermissionPreview(service, directory, engine, semantics, queries, modeling);
-  }
+    @Bean
+    PermissionPreview permissionPreview(
+            PermissionService service,
+            PermissionDirectory directory,
+            PermissionEngine engine,
+            SemanticRepository semantics,
+            QueryService queries,
+            ModelingService modeling) {
+        return new PermissionPreview(service, directory, engine, semantics, queries, modeling);
+    }
 }

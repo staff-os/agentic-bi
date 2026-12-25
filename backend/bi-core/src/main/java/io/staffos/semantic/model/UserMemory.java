@@ -11,13 +11,13 @@ import java.util.Map;
  * @param preferences e.g. default time grain
  */
 public record UserMemory(
-    String userId, Map<String, String> personalCalibers, Map<String, String> preferences) {
-  public UserMemory {
-    personalCalibers = io.staffos.common.Copies.map(personalCalibers);
-    preferences = io.staffos.common.Copies.map(preferences);
-  }
+        String userId, Map<String, String> personalCalibers, Map<String, String> preferences) {
+    public UserMemory {
+        personalCalibers = io.staffos.common.Copies.map(personalCalibers);
+        preferences = io.staffos.common.Copies.map(preferences);
+    }
 
-  public static UserMemory empty(String userId) {
-    return new UserMemory(userId, Map.of(), Map.of());
-  }
+    public static UserMemory empty(String userId) {
+        return new UserMemory(userId, Map.of(), Map.of());
+    }
 }

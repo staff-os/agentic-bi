@@ -10,19 +10,19 @@ import java.util.List;
  * @param maxAbsChange largest relative change of a query's metric total
  */
 public record ReplayReport(String caliber, List<Row> rows, double maxAbsChange) {
-  /**
-   * One replayed query.
-   *
-   * @param verifiedQuery verified query id
-   * @param question its question
-   * @param before metric total under the current default
-   * @param after metric total under the candidate
-   * @param change relative change
-   */
-  public record Row(
-      String verifiedQuery, String question, double before, double after, double change) {}
+    /**
+     * One replayed query.
+     *
+     * @param verifiedQuery verified query id
+     * @param question its question
+     * @param before metric total under the current default
+     * @param after metric total under the candidate
+     * @param change relative change
+     */
+    public record Row(
+            String verifiedQuery, String question, double before, double after, double change) {}
 
-  public ReplayReport {
-    rows = io.staffos.common.Copies.list(rows);
-  }
+    public ReplayReport {
+        rows = io.staffos.common.Copies.list(rows);
+    }
 }

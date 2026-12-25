@@ -18,59 +18,60 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/models")
 public class ModelController {
-  private final ModelCatalog catalog;
+    private final ModelCatalog catalog;
 
-  public ModelController(ModelCatalog catalog) {
-    this.catalog = catalog;
-  }
+    public ModelController(ModelCatalog catalog) {
+        this.catalog = catalog;
+    }
 
-  @GetMapping("/options")
-  public ModelCatalog.ModelOptions options() {
-    return catalog.options(CurrentScope.get());
-  }
+    @GetMapping("/options")
+    public ModelCatalog.ModelOptions options() {
+        return catalog.options(CurrentScope.get());
+    }
 
-  @GetMapping
-  public ModelCatalog.ModelOverview list() {
-    return catalog.overview(CurrentScope.get());
-  }
+    @GetMapping
+    public ModelCatalog.ModelOverview list() {
+        return catalog.overview(CurrentScope.get());
+    }
 
-  @PostMapping("/test")
-  @Audited("model.test")
-  public Map<String, Long> test(
-      @RequestParam(defaultValue = "") String id, @RequestBody ModelCatalog.ModelDraft draft) {
-    return Map.of("elapsedMs", catalog.test(CurrentScope.get(), id, draft));
-  }
+    @PostMapping("/test")
+    @Audited("model.test")
+    public Map<String, Long> test(
+            @RequestParam(defaultValue = "") String id,
+            @RequestBody ModelCatalog.ModelDraft draft) {
+        return Map.of("elapsedMs", catalog.test(CurrentScope.get(), id, draft));
+    }
 
-  @PostMapping
-  @Audited("model.create")
-  public ModelCatalog.ModelOverview create(
-      @RequestParam long revision, @RequestBody ModelCatalog.ModelDraft draft) {
-    catalog.upsert(CurrentScope.get(), "", revision, draft);
-    return list();
-  }
+    @PostMapping
+    @Audited("model.create")
+    public ModelCatalog.ModelOverview create(
+            @RequestParam long revision, @RequestBody ModelCatalog.ModelDraft draft) {
+        catalog.upsert(CurrentScope.get(), "", revision, draft);
+        return list();
+    }
 
-  @PutMapping("/{id}")
-  @Audited("model.update")
-  public ModelCatalog.ModelOverview update(
-      @PathVariable String id,
-      @RequestParam long revision,
-      @RequestBody ModelCatalog.ModelDraft draft) {
-    catalog.upsert(CurrentScope.get(), id, revision, draft);
-    return list();
-  }
+    @PutMapping("/{id}")
+    @Audited("model.update")
+    public ModelCatalog.ModelOverview update(
+            @PathVariable String id,
+            @RequestParam long revision,
+            @RequestBody ModelCatalog.ModelDraft draft) {
+        catalog.upsert(CurrentScope.get(), id, revision, draft);
+        return list();
+    }
 
-  @PutMapping("/routing")
-  @Audited("model.routing")
-  public ModelCatalog.ModelOverview route(
-      @RequestParam long revision, @RequestBody ModelCatalog.ModelRouting routing) {
-    catalog.route(CurrentScope.get(), revision, routing);
-    return list();
-  }
+    @PutMapping("/routing")
+    @Audited("model.routing")
+    public ModelCatalog.ModelOverview route(
+            @RequestParam long revision, @RequestBody ModelCatalog.ModelRouting routing) {
+        catalog.route(CurrentScope.get(), revision, routing);
+        return list();
+    }
 
-  @DeleteMapping("/{id}")
-  @Audited("model.delete")
-  public ModelCatalog.ModelOverview remove(@PathVariable String id, @RequestParam long revision) {
-    catalog.delete(CurrentScope.get(), id, revision);
-    return list();
-  }
+    @DeleteMapping("/{id}")
+    @Audited("model.delete")
+    public ModelCatalog.ModelOverview remove(@PathVariable String id, @RequestParam long revision) {
+        catalog.delete(CurrentScope.get(), id, revision);
+        return list();
+    }
 }

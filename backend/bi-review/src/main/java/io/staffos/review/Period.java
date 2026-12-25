@@ -9,8 +9,8 @@ import java.time.LocalDate;
  * @param end last day
  */
 public record Period(LocalDate start, LocalDate end) {
-  @Override
-  public String toString() {
-    return start + " ~ " + end;
-  }
+    @Override
+    public String toString() {
+        return start + " ~ " + end;
+    }
 }

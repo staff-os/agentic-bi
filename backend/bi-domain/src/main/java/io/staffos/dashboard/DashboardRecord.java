@@ -22,91 +22,91 @@ import org.jspecify.annotations.Nullable;
  * @param version optimistic lock version
  */
 public record DashboardRecord(
-    String id,
-    String tenant,
-    String owner,
-    Visibility visibility,
-    DashboardSpec draft,
-    @Nullable DashboardSpec published,
-    int publishedVersion,
-    @Nullable Instant publishedAt,
-    @Nullable String publishedBy,
-    Status status,
-    Instant createdAt,
-    String updatedBy,
-    Instant updatedAt,
-    long version) {
+        String id,
+        String tenant,
+        String owner,
+        Visibility visibility,
+        DashboardSpec draft,
+        @Nullable DashboardSpec published,
+        int publishedVersion,
+        @Nullable Instant publishedAt,
+        @Nullable String publishedBy,
+        Status status,
+        Instant createdAt,
+        String updatedBy,
+        Instant updatedAt,
+        long version) {
 
-  /** Who may view the published version besides the owner and admins. */
-  public enum Visibility {
-    PRIVATE,
-    TENANT
-  }
+    /** Who may view the published version besides the owner and admins. */
+    public enum Visibility {
+        PRIVATE,
+        TENANT
+    }
 
-  /** Lifecycle. */
-  public enum Status {
-    DRAFT,
-    PUBLISHED,
-    CHANGED
-  }
+    /** Lifecycle. */
+    public enum Status {
+        DRAFT,
+        PUBLISHED,
+        CHANGED
+    }
 
-  /** The version viewers see: the published one, or the draft before the first publish. */
-  public DashboardSpec visible() {
-    DashboardSpec p = published;
-    return p != null ? p : draft;
-  }
+    /** The version viewers see: the published one, or the draft before the first publish. */
+    public DashboardSpec visible() {
+        DashboardSpec p = published;
+        return p != null ? p : draft;
+    }
 
-  public DashboardRecord withDraft(DashboardSpec next, String by, Instant at) {
-    return new DashboardRecord(
-        id,
-        tenant,
-        owner,
-        visibility,
-        next,
-        published,
-        publishedVersion,
-        publishedAt,
-        publishedBy,
-        published == null ? Status.DRAFT : Status.CHANGED,
-        createdAt,
-        by,
-        at,
-        version);
-  }
+    public DashboardRecord withDraft(DashboardSpec next, String by, Instant at) {
+        return new DashboardRecord(
+                id,
+                tenant,
+                owner,
+                visibility,
+                next,
+                published,
+                publishedVersion,
+                publishedAt,
+                publishedBy,
+                published == null ? Status.DRAFT : Status.CHANGED,
+                createdAt,
+                by,
+                at,
+                version);
+    }
 
-  public DashboardRecord withPublished(String by, Instant at) {
-    return new DashboardRecord(
-        id,
-        tenant,
-        owner,
-        visibility,
-        draft,
-        draft,
-        publishedVersion + 1,
-        at,
-        by,
-        Status.PUBLISHED,
-        createdAt,
-        by,
-        at,
-        version);
-  }
+    public DashboardRecord withPublished(String by, Instant at) {
+        return new DashboardRecord(
+                id,
+                tenant,
+                owner,
+                visibility,
+                draft,
+                draft,
+                publishedVersion + 1,
+                at,
+                by,
+                Status.PUBLISHED,
+                createdAt,
+                by,
+                at,
+                version);
+    }
 
-  public DashboardRecord withVisibility(Visibility v, String by, Instant at) {
-    return new DashboardRecord(
-        id,
-        tenant,
-        owner,
-        v,
-        draft,
-        published,
-        publishedVersion,
-        publishedAt,
-        publishedBy,
-        status,
-        createdAt,
-        by,
-        at,
-        version);
-  }
+    public DashboardRecord withVisibility(Visibility v, String by, Instant at) {
+        return new DashboardRecord(
+                id,
+                tenant,
+                owner,
+                v,
+                draft,
+                published,
+                publishedVersion,
+                publishedAt,
+                publishedBy,
+                status,
+                createdAt,
+                by,
+                at,
+                version);
+    }
 }

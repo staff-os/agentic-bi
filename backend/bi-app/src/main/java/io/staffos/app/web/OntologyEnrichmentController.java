@@ -19,37 +19,38 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/semantic")
 public class OntologyEnrichmentController {
-  private final OntologyEnrichmentService enrichment;
+    private final OntologyEnrichmentService enrichment;
 
-  public OntologyEnrichmentController(OntologyEnrichmentService enrichment) {
-    this.enrichment = enrichment;
-  }
+    public OntologyEnrichmentController(OntologyEnrichmentService enrichment) {
+        this.enrichment = enrichment;
+    }
 
-  @PostMapping("/query-differences")
-  @Audited("semantic.record-query-diff")
-  public DifferenceSummary recordQueryDifference(
-      @RequestBody OntologyEnrichmentService.QueryDifferenceRequest request) {
-    Scope scope = CurrentScope.get();
-    return enrichment.recordQueryDifference(scope, request);
-  }
+    @PostMapping("/query-differences")
+    @Audited("semantic.record-query-diff")
+    public DifferenceSummary recordQueryDifference(
+            @RequestBody OntologyEnrichmentService.QueryDifferenceRequest request) {
+        Scope scope = CurrentScope.get();
+        return enrichment.recordQueryDifference(scope, request);
+    }
 
-  @GetMapping("/query-differences")
-  public List<OntologyEnrichmentService.DifferenceItem> listQueryDifferences(
-      @RequestParam(defaultValue = "90") int days, @RequestParam(defaultValue = "30") int limit) {
-    Scope scope = CurrentScope.get();
-    return enrichment.listDifferencePatterns(scope, days, limit);
-  }
+    @GetMapping("/query-differences")
+    public List<OntologyEnrichmentService.DifferenceItem> listQueryDifferences(
+            @RequestParam(defaultValue = "90") int days,
+            @RequestParam(defaultValue = "30") int limit) {
+        Scope scope = CurrentScope.get();
+        return enrichment.listDifferencePatterns(scope, days, limit);
+    }
 
-  @PostMapping("/query-differences/review")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  @Audited("semantic.review-query-diff")
-  public void reviewQueryDifference(
-      @RequestBody OntologyEnrichmentService.DifferenceReviewRequest request) {
-    enrichment.reviewDifference(CurrentScope.get(), request);
-  }
+    @PostMapping("/query-differences/review")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Audited("semantic.review-query-diff")
+    public void reviewQueryDifference(
+            @RequestBody OntologyEnrichmentService.DifferenceReviewRequest request) {
+        enrichment.reviewDifference(CurrentScope.get(), request);
+    }
 
-  @GetMapping("/query-differences/reviews")
-  public List<OntologyEnrichmentService.DifferenceReview> listQueryDifferenceReviews() {
-    return enrichment.listDifferenceReviews(CurrentScope.get());
-  }
+    @GetMapping("/query-differences/reviews")
+    public List<OntologyEnrichmentService.DifferenceReview> listQueryDifferenceReviews() {
+        return enrichment.listDifferenceReviews(CurrentScope.get());
+    }
 }

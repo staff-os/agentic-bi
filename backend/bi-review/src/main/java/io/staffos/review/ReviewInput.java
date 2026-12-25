@@ -15,16 +15,16 @@ import org.jspecify.annotations.Nullable;
  * @param causes 写成主要原因的事件
  */
 public record ReviewInput(
-    AnalysisReport report,
-    @Nullable Period asked,
-    Map<String, List<String>> fixed,
-    List<Shape> shapes,
-    List<Evidence> supporting,
-    List<Cause> causes) {
-  public ReviewInput {
-    fixed = io.staffos.common.Copies.map(fixed);
-    shapes = io.staffos.common.Copies.list(shapes);
-    supporting = io.staffos.common.Copies.list(supporting);
-    causes = io.staffos.common.Copies.list(causes);
-  }
+        AnalysisReport report,
+        @Nullable Period asked,
+        Map<String, List<String>> fixed,
+        List<Shape> shapes,
+        List<Evidence> supporting,
+        List<Cause> causes) {
+    public ReviewInput {
+        fixed = io.staffos.common.Copies.map(fixed);
+        shapes = io.staffos.common.Copies.list(shapes);
+        supporting = io.staffos.common.Copies.list(supporting);
+        causes = io.staffos.common.Copies.list(causes);
+    }
 }

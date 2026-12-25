@@ -24,406 +24,429 @@ import org.jspecify.annotations.Nullable;
  * show a number for another question, so the user is asked instead.
  */
 final class Unsupported {
-  private static final Pattern BY =
-      Pattern.compile("按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|拆|分|统计|汇总|展示|对比|查看|[，,。？?！!\\s]|$)");
+    private static final Pattern BY =
+            Pattern.compile(
+                    "按照?(\\p{IsHan}{2,8}?)(?:维度)?来?(?=看|拆|分|统计|汇总|展示|对比|查看|[，,。？?！!\\s]|$)");
 
-  /** Words after 按 or 各 that do not name a dimension. */
-  private static final Pattern NOT_A_GROUP =
-      Pattern.compile(
-          "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
+    /** Words after 按 or 各 that do not name a dimension. */
+    private static final Pattern NOT_A_GROUP =
+            Pattern.compile(
+                    "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
 
-  /** A limit in a yes-or-no question needs no filter: the figure answers it. */
-  private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
+    /** A limit in a yes-or-no question needs no filter: the figure answers it. */
+    private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
 
-  /** What taking a condition out leaves behind. */
-  private static final String DANGLING =
-      "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
+    /** What taking a condition out leaves behind. */
+    private static final String DANGLING =
+            "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
 
-  private static final int MAX_OPTIONS = 4;
+    private static final int MAX_OPTIONS = 4;
 
-  private Unsupported() {}
+    private Unsupported() {}
 
-  /**
-   * One message and what was recognized in it.
-   *
-   * @param question the message
-   * @param plain the message with metric names blanked out, as long as the message
-   * @param unread the message with everything recognized blanked out, as long as the message
-   * @param hits the names recognized
-   * @param metrics the metrics asked for, or the previous answer's for a follow-up
-   * @param conditions exclusions and limits
-   * @param range the period the answer would cover
-   * @param compare the comparison the answer would make, or null
-   * @param calc what the message asks to calculate
-   * @param lists whether the answer lists groups or periods, so that a limit can apply
-   * @param followUp whether the message changes the previous answer
-   */
-  record Asked(
-      String question,
-      String plain,
-      String unread,
-      List<Hit> hits,
-      List<String> metrics,
-      Conditions conditions,
-      TimePhrases.@Nullable Range range,
-      @Nullable String compare,
-      Calculations.Said calc,
-      boolean lists,
-      boolean followUp,
-      Day today) {}
+    /**
+     * One message and what was recognized in it.
+     *
+     * @param question the message
+     * @param plain the message with metric names blanked out, as long as the message
+     * @param unread the message with everything recognized blanked out, as long as the message
+     * @param hits the names recognized
+     * @param metrics the metrics asked for, or the previous answer's for a follow-up
+     * @param conditions exclusions and limits
+     * @param range the period the answer would cover
+     * @param compare the comparison the answer would make, or null
+     * @param calc what the message asks to calculate
+     * @param lists whether the answer lists groups or periods, so that a limit can apply
+     * @param followUp whether the message changes the previous answer
+     */
+    record Asked(
+            String question,
+            String plain,
+            String unread,
+            List<Hit> hits,
+            List<String> metrics,
+            Conditions conditions,
+            TimePhrases.@Nullable Range range,
+            @Nullable String compare,
+            Calculations.Said calc,
+            boolean lists,
+            boolean followUp,
+            Day today) {}
 
-  /** The question to ask about the first such condition, or null when there is none. */
-  static ParseOutcome.@Nullable Clarify find(Asked a, SemanticModel model, Scope scope) {
-    Arithmetic sum = Arithmetic.find(a.question(), a.plain());
-    if (sum != null) {
-      return questions("还不能直接计算「" + sum.said() + "」，可以先看原始数值：", a, List.of(sum.listed()));
+    /** The question to ask about the first such condition, or null when there is none. */
+    static ParseOutcome.@Nullable Clarify find(Asked a, SemanticModel model, Scope scope) {
+        Arithmetic sum = Arithmetic.find(a.question(), a.plain());
+        if (sum != null) {
+            return questions("还不能直接计算「" + sum.said() + "」，可以先看原始数值：", a, List.of(sum.listed()));
+        }
+        ParseOutcome.Clarify time =
+                Leftover.leftOut(a.question(), a.unread()) != null
+                        ? unread(a, model, scope)
+                        : time(a);
+        if (time != null) {
+            return time;
+        }
+        ParseOutcome.Clarify limit = limit(a);
+        if (limit != null) {
+            return limit;
+        }
+        ParseOutcome.Clarify share = shareChange(a);
+        if (share != null) {
+            return share;
+        }
+        ParseOutcome.Clarify group = group(a.question(), a.hits(), a.metrics(), model, scope);
+        if (group != null) {
+            return group;
+        }
+        ParseOutcome.Clarify computed = computed(a);
+        return computed != null ? computed : unread(a, model, scope);
     }
-    ParseOutcome.Clarify time =
-        Leftover.leftOut(a.question(), a.unread()) != null ? unread(a, model, scope) : time(a);
-    if (time != null) {
-      return time;
-    }
-    ParseOutcome.Clarify limit = limit(a);
-    if (limit != null) {
-      return limit;
-    }
-    ParseOutcome.Clarify share = shareChange(a);
-    if (share != null) {
-      return share;
-    }
-    ParseOutcome.Clarify group = group(a.question(), a.hits(), a.metrics(), model, scope);
-    if (group != null) {
-      return group;
-    }
-    ParseOutcome.Clarify computed = computed(a);
-    return computed != null ? computed : unread(a, model, scope);
-  }
 
-  /** Whether a model's query states what the rules could not, so its answer may be shown. */
-  static boolean stated(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
-    Conditions c = a.conditions();
-    // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
-    if (Arithmetic.find(a.question(), a.plain()) != null
-        || c.unclear() != null
-        || (a.compare() == null && c.ofChange())) {
-      return false;
+    /** Whether a model's query states what the rules could not, so its answer may be shown. */
+    static boolean stated(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
+        Conditions c = a.conditions();
+        // 变化的对照期和含糊的阈值必须由用户确认，模型能生成合法查询并不代表用户选定了环比。
+        if (Arithmetic.find(a.question(), a.plain()) != null
+                || c.unclear() != null
+                || (a.compare() == null && c.ofChange())) {
+            return false;
+        }
+        var range = TimePhrases.Range.of(f);
+        boolean timed =
+                time(a) != null
+                        ? f.dates() != null
+                        : a.range() == null || range != null && a.range().samePeriod(range);
+        boolean compared =
+                TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null
+                        && Objects.equals(a.compare(), f.compare());
+        return timed
+                && compared
+                && (c.limit() == null || !f.thresholds().isEmpty())
+                && unknownGroup(a.question(), a.hits()) == null
+                && explained(a, f, model, scope)
+                && Leftover.computed(a.unread(), a.compare() != null) == null
+                && Objects.equals(a.calc().calc(), f.calc());
     }
-    var range = TimePhrases.Range.of(f);
-    boolean timed =
-        time(a) != null
-            ? f.dates() != null
-            : a.range() == null || range != null && a.range().samePeriod(range);
-    boolean compared =
-        TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null
-            && Objects.equals(a.compare(), f.compare());
-    return timed
-        && compared
-        && (c.limit() == null || !f.thresholds().isEmpty())
-        && unknownGroup(a.question(), a.hits()) == null
-        && explained(a, f, model, scope)
-        && Leftover.computed(a.unread(), a.compare() != null) == null
-        && Objects.equals(a.calc().calc(), f.calc());
-  }
 
-  /** 计量冲突和未知词不能靠增加指标或任意筛选消除。 */
-  private static boolean explained(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
-    List<Leftover.Word> unmet = MetricRequirements.unmet(a, model, f.metrics());
-    var excluded = new LinkedHashMap<>(a.conditions().excluded());
-    for (Leftover.Word word : unmet) {
-      if (word.target() != null) {
-        return false;
-      }
-      if (word.text().equals("线上")) {
-        // 只接受目录中实际存在的反向取值，不能用新增的大区等筛选替代。
-        var channels =
-            model.dimensions().stream()
+    /** 计量冲突和未知词不能靠增加指标或任意筛选消除。 */
+    private static boolean explained(Asked a, QuestionFrame f, SemanticModel model, Scope scope) {
+        List<Leftover.Word> unmet = MetricRequirements.unmet(a, model, f.metrics());
+        var excluded = new LinkedHashMap<>(a.conditions().excluded());
+        for (Leftover.Word word : unmet) {
+            if (word.target() != null) {
+                return false;
+            }
+            if (word.text().equals("线上")) {
+                // 只接受目录中实际存在的反向取值，不能用新增的大区等筛选替代。
+                var channels =
+                        model.dimensions().stream()
+                                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                                .filter(d ->
+                                        d.name().equals("渠道")
+                                                && d.values().stream()
+                                                        .anyMatch(v -> v.value().equals("线下")))
+                                .map(Dimension::key)
+                                .toList();
+                if (channels.size() != 1
+                        || excluded.putIfAbsent(channels.getFirst(), List.of("线下")) != null) {
+                    return false;
+                }
+            } else if (!a.metrics().isEmpty()
+                    || !MetricRequirements.describes(word, model, f.metrics())) {
+                return false;
+            }
+        }
+        return f.excluded().equals(excluded);
+    }
+
+    // ------------------------------------------------------------------ analysis plans
+
+    /**
+     * Refuses what an analysis plan cannot take over from a question: calculated figures and limits.
+     */
+    static void inPlan(QuestionFrame f) {
+        String calc = f.calc();
+        if (calc != null) {
+            throw new BiException(
+                    ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(calc) + "，请改为指标本身后重试");
+        }
+        if (!f.thresholds().isEmpty() || !f.extra().rows().isEmpty()) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
+        }
+        if (f.extra().days() != null) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能只看工作日或节假日，请去掉这个条件后重试");
+        }
+        Dates dates = f.dates();
+        if (dates != null && dates.holiday() != null && "yoy".equals(f.compare())) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能和去年的同一节日对比，请改为环比后重试");
+        }
+        if (!f.extra().none()) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
+        }
+    }
+
+    // ------------------------------------------------------------------ time
+
+    private static ParseOutcome.@Nullable Clarify time(Asked a) {
+        String phrase = TimePhrases.unsupported(a.plain(), a.today());
+        if (phrase != null) {
+            String ask = "「" + phrase + "」还不能直接查询，";
+            if (phrase.endsWith("节假日") && !a.today().holidays().years().isEmpty()) {
+                return replace(
+                        "「节假日」可以只算法定节假日，也可以包含周末，你想看哪一种？",
+                        phrase,
+                        List.of(
+                                new ParseOutcome.Clarify.Option("法定节假日", "法定节假日"),
+                                new ParseOutcome.Clarify.Option("休息日（含周末）", "休息日")));
+            }
+            // 「上周工作日」去掉后半句仍是完整的时间。
+            return a.range() != null && !a.followUp()
+                    ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))
+                    : times(ask + "请改选时间范围：", phrase);
+        }
+        String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
+        if (compare != null) {
+            return replace(
+                    "季度和年度还不能和上一期比较（「" + compare + "」），可以改看同比：",
+                    compare,
+                    List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
+        }
+        List<String> single = TimePhrases.oneRangeEach(a.plain(), a.question(), a.today());
+        return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
+    }
+
+    private static ParseOutcome.Clarify times(String ask, String phrase) {
+        return replace(
+                ask,
+                phrase,
+                TimePhrases.instead(phrase).stream()
+                        .map(x -> new ParseOutcome.Clarify.Option(x, x))
+                        .toList());
+    }
+
+    // ------------------------------------------------------------------ limits
+
+    private static ParseOutcome.@Nullable Clarify limit(Asked a) {
+        String words = a.conditions().limit();
+        if (words == null) {
+            return null;
+        }
+        if (!a.lists()) {
+            return YES_NO.matcher(a.question()).find()
+                    ? null
+                    : questions(
+                            "「" + words + "」需要和分组一起使用，例如“各省份”。可以先看全部：",
+                            a,
+                            List.of(a.question().replace(words, "")));
+        }
+        String unclear = a.conditions().unclear();
+        if (unclear != null) {
+            String instead = a.conditions().instead();
+            return instead != null
+                    ? replace(
+                            "比率的变化按百分点计算，「" + unclear + "」可以改为：",
+                            unclear,
+                            List.of(new ParseOutcome.Clarify.Option(instead, instead)))
+                    : questions(
+                            "还不能按「" + unclear + "」筛选或排序，可以先看全部：",
+                            a,
+                            List.of(without(a.question(), unclear)));
+        }
+        if (!a.conditions().ofChange() || a.compare() != null) {
+            return null;
+        }
+        List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
+        if (TimePhrases.previous(a.range(), a.today()) != null) {
+            against.add(new ParseOutcome.Clarify.Option("环比" + words, "环比" + words));
+        }
+        against.add(new ParseOutcome.Clarify.Option("同比" + words, "同比" + words));
+        return replace("「" + words + "」要和哪一期比较？", words, against);
+    }
+
+    /** 「占比的变化」没说和哪一期比。带趋势时逐期列出占比，本身就能看到变化。 */
+    private static ParseOutcome.@Nullable Clarify shareChange(Asked a) {
+        // 占比在 plain 里已经抹掉，从原句里找。
+        String words = a.calc().shareChange() ? Calculations.shareChange(a.question()) : null;
+        if (words == null
+                || a.compare() != null
+                || TimePhrases.grain(a.plain(), a.range()) != null) {
+            return null;
+        }
+        List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
+        if (TimePhrases.previous(a.range(), a.today()) != null) {
+            against.add(new ParseOutcome.Clarify.Option("占比环比", "占比环比"));
+        }
+        against.add(new ParseOutcome.Clarify.Option("占比同比", "占比同比"));
+        return replace("「" + words.strip() + "」要和哪一期比较？", words, against);
+    }
+
+    /** The question without a limit; 环比下降最多 leaves 环比, which can still be shown. */
+    private static String without(String question, String limit) {
+        boolean other = question.contains("环比") && question.contains("同比");
+        String kept = !other && limit.matches("(?:环比|同比).+") ? limit.substring(0, 2) : "";
+        return question.replaceFirst(
+                Pattern.quote(limit) + "(?:并且|而且|同时|且|但是?)?", Matcher.quoteReplacement(kept));
+    }
+
+    // ------------------------------------------------------------------ unread words
+
+    private static ParseOutcome.@Nullable Clarify computed(Asked a) {
+        String word = Leftover.computed(a.unread(), a.compare() != null);
+        if (word == null) {
+            return null;
+        }
+        if (Leftover.rate(word)) {
+            return replace(
+                    "「" + word + "」要和哪一期比较？",
+                    word,
+                    List.of(
+                            new ParseOutcome.Clarify.Option("环比", "环比"),
+                            new ParseOutcome.Clarify.Option("同比", "同比")));
+        }
+        return questions(
+                "还不能直接计算「" + word + "」，可以先看原始数值：", a, List.of(a.question().replace(word, "")));
+    }
+
+    private static ParseOutcome.@Nullable Clarify unread(
+            Asked a, SemanticModel model, Scope scope) {
+        List<Leftover.Word> words = MetricRequirements.unmet(a, model, a.metrics());
+        if (words.isEmpty()) {
+            return null;
+        }
+        String names =
+                words.stream()
+                        .map(w -> "「" + w.text() + "」")
+                        .distinct()
+                        .collect(Collectors.joining());
+        String problem = MetricRequirements.explain(words, names, model, scope);
+        if (a.followUp()) {
+            List<ParseOutcome.Clarify.Option> splits =
+                    splits(a.metrics(), model, scope).stream()
+                            .map(x ->
+                                    new ParseOutcome.Clarify.Option("按" + x + "拆开", "按" + x + "拆开"))
+                            .toList();
+            if (splits.isEmpty()) {
+                throw new BiException(ErrorCode.INVALID_QUERY, problem + "，请换个说法后重新提问");
+            }
+            return replace(problem + "，请换个说法，或者改为：", a.question(), splits);
+        }
+        String rest = MetricRequirements.without(a.question(), words);
+        return questions(problem + "。可以改问：", a, List.of(rest));
+    }
+
+    private static ParseOutcome.Clarify questions(String ask, Asked a, List<String> questions) {
+        return replace(
+                ask,
+                a.question(),
+                questions.stream()
+                        .map(x -> x.strip().replaceAll(DANGLING, ""))
+                        .map(x -> new ParseOutcome.Clarify.Option(x, x))
+                        .toList());
+    }
+
+    // ------------------------------------------------------------------ groupings
+
+    private static ParseOutcome.@Nullable Clarify group(
+            String question,
+            List<Hit> hits,
+            List<String> metrics,
+            SemanticModel model,
+            Scope scope) {
+        String word = unknownGroup(question, hits);
+        if (word == null) {
+            return null;
+        }
+        var options =
+                splits(metrics, model, scope).stream()
+                        .map(x -> new ParseOutcome.Clarify.Option(x, x))
+                        .toList();
+        if (options.isEmpty()) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "没有识别到「" + word + "」这个维度，请调整后重新提问");
+        }
+        return replace("没有识别到「" + word + "」这个维度，可以换成：", word, options);
+    }
+
+    /** Names of the dimensions every metric can be split by. */
+    private static List<String> splits(List<String> metrics, SemanticModel model, Scope scope) {
+        return splitKeys(metrics, model, scope).stream()
+                .map(d -> FrameText.dimName(model, d))
+                .distinct()
+                .limit(MAX_OPTIONS)
+                .toList();
+    }
+
+    /** The dimensions every metric can be split by. */
+    static List<String> splitKeys(List<String> metrics, SemanticModel model, Scope scope) {
+        var sources =
+                metrics.stream().flatMap(k -> model.datasetsOf(k).stream()).distinct().toList();
+        return model.dimensions().stream()
                 .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
                 .filter(d ->
-                    d.name().equals("渠道")
-                        && d.values().stream().anyMatch(v -> v.value().equals("线下")))
+                        sources.stream()
+                                .allMatch(k ->
+                                        model.dataset(k)
+                                                .flatMap(ds -> ds.fieldForDimension(d.key()))
+                                                .isPresent()))
                 .map(Dimension::key)
                 .toList();
-        if (channels.size() != 1
-            || excluded.putIfAbsent(channels.getFirst(), List.of("线下")) != null) {
-          return false;
-        }
-      } else if (!a.metrics().isEmpty()
-          || !MetricRequirements.describes(word, model, f.metrics())) {
-        return false;
-      }
     }
-    return f.excluded().equals(excluded);
-  }
 
-  // ------------------------------------------------------------------ analysis plans
-
-  /**
-   * Refuses what an analysis plan cannot take over from a question: calculated figures and limits.
-   */
-  static void inPlan(QuestionFrame f) {
-    String calc = f.calc();
-    if (calc != null) {
-      throw new BiException(
-          ErrorCode.INVALID_QUERY, "归因分析还不能分析" + FrameText.calc(calc) + "，请改为指标本身后重试");
-    }
-    if (!f.thresholds().isEmpty() || !f.extra().rows().isEmpty()) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能按指标大小筛选，请去掉这个条件后重试");
-    }
-    if (f.extra().days() != null) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能只看工作日或节假日，请去掉这个条件后重试");
-    }
-    Dates dates = f.dates();
-    if (dates != null && dates.holiday() != null && "yoy".equals(f.compare())) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能和去年的同一节日对比，请改为环比后重试");
-    }
-    if (!f.extra().none()) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
-    }
-  }
-
-  // ------------------------------------------------------------------ time
-
-  private static ParseOutcome.@Nullable Clarify time(Asked a) {
-    String phrase = TimePhrases.unsupported(a.plain(), a.today());
-    if (phrase != null) {
-      String ask = "「" + phrase + "」还不能直接查询，";
-      if (phrase.endsWith("节假日") && !a.today().holidays().years().isEmpty()) {
-        return replace(
-            "「节假日」可以只算法定节假日，也可以包含周末，你想看哪一种？",
-            phrase,
-            List.of(
-                new ParseOutcome.Clarify.Option("法定节假日", "法定节假日"),
-                new ParseOutcome.Clarify.Option("休息日（含周末）", "休息日")));
-      }
-      // 「上周工作日」去掉后半句仍是完整的时间。
-      return a.range() != null && !a.followUp()
-          ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))
-          : times(ask + "请改选时间范围：", phrase);
-    }
-    String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
-    if (compare != null) {
-      return replace(
-          "季度和年度还不能和上一期比较（「" + compare + "」），可以改看同比：",
-          compare,
-          List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
-    }
-    List<String> single = TimePhrases.oneRangeEach(a.plain(), a.question(), a.today());
-    return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
-  }
-
-  private static ParseOutcome.Clarify times(String ask, String phrase) {
-    return replace(
-        ask,
-        phrase,
-        TimePhrases.instead(phrase).stream()
-            .map(x -> new ParseOutcome.Clarify.Option(x, x))
-            .toList());
-  }
-
-  // ------------------------------------------------------------------ limits
-
-  private static ParseOutcome.@Nullable Clarify limit(Asked a) {
-    String words = a.conditions().limit();
-    if (words == null) {
-      return null;
-    }
-    if (!a.lists()) {
-      return YES_NO.matcher(a.question()).find()
-          ? null
-          : questions(
-              "「" + words + "」需要和分组一起使用，例如“各省份”。可以先看全部：",
-              a,
-              List.of(a.question().replace(words, "")));
-    }
-    String unclear = a.conditions().unclear();
-    if (unclear != null) {
-      String instead = a.conditions().instead();
-      return instead != null
-          ? replace(
-              "比率的变化按百分点计算，「" + unclear + "」可以改为：",
-              unclear,
-              List.of(new ParseOutcome.Clarify.Option(instead, instead)))
-          : questions(
-              "还不能按「" + unclear + "」筛选或排序，可以先看全部：", a, List.of(without(a.question(), unclear)));
-    }
-    if (!a.conditions().ofChange() || a.compare() != null) {
-      return null;
-    }
-    List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
-    if (TimePhrases.previous(a.range(), a.today()) != null) {
-      against.add(new ParseOutcome.Clarify.Option("环比" + words, "环比" + words));
-    }
-    against.add(new ParseOutcome.Clarify.Option("同比" + words, "同比" + words));
-    return replace("「" + words + "」要和哪一期比较？", words, against);
-  }
-
-  /** 「占比的变化」没说和哪一期比。带趋势时逐期列出占比，本身就能看到变化。 */
-  private static ParseOutcome.@Nullable Clarify shareChange(Asked a) {
-    // 占比在 plain 里已经抹掉，从原句里找。
-    String words = a.calc().shareChange() ? Calculations.shareChange(a.question()) : null;
-    if (words == null || a.compare() != null || TimePhrases.grain(a.plain(), a.range()) != null) {
-      return null;
-    }
-    List<ParseOutcome.Clarify.Option> against = new ArrayList<>();
-    if (TimePhrases.previous(a.range(), a.today()) != null) {
-      against.add(new ParseOutcome.Clarify.Option("占比环比", "占比环比"));
-    }
-    against.add(new ParseOutcome.Clarify.Option("占比同比", "占比同比"));
-    return replace("「" + words.strip() + "」要和哪一期比较？", words, against);
-  }
-
-  /** The question without a limit; 环比下降最多 leaves 环比, which can still be shown. */
-  private static String without(String question, String limit) {
-    boolean other = question.contains("环比") && question.contains("同比");
-    String kept = !other && limit.matches("(?:环比|同比).+") ? limit.substring(0, 2) : "";
-    return question.replaceFirst(
-        Pattern.quote(limit) + "(?:并且|而且|同时|且|但是?)?", Matcher.quoteReplacement(kept));
-  }
-
-  // ------------------------------------------------------------------ unread words
-
-  private static ParseOutcome.@Nullable Clarify computed(Asked a) {
-    String word = Leftover.computed(a.unread(), a.compare() != null);
-    if (word == null) {
-      return null;
-    }
-    if (Leftover.rate(word)) {
-      return replace(
-          "「" + word + "」要和哪一期比较？",
-          word,
-          List.of(
-              new ParseOutcome.Clarify.Option("环比", "环比"),
-              new ParseOutcome.Clarify.Option("同比", "同比")));
-    }
-    return questions("还不能直接计算「" + word + "」，可以先看原始数值：", a, List.of(a.question().replace(word, "")));
-  }
-
-  private static ParseOutcome.@Nullable Clarify unread(Asked a, SemanticModel model, Scope scope) {
-    List<Leftover.Word> words = MetricRequirements.unmet(a, model, a.metrics());
-    if (words.isEmpty()) {
-      return null;
-    }
-    String names =
-        words.stream().map(w -> "「" + w.text() + "」").distinct().collect(Collectors.joining());
-    String problem = MetricRequirements.explain(words, names, model, scope);
-    if (a.followUp()) {
-      List<ParseOutcome.Clarify.Option> splits =
-          splits(a.metrics(), model, scope).stream()
-              .map(x -> new ParseOutcome.Clarify.Option("按" + x + "拆开", "按" + x + "拆开"))
-              .toList();
-      if (splits.isEmpty()) {
-        throw new BiException(ErrorCode.INVALID_QUERY, problem + "，请换个说法后重新提问");
-      }
-      return replace(problem + "，请换个说法，或者改为：", a.question(), splits);
-    }
-    String rest = MetricRequirements.without(a.question(), words);
-    return questions(problem + "。可以改问：", a, List.of(rest));
-  }
-
-  private static ParseOutcome.Clarify questions(String ask, Asked a, List<String> questions) {
-    return replace(
-        ask,
-        a.question(),
-        questions.stream()
-            .map(x -> x.strip().replaceAll(DANGLING, ""))
-            .map(x -> new ParseOutcome.Clarify.Option(x, x))
-            .toList());
-  }
-
-  // ------------------------------------------------------------------ groupings
-
-  private static ParseOutcome.@Nullable Clarify group(
-      String question, List<Hit> hits, List<String> metrics, SemanticModel model, Scope scope) {
-    String word = unknownGroup(question, hits);
-    if (word == null) {
-      return null;
-    }
-    var options =
-        splits(metrics, model, scope).stream()
-            .map(x -> new ParseOutcome.Clarify.Option(x, x))
-            .toList();
-    if (options.isEmpty()) {
-      throw new BiException(ErrorCode.INVALID_QUERY, "没有识别到「" + word + "」这个维度，请调整后重新提问");
-    }
-    return replace("没有识别到「" + word + "」这个维度，可以换成：", word, options);
-  }
-
-  /** Names of the dimensions every metric can be split by. */
-  private static List<String> splits(List<String> metrics, SemanticModel model, Scope scope) {
-    return splitKeys(metrics, model, scope).stream()
-        .map(d -> FrameText.dimName(model, d))
-        .distinct()
-        .limit(MAX_OPTIONS)
-        .toList();
-  }
-
-  /** The dimensions every metric can be split by. */
-  static List<String> splitKeys(List<String> metrics, SemanticModel model, Scope scope) {
-    var sources = metrics.stream().flatMap(k -> model.datasetsOf(k).stream()).distinct().toList();
-    return model.dimensions().stream()
-        .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-        .filter(d ->
-            sources.stream()
-                .allMatch(
-                    k -> model.dataset(k).flatMap(ds -> ds.fieldForDimension(d.key())).isPresent()))
-        .map(Dimension::key)
-        .toList();
-  }
-
-  private static @Nullable String unknownGroup(String question, List<Hit> hits) {
-    String metrics =
-        hits.stream()
-            .filter(h -> h.kind() == Kind.METRIC)
-            .map(h -> Pattern.quote(h.matchedText()) + "|")
-            .collect(Collectors.joining());
-    Pattern each =
-        Pattern.compile(
-            "(?:各个?|每个|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类]))(\\p{IsHan}{2,8}?)(?="
-                + metrics
-                + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
-            Pattern.CASE_INSENSITIVE);
-    List<String> words = new ArrayList<>();
-    for (Pattern p : List.of(BY, each)) {
-      Matcher m = p.matcher(question);
-      while (m.find()) {
-        // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。
-        if (!insideName(question, hits, m.start(1)) && !insideName(question, hits, m.end(1))) {
-          words.add(m.group(1));
-        }
-      }
-    }
-    return words.stream()
-        .filter(w -> !NOT_A_GROUP.matcher(w).find())
-        // 「超过各省平均」说的是平均值，不是分组。
-        .filter(w -> !w.contains("平均") && !w.contains("均值"))
-        .filter(w ->
-            hits.stream()
-                .noneMatch(h ->
-                    w.contains(h.matchedText())
-                        // 「各门店」里的门店是渠道的一个取值，不是分组。
-                        && !(h.kind() == Kind.DIMENSION_VALUE && w.equals(h.matchedText()))))
-        .min(Comparator.comparingInt(question::indexOf))
-        .orElse(null);
-  }
-
-  /** 这个位置是否落在一个已识别的维度或取值中间。 */
-  private static boolean insideName(String question, List<Hit> hits, int at) {
-    String q = question.toLowerCase(java.util.Locale.ROOT);
-    return hits.stream()
-        .filter(h -> h.kind() != Kind.METRIC)
-        .map(h -> h.matchedText().toLowerCase(java.util.Locale.ROOT))
-        .anyMatch(name -> {
-          for (int i = q.indexOf(name); i >= 0; i = q.indexOf(name, i + 1)) {
-            if (i < at && at < i + name.length()) {
-              return true;
+    private static @Nullable String unknownGroup(String question, List<Hit> hits) {
+        String metrics =
+                hits.stream()
+                        .filter(h -> h.kind() == Kind.METRIC)
+                        .map(h -> Pattern.quote(h.matchedText()) + "|")
+                        .collect(Collectors.joining());
+        Pattern each =
+                Pattern.compile(
+                        "(?:各个?|每个|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类]))(\\p{IsHan}{2,8}?)(?="
+                                + metrics
+                                + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
+                        Pattern.CASE_INSENSITIVE);
+        List<String> words = new ArrayList<>();
+        for (Pattern p : List.of(BY, each)) {
+            Matcher m = p.matcher(question);
+            while (m.find()) {
+                // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。
+                if (!insideName(question, hits, m.start(1))
+                        && !insideName(question, hits, m.end(1))) {
+                    words.add(m.group(1));
+                }
             }
-          }
-          return false;
-        });
-  }
+        }
+        return words.stream()
+                .filter(w -> !NOT_A_GROUP.matcher(w).find())
+                // 「超过各省平均」说的是平均值，不是分组。
+                .filter(w -> !w.contains("平均") && !w.contains("均值"))
+                .filter(w ->
+                        hits.stream()
+                                .noneMatch(h ->
+                                        w.contains(h.matchedText())
+                                                // 「各门店」里的门店是渠道的一个取值，不是分组。
+                                                && !(h.kind() == Kind.DIMENSION_VALUE
+                                                        && w.equals(h.matchedText()))))
+                .min(Comparator.comparingInt(question::indexOf))
+                .orElse(null);
+    }
 
-  private static ParseOutcome.Clarify replace(
-      String ask, String text, List<ParseOutcome.Clarify.Option> options) {
-    return new ParseOutcome.Clarify(ask, "replace", text, options, true);
-  }
+    /** 这个位置是否落在一个已识别的维度或取值中间。 */
+    private static boolean insideName(String question, List<Hit> hits, int at) {
+        String q = question.toLowerCase(java.util.Locale.ROOT);
+        return hits.stream()
+                .filter(h -> h.kind() != Kind.METRIC)
+                .map(h -> h.matchedText().toLowerCase(java.util.Locale.ROOT))
+                .anyMatch(name -> {
+                    for (int i = q.indexOf(name); i >= 0; i = q.indexOf(name, i + 1)) {
+                        if (i < at && at < i + name.length()) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+    }
+
+    private static ParseOutcome.Clarify replace(
+            String ask, String text, List<ParseOutcome.Clarify.Option> options) {
+        return new ParseOutcome.Clarify(ask, "replace", text, options, true);
+    }
 }

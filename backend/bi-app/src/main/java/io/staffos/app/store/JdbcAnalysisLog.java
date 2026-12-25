@@ -13,65 +13,65 @@ import org.springframework.stereotype.Component;
 /** Automatic analyses of alerts in the metadata database. */
 @Component
 public class JdbcAnalysisLog implements AnalysisLog {
-  private static final String ONE = " WHERE tenant = ? AND user_id = ? AND finding = ?";
+    private static final String ONE = " WHERE tenant = ? AND user_id = ? AND finding = ?";
 
-  private final JdbcClient jdbc;
+    private final JdbcClient jdbc;
 
-  public JdbcAnalysisLog(JdbcClient jdbc) {
-    this.jdbc = jdbc;
-  }
-
-  @Override
-  public Optional<Entry> find(String tenant, String user, String finding) {
-    return jdbc.sql("SELECT result FROM alert_analysis" + ONE)
-        .params(tenant, user, finding)
-        .query((rs, row) -> new Entry(rs.getString("result")))
-        .optional();
-  }
-
-  @Override
-  public boolean begin(
-      String tenant, String user, String finding, LocalDate day, Instant at, int limit) {
-    try {
-      jdbc.sql(
-              "INSERT INTO alert_analysis (tenant, user_id, finding, made_on, created_at)"
-                  + " VALUES (?, ?, ?, ?, ?)")
-          .params(tenant, user, finding, Date.valueOf(day), Timestamp.from(at))
-          .update();
-    } catch (DuplicateKeyException e) {
-      return false;
+    public JdbcAnalysisLog(JdbcClient jdbc) {
+        this.jdbc = jdbc;
     }
-    // 先占位再计数，同时检查的两条规则不会一起越过上限。
-    int today =
-        jdbc.sql(
-                "SELECT COUNT(*) FROM alert_analysis"
-                    + " WHERE tenant = ? AND user_id = ? AND made_on = ?")
-            .params(tenant, user, Date.valueOf(day))
-            .query(Integer.class)
-            .single();
-    if (today > limit) {
-      drop(tenant, user, finding);
-      return false;
+
+    @Override
+    public Optional<Entry> find(String tenant, String user, String finding) {
+        return jdbc.sql("SELECT result FROM alert_analysis" + ONE)
+                .params(tenant, user, finding)
+                .query((rs, row) -> new Entry(rs.getString("result")))
+                .optional();
     }
-    return true;
-  }
 
-  @Override
-  public void finish(String tenant, String user, String finding, String text) {
-    jdbc.sql("UPDATE alert_analysis SET result = ?" + ONE)
-        .params(text, tenant, user, finding)
-        .update();
-  }
+    @Override
+    public boolean begin(
+            String tenant, String user, String finding, LocalDate day, Instant at, int limit) {
+        try {
+            jdbc.sql(
+                            "INSERT INTO alert_analysis (tenant, user_id, finding, made_on,"
+                                    + " created_at) VALUES (?, ?, ?, ?, ?)")
+                    .params(tenant, user, finding, Date.valueOf(day), Timestamp.from(at))
+                    .update();
+        } catch (DuplicateKeyException e) {
+            return false;
+        }
+        // 先占位再计数，同时检查的两条规则不会一起越过上限。
+        int today =
+                jdbc.sql(
+                                "SELECT COUNT(*) FROM alert_analysis"
+                                        + " WHERE tenant = ? AND user_id = ? AND made_on = ?")
+                        .params(tenant, user, Date.valueOf(day))
+                        .query(Integer.class)
+                        .single();
+        if (today > limit) {
+            drop(tenant, user, finding);
+            return false;
+        }
+        return true;
+    }
 
-  @Override
-  public void drop(String tenant, String user, String finding) {
-    jdbc.sql("DELETE FROM alert_analysis" + ONE).params(tenant, user, finding).update();
-  }
+    @Override
+    public void finish(String tenant, String user, String finding, String text) {
+        jdbc.sql("UPDATE alert_analysis SET result = ?" + ONE)
+                .params(text, tenant, user, finding)
+                .update();
+    }
 
-  @Override
-  public void purge(Instant before) {
-    jdbc.sql("DELETE FROM alert_analysis WHERE created_at < ?")
-        .param(Timestamp.from(before))
-        .update();
-  }
+    @Override
+    public void drop(String tenant, String user, String finding) {
+        jdbc.sql("DELETE FROM alert_analysis" + ONE).params(tenant, user, finding).update();
+    }
+
+    @Override
+    public void purge(Instant before) {
+        jdbc.sql("DELETE FROM alert_analysis WHERE created_at < ?")
+                .param(Timestamp.from(before))
+                .update();
+    }
 }

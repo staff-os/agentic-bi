@@ -13,8 +13,8 @@ import java.time.Instant;
  * @param extractedAt UTC timestamp when the rule was extracted
  */
 public record RuleProvenance(
-    String sourceType,
-    String sourceReference,
-    String sourceSqlHash,
-    String nodeFingerprint,
-    Instant extractedAt) {}
+        String sourceType,
+        String sourceReference,
+        String sourceSqlHash,
+        String nodeFingerprint,
+        Instant extractedAt) {}

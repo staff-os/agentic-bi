@@ -12,16 +12,16 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile({"dev", "e2e"})
 public class DemoDirectory implements ApplicationRunner {
-  private final UserDirectory directory;
-  private final Clock clock;
+    private final UserDirectory directory;
+    private final Clock clock;
 
-  public DemoDirectory(UserDirectory directory, Clock clock) {
-    this.directory = directory;
-    this.clock = clock;
-  }
+    public DemoDirectory(UserDirectory directory, Clock clock) {
+        this.directory = directory;
+        this.clock = clock;
+    }
 
-  @Override
-  public void run(ApplicationArguments args) {
-    DevTokenController.profiles(clock.instant()).forEach(directory::record);
-  }
+    @Override
+    public void run(ApplicationArguments args) {
+        DevTokenController.profiles(clock.instant()).forEach(directory::record);
+    }
 }

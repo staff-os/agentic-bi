@@ -17,41 +17,41 @@ import org.jspecify.annotations.Nullable;
  * @param createdAt when it ran
  */
 public record MonitorRun(
-    String id,
-    String itemId,
-    Instant firedAt,
-    boolean manual,
-    Status status,
-    String summary,
-    List<RecipientResult> recipients,
-    Instant createdAt) {
+        String id,
+        String itemId,
+        Instant firedAt,
+        boolean manual,
+        Status status,
+        String summary,
+        List<RecipientResult> recipients,
+        Instant createdAt) {
 
-  public MonitorRun {
-    recipients = List.copyOf(recipients);
-  }
+    public MonitorRun {
+        recipients = List.copyOf(recipients);
+    }
 
-  /** Run outcomes. */
-  public enum Status {
-    /** Every recipient got the digest. */
-    SENT,
-    /** Nobody got anything and nothing failed (no data, no permission). */
-    SKIPPED,
-    /** Some recipients got it, some failed. */
-    PARTIAL,
-    /** It could not run, or every recipient failed. */
-    FAILED,
-    /** An alert fired for at least one recipient. */
-    TRIGGERED,
-    /** An alert ran and nothing crossed the condition. */
-    QUIET
-  }
+    /** Run outcomes. */
+    public enum Status {
+        /** Every recipient got the digest. */
+        SENT,
+        /** Nobody got anything and nothing failed (no data, no permission). */
+        SKIPPED,
+        /** Some recipients got it, some failed. */
+        PARTIAL,
+        /** It could not run, or every recipient failed. */
+        FAILED,
+        /** An alert fired for at least one recipient. */
+        TRIGGERED,
+        /** An alert ran and nothing crossed the condition. */
+        QUIET
+    }
 
-  /**
-   * What one recipient got.
-   *
-   * @param user user id
-   * @param status sent, skipped, failed, triggered or quiet
-   * @param note details, e.g. why it was skipped or which values fired
-   */
-  public record RecipientResult(String user, Status status, @Nullable String note) {}
+    /**
+     * What one recipient got.
+     *
+     * @param user user id
+     * @param status sent, skipped, failed, triggered or quiet
+     * @param note details, e.g. why it was skipped or which values fired
+     */
+    public record RecipientResult(String user, Status status, @Nullable String note) {}
 }

@@ -13,8 +13,8 @@ import org.jspecify.annotations.Nullable;
  * @param parent parent domain key
  */
 public record Domain(
-    String key, String name, String owner, List<String> visibleRoles, @Nullable String parent) {
-  public Domain {
-    visibleRoles = io.staffos.common.Copies.list(visibleRoles);
-  }
+        String key, String name, String owner, List<String> visibleRoles, @Nullable String parent) {
+    public Domain {
+        visibleRoles = io.staffos.common.Copies.list(visibleRoles);
+    }
 }

@@ -19,19 +19,19 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt when; the first run is the first due time after this
  */
 public record SyncSchedule(
-    String tenant,
-    String dataSource,
-    boolean enabled,
-    LocalTime at,
-    SyncFrequency frequency,
-    @Nullable Instant lastRun,
-    @Nullable String lastResult,
-    boolean lastOk,
-    String updatedBy,
-    Instant updatedAt) {
+        String tenant,
+        String dataSource,
+        boolean enabled,
+        LocalTime at,
+        SyncFrequency frequency,
+        @Nullable Instant lastRun,
+        @Nullable String lastResult,
+        boolean lastOk,
+        String updatedBy,
+        Instant updatedAt) {
 
-  SyncSchedule ran(Instant when, String result, boolean ok) {
-    return new SyncSchedule(
-        tenant, dataSource, enabled, at, frequency, when, result, ok, updatedBy, updatedAt);
-  }
+    SyncSchedule ran(Instant when, String result, boolean ok) {
+        return new SyncSchedule(
+                tenant, dataSource, enabled, at, frequency, when, result, ok, updatedBy, updatedAt);
+    }
 }

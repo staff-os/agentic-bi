@@ -39,322 +39,334 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class EvolutionServiceTest {
-  private static final LocalDate ANCHOR = LocalDate.of(2026, 12, 15);
-  private final Scope steward = DemoModel.steward("sam");
-  private final Scope other = DemoModel.admin("ada");
-  private final Scope analyst = DemoModel.analyst("alice", "华东", "华南", "华北");
-  private InMemorySemanticRepository semantics;
-  private QueryService queries;
-  private EvolutionService evolution;
-  private MemoryCards cards;
-  private Reviews reviews;
-  private Clock clock;
+    private static final LocalDate ANCHOR = LocalDate.of(2026, 12, 15);
+    private final Scope steward = DemoModel.steward("sam");
+    private final Scope other = DemoModel.admin("ada");
+    private final Scope analyst = DemoModel.analyst("alice", "华东", "华南", "华北");
+    private InMemorySemanticRepository semantics;
+    private QueryService queries;
+    private EvolutionService evolution;
+    private MemoryCards cards;
+    private Reviews reviews;
+    private Clock clock;
 
-  @BeforeEach
-  void setUp() {
-    clock =
-        Clock.fixed(
-            ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZoneId.of("Asia/Shanghai"));
-    semantics = new InMemorySemanticRepository(DemoModel.load(ANCHOR));
-    JdbcDataSource ds = new JdbcDataSource();
-    ds.setURL(
-        "jdbc:h2:mem:evo"
-            + System.nanoTime()
-            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
-    DemoWarehouse.load(ds, ANCHOR);
-    queries =
-        new QueryService(
-            semantics,
-            new SemanticCompiler(
-                new PermissionEngine(), new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1)),
-            new JdbcQueryExecutor(Map.of("warehouse", ds)),
-            new ResultCache(clock, Duration.ofMinutes(1), 10),
-            new ResultStore(10),
-            QueryLimits.DEFAULTS,
-            ObservationRegistry.NOOP);
-    cards = new MemoryCards();
-    reviews = new Reviews(semantics);
-    evolution = new EvolutionService(semantics, reviews, cards, queries, clock);
-  }
-
-  /** Metric management's review: the submitter cannot approve. */
-  private static final class Reviews implements CaliberReviews {
-    private final InMemorySemanticRepository semantics;
-    private final CaliberGovernance governance;
-    private final Map<String, String> submitters = new HashMap<>();
-    private final Map<String, State> states = new HashMap<>();
-
-    Reviews(InMemorySemanticRepository semantics) {
-      this.semantics = semantics;
-      this.governance = new CaliberGovernance(semantics, List.of());
+    @BeforeEach
+    void setUp() {
+        clock =
+                Clock.fixed(
+                        ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)),
+                        ZoneId.of("Asia/Shanghai"));
+        semantics = new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+        JdbcDataSource ds = new JdbcDataSource();
+        ds.setURL(
+                "jdbc:h2:mem:evo"
+                        + System.nanoTime()
+                        + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1");
+        DemoWarehouse.load(ds, ANCHOR);
+        queries =
+                new QueryService(
+                        semantics,
+                        new SemanticCompiler(
+                                new PermissionEngine(),
+                                new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1)),
+                        new JdbcQueryExecutor(Map.of("warehouse", ds)),
+                        new ResultCache(clock, Duration.ofMinutes(1), 10),
+                        new ResultStore(10),
+                        QueryLimits.DEFAULTS,
+                        ObservationRegistry.NOOP);
+        cards = new MemoryCards();
+        reviews = new Reviews(semantics);
+        evolution = new EvolutionService(semantics, reviews, cards, queries, clock);
     }
 
-    @Override
-    public String submit(Scope steward, String metric, List<FieldFilter> filters, String reason) {
-      String id = governance.draftFromDefault(metric, filters, reason).id();
-      governance.submit(id);
-      submitters.put(id, steward.userId());
-      states.put(id, State.REVIEW);
-      return id;
+    /** Metric management's review: the submitter cannot approve. */
+    private static final class Reviews implements CaliberReviews {
+        private final InMemorySemanticRepository semantics;
+        private final CaliberGovernance governance;
+        private final Map<String, String> submitters = new HashMap<>();
+        private final Map<String, State> states = new HashMap<>();
+
+        Reviews(InMemorySemanticRepository semantics) {
+            this.semantics = semantics;
+            this.governance = new CaliberGovernance(semantics, List.of());
+        }
+
+        @Override
+        public String submit(
+                Scope steward, String metric, List<FieldFilter> filters, String reason) {
+            String id = governance.draftFromDefault(metric, filters, reason).id();
+            governance.submit(id);
+            submitters.put(id, steward.userId());
+            states.put(id, State.REVIEW);
+            return id;
+        }
+
+        @Override
+        public State state(String caliber) {
+            return states.getOrDefault(caliber, State.GONE);
+        }
+
+        @Override
+        public boolean computes(String caliber, MetricCaliber proposed) {
+            return semantics
+                    .current()
+                    .caliber(caliber)
+                    .orElseThrow()
+                    .contentSignature()
+                    .equals(proposed.contentSignature());
+        }
+
+        /** The submitter took the version back, changed its filters and submitted it again. */
+        void resubmit(String caliber, List<FieldFilter> filters) {
+            MetricCaliber c = semantics.current().caliber(caliber).orElseThrow();
+            semantics.update(b ->
+                    b.putCaliber(
+                            c.nextDraft(c.version(), filters, "改过")
+                                    .withStatus(CaliberStatus.REVIEW, null)));
+        }
+
+        @Override
+        public void approve(Scope steward, String metric, String caliber) {
+            if (steward.userId().equals(submitters.get(caliber))) {
+                throw new BiException(ErrorCode.PERMISSION_DENIED, "不能评审自己提交的口径");
+            }
+            governance.approve(caliber, steward);
+            states.put(caliber, State.APPROVED);
+        }
+
+        @Override
+        public void rollback(Scope steward, String metric, String reason) {
+            governance.rollback(metric, steward);
+        }
+
+        String current(String metric) {
+            return semantics.current().metric(metric).orElseThrow().defaultCaliber();
+        }
     }
 
-    @Override
-    public State state(String caliber) {
-      return states.getOrDefault(caliber, State.GONE);
+    private static final class MemoryCards implements SettlementCardStore {
+        private final Map<String, SettlementCard> cards = new LinkedHashMap<>();
+
+        @Override
+        public void insert(SettlementCard card, String sessionId) {
+            cards.put(card.id(), card);
+        }
+
+        @Override
+        public List<SettlementCard> list(String tenant) {
+            return cards.values().stream().filter(c -> c.tenant().equals(tenant)).toList();
+        }
+
+        @Override
+        public Optional<SettlementCard> find(String tenant, String id) {
+            return Optional.ofNullable(cards.get(id)).filter(c -> c.tenant().equals(tenant));
+        }
+
+        @Override
+        public boolean update(SettlementCard card, CardStatus expected) {
+            if (cards.get(card.id()).status() != expected) {
+                return false;
+            }
+            cards.put(card.id(), card);
+            return true;
+        }
+
+        @Override
+        public void forgetEvidence(String tenant, String sessionId) {
+            throw new UnsupportedOperationException();
+        }
     }
 
-    @Override
-    public boolean computes(String caliber, MetricCaliber proposed) {
-      return semantics
-          .current()
-          .caliber(caliber)
-          .orElseThrow()
-          .contentSignature()
-          .equals(proposed.contentSignature());
+    private double gmvLastWeek() {
+        var q =
+                new QueryParser()
+                        .parse(
+                                "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"},\"options\":{\"cache\":\"bypass\"}}");
+        return ((Number) queries.execute(q, steward).rows().get(0).get("gmv")).doubleValue();
     }
 
-    /** The submitter took the version back, changed its filters and submitted it again. */
-    void resubmit(String caliber, List<FieldFilter> filters) {
-      MetricCaliber c = semantics.current().caliber(caliber).orElseThrow();
-      semantics.update(b ->
-          b.putCaliber(
-              c.nextDraft(c.version(), filters, "改过").withStatus(CaliberStatus.REVIEW, null)));
+    @Test
+    void caliberChangesAreReplayedBeforeTheyGoLive() {
+        List<SettlementCard> cards = evolution.observe("s1", "以后GMV都不含线下渠道", analyst);
+        assertThat(cards)
+                .singleElement()
+                .satisfies(c -> {
+                    assertThat(c.type()).isEqualTo(CardType.METRIC_CALIBER);
+                    assertThat(c.proposal())
+                            .containsEntry("metric", "gmv")
+                            .containsEntry("dimension", "channel")
+                            .containsEntry("value", "线下");
+                    assertThat(c.status()).isEqualTo(CardStatus.PENDING);
+                });
+        String id = cards.get(0).id();
+        double before = gmvLastWeek();
+
+        assertThatThrownBy(() -> evolution.confirm(id, analyst))
+                .isInstanceOfSatisfying(
+                        BiException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+
+        SettlementCard verifying = evolution.confirm(id, steward);
+        assertThat(verifying.status()).isEqualTo(CardStatus.VERIFYING);
+        assertThat(verifying.caliber()).isEqualTo("gmv@v3");
+        assertThat(verifying.confirmedBy()).isEqualTo("sam");
+        assertThat(verifying.replay().caliber()).isEqualTo("gmv@v3");
+        assertThat(verifying.replay().rows())
+                .singleElement()
+                .satisfies(r -> {
+                    assertThat(r.verifiedQuery()).isEqualTo("vq_channel_gmv_last_week");
+                    assertThat(r.after()).isLessThan(r.before());
+                    assertThat(r.change()).isBetween(-0.15, -0.05);
+                });
+        // Nothing changed for users yet.
+        assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
+                .isEqualTo("gmv@v2");
+        assertThat(gmvLastWeek()).isEqualTo(before);
+
+        // Whoever submitted the change cannot put it live.
+        assertThatThrownBy(() -> evolution.activate(id, steward))
+                .isInstanceOfSatisfying(
+                        BiException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+        assertThat(gmvLastWeek()).isEqualTo(before);
+
+        assertThat(evolution.activate(id, other).status()).isEqualTo(CardStatus.ACTIVE);
+        assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
+                .isEqualTo("gmv@v3");
+        assertThat(
+                        semantics
+                                .current()
+                                .verifiedQuery("vq_channel_gmv_last_week")
+                                .orElseThrow()
+                                .status())
+                .isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
+        assertThat(gmvLastWeek()).isLessThan(before);
+
+        assertThat(evolution.rollback(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
+        assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
+                .isEqualTo("gmv@v2");
+        assertThat(gmvLastWeek()).isEqualTo(before);
     }
 
-    @Override
-    public void approve(Scope steward, String metric, String caliber) {
-      if (steward.userId().equals(submitters.get(caliber))) {
-        throw new BiException(ErrorCode.PERMISSION_DENIED, "不能评审自己提交的口径");
-      }
-      governance.approve(caliber, steward);
-      states.put(caliber, State.APPROVED);
-    }
-
-    @Override
-    public void rollback(Scope steward, String metric, String reason) {
-      governance.rollback(metric, steward);
-    }
-
-    String current(String metric) {
-      return semantics.current().metric(metric).orElseThrow().defaultCaliber();
-    }
-  }
-
-  private static final class MemoryCards implements SettlementCardStore {
-    private final Map<String, SettlementCard> cards = new LinkedHashMap<>();
-
-    @Override
-    public void insert(SettlementCard card, String sessionId) {
-      cards.put(card.id(), card);
-    }
-
-    @Override
-    public List<SettlementCard> list(String tenant) {
-      return cards.values().stream().filter(c -> c.tenant().equals(tenant)).toList();
-    }
-
-    @Override
-    public Optional<SettlementCard> find(String tenant, String id) {
-      return Optional.ofNullable(cards.get(id)).filter(c -> c.tenant().equals(tenant));
-    }
-
-    @Override
-    public boolean update(SettlementCard card, CardStatus expected) {
-      if (cards.get(card.id()).status() != expected) {
-        return false;
-      }
-      cards.put(card.id(), card);
-      return true;
-    }
-
-    @Override
-    public void forgetEvidence(String tenant, String sessionId) {
-      throw new UnsupportedOperationException();
-    }
-  }
-
-  private double gmvLastWeek() {
-    var q =
-        new QueryParser()
-            .parse(
-                "{\"version\":\"semq/v1\",\"metrics\":[\"gmv\"],\"time\":{\"range\":\"last_week\"},\"options\":{\"cache\":\"bypass\"}}");
-    return ((Number) queries.execute(q, steward).rows().get(0).get("gmv")).doubleValue();
-  }
-
-  @Test
-  void caliberChangesAreReplayedBeforeTheyGoLive() {
-    List<SettlementCard> cards = evolution.observe("s1", "以后GMV都不含线下渠道", analyst);
-    assertThat(cards)
-        .singleElement()
-        .satisfies(c -> {
-          assertThat(c.type()).isEqualTo(CardType.METRIC_CALIBER);
-          assertThat(c.proposal())
-              .containsEntry("metric", "gmv")
-              .containsEntry("dimension", "channel")
-              .containsEntry("value", "线下");
-          assertThat(c.status()).isEqualTo(CardStatus.PENDING);
+    @Test
+    void cardsAndReplayedQuestionsStayInTheTenant() {
+        var shared = semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
+        semantics.update(b -> {
+            for (String tenant : List.of("t1", "t2")) {
+                b.putVerifiedQuery(
+                        new io.staffos.semantic.model.VerifiedQuery(
+                                "vq_" + tenant,
+                                tenant + "的问句",
+                                tenant,
+                                shared.query(),
+                                shared.metrics(),
+                                shared.dimensions(),
+                                "sam",
+                                0,
+                                shared.lastVerified(),
+                                VerifiedQueryStatus.ACTIVE,
+                                tenant));
+            }
+            return b;
         });
-    String id = cards.get(0).id();
-    double before = gmvLastWeek();
+        Scope outsider = new Scope("t2", "w1", "sam", steward.roles(), steward.attributes(), 2);
+        String id = evolution.observe("s1", "以后GMV都不含线下渠道", analyst).get(0).id();
+        assertThat(evolution.cards(steward)).hasSize(1);
+        assertThat(evolution.cards(outsider)).isEmpty();
+        assertThatThrownBy(() -> evolution.confirm(id, outsider))
+                .isInstanceOfSatisfying(
+                        BiException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThat(evolution.confirm(id, steward).replay().rows())
+                .extracting(ReplayReport.Row::verifiedQuery)
+                .containsExactlyInAnyOrder("vq_channel_gmv_last_week", "vq_t1");
+    }
 
-    assertThatThrownBy(() -> evolution.confirm(id, analyst))
-        .isInstanceOfSatisfying(
-            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
+    @Test
+    void aliasesGoLiveOnConfirmation() {
+        List<SettlementCard> cards = evolution.observe("s1", "华东一区就是华东", analyst);
+        assertThat(cards)
+                .singleElement()
+                .satisfies(c -> assertThat(c.type()).isEqualTo(CardType.DIMENSION_VALUE_ALIAS));
+        evolution.confirm(cards.get(0).id(), steward);
+        assertThat(
+                        semantics
+                                .current()
+                                .dimension("area")
+                                .orElseThrow()
+                                .findValue("华东一区")
+                                .orElseThrow()
+                                .value())
+                .isEqualTo("华东");
+        assertThat(evolution.observe("s1", "华东一区就是华东", analyst)).isEmpty();
+    }
 
-    SettlementCard verifying = evolution.confirm(id, steward);
-    assertThat(verifying.status()).isEqualTo(CardStatus.VERIFYING);
-    assertThat(verifying.caliber()).isEqualTo("gmv@v3");
-    assertThat(verifying.confirmedBy()).isEqualTo("sam");
-    assertThat(verifying.replay().caliber()).isEqualTo("gmv@v3");
-    assertThat(verifying.replay().rows())
-        .singleElement()
-        .satisfies(r -> {
-          assertThat(r.verifiedQuery()).isEqualTo("vq_channel_gmv_last_week");
-          assertThat(r.after()).isLessThan(r.before());
-          assertThat(r.change()).isBetween(-0.15, -0.05);
-        });
-    // Nothing changed for users yet.
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v2");
-    assertThat(gmvLastWeek()).isEqualTo(before);
+    @Test
+    void cardsFollowTheReviewOfTheirCaliberChange() {
+        String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
+        String caliber = evolution.confirm(id, steward).caliber();
+        assertThatThrownBy(() -> evolution.reject(id, steward)).hasMessageContaining("待评审的指标变更");
 
-    // Whoever submitted the change cannot put it live.
-    assertThatThrownBy(() -> evolution.activate(id, steward))
-        .isInstanceOfSatisfying(
-            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.PERMISSION_DENIED));
-    assertThat(gmvLastWeek()).isEqualTo(before);
+        reviews.states.put(caliber, CaliberReviews.State.DRAFT);
+        assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.DRAFT);
+        assertThatThrownBy(() -> evolution.activate(id, other)).hasMessageContaining("已被处理");
 
-    assertThat(evolution.activate(id, other).status()).isEqualTo(CardStatus.ACTIVE);
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v3");
-    assertThat(semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow().status())
-        .isEqualTo(VerifiedQueryStatus.NEEDS_REVIEW);
-    assertThat(gmvLastWeek()).isLessThan(before);
+        reviews.states.put(caliber, CaliberReviews.State.GONE);
+        assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.REJECTED);
 
-    assertThat(evolution.rollback(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
-    assertThat(semantics.current().metric("gmv").orElseThrow().defaultCaliber())
-        .isEqualTo("gmv@v2");
-    assertThat(gmvLastWeek()).isEqualTo(before);
-  }
+        reviews.states.put(caliber, CaliberReviews.State.REVIEW);
+        reviews.approve(other, "gmv", caliber);
+        assertThat(evolution.cards(steward))
+                .extracting(SettlementCard::status)
+                .containsExactly(CardStatus.ACTIVE);
+        reviews.rollback(other, "gmv", "先恢复");
+        assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
+    }
 
-  @Test
-  void cardsAndReplayedQuestionsStayInTheTenant() {
-    var shared = semantics.current().verifiedQuery("vq_channel_gmv_last_week").orElseThrow();
-    semantics.update(b -> {
-      for (String tenant : List.of("t1", "t2")) {
-        b.putVerifiedQuery(
-            new io.staffos.semantic.model.VerifiedQuery(
-                "vq_" + tenant,
-                tenant + "的问句",
-                tenant,
-                shared.query(),
-                shared.metrics(),
-                shared.dimensions(),
-                "sam",
-                0,
-                shared.lastVerified(),
-                VerifiedQueryStatus.ACTIVE,
-                tenant));
-      }
-      return b;
-    });
-    Scope outsider = new Scope("t2", "w1", "sam", steward.roles(), steward.attributes(), 2);
-    String id = evolution.observe("s1", "以后GMV都不含线下渠道", analyst).get(0).id();
-    assertThat(evolution.cards(steward)).hasSize(1);
-    assertThat(evolution.cards(outsider)).isEmpty();
-    assertThatThrownBy(() -> evolution.confirm(id, outsider))
-        .isInstanceOfSatisfying(
-            BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.NOT_FOUND));
-    assertThat(evolution.confirm(id, steward).replay().rows())
-        .extracting(ReplayReport.Row::verifiedQuery)
-        .containsExactlyInAnyOrder("vq_channel_gmv_last_week", "vq_t1");
-  }
+    @Test
+    void aResubmittedChangeCannotBeApprovedFromACardThatDescribesAnother() {
+        String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
+        String caliber = evolution.confirm(id, steward).caliber();
+        var submitted = semantics.current().caliber(caliber).orElseThrow().filters();
+        String before = reviews.current("gmv");
 
-  @Test
-  void aliasesGoLiveOnConfirmation() {
-    List<SettlementCard> cards = evolution.observe("s1", "华东一区就是华东", analyst);
-    assertThat(cards)
-        .singleElement()
-        .satisfies(c -> assertThat(c.type()).isEqualTo(CardType.DIMENSION_VALUE_ALIAS));
-    evolution.confirm(cards.get(0).id(), steward);
-    assertThat(
-            semantics
-                .current()
-                .dimension("area")
-                .orElseThrow()
-                .findValue("华东一区")
-                .orElseThrow()
-                .value())
-        .isEqualTo("华东");
-    assertThat(evolution.observe("s1", "华东一区就是华东", analyst)).isEmpty();
-  }
+        reviews.resubmit(caliber, submitted.subList(0, submitted.size() - 1));
+        assertThat(evolution.card(id, other).status()).isEqualTo(CardStatus.REVISED);
+        assertThatThrownBy(() -> evolution.activate(id, other)).hasMessageContaining("与卡片不一致");
+        assertThatThrownBy(() -> evolution.reject(id, other)).hasMessageContaining("待评审的指标变更");
+        assertThat(reviews.current("gmv")).isEqualTo(before);
 
-  @Test
-  void cardsFollowTheReviewOfTheirCaliberChange() {
-    String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
-    String caliber = evolution.confirm(id, steward).caliber();
-    assertThatThrownBy(() -> evolution.reject(id, steward)).hasMessageContaining("待评审的指标变更");
+        // Submitted again as described, the card can be approved.
+        reviews.resubmit(caliber, submitted);
+        assertThat(evolution.activate(id, other).status()).isEqualTo(CardStatus.ACTIVE);
+    }
 
-    reviews.states.put(caliber, CaliberReviews.State.DRAFT);
-    assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.DRAFT);
-    assertThatThrownBy(() -> evolution.activate(id, other)).hasMessageContaining("已被处理");
+    @Test
+    void anOlderCardCannotRollBackANewerCaliber() {
+        String first = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
+        evolution.confirm(first, steward);
+        evolution.activate(first, other);
+        String second = evolution.observe("s1", "以后GMV都不含线下渠道", analyst).get(0).id();
+        evolution.confirm(second, steward);
+        evolution.activate(second, other);
 
-    reviews.states.put(caliber, CaliberReviews.State.GONE);
-    assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.REJECTED);
+        assertThat(evolution.card(first, steward).status()).isEqualTo(CardStatus.ACTIVE);
+        assertThatThrownBy(() -> evolution.rollback(first, steward)).hasMessageContaining("更新的口径");
+        assertThat(reviews.current("gmv")).isEqualTo("gmv@v4");
+    }
 
-    reviews.states.put(caliber, CaliberReviews.State.REVIEW);
-    reviews.approve(other, "gmv", caliber);
-    assertThat(evolution.cards(steward))
-        .extracting(SettlementCard::status)
-        .containsExactly(CardStatus.ACTIVE);
-    reviews.rollback(other, "gmv", "先恢复");
-    assertThat(evolution.card(id, steward).status()).isEqualTo(CardStatus.ROLLED_BACK);
-  }
+    @Test
+    void rejectedCardsStayDecidedForEveryInstance() {
+        String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
+        assertThat(evolution.reject(id, steward).status()).isEqualTo(CardStatus.REJECTED);
+        var restarted = new EvolutionService(semantics, reviews, cards, queries, clock);
+        assertThat(restarted.card(id, steward).status()).isEqualTo(CardStatus.REJECTED);
+        assertThatThrownBy(() -> restarted.confirm(id, other)).hasMessageContaining("已被处理");
+        assertThat(semantics.current().caliber("gmv@v3")).isEmpty();
+    }
 
-  @Test
-  void aResubmittedChangeCannotBeApprovedFromACardThatDescribesAnother() {
-    String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
-    String caliber = evolution.confirm(id, steward).caliber();
-    var submitted = semantics.current().caliber(caliber).orElseThrow().filters();
-    String before = reviews.current("gmv");
-
-    reviews.resubmit(caliber, submitted.subList(0, submitted.size() - 1));
-    assertThat(evolution.card(id, other).status()).isEqualTo(CardStatus.REVISED);
-    assertThatThrownBy(() -> evolution.activate(id, other)).hasMessageContaining("与卡片不一致");
-    assertThatThrownBy(() -> evolution.reject(id, other)).hasMessageContaining("待评审的指标变更");
-    assertThat(reviews.current("gmv")).isEqualTo(before);
-
-    // Submitted again as described, the card can be approved.
-    reviews.resubmit(caliber, submitted);
-    assertThat(evolution.activate(id, other).status()).isEqualTo(CardStatus.ACTIVE);
-  }
-
-  @Test
-  void anOlderCardCannotRollBackANewerCaliber() {
-    String first = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
-    evolution.confirm(first, steward);
-    evolution.activate(first, other);
-    String second = evolution.observe("s1", "以后GMV都不含线下渠道", analyst).get(0).id();
-    evolution.confirm(second, steward);
-    evolution.activate(second, other);
-
-    assertThat(evolution.card(first, steward).status()).isEqualTo(CardStatus.ACTIVE);
-    assertThatThrownBy(() -> evolution.rollback(first, steward)).hasMessageContaining("更新的口径");
-    assertThat(reviews.current("gmv")).isEqualTo("gmv@v4");
-  }
-
-  @Test
-  void rejectedCardsStayDecidedForEveryInstance() {
-    String id = evolution.observe("s1", "GMV 不算直播", analyst).get(0).id();
-    assertThat(evolution.reject(id, steward).status()).isEqualTo(CardStatus.REJECTED);
-    var restarted = new EvolutionService(semantics, reviews, cards, queries, clock);
-    assertThat(restarted.card(id, steward).status()).isEqualTo(CardStatus.REJECTED);
-    assertThatThrownBy(() -> restarted.confirm(id, other)).hasMessageContaining("已被处理");
-    assertThat(semantics.current().caliber("gmv@v3")).isEmpty();
-  }
-
-  @Test
-  void ordinaryMessagesCreateNoCards() {
-    assertThat(evolution.observe("s1", "上周各渠道GMV是多少", analyst)).isEmpty();
-  }
+    @Test
+    void ordinaryMessagesCreateNoCards() {
+        assertThat(evolution.observe("s1", "上周各渠道GMV是多少", analyst)).isEmpty();
+    }
 }

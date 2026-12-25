@@ -13,43 +13,43 @@ import org.jspecify.annotations.Nullable;
  * @param columns columns in ordinal order
  */
 public record TableMeta(
-    String schema, String name, String type, @Nullable String remarks, List<Column> columns) {
+        String schema, String name, String type, @Nullable String remarks, List<Column> columns) {
 
-  public TableMeta {
-    columns = List.copyOf(columns);
-  }
-
-  /**
-   * A column.
-   *
-   * @param name name
-   * @param dataType the database's type name, e.g. {@code VARCHAR}
-   * @param nullable may hold nulls
-   * @param primaryKey part of the primary key
-   * @param remarks the database comment
-   */
-  public record Column(
-      String name,
-      String dataType,
-      boolean nullable,
-      boolean primaryKey,
-      @Nullable String remarks) {}
-
-  /** Shape used to decide whether a table changed between two syncs. */
-  public String signature() {
-    StringBuilder sb = new StringBuilder(type);
-    for (Column c : columns) {
-      sb.append('|')
-          .append(c.name())
-          .append(':')
-          .append(c.dataType())
-          .append(c.nullable() ? '?' : '!');
+    public TableMeta {
+        columns = List.copyOf(columns);
     }
-    return sb.toString();
-  }
 
-  /** {@code schema.name}, or the name alone. */
-  public String qualifiedName() {
-    return schema.isEmpty() ? name : schema + "." + name;
-  }
+    /**
+     * A column.
+     *
+     * @param name name
+     * @param dataType the database's type name, e.g. {@code VARCHAR}
+     * @param nullable may hold nulls
+     * @param primaryKey part of the primary key
+     * @param remarks the database comment
+     */
+    public record Column(
+            String name,
+            String dataType,
+            boolean nullable,
+            boolean primaryKey,
+            @Nullable String remarks) {}
+
+    /** Shape used to decide whether a table changed between two syncs. */
+    public String signature() {
+        StringBuilder sb = new StringBuilder(type);
+        for (Column c : columns) {
+            sb.append('|')
+                    .append(c.name())
+                    .append(':')
+                    .append(c.dataType())
+                    .append(c.nullable() ? '?' : '!');
+        }
+        return sb.toString();
+    }
+
+    /** {@code schema.name}, or the name alone. */
+    public String qualifiedName() {
+        return schema.isEmpty() ? name : schema + "." + name;
+    }
 }
