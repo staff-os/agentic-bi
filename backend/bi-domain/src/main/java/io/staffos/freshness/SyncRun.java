@@ -19,73 +19,77 @@ import org.jspecify.annotations.Nullable;
  * @param affected published datasets the found structure breaks or changes
  */
 public record SyncRun(
-    String dataSource,
-    State state,
-    boolean automatic,
-    String startedBy,
-    Instant startedAt,
-    @Nullable Instant finishedAt,
-    @Nullable String message,
-    int failures,
-    @Nullable Instant failingSince,
-    List<Affected> affected) {
+        String dataSource,
+        State state,
+        boolean automatic,
+        String startedBy,
+        Instant startedAt,
+        @Nullable Instant finishedAt,
+        @Nullable String message,
+        int failures,
+        @Nullable Instant failingSince,
+        List<Affected> affected) {
 
-  /** Progress of a run. */
-  public enum State {
-    RUNNING,
-    OK,
-    FAILED
-  }
-
-  /**
-   * A published dataset whose tables or columns are gone or have another type.
-   *
-   * @param dataset dataset key
-   * @param name dataset name
-   * @param problems one line each
-   */
-  public record Affected(String dataset, String name, List<String> problems) {
-    public Affected {
-      problems = List.copyOf(problems);
+    /** Progress of a run. */
+    public enum State {
+        RUNNING,
+        OK,
+        FAILED
     }
-  }
 
-  public SyncRun {
-    affected = List.copyOf(affected);
-  }
+    /**
+     * A published dataset whose tables or columns are gone or have another type.
+     *
+     * @param dataset dataset key
+     * @param name dataset name
+     * @param problems one line each
+     */
+    public record Affected(String dataset, String name, List<String> problems) {
+        public Affected {
+            problems = List.copyOf(problems);
+        }
+    }
 
-  static SyncRun start(
-      String dataSource, boolean automatic, String user, Instant at, @Nullable SyncRun previous) {
-    return new SyncRun(
-        dataSource,
-        State.RUNNING,
-        automatic,
-        user,
-        at,
-        null,
-        null,
-        previous == null ? 0 : previous.failures(),
-        previous == null ? null : previous.failingSince(),
-        List.of());
-  }
+    public SyncRun {
+        affected = List.copyOf(affected);
+    }
 
-  SyncRun succeeded(Instant at, String result, List<Affected> found) {
-    return new SyncRun(
-        dataSource, State.OK, automatic, startedBy, startedAt, at, result, 0, null, found);
-  }
+    static SyncRun start(
+            String dataSource,
+            boolean automatic,
+            String user,
+            Instant at,
+            @Nullable SyncRun previous) {
+        return new SyncRun(
+                dataSource,
+                State.RUNNING,
+                automatic,
+                user,
+                at,
+                null,
+                null,
+                previous == null ? 0 : previous.failures(),
+                previous == null ? null : previous.failingSince(),
+                List.of());
+    }
 
-  SyncRun failed(Instant at, String reason) {
-    Instant since = failingSince;
-    return new SyncRun(
-        dataSource,
-        State.FAILED,
-        automatic,
-        startedBy,
-        startedAt,
-        at,
-        reason,
-        failures + 1,
-        since == null ? at : since,
-        List.of());
-  }
+    SyncRun succeeded(Instant at, String result, List<Affected> found) {
+        return new SyncRun(
+                dataSource, State.OK, automatic, startedBy, startedAt, at, result, 0, null, found);
+    }
+
+    SyncRun failed(Instant at, String reason) {
+        Instant since = failingSince;
+        return new SyncRun(
+                dataSource,
+                State.FAILED,
+                automatic,
+                startedBy,
+                startedAt,
+                at,
+                reason,
+                failures + 1,
+                since == null ? at : since,
+                List.of());
+    }
 }

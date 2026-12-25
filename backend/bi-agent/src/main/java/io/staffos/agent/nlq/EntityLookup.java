@@ -26,348 +26,364 @@ import org.jspecify.annotations.Nullable;
  * 解析规则和未识别词检查保持不变：找不到的词仍会澄清，一个简称对应多个取值时请用户选择。
  */
 public final class EntityLookup {
-  private static final long BUDGET = TimeUnit.SECONDS.toNanos(6);
-  private static final int MAX_DATASETS = 12;
-  private static final int MAX_CHOICES = 6;
-  private static final int MAX_WORD = 30;
+    private static final long BUDGET = TimeUnit.SECONDS.toNanos(6);
+    private static final int MAX_DATASETS = 12;
+    private static final int MAX_CHOICES = 6;
+    private static final int MAX_WORD = 30;
 
-  private final QueryService queries;
-  private final Today today;
-  private final SemanticSearch search = new SemanticSearch();
+    private final QueryService queries;
+    private final Today today;
+    private final SemanticSearch search = new SemanticSearch();
 
-  public EntityLookup(QueryService queries) {
-    this.queries = queries;
-    this.today = queries;
-  }
-
-  /**
-   * @param model 补充了本次命中取值的模型；没有命中时就是原模型
-   * @param clarify 简称有歧义时的追问
-   */
-  public record Found(SemanticModel model, ParseOutcome.@Nullable Clarify clarify) {}
-
-  private record Match(String dimension, String value) {}
-
-  /** 一个词命中的取值，只保留最可靠的一级。 */
-  private record Word(String text, List<Match> matches, boolean confirm) {}
-
-  public Found within(
-      String question, SemanticModel model, List<String> datasets, Scope scope, Turn turn) {
-    var hits = search.mentions(model, question, scope);
-    List<Leftover.Word> unread = unread(question, hits, scope);
-    if (unread.isEmpty() && !qualified(question, hits, scope)) {
-      return new Found(model, null);
+    public EntityLookup(QueryService queries) {
+        this.queries = queries;
+        this.today = queries;
     }
-    Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
-    if (names.isEmpty()) {
-      return new Found(model, null);
-    }
-    Map<String, Map<String, Set<String>>> found = new LinkedHashMap<>();
-    for (Word word : words(question, unread, hits, names)) {
-      ParseOutcome.Clarify ask = ambiguous(word, model);
-      if (ask != null) {
-        return new Found(model, ask);
-      }
-      for (Match m : word.matches()) {
-        found
-            .computeIfAbsent(m.dimension(), k -> new LinkedHashMap<>())
-            .computeIfAbsent(m.value(), k -> new LinkedHashSet<>())
-            .add(word.text());
-      }
-    }
-    if (found.isEmpty()) {
-      return new Found(model, null);
-    }
-    var builder = model.toBuilder();
-    found.forEach((key, values) -> builder.putDimension(with(model, key, values)));
-    return new Found(builder.build(), null);
-  }
 
-  private static Dimension with(SemanticModel model, String key, Map<String, Set<String>> found) {
-    Dimension d = model.dimension(key).orElseThrow();
-    List<DimensionValue> values = new ArrayList<>(d.values());
-    found.forEach((value, words) ->
-        values.add(
-            new DimensionValue(
-                value, words.stream().filter(w -> !w.equalsIgnoreCase(value)).toList())));
-    return new Dimension(d.key(), d.name(), d.synonyms(), d.domain(), d.type(), d.parent(), values);
-  }
+    /**
+     * @param model 补充了本次命中取值的模型；没有命中时就是原模型
+     * @param clarify 简称有歧义时的追问
+     */
+    public record Found(SemanticModel model, ParseOutcome.@Nullable Clarify clarify) {}
 
-  /** 去掉指标、维度、时间和日常用语之后还没有解释的词。 */
-  private List<Leftover.Word> unread(String question, List<SemanticSearch.Hit> hits, Scope scope) {
-    return Leftover.words(blanked(question, hits, scope)).stream()
-        .filter(w -> w.text().matches(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*"))
-        .toList();
-  }
+    private record Match(String dimension, String value) {}
 
-  private String blanked(String question, List<SemanticSearch.Hit> hits, Scope scope) {
-    StringBuilder rest = new StringBuilder(question);
-    String lower = question.toLowerCase(Locale.ROOT);
-    for (var hit : hits) {
-      String text = hit.matchedText().toLowerCase(Locale.ROOT);
-      for (int i = lower.indexOf(text); i >= 0; i = lower.indexOf(text, i + text.length())) {
-        Conditions.blank(rest, i, i + text.length());
-      }
-    }
-    return TimePhrases.without(rest.toString(), Day.of(today, scope));
-  }
+    /** 一个词命中的取值，只保留最可靠的一级。 */
+    private record Word(String text, List<Match> matches, boolean confirm) {}
 
-  // ------------------------------------------------------------------ values
-
-  private Map<String, EntityNames> names(
-      List<SemanticSearch.Hit> hits,
-      List<Leftover.Word> unread,
-      SemanticModel model,
-      List<String> datasets,
-      Scope scope,
-      Turn turn) {
-    long start = System.nanoTime();
-    Map<String, Set<String>> values = new LinkedHashMap<>();
-    for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
-      for (var field : ds.fields()) {
-        String key = field.dimension();
-        Dimension d = key == null ? null : model.dimension(key).orElse(null);
-        // 已维护取值的维度以维护内容为准。
-        if (d == null
-            || !d.values().isEmpty()
-            || !SemanticSearch.visible(model, d.domain(), scope)) {
-          continue;
+    public Found within(
+            String question, SemanticModel model, List<String> datasets, Scope scope, Turn turn) {
+        var hits = search.mentions(model, question, scope);
+        List<Leftover.Word> unread = unread(question, hits, scope);
+        if (unread.isEmpty() && !qualified(question, hits, scope)) {
+            return new Found(model, null);
         }
-        if (System.nanoTime() - start > BUDGET) {
-          break;
+        Map<String, EntityNames> names = names(hits, unread, model, datasets, scope, turn);
+        if (names.isEmpty()) {
+            return new Found(model, null);
         }
-        values
-            .computeIfAbsent(d.key(), k -> new LinkedHashSet<>())
-            .addAll(read(d.key(), ds, model, scope, unread));
-      }
-    }
-    Map<String, EntityNames> out = new LinkedHashMap<>();
-    values.forEach((key, found) -> {
-      if (!found.isEmpty()) {
-        String name = model.dimension(key).map(Dimension::name).orElse("");
-        out.put(key, new EntityNames(name, List.copyOf(found)));
-      }
-    });
-    return out;
-  }
-
-  private List<String> read(
-      String dimension, Dataset ds, SemanticModel model, Scope scope, List<Leftover.Word> unread) {
-    var all = queries.values(dimension, ds, model, scope, List.of()).orElse(null);
-    if (all == null || all.complete()) {
-      return all == null ? List.of() : all.values();
-    }
-    // 取值太多时只核对问题里出现过的写法，此时不支持简称。
-    Set<String> parts = new LinkedHashSet<>();
-    for (Leftover.Word w : unread) {
-      String text = w.text();
-      for (int from = 0; from < text.length(); from++) {
-        for (int to = from + 2; to <= Math.min(text.length(), from + MAX_WORD); to++) {
-          parts.add(text.substring(from, to));
-        }
-      }
-    }
-    return parts.isEmpty() || parts.size() > 500
-        ? List.of()
-        : queries
-            .values(dimension, ds, model, scope, List.copyOf(parts))
-            .map(QueryService.DimensionValues::values)
-            .orElse(List.of());
-  }
-
-  /** 问题提到的指标所在的数据集；没有提到指标时看上一轮，再没有则看全部可见数据集。 */
-  private static List<Dataset> sources(
-      List<SemanticSearch.Hit> hits,
-      SemanticModel model,
-      List<String> datasets,
-      Scope scope,
-      Turn turn) {
-    Collection<String> metrics =
-        hits.stream()
-            .filter(h -> h.kind() == SemanticSearch.Kind.METRIC)
-            .map(SemanticSearch.Hit::key)
-            .toList();
-    QuestionFrame previous = turn.previous();
-    if (metrics.isEmpty() && previous != null) {
-      metrics = previous.metrics();
-    }
-    Set<String> keys = new LinkedHashSet<>();
-    metrics.forEach(m -> keys.addAll(model.datasetsOf(m)));
-    return model.datasets().stream()
-        .filter(d -> keys.isEmpty() || keys.contains(d.key()))
-        .filter(d -> datasets.isEmpty() || datasets.contains(d.key()))
-        .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
-        .limit(MAX_DATASETS)
-        .toList();
-  }
-
-  // ------------------------------------------------------------------ matching
-
-  private static List<Word> words(
-      String question,
-      List<Leftover.Word> unread,
-      List<SemanticSearch.Hit> hits,
-      Map<String, EntityNames> names) {
-    List<Word> out = new ArrayList<>();
-    StringBuilder left = new StringBuilder(" ".repeat(question.length()));
-    unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
-    full(question, names, hits, left, out);
-    int i = 0;
-    while (i < left.length()) {
-      int end = i;
-      while (end < left.length() && !Character.isWhitespace(left.charAt(end))) {
-        end++;
-      }
-      int next = i + 1;
-      for (int to = Math.min(end, i + MAX_WORD); to - i >= 2; to--) {
-        Word word = whole(question, i, to) ? shortened(question.substring(i, to), names) : null;
-        if (word != null) {
-          Word longer = extended(question, i, to, names);
-          if (longer != null) {
-            word = longer;
-            to = i + longer.text().length();
-          }
-        }
-        if (word != null) {
-          out.add(word);
-          next = to;
-          break;
-        }
-      }
-      i = next;
-    }
-    return out;
-  }
-
-  /** 先认全称。全称可以跨过已识别的词，例如包含大区名的学校名称。 */
-  private static void full(
-      String question,
-      Map<String, EntityNames> names,
-      List<SemanticSearch.Hit> hits,
-      StringBuilder left,
-      List<Word> out) {
-    String lower = question.toLowerCase(Locale.ROOT);
-    Map<String, List<Match>> exact = new LinkedHashMap<>();
-    names.forEach((dimension, entity) -> {
-      for (String value : entity.values()) {
-        if (value.length() >= 2 && lower.contains(value.toLowerCase(Locale.ROOT))) {
-          exact
-              .computeIfAbsent(value.toLowerCase(Locale.ROOT), k -> new ArrayList<>())
-              .add(new Match(dimension, value));
-        }
-      }
-    });
-    exact.entrySet().stream()
-        .sorted(
-            java.util.Comparator.comparingInt(
-                    (Map.Entry<String, List<Match>> e) -> e.getKey().length())
-                .reversed())
-        .forEach(e -> {
-          int size = e.getKey().length();
-          boolean used = false;
-          for (int at = lower.indexOf(e.getKey());
-              at >= 0;
-              at = lower.indexOf(e.getKey(), at + size)) {
-            if (whole(question, at, at + size)
-                && (!left.substring(at, at + size).isBlank() || wider(e.getKey(), hits))) {
-              Conditions.blank(left, at, at + size);
-              used = true;
+        Map<String, Map<String, Set<String>>> found = new LinkedHashMap<>();
+        for (Word word : words(question, unread, hits, names)) {
+            ParseOutcome.Clarify ask = ambiguous(word, model);
+            if (ask != null) {
+                return new Found(model, ask);
             }
-          }
-          if (used) {
-            out.add(new Word(e.getKey(), e.getValue(), false));
-          }
+            for (Match m : word.matches()) {
+                found.computeIfAbsent(m.dimension(), k -> new LinkedHashMap<>())
+                        .computeIfAbsent(m.value(), k -> new LinkedHashSet<>())
+                        .add(word.text());
+            }
+        }
+        if (found.isEmpty()) {
+            return new Found(model, null);
+        }
+        var builder = model.toBuilder();
+        found.forEach((key, values) -> builder.putDimension(with(model, key, values)));
+        return new Found(builder.build(), null);
+    }
+
+    private static Dimension with(SemanticModel model, String key, Map<String, Set<String>> found) {
+        Dimension d = model.dimension(key).orElseThrow();
+        List<DimensionValue> values = new ArrayList<>(d.values());
+        found.forEach((value, words) ->
+                values.add(
+                        new DimensionValue(
+                                value,
+                                words.stream().filter(w -> !w.equalsIgnoreCase(value)).toList())));
+        return new Dimension(
+                d.key(), d.name(), d.synonyms(), d.domain(), d.type(), d.parent(), values);
+    }
+
+    /** 去掉指标、维度、时间和日常用语之后还没有解释的词。 */
+    private List<Leftover.Word> unread(
+            String question, List<SemanticSearch.Hit> hits, Scope scope) {
+        return Leftover.words(blanked(question, hits, scope)).stream()
+                .filter(w ->
+                        w.text().matches(".*(?:\\p{IsHan}{2}|[A-Za-z][A-Za-z0-9级类型档等]|[0-9]{4}).*"))
+                .toList();
+    }
+
+    private String blanked(String question, List<SemanticSearch.Hit> hits, Scope scope) {
+        StringBuilder rest = new StringBuilder(question);
+        String lower = question.toLowerCase(Locale.ROOT);
+        for (var hit : hits) {
+            String text = hit.matchedText().toLowerCase(Locale.ROOT);
+            for (int i = lower.indexOf(text); i >= 0; i = lower.indexOf(text, i + text.length())) {
+                Conditions.blank(rest, i, i + text.length());
+            }
+        }
+        return TimePhrases.without(rest.toString(), Day.of(today, scope));
+    }
+
+    // ------------------------------------------------------------------ values
+
+    private Map<String, EntityNames> names(
+            List<SemanticSearch.Hit> hits,
+            List<Leftover.Word> unread,
+            SemanticModel model,
+            List<String> datasets,
+            Scope scope,
+            Turn turn) {
+        long start = System.nanoTime();
+        Map<String, Set<String>> values = new LinkedHashMap<>();
+        for (Dataset ds : sources(hits, model, datasets, scope, turn)) {
+            for (var field : ds.fields()) {
+                String key = field.dimension();
+                Dimension d = key == null ? null : model.dimension(key).orElse(null);
+                // 已维护取值的维度以维护内容为准。
+                if (d == null
+                        || !d.values().isEmpty()
+                        || !SemanticSearch.visible(model, d.domain(), scope)) {
+                    continue;
+                }
+                if (System.nanoTime() - start > BUDGET) {
+                    break;
+                }
+                values.computeIfAbsent(d.key(), k -> new LinkedHashSet<>())
+                        .addAll(read(d.key(), ds, model, scope, unread));
+            }
+        }
+        Map<String, EntityNames> out = new LinkedHashMap<>();
+        values.forEach((key, found) -> {
+            if (!found.isEmpty()) {
+                String name = model.dimension(key).map(Dimension::name).orElse("");
+                out.put(key, new EntityNames(name, List.copyOf(found)));
+            }
         });
-  }
-
-  /** 「东院区」比已识别的「院区」更完整。 */
-  private static boolean wider(String value, List<SemanticSearch.Hit> hits) {
-    return hits.stream()
-            .map(h -> h.matchedText().toLowerCase(Locale.ROOT))
-            .noneMatch(t -> t.contains(value))
-        && hits.stream()
-            .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
-            .map(h -> h.matchedText().toLowerCase(Locale.ROOT))
-            .anyMatch(value::contains);
-  }
-
-  private boolean qualified(String question, List<SemanticSearch.Hit> hits, Scope scope) {
-    String rest = blanked(question, hits, scope);
-    return hits.stream()
-        .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
-        .mapToInt(h -> question.indexOf(h.matchedText()))
-        .anyMatch(at -> at > 0 && ObjectNouns.single(rest, at));
-  }
-
-  /** 编码必须整段相同，「CZ0003」不能命中「CZ00031」。 */
-  private static boolean whole(String text, int from, int to) {
-    return !(from > 0 && code(text.charAt(from - 1)) && code(text.charAt(from)))
-        && !(to < text.length() && code(text.charAt(to)) && code(text.charAt(to - 1)));
-  }
-
-  private static boolean code(char c) {
-    return c < 128 && (Character.isLetterOrDigit(c) || c == '-' || c == '_');
-  }
-
-  /** 「华兴电子」里的电子也是行业名，已被单独识别。简称对应多个取值时，连同后面的字再认一次。 */
-  private static @Nullable Word extended(
-      String question, int from, int to, Map<String, EntityNames> names) {
-    for (int end = Math.min(question.length(), to + 6); end > to; end--) {
-      String text = question.substring(from, end);
-      if (!text.matches("\\p{IsHan}+")) {
-        continue;
-      }
-      List<Match> matches = new ArrayList<>();
-      names.forEach((dimension, entity) ->
-          entity.values().stream()
-              .filter(v -> v.contains(text) || entity.shortened(text).contains(v))
-              .forEach(v -> matches.add(new Match(dimension, v))));
-      if (!matches.isEmpty()) {
-        return new Word(text, matches, false);
-      }
+        return out;
     }
-    return null;
-  }
 
-  private static @Nullable Word shortened(String text, Map<String, EntityNames> names) {
-    List<Match> matches = new ArrayList<>();
-    names.forEach((dimension, entity) ->
-        entity.shortened(text).forEach(v -> matches.add(new Match(dimension, v))));
-    if (!matches.isEmpty()) {
-      return new Word(text, matches, false);
+    private List<String> read(
+            String dimension,
+            Dataset ds,
+            SemanticModel model,
+            Scope scope,
+            List<Leftover.Word> unread) {
+        var all = queries.values(dimension, ds, model, scope, List.of()).orElse(null);
+        if (all == null || all.complete()) {
+            return all == null ? List.of() : all.values();
+        }
+        // 取值太多时只核对问题里出现过的写法，此时不支持简称。
+        Set<String> parts = new LinkedHashSet<>();
+        for (Leftover.Word w : unread) {
+            String text = w.text();
+            for (int from = 0; from < text.length(); from++) {
+                for (int to = from + 2; to <= Math.min(text.length(), from + MAX_WORD); to++) {
+                    parts.add(text.substring(from, to));
+                }
+            }
+        }
+        return parts.isEmpty() || parts.size() > 500
+                ? List.of()
+                : queries.values(dimension, ds, model, scope, List.copyOf(parts))
+                        .map(QueryService.DimensionValues::values)
+                        .orElse(List.of());
     }
-    names.forEach((dimension, entity) ->
-        entity.partial(text).forEach(v -> matches.add(new Match(dimension, v))));
-    // 命中太多说明只是「有限公司」一类通用词。
-    if (matches.isEmpty() || matches.size() > MAX_CHOICES) {
-      return null;
-    }
-    return new Word(text, matches, text.length() < 3 || EntityNames.place(text));
-  }
 
-  private static ParseOutcome.@Nullable Clarify ambiguous(Word word, SemanticModel model) {
-    Map<String, List<Match>> byDimension = new LinkedHashMap<>();
-    word.matches()
-        .forEach(m -> byDimension.computeIfAbsent(m.dimension(), k -> new ArrayList<>()).add(m));
-    boolean several = byDimension.values().stream().anyMatch(l -> l.size() > 1);
-    if (!several && !word.confirm()) {
-      return null;
+    /** 问题提到的指标所在的数据集；没有提到指标时看上一轮，再没有则看全部可见数据集。 */
+    private static List<Dataset> sources(
+            List<SemanticSearch.Hit> hits,
+            SemanticModel model,
+            List<String> datasets,
+            Scope scope,
+            Turn turn) {
+        Collection<String> metrics =
+                hits.stream()
+                        .filter(h -> h.kind() == SemanticSearch.Kind.METRIC)
+                        .map(SemanticSearch.Hit::key)
+                        .toList();
+        QuestionFrame previous = turn.previous();
+        if (metrics.isEmpty() && previous != null) {
+            metrics = previous.metrics();
+        }
+        Set<String> keys = new LinkedHashSet<>();
+        metrics.forEach(m -> keys.addAll(model.datasetsOf(m)));
+        return model.datasets().stream()
+                .filter(d -> keys.isEmpty() || keys.contains(d.key()))
+                .filter(d -> datasets.isEmpty() || datasets.contains(d.key()))
+                .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
+                .limit(MAX_DATASETS)
+                .toList();
     }
-    List<String> values = word.matches().stream().map(Match::value).distinct().toList();
-    String dims =
-        String.join(
-            "、", byDimension.keySet().stream().map(k -> FrameText.dimName(model, k)).toList());
-    String ask =
-        values.size() == 1
-            ? "没有完全同名的取值，「" + word.text() + "」是指" + dims + "「" + values.getFirst() + "」吗？"
-            : "「" + word.text() + "」对应多个" + dims + "，你指的是哪一个？";
-    return new ParseOutcome.Clarify(
-        ask,
-        "replace",
-        word.text(),
-        values.stream()
-            .limit(MAX_CHOICES)
-            .map(v -> new ParseOutcome.Clarify.Option(v, v))
-            .toList());
-  }
+
+    // ------------------------------------------------------------------ matching
+
+    private static List<Word> words(
+            String question,
+            List<Leftover.Word> unread,
+            List<SemanticSearch.Hit> hits,
+            Map<String, EntityNames> names) {
+        List<Word> out = new ArrayList<>();
+        StringBuilder left = new StringBuilder(" ".repeat(question.length()));
+        unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
+        full(question, names, hits, left, out);
+        int i = 0;
+        while (i < left.length()) {
+            int end = i;
+            while (end < left.length() && !Character.isWhitespace(left.charAt(end))) {
+                end++;
+            }
+            int next = i + 1;
+            for (int to = Math.min(end, i + MAX_WORD); to - i >= 2; to--) {
+                Word word =
+                        whole(question, i, to) ? shortened(question.substring(i, to), names) : null;
+                if (word != null) {
+                    Word longer = extended(question, i, to, names);
+                    if (longer != null) {
+                        word = longer;
+                        to = i + longer.text().length();
+                    }
+                }
+                if (word != null) {
+                    out.add(word);
+                    next = to;
+                    break;
+                }
+            }
+            i = next;
+        }
+        return out;
+    }
+
+    /** 先认全称。全称可以跨过已识别的词，例如包含大区名的学校名称。 */
+    private static void full(
+            String question,
+            Map<String, EntityNames> names,
+            List<SemanticSearch.Hit> hits,
+            StringBuilder left,
+            List<Word> out) {
+        String lower = question.toLowerCase(Locale.ROOT);
+        Map<String, List<Match>> exact = new LinkedHashMap<>();
+        names.forEach((dimension, entity) -> {
+            for (String value : entity.values()) {
+                if (value.length() >= 2 && lower.contains(value.toLowerCase(Locale.ROOT))) {
+                    exact.computeIfAbsent(value.toLowerCase(Locale.ROOT), k -> new ArrayList<>())
+                            .add(new Match(dimension, value));
+                }
+            }
+        });
+        exact.entrySet().stream()
+                .sorted(
+                        java.util.Comparator.comparingInt(
+                                        (Map.Entry<String, List<Match>> e) -> e.getKey().length())
+                                .reversed())
+                .forEach(e -> {
+                    int size = e.getKey().length();
+                    boolean used = false;
+                    for (int at = lower.indexOf(e.getKey());
+                            at >= 0;
+                            at = lower.indexOf(e.getKey(), at + size)) {
+                        if (whole(question, at, at + size)
+                                && (!left.substring(at, at + size).isBlank()
+                                        || wider(e.getKey(), hits))) {
+                            Conditions.blank(left, at, at + size);
+                            used = true;
+                        }
+                    }
+                    if (used) {
+                        out.add(new Word(e.getKey(), e.getValue(), false));
+                    }
+                });
+    }
+
+    /** 「东院区」比已识别的「院区」更完整。 */
+    private static boolean wider(String value, List<SemanticSearch.Hit> hits) {
+        return hits.stream()
+                        .map(h -> h.matchedText().toLowerCase(Locale.ROOT))
+                        .noneMatch(t -> t.contains(value))
+                && hits.stream()
+                        .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
+                        .map(h -> h.matchedText().toLowerCase(Locale.ROOT))
+                        .anyMatch(value::contains);
+    }
+
+    private boolean qualified(String question, List<SemanticSearch.Hit> hits, Scope scope) {
+        String rest = blanked(question, hits, scope);
+        return hits.stream()
+                .filter(h -> h.kind() == SemanticSearch.Kind.DIMENSION)
+                .mapToInt(h -> question.indexOf(h.matchedText()))
+                .anyMatch(at -> at > 0 && ObjectNouns.single(rest, at));
+    }
+
+    /** 编码必须整段相同，「CZ0003」不能命中「CZ00031」。 */
+    private static boolean whole(String text, int from, int to) {
+        return !(from > 0 && code(text.charAt(from - 1)) && code(text.charAt(from)))
+                && !(to < text.length() && code(text.charAt(to)) && code(text.charAt(to - 1)));
+    }
+
+    private static boolean code(char c) {
+        return c < 128 && (Character.isLetterOrDigit(c) || c == '-' || c == '_');
+    }
+
+    /** 「华兴电子」里的电子也是行业名，已被单独识别。简称对应多个取值时，连同后面的字再认一次。 */
+    private static @Nullable Word extended(
+            String question, int from, int to, Map<String, EntityNames> names) {
+        for (int end = Math.min(question.length(), to + 6); end > to; end--) {
+            String text = question.substring(from, end);
+            if (!text.matches("\\p{IsHan}+")) {
+                continue;
+            }
+            List<Match> matches = new ArrayList<>();
+            names.forEach((dimension, entity) ->
+                    entity.values().stream()
+                            .filter(v -> v.contains(text) || entity.shortened(text).contains(v))
+                            .forEach(v -> matches.add(new Match(dimension, v))));
+            if (!matches.isEmpty()) {
+                return new Word(text, matches, false);
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Word shortened(String text, Map<String, EntityNames> names) {
+        List<Match> matches = new ArrayList<>();
+        names.forEach((dimension, entity) ->
+                entity.shortened(text).forEach(v -> matches.add(new Match(dimension, v))));
+        if (!matches.isEmpty()) {
+            return new Word(text, matches, false);
+        }
+        names.forEach((dimension, entity) ->
+                entity.partial(text).forEach(v -> matches.add(new Match(dimension, v))));
+        // 命中太多说明只是「有限公司」一类通用词。
+        if (matches.isEmpty() || matches.size() > MAX_CHOICES) {
+            return null;
+        }
+        return new Word(text, matches, text.length() < 3 || EntityNames.place(text));
+    }
+
+    private static ParseOutcome.@Nullable Clarify ambiguous(Word word, SemanticModel model) {
+        Map<String, List<Match>> byDimension = new LinkedHashMap<>();
+        word.matches()
+                .forEach(m ->
+                        byDimension.computeIfAbsent(m.dimension(), k -> new ArrayList<>()).add(m));
+        boolean several = byDimension.values().stream().anyMatch(l -> l.size() > 1);
+        if (!several && !word.confirm()) {
+            return null;
+        }
+        List<String> values = word.matches().stream().map(Match::value).distinct().toList();
+        String dims =
+                String.join(
+                        "、",
+                        byDimension.keySet().stream()
+                                .map(k -> FrameText.dimName(model, k))
+                                .toList());
+        String ask =
+                values.size() == 1
+                        ? "没有完全同名的取值，「"
+                                + word.text()
+                                + "」是指"
+                                + dims
+                                + "「"
+                                + values.getFirst()
+                                + "」吗？"
+                        : "「" + word.text() + "」对应多个" + dims + "，你指的是哪一个？";
+        return new ParseOutcome.Clarify(
+                ask,
+                "replace",
+                word.text(),
+                values.stream()
+                        .limit(MAX_CHOICES)
+                        .map(v -> new ParseOutcome.Clarify.Option(v, v))
+                        .toList());
+    }
 }

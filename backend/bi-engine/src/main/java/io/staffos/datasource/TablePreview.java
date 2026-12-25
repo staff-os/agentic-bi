@@ -11,6 +11,6 @@ import java.util.List;
  */
 public record TablePreview(List<String> columns, List<List<Object>> rows, List<String> masked) {
 
-  /** Shown instead of values the user may not read. */
-  public static final String MASK = "******";
+    /** Shown instead of values the user may not read. */
+    public static final String MASK = "******";
 }

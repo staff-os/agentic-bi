@@ -12,7 +12,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableScheduling
 @EnableSchedulerLock(defaultLockAtMostFor = "PT5M")
 public class BiApplication {
-  public static void main(String[] args) {
-    SpringApplication.run(BiApplication.class, args);
-  }
+    public static void main(String[] args) {
+        SpringApplication.run(BiApplication.class, args);
+    }
 }

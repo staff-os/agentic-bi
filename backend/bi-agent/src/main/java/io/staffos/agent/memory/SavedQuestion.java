@@ -12,4 +12,4 @@ import java.time.Instant;
  * @param createdAt when it was saved
  */
 public record SavedQuestion(
-    String id, String tenant, String owner, String question, Instant createdAt) {}
+        String id, String tenant, String owner, String question, Instant createdAt) {}

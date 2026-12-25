@@ -5,7 +5,7 @@ import java.util.Optional;
 
 /** Tools available to skills and to the agent. */
 public interface ToolRegistry {
-  Optional<ToolDefinition> tool(String name);
+    Optional<ToolDefinition> tool(String name);
 
-  Collection<ToolDefinition> tools();
+    Collection<ToolDefinition> tools();
 }

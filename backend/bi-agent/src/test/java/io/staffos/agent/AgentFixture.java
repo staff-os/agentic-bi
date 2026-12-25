@@ -51,100 +51,105 @@ import org.jspecify.annotations.Nullable;
 
 /** The agent wired over the H2 demo warehouse, anchored on 2026-12-15. */
 final class AgentFixture {
-  static final LocalDate ANCHOR = LocalDate.of(2026, 12, 15);
-  final Clock clock =
-      Clock.fixed(
-          ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)), ZoneId.of("Asia/Shanghai"));
-  final InMemorySemanticRepository semantics =
-      new InMemorySemanticRepository(DemoModel.load(ANCHOR));
-  final TimeResolver time;
-  final QueryService queries;
-  final JdbcDataSource warehouse = new JdbcDataSource();
-  final PermissionEngine permissions = new PermissionEngine();
-  final SkillRegistry skills = new SkillRegistry(SkillRegistry.loadClasspath(), new BuiltinTools());
-  final InMemorySessionEventStore events = new InMemorySessionEventStore(clock);
-  final RuleBasedQuestionParser rules = new RuleBasedQuestionParser(() -> ANCHOR);
-  final AgentService agent;
+    static final LocalDate ANCHOR = LocalDate.of(2026, 12, 15);
+    final Clock clock =
+            Clock.fixed(
+                    ANCHOR.atTime(10, 0).toInstant(ZoneOffset.ofHours(8)),
+                    ZoneId.of("Asia/Shanghai"));
+    final InMemorySemanticRepository semantics =
+            new InMemorySemanticRepository(DemoModel.load(ANCHOR));
+    final TimeResolver time;
+    final QueryService queries;
+    final JdbcDataSource warehouse = new JdbcDataSource();
+    final PermissionEngine permissions = new PermissionEngine();
+    final SkillRegistry skills =
+            new SkillRegistry(SkillRegistry.loadClasspath(), new BuiltinTools());
+    final InMemorySessionEventStore events = new InMemorySessionEventStore(clock);
+    final RuleBasedQuestionParser rules = new RuleBasedQuestionParser(() -> ANCHOR);
+    final AgentService agent;
 
-  AgentFixture() {
-    this(new RuleBasedQuestionParser(() -> ANCHOR));
-  }
-
-  AgentFixture(QuestionParser parser) {
-    this(parser, HolidayCalendar.NONE);
-  }
-
-  /**
-   * @param parser reads questions; null for the rules over this fixture's calendar
-   */
-  AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays) {
-    time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1, tenant -> holidays);
-    JdbcDataSource ds = warehouse;
-    ds.setURL(
-        "jdbc:h2:mem:agent"
-            + System.identityHashCode(this)
-            + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
-    DemoWarehouse.load(ds, ANCHOR);
-    JdbcQueryExecutor executor = new JdbcQueryExecutor(Map.of("warehouse", ds));
-    ResultStore store = new ResultStore(500);
-    queries =
-        new QueryService(
-            semantics,
-            new SemanticCompiler(permissions, time),
-            executor,
-            new ResultCache(clock, Duration.ofMinutes(5), 500),
-            store,
-            QueryLimits.DEFAULTS,
-            ObservationRegistry.NOOP);
-    SqlGateway gateway =
-        new SqlGateway(semantics, permissions, executor, store, QueryLimits.DEFAULTS);
-    ToolBox tools =
-        new ToolBox(
-            new BuiltinTools(),
-            List.of(
-                new SemanticQueryTool(queries),
-                new MetricChangeTool(queries, 0.03, 0.002),
-                new DrilldownTool(semantics, queries),
-                new LayeredDrillTool(semantics, queries, 0.03),
-                new MetricPartsTool(semantics, queries),
-                new EventRecallTool(semantics, time, permissions),
-                new WriteReportTool(),
-                new SqlExploreTool(gateway)));
-    agent =
-        new AgentService(
-            semantics,
-            queries,
-            parser == null ? new RuleBasedQuestionParser(queries) : parser,
-            skills,
-            new PlanExecutor(
-                tools, Executors.newVirtualThreadPerTaskExecutor(), Duration.ofSeconds(30)),
-            new ReviewAgent(),
-            events,
-            new InMemorySessionStore(),
-            clock);
-  }
-
-  /** The years' announcements the engine tests use. */
-  static HolidayCalendar holidays(int... years) {
-    List<HolidayCalendar.Day> days = new ArrayList<>();
-    TreeSet<Integer> known = new TreeSet<>();
-    for (int year : years) {
-      known.add(year);
-      try {
-        Path file = Path.of("../bi-engine/src/test/resources/holidays/" + year + ".csv");
-        days.addAll(HolidayText.parse(year, Files.readString(file)));
-      } catch (IOException e) {
-        throw new UncheckedIOException(e);
-      }
+    AgentFixture() {
+        this(new RuleBasedQuestionParser(() -> ANCHOR));
     }
-    return new HolidayCalendar(known, days);
-  }
 
-  /** 切换图谱辅助归因，返回各次计划的统计结果。 */
-  java.util.List<AttributionGraph.Outcome> attribution(AttributionGraph.Mode mode) {
-    var outcomes = new java.util.concurrent.CopyOnWriteArrayList<AttributionGraph.Outcome>();
-    agent.useAttributionGraph(
-        new AttributionGraph(mode, new EventMatcher(permissions, time), queries, outcomes::add));
-    return outcomes;
-  }
+    AgentFixture(QuestionParser parser) {
+        this(parser, HolidayCalendar.NONE);
+    }
+
+    /**
+     * @param parser reads questions; null for the rules over this fixture's calendar
+     */
+    AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays) {
+        time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1, tenant -> holidays);
+        JdbcDataSource ds = warehouse;
+        ds.setURL(
+                "jdbc:h2:mem:agent"
+                        + System.identityHashCode(this)
+                        + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+        DemoWarehouse.load(ds, ANCHOR);
+        JdbcQueryExecutor executor = new JdbcQueryExecutor(Map.of("warehouse", ds));
+        ResultStore store = new ResultStore(500);
+        queries =
+                new QueryService(
+                        semantics,
+                        new SemanticCompiler(permissions, time),
+                        executor,
+                        new ResultCache(clock, Duration.ofMinutes(5), 500),
+                        store,
+                        QueryLimits.DEFAULTS,
+                        ObservationRegistry.NOOP);
+        SqlGateway gateway =
+                new SqlGateway(semantics, permissions, executor, store, QueryLimits.DEFAULTS);
+        ToolBox tools =
+                new ToolBox(
+                        new BuiltinTools(),
+                        List.of(
+                                new SemanticQueryTool(queries),
+                                new MetricChangeTool(queries, 0.03, 0.002),
+                                new DrilldownTool(semantics, queries),
+                                new LayeredDrillTool(semantics, queries, 0.03),
+                                new MetricPartsTool(semantics, queries),
+                                new EventRecallTool(semantics, time, permissions),
+                                new WriteReportTool(),
+                                new SqlExploreTool(gateway)));
+        agent =
+                new AgentService(
+                        semantics,
+                        queries,
+                        parser == null ? new RuleBasedQuestionParser(queries) : parser,
+                        skills,
+                        new PlanExecutor(
+                                tools,
+                                Executors.newVirtualThreadPerTaskExecutor(),
+                                Duration.ofSeconds(30)),
+                        new ReviewAgent(),
+                        events,
+                        new InMemorySessionStore(),
+                        clock);
+    }
+
+    /** The years' announcements the engine tests use. */
+    static HolidayCalendar holidays(int... years) {
+        List<HolidayCalendar.Day> days = new ArrayList<>();
+        TreeSet<Integer> known = new TreeSet<>();
+        for (int year : years) {
+            known.add(year);
+            try {
+                Path file = Path.of("../bi-engine/src/test/resources/holidays/" + year + ".csv");
+                days.addAll(HolidayText.parse(year, Files.readString(file)));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+        return new HolidayCalendar(known, days);
+    }
+
+    /** 切换图谱辅助归因，返回各次计划的统计结果。 */
+    java.util.List<AttributionGraph.Outcome> attribution(AttributionGraph.Mode mode) {
+        var outcomes = new java.util.concurrent.CopyOnWriteArrayList<AttributionGraph.Outcome>();
+        agent.useAttributionGraph(
+                new AttributionGraph(
+                        mode, new EventMatcher(permissions, time), queries, outcomes::add));
+        return outcomes;
+    }
 }

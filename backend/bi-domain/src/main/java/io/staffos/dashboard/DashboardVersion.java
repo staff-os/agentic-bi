@@ -11,4 +11,4 @@ import java.time.Instant;
  * @param publishedAt publish time
  */
 public record DashboardVersion(
-    int number, DashboardSpec content, String publishedBy, Instant publishedAt) {}
+        int number, DashboardSpec content, String publishedBy, Instant publishedAt) {}

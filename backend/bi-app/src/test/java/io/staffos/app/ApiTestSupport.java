@@ -19,37 +19,37 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 @AutoConfigureMockMvc
 @ActiveProfiles({"dev", "test"})
 abstract class ApiTestSupport {
-  @Autowired MockMvc mvc;
+    @Autowired MockMvc mvc;
 
-  String token(String user) throws Exception {
-    String body =
-        mvc.perform(post("/api/v1/dev/token/" + user))
-            .andExpect(status().isOk())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    return JsonPath.read(body, "$.token");
-  }
+    String token(String user) throws Exception {
+        String body =
+                mvc.perform(post("/api/v1/dev/token/" + user))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        return JsonPath.read(body, "$.token");
+    }
 
-  String body(MockHttpServletRequestBuilder b) throws Exception {
-    return mvc.perform(b).andReturn().getResponse().getContentAsString();
-  }
+    String body(MockHttpServletRequestBuilder b) throws Exception {
+        return mvc.perform(b).andReturn().getResponse().getContentAsString();
+    }
 
-  static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, String token) {
-    return b.header("Authorization", "Bearer " + token);
-  }
+    static MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, String token) {
+        return b.header("Authorization", "Bearer " + token);
+    }
 
-  static MockHttpServletRequestBuilder json(
-      MockHttpServletRequestBuilder b, String token, String body) {
-    return as(b, token).contentType(MediaType.APPLICATION_JSON).content(body);
-  }
+    static MockHttpServletRequestBuilder json(
+            MockHttpServletRequestBuilder b, String token, String body) {
+        return as(b, token).contentType(MediaType.APPLICATION_JSON).content(body);
+    }
 
-  /** Single quotes to double quotes, for readable JSON in tests. */
-  static String q(String singleQuoted) {
-    return singleQuoted.replace('\'', '"');
-  }
+    /** Single quotes to double quotes, for readable JSON in tests. */
+    static String q(String singleQuoted) {
+        return singleQuoted.replace('\'', '"');
+    }
 
-  static List<Map<String, Object>> list(String body, String path) {
-    return JsonPath.read(body, path);
-  }
+    static List<Map<String, Object>> list(String body, String path) {
+        return JsonPath.read(body, path);
+    }
 }

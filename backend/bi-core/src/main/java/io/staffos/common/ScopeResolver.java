@@ -8,14 +8,14 @@ package io.staffos.common;
 @FunctionalInterface
 public interface ScopeResolver {
 
-  /** Leaves the identity as it is. */
-  ScopeResolver IDENTITY = identity -> identity;
+    /** Leaves the identity as it is. */
+    ScopeResolver IDENTITY = identity -> identity;
 
-  /**
-   * The effective scope.
-   *
-   * @param identity the identity from the token or the user directory
-   * @return the identity with the platform's grants added
-   */
-  Scope resolve(Scope identity);
+    /**
+     * The effective scope.
+     *
+     * @param identity the identity from the token or the user directory
+     * @return the identity with the platform's grants added
+     */
+    Scope resolve(Scope identity);
 }

@@ -17,11 +17,11 @@ import org.jspecify.annotations.Nullable;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record OutputColumn(
-    String name,
-    String role,
-    String ref,
-    String label,
-    @Nullable String caliber,
-    @Nullable String unit,
-    @Nullable String format,
-    @Nullable String compare) {}
+        String name,
+        String role,
+        String ref,
+        String label,
+        @Nullable String caliber,
+        @Nullable String unit,
+        @Nullable String format,
+        @Nullable String compare) {}

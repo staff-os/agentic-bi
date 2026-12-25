@@ -18,21 +18,21 @@ import org.jspecify.annotations.Nullable;
  * @param readAt when it was read, or null
  */
 public record InboxMessage(
-    String id,
-    String tenant,
-    String user,
-    Kind kind,
-    @Nullable String itemId,
-    String dedupKey,
-    String title,
-    MessageBody body,
-    Instant createdAt,
-    @Nullable Instant readAt) {
+        String id,
+        String tenant,
+        String user,
+        Kind kind,
+        @Nullable String itemId,
+        String dedupKey,
+        String title,
+        MessageBody body,
+        Instant createdAt,
+        @Nullable Instant readAt) {
 
-  /** Message kinds. */
-  public enum Kind {
-    SUBSCRIPTION,
-    ALERT,
-    SYSTEM
-  }
+    /** Message kinds. */
+    public enum Kind {
+        SUBSCRIPTION,
+        ALERT,
+        SYSTEM
+    }
 }

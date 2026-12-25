@@ -15,11 +15,11 @@ import org.jspecify.annotations.Nullable;
  * @param review the independent review of the report
  */
 public record SkillRun(
-    String planId,
-    List<TaskNode> nodes,
-    @Nullable AnalysisReport report,
-    @Nullable ReviewResult review) {
-  public SkillRun {
-    nodes = io.staffos.common.Copies.list(nodes);
-  }
+        String planId,
+        List<TaskNode> nodes,
+        @Nullable AnalysisReport report,
+        @Nullable ReviewResult review) {
+    public SkillRun {
+        nodes = io.staffos.common.Copies.list(nodes);
+    }
 }

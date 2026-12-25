@@ -10,15 +10,15 @@ package io.staffos.modeling;
  */
 public record Issue(String level, String target, String message) {
 
-  public static Issue error(String target, String message) {
-    return new Issue("error", target, message);
-  }
+    public static Issue error(String target, String message) {
+        return new Issue("error", target, message);
+    }
 
-  public static Issue warning(String target, String message) {
-    return new Issue("warning", target, message);
-  }
+    public static Issue warning(String target, String message) {
+        return new Issue("warning", target, message);
+    }
 
-  public boolean blocking() {
-    return "error".equals(level);
-  }
+    public boolean blocking() {
+        return "error".equals(level);
+    }
 }

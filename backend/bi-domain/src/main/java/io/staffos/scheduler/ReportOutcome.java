@@ -15,19 +15,19 @@ import org.jspecify.annotations.Nullable;
  *     stored before it was kept
  */
 public record ReportOutcome(
-    boolean passed,
-    String title,
-    String body,
-    String credibility,
-    List<String> issues,
-    @Nullable String access) {
-  public ReportOutcome {
-    issues = io.staffos.common.Copies.list(issues);
-  }
+        boolean passed,
+        String title,
+        String body,
+        String credibility,
+        List<String> issues,
+        @Nullable String access) {
+    public ReportOutcome {
+        issues = io.staffos.common.Copies.list(issues);
+    }
 
-  /** An outcome that does not say which permissions it was computed with. */
-  public ReportOutcome(
-      boolean passed, String title, String body, String credibility, List<String> issues) {
-    this(passed, title, body, credibility, issues, null);
-  }
+    /** An outcome that does not say which permissions it was computed with. */
+    public ReportOutcome(
+            boolean passed, String title, String body, String credibility, List<String> issues) {
+        this(passed, title, body, credibility, issues, null);
+    }
 }

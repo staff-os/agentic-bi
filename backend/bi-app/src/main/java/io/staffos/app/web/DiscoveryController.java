@@ -11,20 +11,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/semantic")
 public class DiscoveryController {
-  private final Discovery service;
+    private final Discovery service;
 
-  public DiscoveryController(Discovery service) {
-    this.service = service;
-  }
+    public DiscoveryController(Discovery service) {
+        this.service = service;
+    }
 
-  @GetMapping("/discover")
-  public Discovery.Matches discover(@RequestParam String q) {
-    return service.search(CurrentScope.get(), q);
-  }
+    @GetMapping("/discover")
+    public Discovery.Matches discover(@RequestParam String q) {
+        return service.search(CurrentScope.get(), q);
+    }
 
-  @GetMapping("/metrics/{key}/graph")
-  public Discovery.Neighborhood graph(
-      @PathVariable String key, @RequestParam(defaultValue = "1") int depth) {
-    return service.neighborhood(CurrentScope.get(), key, depth);
-  }
+    @GetMapping("/metrics/{key}/graph")
+    public Discovery.Neighborhood graph(
+            @PathVariable String key, @RequestParam(defaultValue = "1") int depth) {
+        return service.neighborhood(CurrentScope.get(), key, depth);
+    }
 }

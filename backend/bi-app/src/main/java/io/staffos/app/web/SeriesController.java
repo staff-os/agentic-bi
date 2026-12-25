@@ -13,20 +13,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/analysis/series")
 public class SeriesController {
-  private final SeriesService service;
+    private final SeriesService service;
 
-  public SeriesController(SeriesService service) {
-    this.service = service;
-  }
+    public SeriesController(SeriesService service) {
+        this.service = service;
+    }
 
-  @GetMapping
-  public Map<String, Boolean> availability() {
-    return Map.of("enabled", true);
-  }
+    @GetMapping
+    public Map<String, Boolean> availability() {
+        return Map.of("enabled", true);
+    }
 
-  @Audited("analysis.series")
-  @PostMapping
-  public SeriesService.SeriesResult analyze(@RequestBody SeriesService.SeriesRequest request) {
-    return service.run(request, CurrentScope.get());
-  }
+    @Audited("analysis.series")
+    @PostMapping
+    public SeriesService.SeriesResult analyze(@RequestBody SeriesService.SeriesRequest request) {
+        return service.run(request, CurrentScope.get());
+    }
 }

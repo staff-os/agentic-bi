@@ -26,76 +26,76 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/plans")
 public class PlanController {
-  private final AgentService agent;
-  private final ExecutorService executor;
+    private final AgentService agent;
+    private final ExecutorService executor;
 
-  public PlanController(AgentService agent, ExecutorService agentExecutor) {
-    this.agent = agent;
-    this.executor = agentExecutor;
-  }
+    public PlanController(AgentService agent, ExecutorService agentExecutor) {
+        this.agent = agent;
+        this.executor = agentExecutor;
+    }
 
-  /**
-   * A plan.
-   *
-   * @param id plan id
-   * @param skill scenario skill
-   * @param nodes nodes and their states
-   */
-  public record PlanView(String id, String skill, List<TaskNode> nodes) {}
+    /**
+     * A plan.
+     *
+     * @param id plan id
+     * @param skill scenario skill
+     * @param nodes nodes and their states
+     */
+    public record PlanView(String id, String skill, List<TaskNode> nodes) {}
 
-  @GetMapping("/{id}")
-  public PlanView plan(@PathVariable String id) {
-    TaskGraph g = agent.plan(id, CurrentScope.get());
-    return new PlanView(g.id(), g.skill(), g.nodes());
-  }
+    @GetMapping("/{id}")
+    public PlanView plan(@PathVariable String id) {
+        TaskGraph g = agent.plan(id, CurrentScope.get());
+        return new PlanView(g.id(), g.skill(), g.nodes());
+    }
 
-  @Audited("plan.stop")
-  @PostMapping("/{id}/stop")
-  public ResponseEntity<Void> stop(@PathVariable String id) {
-    agent.stop(id, CurrentScope.get());
-    return ResponseEntity.noContent().build();
-  }
+    @Audited("plan.stop")
+    @PostMapping("/{id}/stop")
+    public ResponseEntity<Void> stop(@PathVariable String id) {
+        agent.stop(id, CurrentScope.get());
+        return ResponseEntity.noContent().build();
+    }
 
-  @GetMapping("/{id}/options")
-  public AgentService.PlanOptions planOptions(@PathVariable String id) {
-    return agent.planOptions(id, CurrentScope.get());
-  }
+    @GetMapping("/{id}/options")
+    public AgentService.PlanOptions planOptions(@PathVariable String id) {
+        return agent.planOptions(id, CurrentScope.get());
+    }
 
-  public record Reanalysis(@Nullable @Size(max = 5) List<@NotBlank String> dimensions) {}
+    public record Reanalysis(@Nullable @Size(max = 5) List<@NotBlank String> dimensions) {}
 
-  @Audited("plan.reanalyze")
-  @PostMapping("/{id}/reanalyze")
-  public ResponseEntity<Map<String, String>> reanalyze(
-      @PathVariable String id, @Valid @RequestBody Reanalysis request) {
-    String next = agent.reanalyze(id, request.dimensions(), CurrentScope.get(), executor);
-    return ResponseEntity.accepted().body(Map.of("planId", next));
-  }
+    @Audited("plan.reanalyze")
+    @PostMapping("/{id}/reanalyze")
+    public ResponseEntity<Map<String, String>> reanalyze(
+            @PathVariable String id, @Valid @RequestBody Reanalysis request) {
+        String next = agent.reanalyze(id, request.dimensions(), CurrentScope.get(), executor);
+        return ResponseEntity.accepted().body(Map.of("planId", next));
+    }
 
-  @Audited("plan.confirm")
-  @PostMapping("/{id}/confirm")
-  public ResponseEntity<Map<String, Object>> confirm(
-      @PathVariable String id, @RequestBody(required = false) PlanEdits edits) {
-    Scope scope = CurrentScope.get();
-    agent.confirm(id, edits == null ? PlanEdits.NONE : edits, scope, executor);
-    return ResponseEntity.accepted().body(Map.of("accepted", true));
-  }
+    @Audited("plan.confirm")
+    @PostMapping("/{id}/confirm")
+    public ResponseEntity<Map<String, Object>> confirm(
+            @PathVariable String id, @RequestBody(required = false) PlanEdits edits) {
+        Scope scope = CurrentScope.get();
+        agent.confirm(id, edits == null ? PlanEdits.NONE : edits, scope, executor);
+        return ResponseEntity.accepted().body(Map.of("accepted", true));
+    }
 
-  @Audited("plan.edit")
-  @PostMapping("/{id}/nodes/{nodeId}")
-  public ResponseEntity<Map<String, Object>> edit(
-      @PathVariable String id,
-      @PathVariable String nodeId,
-      @RequestBody Map<String, Object> params) {
-    Scope scope = CurrentScope.get();
-    agent.plan(id, scope).node(nodeId);
-    executor.submit(() -> {
-      try {
-        agent.edit(id, nodeId, params, scope);
-      } catch (RuntimeException e) {
-        org.slf4j.LoggerFactory.getLogger(PlanController.class)
-            .error("Uncaught failure in async plan edit for plan {}", id, e);
-      }
-    });
-    return ResponseEntity.accepted().body(Map.of("accepted", true));
-  }
+    @Audited("plan.edit")
+    @PostMapping("/{id}/nodes/{nodeId}")
+    public ResponseEntity<Map<String, Object>> edit(
+            @PathVariable String id,
+            @PathVariable String nodeId,
+            @RequestBody Map<String, Object> params) {
+        Scope scope = CurrentScope.get();
+        agent.plan(id, scope).node(nodeId);
+        executor.submit(() -> {
+            try {
+                agent.edit(id, nodeId, params, scope);
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(PlanController.class)
+                        .error("Uncaught failure in async plan edit for plan {}", id, e);
+            }
+        });
+        return ResponseEntity.accepted().body(Map.of("accepted", true));
+    }
 }

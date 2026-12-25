@@ -23,41 +23,41 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 public class LearningController {
-  private static final String CORRECTION = "/sessions/{id}/events/{seq}/correction";
-  private final LearningService learning;
+    private static final String CORRECTION = "/sessions/{id}/events/{seq}/correction";
+    private final LearningService learning;
 
-  public LearningController(LearningService learning) {
-    this.learning = learning;
-  }
+    public LearningController(LearningService learning) {
+        this.learning = learning;
+    }
 
-  @GetMapping(CORRECTION)
-  public CorrectionForm correctionForm(@PathVariable String id, @PathVariable long seq) {
-    return learning.form(CurrentScope.get(), id, seq);
-  }
+    @GetMapping(CORRECTION)
+    public CorrectionForm correctionForm(@PathVariable String id, @PathVariable long seq) {
+        return learning.form(CurrentScope.get(), id, seq);
+    }
 
-  @PutMapping(CORRECTION)
-  @Audited("learning.correct")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void submitCorrection(
-      @PathVariable String id, @PathVariable long seq, @RequestBody CorrectionInput input) {
-    learning.correct(CurrentScope.get(), id, seq, input);
-  }
+    @PutMapping(CORRECTION)
+    @Audited("learning.correct")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void submitCorrection(
+            @PathVariable String id, @PathVariable long seq, @RequestBody CorrectionInput input) {
+        learning.correct(CurrentScope.get(), id, seq, input);
+    }
 
-  @DeleteMapping(CORRECTION)
-  @Audited("learning.withdraw")
-  @ResponseStatus(HttpStatus.NO_CONTENT)
-  public void withdrawCorrection(@PathVariable String id, @PathVariable long seq) {
-    learning.withdraw(CurrentScope.get(), id, seq);
-  }
+    @DeleteMapping(CORRECTION)
+    @Audited("learning.withdraw")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void withdrawCorrection(@PathVariable String id, @PathVariable long seq) {
+        learning.withdraw(CurrentScope.get(), id, seq);
+    }
 
-  @GetMapping("/semantic/knowledge-gaps")
-  public Gaps knowledgeGaps() {
-    return learning.gaps(CurrentScope.get());
-  }
+    @GetMapping("/semantic/knowledge-gaps")
+    public Gaps knowledgeGaps() {
+        return learning.gaps(CurrentScope.get());
+    }
 
-  @PostMapping("/semantic/knowledge-gaps/{gap}/adopt")
-  @Audited("learning.adopt")
-  public Proposal adoptGap(@PathVariable String gap, @RequestBody AcceptGap request) {
-    return learning.accept(CurrentScope.get(), gap, request);
-  }
+    @PostMapping("/semantic/knowledge-gaps/{gap}/adopt")
+    @Audited("learning.adopt")
+    public Proposal adoptGap(@PathVariable String gap, @RequestBody AcceptGap request) {
+        return learning.accept(CurrentScope.get(), gap, request);
+    }
 }

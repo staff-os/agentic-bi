@@ -20,15 +20,15 @@ import org.jspecify.annotations.Nullable;
  * @param updatedAt last changed
  */
 public record AnswerFeedback(
-    String sessionId,
-    long seq,
-    String tenant,
-    String owner,
-    String question,
-    String standalone,
-    String understood,
-    String rating,
-    @Nullable String reason,
-    @Nullable String comment,
-    Instant createdAt,
-    Instant updatedAt) {}
+        String sessionId,
+        long seq,
+        String tenant,
+        String owner,
+        String question,
+        String standalone,
+        String understood,
+        String rating,
+        @Nullable String reason,
+        @Nullable String comment,
+        Instant createdAt,
+        Instant updatedAt) {}

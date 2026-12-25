@@ -24,78 +24,78 @@ import org.jspecify.annotations.Nullable;
  * @param version optimistic-lock version, bumped on every change of the definition
  */
 public record DataSourceRecord(
-    String key,
-    String tenant,
-    String name,
-    @Nullable String description,
-    DataSourceType type,
-    ConnectionSettings settings,
-    @Nullable String secret,
-    boolean builtIn,
-    Status status,
-    @Nullable TestResult lastTest,
-    @Nullable SyncSummary lastSync,
-    String createdBy,
-    Instant createdAt,
-    String updatedBy,
-    Instant updatedAt,
-    long version) {
+        String key,
+        String tenant,
+        String name,
+        @Nullable String description,
+        DataSourceType type,
+        ConnectionSettings settings,
+        @Nullable String secret,
+        boolean builtIn,
+        Status status,
+        @Nullable TestResult lastTest,
+        @Nullable SyncSummary lastSync,
+        String createdBy,
+        Instant createdAt,
+        String updatedBy,
+        Instant updatedAt,
+        long version) {
 
-  /** Tenant marker of sources every tenant sees. */
-  public static final String ALL_TENANTS = "*";
+    /** Tenant marker of sources every tenant sees. */
+    public static final String ALL_TENANTS = "*";
 
-  /** Connection state shown in lists. */
-  public enum Status {
-    UNTESTED,
-    OK,
-    FAILED
-  }
-
-  /** Where the source lives, for lists and detail pages. */
-  public String address() {
-    if (type == DataSourceType.FILE) {
-      return "文件快照";
+    /** Connection state shown in lists. */
+    public enum Status {
+        UNTESTED,
+        OK,
+        FAILED
     }
-    return builtIn ? "部署配置 · " + key : settings.address(type);
-  }
 
-  public DataSourceRecord withTest(TestResult r) {
-    return new DataSourceRecord(
-        key,
-        tenant,
-        name,
-        description,
-        type,
-        settings,
-        secret,
-        builtIn,
-        r.ok() ? Status.OK : Status.FAILED,
-        r,
-        lastSync,
-        createdBy,
-        createdAt,
-        updatedBy,
-        updatedAt,
-        version);
-  }
+    /** Where the source lives, for lists and detail pages. */
+    public String address() {
+        if (type == DataSourceType.FILE) {
+            return "文件快照";
+        }
+        return builtIn ? "部署配置 · " + key : settings.address(type);
+    }
 
-  public DataSourceRecord withSync(SyncSummary s) {
-    return new DataSourceRecord(
-        key,
-        tenant,
-        name,
-        description,
-        type,
-        settings,
-        secret,
-        builtIn,
-        status,
-        lastTest,
-        s,
-        createdBy,
-        createdAt,
-        updatedBy,
-        updatedAt,
-        version);
-  }
+    public DataSourceRecord withTest(TestResult r) {
+        return new DataSourceRecord(
+                key,
+                tenant,
+                name,
+                description,
+                type,
+                settings,
+                secret,
+                builtIn,
+                r.ok() ? Status.OK : Status.FAILED,
+                r,
+                lastSync,
+                createdBy,
+                createdAt,
+                updatedBy,
+                updatedAt,
+                version);
+    }
+
+    public DataSourceRecord withSync(SyncSummary s) {
+        return new DataSourceRecord(
+                key,
+                tenant,
+                name,
+                description,
+                type,
+                settings,
+                secret,
+                builtIn,
+                status,
+                lastTest,
+                s,
+                createdBy,
+                createdAt,
+                updatedBy,
+                updatedAt,
+                version);
+    }
 }

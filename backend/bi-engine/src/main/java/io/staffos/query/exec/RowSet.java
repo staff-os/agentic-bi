@@ -10,8 +10,8 @@ import java.util.Map;
  * @param rows one map per row, keyed by column name
  */
 public record RowSet(List<String> columns, List<Map<String, Object>> rows) {
-  public RowSet {
-    columns = List.copyOf(columns);
-    rows = List.copyOf(rows);
-  }
+    public RowSet {
+        columns = List.copyOf(columns);
+        rows = List.copyOf(rows);
+    }
 }

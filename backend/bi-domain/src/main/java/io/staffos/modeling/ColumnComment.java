@@ -14,80 +14,81 @@ import org.jspecify.annotations.Nullable;
  * @param codes 取值与含义，按注释中的顺序
  */
 record ColumnComment(String name, String unit, List<Code> codes) {
-  /** 状态码及其含义。 */
-  record Code(String value, String label) {}
+    /** 状态码及其含义。 */
+    record Code(String value, String label) {}
 
-  private static final int MAX_NAME = 32;
-  private static final int MAX_CODES = 50;
+    private static final int MAX_NAME = 32;
+    private static final int MAX_CODES = 50;
 
-  /** 只承认常见计量单位，括号里的其他说明保留在名称中交给管理员判断。 */
-  private static final Pattern UNIT =
-      Pattern.compile(
-          "\\s*[（(\\[【]\\s*(?:单位\\s*[:：]?\\s*)?((?:人民币|百|千|万|百万|千万|亿)?元|美元|港币|欧元|[%％‰]"
-              + "|千克|公斤|kg|克|g|吨|t|升|L|毫升|ml|立方米?|m³|平方米|平米|㎡|公里|千米|km|米|m|厘米|cm"
-              + "|千瓦时|kwh|度|千瓦|kw|兆瓦时|mwh|小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|月|年"
-              + "|件|个|晚|间夜|间|席|台|套|箱|盒|瓶|包|只|条|张|份|笔|单|次|人|人次|户|家|辆|车次|吨公里"
-              + "|节|课时|堂|本|册|部|架|支|枚|粒|片|根|双|把|卷|批|床|股|头|棵|株|幅|块)\\s*[)）\\]】]\\s*$",
-          Pattern.CASE_INSENSITIVE);
+    /** 只承认常见计量单位，括号里的其他说明保留在名称中交给管理员判断。 */
+    private static final Pattern UNIT =
+            Pattern.compile(
+                    "\\s*[（(\\[【]\\s*(?:单位\\s*[:：]?\\s*)?((?:人民币|百|千|万|百万|千万|亿)?元|美元|港币|欧元|[%％‰]"
+                            + "|千克|公斤|kg|克|g|吨|t|升|L|毫升|ml|立方米?|m³|平方米|平米|㎡|公里|千米|km|米|m|厘米|cm"
+                            + "|千瓦时|kwh|度|千瓦|kw|兆瓦时|mwh|小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|月|年"
+                            + "|件|个|晚|间夜|间|席|台|套|箱|盒|瓶|包|只|条|张|份|笔|单|次|人|人次|户|家|辆|车次|吨公里"
+                            + "|节|课时|堂|本|册|部|架|支|枚|粒|片|根|双|把|卷|批|床|股|头|棵|株|幅|块)\\s*[)）\\]】]\\s*$",
+                    Pattern.CASE_INSENSITIVE);
 
-  private static final Pattern CODE =
-      Pattern.compile(
-          "([A-Za-z0-9_]{1,24})\\s*(?:[-=:：~～]|->|→|\\.|、(?=\\p{IsHan}))\\s*"
-              + "([\\p{IsHan}A-Za-z][\\p{IsHan}A-Za-z/（）()]{0,19})");
+    private static final Pattern CODE =
+            Pattern.compile(
+                    "([A-Za-z0-9_]{1,24})\\s*(?:[-=:：~～]|->|→|\\.|、(?=\\p{IsHan}))\\s*"
+                            + "([\\p{IsHan}A-Za-z][\\p{IsHan}A-Za-z/（）()]{0,19})");
 
-  private static final Pattern SEPARATOR = Pattern.compile("[\\s:：（(\\[【,，;；|]+");
+    private static final Pattern SEPARATOR = Pattern.compile("[\\s:：（(\\[【,，;；|]+");
 
-  static ColumnComment of(@Nullable String remarks) {
-    if (remarks == null || remarks.isBlank()) {
-      return new ColumnComment("", "", List.of());
+    static ColumnComment of(@Nullable String remarks) {
+        if (remarks == null || remarks.isBlank()) {
+            return new ColumnComment("", "", List.of());
+        }
+        String text = remarks.strip();
+        List<Code> codes = codes(text);
+        if (!codes.isEmpty()) {
+            int at = first(text);
+            String name = text.substring(0, at).replaceAll("[\\s:：（(\\[【,，;；|]+$", "").strip();
+            return new ColumnComment(shorten(name), "", codes);
+        }
+        Matcher unit = UNIT.matcher(text);
+        if (unit.find() && unit.start() > 0) {
+            return new ColumnComment(
+                    shorten(text.substring(0, unit.start()).strip()), unit.group(1), List.of());
+        }
+        return new ColumnComment(shorten(text), "", List.of());
     }
-    String text = remarks.strip();
-    List<Code> codes = codes(text);
-    if (!codes.isEmpty()) {
-      int at = first(text);
-      String name = text.substring(0, at).replaceAll("[\\s:：（(\\[【,，;；|]+$", "").strip();
-      return new ColumnComment(shorten(name), "", codes);
-    }
-    Matcher unit = UNIT.matcher(text);
-    if (unit.find() && unit.start() > 0) {
-      return new ColumnComment(
-          shorten(text.substring(0, unit.start()).strip()), unit.group(1), List.of());
-    }
-    return new ColumnComment(shorten(text), "", List.of());
-  }
 
-  /** 至少两组取值才当作状态码，避免把「A-B 类」一类名称误拆。 */
-  private static List<Code> codes(String text) {
-    List<Code> out = new ArrayList<>();
-    int from = first(text);
-    if (from <= 0) {
-      return List.of();
+    /** 至少两组取值才当作状态码，避免把「A-B 类」一类名称误拆。 */
+    private static List<Code> codes(String text) {
+        List<Code> out = new ArrayList<>();
+        int from = first(text);
+        if (from <= 0) {
+            return List.of();
+        }
+        Matcher m = CODE.matcher(text).region(from, text.length());
+        while (m.find() && out.size() <= MAX_CODES) {
+            String value = m.group(1);
+            String label = m.group(2).replaceAll("[）)]+$", "");
+            if (label.isEmpty() || out.stream().anyMatch(c -> c.value().equals(value))) {
+                return List.of();
+            }
+            out.add(new Code(value, label));
+        }
+        boolean labels = out.stream().map(Code::label).distinct().count() == out.size();
+        return out.size() >= 2 && labels ? List.copyOf(out) : List.of();
     }
-    Matcher m = CODE.matcher(text).region(from, text.length());
-    while (m.find() && out.size() <= MAX_CODES) {
-      String value = m.group(1);
-      String label = m.group(2).replaceAll("[）)]+$", "");
-      if (label.isEmpty() || out.stream().anyMatch(c -> c.value().equals(value))) {
-        return List.of();
-      }
-      out.add(new Code(value, label));
-    }
-    boolean labels = out.stream().map(Code::label).distinct().count() == out.size();
-    return out.size() >= 2 && labels ? List.copyOf(out) : List.of();
-  }
 
-  /** 第一组取值的位置，名称与取值之间必须有分隔符。 */
-  private static int first(String text) {
-    Matcher m = CODE.matcher(text);
-    while (m.find()) {
-      if (m.start() > 0 && SEPARATOR.matcher(text.substring(m.start() - 1, m.start())).matches()) {
-        return m.start();
-      }
+    /** 第一组取值的位置，名称与取值之间必须有分隔符。 */
+    private static int first(String text) {
+        Matcher m = CODE.matcher(text);
+        while (m.find()) {
+            if (m.start() > 0
+                    && SEPARATOR.matcher(text.substring(m.start() - 1, m.start())).matches()) {
+                return m.start();
+            }
+        }
+        return -1;
     }
-    return -1;
-  }
 
-  private static String shorten(String name) {
-    return name.length() > MAX_NAME ? name.substring(0, MAX_NAME) : name;
-  }
+    private static String shorten(String name) {
+        return name.length() > MAX_NAME ? name.substring(0, MAX_NAME) : name;
+    }
 }

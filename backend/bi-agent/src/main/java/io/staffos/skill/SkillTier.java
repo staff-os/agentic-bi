@@ -6,8 +6,8 @@ package io.staffos.skill;
  * planning, review).
  */
 public enum SkillTier {
-  ATOMIC,
-  COMPOSITE,
-  SCENARIO,
-  META
+    ATOMIC,
+    COMPOSITE,
+    SCENARIO,
+    META
 }

@@ -20,43 +20,43 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/holidays")
 public class HolidayController {
-  private final HolidayCalendars calendars;
+    private final HolidayCalendars calendars;
 
-  public HolidayController(HolidayCalendars calendars) {
-    this.calendars = calendars;
-  }
+    public HolidayController(HolidayCalendars calendars) {
+        this.calendars = calendars;
+    }
 
-  /**
-   * The imported years, latest first.
-   *
-   * @param canManage whether the caller may change them
-   */
-  public record HolidayView(boolean canManage, List<HolidayYear> years) {}
+    /**
+     * The imported years, latest first.
+     *
+     * @param canManage whether the caller may change them
+     */
+    public record HolidayView(boolean canManage, List<HolidayYear> years) {}
 
-  /**
-   * One year's calendar as sent.
-   *
-   * @param days lines such as {@code 2026-10-01~2026-10-07,放假,国庆节}
-   */
-  public record HolidayDraft(@Nullable String days) {}
+    /**
+     * One year's calendar as sent.
+     *
+     * @param days lines such as {@code 2026-10-01~2026-10-07,放假,国庆节}
+     */
+    public record HolidayDraft(@Nullable String days) {}
 
-  @GetMapping
-  public HolidayView listHolidays() {
-    Scope scope = CurrentScope.get();
-    return new HolidayView(scope.isAdmin(), calendars.years(scope.tenant()));
-  }
+    @GetMapping
+    public HolidayView listHolidays() {
+        Scope scope = CurrentScope.get();
+        return new HolidayView(scope.isAdmin(), calendars.years(scope.tenant()));
+    }
 
-  @PutMapping("/{year}")
-  @Audited("holiday.save")
-  public HolidayView saveHolidays(@PathVariable int year, @RequestBody HolidayDraft draft) {
-    Scope scope = CurrentScope.get();
-    return new HolidayView(
-        true, calendars.save(scope, year, Objects.requireNonNullElse(draft.days(), "")));
-  }
+    @PutMapping("/{year}")
+    @Audited("holiday.save")
+    public HolidayView saveHolidays(@PathVariable int year, @RequestBody HolidayDraft draft) {
+        Scope scope = CurrentScope.get();
+        return new HolidayView(
+                true, calendars.save(scope, year, Objects.requireNonNullElse(draft.days(), "")));
+    }
 
-  @DeleteMapping("/{year}")
-  @Audited("holiday.remove")
-  public HolidayView removeHolidays(@PathVariable int year) {
-    return new HolidayView(true, calendars.remove(CurrentScope.get(), year));
-  }
+    @DeleteMapping("/{year}")
+    @Audited("holiday.remove")
+    public HolidayView removeHolidays(@PathVariable int year) {
+        return new HolidayView(true, calendars.remove(CurrentScope.get(), year));
+    }
 }

@@ -23,37 +23,37 @@ import org.jspecify.annotations.Nullable;
  * @param freshness how current each dataset behind the result is, at the time it is returned
  */
 public record QueryResult(
-    String status,
-    List<OutputColumn> columns,
-    List<Map<String, Object>> rows,
-    @Nullable Map<String, Object> total,
-    int rowCount,
-    boolean truncated,
-    String resultId,
-    Lineage lineage,
-    List<String> warnings,
-    boolean cached,
-    String sql,
-    List<DataFreshness> freshness) {
+        String status,
+        List<OutputColumn> columns,
+        List<Map<String, Object>> rows,
+        @Nullable Map<String, Object> total,
+        int rowCount,
+        boolean truncated,
+        String resultId,
+        Lineage lineage,
+        List<String> warnings,
+        boolean cached,
+        String sql,
+        List<DataFreshness> freshness) {
 
-  public QueryResult {
-    columns = List.copyOf(columns);
-    rows = List.copyOf(rows);
-    warnings = List.copyOf(warnings);
-    freshness = freshness == null ? List.of() : List.copyOf(freshness);
-  }
+    public QueryResult {
+        columns = List.copyOf(columns);
+        rows = List.copyOf(rows);
+        warnings = List.copyOf(warnings);
+        freshness = freshness == null ? List.of() : List.copyOf(freshness);
+    }
 
-  /** A copy with the given freshness. */
-  public QueryResult withFreshness(List<DataFreshness> current) {
-    return new QueryResult(
-        status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings, cached, sql,
-        current);
-  }
+    /** A copy with the given freshness. */
+    public QueryResult withFreshness(List<DataFreshness> current) {
+        return new QueryResult(
+                status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings,
+                cached, sql, current);
+    }
 
-  /** A copy marked as served from cache, whose full rows the caller reads under the given id. */
-  public QueryResult asCached(String ownId) {
-    return new QueryResult(
-        status, columns, rows, total, rowCount, truncated, ownId, lineage, warnings, true, sql,
-        freshness);
-  }
+    /** A copy marked as served from cache, whose full rows the caller reads under the given id. */
+    public QueryResult asCached(String ownId) {
+        return new QueryResult(
+                status, columns, rows, total, rowCount, truncated, ownId, lineage, warnings, true,
+                sql, freshness);
+    }
 }

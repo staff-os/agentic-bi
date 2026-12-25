@@ -13,16 +13,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/audit")
 public class AuditController {
-  private final JdbcAuditSink audit;
+    private final JdbcAuditSink audit;
 
-  public AuditController(JdbcAuditSink audit) {
-    this.audit = audit;
-  }
+    public AuditController(JdbcAuditSink audit) {
+        this.audit = audit;
+    }
 
-  @GetMapping
-  public List<AuditRecord> latest(@RequestParam(defaultValue = "100") int limit) {
-    var scope = CurrentScope.get();
-    Access.requireSteward(scope);
-    return audit.latest(scope.tenant(), limit);
-  }
+    @GetMapping
+    public List<AuditRecord> latest(@RequestParam(defaultValue = "100") int limit) {
+        var scope = CurrentScope.get();
+        Access.requireSteward(scope);
+        return audit.latest(scope.tenant(), limit);
+    }
 }

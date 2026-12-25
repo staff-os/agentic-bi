@@ -18,20 +18,20 @@ import java.util.Map;
  * @param body Markdown method description, given to the planner model
  */
 public record Skill(
-    String name,
-    SkillTier tier,
-    String version,
-    String description,
-    List<String> triggers,
-    List<String> tools,
-    Map<String, Object> variables,
-    List<PlanStep> plan,
-    boolean requiresConfirmation,
-    String body) {
-  public Skill {
-    triggers = io.staffos.common.Copies.list(triggers);
-    tools = io.staffos.common.Copies.list(tools);
-    variables = io.staffos.common.Copies.map(variables);
-    plan = io.staffos.common.Copies.list(plan);
-  }
+        String name,
+        SkillTier tier,
+        String version,
+        String description,
+        List<String> triggers,
+        List<String> tools,
+        Map<String, Object> variables,
+        List<PlanStep> plan,
+        boolean requiresConfirmation,
+        String body) {
+    public Skill {
+        triggers = io.staffos.common.Copies.list(triggers);
+        tools = io.staffos.common.Copies.list(tools);
+        variables = io.staffos.common.Copies.map(variables);
+        plan = io.staffos.common.Copies.list(plan);
+    }
 }

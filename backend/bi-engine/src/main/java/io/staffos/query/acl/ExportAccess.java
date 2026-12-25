@@ -12,11 +12,11 @@ import java.util.Map;
  * @param levels 限制了导出密级的数据集及允许的最高密级，对所有人生效
  */
 public record ExportAccess(boolean restricted, Targets allowed, Map<String, Integer> levels) {
-  /** 不限制导出。 */
-  public static final ExportAccess OPEN = new ExportAccess(false, Targets.NOBODY, Map.of());
+    /** 不限制导出。 */
+    public static final ExportAccess OPEN = new ExportAccess(false, Targets.NOBODY, Map.of());
 
-  public ExportAccess {
-    allowed = allowed == null ? Targets.NOBODY : allowed;
-    levels = Copies.map(levels);
-  }
+    public ExportAccess {
+        allowed = allowed == null ? Targets.NOBODY : allowed;
+        levels = Copies.map(levels);
+    }
 }

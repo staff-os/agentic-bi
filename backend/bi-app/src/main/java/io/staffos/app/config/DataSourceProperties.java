@@ -17,10 +17,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("bi.datasource")
 public record DataSourceProperties(
-    @Nullable String secretKey,
-    boolean allowEmbedded,
-    @Nullable List<String> blockedHosts,
-    @Nullable Boolean blockLinkLocal,
-    @Nullable Boolean blockLoopback,
-    int maxTables,
-    int previewRows) {}
+        @Nullable String secretKey,
+        boolean allowEmbedded,
+        @Nullable List<String> blockedHosts,
+        @Nullable Boolean blockLinkLocal,
+        @Nullable Boolean blockLoopback,
+        int maxTables,
+        int previewRows) {}

@@ -14,8 +14,8 @@ import java.util.Map;
  * @param at when it happened
  */
 public record SessionEvent(
-    String sessionId, long seq, String type, Map<String, Object> payload, Instant at) {
-  public SessionEvent {
-    payload = io.staffos.common.Copies.map(payload);
-  }
+        String sessionId, long seq, String type, Map<String, Object> payload, Instant at) {
+    public SessionEvent {
+        payload = io.staffos.common.Copies.map(payload);
+    }
 }

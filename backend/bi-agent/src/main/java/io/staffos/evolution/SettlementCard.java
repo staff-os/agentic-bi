@@ -23,54 +23,57 @@ import org.jspecify.annotations.Nullable;
  *     and the replayed questions are its users' words
  */
 public record SettlementCard(
-    String id,
-    CardType type,
-    String title,
-    Map<String, Object> proposal,
-    String evidence,
-    String proposedBy,
-    CardStatus status,
-    @Nullable String confirmedBy,
-    @Nullable String caliber,
-    @Nullable ReplayReport replay,
-    Instant createdAt,
-    String tenant) {
-  public SettlementCard {
-    proposal = io.staffos.common.Copies.map(proposal);
-  }
+        String id,
+        CardType type,
+        String title,
+        Map<String, Object> proposal,
+        String evidence,
+        String proposedBy,
+        CardStatus status,
+        @Nullable String confirmedBy,
+        @Nullable String caliber,
+        @Nullable ReplayReport replay,
+        Instant createdAt,
+        String tenant) {
+    public SettlementCard {
+        proposal = io.staffos.common.Copies.map(proposal);
+    }
 
-  /** A copy as decided by {@code steward}. */
-  SettlementCard decided(
-      CardStatus next, String steward, @Nullable String caliberId, @Nullable ReplayReport report) {
-    return new SettlementCard(
-        id,
-        type,
-        title,
-        proposal,
-        evidence,
-        proposedBy,
-        next,
-        steward,
-        caliberId,
-        report,
-        createdAt,
-        tenant);
-  }
+    /** A copy as decided by {@code steward}. */
+    SettlementCard decided(
+            CardStatus next,
+            String steward,
+            @Nullable String caliberId,
+            @Nullable ReplayReport report) {
+        return new SettlementCard(
+                id,
+                type,
+                title,
+                proposal,
+                evidence,
+                proposedBy,
+                next,
+                steward,
+                caliberId,
+                report,
+                createdAt,
+                tenant);
+    }
 
-  /** A copy that shows where the review of its caliber change stands. */
-  SettlementCard shown(CardStatus next) {
-    return new SettlementCard(
-        id,
-        type,
-        title,
-        proposal,
-        evidence,
-        proposedBy,
-        next,
-        confirmedBy,
-        caliber,
-        replay,
-        createdAt,
-        tenant);
-  }
+    /** A copy that shows where the review of its caliber change stands. */
+    SettlementCard shown(CardStatus next) {
+        return new SettlementCard(
+                id,
+                type,
+                title,
+                proposal,
+                evidence,
+                proposedBy,
+                next,
+                confirmedBy,
+                caliber,
+                replay,
+                createdAt,
+                tenant);
+    }
 }

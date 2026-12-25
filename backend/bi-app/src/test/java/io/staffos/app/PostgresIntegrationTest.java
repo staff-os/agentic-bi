@@ -33,33 +33,35 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 // 容器停止前释放测试上下文，避免后台任务继续访问已关闭的数据库。
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PostgresIntegrationTest {
-  @Container @ServiceConnection
-  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+    @Container @ServiceConnection
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
-  @Autowired SessionEventStore events;
+    @Autowired SessionEventStore events;
 
-  @Test
-  void concurrentWritersGetGaplessSequenceNumbers() throws Exception {
-    try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
-      List<Future<SessionEvent>> futures =
-          java.util.stream.IntStream.range(0, 40)
-              .mapToObj(i -> pool.submit(() -> events.append("s-pg", "probe", Map.of("i", i))))
-              .toList();
-      for (Future<SessionEvent> f : futures) {
-        f.get();
-      }
+    @Test
+    void concurrentWritersGetGaplessSequenceNumbers() throws Exception {
+        try (ExecutorService pool = Executors.newFixedThreadPool(8)) {
+            List<Future<SessionEvent>> futures =
+                    java.util.stream.IntStream.range(0, 40)
+                            .mapToObj(i ->
+                                    pool.submit(
+                                            () -> events.append("s-pg", "probe", Map.of("i", i))))
+                            .toList();
+            for (Future<SessionEvent> f : futures) {
+                f.get();
+            }
+        }
+        List<Long> seqs = events.after("s-pg", 0).stream().map(SessionEvent::seq).toList();
+        assertThat(seqs).hasSize(40);
+        assertThat(seqs.get(0)).isEqualTo(1L);
+        assertThat(seqs.get(39)).isEqualTo(40L);
     }
-    List<Long> seqs = events.after("s-pg", 0).stream().map(SessionEvent::seq).toList();
-    assertThat(seqs).hasSize(40);
-    assertThat(seqs.get(0)).isEqualTo(1L);
-    assertThat(seqs.get(39)).isEqualTo(40L);
-  }
 
-  @Test
-  void upgradeBackfillsDashboardVersions() {
-    DashboardVersionMigrationTest.verify(
-        new DriverManagerDataSource(
-            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()),
-        "upgrade_check");
-  }
+    @Test
+    void upgradeBackfillsDashboardVersions() {
+        DashboardVersionMigrationTest.verify(
+                new DriverManagerDataSource(
+                        POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()),
+                "upgrade_check");
+    }
 }

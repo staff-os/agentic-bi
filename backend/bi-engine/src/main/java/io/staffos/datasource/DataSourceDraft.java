@@ -13,9 +13,9 @@ import org.jspecify.annotations.Nullable;
  * @param password the password; empty on update keeps the stored one
  */
 public record DataSourceDraft(
-    @Nullable String key,
-    @Nullable String name,
-    @Nullable String description,
-    @Nullable DataSourceType type,
-    @Nullable ConnectionSettings settings,
-    @Nullable String password) {}
+        @Nullable String key,
+        @Nullable String name,
+        @Nullable String description,
+        @Nullable DataSourceType type,
+        @Nullable ConnectionSettings settings,
+        @Nullable String password) {}

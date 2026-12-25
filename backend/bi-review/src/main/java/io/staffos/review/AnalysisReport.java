@@ -11,9 +11,9 @@ import java.util.List;
  * @param evidence tables the claims cite
  */
 public record AnalysisReport(
-    String title, String conclusion, List<Claim> claims, List<Evidence> evidence) {
-  public AnalysisReport {
-    claims = io.staffos.common.Copies.list(claims);
-    evidence = io.staffos.common.Copies.list(evidence);
-  }
+        String title, String conclusion, List<Claim> claims, List<Evidence> evidence) {
+    public AnalysisReport {
+        claims = io.staffos.common.Copies.list(claims);
+        evidence = io.staffos.common.Copies.list(evidence);
+    }
 }

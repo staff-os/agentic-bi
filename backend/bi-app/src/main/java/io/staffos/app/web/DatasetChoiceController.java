@@ -15,20 +15,20 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/semantic/dataset-choice")
 public class DatasetChoiceController {
-  private final DatasetChoiceRuntime runtime;
+    private final DatasetChoiceRuntime runtime;
 
-  public DatasetChoiceController(DatasetChoiceRuntime runtime) {
-    this.runtime = runtime;
-  }
+    public DatasetChoiceController(DatasetChoiceRuntime runtime) {
+        this.runtime = runtime;
+    }
 
-  @GetMapping
-  public ChoiceView datasetChoice() {
-    return runtime.view(CurrentScope.get());
-  }
+    @GetMapping
+    public ChoiceView datasetChoice() {
+        return runtime.view(CurrentScope.get());
+    }
 
-  @Audited("dataset.choice")
-  @PutMapping
-  public ChoiceView changeDatasetChoice(@RequestBody ChoiceChange change) {
-    return runtime.change(CurrentScope.get(), change);
-  }
+    @Audited("dataset.choice")
+    @PutMapping
+    public ChoiceView changeDatasetChoice(@RequestBody ChoiceChange change) {
+        return runtime.change(CurrentScope.get(), change);
+    }
 }

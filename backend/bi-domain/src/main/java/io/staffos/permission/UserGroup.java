@@ -22,22 +22,22 @@ import org.jspecify.annotations.Nullable;
  * @param externalGroups 对应的企业用户组名称，单点登录时在其中任一组的人自动成为成员
  */
 public record UserGroup(
-    String tenant,
-    String id,
-    String name,
-    String description,
-    List<String> members,
-    Map<String, List<String>> attrs,
-    @Nullable Integer clearance,
-    long version,
-    String updatedBy,
-    Instant updatedAt,
-    @Nullable String parentId,
-    List<String> externalGroups) {
+        String tenant,
+        String id,
+        String name,
+        String description,
+        List<String> members,
+        Map<String, List<String>> attrs,
+        @Nullable Integer clearance,
+        long version,
+        String updatedBy,
+        Instant updatedAt,
+        @Nullable String parentId,
+        List<String> externalGroups) {
 
-  public UserGroup {
-    externalGroups = Copies.list(externalGroups);
-    members = Copies.list(members);
-    attrs = Copies.map(attrs);
-  }
+    public UserGroup {
+        externalGroups = Copies.list(externalGroups);
+        members = Copies.list(members);
+        attrs = Copies.map(attrs);
+    }
 }

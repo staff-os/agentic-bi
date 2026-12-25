@@ -13,15 +13,15 @@ import java.time.Instant;
  * @param grantedBy 批准人
  */
 public record TimedMembership(
-    String tenant,
-    String groupId,
-    String userId,
-    Instant startsAt,
-    Instant endsAt,
-    String grantedBy) {
+        String tenant,
+        String groupId,
+        String userId,
+        Instant startsAt,
+        Instant endsAt,
+        String grantedBy) {
 
-  /** 此刻是否有效。 */
-  public boolean activeAt(Instant now) {
-    return !now.isBefore(startsAt) && now.isBefore(endsAt);
-  }
+    /** 此刻是否有效。 */
+    public boolean activeAt(Instant now) {
+        return !now.isBefore(startsAt) && now.isBefore(endsAt);
+    }
 }

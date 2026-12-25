@@ -35,385 +35,402 @@ import org.jspecify.annotations.Nullable;
  * complete day the freshness probe found. Each tenant sets its own rules, also for shared datasets.
  */
 public final class QualityService {
-  /** Days a day's rows are compared with. */
-  static final int HISTORY = 7;
+    /** Days a day's rows are compared with. */
+    static final int HISTORY = 7;
 
-  /** Of those, how many need data before the comparison means anything. */
-  static final int MIN_HISTORY = 3;
+    /** Of those, how many need data before the comparison means anything. */
+    static final int MIN_HISTORY = 3;
 
-  /** How soon a check that failed or broke runs again on its own. */
-  static final Duration RETRY = Duration.ofHours(1);
+    /** How soon a check that failed or broke runs again on its own. */
+    static final Duration RETRY = Duration.ofHours(1);
 
-  /** How often a dataset whose data has no day is checked. */
-  static final Duration UNDATED = Duration.ofDays(1);
+    /** How often a dataset whose data has no day is checked. */
+    static final Duration UNDATED = Duration.ofDays(1);
 
-  private static final Duration TIMEOUT = Duration.ofSeconds(30);
-  private static final System.Logger LOG = System.getLogger(QualityService.class.getName());
+    private static final Duration TIMEOUT = Duration.ofSeconds(30);
+    private static final System.Logger LOG = System.getLogger(QualityService.class.getName());
 
-  private final SemanticRepository semantics;
-  private final FreshnessService freshness;
-  private final QueryExecutor executor;
-  private final QualityStore store;
-  private final QualityNotifier notifier;
-  private final Clock clock;
-  private final ZoneId zone;
+    private final SemanticRepository semantics;
+    private final FreshnessService freshness;
+    private final QueryExecutor executor;
+    private final QualityStore store;
+    private final QualityNotifier notifier;
+    private final Clock clock;
+    private final ZoneId zone;
 
-  public QualityService(
-      SemanticRepository semantics,
-      FreshnessService freshness,
-      QueryExecutor executor,
-      QualityStore store,
-      QualityNotifier notifier,
-      Clock clock,
-      ZoneId zone) {
-    this.semantics = semantics;
-    this.freshness = freshness;
-    this.executor = executor;
-    this.store = store;
-    this.notifier = notifier;
-    this.clock = clock;
-    this.zone = zone;
-  }
-
-  /** A field a rule can name. */
-  public record QualityField(String key, String name) {}
-
-  /**
-   * A dataset's rule and latest result.
-   *
-   * @param dated rows can be told apart by day, which comparing row counts needs
-   * @param fields fields of the base table that can be checked
-   */
-  public record DatasetQuality(
-      String dataset,
-      QualityRule rule,
-      boolean dated,
-      List<QualityField> fields,
-      @Nullable QualityResult result) {}
-
-  /** How many checks of a dataset fail. */
-  public record QualitySummary(String dataset, int failing, Instant checkedAt) {}
-
-  public DatasetQuality get(Scope scope, String key) {
-    return view(scope, dataset(scope.tenant(), key));
-  }
-
-  /** The tenant's datasets that have a result. */
-  public List<QualitySummary> list(String tenant) {
-    SemanticModel model = semantics.forTenant(tenant);
-    List<QualitySummary> out = new ArrayList<>();
-    for (QualityStore.Entry e : store.list(tenant)) {
-      QualityResult r = e.result();
-      if (r != null && e.rule().enabled() && model.dataset(e.dataset()).isPresent()) {
-        out.add(new QualitySummary(e.dataset(), r.failing().size(), r.checkedAt()));
-      }
+    public QualityService(
+            SemanticRepository semantics,
+            FreshnessService freshness,
+            QueryExecutor executor,
+            QualityStore store,
+            QualityNotifier notifier,
+            Clock clock,
+            ZoneId zone) {
+        this.semantics = semantics;
+        this.freshness = freshness;
+        this.executor = executor;
+        this.store = store;
+        this.notifier = notifier;
+        this.clock = clock;
+        this.zone = zone;
     }
-    return out;
-  }
 
-  /** Sets a dataset's rule and checks it at once when it is enabled. */
-  public DatasetQuality save(Scope scope, String key, QualityRule rule) {
-    Dataset ds = dataset(scope.tenant(), key);
-    validate(scope, ds, rule);
-    var entry =
-        new QualityStore.Entry(scope.tenant(), key, rule, scope.userId(), clock.instant(), null);
-    store.save(entry);
-    if (rule.enabled()) {
-      run(entry, ds);
-    }
-    return view(scope, ds);
-  }
+    /** A field a rule can name. */
+    public record QualityField(String key, String name) {}
 
-  /** Checks a dataset now. */
-  public DatasetQuality check(Scope scope, String key) {
-    Dataset ds = dataset(scope.tenant(), key);
-    QualityStore.Entry entry =
-        store
-            .find(scope.tenant(), key)
-            .filter(e -> !e.rule().checksNothing())
-            .orElseThrow(() -> new BiException(ErrorCode.INVALID_REQUEST, "请先设置检查项"));
-    run(entry, ds);
-    return view(scope, ds);
-  }
+    /**
+     * A dataset's rule and latest result.
+     *
+     * @param dated rows can be told apart by day, which comparing row counts needs
+     * @param fields fields of the base table that can be checked
+     */
+    public record DatasetQuality(
+            String dataset,
+            QualityRule rule,
+            boolean dated,
+            List<QualityField> fields,
+            @Nullable QualityResult result) {}
 
-  /** Checks the datasets that are due; returns how many. Called every minute. */
-  public int tick() {
-    int checked = 0;
-    for (QualityStore.Entry entry : store.enabled()) {
-      Optional<Dataset> ds = semantics.forTenant(entry.tenant()).dataset(entry.dataset());
-      if (ds.isPresent() && due(entry, ds.get())) {
-        run(entry, ds.get());
-        checked++;
-      }
-    }
-    return checked;
-  }
+    /** How many checks of a dataset fail. */
+    public record QualitySummary(String dataset, int failing, Instant checkedAt) {}
 
-  // ------------------------------------------------------------------ internals
+    public DatasetQuality get(Scope scope, String key) {
+        return view(scope, dataset(scope.tenant(), key));
+    }
 
-  private Dataset dataset(String tenant, String key) {
-    return semantics
-        .forTenant(tenant)
-        .dataset(key)
-        .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在或尚未发布"));
-  }
+    /** The tenant's datasets that have a result. */
+    public List<QualitySummary> list(String tenant) {
+        SemanticModel model = semantics.forTenant(tenant);
+        List<QualitySummary> out = new ArrayList<>();
+        for (QualityStore.Entry e : store.list(tenant)) {
+            QualityResult r = e.result();
+            if (r != null && e.rule().enabled() && model.dataset(e.dataset()).isPresent()) {
+                out.add(new QualitySummary(e.dataset(), r.failing().size(), r.checkedAt()));
+            }
+        }
+        return out;
+    }
 
-  private DatasetQuality view(Scope scope, Dataset ds) {
-    Optional<QualityStore.Entry> entry = store.find(scope.tenant(), ds.key());
-    return new DatasetQuality(
-        ds.key(),
-        entry.map(QualityStore.Entry::rule).orElse(QualityRule.NONE),
-        time(ds) != null,
-        ds.fields().stream()
-            .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
-            .map(f -> new QualityField(f.key(), name(f)))
-            .toList(),
-        entry.map(QualityStore.Entry::result).orElse(null));
-  }
+    /** Sets a dataset's rule and checks it at once when it is enabled. */
+    public DatasetQuality save(Scope scope, String key, QualityRule rule) {
+        Dataset ds = dataset(scope.tenant(), key);
+        validate(scope, ds, rule);
+        var entry =
+                new QualityStore.Entry(
+                        scope.tenant(), key, rule, scope.userId(), clock.instant(), null);
+        store.save(entry);
+        if (rule.enabled()) {
+            run(entry, ds);
+        }
+        return view(scope, ds);
+    }
 
-  private static void validate(Scope scope, Dataset ds, QualityRule rule) {
-    if (rule.enabled() && rule.checksNothing()) {
-      throw invalid("请至少设置一项检查");
+    /** Checks a dataset now. */
+    public DatasetQuality check(Scope scope, String key) {
+        Dataset ds = dataset(scope.tenant(), key);
+        QualityStore.Entry entry =
+                store.find(scope.tenant(), key)
+                        .filter(e -> !e.rule().checksNothing())
+                        .orElseThrow(() -> new BiException(ErrorCode.INVALID_REQUEST, "请先设置检查项"));
+        run(entry, ds);
+        return view(scope, ds);
     }
-    if (rule.nulls().size() > QualityRule.MAX_FIELDS) {
-      throw invalid("最多检查 " + QualityRule.MAX_FIELDS + " 个字段的空值率");
-    }
-    if (rule.keys().size() > QualityRule.MAX_KEYS) {
-      throw invalid("主键最多由 " + QualityRule.MAX_KEYS + " 个字段组成");
-    }
-    List<String> fields = new ArrayList<>();
-    for (QualityRule.NullLimit n : rule.nulls()) {
-      if (n.maxPercent() < 0 || n.maxPercent() > 99) {
-        throw invalid("空值率上限应为 0% 到 99%");
-      }
-      fields.add(n.field());
-    }
-    if (new HashSet<>(fields).size() < fields.size()
-        || new HashSet<>(rule.keys()).size() < rule.keys().size()) {
-      throw invalid("同一个字段只能选择一次");
-    }
-    fields.addAll(rule.keys());
-    for (String key : fields) {
-      if (ds.field(key)
-          .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
-          .isEmpty()) {
-        throw invalid("字段 " + key + " 不存在、不在主表上或无权使用");
-      }
-    }
-    Integer change = rule.rowChange();
-    if (change != null) {
-      if (change < 10 || change > 500) {
-        throw invalid("行数变化幅度应为 10% 到 500%");
-      }
-      if (time(ds) == null) {
-        throw invalid("主时间字段不在主表上，无法按天比较行数");
-      }
-    }
-  }
 
-  /** Why a check could not run, in words fit for users. Database errors are never passed on. */
-  private static final class Unmeasurable extends RuntimeException {
-    private static final long serialVersionUID = 1L;
+    /** Checks the datasets that are due; returns how many. Called every minute. */
+    public int tick() {
+        int checked = 0;
+        for (QualityStore.Entry entry : store.enabled()) {
+            Optional<Dataset> ds = semantics.forTenant(entry.tenant()).dataset(entry.dataset());
+            if (ds.isPresent() && due(entry, ds.get())) {
+                run(entry, ds.get());
+                checked++;
+            }
+        }
+        return checked;
+    }
 
-    Unmeasurable(String message) {
-      super(message);
-    }
-  }
+    // ------------------------------------------------------------------ internals
 
-  private static BiException invalid(String message) {
-    return new BiException(ErrorCode.INVALID_REQUEST, message);
-  }
+    private Dataset dataset(String tenant, String key) {
+        return semantics
+                .forTenant(tenant)
+                .dataset(key)
+                .orElseThrow(
+                        () -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在或尚未发布"));
+    }
 
-  /** Only fields of the base table: a lookup table does not add or drop rows of its own. */
-  private static boolean checkable(Dataset ds, DatasetField f) {
-    return !f.uses().isEmpty() && f.uses().stream().allMatch(ds.baseAlias()::equals);
-  }
+    private DatasetQuality view(Scope scope, Dataset ds) {
+        Optional<QualityStore.Entry> entry = store.find(scope.tenant(), ds.key());
+        return new DatasetQuality(
+                ds.key(),
+                entry.map(QualityStore.Entry::rule).orElse(QualityRule.NONE),
+                time(ds) != null,
+                ds.fields().stream()
+                        .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
+                        .map(f -> new QualityField(f.key(), name(f)))
+                        .toList(),
+                entry.map(QualityStore.Entry::result).orElse(null));
+    }
 
-  private static @Nullable DatasetField time(Dataset ds) {
-    String key = ds.timeField();
-    return key == null ? null : ds.field(key).filter(f -> checkable(ds, f)).orElse(null);
-  }
+    private static void validate(Scope scope, Dataset ds, QualityRule rule) {
+        if (rule.enabled() && rule.checksNothing()) {
+            throw invalid("请至少设置一项检查");
+        }
+        if (rule.nulls().size() > QualityRule.MAX_FIELDS) {
+            throw invalid("最多检查 " + QualityRule.MAX_FIELDS + " 个字段的空值率");
+        }
+        if (rule.keys().size() > QualityRule.MAX_KEYS) {
+            throw invalid("主键最多由 " + QualityRule.MAX_KEYS + " 个字段组成");
+        }
+        List<String> fields = new ArrayList<>();
+        for (QualityRule.NullLimit n : rule.nulls()) {
+            if (n.maxPercent() < 0 || n.maxPercent() > 99) {
+                throw invalid("空值率上限应为 0% 到 99%");
+            }
+            fields.add(n.field());
+        }
+        if (new HashSet<>(fields).size() < fields.size()
+                || new HashSet<>(rule.keys()).size() < rule.keys().size()) {
+            throw invalid("同一个字段只能选择一次");
+        }
+        fields.addAll(rule.keys());
+        for (String key : fields) {
+            if (ds.field(key)
+                    .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
+                    .isEmpty()) {
+                throw invalid("字段 " + key + " 不存在、不在主表上或无权使用");
+            }
+        }
+        Integer change = rule.rowChange();
+        if (change != null) {
+            if (change < 10 || change > 500) {
+                throw invalid("行数变化幅度应为 10% 到 500%");
+            }
+            if (time(ds) == null) {
+                throw invalid("主时间字段不在主表上，无法按天比较行数");
+            }
+        }
+    }
 
-  private static String name(DatasetField f) {
-    return f.description() == null || f.description().isBlank() ? f.key() : f.description();
-  }
+    /** Why a check could not run, in words fit for users. Database errors are never passed on. */
+    private static final class Unmeasurable extends RuntimeException {
+        private static final long serialVersionUID = 1L;
 
-  private boolean due(QualityStore.Entry entry, Dataset ds) {
-    DatasetFreshness state = freshness.get(entry.tenant(), ds.key());
-    boolean dated = time(ds) != null;
-    LocalDate day = dated ? day(ds, state) : null;
-    if (dated && day == null) {
-      // 还没有探测到数据日期。
-      return false;
+        Unmeasurable(String message) {
+            super(message);
+        }
     }
-    QualityResult last = entry.result();
-    if (last == null) {
-      return true;
-    }
-    Instant notified = state.notifiedAt();
-    if (notified != null && notified.isAfter(last.checkedAt())) {
-      return true;
-    }
-    Duration age = Duration.between(last.checkedAt(), clock.instant());
-    if ((last.error() != null || !last.failing().isEmpty()) && age.compareTo(RETRY) >= 0) {
-      return true;
-    }
-    return dated ? !day.equals(last.day()) : age.compareTo(UNDATED) >= 0;
-  }
 
-  /**
-   * The latest day whose data is complete: today's is still growing, and so is yesterday's while an
-   * hourly dataset has not reached its last hour.
-   */
-  private @Nullable LocalDate day(Dataset ds, DatasetFreshness state) {
-    LocalDate latest = state.latest();
-    if (latest == null) {
-      return null;
+    private static BiException invalid(String message) {
+        return new BiException(ErrorCode.INVALID_REQUEST, message);
     }
-    LocalDate yesterday = LocalDate.ofInstant(clock.instant(), zone).minusDays(1);
-    LocalDate day = latest.isAfter(yesterday) ? yesterday : latest;
-    LocalDateTime hour = state.latestAt();
-    if (hour != null) {
-      LocalDateTime end =
-          FreshnessRule.parse(ds.freshnessSla()).map(r -> r.endOf(day)).orElse(null);
-      return end != null && hour.isBefore(end) ? day.minusDays(1) : day;
-    }
-    return day;
-  }
 
-  private void run(QualityStore.Entry entry, Dataset ds) {
-    QualityResult before = entry.result();
-    List<String> failing = before == null ? List.of() : before.failing();
-    QualityResult result;
-    try {
-      result = measure(entry.rule(), ds, entry.tenant());
-    } catch (RuntimeException e) {
-      LOG.log(System.Logger.Level.WARNING, "Quality check of " + ds.key() + " failed", e);
-      String why =
-          e instanceof Unmeasurable ? String.valueOf(e.getMessage()) : "取数失败或超时，请确认检查的字段仍然存在";
-      result = new QualityResult(clock.instant(), null, 0, List.of(), failing, why);
+    /** Only fields of the base table: a lookup table does not add or drop rows of its own. */
+    private static boolean checkable(Dataset ds, DatasetField f) {
+        return !f.uses().isEmpty() && f.uses().stream().allMatch(ds.baseAlias()::equals);
     }
-    boolean news = result.error() == null && !failing.containsAll(result.failing());
-    if (store.finish(entry, result) && news) {
-      notifier.failed(entry, ds, result);
-    }
-  }
 
-  private QualityResult measure(QualityRule rule, Dataset ds, String tenant) {
-    DatasetField time = time(ds);
-    LocalDate day = null;
-    if (time != null) {
-      DatasetFreshness state = freshness.get(tenant, ds.key());
-      day = day(ds, state.latest() == null ? freshness.check(tenant, ds.key()) : state);
-      if (day == null) {
-        throw new Unmeasurable("没有读到数据日期，无法检查");
-      }
+    private static @Nullable DatasetField time(Dataset ds) {
+        String key = ds.timeField();
+        return key == null ? null : ds.field(key).filter(f -> checkable(ds, f)).orElse(null);
     }
-    Dialect dialect =
-        Dialect.of(semantics.forTenant(tenant).dataSource(ds.dataSource()).orElseThrow().dialect());
-    List<DatasetField> fields = rule.nulls().stream().map(n -> field(ds, n.field())).toList();
-    Integer change = rule.rowChange();
-    int history = day == null || change == null ? 0 : HISTORY;
-    List<Long> counts = numbers(ds, ProfileSql.counts(ds, time, day, history, fields, dialect));
-    long rows = counts.getFirst();
-    List<Finding> findings = new ArrayList<>();
-    if (change != null) {
-      findings.add(rowCount(rows, counts.subList(1, 1 + history), change));
-    }
-    for (int i = 0; i < fields.size(); i++) {
-      findings.add(
-          nulls(
-              fields.get(i), counts.get(1 + history + i), rows, rule.nulls().get(i).maxPercent()));
-    }
-    if (!rule.keys().isEmpty()) {
-      List<DatasetField> keys = rule.keys().stream().map(k -> field(ds, k)).toList();
-      List<Long> found = numbers(ds, ProfileSql.duplicates(ds, time, day, keys, dialect));
-      findings.add(duplicates(keys, found.get(0), found.get(1), rows));
-    }
-    return new QualityResult(
-        clock.instant(),
-        day,
-        rows,
-        findings,
-        findings.stream().filter(f -> f.outcome() == Outcome.FAIL).map(Finding::id).toList(),
-        null);
-  }
 
-  private static DatasetField field(Dataset ds, String key) {
-    return ds.field(key)
-        .filter(f -> checkable(ds, f))
-        .orElseThrow(() -> new Unmeasurable("字段 " + key + " 已不在数据集的主表上"));
-  }
-
-  private List<Long> numbers(Dataset ds, Statement s) {
-    RowSet rs = executor.execute(ds.dataSource(), s.sql(), s.params(), TIMEOUT, 1);
-    var row = rs.rows().getFirst();
-    // 没有匹配的行时 SUM 返回空。
-    return rs.columns().stream()
-        .map(c -> row.get(c) instanceof Number n ? n.longValue() : 0L)
-        .toList();
-  }
-
-  static Finding rowCount(long rows, List<Long> recent, int limit) {
-    List<Long> days = recent.stream().filter(n -> n > 0).sorted().toList();
-    String name = "行数";
-    if (days.size() < MIN_HISTORY) {
-      return new Finding(
-          "rows",
-          name,
-          rows == 0 ? Outcome.FAIL : Outcome.UNKNOWN,
-          rows == 0 ? "没有数据" : "%,d 行，此前 7 天只有 %d 天有数据，无法比较".formatted(rows, days.size()));
+    private static String name(DatasetField f) {
+        return f.description() == null || f.description().isBlank() ? f.key() : f.description();
     }
-    // 奇数个时两个下标相同。
-    long low = days.get((days.size() - 1) / 2);
-    long high = days.get(days.size() / 2);
-    double usual = (low + high) / 2.0;
-    double change = (rows - usual) / usual * 100;
-    return new Finding(
-        "rows",
-        name,
-        Math.abs(change) > limit ? Outcome.FAIL : Outcome.PASS,
-        String.format(
-            Locale.ROOT,
-            "%,d 行，前 7 天的中位数为 %,d 行，变化 %+.1f%%（上限 ±%d%%）",
-            rows,
-            Math.round(usual),
-            change,
-            limit));
-  }
 
-  static Finding nulls(DatasetField f, long missing, long rows, int limit) {
-    String id = "null:" + f.key();
-    String name = name(f) + "的空值率";
-    if (rows == 0) {
-      return new Finding(id, name, Outcome.UNKNOWN, "没有数据");
+    private boolean due(QualityStore.Entry entry, Dataset ds) {
+        DatasetFreshness state = freshness.get(entry.tenant(), ds.key());
+        boolean dated = time(ds) != null;
+        LocalDate day = dated ? day(ds, state) : null;
+        if (dated && day == null) {
+            // 还没有探测到数据日期。
+            return false;
+        }
+        QualityResult last = entry.result();
+        if (last == null) {
+            return true;
+        }
+        Instant notified = state.notifiedAt();
+        if (notified != null && notified.isAfter(last.checkedAt())) {
+            return true;
+        }
+        Duration age = Duration.between(last.checkedAt(), clock.instant());
+        if ((last.error() != null || !last.failing().isEmpty()) && age.compareTo(RETRY) >= 0) {
+            return true;
+        }
+        return dated ? !day.equals(last.day()) : age.compareTo(UNDATED) >= 0;
     }
-    // 用整数比较，避免四舍五入后刚好等于上限。
-    Outcome outcome = missing * 100 > rows * limit ? Outcome.FAIL : Outcome.PASS;
-    return new Finding(
-        id,
-        name,
-        outcome,
-        String.format(
-            Locale.ROOT,
-            "%.2f%%（%,d / %,d 行，上限 %d%%）",
-            missing * 100.0 / rows,
-            missing,
-            rows,
-            limit));
-  }
 
-  static Finding duplicates(List<DatasetField> keys, long groups, long covered, long rows) {
-    String name = "主键（" + String.join("、", keys.stream().map(QualityService::name).toList()) + "）";
-    if (rows == 0) {
-      return new Finding("keys", name, Outcome.UNKNOWN, "没有数据");
+    /**
+     * The latest day whose data is complete: today's is still growing, and so is yesterday's while an
+     * hourly dataset has not reached its last hour.
+     */
+    private @Nullable LocalDate day(Dataset ds, DatasetFreshness state) {
+        LocalDate latest = state.latest();
+        if (latest == null) {
+            return null;
+        }
+        LocalDate yesterday = LocalDate.ofInstant(clock.instant(), zone).minusDays(1);
+        LocalDate day = latest.isAfter(yesterday) ? yesterday : latest;
+        LocalDateTime hour = state.latestAt();
+        if (hour != null) {
+            LocalDateTime end =
+                    FreshnessRule.parse(ds.freshnessSla()).map(r -> r.endOf(day)).orElse(null);
+            return end != null && hour.isBefore(end) ? day.minusDays(1) : day;
+        }
+        return day;
     }
-    return groups == 0
-        ? new Finding("keys", name, Outcome.PASS, "没有重复")
-        : new Finding(
-            "keys",
-            name,
-            Outcome.FAIL,
-            String.format(Locale.ROOT, "%,d 组主键重复，涉及 %,d 行", groups, covered));
-  }
+
+    private void run(QualityStore.Entry entry, Dataset ds) {
+        QualityResult before = entry.result();
+        List<String> failing = before == null ? List.of() : before.failing();
+        QualityResult result;
+        try {
+            result = measure(entry.rule(), ds, entry.tenant());
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Quality check of " + ds.key() + " failed", e);
+            String why =
+                    e instanceof Unmeasurable
+                            ? String.valueOf(e.getMessage())
+                            : "取数失败或超时，请确认检查的字段仍然存在";
+            result = new QualityResult(clock.instant(), null, 0, List.of(), failing, why);
+        }
+        boolean news = result.error() == null && !failing.containsAll(result.failing());
+        if (store.finish(entry, result) && news) {
+            notifier.failed(entry, ds, result);
+        }
+    }
+
+    private QualityResult measure(QualityRule rule, Dataset ds, String tenant) {
+        DatasetField time = time(ds);
+        LocalDate day = null;
+        if (time != null) {
+            DatasetFreshness state = freshness.get(tenant, ds.key());
+            day = day(ds, state.latest() == null ? freshness.check(tenant, ds.key()) : state);
+            if (day == null) {
+                throw new Unmeasurable("没有读到数据日期，无法检查");
+            }
+        }
+        Dialect dialect =
+                Dialect.of(
+                        semantics
+                                .forTenant(tenant)
+                                .dataSource(ds.dataSource())
+                                .orElseThrow()
+                                .dialect());
+        List<DatasetField> fields = rule.nulls().stream().map(n -> field(ds, n.field())).toList();
+        Integer change = rule.rowChange();
+        int history = day == null || change == null ? 0 : HISTORY;
+        List<Long> counts = numbers(ds, ProfileSql.counts(ds, time, day, history, fields, dialect));
+        long rows = counts.getFirst();
+        List<Finding> findings = new ArrayList<>();
+        if (change != null) {
+            findings.add(rowCount(rows, counts.subList(1, 1 + history), change));
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            findings.add(
+                    nulls(
+                            fields.get(i),
+                            counts.get(1 + history + i),
+                            rows,
+                            rule.nulls().get(i).maxPercent()));
+        }
+        if (!rule.keys().isEmpty()) {
+            List<DatasetField> keys = rule.keys().stream().map(k -> field(ds, k)).toList();
+            List<Long> found = numbers(ds, ProfileSql.duplicates(ds, time, day, keys, dialect));
+            findings.add(duplicates(keys, found.get(0), found.get(1), rows));
+        }
+        return new QualityResult(
+                clock.instant(),
+                day,
+                rows,
+                findings,
+                findings.stream()
+                        .filter(f -> f.outcome() == Outcome.FAIL)
+                        .map(Finding::id)
+                        .toList(),
+                null);
+    }
+
+    private static DatasetField field(Dataset ds, String key) {
+        return ds.field(key)
+                .filter(f -> checkable(ds, f))
+                .orElseThrow(() -> new Unmeasurable("字段 " + key + " 已不在数据集的主表上"));
+    }
+
+    private List<Long> numbers(Dataset ds, Statement s) {
+        RowSet rs = executor.execute(ds.dataSource(), s.sql(), s.params(), TIMEOUT, 1);
+        var row = rs.rows().getFirst();
+        // 没有匹配的行时 SUM 返回空。
+        return rs.columns().stream()
+                .map(c -> row.get(c) instanceof Number n ? n.longValue() : 0L)
+                .toList();
+    }
+
+    static Finding rowCount(long rows, List<Long> recent, int limit) {
+        List<Long> days = recent.stream().filter(n -> n > 0).sorted().toList();
+        String name = "行数";
+        if (days.size() < MIN_HISTORY) {
+            return new Finding(
+                    "rows",
+                    name,
+                    rows == 0 ? Outcome.FAIL : Outcome.UNKNOWN,
+                    rows == 0
+                            ? "没有数据"
+                            : "%,d 行，此前 7 天只有 %d 天有数据，无法比较".formatted(rows, days.size()));
+        }
+        // 奇数个时两个下标相同。
+        long low = days.get((days.size() - 1) / 2);
+        long high = days.get(days.size() / 2);
+        double usual = (low + high) / 2.0;
+        double change = (rows - usual) / usual * 100;
+        return new Finding(
+                "rows",
+                name,
+                Math.abs(change) > limit ? Outcome.FAIL : Outcome.PASS,
+                String.format(
+                        Locale.ROOT,
+                        "%,d 行，前 7 天的中位数为 %,d 行，变化 %+.1f%%（上限 ±%d%%）",
+                        rows,
+                        Math.round(usual),
+                        change,
+                        limit));
+    }
+
+    static Finding nulls(DatasetField f, long missing, long rows, int limit) {
+        String id = "null:" + f.key();
+        String name = name(f) + "的空值率";
+        if (rows == 0) {
+            return new Finding(id, name, Outcome.UNKNOWN, "没有数据");
+        }
+        // 用整数比较，避免四舍五入后刚好等于上限。
+        Outcome outcome = missing * 100 > rows * limit ? Outcome.FAIL : Outcome.PASS;
+        return new Finding(
+                id,
+                name,
+                outcome,
+                String.format(
+                        Locale.ROOT,
+                        "%.2f%%（%,d / %,d 行，上限 %d%%）",
+                        missing * 100.0 / rows,
+                        missing,
+                        rows,
+                        limit));
+    }
+
+    static Finding duplicates(List<DatasetField> keys, long groups, long covered, long rows) {
+        String name =
+                "主键（" + String.join("、", keys.stream().map(QualityService::name).toList()) + "）";
+        if (rows == 0) {
+            return new Finding("keys", name, Outcome.UNKNOWN, "没有数据");
+        }
+        return groups == 0
+                ? new Finding("keys", name, Outcome.PASS, "没有重复")
+                : new Finding(
+                        "keys",
+                        name,
+                        Outcome.FAIL,
+                        String.format(Locale.ROOT, "%,d 组主键重复，涉及 %,d 行", groups, covered));
+    }
 }

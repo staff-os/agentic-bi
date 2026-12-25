@@ -19,67 +19,71 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** 没有会话时的归因，供告警使用。问题由告警规则给出，不经过问句解析；事件只写成同期发生，审查时核对统计日期。 */
 final class UnattendedAttribution {
-  static final String SKILL = "anomaly-attribution";
+    static final String SKILL = "anomaly-attribution";
 
-  private final SemanticRepository semantics;
-  private final QueryService queries;
-  private final ReportPlanning planning;
-  private final SkillRegistry skills;
-  private final PlanExecutor executor;
-  private final Reviews reviews;
-  private final Planner planner = new Planner();
+    private final SemanticRepository semantics;
+    private final QueryService queries;
+    private final ReportPlanning planning;
+    private final SkillRegistry skills;
+    private final PlanExecutor executor;
+    private final Reviews reviews;
+    private final Planner planner = new Planner();
 
-  UnattendedAttribution(
-      SemanticRepository semantics,
-      QueryService queries,
-      ReportPlanning planning,
-      SkillRegistry skills,
-      PlanExecutor executor,
-      Reviews reviews) {
-    this.semantics = semantics;
-    this.queries = queries;
-    this.planning = planning;
-    this.skills = skills;
-    this.executor = executor;
-    this.reviews = reviews;
-  }
+    UnattendedAttribution(
+            SemanticRepository semantics,
+            QueryService queries,
+            ReportPlanning planning,
+            SkillRegistry skills,
+            PlanExecutor executor,
+            Reviews reviews) {
+        this.semantics = semantics;
+        this.queries = queries;
+        this.planning = planning;
+        this.skills = skills;
+        this.executor = executor;
+        this.reviews = reviews;
+    }
 
-  SkillRun run(
-      String metric, String range, String compare, Map<String, List<String>> where, Scope scope) {
-    QuestionFrame frame =
-        new QuestionFrame(
-            List.of(metric),
-            List.of(),
-            where,
-            Map.of(),
-            List.of(),
-            null,
-            range,
-            null,
-            null,
-            compare,
-            null,
-            null,
-            false,
-            null,
-            List.of(),
-            Extra.NONE);
-    var skill = skills.skill(SKILL).orElseThrow();
-    Map<String, Object> vars =
-        planning.variables(skill, frame, semantics.current(scope), scope, Map.of());
-    TaskGraph graph = planner.plan(skill, vars);
-    graph.edit("report", Map.of("kind", "alert"));
-    Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
-    executor.run(graph, outputs, scope, frame.filterNode(), PlanRunner.SILENT);
-    AnalysisReport report = PlanRunner.report(outputs);
-    var asked = queries.period(TimeRange.relative(range, null));
-    var review =
-        reviews.review(
-            Reviews.Entry.ALERT,
-            report,
-            outputs,
-            frame.filterNode(),
-            new Period(asked.start(), asked.end()));
-    return new SkillRun(graph.id(), graph.nodes(), report, review);
-  }
+    SkillRun run(
+            String metric,
+            String range,
+            String compare,
+            Map<String, List<String>> where,
+            Scope scope) {
+        QuestionFrame frame =
+                new QuestionFrame(
+                        List.of(metric),
+                        List.of(),
+                        where,
+                        Map.of(),
+                        List.of(),
+                        null,
+                        range,
+                        null,
+                        null,
+                        compare,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        Extra.NONE);
+        var skill = skills.skill(SKILL).orElseThrow();
+        Map<String, Object> vars =
+                planning.variables(skill, frame, semantics.current(scope), scope, Map.of());
+        TaskGraph graph = planner.plan(skill, vars);
+        graph.edit("report", Map.of("kind", "alert"));
+        Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
+        executor.run(graph, outputs, scope, frame.filterNode(), PlanRunner.SILENT);
+        AnalysisReport report = PlanRunner.report(outputs);
+        var asked = queries.period(TimeRange.relative(range, null));
+        var review =
+                reviews.review(
+                        Reviews.Entry.ALERT,
+                        report,
+                        outputs,
+                        frame.filterNode(),
+                        new Period(asked.start(), asked.end()));
+        return new SkillRun(graph.id(), graph.nodes(), report, review);
+    }
 }

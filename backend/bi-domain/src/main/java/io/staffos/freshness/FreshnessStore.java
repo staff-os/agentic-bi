@@ -8,42 +8,42 @@ import java.util.Optional;
 /** Storage of probe results, data versions, sync schedules and sent notices. */
 public interface FreshnessStore {
 
-  Optional<FreshnessState> find(String dataset);
+    Optional<FreshnessState> find(String dataset);
 
-  List<FreshnessState> states();
+    List<FreshnessState> states();
 
-  void save(FreshnessState state);
+    void save(FreshnessState state);
 
-  /** The data source's version; 0 until it is first bumped. */
-  long version(String dataSource);
+    /** The data source's version; 0 until it is first bumped. */
+    long version(String dataSource);
 
-  /** Increments the data source's version and returns the new value. */
-  long bump(String dataSource);
+    /** Increments the data source's version and returns the new value. */
+    long bump(String dataSource);
 
-  Optional<SyncSchedule> schedule(String tenant, String dataSource);
+    Optional<SyncSchedule> schedule(String tenant, String dataSource);
 
-  List<SyncSchedule> schedules();
+    List<SyncSchedule> schedules();
 
-  void saveSchedule(SyncSchedule schedule);
+    void saveSchedule(SyncSchedule schedule);
 
-  /** The latest metadata sync of a data source, running or finished. */
-  Optional<SyncRun> syncRun(String dataSource);
+    /** The latest metadata sync of a data source, running or finished. */
+    Optional<SyncRun> syncRun(String dataSource);
 
-  /**
-   * Records that a sync starts, unless another one is running.
-   *
-   * @param staleBefore a run started before this died with its server and may be replaced
-   * @return false when a sync is already running
-   */
-  boolean claimSync(SyncRun run, Instant staleBefore);
+    /**
+     * Records that a sync starts, unless another one is running.
+     *
+     * @param staleBefore a run started before this died with its server and may be replaced
+     * @return false when a sync is already running
+     */
+    boolean claimSync(SyncRun run, Instant staleBefore);
 
-  /** Records how a run ended, unless a newer run replaced it. */
-  void finishSync(SyncRun run);
+    /** Records how a run ended, unless a newer run replaced it. */
+    void finishSync(SyncRun run);
 
-  /**
-   * Records that a notice about a dataset went out on a day; false when one already did.
-   *
-   * @param at when, for housekeeping
-   */
-  boolean claimNotice(String tenant, String dataset, LocalDate day, Instant at);
+    /**
+     * Records that a notice about a dataset went out on a day; false when one already did.
+     *
+     * @param at when, for housekeeping
+     */
+    boolean claimNotice(String tenant, String dataset, LocalDate day, Instant at);
 }

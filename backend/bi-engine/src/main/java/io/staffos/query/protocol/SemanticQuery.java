@@ -23,110 +23,110 @@ import org.jspecify.annotations.Nullable;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SemanticQuery(
-    String version,
-    @Nullable String dataset,
-    List<MetricRef> metrics,
-    List<Derived> derived,
-    List<DimensionRef> dimensions,
-    @Nullable FilterNode filters,
-    @Nullable FilterNode having,
-    @Nullable TimeSpec time,
-    @JsonProperty("order_by") List<OrderBy> orderBy,
-    @Nullable Integer limit,
-    @Nullable Options options) {
+        String version,
+        @Nullable String dataset,
+        List<MetricRef> metrics,
+        List<Derived> derived,
+        List<DimensionRef> dimensions,
+        @Nullable FilterNode filters,
+        @Nullable FilterNode having,
+        @Nullable TimeSpec time,
+        @JsonProperty("order_by") List<OrderBy> orderBy,
+        @Nullable Integer limit,
+        @Nullable Options options) {
 
-  public static final String VERSION = "semq/v1";
+    public static final String VERSION = "semq/v1";
 
-  public SemanticQuery {
-    metrics = io.staffos.common.Copies.list(metrics);
-    derived = io.staffos.common.Copies.list(derived);
-    dimensions = io.staffos.common.Copies.list(dimensions);
-    orderBy = io.staffos.common.Copies.list(orderBy);
-  }
-
-  /** Options with defaults applied. */
-  public Options effectiveOptions() {
-    return options == null ? Options.DEFAULTS : options;
-  }
-
-  /** 明细必须显式声明，不能依靠分组字段恰好唯一来模拟。 */
-  public boolean detailRows() {
-    return "detail".equals(effectiveOptions().rollup());
-  }
-
-  /** The same query with another row limit. */
-  public SemanticQuery withLimit(int rows) {
-    return new SemanticQuery(
-        version,
-        dataset,
-        metrics,
-        derived,
-        dimensions,
-        filters,
-        having,
-        time,
-        orderBy,
-        rows,
-        options);
-  }
-
-  /**
-   * A metric reference.
-   *
-   * @param metric metric key (or a name or synonym, resolved by the binder)
-   * @param caliber explicit caliber id, e.g. {@code pay_cvr@v2}
-   * @param alias display label
-   */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record MetricRef(String metric, @Nullable String caliber, @Nullable String alias) {
-    public static MetricRef of(String key) {
-      return new MetricRef(key, null, null);
+    public SemanticQuery {
+        metrics = io.staffos.common.Copies.list(metrics);
+        derived = io.staffos.common.Copies.list(derived);
+        dimensions = io.staffos.common.Copies.list(dimensions);
+        orderBy = io.staffos.common.Copies.list(orderBy);
     }
-  }
 
-  /**
-   * A dimension reference.
-   *
-   * @param dimension dimension key (or name or synonym)
-   * @param level a finer dimension in the same hierarchy, e.g. province under area
-   * @param alias display label
-   */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record DimensionRef(String dimension, @Nullable String level, @Nullable String alias) {
-    public static DimensionRef of(String key) {
-      return new DimensionRef(key, null, null);
+    /** Options with defaults applied. */
+    public Options effectiveOptions() {
+        return options == null ? Options.DEFAULTS : options;
     }
-  }
 
-  /**
-   * A derived computation, e.g. {@code gmv / order_cnt}.
-   *
-   * @param name output column name
-   * @param expr arithmetic over metrics of this query, one of {@code share(m)}, {@code daily(m)},
-   *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)}, {@code falls(m, 3)},
-   *     {@code rises(m, 3)} and {@code delta(m)} over a single metric, or {@code ratio(a, b)}
-   */
-  public record Derived(String name, String expr) {}
+    /** 明细必须显式声明，不能依靠分组字段恰好唯一来模拟。 */
+    public boolean detailRows() {
+        return "detail".equals(effectiveOptions().rollup());
+    }
 
-  /**
-   * Sort key.
-   *
-   * @param field output column: dimension, metric, alias, derived or compare name
-   * @param desc descending when true
-   */
-  public record OrderBy(String field, boolean desc) {}
+    /** The same query with another row limit. */
+    public SemanticQuery withLimit(int rows) {
+        return new SemanticQuery(
+                version,
+                dataset,
+                metrics,
+                derived,
+                dimensions,
+                filters,
+                having,
+                time,
+                orderBy,
+                rows,
+                options);
+    }
 
-  /**
-   * Query options.
-   *
-   * @param rollup none, total or detail
-   * @param nullFill value for empty metric cells, or null
-   * @param cache prefer, bypass or only
-   * @param timeoutMs execution timeout; capped by the quota
-   */
-  @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record Options(
-      String rollup, @Nullable Double nullFill, String cache, @Nullable Integer timeoutMs) {
-    public static final Options DEFAULTS = new Options("none", null, "prefer", null);
-  }
+    /**
+     * A metric reference.
+     *
+     * @param metric metric key (or a name or synonym, resolved by the binder)
+     * @param caliber explicit caliber id, e.g. {@code pay_cvr@v2}
+     * @param alias display label
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MetricRef(String metric, @Nullable String caliber, @Nullable String alias) {
+        public static MetricRef of(String key) {
+            return new MetricRef(key, null, null);
+        }
+    }
+
+    /**
+     * A dimension reference.
+     *
+     * @param dimension dimension key (or name or synonym)
+     * @param level a finer dimension in the same hierarchy, e.g. province under area
+     * @param alias display label
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DimensionRef(String dimension, @Nullable String level, @Nullable String alias) {
+        public static DimensionRef of(String key) {
+            return new DimensionRef(key, null, null);
+        }
+    }
+
+    /**
+     * A derived computation, e.g. {@code gmv / order_cnt}.
+     *
+     * @param name output column name
+     * @param expr arithmetic over metrics of this query, one of {@code share(m)}, {@code daily(m)},
+     *     {@code vs_average(m)}, {@code rank_top(m)}, {@code rank_bottom(m)}, {@code falls(m, 3)},
+     *     {@code rises(m, 3)} and {@code delta(m)} over a single metric, or {@code ratio(a, b)}
+     */
+    public record Derived(String name, String expr) {}
+
+    /**
+     * Sort key.
+     *
+     * @param field output column: dimension, metric, alias, derived or compare name
+     * @param desc descending when true
+     */
+    public record OrderBy(String field, boolean desc) {}
+
+    /**
+     * Query options.
+     *
+     * @param rollup none, total or detail
+     * @param nullFill value for empty metric cells, or null
+     * @param cache prefer, bypass or only
+     * @param timeoutMs execution timeout; capped by the quota
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Options(
+            String rollup, @Nullable Double nullFill, String cache, @Nullable Integer timeoutMs) {
+        public static final Options DEFAULTS = new Options("none", null, "prefer", null);
+    }
 }

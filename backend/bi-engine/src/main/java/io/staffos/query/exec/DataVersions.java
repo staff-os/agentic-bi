@@ -7,5 +7,5 @@ package io.staffos.query.exec;
 @FunctionalInterface
 public interface DataVersions {
 
-  String version(String dataSource);
+    String version(String dataSource);
 }

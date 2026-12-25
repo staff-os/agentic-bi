@@ -26,50 +26,50 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  */
 @Component
 public class ProfileRecorder implements HandlerInterceptor, WebMvcConfigurer {
-  static final Duration EVERY = Duration.ofMinutes(10);
+    static final Duration EVERY = Duration.ofMinutes(10);
 
-  private record Seen(Scope scope, String name, String email, Instant at) {}
+    private record Seen(Scope scope, String name, String email, Instant at) {}
 
-  private final UserDirectory directory;
-  private final Clock clock;
-  private final Map<String, Seen> recent = new ConcurrentHashMap<>();
+    private final UserDirectory directory;
+    private final Clock clock;
+    private final Map<String, Seen> recent = new ConcurrentHashMap<>();
 
-  public ProfileRecorder(UserDirectory directory, Clock clock) {
-    this.directory = directory;
-    this.clock = clock;
-  }
-
-  @Override
-  public void addInterceptors(InterceptorRegistry registry) {
-    registry.addInterceptor(this).addPathPatterns("/api/v1/**");
-  }
-
-  @Override
-  public boolean preHandle(
-      HttpServletRequest request, HttpServletResponse response, Object handler) {
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    if (auth instanceof ScopeAuthentication a) {
-      record(a);
+    public ProfileRecorder(UserDirectory directory, Clock clock) {
+        this.directory = directory;
+        this.clock = clock;
     }
-    return true;
-  }
 
-  void record(ScopeAuthentication a) {
-    Scope s = a.identity();
-    Instant now = clock.instant();
-    String email = Objects.requireNonNullElse(a.email(), "");
-    String key = s.tenant() + "/" + s.userId();
-    Seen last = recent.get(key);
-    boolean same =
-        last != null
-            && last.scope().equals(s)
-            && last.name().equals(a.displayName())
-            && last.email().equals(email)
-            && last.at().plus(EVERY).isAfter(now);
-    if (same) {
-      return;
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(this).addPathPatterns("/api/v1/**");
     }
-    directory.record(new UserProfile(s, a.displayName(), a.email(), now));
-    recent.put(key, new Seen(s, a.displayName(), email, now));
-  }
+
+    @Override
+    public boolean preHandle(
+            HttpServletRequest request, HttpServletResponse response, Object handler) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof ScopeAuthentication a) {
+            record(a);
+        }
+        return true;
+    }
+
+    void record(ScopeAuthentication a) {
+        Scope s = a.identity();
+        Instant now = clock.instant();
+        String email = Objects.requireNonNullElse(a.email(), "");
+        String key = s.tenant() + "/" + s.userId();
+        Seen last = recent.get(key);
+        boolean same =
+                last != null
+                        && last.scope().equals(s)
+                        && last.name().equals(a.displayName())
+                        && last.email().equals(email)
+                        && last.at().plus(EVERY).isAfter(now);
+        if (same) {
+            return;
+        }
+        directory.record(new UserProfile(s, a.displayName(), a.email(), now));
+        recent.put(key, new Seen(s, a.displayName(), email, now));
+    }
 }

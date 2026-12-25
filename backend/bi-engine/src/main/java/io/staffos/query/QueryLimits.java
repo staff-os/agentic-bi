@@ -12,7 +12,7 @@ import java.time.Duration;
  * @param maxTimeout largest timeout a query may ask for
  */
 public record QueryLimits(
-    int defaultLimit, int maxLimit, int previewRows, Duration timeout, Duration maxTimeout) {
-  public static final QueryLimits DEFAULTS =
-      new QueryLimits(1000, 10_000, 20, Duration.ofSeconds(30), Duration.ofSeconds(120));
+        int defaultLimit, int maxLimit, int previewRows, Duration timeout, Duration maxTimeout) {
+    public static final QueryLimits DEFAULTS =
+            new QueryLimits(1000, 10_000, 20, Duration.ofSeconds(30), Duration.ofSeconds(120));
 }

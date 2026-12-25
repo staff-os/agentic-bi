@@ -9,12 +9,13 @@ import java.util.List;
 
 /** 表、视图和字段同步入口。 */
 public final class MetadataReader {
-  private MetadataReader() {}
+    private MetadataReader() {}
 
-  public record Snapshot(List<TableMeta> tables, boolean truncated) {}
+    public record Snapshot(List<TableMeta> tables, boolean truncated) {}
 
-  public static Snapshot read(
-      Connection c, DataSourceType type, ConnectionSettings s, int maxTables) throws SQLException {
-    return JdbcAdapter.of(type).catalog().read(c, s, maxTables);
-  }
+    public static Snapshot read(
+            Connection c, DataSourceType type, ConnectionSettings s, int maxTables)
+            throws SQLException {
+        return JdbcAdapter.of(type).catalog().read(c, s, maxTables);
+    }
 }

@@ -18,33 +18,35 @@ import org.springframework.web.servlet.HandlerInterceptor;
  * with a RATE_LIMITED error body.
  */
 public class RateLimitInterceptor implements HandlerInterceptor {
-  private final RateLimiterRegistry registry;
+    private final RateLimiterRegistry registry;
 
-  public RateLimitInterceptor(ResourceLimits limits) {
-    this.registry =
-        RateLimiterRegistry.of(
-            RateLimiterConfig.custom()
-                .limitForPeriod(limits.requestsPerMinute())
-                .limitRefreshPeriod(Duration.ofMinutes(1))
-                .timeoutDuration(Duration.ZERO)
-                .build());
-  }
-
-  @Override
-  public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler)
-      throws IOException {
-    Authentication a = SecurityContextHolder.getContext().getAuthentication();
-    if (a instanceof ScopeAuthentication s) {
-      RateLimiter limiter = registry.rateLimiter(s.scope().tenant() + "/" + s.scope().userId());
-      if (!limiter.acquirePermission()) {
-        res.setStatus(429);
-        res.setContentType("application/json");
-        res.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        res.getWriter()
-            .write("{\"code\":\"RATE_LIMITED\",\"message\":\"请求过于频繁，请稍后再试\",\"details\":{}}");
-        return false;
-      }
+    public RateLimitInterceptor(ResourceLimits limits) {
+        this.registry =
+                RateLimiterRegistry.of(
+                        RateLimiterConfig.custom()
+                                .limitForPeriod(limits.requestsPerMinute())
+                                .limitRefreshPeriod(Duration.ofMinutes(1))
+                                .timeoutDuration(Duration.ZERO)
+                                .build());
     }
-    return true;
-  }
+
+    @Override
+    public boolean preHandle(HttpServletRequest req, HttpServletResponse res, Object handler)
+            throws IOException {
+        Authentication a = SecurityContextHolder.getContext().getAuthentication();
+        if (a instanceof ScopeAuthentication s) {
+            RateLimiter limiter =
+                    registry.rateLimiter(s.scope().tenant() + "/" + s.scope().userId());
+            if (!limiter.acquirePermission()) {
+                res.setStatus(429);
+                res.setContentType("application/json");
+                res.setCharacterEncoding(StandardCharsets.UTF_8.name());
+                res.getWriter()
+                        .write(
+                                "{\"code\":\"RATE_LIMITED\",\"message\":\"请求过于频繁，请稍后再试\",\"details\":{}}");
+                return false;
+            }
+        }
+        return true;
+    }
 }
