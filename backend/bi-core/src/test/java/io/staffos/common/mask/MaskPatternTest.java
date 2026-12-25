@@ -27,6 +27,15 @@ class MaskPatternTest {
     }
 
     @Test
+    void differentPatternsCombineToFull() {
+        for (MaskPattern a : MaskPattern.values()) {
+            for (MaskPattern b : MaskPattern.values()) {
+                assertThat(a.strictest(b)).isEqualTo(a == b ? a : MaskPattern.FULL);
+            }
+        }
+    }
+
+    @Test
     void nullStaysNull() {
         for (MaskPattern p : MaskPattern.values()) {
             assertThat(p.apply(null)).isNull();

@@ -48,6 +48,14 @@ public enum MaskPattern {
     }
 
     /**
+     * 同一列的取值来自脱敏方式不同的字段时采用的方式。{@link #KEEP_ENDS} 和 {@link #FIRST_CHAR}
+     * 保留的字符不同，哪一种都不能代替另一种，因此方式不同时一律全遮盖。
+     */
+    public MaskPattern strictest(MaskPattern other) {
+        return this == other ? this : FULL;
+    }
+
+    /**
      * Masks one value. Null stays null.
      *
      * @param value the value as read

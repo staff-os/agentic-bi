@@ -14,6 +14,7 @@ import {
   openVersion,
   percent,
   replaySummary,
+  splitNote,
   rollbackTarget,
   toForm,
   toNewAtomic,
@@ -170,6 +171,41 @@ describe('numbers', () => {
     expect(
       replaySummary({ ...run, weeks: [{ label: 'w', before: 0, after: 1, change: null }] }),
     ).toBe('没有可对比的数据')
+  })
+
+  it('说明按维度拆分的对比省略了多少取值', () => {
+    const row = { label: '渠道', before: 2, after: 1, change: -0.5 }
+    const run: Replay = {
+      weeks: [{ ...row, label: '2026-12-07' }],
+      dimension: 'channel',
+      breakdown: Array.from({ length: 20 }, (_, i) => ({ ...row, label: `渠道${i}` })),
+      coverage: { total: 64, truncated: false },
+      by: 'sam',
+      at: '',
+    }
+    expect(splitNote(run)).toBe('共 64 个取值，按新旧差值从大到小列出 20 个，省略 44 个。')
+    expect(splitNote({ ...run, weeks: [{ ...row, before: null }] })).toContain('按数值从大到小')
+    expect(splitNote({ ...run, coverage: { total: 20, truncated: false } })).toBeNull()
+    expect(splitNote({ ...run, dimension: null, breakdown: [], coverage: null })).toBeNull()
+
+    const cut = { total: 10000, truncated: true }
+    expect(splitNote({ ...run, coverage: cut })).toContain('只读到 10000 个，对比不完整')
+    expect(splitNote({ ...run, coverage: cut })).toContain('按新旧差值从大到小列出 20 个')
+  })
+
+  it('提示升级前保存的拆分可能不完整', () => {
+    const row = { label: '渠道', before: 2, after: 1, change: -0.5 }
+    const old: Replay = {
+      weeks: [row],
+      dimension: 'channel',
+      breakdown: Array.from({ length: 20 }, () => row),
+      by: 'sam',
+      at: '',
+    }
+    expect(splitNote(old)).toContain('保存于升级前')
+    expect(splitNote({ ...old, breakdown: [row] })).toBeNull()
+    const masked = { ...row, label: '渠****' }
+    expect(splitNote({ ...old, breakdown: [masked] })).toContain('脱敏后同名的只保留一个')
   })
 
   it('draws the trend as a line', () => {

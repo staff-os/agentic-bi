@@ -9,7 +9,11 @@ import org.jspecify.annotations.Nullable;
  *
  * @param weeks one row per complete week, oldest first
  * @param dimension the dimension last week was split by, if any
- * @param breakdown last week by {@code dimension}
+ * @param breakdown last week by {@code dimension}, largest difference first (for a new metric,
+ *     highest value first), at most {@link Replayer#SPLIT_ROWS} values; each row is one value, and
+ *     rows can share a label when the dimension is masked for {@code by}
+ * @param coverage how much of the split {@code breakdown} shows; null without a split and on runs
+ *     saved before this was recorded, which only compared preview rows
  * @param by whose permissions the numbers were computed with
  * @param at when it ran
  */
@@ -17,6 +21,7 @@ public record Replay(
         List<Compared> weeks,
         @Nullable String dimension,
         List<Compared> breakdown,
+        @Nullable Coverage coverage,
         String by,
         Instant at) {
 
@@ -24,6 +29,14 @@ public record Replay(
         weeks = List.copyOf(weeks);
         breakdown = List.copyOf(breakdown);
     }
+
+    /**
+     * 按维度拆分时读到的取值。
+     *
+     * @param total 新旧口径合并后的取值个数，脱敏后名称相同的取值分别计数，结果被截断时只是已读到的个数
+     * @param truncated 结果达到行数上限，可能还有取值没有读到
+     */
+    public record Coverage(int total, boolean truncated) {}
 
     /**
      * One compared value.

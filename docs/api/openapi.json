@@ -1532,6 +1532,18 @@
         },
         "type" : "object"
       },
+      "Coverage" : {
+        "properties" : {
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "CreateDashboardRequest" : {
         "properties" : {
           "description" : {
@@ -3604,6 +3616,9 @@
             "$ref" : "#/components/schemas/ImpactNetwork"
           },
           "engine" : {
+            "type" : "string"
+          },
+          "focusId" : {
             "type" : "string"
           },
           "items" : {
@@ -6652,6 +6667,9 @@
           },
           "by" : {
             "type" : "string"
+          },
+          "coverage" : {
+            "$ref" : "#/components/schemas/Coverage"
           },
           "dimension" : {
             "type" : "string"

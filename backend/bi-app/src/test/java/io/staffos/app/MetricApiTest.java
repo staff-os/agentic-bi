@@ -12,9 +12,11 @@ import com.jayway.jsonpath.JsonPath;
 import io.staffos.metrics.CaliberChange;
 import io.staffos.metrics.DefaultPointer;
 import io.staffos.metrics.MetricChangeStore;
+import io.staffos.metrics.Replay;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Metric management over HTTP. The application context is shared, so these tests leave the model as
@@ -22,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 class MetricApiTest extends ApiTestSupport {
     @Autowired MetricChangeStore store;
+    @Autowired JdbcClient db;
 
     private static final String REFUND_CHANGE =
             "{'definition':{'aggregation':{'fn':'SUM','field':'refund_amount'},"
@@ -95,6 +98,8 @@ class MetricApiTest extends ApiTestSupport {
                                 q("{'dimension':'channel'}")));
         assertThat((List<Object>) JsonPath.read(run, "$.weeks")).hasSize(8);
         assertThat((String) JsonPath.read(run, "$.dimension")).isEqualTo("channel");
+        assertThat((Integer) JsonPath.read(run, "$.coverage.total")).isEqualTo(4);
+        assertThat((Boolean) JsonPath.read(run, "$.coverage.truncated")).isFalse();
 
         String submitted = body(as(post("/api/v1/metrics/refund_amount/changes/2/submit"), sam));
         assertThat((String) JsonPath.read(submitted, "$.status")).isEqualTo("REVIEW");
@@ -147,6 +152,45 @@ class MetricApiTest extends ApiTestSupport {
                 .filteredOn(p -> p.metric().equals("refund_amount"))
                 .extracting(DefaultPointer::caliberId, DefaultPointer::reason)
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("refund_amount@v1", "测试完毕"));
+    }
+
+    @Test
+    void aRunSavedBeforeTheUpgradeCanStillBeRead() throws Exception {
+        String sam = token("sam");
+        String change =
+                "{'definition':{'aggregation':{'fn':'SUM','field':'order_cnt'},'filters':[],"
+                        + "'timeField':'dt','additivity':'ADDITIVE'},'reason':'含测试账号'}";
+        String path = "/api/v1/metrics/order_cnt/changes";
+        mvc.perform(json(post(path), sam, q(change))).andExpect(status().isCreated());
+        body(json(post(path + "/2/submit"), sam, q("{'dimension':'channel'}")));
+        Replay current = store.change("order_cnt@v2").orElseThrow().replay();
+        assertThat(current).isNotNull();
+        assertThat(current.coverage()).isEqualTo(new Replay.Coverage(4, false));
+
+        // 升级前保存的试算没有 coverage。
+        String saved =
+                db.sql("SELECT replay FROM metric_caliber_change WHERE caliber_id = ?")
+                        .param("order_cnt@v2")
+                        .query(String.class)
+                        .single();
+        String old = saved.replaceFirst(",?\"coverage\":\\{[^}]*}", "");
+        assertThat(old).isNotEqualTo(saved).doesNotContain("coverage");
+        db.sql("UPDATE metric_caliber_change SET replay = ? WHERE caliber_id = ?")
+                .params(old, "order_cnt@v2")
+                .update();
+        Replay read = store.change("order_cnt@v2").orElseThrow().replay();
+        assertThat(read).isNotNull();
+        assertThat(read.coverage()).isNull();
+        assertThat(read.weeks()).isEqualTo(current.weeks());
+        assertThat(read.breakdown()).isEqualTo(current.breakdown());
+        List<Object> shown =
+                JsonPath.read(
+                        body(as(get("/api/v1/metrics/order_cnt"), sam)),
+                        "$.versions[?(@.version == 2)].replay.breakdown[*]");
+        assertThat(shown).hasSize(4);
+
+        body(as(post(path + "/2/withdraw"), sam));
+        mvc.perform(as(delete(path + "/2"), sam)).andExpect(status().isNoContent());
     }
 
     @Test

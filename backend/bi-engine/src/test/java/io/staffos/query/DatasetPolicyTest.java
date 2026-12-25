@@ -19,6 +19,7 @@ import io.staffos.query.demo.DemoModel;
 import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import java.util.HashMap;
 import java.util.List;
@@ -375,6 +376,80 @@ class DatasetPolicyTest {
                         List.of(new ColumnMask("channel", MaskPattern.FIRST_CHAR))));
         assertThat(channels(low)).hasSize(4).allMatch(v -> String.valueOf(v).matches(".\\*"));
         assertThat(channels(member("u", Set.of(), Map.of()))).contains("直播");
+    }
+
+    private static DatasetPolicy channelsAs(MaskPattern mask) {
+        return new DatasetPolicy(
+                false,
+                Unmatched.NONE,
+                Targets.NOBODY,
+                List.of(),
+                List.of(new ColumnMask("channel", mask)));
+    }
+
+    /** 退款额改由另一份同结构的数据集 ds_refund 计算，用来在一条查询里跨两个数据集。 */
+    private static SemanticModel refundsApart(SemanticModel m) {
+        SemanticModel base = sensitiveChannel(m);
+        Dataset ds = base.dataset("ds_trade").orElseThrow();
+        MetricCaliber c = base.caliber("refund_amount@v1").orElseThrow();
+        return base.toBuilder()
+                .putDataset(
+                        new Dataset(
+                                "ds_refund",
+                                "退款",
+                                ds.domain(),
+                                ds.type(),
+                                ds.grain(),
+                                ds.dataSource(),
+                                ds.baseTable(),
+                                ds.baseAlias(),
+                                ds.joins(),
+                                ds.timeField(),
+                                ds.freshnessSla(),
+                                ds.fields(),
+                                ds.baseSql(),
+                                null))
+                .putCaliber(
+                        new MetricCaliber(
+                                c.id(),
+                                c.metric(),
+                                c.version(),
+                                "ds_refund",
+                                c.aggregation(),
+                                c.numerator(),
+                                c.denominator(),
+                                c.filters(),
+                                c.timeField(),
+                                c.additivity(),
+                                c.scenario(),
+                                c.effectiveFrom(),
+                                c.effectiveTo(),
+                                c.status(),
+                                c.approver(),
+                                c.expression(),
+                                c.replaces()))
+                .build();
+    }
+
+    @Test
+    void aQueryOverTwoDatasetsUsesTheStricterMask() {
+        QueryFixture two = new QueryFixture(policies, DatasetPolicyTest::refundsApart);
+        Scope low = DemoModel.analyst("e", "华东");
+        policies.put("ds_trade", channelsAs(MaskPattern.FIRST_CHAR));
+        policies.put("ds_refund", channelsAs(MaskPattern.FULL));
+        for (String metrics :
+                List.of("'order_cnt','refund_amount'", "'refund_amount','order_cnt'")) {
+            String query = BY_CHANNEL.replace("'order_cnt'", metrics);
+            assertThat(two.service.execute(Q.of(query), low).rows())
+                    .as(metrics)
+                    .hasSize(4)
+                    .allMatch(r -> MaskPattern.FULL_MASK.equals(r.get("channel")));
+        }
+        // 两种方式保留的字符不同，按任何一种显示都会多露出另一边遮住的字符。
+        policies.put("ds_refund", channelsAs(MaskPattern.KEEP_ENDS));
+        String query = BY_CHANNEL.replace("'order_cnt'", "'order_cnt','refund_amount'");
+        assertThat(two.service.execute(Q.of(query), low).rows())
+                .allMatch(r -> MaskPattern.FULL_MASK.equals(r.get("channel")));
     }
 
     @Test

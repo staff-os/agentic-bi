@@ -1,4 +1,4 @@
-import { percent, replaySummary, value, weekLabel, type Replay } from '../../lib/metrics'
+import { percent, replaySummary, splitNote, value, weekLabel, type Replay } from '../../lib/metrics'
 
 /** A test run: weekly values under the current and the new caliber, and last week split. */
 export function ReplayTable({
@@ -17,6 +17,7 @@ export function ReplayTable({
   dimensionName?: string
 }) {
   const fresh = replay.weeks.every((w) => w.before === null)
+  const note = splitNote(replay)
   return (
     <div className="replay">
       <p>
@@ -43,9 +44,14 @@ export function ReplayTable({
           ))}
         </tbody>
       </table>
-      {replay.dimension && replay.breakdown.length > 0 && (
+      {replay.dimension && (replay.breakdown.length > 0 || note) && (
         <>
           <h4>上周按{dimensionName ?? replay.dimension}</h4>
+          {note && <p className="muted small">{note}</p>}
+        </>
+      )}
+      {replay.dimension && replay.breakdown.length > 0 && (
+        <>
           <table className="grid compact" aria-label={`上周按${dimensionName ?? replay.dimension}`}>
             <thead>
               <tr>
@@ -56,8 +62,9 @@ export function ReplayTable({
               </tr>
             </thead>
             <tbody>
-              {replay.breakdown.map((r) => (
-                <tr key={r.label}>
+              {/* 脱敏后不同的取值可能名称相同，不能用名称作 key。 */}
+              {replay.breakdown.map((r, i) => (
+                <tr key={i}>
                   <td>{r.label}</td>
                   {!fresh && <td className="num">{value(r.before, format, unit)}</td>}
                   <td className="num">{value(r.after, format, unit)}</td>
