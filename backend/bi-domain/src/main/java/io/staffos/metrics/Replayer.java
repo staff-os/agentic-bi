@@ -85,9 +85,11 @@ final class Replayer {
 
     /** 新旧差值，没有数据的一侧按 0 计。 */
     private static double difference(Replay.Compared r) {
-        double before = r.before() == null ? 0 : r.before();
-        double after = r.after() == null ? 0 : r.after();
-        return Math.abs(after - before);
+        return Math.abs(orZero(r.after()) - orZero(r.before()));
+    }
+
+    private static double orZero(@Nullable Double v) {
+        return v == null ? 0 : v;
     }
 
     /** The metric's weekly values under its current caliber. */
