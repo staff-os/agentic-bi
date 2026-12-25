@@ -1,7 +1,7 @@
 import { Given, Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
-import { send, signedIn } from './dashboard.steps.ts'
+import { send, signedIn, openBoardMenu } from './dashboard.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -47,7 +47,8 @@ Given(
 When(
   'I subscribe to the dashboard as {string} for {string}',
   async function (this: BiWorld, name: string, recipient: string) {
-    await this.page.getByRole('button', { name: '订阅', exact: true }).click()
+    const menu = await openBoardMenu(this, '分享')
+    await menu.getByRole('menuitem', { name: '订阅', exact: true }).click()
     const dialog = this.page.getByRole('dialog', { name: '订阅看板' })
     await dialog.getByLabel('名称').fill(name)
     await dialog.getByLabel('添加收件人').selectOption(recipient)

@@ -1,7 +1,7 @@
 import { When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
-import { openTab } from './session.steps.ts'
+import { openTab, useTheme } from './session.steps.ts'
 
 When(
   'I explore the semantic catalog and the time series in {string}',
@@ -14,7 +14,7 @@ When(
       if (m.type() === 'error') errors.push(m.text())
     })
     const btn = (name: string) => page.getByRole('button', { name, exact: true })
-    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    if (theme === 'dark') await useTheme(page, theme)
     await openTab(this, '指标目录')
     await btn('语义检索').click()
     await page.getByLabel('搜索指标').fill('下单笔数')

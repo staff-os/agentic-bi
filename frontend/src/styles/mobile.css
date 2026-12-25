@@ -9,22 +9,16 @@
   .app > .mine {
     grid-template-columns: minmax(0, 1fr);
   }
-  .app > header {
-    padding-inline: 0.5rem;
+  .bi-mobile-bar {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
     gap: 0.25rem;
+    min-width: 0;
+    padding: 0.25rem 0.5rem;
+    border-bottom: 1px solid var(--separator);
+    background: var(--surface);
   }
-  .app > header .bi-brand,
-  .app > header .user,
-  .app > header .inbox-button > span:not(.count) {
-    display: none;
-  }
-  .app > header .spaces {
-    justify-content: flex-start;
-  }
-  .app > header .spaces button {
-    padding-inline: 0.7rem;
-  }
-  .app > header button,
   .bi-nav-open,
   .bi-nav-sheet .sidebar button,
   .dashboard-page button,
@@ -33,15 +27,25 @@
     min-height: 40px;
   }
   .bi-nav-open {
+    position: relative;
     display: inline-flex;
-    gap: 0.5rem;
     align-items: center;
     justify-content: center;
     min-width: 42px;
     flex-shrink: 0;
     background: var(--surface);
     color: var(--foreground);
+    border: 0;
     border-radius: 0.6rem;
+  }
+  .bi-nav-dot {
+    position: absolute;
+    top: 0.4rem;
+    right: 0.45rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--danger);
   }
   dialog.bi-nav-sheet {
     margin: 0;
@@ -57,6 +61,11 @@
   }
   dialog.bi-nav-sheet::backdrop {
     background: color-mix(in srgb, var(--foreground) 24%, transparent);
+  }
+  /* 图标按钮不套用弹窗按钮的内边距，否则图标会被压小 */
+  dialog.bi-nav-sheet .sidebar .sidebar-toggle,
+  dialog.bi-nav-sheet .sidebar .session-menu .more {
+    padding: 0;
   }
   dialog.bi-nav-sheet .sidebar {
     height: 100%;

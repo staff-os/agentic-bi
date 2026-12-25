@@ -33,12 +33,25 @@ export function LineageButton({
       >
         {label}
       </button>
-      {open && (
-        <BiDialog wide title={'数据血缘 · ' + name} onClose={() => setOpen(false)}>
-          <LineageView key={JSON.stringify(target)} target={target} />
-        </BiDialog>
-      )}
+      {open && <LineageDialog name={name} target={target} onClose={() => setOpen(false)} />}
     </>
+  )
+}
+
+/** The lineage of one asset. Only offer it to users who have `LineageAccess`. */
+export function LineageDialog({
+  target,
+  name,
+  onClose,
+}: {
+  target: LineageTarget
+  name: string
+  onClose: () => void
+}) {
+  return (
+    <BiDialog wide title={'数据血缘 · ' + name} onClose={onClose}>
+      <LineageView key={JSON.stringify(target)} target={target} />
+    </BiDialog>
   )
 }
 

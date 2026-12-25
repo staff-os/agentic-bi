@@ -2,11 +2,10 @@ import { After, Given, Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { send, signedIn } from './dashboard.steps.ts'
+import { useTheme } from './session.steps.ts'
 
 Given('I use the {string} theme for analysis', async function (this: BiWorld, theme: string) {
-  const button = this.page.getByRole('button', { name: /切换主题/ })
-  if (theme === 'dark') await button.click()
-  await expect(button).toHaveAccessibleName(theme === 'dark' ? /深色主题/ : /浅色主题/)
+  await useTheme(this.page, theme)
 })
 
 Then('the inventory plan should have five independent steps', async function (this: BiWorld) {

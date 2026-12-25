@@ -1,6 +1,7 @@
 import { When, Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 const panel = (w: BiWorld) => w.page.getByRole('region', { name: '业务概念', exact: true })
 const dialog = (w: BiWorld) => w.page.getByRole('dialog')
@@ -58,7 +59,7 @@ Then('my concept replay is ready for another steward', async function (this: BiW
 When('I approve the concept proposal in dark mode', async function (this: BiWorld) {
   watch(this)
   await this.page.setViewportSize({ width: 1440, height: 960 })
-  await this.page.getByRole('button', { name: /切换主题/ }).click()
+  await useTheme(this.page, 'dark')
   await panel(this)
     .getByRole('button', { name: /提案审批/ })
     .click()
@@ -161,7 +162,7 @@ Then('the word suggestion is only compared in the background', async function (t
 })
 When('I roll back the tenant recall mode', async function (this: BiWorld) {
   const view = await openSettings(this)
-  await this.page.getByRole('button', { name: /切换主题/ }).click()
+  await useTheme(this.page, 'dark')
   await view.getByRole('button', { name: '回退到启用' }).click()
   await expect(view).toContainText('当前已启用')
   await expect(view.getByRole('table')).toContainText('影子模式')

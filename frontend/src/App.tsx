@@ -1,19 +1,6 @@
 import { Alert, Button, Card, Spinner } from '@heroui/react'
 import { useNarrow } from './lib/useNarrow'
-import {
-  Menu,
-  BarChart3,
-  Bell,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Lock,
-  LogOut,
-  Moon,
-  Palette,
-  Sun,
-  User,
-} from 'lucide-react'
+import { Menu, Eye, EyeOff, KeyRound, Lock, Moon, Palette, Sun, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { AccountsView } from './components/account/AccountsView'
 import { PasswordDialog, PasswordForm } from './components/account/PasswordForm'
@@ -30,7 +17,9 @@ import { ReportDialog } from './components/monitor/ReportDelivery'
 import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
+import { BrandMark } from './components/workspace/BrandMark'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
+import { roleSummary } from './lib/accounts'
 import { api, auth, type LoginResult, type SignInOptions } from './lib/api'
 import { currentTheme } from './lib/chartTheme'
 import type { SemanticQuery } from './lib/dashboard'
@@ -95,19 +84,6 @@ const NARROW = 900
 
 /** How often the unread count is refreshed while the app is open. */
 const UNREAD_EVERY_MS = 60_000
-
-function BrandMark({ size = 'sm' }: { size?: 'sm' | 'lg' }) {
-  const box = size === 'lg' ? 'h-11 w-11 rounded-xl' : 'h-7 w-7 rounded-lg'
-  const icon = size === 'lg' ? 'h-5 w-5' : 'h-4 w-4'
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex ${box} shrink-0 items-center justify-center bg-accent text-accent-foreground`}
-    >
-      <BarChart3 className={icon} />
-    </span>
-  )
-}
 
 /** Sign-in page for standalone deployments: built-in accounts, single sign-on, or both. */
 function SignIn({
@@ -418,6 +394,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       : null,
   )
   const [authMode, setAuthMode] = useState<string>('jwt')
+  const [roles, setRoles] = useState<string[]>([])
   const [booting, setBooting] = useState(() => !auth.token() && portalMode)
   const [portalError, setPortalError] = useState<string | null>(null)
   // A shared dashboard link (?dashboard=…&view=…) opens that dashboard first.
@@ -514,6 +491,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
     setDisplayName(null)
     setMustChange(false)
     setChangingPassword(false)
+    setRoles([])
     setAccountRoles(null)
     setCanManage(false)
     setSessions([])
@@ -542,7 +520,10 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   useEffect(() => {
     if (!user || !auth.token()) return
     api.me().then(
-      (me) => setAuthMode(me.authMode),
+      (me) => {
+        setAuthMode(me.authMode)
+        setRoles(me.roles)
+      },
       () => undefined,
     )
   }, [user])
@@ -599,11 +580,12 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   // 手动检查可能在离开告警页后才完成，列表与未读数要一起刷新。
   const refreshInbox = () => setInboxRevision((revision) => revision + 1)
 
-  const cycleTheme = () => {
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ?? 'light'
+  const chooseTheme = (next: PortalTheme) => {
     applyPortalTheme(next)
     setTheme(next)
   }
+  const cycleTheme = () =>
+    chooseTheme(THEME_CYCLE[(THEME_CYCLE.indexOf(theme) + 1) % THEME_CYCLE.length] ?? 'light')
 
   const go = (next: Tab) => {
     setTab(next)
@@ -741,8 +723,6 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   ]
   const session = sessions.find((x) => x.id === current) ?? null
   const userLabel = displayName ?? user
-  const userInitial = userLabel.slice(0, 1).toUpperCase()
-  const ThemeIcon = theme === 'dark' ? Moon : theme === 'blue-nssa' ? Palette : Sun
 
   const orgContent = (
     <>
@@ -896,9 +876,31 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
 
   const sidebar = (
     <Sidebar
-      embedded={hideChrome}
+      account={
+        hideChrome
+          ? undefined
+          : {
+              name: userLabel,
+              role: roleSummary(roles),
+              theme,
+              onTheme: chooseTheme,
+              onChangePassword:
+                authMode === 'local'
+                  ? () => {
+                      drawer.current?.close()
+                      setChangingPassword(true)
+                    }
+                  : undefined,
+              onSignOut: () => {
+                clearSession()
+                setNotice(null)
+                // Whoever signs in next may not have the page that was open.
+                go('chat')
+              },
+            }
+      }
       space={org ? 'org' : 'mine'}
-      onSpaceChange={hideChrome ? (s) => go(s === 'org' ? 'catalog' : 'chat') : undefined}
+      onSpaceChange={(s) => go(s === 'org' ? 'catalog' : 'chat')}
       page={tab}
       orgTabs={orgTabs}
       onNavigate={(p) => {
@@ -924,138 +926,23 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       onToggle={() => (mobile ? drawer.current?.close() : setCollapsed((c) => !c))}
     />
   )
-  const openNav = (
-    <button
-      type="button"
-      aria-label="打开导航"
-      aria-haspopup="dialog"
-      className="bi-nav-open"
-      onClick={() => drawer.current?.showModal()}
-    >
-      <Menu size={19} aria-hidden="true" />
-      {hideChrome && <span>{TAB_TITLES[tab]}</span>}
-    </button>
-  )
   return (
     <div className="app flex h-screen flex-col bg-background text-foreground">
-      {!hideChrome && (
-        <header className="flex h-[52px] shrink-0 items-center gap-3 border-b border-separator bg-surface px-4 sm:px-5">
-          {mobile && openNav}
-          <div className="bi-brand flex items-center gap-2.5">
-            <BrandMark />
-            <h1 className="m-0 text-[15px] font-bold tracking-tight text-foreground">智析 BI</h1>
-          </div>
-
-          <nav aria-label="主导航" className="spaces flex flex-1 items-center justify-center">
-            <div className="inline-flex items-center gap-0.5 rounded-lg border border-separator bg-surface-secondary p-0.5">
-              <button
-                type="button"
-                aria-current={!org ? 'page' : undefined}
-                onClick={() => go('chat')}
-                className={`cursor-pointer rounded-md border-0 px-4 py-1 text-[13px] transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  !org
-                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
-                    : 'bg-transparent font-medium text-muted hover:text-foreground'
-                }`}
-              >
-                我的
-              </button>
-              <button
-                type="button"
-                aria-current={org ? 'page' : undefined}
-                onClick={() => go('catalog')}
-                className={`cursor-pointer rounded-md border-0 px-4 py-1 text-[13px] transition-[color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                  org
-                    ? 'bg-surface font-semibold text-foreground shadow-2xs'
-                    : 'bg-transparent font-medium text-muted hover:text-foreground'
-                }`}
-              >
-                企业
-              </button>
-            </div>
-          </nav>
-
-          <div className="flex items-center gap-1.5">
-            {!embedded && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                aria-label={`切换主题（当前：${THEME_LABEL[theme]}）`}
-                className="text-muted hover:text-foreground"
-                onPress={cycleTheme}
-              >
-                <ThemeIcon className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-
-            <button
-              type="button"
-              className={`inbox-button inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-                tab === 'inbox'
-                  ? 'border-border bg-surface-secondary text-foreground'
-                  : 'border-transparent bg-transparent text-muted hover:bg-surface-secondary hover:text-foreground'
-              }`}
-              aria-current={tab === 'inbox' ? 'page' : undefined}
-              aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
-              onClick={() => go('inbox')}
-            >
-              <Bell className="h-4 w-4" aria-hidden="true" />
-              <span>消息</span>
-              {unread > 0 && (
-                <span className="count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] leading-none font-semibold text-danger-foreground">
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
-            </button>
-
-            <div className="hidden items-center gap-2 rounded-lg border border-separator bg-surface-secondary/75 py-1 pr-2.5 pl-1.5 sm:flex">
-              <span
-                aria-hidden="true"
-                className="flex h-5 w-5 items-center justify-center rounded-md bg-accent text-[11px] font-semibold text-accent-foreground"
-              >
-                {userInitial}
-              </span>
-              <span className="user text-xs font-medium text-foreground">{userLabel}</span>
-            </div>
-            <span className="user text-xs font-medium text-muted sm:hidden">{userLabel}</span>
-
-            {authMode === 'local' && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                aria-label="修改密码"
-                className="text-muted hover:text-foreground"
-                onPress={() => setChangingPassword(true)}
-              >
-                <KeyRound className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-            {!(authMode === 'staffos' && embedded) && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="gap-1.5 px-2.5 text-muted hover:text-foreground"
-                onPress={() => {
-                  clearSession()
-                  setNotice(null)
-                  // Whoever signs in next may not have the page that was open.
-                  go('chat')
-                }}
-              >
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>退出</span>
-              </Button>
-            )}
-          </div>
+      {mobile && (
+        <header className="bi-mobile-bar">
+          <button
+            type="button"
+            aria-label={unread > 0 ? `打开导航，${unread} 条未读消息` : '打开导航'}
+            aria-haspopup="dialog"
+            className="bi-nav-open"
+            onClick={() => drawer.current?.showModal()}
+          >
+            <Menu size={19} aria-hidden="true" />
+            {unread > 0 && <span aria-hidden="true" className="bi-nav-dot" />}
+          </button>
+          <span className="truncate text-sm font-semibold">{TAB_TITLES[tab]}</span>
         </header>
       )}
-
-      {mobile && hideChrome && openNav}
       <div
         className={`mine grid min-h-0 flex-1 transition-[grid-template-columns] duration-200 ${
           collapsed ? 'collapsed grid-cols-[56px_1fr]' : 'grid-cols-[240px_1fr]'
