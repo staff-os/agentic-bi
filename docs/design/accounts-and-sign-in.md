@@ -25,7 +25,7 @@
 
 密码至少 8 位，最多 72 字节，不能与账号相同。首次启动且没有任何账号时创建 `admin`：设置了 `BI_AUTH_BOOTSTRAP_PASSWORD` 就使用该密码，否则随机生成并写入启动日志一次，首次登录须修改。
 
-> 开启演示数据（`BI_PLATFORM_DEMO_ENABLED=true`）时，若未设置 `BI_AUTH_BOOTSTRAP_PASSWORD`，内置账号使用公开的演示密码。对外提供服务前请设置密码或关闭演示数据。
+> 仅在 `dev` / `e2e` Profile 下，未设置 `BI_AUTH_BOOTSTRAP_PASSWORD` 时内置账号才使用公开演示密码；生产环境即使开启 `BI_PLATFORM_DEMO_ENABLED=true`，未设置该变量时也会随机生成一次性临时密码并要求首次登录修改。对外提供服务前请关闭演示数据或显式配置安全密码。
 
 ## 登录失败限制
 
