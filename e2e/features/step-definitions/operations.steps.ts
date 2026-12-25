@@ -3,7 +3,7 @@ import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
 import { baseURL, pushPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
-import { openTab, signInWithPassword } from './session.steps.ts'
+import { openTab, signInWithPassword, useTheme } from './session.steps.ts'
 
 async function verifyForm(page: Page, theme: string, name: string) {
   const form = page.getByRole('form', { name })
@@ -34,10 +34,7 @@ When('I manage a weekly report in {string}', async function (this: BiWorld, them
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
   })
-  if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
-  await expect(page.getByRole('button', { name: /切换主题/ })).toHaveAccessibleName(
-    theme === 'dark' ? /深色主题/ : /浅色主题/,
-  )
+  await useTheme(page, theme)
   await openTab(this, '订阅与告警')
   await page.getByRole('tab', { name: '经营报告' }).click()
   await page.getByRole('button', { name: '新建报告' }).click()
@@ -134,7 +131,7 @@ When(
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text())
     })
-    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    if (theme === 'dark') await useTheme(page, theme)
     // 浏览器使用固定的待审记录。真实权限、复核事务和发件箱由后端集成测试验证。
     let decision: { approve: boolean; note: string } | undefined
     await page.route('**/api/v1/schedules/reviews', (route) =>
@@ -229,7 +226,7 @@ When(
   'I schedule the weekly report {string} for enterprise channels in {string}',
   async function (this: BiWorld, name: string, theme: string) {
     const page = this.page
-    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    if (theme === 'dark') await useTheme(page, theme)
     await openTab(this, '订阅与告警')
     await page.getByRole('tab', { name: '经营报告' }).click()
     await page.getByRole('button', { name: '新建报告' }).click()
@@ -307,6 +304,7 @@ Then(
     await page.goto(this.notes.get('report link') ?? '')
     await expect(page.getByLabel('账号')).toBeVisible()
     await expect(page.getByText(name)).toHaveCount(0)
+    // Before signing in there is no account menu; the sign-in page has its own switch.
     if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
     await signInWithPassword(this, user)
     const report = page.getByRole('dialog', { name: '报告全文' })

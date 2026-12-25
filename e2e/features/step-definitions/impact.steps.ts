@@ -2,7 +2,7 @@ import { When, Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { signedIn, send } from './dashboard.steps.ts'
-import { openTab } from './session.steps.ts'
+import { openTab, useTheme } from './session.steps.ts'
 
 const url = '/api/v1/metrics/pay_cvr'
 
@@ -47,7 +47,7 @@ Then(
     page.on('console', (m) => {
       if (m.type() === 'error') errors.push(m.text())
     })
-    if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+    if (theme === 'dark') await useTheme(page, theme)
     await page.getByRole('tab', { name: '影响分析' }).click()
     const panel = page.getByRole('region', { name: '影响范围', exact: true })
     const graph = panel.getByRole('region', { name: '依赖关系图' })
@@ -132,7 +132,7 @@ When(
       path = url + '/changes/' + change.version
       await send(api, token, 'post', path + '/submit')
       submitted = true
-      if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+      if (theme === 'dark') await useTheme(page, theme)
       await openTab(this, '口径治理')
       await page.getByRole('button', { name: '评审「支付转化率」v' + change.version }).click()
       const panel = page.getByRole('region', { name: '影响范围', exact: true })

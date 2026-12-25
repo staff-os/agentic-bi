@@ -2,6 +2,7 @@ import { When, Then } from '@cucumber/cucumber'
 import { expect, type Page, type Locator } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 const problems = new WeakMap<BiWorld, string[]>()
 When('I review the modeling advice in {string}', async function (this: BiWorld, theme: string) {
@@ -13,7 +14,7 @@ When('I review the modeling advice in {string}', async function (this: BiWorld, 
     if (m.type() === 'error') issues.push(m.text())
   })
   await page.setViewportSize({ width: 1440, height: 1024 })
-  if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+  if (theme === 'dark') await useTheme(page, theme)
   await page.getByRole('button', { name: '自动分析', exact: true }).click()
   const modal = page.getByRole('dialog', { name: '自动建模建议' })
   await expect(modal).toContainText('日汇总事实表')

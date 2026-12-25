@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
-import { openTab, orgNav } from './session.steps.ts'
+import { openTab, orgNav, useTheme } from './session.steps.ts'
 
 Then('I cannot access model administration', async function (this: BiWorld) {
   await expect(this.page.getByLabel('问数模型')).toBeVisible()
@@ -51,7 +51,7 @@ When(
     try {
       const address = server.address()
       if (!address || typeof address === 'string') throw new Error('本地测试服务启动失败')
-      if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+      if (theme === 'dark') await useTheme(page, theme)
       await openTab(this, '大模型管理')
       const name = theme === 'light' ? '经营分析助理' : '运营分析助理'
       await page.getByRole('button', { name: '新增模型' }).click()
@@ -166,7 +166,7 @@ When(
     try {
       const address = service.address()
       if (!address || typeof address === 'string') throw new Error('测试服务启动失败')
-      if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+      if (theme === 'dark') await useTheme(page, theme)
       const button = (name: string) => page.getByRole('button', { name, exact: true })
       await openTab(this, '大模型管理')
       await button('向量模型（Embedding）').click()

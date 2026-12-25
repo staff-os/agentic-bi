@@ -2,6 +2,7 @@ import { Then, When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { signInWithPassword } from './session.steps.ts'
+import { openBoardMenu } from './dashboard.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -43,7 +44,8 @@ When('I set the automatic refresh to {string}', async function (this: BiWorld, l
 })
 
 When('I present the dashboard full screen', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '全屏', exact: true }).click()
+  const menu = await openBoardMenu(this, '更多看板操作')
+  await menu.getByRole('menuitem', { name: '全屏', exact: true }).click()
 })
 
 Then('the dashboard should be presented full screen', async function (this: BiWorld) {
@@ -62,7 +64,7 @@ When('I press {string}', async function (this: BiWorld, key: string) {
 
 Then('the dashboard should not be presented full screen', async function (this: BiWorld) {
   await expect(this.page.locator('.dashboard-page.presenting')).toHaveCount(0)
-  await expect(this.page.getByRole('button', { name: '全屏', exact: true })).toBeVisible()
+  await expect(this.page.getByRole('button', { name: '更多看板操作' })).toBeVisible()
   await expect(this.page.getByRole('button', { name: '编辑', exact: true })).toBeVisible()
 })
 
@@ -94,9 +96,9 @@ When(
 )
 
 When('I export the dashboard to Excel', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: /^导出(\s*▾)?$/ }).click()
+  const menu = await openBoardMenu(this, '分享')
   const download = this.page.waitForEvent('download')
-  await this.page.getByRole('menuitem', { name: '导出 Excel' }).click()
+  await menu.getByRole('menuitem', { name: '导出 Excel' }).click()
   this.notes.set('download', (await download).suggestedFilename())
   await expect(this.page.getByRole('status').filter({ hasText: '已导出' })).toBeVisible()
 })
@@ -118,7 +120,8 @@ Then(
 )
 
 When('I copy the dashboard link', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '复制链接' }).click()
+  const menu = await openBoardMenu(this, '分享')
+  await menu.getByRole('menuitem', { name: '复制链接' }).click()
   await expect(this.page.getByText(/已复制链接|请手动复制/)).toBeVisible()
   // The address follows the view, so it is the link that was copied.
   await expect(this.page).toHaveURL(/[?&]view=/)

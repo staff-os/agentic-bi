@@ -2,7 +2,7 @@ import { Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { openTab } from './session.steps.ts'
-import { signedIn, send } from './dashboard.steps.ts'
+import { signedIn, send, openBoardMenu } from './dashboard.steps.ts'
 
 Then('I can simulate the saved field change without publishing it', async function (this: BiWorld) {
   const { page } = this
@@ -34,6 +34,19 @@ Then('I can simulate the saved field change without publishing it', async functi
     await api.dispose()
   }
 })
+
+Then(
+  'I inspect the dashboard lineage of {string} containing {string}',
+  async function (this: BiWorld, board: string, expected: string) {
+    const page = this.page
+    const menu = await openBoardMenu(this, '更多看板操作')
+    await menu.getByRole('menuitem', { name: '看板血缘' }).click()
+    const dialog = page.getByRole('dialog', { name: `数据血缘 · ${board}` })
+    await expect(dialog.getByRole('region', { name: '依赖关系图' })).toContainText(expected)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  },
+)
 
 Then(
   'I inspect lineage {string} containing {string}',

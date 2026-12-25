@@ -1,7 +1,7 @@
 import { After, Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
-import { send, signedIn } from './dashboard.steps.ts'
+import { send, signedIn, openBoardMenu } from './dashboard.steps.ts'
 import { orgNav } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
@@ -135,8 +135,8 @@ When('I limit exporting to {string}', async function (this: BiWorld, user: strin
 Then(
   'exporting the dashboard should be refused with {string}',
   async function (this: BiWorld, text: string) {
-    await this.page.getByRole('button', { name: /^导出(\s*▾)?$/ }).click()
-    await this.page.getByRole('menuitem', { name: '导出 Excel' }).click()
+    const menu = await openBoardMenu(this, '分享')
+    await menu.getByRole('menuitem', { name: '导出 Excel' }).click()
     await expect(this.page.getByRole('alert').filter({ hasText: text })).toBeVisible()
   },
 )

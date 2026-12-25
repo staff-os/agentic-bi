@@ -46,6 +46,16 @@ export function roleLabel(role: string): string {
   return ROLES[role]?.[0] ?? role
 }
 
+/** The roles that say most about what someone may do, widest first. */
+const RANK = ['admin', 'data_steward', 'analyst', 'supply_analyst', 'sql_explorer', 'viewer']
+
+/** Someone's roles in a few words: the widest one, and how many there are. */
+export function roleSummary(roles: string[]): string {
+  const main = RANK.find((role) => roles.includes(role)) ?? roles[0]
+  if (!main) return ''
+  return roles.length > 1 ? `${roleLabel(main)}等 ${roles.length} 个角色` : roleLabel(main)
+}
+
 export function roleHint(role: string): string {
   return ROLES[role]?.[1] ?? '查看限定该角色的业务域'
 }

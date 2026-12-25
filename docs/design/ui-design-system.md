@@ -24,7 +24,7 @@
 | `dark` | `.dark` | **深海曜石（Executive Midnight）**：Hue 222 深海蓝灰四级微层叠表面 + 柔和天际蓝主色（`#3B82F6`）与降饱和语义色 | `chartTokens('dark')` |
 | `blue-nssa` | `.light` | StaffOS NSSA 企业蓝主题（`#165dff` 品牌蓝 + 冷白淡蓝画布） | `chartTokens('blue-nssa')` |
 
-- 独立运行（非 iframe 嵌入）时，顶栏展示品牌标识、「我的 / 企业」空间切换、消息中心、用户信息、退出与三主题切换按钮；无论处于「我的」还是「企业」空间，主工作区均统一采用**左侧可折叠工作栏 + 右侧主区**的左右结构（左侧分别承载「我的导航 + 历史记录」或「企业导航」），避免顶栏叠加二级横向菜单的视觉压迫。嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时自动隐藏重复的顶部外壳栏（产品标识、顶栏菜单、顶栏消息、用户信息），将「我的 / 企业」空间切换与消息入口也收口至同一左侧工作栏，避免与门户顶栏叠床架屋。
+- 不设全局顶栏，无论处于「我的」还是「企业」空间，都是**左侧可折叠工作栏 + 右侧主区**。独立运行（非 iframe 嵌入）时，侧栏顶部展示品牌标识和「我的 / 企业」切换，中部是「我的导航 + 历史记录」或「企业导航」，底部是「消息」和账户菜单（`AccountMenu`：三主题切换、修改密码、退出登录）。嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时使用同一侧栏，只去掉品牌和账户，避免与门户顶栏重复，主题由门户下发。
 - `Chart.tsx` 通过 `MutationObserver` 监听 `html[data-theme]` 与 `class` 变化，实时切换图表调色板、坐标轴、虚线网格和悬浮 Tooltip 质感。
 
 ## 3. 公共 UI 原语（`src/components/ui/`）
@@ -35,6 +35,7 @@
 - `PageHeader`：统一页面标题区（保留 `.page-head` 语义钩子，支持返回按钮、状态徽标与右侧操作组）。
 - `StatusChip`：基于 HeroUI `Chip` 的语义状态标签（附带 `.badge` 类钩子）。
 - `EmptyState`：统一的空数据展示表面。
+- `ActionMenu`：页面次要操作的下拉菜单（`role="menu"`，支持方向键、Home/End 和 Esc，关闭后焦点回到按钮），用于看板的「分享」和「⋯」。
 
 ## 4. UI 工程防线与表单排版规范（避免样式与布局回归）
 
@@ -72,4 +73,5 @@
 
 - 表单筛选与配置下拉继续使用原生 `<select>`（推荐 `BiSelect`），保持 `<label>` 绑定或 `aria-label`。
 - 保留既有关键语义类与结构：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.db-status`、`.dashboard-page.presenting`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`.definition-text`、看板维度筛选 `<details>/<summary>`、`monitor` 操作展开行 `tr.row-actions-line`。
+- 保留全局入口的可访问名称：导航「主导航」、`消息`（`.inbox-button`）、`账户：<姓名>`、分组「外观」、`打开导航`。
 - 保留特定按钮可访问名称：`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`、`@ 选择数据`。

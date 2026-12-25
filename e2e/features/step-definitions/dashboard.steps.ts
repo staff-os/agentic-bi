@@ -487,11 +487,18 @@ After(async function (this: BiWorld) {
   if (key) await setOffline(this, key, false)
 })
 
+/** Opens one of the two menus in a dashboard's header: 分享 or 更多看板操作. */
+export async function openBoardMenu(w: BiWorld, name: '分享' | '更多看板操作'): Promise<Locator> {
+  await w.page.getByRole('button', { name, exact: true }).click()
+  return w.page.getByRole('menu', { name, exact: true })
+}
+
 const versionPreview = (w: BiWorld, number: number): Locator =>
   w.page.getByRole('region', { name: `第 ${number} 版预览` })
 
 When('I open the version history', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '版本历史' }).click()
+  const menu = await openBoardMenu(this, '更多看板操作')
+  await menu.getByRole('menuitem', { name: '版本历史' }).click()
   await expect(this.page.getByRole('heading', { level: 2, name: '版本历史' })).toBeVisible()
 })
 
@@ -566,6 +573,7 @@ When('I remove the widget {string}', async function (this: BiWorld, title: strin
 })
 
 Then('I should not be offered the version history', async function (this: BiWorld) {
-  await expect(this.page.getByRole('button', { name: '刷新', exact: true })).toBeVisible()
-  await expect(this.page.getByRole('button', { name: '版本历史' })).toHaveCount(0)
+  const menu = await openBoardMenu(this, '更多看板操作')
+  await expect(menu.getByRole('menuitem', { name: '全屏' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: '版本历史' })).toHaveCount(0)
 })

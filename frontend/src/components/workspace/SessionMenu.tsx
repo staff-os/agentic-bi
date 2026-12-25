@@ -4,17 +4,24 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import type { SessionInfo } from '../../lib/types'
 
+/** Room the open menu needs to the right of its button. */
+const MENU_WIDTH = 280
+
 /** Pin, rename or delete a conversation. Deleting asks first: it cannot be undone. */
 export function SessionMenu({
   session,
   onChanged,
   onDeleted,
+  besideTitle = false,
 }: {
   session: SessionInfo
   onChanged: (s: SessionInfo) => void
   onDeleted: (id: string) => void
+  /** The button follows a title, so the menu opens to the right where there is room. */
+  besideTitle?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [toRight, setToRight] = useState(false)
   const [mode, setMode] = useState<'menu' | 'rename' | 'delete'>('menu')
   const [title, setTitle] = useState(session.title)
   const [error, setError] = useState<string | null>(null)
@@ -59,14 +66,21 @@ export function SessionMenu({
         className="ghost more inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted opacity-70 transition-all hover:bg-surface-tertiary hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         aria-label={`会话「${session.title}」的操作`}
         aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (open) return close()
+          const left = wrapRef.current?.getBoundingClientRect().left ?? 0
+          setToRight(besideTitle && left + MENU_WIDTH < window.innerWidth)
+          setOpen(true)
+        }}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </button>
 
       {open && (
         <div
-          className="popover absolute top-full right-0 z-30 mt-1 min-w-[200px] rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
+          className={`popover absolute top-full z-30 mt-1 min-w-[200px] rounded-xl border border-border bg-overlay p-1.5 shadow-lg ${
+            toRight ? 'left-0' : 'right-0'
+          }`}
           role="group"
           aria-label={`会话「${session.title}」的操作`}
         >

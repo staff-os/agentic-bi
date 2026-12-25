@@ -1,4 +1,4 @@
-import { LineageButton } from '../LineageCenter'
+import { LineageButton, LineageDialog } from '../LineageCenter'
 import { Alert, Button, Spinner } from '@heroui/react'
 import {
   ArrowLeft,
@@ -6,23 +6,25 @@ import {
   BellPlus,
   ChevronDown,
   Copy,
-  Download,
   FileSpreadsheet,
   History,
   Link2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
+  Network,
   Pencil,
   Plus,
   Printer,
   RefreshCw,
   Save,
   Send,
+  Share2,
   SlidersHorizontal,
   Trash2,
   Undo2,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   HEIGHTS,
@@ -59,12 +61,13 @@ import {
 } from '../../lib/dashboardView'
 import { formatTime } from '../../lib/datasource'
 import type { DataFreshness } from '../../lib/freshness'
+import { LineageAccess } from '../../lib/lineageAccess'
 import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import { arrivalAt, contextOf, type Arrival } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
 import { SubscribeDialog } from '../monitor/SubscribeDialog'
-import { BiSelect, EmptyState, StatusChip } from '../ui'
+import { ActionMenu, BiSelect, EmptyState, StatusChip, type MenuAction } from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { CanvasHandle } from './CanvasHandle'
@@ -124,10 +127,10 @@ export function DashboardPage({
     { kind: 'subscribe' } | { kind: 'alert'; widget: Widget } | null
   >(null)
   const [freshness, setFreshness] = useState<Record<string, DataFreshness[]>>({})
-  const [exportMenu, setExportMenu] = useState(false)
+  const canTrace = useContext(LineageAccess)
+  const [tracing, setTracing] = useState(false)
   const [exporting, setExporting] = useState(false)
   const pageRef = useRef<HTMLDivElement>(null)
-  const exportRef = useRef<HTMLDivElement>(null)
   const pendingView = useRef(initialView)
   const viewed = view && !editing ? visibleSpec(view) : null
   const auto = useAutoReload(viewed?.autoRefresh ?? 0)
@@ -147,15 +150,6 @@ export function DashboardPage({
     (widget: string, list: DataFreshness[]) => setFreshness((f) => ({ ...f, [widget]: list })),
     [],
   )
-
-  useEffect(() => {
-    if (!exportMenu) return
-    const close = (e: MouseEvent) => {
-      if (exportRef.current && !exportRef.current.contains(e.target as Node)) setExportMenu(false)
-    }
-    document.addEventListener('mousedown', close)
-    return () => document.removeEventListener('mousedown', close)
-  }, [exportMenu])
 
   const load = useCallback(
     (keepState: boolean) =>
@@ -357,7 +351,6 @@ export function DashboardPage({
 
   const exportXlsx = async () => {
     if (!viewed) return
-    setExportMenu(false)
     setExporting(true)
     setNotice(null)
     try {
@@ -412,6 +405,37 @@ export function DashboardPage({
   const lineageTarget = view.published
     ? { kind: 'dashboard', key: id, version: view.publishedVersion }
     : { kind: 'draft', key: id, version: view.version }
+  const shareActions: MenuAction[] = [
+    { label: '复制链接', icon: Link2, onSelect: () => void copyLink() },
+    ...(canSubscribe
+      ? [{ label: '订阅', icon: BellPlus, onSelect: () => setMonitor({ kind: 'subscribe' }) }]
+      : []),
+    {
+      label: '导出 Excel',
+      icon: FileSpreadsheet,
+      separated: true,
+      onSelect: () => void exportXlsx(),
+    },
+    { label: '打印 / 另存为 PDF', icon: Printer, onSelect: () => window.print() },
+  ]
+  const moreActions: MenuAction[] = [
+    { label: '全屏', icon: Maximize2, onSelect: presentation.enter },
+    ...(canTrace && shown
+      ? [{ label: '看板血缘', icon: Network, onSelect: () => setTracing(true) }]
+      : []),
+    ...(view.canEdit && view.published
+      ? [
+          {
+            label: '版本历史',
+            icon: History,
+            onSelect: () => {
+              setNotice(null)
+              setHistory(true)
+            },
+          },
+        ]
+      : []),
+  ]
   const toolbar = (w: Widget, i: number) => {
     if (!editing || !draft) return undefined
     const idx = draft.widgets.findIndex((x) => x.id === w.id)
@@ -580,130 +604,43 @@ export function DashboardPage({
           {VISIBILITY_LABEL[view.visibility]}
         </StatusChip>
 
+        {!editing && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-label="刷新"
+            className="bi-no-print text-muted hover:text-foreground"
+            onPress={() => {
+              setRefresh((r) => r + 1)
+              auto.touch()
+            }}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          </Button>
+        )}
+
         <div className="head-actions ml-auto flex flex-wrap items-center gap-2">
-          {!editing && shown && (
-            <LineageButton name={shown.title} label="看板血缘" target={lineageTarget} />
-          )}
-          {!editing && (
+          {presenting && (
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              aria-pressed={true}
               className="gap-1.5"
-              onPress={() => {
-                setRefresh((r) => r + 1)
-                auto.touch()
-              }}
+              onPress={presentation.exit}
             >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>刷新</span>
-            </Button>
-          )}
-          {!editing && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              aria-pressed={presenting}
-              className="gap-1.5"
-              onPress={presenting ? presentation.exit : presentation.enter}
-            >
-              {presenting ? (
-                <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{presenting ? '退出全屏' : '全屏'}</span>
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>退出全屏</span>
             </Button>
           )}
           {!editing && !presenting && view.published && (
-            <div ref={exportRef} className="export-menu relative">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                aria-expanded={exportMenu}
-                isDisabled={exporting}
-                className="gap-1.5"
-                onPress={() => setExportMenu((m) => !m)}
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{exporting ? '导出中…' : '导出'}</span>
-                <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-              </Button>
-              {exportMenu && (
-                <ul
-                  className="menu absolute top-full right-0 z-30 m-0 mt-1.5 flex min-w-[172px] list-none flex-col gap-0.5 rounded-xl border border-border bg-overlay p-1.5 shadow-lg"
-                  role="menu"
-                  aria-label="导出"
-                >
-                  <li role="none">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
-                      onClick={() => void exportXlsx()}
-                    >
-                      <FileSpreadsheet className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                      <span>导出 Excel</span>
-                    </button>
-                  </li>
-                  <li role="none">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-surface-secondary"
-                      onClick={() => {
-                        setExportMenu(false)
-                        window.print()
-                      }}
-                    >
-                      <Printer className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                      <span>打印 / 另存为 PDF</span>
-                    </button>
-                  </li>
-                </ul>
-              )}
-            </div>
-          )}
-          {!editing && !presenting && view.published && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gap-1.5"
-              onPress={() => void copyLink()}
-            >
-              <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>复制链接</span>
-            </Button>
-          )}
-          {!editing && !presenting && canSubscribe && view.published && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gap-1.5"
-              onPress={() => setMonitor({ kind: 'subscribe' })}
-            >
-              <BellPlus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>订阅</span>
-            </Button>
-          )}
-          {!editing && !presenting && view.canEdit && view.published && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="gap-1.5"
-              onPress={() => {
-                setNotice(null)
-                setHistory(true)
-              }}
-            >
-              <History className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>版本历史</span>
-            </Button>
+            <ActionMenu label="分享" actions={shareActions} isDisabled={exporting}>
+              <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{exporting ? '导出中…' : '分享'}</span>
+              <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+            </ActionMenu>
           )}
           {!editing && !presenting && view.canEdit && (
             <Button
@@ -720,6 +657,11 @@ export function DashboardPage({
               <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
               <span>编辑</span>
             </Button>
+          )}
+          {!editing && !presenting && (
+            <ActionMenu iconOnly label="更多看板操作" actions={moreActions}>
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </ActionMenu>
           )}
           {editing && (
             <>
@@ -816,6 +758,14 @@ export function DashboardPage({
         >
           {notice.text}
         </p>
+      )}
+
+      {tracing && shown && (
+        <LineageDialog
+          name={shown.title}
+          target={lineageTarget}
+          onClose={() => setTracing(false)}
+        />
       )}
 
       {confirmDelete && (
