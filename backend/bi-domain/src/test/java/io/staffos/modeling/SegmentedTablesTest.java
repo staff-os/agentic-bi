@@ -11,6 +11,7 @@ import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceType.Protocol;
 import io.staffos.modeling.DatasetSpec.AggSpec;
+import io.staffos.modeling.DatasetSpec.Calc;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
@@ -21,6 +22,7 @@ import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.Polarity;
+import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.TimePartitionBinding;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -282,6 +284,70 @@ class SegmentedTablesTest {
     assertThat(p.masked()).containsExactly("visitor_phone");
     assertThat(fx.service.trial(TENANT, KEY, r.draft(), "page_view_total", ADMIN).rows())
         .hasSize(7);
+  }
+
+  @Test
+  void hiddenFieldsCanStillBeReadFromEverySegment() {
+    DatasetSpec d = draft("fct_traffic_new", split()).draft();
+    jdbc.execute("UPDATE fct_traffic_old SET channel = '电话' WHERE dt = '" + CUT.minusDays(1) + "'");
+    DatasetSpec hidden = d.withField(hide(d.field("channel").orElseThrow()));
+    assertThat(SpecCompiler.baseColumns(hidden)).doesNotContain("channel");
+    assertThat(fx.service.collectValues(TENANT, KEY, hidden, "channel").values())
+        .extracting(v -> v.value())
+        .contains("电话", "直播");
+
+    // 隐藏的计算字段引用了其他地方没有用到的列。
+    FieldSpec calc =
+        new FieldSpec(
+            "channel_text",
+            hidden.base().alias(),
+            "",
+            "",
+            SemanticType.DIMENSION,
+            "渠道文本",
+            "",
+            0,
+            true,
+            null,
+            false,
+            Calc.expression("CONCAT([channel], '-')"));
+    assertThat(fx.service.calculated().check(TENANT, KEY, hidden, calc, ADMIN).samples())
+        .contains("电话-");
+    assertThat(
+            fx.service.collectValues(TENANT, KEY, hidden.withField(calc), "channel_text").values())
+        .extracting(v -> v.value())
+        .contains("电话-", "直播-");
+  }
+
+  @Test
+  void readingAHiddenFieldMissingFromOneSegmentIsRefused() {
+    DatasetSpec d = draft("fct_traffic_new", replacing("fct_traffic_slim")).draft();
+    DatasetSpec spec =
+        d.withFields(
+            d.fields().stream()
+                .map(f -> f.key().equals("visitor_cnt") ? hide(f) : f)
+                .filter(f -> !List.of("page_view", "bounce_cnt", "visitor_phone").contains(f.key()))
+                .toList());
+    assertThatThrownBy(() -> fx.service.collectValues(TENANT, KEY, spec, "visitor_cnt"))
+        .isInstanceOfSatisfying(
+            BiException.class,
+            e -> assertThat(e.details().toString()).contains("fct_traffic_slim 缺少列 visitor_cnt"));
+  }
+
+  private static FieldSpec hide(FieldSpec f) {
+    return new FieldSpec(
+        f.key(),
+        f.alias(),
+        f.column(),
+        f.dataType(),
+        f.role(),
+        f.name(),
+        f.description(),
+        f.sensitivity(),
+        true,
+        f.dimension(),
+        f.suspectedSensitive(),
+        f.calc());
   }
 
   @Test

@@ -144,8 +144,9 @@ public final class CalcFieldService {
       String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
-    modeling.requireSegments(tenant, draft, source);
-    Dataset ds = SpecCompiler.dataset(draft, dialect);
+    DatasetSpec spec = draft.withField(field.shown());
+    modeling.requireSegments(tenant, spec, source);
+    Dataset ds = SpecCompiler.dataset(spec, dialect);
     String expr = field.alias() + "." + field.column();
     List<Object> params = new ArrayList<>();
     String sql =
@@ -201,9 +202,10 @@ public final class CalcFieldService {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     DatasetSpec spec = draft.withField(field);
-    modeling.requireSegments(tenant, spec, source);
+    DatasetSpec reading = draft.withField(field.shown());
+    modeling.requireSegments(tenant, reading, source);
     DatasetSpec previous = modeling.find(tenant, key).map(DatasetRecord::published).orElse(null);
-    return new Context(source, dialect, spec, previous, SpecCompiler.dataset(spec, dialect));
+    return new Context(source, dialect, spec, previous, SpecCompiler.dataset(reading, dialect));
   }
 
   private static CalcSql.Rendered render(Context c, FieldSpec field) {

@@ -289,6 +289,25 @@ public record DatasetSpec(
     public boolean calculated() {
       return calc != null;
     }
+
+    /** 取消隐藏的副本。直接读取某个字段时使用，使它读取的列计入数据集用到的列。 */
+    FieldSpec shown() {
+      return hidden
+          ? new FieldSpec(
+              key,
+              alias,
+              column,
+              dataType,
+              role,
+              name,
+              description,
+              sensitivity,
+              false,
+              dimension,
+              suspectedSensitive,
+              calc)
+          : this;
+    }
   }
 
   /**
