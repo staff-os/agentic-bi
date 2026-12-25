@@ -46,11 +46,18 @@ flowchart LR
 
 ## 3. 生产 SQL 规则抽取与三道关校验（`QueryRuleExtractor` + `RuleValidationGate`）
 
-- **代码位置**：[QueryRuleExtractor.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/QueryRuleExtractor.java)、[RuleValidationGate.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/RuleValidationGate.java)、[RuleProvenance.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/RuleProvenance.java)、[OntologyEnrichmentService.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/OntologyEnrichmentService.java)
+- **代码位置**：[QueryRuleExtractor.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/QueryRuleExtractor.java)、[RuleValidationGate.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/RuleValidationGate.java)、[RuleProvenance.java](../../backend/bi-core/src/main/java/io/staffos/semantic/model/RuleProvenance.java)、[CaseExpressionWriter.java](../../backend/bi-engine/src/main/java/io/staffos/datasource/jdbc/CaseExpressionWriter.java)、[AdoptedRules.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/AdoptedRules.java)、[OntologyEnrichmentService.java](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/OntologyEnrichmentService.java)
 - **机制**：
   - 复用 `SqlDatasetInspector` 的只读与已同步表校验，通过 Apache Calcite AST 纯静态抽取 `CASE WHEN` 规则组、静态业务 `WHERE` 过滤（自动跳过日期分区列）、等值 `JOIN` 关系与聚合/比率公式，**绝不执行用户 SQL**。
   - 经三道关校验防幻觉：① 归一化指纹比对；② AST 回溯定位源节点；③ 必填字段、分支连续性与表达式校验。
-  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（静态抽取与三道关校验）、`POST /api/v1/datasets/{key}/rule-suggestions/adopt`（服务端重新三道关校验后采纳为计算字段草案并持久化 `RuleProvenance`）、`GET/POST /api/v1/datasets/{key}/rule-drift`（按 `sourceSqlHash` 检测上游 SQL 规则漂移），仅数据管理员/平台管理员可用。
+  - 接口：`POST /api/v1/datasets/{key}/rule-suggestions`（静态抽取与三道关校验）、`POST /api/v1/datasets/{key}/rule-suggestions/adopt`（服务端重新三道关校验，改写并试编译后采纳为计算字段草案，持久化 `RuleProvenance`）、`GET/POST /api/v1/datasets/{key}/rule-drift`（按 `sourceSqlHash` 检测上游 SQL 规则漂移），仅数据管理员/平台管理员可用。
+- **采纳规则**：
+  - 从语法树改写成计算字段表达式，列写成 `[字段标识]`，再按数据源方言试编译。`BETWEEN` 改写为等价的比较，`CASE x WHEN …` 改写为等值条件。
+  - 列按 SQL 中的表别名找到物理表，再对应到草稿字段。来自子查询或 CTE、多表时没写别名、同一张表关联多次，都不猜测，直接拒绝。
+  - `LIKE`、除法（整数相除在各数据库中结果不同）、子查询、日期常量、含反斜杠的文本，以及 `COALESCE`、`ABS`、`ROUND`、`UPPER`、`LOWER` 以外的函数不能采纳，请手工新建计算字段。
+  - 文本结果作为维度并自动建立语义维度，数字结果作为度量，密级取引用字段中的最高值。角色可在字段页修改。
+  - 不覆盖草稿中已有的字段。之前采纳的规则可以再次采纳来更新表达式，名称和维度保留。
+  - 所选规则有一条不能采纳时全部不采纳，并逐条说明原因。
 
 ## 4. 脱敏轻量值域画像（`FieldValueProfile`）
 
@@ -77,5 +84,5 @@ flowchart LR
 
 ## 回归覆盖范围
 
-- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
+- 后端：`SemanticQueryContextPackerTest`、`EvaluationDiagnosisTest`、`QueryRuleExtractorTest`、`CaseExpressionWriterTest`、`FieldValueProfilerTest`、`SemanticQueryDifferenceTest`、`CaliberTimelineTest`、`OntologyEnrichmentApiTest`、`CompilerSnapshotTest`、`BaselineTest`、`ApiContractTest`、`QuestionEvaluationTest`、`AutoModelerTest`。
 - 前端：`modelAdvice.test.ts`、`formGuardrails.test.ts`（`npm run check && npm run build`）。
