@@ -42,13 +42,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Creates, edits, checks and publishes datasets. Drafts live in the {@link DatasetStore};
  * publishing compiles a draft into the semantic layer in one atomic snapshot update, so questions
  * use it at once. Datasets defined in YAML are listed and shown read-only.
  */
-public final class ModelingService {
+public class ModelingService {
   private static final System.Logger LOG = System.getLogger(ModelingService.class.getName());
   private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{1,39}");
   private static final int MAX_VALUES = 200;
@@ -262,10 +263,9 @@ public final class ModelingService {
         sql);
   }
 
-  /**
-   * Creates a draft over one table or a custom SQL query, with fields inferred from its columns.
-   */
-  public synchronized DatasetRecord create(String tenant, String user, CreateRequest req) {
+  /** Creates a draft over one table or a custom SQL query, inferring fields from its columns. */
+  @Transactional
+  public DatasetRecord create(String tenant, String user, CreateRequest req) {
     if (req.key() == null || !KEY.matcher(req.key()).matches()) {
       throw invalid("key", "标识只能使用小写字母、数字和下划线，以字母开头，2–40 个字符");
     }
@@ -326,7 +326,8 @@ public final class ModelingService {
   }
 
   /** Saves a draft; physical base tables are immutable, while SQL bases may evolve safely. */
-  public synchronized DatasetRecord save(
+  @Transactional
+  public DatasetRecord save(
       String tenant, String user, String key, DatasetSpec draft, long version) {
     DatasetRecord r = editable(tenant, key);
     SqlDatasets.checkBaseOnSave(dataSources, tenant, r, draft);
@@ -422,12 +423,13 @@ public final class ModelingService {
    */
   public record CollectedValues(List<ValueCount> values, boolean truncated) {}
 
-  public CollectedValues collectValues(String tenant, String key, DatasetSpec draft, String field) {
+  public CollectedValues collectValues(
+      String tenant, String key, DatasetSpec draft, String field, Scope scope) {
     FieldSpec f =
         draft
             .field(field)
             .orElseThrow(() -> new BiException(ErrorCode.NOT_FOUND, "字段 " + field + " 不存在"));
-    List<ValueCount> values = calcValues.distinct(tenant, key, draft, f, MAX_VALUES + 1);
+    List<ValueCount> values = calcValues.distinct(tenant, key, draft, f, MAX_VALUES + 1, scope);
     boolean truncated = values.size() > MAX_VALUES;
     return new CollectedValues(truncated ? values.subList(0, MAX_VALUES) : values, truncated);
   }
@@ -613,7 +615,8 @@ public final class ModelingService {
   public record Published(DatasetRecord record, long modelVersion, Validation validation) {}
 
   /** Publishes the stored draft if it validates; questions use it immediately. */
-  public synchronized Published publish(String tenant, String user, String key, long version) {
+  @Transactional
+  public Published publish(String tenant, String user, String key, long version) {
     DatasetRecord r = editable(tenant, key);
     if (r.version() != version) {
       throw conflict(r);
@@ -653,7 +656,8 @@ public final class ModelingService {
   }
 
   /** Deletes a dataset, removing it from the semantic layer when it was published. */
-  public synchronized void delete(String tenant, String key) {
+  @Transactional
+  public void delete(String tenant, String key) {
     DatasetRecord r = editable(tenant, key);
     DatasetSpec published = r.published();
     if (published != null && r.status() != DatasetRecord.Status.FAILED) {

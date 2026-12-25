@@ -1,13 +1,10 @@
 package io.staffos.app.store;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceService;
-import io.staffos.datasource.jdbc.PoolRetirer;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.io.StringReader;
@@ -21,7 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoField;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -64,8 +60,7 @@ public class FileSources {
   private final JdbcClient jdbc;
   private final io.staffos.freshness.FreshnessStore freshness;
   private final JsonMapper json;
-  private final LinkedHashMap<String, Loaded> cache = new LinkedHashMap<>(16, 0.75f, true);
-  private final PoolRetirer retirer = new PoolRetirer();
+  private final FilePoolCache poolCache = new FilePoolCache(CACHED_POOLS, CACHED_CELLS);
   private final SnapshotParts parts;
 
   /** 一次读取的数据上限。 */
@@ -722,63 +717,35 @@ public class FileSources {
         });
   }
 
-  public synchronized DataSource pool(String token) {
+  public DataSource pool(String token) {
     long revision =
         jdbc.sql("SELECT revision FROM file_source WHERE token=?")
             .param(token)
             .query(Long.class)
             .single();
-    String cacheKey = token + ":" + revision;
-    if (cache.containsKey(cacheKey)) {
-      return cache.get(cacheKey).pool();
-    }
-    Sheet sheet =
-        jdbc.sql("SELECT ds_key,payload FROM file_source WHERE token=?")
-            .param(token)
-            .query((rs, i) -> whole(rs.getString(1), json.readValue(rs.getString(2), Sheet.class)))
-            .single();
-    HikariConfig config = new HikariConfig();
-    config.setJdbcUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";DATABASE_TO_LOWER=TRUE");
-    config.setMaximumPoolSize(4);
-    config.setMinimumIdle(1);
-    config.setMaxLifetime(0);
-    HikariDataSource pool = new HikariDataSource(config);
-    try {
-      load(pool, sheet);
-    } catch (RuntimeException ex) {
-      pool.close();
-      throw new BiException(ErrorCode.INVALID_REQUEST, "文件建表失败，请检查数据类型", ex);
-    }
-    // 旧版本不会再被读取
-    evict(token);
-    cache.put(cacheKey, new Loaded(pool, (long) sheet.rows().size() * sheet.labels().size()));
-    while (cache.size() > 1
-        && (cache.size() > CACHED_POOLS
-            || cache.values().stream().mapToLong(Loaded::cells).sum() > CACHED_CELLS)) {
-      retirer.retire(cache.pollFirstEntry().getValue().pool());
-    }
-    return pool;
+    var sheetRef = new java.util.concurrent.atomic.AtomicReference<Sheet>();
+    return poolCache.getOrLoad(
+        token,
+        revision,
+        () -> {
+          Sheet sheet =
+              jdbc.sql("SELECT ds_key,payload FROM file_source WHERE token=?")
+                  .param(token)
+                  .query((rs, i) ->
+                      whole(rs.getString(1), json.readValue(rs.getString(2), Sheet.class)))
+                  .single();
+          sheetRef.set(sheet);
+          return (long) sheet.rows().size() * sheet.labels().size();
+        },
+        pool -> load(pool, sheetRef.get()));
   }
 
-  synchronized void evict(String token) {
-    cache
-        .entrySet()
-        .removeIf(entry -> {
-          if (!entry.getKey().startsWith(token + ":")) {
-            return false;
-          }
-          retirer.retire(entry.getValue().pool());
-          return true;
-        });
+  void evict(String token) {
+    poolCache.evict(token);
   }
-
-  /** 已建好的内存表。 */
-  private record Loaded(HikariDataSource pool, long cells) {}
 
   @PreDestroy
-  public synchronized void close() {
-    cache.values().forEach(loaded -> loaded.pool().close());
-    cache.clear();
-    retirer.close();
+  public void close() {
+    poolCache.close();
   }
 }

@@ -45,9 +45,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** 问数直接执行归因计划，外部工具可以单独请求待确认的计划。执行和独立审查进度写入会话事件。 */
 public final class AgentService {
+  private static final Logger LOG = LoggerFactory.getLogger(AgentService.class);
   private final SemanticRepository semantics;
   private final QueryService queries;
   private final ReportPlanning planning;
@@ -255,6 +258,8 @@ public final class AgentService {
       }
     } catch (BiException e) {
       error(sessionId, e);
+    } catch (RuntimeException e) {
+      unexpected(sessionId, "ask", e);
     }
   }
 
@@ -668,9 +673,17 @@ public final class AgentService {
     plans.put(planId, accepted);
     try {
       worker.execute(() -> {
-        events.append(
-            st.sessionId(), EventType.PLAN_CONFIRMED, Map.of("planId", planId, "nodes", g.nodes()));
-        runner.run(accepted, false);
+        try {
+          events.append(
+              st.sessionId(),
+              EventType.PLAN_CONFIRMED,
+              Map.of("planId", planId, "nodes", g.nodes()));
+          runner.run(accepted, false);
+        } catch (BiException e) {
+          error(st.sessionId(), e);
+        } catch (RuntimeException e) {
+          unexpected(st.sessionId(), "confirm", e);
+        }
       });
     } catch (java.util.concurrent.RejectedExecutionException ex) {
       plans.remove(planId, accepted);
@@ -705,7 +718,13 @@ public final class AgentService {
         st.sessionId(),
         EventType.PLAN_CONFIRMED,
         Map.of("planId", planId, "edited", nodeId, "reset", reset, "nodes", st.graph().nodes()));
-    runner.run(st, false);
+    try {
+      runner.run(st, false);
+    } catch (BiException e) {
+      error(st.sessionId(), e);
+    } catch (RuntimeException e) {
+      unexpected(st.sessionId(), "edit", e);
+    }
   }
 
   private PlanState state(String planId, Scope scope) {
@@ -751,6 +770,11 @@ public final class AgentService {
       String metric, String range, String compare, Map<String, List<String>> where, Scope scope) {
     return new UnattendedAttribution(semantics, queries, planning, skills, executor, reviewer)
         .run(metric, range, compare, where, scope);
+  }
+
+  private void unexpected(String sessionId, String action, RuntimeException e) {
+    LOG.error("Unexpected failure during agent {} on session {}", action, sessionId, e);
+    error(sessionId, new BiException(ErrorCode.INTERNAL, "处理请求时发生内部错误，请稍后重试", e));
   }
 
   private void error(String sessionId, BiException e) {

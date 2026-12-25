@@ -204,4 +204,33 @@ class SqlDatasetInspectorTest {
                 DataSourceType.ORACLE))
         .containsExactly("fct_orders");
   }
+
+  @Test
+  void nestedCteAndOrderBySubqueryCannotBypassSyncedTables() {
+    assertRejected(
+        DataSourceType.POSTGRESQL,
+        "SELECT b.x FROM (WITH pg_shadow AS (SELECT 1 AS x) SELECT x FROM pg_shadow) a"
+            + " JOIN pg_shadow b ON 1 = 1",
+        "不在该数据源已同步的元数据中");
+    assertRejected(
+        DataSourceType.POSTGRESQL,
+        "SELECT dt FROM fct_orders ORDER BY (SELECT COUNT(*) FROM pg_shadow)",
+        "不在该数据源已同步的元数据中");
+  }
+
+  @Test
+  void commonDialectsRejectDangerousFileAndNetworkFunctions() {
+    assertRejected(
+        DataSourceType.POSTGRESQL,
+        "SELECT pg_read_file('/etc/passwd') AS v FROM fct_orders",
+        "不能使用读取文件或访问外部地址的函数");
+    assertRejected(
+        DataSourceType.MYSQL,
+        "SELECT load_file('/etc/passwd') AS v FROM fct_orders",
+        "不能使用读取文件或访问外部地址的函数");
+    assertRejected(
+        DataSourceType.H2,
+        "SELECT file_read('/etc/passwd') AS v FROM fct_orders",
+        "不能使用读取文件或访问外部地址的函数");
+  }
 }

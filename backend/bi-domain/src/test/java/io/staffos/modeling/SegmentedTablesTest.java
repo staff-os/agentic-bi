@@ -263,7 +263,7 @@ class SegmentedTablesTest {
     assertThat(fx.semantics.current().dataset(KEY)).isEmpty();
     assertThatThrownBy(() -> fx.service.preview(TENANT, KEY, saved.draft(), ADMIN))
         .isInstanceOf(BiException.class);
-    assertThatThrownBy(() -> fx.service.collectValues(TENANT, KEY, saved.draft(), "channel"))
+    assertThatThrownBy(() -> fx.service.collectValues(TENANT, KEY, saved.draft(), "channel", ADMIN))
         .isInstanceOf(BiException.class);
   }
 
@@ -275,7 +275,7 @@ class SegmentedTablesTest {
   void previewValuesAndTrialReadEverySegment() {
     DatasetRecord r = draft("fct_traffic_new", split());
     jdbc.execute("UPDATE fct_traffic_old SET channel = '电话' WHERE dt = '" + CUT.minusDays(1) + "'");
-    assertThat(fx.service.collectValues(TENANT, KEY, r.draft(), "channel").values())
+    assertThat(fx.service.collectValues(TENANT, KEY, r.draft(), "channel", ADMIN).values())
         .extracting(v -> v.value())
         .contains("电话", "直播");
     var p = fx.service.preview(TENANT, KEY, r.draft(), SAM);
@@ -292,7 +292,7 @@ class SegmentedTablesTest {
     jdbc.execute("UPDATE fct_traffic_old SET channel = '电话' WHERE dt = '" + CUT.minusDays(1) + "'");
     DatasetSpec hidden = d.withField(hide(d.field("channel").orElseThrow()));
     assertThat(SpecCompiler.baseColumns(hidden)).doesNotContain("channel");
-    assertThat(fx.service.collectValues(TENANT, KEY, hidden, "channel").values())
+    assertThat(fx.service.collectValues(TENANT, KEY, hidden, "channel", ADMIN).values())
         .extracting(v -> v.value())
         .contains("电话", "直播");
 
@@ -314,7 +314,9 @@ class SegmentedTablesTest {
     assertThat(fx.service.calculated().check(TENANT, KEY, hidden, calc, ADMIN).samples())
         .contains("电话-");
     assertThat(
-            fx.service.collectValues(TENANT, KEY, hidden.withField(calc), "channel_text").values())
+            fx.service
+                .collectValues(TENANT, KEY, hidden.withField(calc), "channel_text", ADMIN)
+                .values())
         .extracting(v -> v.value())
         .contains("电话-", "直播-");
   }
@@ -328,7 +330,7 @@ class SegmentedTablesTest {
                 .map(f -> f.key().equals("visitor_cnt") ? hide(f) : f)
                 .filter(f -> !List.of("page_view", "bounce_cnt", "visitor_phone").contains(f.key()))
                 .toList());
-    assertThatThrownBy(() -> fx.service.collectValues(TENANT, KEY, spec, "visitor_cnt"))
+    assertThatThrownBy(() -> fx.service.collectValues(TENANT, KEY, spec, "visitor_cnt", ADMIN))
         .isInstanceOfSatisfying(
             BiException.class,
             e -> assertThat(e.details().toString()).contains("fct_traffic_slim 缺少列 visitor_cnt"));

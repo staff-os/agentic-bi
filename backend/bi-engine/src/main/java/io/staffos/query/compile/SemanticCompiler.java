@@ -577,13 +577,16 @@ public final class SemanticCompiler {
     if (filters != null) {
       where.add(" AND ").add(filter(ctx, filters, ds, aliases));
     }
-    for (RowFilter rf : permissions.rowFilters(ctx.model(), ds, ctx.scope())) {
+    List<RowFilter> rowFilters = permissions.rowFilters(ctx.model(), ds, ctx.scope());
+    for (RowFilter rf : rowFilters) {
       where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
     }
     // 按其他时间字段筛选时无法判断日期属于哪一段，读取全部分段。
     Period switched = CaliberTimeline.switchesOn(ds, timeField) ? br.period() : null;
     if (br.lastValue()) {
-      where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), switched, grain));
+      where
+          .add(" AND ")
+          .add(lastValueOnly(ctx, ds, timeField, br.period(), switched, grain, rowFilters));
     }
     String usedIn = select.text() + where.text() + String.join(", ", groupBy);
     Sql from = BaseTables.from(ds, aliases, switched, usedIn, ctx.dialect());
@@ -612,29 +615,39 @@ public final class SemanticCompiler {
   private static Sql lastValueOnly(
       Ctx ctx,
       Dataset ds,
-      DatasetField timeField,
+      DatasetField tf,
       Period p,
       @Nullable Period switched,
-      @Nullable String grain) {
-    if (!timeField.alias().equals(ds.baseAlias())) {
+      @Nullable String grain,
+      List<RowFilter> rfs) {
+    if (!tf.alias().equals(ds.baseAlias())) {
       throw new BiException(
           ErrorCode.INVALID_QUERY, "Semi-additive metrics need the time field on the base table");
     }
-    String col = timeField.expr().substring(timeField.expr().indexOf('.') + 1);
+    String col = tf.expr().substring(tf.expr().indexOf('.') + 1);
+    Set<String> subAliases = new LinkedHashSet<>(List.of(ds.baseAlias()));
+    String subTime = rfs.isEmpty() ? "x." + col : tf.expr();
+    Sql subWhere = new Sql().add(TimeColumn.inPeriod(tf, subTime, p, ctx.dialect()));
+    rfs.forEach(rf -> subWhere.add(" AND ").add(RowFilterSql.of(rf, subAliases, ctx.dialect())));
+    String subDay = TimeColumn.day(tf, subTime, ctx.dialect());
+    Sql subFrom =
+        rfs.isEmpty()
+            ? CaliberTimeline.resolveTableFamilySource(ds, switched, Set.of(col), ctx.dialect())
+                .add(" x")
+            : BaseTables.from(
+                ds, subAliases, switched, subWhere.text() + " " + subDay, ctx.dialect());
     Sql sql =
         new Sql()
             .add(
-                TimeColumn.day(timeField, timeField.expr(), ctx.dialect())
+                TimeColumn.day(tf, tf.expr(), ctx.dialect())
                     + " IN (SELECT MAX("
-                    + TimeColumn.day(timeField, "x." + col, ctx.dialect())
+                    + subDay
                     + ") FROM ")
-            .add(CaliberTimeline.resolveTableFamilySource(ds, switched, Set.of(col), ctx.dialect()))
-            .add(" x WHERE ")
-            .add(TimeColumn.inPeriod(timeField, "x." + col, p, ctx.dialect()));
+            .add(subFrom)
+            .add(" WHERE ")
+            .add(subWhere);
     if (grain != null) {
-      sql.add(
-          " GROUP BY "
-              + ctx.dialect().bucket(TimeColumn.day(timeField, "x." + col, ctx.dialect()), grain));
+      sql.add(" GROUP BY " + ctx.dialect().bucket(subDay, grain));
     }
     return sql.add(")");
   }

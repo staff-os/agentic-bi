@@ -6,6 +6,8 @@ import java.sql.Timestamp;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Audit records in the audit_log table. */
 @Component
@@ -17,6 +19,7 @@ public class JdbcAuditSink implements AuditSink {
   }
 
   @Override
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void record(AuditRecord r) {
     jdbc.sql(
             "INSERT INTO audit_log (at, tenant, user_id, action, target, outcome, millis) VALUES (?, ?, ?, ?, ?, ?, ?)")

@@ -21,8 +21,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -46,7 +53,15 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("/api/v1/sessions")
 public class SessionController {
+  private static final Logger LOG = LoggerFactory.getLogger(SessionController.class);
   private static final long SSE_TIMEOUT_MS = 10 * 60 * 1000L;
+  private static final long SSE_HEARTBEAT_SECONDS = 25L;
+  private final ScheduledExecutorService heartbeats =
+      Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "sse-heartbeat");
+        t.setDaemon(true);
+        return t;
+      });
   private final AgentService agent;
   private final SessionEventStore events;
   private final EvolutionService evolution;
@@ -171,7 +186,13 @@ public class SessionController {
     if (c != null && "dataset".equals(c.kind())) {
       agent.limitedTo(List.of(c.value()), scope);
     }
-    executor.submit(() -> agent.ask(id, msg.text(), scope, how));
+    executor.submit(() -> {
+      try {
+        agent.ask(id, msg.text(), scope, how);
+      } catch (RuntimeException e) {
+        LOG.error("Uncaught failure in async session ask for session {}", id, e);
+      }
+    });
     return ResponseEntity.accepted()
         .body(Map.of("accepted", true, "settlementCards", cards.size()));
   }
@@ -214,8 +235,21 @@ public class SessionController {
     var ordered =
         new OrderedEvents(Math.max(0, from), e -> send(emitter, agent.visibleEvent(e, scope)));
     AutoCloseable sub = events.subscribe(id, ordered);
+    ScheduledFuture<?> ping =
+        heartbeats.scheduleAtFixedRate(
+            () -> {
+              try {
+                emitter.send(SseEmitter.event().comment("ping"));
+              } catch (IOException | IllegalStateException ex) {
+                emitter.complete();
+              }
+            },
+            SSE_HEARTBEAT_SECONDS,
+            SSE_HEARTBEAT_SECONDS,
+            TimeUnit.SECONDS);
     Runnable close =
         () -> {
+          ping.cancel(false);
           try {
             sub.close();
           } catch (Exception ignored) {
@@ -231,8 +265,10 @@ public class SessionController {
 
   /** 实时事件可能先于历史回放到达。只推进连续序号，避免新回答跳过用户提问或口径说明。 */
   static final class OrderedEvents implements Consumer<SessionEvent> {
+    private static final int MAX_PENDING = 64;
     private final Map<Long, SessionEvent> pending = new HashMap<>();
     private final Consumer<SessionEvent> output;
+    private final ReentrantLock lock = new ReentrantLock();
     private long sent;
 
     OrderedEvents(long sent, Consumer<SessionEvent> output) {
@@ -241,11 +277,25 @@ public class SessionController {
     }
 
     @Override
-    public synchronized void accept(SessionEvent event) {
-      if (event.seq() <= sent) {
-        return;
+    public void accept(SessionEvent event) {
+      lock.lock();
+      try {
+        if (event.seq() <= sent) {
+          return;
+        }
+        pending.put(event.seq(), event);
+        drainLocked();
+        if (pending.size() > MAX_PENDING) {
+          long minSeq = pending.keySet().stream().mapToLong(Long::longValue).min().orElse(sent + 1);
+          sent = minSeq - 1;
+          drainLocked();
+        }
+      } finally {
+        lock.unlock();
       }
-      pending.put(event.seq(), event);
+    }
+
+    private void drainLocked() {
       SessionEvent next;
       while ((next = pending.remove(sent + 1)) != null) {
         output.accept(next);

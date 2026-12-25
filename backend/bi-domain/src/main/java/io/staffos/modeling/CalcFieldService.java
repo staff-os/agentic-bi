@@ -121,27 +121,28 @@ public final class CalcFieldService {
 
   /** The most frequent values of a field (a column or a calculated field), most frequent first. */
   List<ValueCount> distinct(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
     if (field.calculated()) {
-      return values(tenant, key, draft, field, limit);
+      return values(tenant, key, draft, field, limit, scope);
+    }
+    if (field.sensitivity() > scope.clearance()) {
+      return List.of();
     }
     boolean onBase = field.alias().equals(draft.base().alias());
     if (onBase && (draft.base().customSql() || !draft.segments().isEmpty())) {
-      return baseValues(tenant, key, draft, field, limit);
+      return baseValues(tenant, key, draft, field, limit, scope);
     }
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
-    String table =
-        draft
-            .tableOf(field.alias())
-            .orElseThrow(() ->
-                new BiException(
-                    ErrorCode.INVALID_REQUEST, "字段所在的表已不在数据集中", Map.of("field", "field")));
-    return dataSources.distinctValues(tenant, source.key(), table, field.column(), limit);
+    draft
+        .tableOf(field.alias())
+        .orElseThrow(() ->
+            new BiException(ErrorCode.INVALID_REQUEST, "字段所在的表已不在数据集中", Map.of("field", "field")));
+    return baseValues(tenant, key, draft, field, limit, scope);
   }
 
-  /** 自定义 SQL 或分段底表的取值，不能只读取单张主表。 */
+  /** 按查看人行权限与分段/自定义底表采集维度取值。 */
   private List<ValueCount> baseValues(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     DatasetSpec spec = draft.withField(field.shown());
@@ -154,9 +155,8 @@ public final class CalcFieldService {
             + expr
             + " AS v, COUNT(*) AS n FROM "
             + SpecCompiler.from(ds, expr, dialect, params)
-            + " WHERE "
-            + expr
-            + " IS NOT NULL GROUP BY "
+            + where(ds, expr + " IS NOT NULL", scope, params)
+            + " GROUP BY "
             + expr
             + " ORDER BY n DESC"
             + CalcRenderer.of(dialect).limit(limit);
@@ -167,18 +167,21 @@ public final class CalcFieldService {
   }
 
   private List<ValueCount> values(
-      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
+      String tenant, String key, DatasetSpec draft, FieldSpec field, int limit, Scope scope) {
     Context c = context(tenant, key, draft, field);
     CalcSql.Rendered r = render(c, field);
+    int sensitivity = Math.max(field.sensitivity(), r.sensitivity());
+    if (sensitivity > scope.clearance()) {
+      return List.of();
+    }
     List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + r.sql()
             + " AS v, COUNT(*) AS n FROM "
             + SpecCompiler.from(c.dataset(), r.sql(), c.dialect(), params)
-            + " WHERE ("
-            + r.sql()
-            + ") IS NOT NULL GROUP BY "
+            + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
+            + " GROUP BY "
             + r.sql()
             + " ORDER BY n DESC"
             + CalcRenderer.of(c.dialect()).limit(limit);

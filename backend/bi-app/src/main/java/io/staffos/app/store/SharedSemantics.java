@@ -18,6 +18,7 @@ import io.staffos.semantic.service.InMemorySemanticRepository;
 import io.staffos.semantic.service.SemanticRepository;
 import java.util.Collection;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -25,6 +26,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 使用元数据库发布完整快照。每个实例独立检查版本，避免只刷新抢到锁的节点。 */
@@ -84,8 +87,12 @@ public class SharedSemantics implements SemanticRepository {
   private volatile SemanticModel current;
   private final SemanticModel base;
   private final String editor;
+  private final ReentrantLock lock = new ReentrantLock();
+  private final ThreadLocal<Pending> txPending = new ThreadLocal<>();
   private long revision;
   private boolean ready;
+
+  private record Pending(long revision, SemanticModel model) {}
 
   /** 省略共用对象的维护方时，各租户的数据管理员都可以修改。 */
   public SharedSemantics(SemanticModel base, JdbcClient jdbc, JsonMapper json) {
@@ -107,12 +114,22 @@ public class SharedSemantics implements SemanticRepository {
 
   @Override
   public SemanticModel current() {
-    return current;
+    Pending pending = txPending.get();
+    return pending != null ? pending.model() : current;
   }
 
   /** 同时读取广播版本和对应模型，保留明确由部署配置共享的基础目录。 */
-  public synchronized View view() {
-    return new View(revision, current, base);
+  public View view() {
+    lock.lock();
+    try {
+      Pending pending = txPending.get();
+      if (pending != null) {
+        return new View(pending.revision(), pending.model(), base);
+      }
+      return new View(revision, current, base);
+    } finally {
+      lock.unlock();
+    }
   }
 
   public record View(long revision, SemanticModel model, SemanticModel base) {
@@ -124,13 +141,27 @@ public class SharedSemantics implements SemanticRepository {
 
   @EventListener(ApplicationReadyEvent.class)
   @Order(30)
-  public synchronized void start() {
-    ready = true;
-    refresh();
+  public void start() {
+    lock.lock();
+    try {
+      ready = true;
+      refreshLocked();
+    } finally {
+      lock.unlock();
+    }
   }
 
   @Scheduled(fixedDelayString = "${bi.semantic.poll:PT2S}")
-  public synchronized void refresh() {
+  public void refresh() {
+    lock.lock();
+    try {
+      refreshLocked();
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  private void refreshLocked() {
     if (!ready) {
       return;
     }
@@ -154,41 +185,91 @@ public class SharedSemantics implements SemanticRepository {
   private record Versioned(long revision, Snapshot snapshot) {}
 
   /** 元数据与快照同时提交，版本冲突时回滚删除，提交后才切换本机快照。 */
-  synchronized void deleteFile(
+  void deleteFile(
       String key, org.springframework.transaction.support.TransactionTemplate tx, Runnable remove) {
-    refresh();
-    var next = new InMemorySemanticRepository(current).update(b -> b.removeUnusedDataSource(key));
-    if (next.dataSource(key).isPresent()) {
-      throw new BiException(ErrorCode.CONFLICT, "文件数据源仍被语义模型引用");
+    lock.lock();
+    try {
+      refreshLocked();
+      var next = new InMemorySemanticRepository(current).update(b -> b.removeUnusedDataSource(key));
+      if (next.dataSource(key).isPresent()) {
+        throw new BiException(ErrorCode.CONFLICT, "文件数据源仍被语义模型引用");
+      }
+      long expected = revision;
+      tx.executeWithoutResult(status -> {
+        remove.run();
+        publish(next, expected);
+      });
+      revision = expected + 1;
+      current = next;
+    } finally {
+      lock.unlock();
     }
-    tx.executeWithoutResult(status -> {
-      remove.run();
-      publish(next);
-    });
-    revision++;
-    current = next;
   }
 
   @Override
-  public synchronized SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
-    // 启动时先回放本地配置、数据集和口径，完成前不广播中间模型。
-    var next = new InMemorySemanticRepository(current).update(change);
-    if (ready) {
-      publish(next);
-      revision++;
+  public SemanticModel update(UnaryOperator<SemanticModel.Builder> change) {
+    lock.lock();
+    try {
+      Pending pending = txPending.get();
+      if (ready && pending == null) {
+        refreshLocked();
+      }
+      SemanticModel startModel = pending != null ? pending.model() : current;
+      long expected = pending != null ? pending.revision() : revision;
+      // 启动时先回放本地配置、数据集和口径，完成前不广播中间模型。
+      var next = new InMemorySemanticRepository(startModel).update(change);
+      if (!ready) {
+        current = next;
+        return next;
+      }
+      publish(next, expected);
+      long nextRev = expected + 1;
+      if (TransactionSynchronizationManager.isSynchronizationActive()) {
+        boolean firstInTx = pending == null;
+        txPending.set(new Pending(nextRev, next));
+        if (firstInTx) {
+          TransactionSynchronizationManager.registerSynchronization(
+              new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                  Pending committed = txPending.get();
+                  if (committed != null) {
+                    lock.lock();
+                    try {
+                      if (committed.revision() > revision) {
+                        revision = committed.revision();
+                        current = committed.model();
+                      }
+                    } finally {
+                      lock.unlock();
+                    }
+                  }
+                }
+
+                @Override
+                public void afterCompletion(int status) {
+                  txPending.remove();
+                }
+              });
+        }
+      } else {
+        revision = nextRev;
+        current = next;
+      }
+      return next;
+    } finally {
+      lock.unlock();
     }
-    current = next;
-    return next;
   }
 
-  private void publish(SemanticModel next) {
+  private void publish(SemanticModel next, long expectedRevision) {
     int n =
         jdbc.sql(
                 "UPDATE semantic_snapshot SET revision=revision+1,payload=? WHERE id=1 AND revision=?")
-            .params(json.writeValueAsString(Snapshot.of(next)), revision)
+            .params(json.writeValueAsString(Snapshot.of(next)), expectedRevision)
             .update();
     if (n != 1) {
-      refresh();
+      refreshLocked();
       throw new BiException(ErrorCode.CONFLICT, "其他实例已发布新版本，请刷新后重试");
     }
   }

@@ -273,7 +273,7 @@ public final class PermissionEngine {
       if (values.isEmpty()) {
         out.add("1 = 0");
       } else {
-        out.add(template.replace(":values", literals(values)));
+        out.add("(" + template.replace(":values", literals(values)) + ")");
       }
     }
     for (Dataset ds : model.datasets()) {

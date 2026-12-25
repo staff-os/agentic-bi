@@ -1,3 +1,4 @@
+import { ErrorBoundary } from '../ErrorBoundary'
 import { LineageButton, LineageDialog } from '../LineageCenter'
 import { Alert, Button, Spinner } from '@heroui/react'
 import {
@@ -978,47 +979,53 @@ export function DashboardPage({
       )}
       <div className={`dashboard-grid grid grid-cols-12 gap-4 ${free ? 'bi-free-grid' : ''}`}>
         {widgets.map((w, i) => (
-          <WidgetCard
+          <ErrorBoundary
             key={`${w.id}-${editing ? 'd' : 'p'}`}
-            dashboardId={id}
-            widget={w}
-            state={stored ? stateFor(state, stored) : state}
-            refresh={refresh}
-            reload={auto.reload}
-            stagger={i * 200}
-            draft={editing}
-            unsaved={editing && isNew(w, view)}
-            catalog={catalog}
-            onPick={(dim, value) =>
-              setState((s) => ({ ...s, linkage: toggleLinkage(s.linkage, dim, value) }))
-            }
-            onAsk={onAsk}
-            onDrill={
-              editing
-                ? undefined
-                : (path) => setState((s) => ({ ...s, drill: withDrill(s.drill, w.id, path) }))
-            }
-            jump={jumpOf(w)}
-            onFreshness={onFreshness}
-            onAlert={
-              !editing && canSubscribe && catalog && w.kind === 'kpi'
-                ? () => setMonitor({ kind: 'alert', widget: w })
-                : undefined
-            }
-            toolbar={
-              !editing && w.query ? (
-                <div className="flex justify-end">
-                  <LineageButton
-                    label="图表血缘"
-                    name={w.title || '组件'}
-                    target={{ ...lineageTarget, widget: w.id }}
-                  />
-                </div>
-              ) : (
-                toolbar(w, i)
-              )
-            }
-          />
+            title={`组件「${w.title || '未命名'}」渲染异常`}
+            compact
+            resetKey={`${w.id}-${editing ? 'd' : 'p'}-${refresh}`}
+          >
+            <WidgetCard
+              dashboardId={id}
+              widget={w}
+              state={stored ? stateFor(state, stored) : state}
+              refresh={refresh}
+              reload={auto.reload}
+              stagger={i * 200}
+              draft={editing}
+              unsaved={editing && isNew(w, view)}
+              catalog={catalog}
+              onPick={(dim, value) =>
+                setState((s) => ({ ...s, linkage: toggleLinkage(s.linkage, dim, value) }))
+              }
+              onAsk={onAsk}
+              onDrill={
+                editing
+                  ? undefined
+                  : (path) => setState((s) => ({ ...s, drill: withDrill(s.drill, w.id, path) }))
+              }
+              jump={jumpOf(w)}
+              onFreshness={onFreshness}
+              onAlert={
+                !editing && canSubscribe && catalog && w.kind === 'kpi'
+                  ? () => setMonitor({ kind: 'alert', widget: w })
+                  : undefined
+              }
+              toolbar={
+                !editing && w.query ? (
+                  <div className="flex justify-end">
+                    <LineageButton
+                      label="图表血缘"
+                      name={w.title || '组件'}
+                      target={{ ...lineageTarget, widget: w.id }}
+                    />
+                  </div>
+                ) : (
+                  toolbar(w, i)
+                )
+              }
+            />
+          </ErrorBoundary>
         ))}
       </div>
 

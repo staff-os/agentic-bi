@@ -373,7 +373,8 @@ public class DataSourceController {
     Access.requireSteward(scope);
     var type = service.get(scope.tenant(), key).type();
     var table = service.table(scope.tenant(), key, schema, name);
-    Set<String> masked = PreviewMasks.of(semantics.current(), key, type, table, scope.clearance());
+    Set<String> masked =
+        PreviewMasks.of(semantics.current(scope), key, type, table, scope.clearance());
     return service.preview(scope.tenant(), key, schema, name, masked);
   }
 

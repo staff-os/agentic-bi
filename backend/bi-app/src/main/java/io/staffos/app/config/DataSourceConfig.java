@@ -59,18 +59,19 @@ public class DataSourceConfig {
             props.previewRows() > 0 ? props.previewRows() : 50,
             Duration.ofSeconds(15));
     Boolean blockLinkLocal = props.blockLinkLocal();
+    Boolean blockLoopback = props.blockLoopback();
     List<String> blockedHosts = props.blockedHosts();
+    HostPolicy hostPolicy =
+        new HostPolicy(
+            blockedHosts == null ? List.of() : blockedHosts,
+            blockLinkLocal == null || blockLinkLocal,
+            blockLoopback == null || blockLoopback);
     var service =
         new DataSourceService(
             store,
             new SecretCipher(props.secretKey()),
-            new ConnectionTester(
-                new HostPolicy(
-                    blockedHosts == null ? List.of() : blockedHosts,
-                    blockLinkLocal == null || blockLinkLocal),
-                clock,
-                drivers),
-            new ConnectionPools(drivers),
+            new ConnectionTester(hostPolicy, clock, drivers),
+            new ConnectionPools(drivers, hostPolicy),
             new DataSourceService.UsageLookup() {
               @Override
               public List<Usage> of(String key) {

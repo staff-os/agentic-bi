@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { api } from './lib/api'
 import { returnFromSso } from './lib/sso'
 import './styles/app.css'
@@ -12,7 +13,9 @@ const root = document.getElementById('root')
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <App sso={sso} />
+      <ErrorBoundary title="工作台发生意外错误">
+        <App sso={sso} />
+      </ErrorBoundary>
     </StrictMode>,
   )
 }

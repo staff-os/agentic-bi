@@ -184,8 +184,8 @@ public class CoreConfig {
   }
 
   @Bean
-  ResultStore resultStore() {
-    return new ResultStore(2_000);
+  ResultStore resultStore(io.staffos.app.store.JdbcResultBackend backend) {
+    return new ResultStore(2_000, backend);
   }
 
   @Bean

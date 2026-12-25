@@ -111,10 +111,8 @@ public final class SqlDatasetInspector {
 
     SqlNode root = parseSingleQuery(sql);
     checkTopSelectAliases(root);
-    Set<String> cteNames = new HashSet<>();
-    collectCteNames(root, cteNames);
     Set<String> refs = new LinkedHashSet<>();
-    collectTables(root, cteNames, refs);
+    collectTables(root, Set.of(), refs);
     if (refs.isEmpty()) {
       throw sqlError("SQL 至少需要引用一张已同步的数据表");
     }
@@ -308,26 +306,6 @@ public final class SqlDatasetInspector {
     return null;
   }
 
-  private static void collectCteNames(SqlNode node, Set<String> out) {
-    if (node instanceof SqlWith with) {
-      for (SqlNode item : with.withList) {
-        if (item instanceof SqlWithItem wi) {
-          out.add(wi.name.getSimple().toLowerCase(Locale.ROOT));
-          collectCteNames(wi.query, out);
-        }
-      }
-      collectCteNames(with.body, out);
-    } else if (node instanceof SqlOrderBy ob) {
-      collectCteNames(ob.query, out);
-    } else if (node instanceof SqlCall call) {
-      for (SqlNode op : call.getOperandList()) {
-        if (op != null) {
-          collectCteNames(op, out);
-        }
-      }
-    }
-  }
-
   private static void collectTables(SqlNode node, Set<String> cteNames, Set<String> out) {
     if (node == null) {
       return;
@@ -338,19 +316,27 @@ public final class SqlDatasetInspector {
       scanSubqueries(select.getWhere(), cteNames, out);
       scanSubqueries(select.getGroup(), cteNames, out);
       scanSubqueries(select.getHaving(), cteNames, out);
+      scanSubqueries(select.getWindowList(), cteNames, out);
+      scanSubqueries(select.getOrderList(), cteNames, out);
+      scanSubqueries(select.getQualify(), cteNames, out);
       return;
     }
     if (node instanceof SqlWith with) {
+      Set<String> localCtes = new HashSet<>(cteNames);
       for (SqlNode item : with.withList) {
         if (item instanceof SqlWithItem wi) {
-          collectTables(wi.query, cteNames, out);
+          collectTables(wi.query, Set.copyOf(localCtes), out);
+          localCtes.add(wi.name.getSimple().toLowerCase(Locale.ROOT));
         }
       }
-      collectTables(with.body, cteNames, out);
+      collectTables(with.body, Set.copyOf(localCtes), out);
       return;
     }
     if (node instanceof SqlOrderBy ob) {
       collectTables(ob.query, cteNames, out);
+      scanSubqueries(ob.orderList, cteNames, out);
+      scanSubqueries(ob.offset, cteNames, out);
+      scanSubqueries(ob.fetch, cteNames, out);
       return;
     }
     if (node instanceof SqlCall call) {
@@ -456,7 +442,7 @@ public final class SqlDatasetInspector {
 
   /** 自定义 SQL 作为子查询执行，使用独立于网关分页的限制。 */
   private interface DatasetSqlRules {
-    DatasetSqlRules COMMON = root -> {};
+    DatasetSqlRules COMMON = root -> root.accept(new RestrictedCalls());
     DatasetSqlRules CLICKHOUSE = root -> root.accept(new RestrictedCalls());
     DatasetSqlRules ORACLE = root -> root.accept(new OracleCalls());
     DatasetSqlRules SQLSERVER =
@@ -507,13 +493,50 @@ public final class SqlDatasetInspector {
   }
 
   private static class RestrictedCalls extends SqlBasicVisitor<Void> {
+    private static final Set<String> BLOCKED_FUNCTIONS =
+        Set.of(
+            "FILE",
+            "PG_READ_FILE",
+            "PG_READ_BINARY_FILE",
+            "PG_LS_DIR",
+            "PG_STAT_FILE",
+            "PG_LS_LOGDIR",
+            "PG_LS_WALDIR",
+            "PG_LS_TMPDIR",
+            "LO_IMPORT",
+            "LO_EXPORT",
+            "LO_GET",
+            "DBLINK",
+            "DBLINK_CONNECT",
+            "DBLINK_CONNECT_U",
+            "DBLINK_EXEC",
+            "DBLINK_OPEN",
+            "LOAD_FILE",
+            "FILE_READ",
+            "FILE_WRITE",
+            "CSVREAD",
+            "CSVWRITE",
+            "LINK_SCHEMA",
+            "OPENROWSET",
+            "OPENDATASOURCE",
+            "OPENQUERY",
+            "URL",
+            "REMOTE",
+            "REMOTE_SECURE",
+            "S3",
+            "HDFS",
+            "JDBC",
+            "ODBC",
+            "EXECUTABLE");
+
     @Override
     public Void visit(SqlCall call) {
       if (call.getKind() == SqlKind.COLLECTION_TABLE) {
         throw sqlError("SQL 只能读取已同步的数据表，不能使用表函数");
       }
-      if ("file".equalsIgnoreCase(call.getOperator().getName())) {
-        throw sqlError("SQL 不能使用读取服务器文件的函数 file()");
+      String name = call.getOperator().getName();
+      if (name != null && BLOCKED_FUNCTIONS.contains(name.toUpperCase(Locale.ROOT))) {
+        throw sqlError("SQL 不能使用读取文件或访问外部地址的函数 " + name + "()");
       }
       return super.visit(call);
     }

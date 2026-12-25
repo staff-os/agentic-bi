@@ -155,10 +155,8 @@ public final class SqlGateway {
             .dialect();
     SqlNode root = parseSingleQuery(sql);
     checkFunctions(root);
-    Set<String> cteNames = new HashSet<>();
-    collectCteNames(root, cteNames);
     Map<String, PhysicalTable> tables = new java.util.LinkedHashMap<>();
-    new TableRewriter(model, dataSource, scope, cteNames, tables).query(root);
+    new TableRewriter(model, dataSource, scope, tables).query(root, Set.of());
     checkColumns(root, tables.values(), scope);
     return GatewayDialects.write(root, dialectName);
   }
@@ -240,19 +238,6 @@ public final class SqlGateway {
         });
   }
 
-  private static void collectCteNames(SqlNode node, Set<String> names) {
-    node.accept(
-        new SqlBasicVisitor<Void>() {
-          @Override
-          public Void visit(SqlCall call) {
-            if (call instanceof SqlWithItem item) {
-              names.add(item.name.getSimple().toLowerCase(Locale.ROOT));
-            }
-            return super.visit(call);
-          }
-        });
-  }
-
   private static void checkColumns(
       SqlNode root, java.util.Collection<PhysicalTable> tables, Scope scope) {
     Set<String> denied = new HashSet<>();
@@ -287,47 +272,51 @@ public final class SqlGateway {
     private final SemanticModel model;
     private final String dataSource;
     private final Scope scope;
-    private final Set<String> cteNames;
     private final Map<String, PhysicalTable> used;
 
     TableRewriter(
-        SemanticModel model,
-        String dataSource,
-        Scope scope,
-        Set<String> cteNames,
-        Map<String, PhysicalTable> used) {
+        SemanticModel model, String dataSource, Scope scope, Map<String, PhysicalTable> used) {
       this.model = model;
       this.dataSource = dataSource;
       this.scope = scope;
-      this.cteNames = cteNames;
       this.used = used;
     }
 
-    void query(@Nullable SqlNode node) {
+    void query(@Nullable SqlNode node, Set<String> cteNames) {
       if (node == null) {
         return;
       }
       if (node instanceof SqlSelect select) {
-        select.setFrom(from(select.getFrom()));
-        expressions(select.getSelectList());
-        expressions(select.getWhere());
-        expressions(select.getHaving());
+        select.setFrom(from(select.getFrom(), cteNames));
+        expressions(select.getSelectList(), cteNames);
+        expressions(select.getWhere(), cteNames);
+        expressions(select.getGroup(), cteNames);
+        expressions(select.getHaving(), cteNames);
+        expressions(select.getWindowList(), cteNames);
+        expressions(select.getOrderList(), cteNames);
+        expressions(select.getQualify(), cteNames);
       } else if (node instanceof SqlOrderBy orderBy) {
-        query(orderBy.query);
+        query(orderBy.query, cteNames);
+        expressions(orderBy.orderList, cteNames);
+        expressions(orderBy.offset, cteNames);
+        expressions(orderBy.fetch, cteNames);
       } else if (node instanceof SqlWith with) {
+        Set<String> localCtes = new HashSet<>(cteNames);
         for (SqlNode item : with.withList) {
-          query(((SqlWithItem) item).query);
+          SqlWithItem wi = (SqlWithItem) item;
+          query(wi.query, Set.copyOf(localCtes));
+          localCtes.add(wi.name.getSimple().toLowerCase(Locale.ROOT));
         }
-        query(with.body);
+        query(with.body, Set.copyOf(localCtes));
       } else if (node instanceof SqlBasicCall call) {
         for (SqlNode operand : call.getOperandList()) {
-          query(operand);
+          query(operand, cteNames);
         }
       }
     }
 
     /** Rewrites subqueries nested in expressions (IN, EXISTS, scalar subqueries). */
-    private void expressions(@Nullable SqlNode node) {
+    private void expressions(@Nullable SqlNode node, Set<String> cteNames) {
       if (node == null) {
         return;
       }
@@ -338,7 +327,7 @@ public final class SqlGateway {
               if (call instanceof SqlSelect
                   || call instanceof SqlOrderBy
                   || call instanceof SqlWith) {
-                query(call);
+                query(call, cteNames);
                 return call;
               }
               return super.visit(call);
@@ -346,37 +335,37 @@ public final class SqlGateway {
           });
     }
 
-    private @Nullable SqlNode from(@Nullable SqlNode from) {
+    private @Nullable SqlNode from(@Nullable SqlNode from, Set<String> cteNames) {
       if (from == null) {
         return null;
       }
       if (from instanceof SqlIdentifier id) {
-        return view(id, id.names.get(id.names.size() - 1));
+        return view(id, id.names.get(id.names.size() - 1), cteNames);
       }
       if (from instanceof SqlJoin join) {
-        join.setLeft(java.util.Objects.requireNonNull(from(join.getLeft())));
-        join.setRight(java.util.Objects.requireNonNull(from(join.getRight())));
-        expressions(join.getCondition());
+        join.setLeft(java.util.Objects.requireNonNull(from(join.getLeft(), cteNames)));
+        join.setRight(java.util.Objects.requireNonNull(from(join.getRight(), cteNames)));
+        expressions(join.getCondition(), cteNames);
         return join;
       }
       if (from instanceof SqlBasicCall call && call.getKind() == SqlKind.AS) {
         SqlNode inner = call.operand(0);
         if (inner instanceof SqlIdentifier id) {
-          SqlNode view = view(id, null);
+          SqlNode view = view(id, null, cteNames);
           if (view != id) {
             call.setOperand(0, ((SqlBasicCall) view).operand(0));
           }
         } else {
-          query(inner);
+          query(inner, cteNames);
         }
         return call;
       }
-      query(from);
+      query(from, cteNames);
       return from;
     }
 
     /** A view over a registered table, or the identifier unchanged for CTE references. */
-    private SqlNode view(SqlIdentifier id, @Nullable String alias) {
+    private SqlNode view(SqlIdentifier id, @Nullable String alias, Set<String> cteNames) {
       String name = id.names.get(id.names.size() - 1);
       if (id.names.size() == 1 && cteNames.contains(name.toLowerCase(Locale.ROOT))) {
         return id;

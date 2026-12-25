@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -28,6 +29,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * so results serialize the same everywhere.
  */
 public final class JdbcQueryExecutor implements QueryExecutor {
+  private static final System.Logger LOG = System.getLogger(JdbcQueryExecutor.class.getName());
+
   /** The most characters shown of a long text. */
   private static final int MAX_TEXT = 4000;
 
@@ -65,13 +68,23 @@ public final class JdbcQueryExecutor implements QueryExecutor {
           jdbc.query(
               sql,
               ps -> {
+                if (Thread.currentThread().isInterrupted()) {
+                  cancelQuietly(ps);
+                  throw new SQLException("Query interrupted before execution");
+                }
                 for (int i = 0; i < params.size(); i++) {
                   Object p = params.get(i);
                   ps.setObject(
                       i + 1, p instanceof java.time.LocalDate d ? java.sql.Date.valueOf(d) : p);
                 }
               },
-              (rs, n) -> row(rs, columns));
+              (rs, n) -> {
+                if (Thread.currentThread().isInterrupted()) {
+                  cancelQuietly(rs.getStatement());
+                  throw new SQLException("Query interrupted during fetch");
+                }
+                return row(rs, columns);
+              });
       return new RowSet(columns, rows);
     } catch (QueryTimeoutException e) {
       throw timeout(timeout, e);
@@ -81,7 +94,19 @@ public final class JdbcQueryExecutor implements QueryExecutor {
           || root instanceof SQLException s && "57014".equals(s.getSQLState())) {
         throw timeout(timeout, e);
       }
-      throw new BiException(ErrorCode.INTERNAL, "Query failed: " + root.getMessage(), e);
+      LOG.log(System.Logger.Level.ERROR, "Query failed on data source " + dataSource, e);
+      throw new BiException(ErrorCode.INTERNAL, "查询执行失败，请检查数据源状态或稍后重试", e);
+    }
+  }
+
+  private static void cancelQuietly(Statement stmt) {
+    if (stmt == null) {
+      return;
+    }
+    try {
+      stmt.cancel();
+    } catch (SQLException ignored) {
+      // Driver may not support statement cancellation.
     }
   }
 
@@ -108,7 +133,8 @@ public final class JdbcQueryExecutor implements QueryExecutor {
           && t.toLocalDateTime().toLocalTime().equals(java.time.LocalTime.MIDNIGHT)) {
         v = t.toLocalDateTime().toLocalDate();
       } else if (v instanceof java.sql.Clob c) {
-        v = c.getSubString(1, MAX_TEXT);
+        int len = (int) Math.min(MAX_TEXT, c.length());
+        v = len <= 0 ? "" : c.getSubString(1, len);
       }
       row.put(columns.get(i - 1), normalize(v));
     }

@@ -35,6 +35,14 @@ public record SecurityProperties(
     @Nullable @Valid Login login,
     @Nullable Oidc oidc) {
 
+  public SecurityProperties {
+    if (jwtSecret != null
+        && jwtSecret.strip().toUpperCase(java.util.Locale.ROOT).startsWith("CHANGE_ME")) {
+      throw new IllegalArgumentException(
+          "bi.security.jwt-secret must be replaced with a real random secret");
+    }
+  }
+
   /**
    * Local username/password authentication settings.
    *

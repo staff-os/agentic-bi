@@ -59,18 +59,20 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/actuator/health/**",
                     "/actuator/health",
-                    "/actuator/prometheus",
                     "/v3/api-docs/**",
                     "/.well-known/staffos-manifest.yaml",
                     "/api/v1/dev/**",
                     "/",
                     "/index.html",
+                    "/favicon.ico",
                     "/assets/**")
                 .permitAll()
+                .requestMatchers("/actuator/**")
+                .authenticated()
                 .requestMatchers("/api/**")
                 .authenticated()
                 .anyRequest()
-                .permitAll())
+                .authenticated())
         .oauth2ResourceServer(o ->
             o.jwt(j ->
                 j.jwtAuthenticationConverter(

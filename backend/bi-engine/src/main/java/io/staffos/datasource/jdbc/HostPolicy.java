@@ -15,8 +15,13 @@ import java.util.stream.Collectors;
 public final class HostPolicy {
   private final Set<String> blockedHosts;
   private final boolean blockLinkLocal;
+  private final boolean blockLoopback;
 
   public HostPolicy(List<String> blockedHosts, boolean blockLinkLocal) {
+    this(blockedHosts, blockLinkLocal, false);
+  }
+
+  public HostPolicy(List<String> blockedHosts, boolean blockLinkLocal, boolean blockLoopback) {
     this.blockedHosts =
         blockedHosts == null
             ? Set.of()
@@ -25,6 +30,7 @@ public final class HostPolicy {
                 .filter(h -> !h.isEmpty())
                 .collect(Collectors.toUnmodifiableSet());
     this.blockLinkLocal = blockLinkLocal;
+    this.blockLoopback = blockLoopback;
   }
 
   /**
@@ -42,6 +48,9 @@ public final class HostPolicy {
         return false;
       }
       if (blockLinkLocal && a.isLinkLocalAddress()) {
+        return false;
+      }
+      if (blockLoopback && (a.isLoopbackAddress() || a.isAnyLocalAddress())) {
         return false;
       }
     }

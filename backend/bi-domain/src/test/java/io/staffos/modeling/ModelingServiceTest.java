@@ -350,7 +350,8 @@ class ModelingServiceTest {
   void collectsDimensionValuesMostFrequentFirst() {
     DatasetRecord r = createTraffic();
     ModelingService.CollectedValues v =
-        fx.service.collectValues(ModelingFixture.TENANT, "traffic_daily", r.draft(), "channel");
+        fx.service.collectValues(
+            ModelingFixture.TENANT, "traffic_daily", r.draft(), "channel", ModelingFixture.SAM);
     assertThat(v.values())
         .extracting(x -> x.value())
         .containsExactlyInAnyOrder("直播", "搜索", "推荐", "线下");
