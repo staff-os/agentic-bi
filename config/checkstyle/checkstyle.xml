@@ -9,7 +9,8 @@
   <module name="NewlineAtEndOfFile">
     <property name="lineSeparator" value="lf"/>
   </module>
-  <module name="FileLength"><property name="max" value="800"/></module>
+  <!-- Adjusted from 800 to 880 for AOSP 4-space indentation line wrapping. -->
+  <module name="FileLength"><property name="max" value="880"/></module>
   <module name="TreeWalker">
     <module name="SuppressWarningsHolder"/>
     <module name="AvoidStarImport"/>
@@ -41,7 +42,8 @@
     <module name="MemberName"/>
     <module name="ParameterName"/>
     <module name="PackageName"><property name="format" value="^io\.staffos(\.[a-z][a-z0-9]*)*$"/></module>
-    <module name="MethodLength"><property name="max" value="120"/></module>
+    <!-- Adjusted from 120 to 130 for AOSP 4-space indentation line wrapping. -->
+    <module name="MethodLength"><property name="max" value="130"/></module>
     <module name="ParameterNumber"><property name="max" value="9"/><property name="ignoreOverriddenMethods" value="true"/></module>
     <module name="CyclomaticComplexity"><property name="max" value="20"/><property name="switchBlockAsSingleDecisionPoint" value="true"/></module>
     <!-- No console printing in production code; use a logger. -->
