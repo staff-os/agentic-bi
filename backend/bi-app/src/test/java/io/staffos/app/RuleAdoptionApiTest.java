@@ -233,6 +233,11 @@ class RuleAdoptionApiTest {
             new Case("SUM(f.page_view / 2)", from, "暂不支持"),
             new Case("100 * SUM(f.bounce_cnt) / SUM(f.visitor_cnt)", from, "倍数"),
             new Case("MAX(f.channel)", from, "不是度量"),
+            new Case("SUM(f.page_view)", from + " HAVING SUM(f.page_view) > 100", "HAVING"),
+            new Case(
+                "COUNT(r.*)",
+                from + " LEFT JOIN dim_region r ON f.region_code = r.region_code",
+                "暂不支持"),
             new Case("SUM(t.page_view)", " FROM (SELECT * FROM fct_traffic_di) t", "子查询"),
             new Case(
                 "SUM(f.page_view)",

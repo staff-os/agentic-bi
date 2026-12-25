@@ -71,6 +71,34 @@ class MetricRuleReaderTest {
   }
 
   @Test
+  void refusesClausesAndCountsThatCannotBeKept() {
+    // 分组后的条件会让部分分组没有结果，指标表达不了。
+    assertThatThrownBy(
+            () -> reader("SELECT SUM(o.a) AS m FROM orders o HAVING SUM(o.a) > 100").formula("m"))
+        .hasMessageContaining("HAVING");
+    assertThatThrownBy(() ->
+            reader("SELECT o.kind, SUM(o.a) AS m FROM orders o GROUP BY o.kind HAVING COUNT(*) > 1")
+                .formula("m"))
+        .hasMessageContaining("HAVING");
+    // COUNT(r.*) 不计未匹配的行，与 COUNT(*) 不同。
+    assertThatThrownBy(() ->
+            reader("SELECT COUNT(r.*) AS m FROM orders o LEFT JOIN regions r ON o.rid = r.id")
+                .formula("m"))
+        .hasMessageContaining("r.*");
+    // 聚合自带的条件、窗口和抽样也会改变结果。
+    for (String select :
+        List.of("SUM(o.a) FILTER (WHERE o.b = 1)", "SUM(o.a) OVER (PARTITION BY o.b)")) {
+      assertThatThrownBy(() -> formula(select)).as(select).isInstanceOf(UnsupportedRule.class);
+    }
+    assertThatThrownBy(() ->
+            reader("SELECT SUM(o.a) AS m FROM orders TABLESAMPLE BERNOULLI(10) o").joins("orders"))
+        .isInstanceOf(RuntimeException.class);
+    // 没有引用列的表达式无法成为计算字段。
+    assertThatThrownBy(() -> formula("SUM(1)")).hasMessageContaining("没有引用");
+    assertThatThrownBy(() -> formula("COUNT(NULL)")).hasMessageContaining("没有引用");
+  }
+
+  @Test
   void readsEveryCondition() {
     assertThat(where("o.status IN (1, -2) AND o.kind <> 'x' AND o.gone IS NULL").filters())
         .containsExactly(
