@@ -81,7 +81,8 @@ public class ImpactService {
             boolean complete,
             List<ImpactItem> items,
             ImpactNetwork currentGraph,
-            ImpactNetwork draftGraph) {}
+            ImpactNetwork draftGraph,
+            String focusId) {}
 
     public record ImpactValidation(
             @NotNull @Valid ImpactTarget target,
@@ -218,7 +219,8 @@ public class ImpactService {
                         !oldPaths.incomplete() && !newPaths.incomplete() && read.reason().isBlank(),
                         List.copyOf(items),
                         oldPaths.network(),
-                        before != after ? newPaths.network() : null);
+                        before != after ? newPaths.network() : null,
+                        root.id());
         return new Plan(preview, before, after, oldPaths, newPaths, refs);
     }
 

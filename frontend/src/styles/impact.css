@@ -145,6 +145,14 @@
   overflow: hidden;
   white-space: nowrap;
 }
+.bi-network button.bi-network-node[data-current='true'] {
+  border-color: var(--bi-teal);
+  background: var(--bi-teal-soft);
+}
+.bi-network button.bi-network-node[data-current='true'] span {
+  color: var(--bi-teal);
+  font-weight: 600;
+}
 .bi-network button.bi-network-node:hover,
 .bi-network button.bi-network-node[aria-pressed='true'] {
   border-color: var(--bi-teal);
