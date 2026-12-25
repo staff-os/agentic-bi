@@ -24,6 +24,7 @@ import org.apache.calcite.sql.SqlKind;
 import org.apache.calcite.sql.SqlLiteral;
 import org.apache.calcite.sql.SqlNode;
 import org.apache.calcite.sql.SqlNodeList;
+import org.apache.calcite.sql.SqlNumericLiteral;
 import org.apache.calcite.sql.SqlOrderBy;
 import org.apache.calcite.sql.SqlSelect;
 import org.apache.calcite.sql.SqlWith;
@@ -383,16 +384,25 @@ public final class QueryRuleExtractor {
     List<String> out = new ArrayList<>();
     if (rhs instanceof SqlLiteral lit) {
       out.add(stripQuotes(lit.toValue()));
+    } else if (negative(rhs)) {
+      out.add(cleanSql(rhs).replace(" ", ""));
     } else if (rhs instanceof SqlNodeList list) {
       for (SqlNode item : list) {
         if (item instanceof SqlLiteral lit) {
           out.add(stripQuotes(lit.toValue()));
+        } else if (negative(item)) {
+          out.add(cleanSql(item).replace(" ", ""));
         } else {
           return List.of();
         }
       }
     }
     return out;
+  }
+
+  private static boolean negative(SqlNode n) {
+    return n.getKind() == SqlKind.MINUS_PREFIX
+        && ((SqlCall) n).operand(0) instanceof SqlNumericLiteral;
   }
 
   private static String stripQuotes(@Nullable String value) {

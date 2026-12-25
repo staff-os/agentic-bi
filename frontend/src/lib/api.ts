@@ -924,13 +924,17 @@ function datasetApi() {
       draft: DatasetSpec,
       sql: string,
       sourceReference: string,
-      selectedCaseAliases: string[],
+      selected: import('./modelAdvice').RuleSelection,
     ) =>
       post<import('./modelAdvice').AdoptRulesResponse>(one(key) + '/rule-suggestions/adopt', {
         draft,
         sql,
         sourceReference,
-        selectedCaseAliases,
+        selectedCaseAliases: selected.cases,
+        selectedJoins: selected.joins,
+        selectedMetrics: selected.metrics,
+        selectedFilters: selected.filters,
+        filterMetrics: selected.filterMetrics,
       }),
     checkRuleDrift: (key: string, sql?: string) =>
       sql

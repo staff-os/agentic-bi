@@ -26,10 +26,36 @@ export type QueryDifferenceSummary = {
 export type QueryDifferencePattern = {
   signature: string
   datasetKey: string
+  /** 编辑后查询使用的指标，只含当前管理员看得到的 */
+  metrics: { key: string; name: string }[]
+  metricKeys: string
   occurrences: number
   distinctUsers: number
   changes: QueryDifferenceEntry[]
   latestAt: string
+}
+
+export type QueryDifferenceReview = {
+  signature: string
+  datasetKey: string
+  metrics: { key: string; name: string }[]
+  metricKeys: string
+  state: 'HANDLED' | 'IGNORED'
+  reviewedBy: string
+  reviewedAt: string
+  changes: QueryDifferenceEntry[]
+}
+
+/** 根据编辑内容建议下一步。平台不记录过滤取值，因此只提示方向，不自动生成口径。 */
+export function differenceAdvice(changes: QueryDifferenceEntry[]): string {
+  const has = (...kinds: QueryDifferenceChangeKind[]) => changes.some((c) => kinds.includes(c.kind))
+  if (has('DATASET_SWITCHED')) return '核对数据集的说明和指标归属，确认问数选对了数据。'
+  if (has('METRIC_REPLACED', 'METRIC_ADDED', 'METRIC_REMOVED'))
+    return '指标可能被认错。核对指标定义，并在概念目录登记业务词义。'
+  if (has('FILTER_ADDED'))
+    return '如果大家总要加同一个条件，可在指标的「修改口径」中加入，取值需自行确认。'
+  if (has('FILTER_REMOVED')) return '核对指标口径是否已含这个条件，或问数是否多加了筛选。'
+  return '分组、时间或对比方式多为个人习惯，通常可以忽略。'
 }
 
 export const changeKindLabels: Record<QueryDifferenceChangeKind, string> = {
@@ -125,5 +151,20 @@ export function learningApi(call: <T>(path: string, init?: RequestInit) => Promi
       call<QueryDifferencePattern[]>(
         `/api/v1/semantic/query-differences?days=${days}&limit=${limit}`,
       ),
+    listQueryDifferenceReviews: () =>
+      call<QueryDifferenceReview[]>('/api/v1/semantic/query-differences/reviews'),
+    reviewQueryDifference: (
+      item: Pick<QueryDifferencePattern, 'signature' | 'datasetKey' | 'metricKeys'>,
+      state: 'HANDLED' | 'IGNORED' | 'OPEN',
+    ) =>
+      call<undefined>('/api/v1/semantic/query-differences/review', {
+        method: 'POST',
+        body: JSON.stringify({
+          signature: item.signature,
+          datasetKey: item.datasetKey,
+          metricKeys: item.metricKeys,
+          state,
+        }),
+      }),
   }
 }

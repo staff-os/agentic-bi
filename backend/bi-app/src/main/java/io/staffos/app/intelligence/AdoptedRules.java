@@ -126,7 +126,8 @@ final class AdoptedRules {
                 field.calc()));
   }
 
-  private static String fieldOf(DatasetSpec draft, String table, String column) {
+  /** 物理列对应的草稿字段。 */
+  static String fieldOf(DatasetSpec draft, String table, String column) {
     List<String> aliases =
         draft.aliases().stream()
             .filter(a -> draft.tableOf(a).filter(t -> t.equalsIgnoreCase(table)).isPresent())

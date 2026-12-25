@@ -384,6 +384,11 @@ public final class SpecValidator {
     }
   }
 
+  /** 指标标识是否已被任一租户使用。只返回是否占用，不透露归属。 */
+  public static boolean metricTaken(SemanticModel model, String key) {
+    return model.metric(key).isPresent() || model.unfiltered().metric(key).isPresent();
+  }
+
   private static void checkComputation(
       DatasetSpec spec, MetricSpec m, String target, List<Issue> out) {
     boolean single = m.aggregation() != null;

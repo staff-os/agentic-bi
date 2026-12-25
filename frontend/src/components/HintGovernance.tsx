@@ -317,7 +317,13 @@ function Results({ run, w }: { run: HintReplay; w: Workspace }) {
   )
 }
 
-export function HintGovernance() {
+export function HintGovernance({
+  onOpenMetric,
+  onOpenDataset,
+}: {
+  onOpenMetric?: (key: string) => void
+  onOpenDataset?: (key: string) => void
+} = {}) {
   const [w, set] = useState<Workspace>()
   const [panel, show] = useState<Panel>()
   const [tab, select] = useState('概念目录')
@@ -481,6 +487,9 @@ export function HintGovernance() {
             await inspect(row)
             select('提案审批')
           }}
+          onOpenMetric={onOpenMetric}
+          onOpenDataset={onOpenDataset}
+          onOpenConcepts={() => select('概念目录')}
         />
       )}
       {tab === '概念目录' && (

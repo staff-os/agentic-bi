@@ -182,6 +182,25 @@ public record DatasetSpec(
         segments);
   }
 
+  /** A copy with other metrics. */
+  public DatasetSpec withMetrics(List<MetricSpec> next) {
+    return new DatasetSpec(
+        key,
+        name,
+        description,
+        domain,
+        dataSource,
+        grain,
+        freshnessSla,
+        base,
+        joins,
+        timeField,
+        fields,
+        dimensions,
+        next,
+        segments);
+  }
+
   /** A copy with one dimension replaced (or added). */
   public DatasetSpec mapDimension(String dimensionKey, UnaryOperator<DimensionSpec> change) {
     List<DimensionSpec> next = new ArrayList<>();
