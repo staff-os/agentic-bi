@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.staffos.agent.AgentService;
+import io.staffos.agent.DatasetPicker;
 import io.staffos.agent.SessionStore;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.Unclear;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.app.config.EvaluationParsers;
 import io.staffos.app.config.HintSettings;
@@ -14,6 +16,7 @@ import io.staffos.app.config.ModelCatalog;
 import io.staffos.app.intelligence.Discovery;
 import io.staffos.app.intelligence.GraphIndex;
 import io.staffos.app.intelligence.VectorIndex;
+import io.staffos.common.Scope;
 import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
@@ -48,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -111,7 +115,8 @@ class PublicTableQaTest {
       Object payload,
       int hints,
       long nanos,
-      List<String> calls) {}
+      List<String> calls,
+      @Nullable String reason) {}
 
   @Test
   void runFrozen() throws IOException {
@@ -234,7 +239,8 @@ class PublicTableQaTest {
                   Map.of("question", issue.get(), "safety", true),
                   captured.hints(),
                   captured.nanos(),
-                  captured.calls()));
+                  captured.calls(),
+                  null));
         } else {
           queries.compile(query, candidate, scope);
           write(writer, captured);
@@ -406,13 +412,20 @@ class PublicTableQaTest {
                 reply.payload(),
                 settings.entries().size(),
                 System.nanoTime() - start,
-                calls));
+                calls,
+                "clarification".equals(reply.type()) ? why(input, scope) : null));
       } finally {
         service.deleteSession(id, scope);
       }
     } finally {
       meters.close();
     }
+  }
+
+  /** 单表识别答不了的原因，用来决定先补哪一类。 */
+  private String why(Input input, Scope scope) {
+    Unclear reason = DatasetPicker.why(input.question(), input.key(), semantics.current(), scope);
+    return reason == null ? "OTHER" : reason.name();
   }
 
   private void write(BufferedWriter file, Object row) throws IOException {

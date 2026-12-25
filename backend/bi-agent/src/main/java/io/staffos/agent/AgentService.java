@@ -16,6 +16,7 @@ import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Suggestions;
 import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.agent.nlq.Unclear;
 import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.plan.Planner;
 import io.staffos.agent.plan.TaskGraph;
@@ -45,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -98,6 +100,7 @@ public final class AgentService {
 
   private final DatasetPicker picker;
   private volatile @Nullable DatasetChoices choices;
+  private volatile Consumer<Unclear> unclear = reason -> {};
 
   public AgentService(
       SemanticRepository semantics,
@@ -141,6 +144,11 @@ public final class AgentService {
   /** 接入自动选数据集。没有接入时保持原来的反问。 */
   public void choosing(DatasetChoices.Control control) {
     this.choices = new DatasetChoices(picker, control);
+  }
+
+  /** 接入未回答原因的统计。只在限定一份数据时有原因码。 */
+  public void counting(Consumer<Unclear> counter) {
+    this.unclear = counter;
   }
 
   public boolean isAttribution(String text) {
@@ -365,6 +373,9 @@ public final class AgentService {
       SemanticModel limited) {
     String sessionId = user.sessionId();
     if (outcome instanceof ParseOutcome.Clarify c) {
+      if (c.reason() != null) {
+        unclear.accept(c.reason());
+      }
       var asked = clarify(sessionId, message, relations.added(c, message, model, scope));
       if (picked != null) {
         choices.observe(asked, picked);

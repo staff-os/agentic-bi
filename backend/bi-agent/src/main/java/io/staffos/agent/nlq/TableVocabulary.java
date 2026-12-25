@@ -44,8 +44,14 @@ final class TableVocabulary {
 
   record Word(String word, Column column, String value) {}
 
+  private static final java.util.regex.Pattern UNIT =
+      java.util.regex.Pattern.compile("(?:计量|计价|计数)?单位");
+
   private final List<Word> words = new ArrayList<>();
   private final List<Column> columns = new ArrayList<>();
+  private final Set<String> brief = new LinkedHashSet<>();
+  private boolean units;
+  private String theme = "";
 
   static String normalize(String text) {
     return Normalizer.normalize(text, Normalizer.Form.NFKC)
@@ -74,6 +80,7 @@ final class TableVocabulary {
       return null;
     }
     var dict = new TableVocabulary();
+    dict.theme = normalize(ds.name() + "，" + ds.grain());
     for (var field : ds.fields()) {
       if (field.calculated() || field.sensitivity() > scope.clearance()) {
         continue;
@@ -94,6 +101,7 @@ final class TableVocabulary {
         }
         var col = new Column(field.key(), dim.name(), key, metrics);
         dict.columns.add(col);
+        dict.units |= UNIT.matcher(col.name().strip()).matches();
         for (var entry : dim.values()) {
           dict.add(col, entry.value(), entry.value());
           entry.aliases().forEach(a -> dict.add(col, a, entry.value()));
@@ -157,6 +165,8 @@ final class TableVocabulary {
     String word = normalize(label);
     if (word.length() >= 2 && (!value.isEmpty() || !word.matches("\\d{1,3}"))) {
       words.add(new Word(word, c, value));
+    } else if (word.length() == 1 && value.contains("的") && value.strip().length() == 2) {
+      brief.add(word);
     }
   }
 
@@ -188,6 +198,21 @@ final class TableVocabulary {
       }
     }
     return labels;
+  }
+
+  /** 归一化时去掉了「的」、只剩一个字的维值，例如品牌「美的」。单字容易误配，只用来发现漏读。 */
+  Set<String> brief() {
+    return Set.copyOf(brief);
+  }
+
+  /** 有单位列时，各条记录的数量可能单位不同，不能直接相加。 */
+  boolean units() {
+    return units;
+  }
+
+  /** 数据集的名称和粒度说明。问题里提到「快递公司」而这份数据就是快递公司时，不是额外的条件。 */
+  String theme() {
+    return theme;
   }
 
   List<Column> columns() {

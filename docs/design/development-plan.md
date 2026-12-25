@@ -31,7 +31,7 @@
 | 结论 | 依据 |
 | --- | --- |
 | 规则引擎评测 305/307，错误执行 0 | 本次重新运行 `QuestionEvaluationTest`，结果一致 |
-| 陌生表问数偏弱 | [陌生业务库问数](unfamiliar-business.md) 早期 220 题追加盲测最好成绩为答对 55 题、错查 12 题（后续经 W3 改进后已单独在冻结留出集上验证） |
+| 陌生表问数偏弱 | [陌生业务库问数](unfamiliar-business.md) 早期 220 题追加盲测最好成绩为答对 55 题、错查 12 题（后续经 W3 改进后已单独在冻结留出集上验证，2026-12-25 又按原因重新归类并补了解析，见[单表问数](single-table-qa.md#34-公开-220-题重新归类)） |
 | 周报按创建者算权，全员同文（W1-2 已修复） | 修复前 `SchedulerConfig` 只用创建者身份运行一次，`OutboxDeliveryChannel` 把同一正文发给所有人 |
 | `assist` 与 `impact` 行为相同 | [GraphSyncJob](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/GraphSyncJob.java) 中两者走同一分支 |
 | 归因不支持计算指标和数值条件（具体日期已由 W2-5 支持） | [Unsupported](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/Unsupported.java) 的 `inPlan` |
