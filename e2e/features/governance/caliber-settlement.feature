@@ -1,4 +1,4 @@
-@core
+@core @settlement
 Feature: Settling knowledge from conversations
   Definitions stated in conversation become proposals; only a data steward makes them live.
 
@@ -10,6 +10,22 @@ Feature: Settling knowledge from conversations
     When I open the "口径治理" tab
     And I confirm the card "大区「华东」新增别名「华东一区」"
     Then the card "大区「华东」新增别名「华东一区」" should be "已生效"
+
+  Scenario: A caliber stated in conversation needs a second steward
+    Given I am signed in as "bob"
+    When I ask "以后支付转化率都不含线下渠道"
+    Then I should be told the proposal awaits a data steward
+    Given I am signed in as "sam"
+    When I open the "口径治理" tab
+    And I confirm the card "支付转化率 口径剔除"
+    Then the card "支付转化率 口径剔除" should be "评审中"
+    And I should not be offered to approve the card "支付转化率 口径剔除"
+    Given I am signed in as "ada"
+    When I open the "口径治理" tab
+    And I approve the card "支付转化率 口径剔除"
+    Then the card "支付转化率 口径剔除" should be "已生效"
+    When I roll back the card "支付转化率 口径剔除"
+    Then the card "支付转化率 口径剔除" should be "已回滚"
 
   Scenario: Analysts cannot open the steward queue
     Given I am signed in as "alice"

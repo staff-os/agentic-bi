@@ -32,6 +32,25 @@ When('I confirm the card {string}', async function (this: BiWorld, title: string
 })
 
 Then(
+  'I should not be offered to approve the card {string}',
+  async function (this: BiWorld, title: string) {
+    const card = this.page.getByRole('listitem', { name: title }).first()
+    await expect(card).toContainText('需由另一位数据管理员批准')
+    await expect(card.getByRole('button', { name: '批准生效' })).toHaveCount(0)
+  },
+)
+
+When('I approve the card {string}', async function (this: BiWorld, title: string) {
+  const card = this.page.getByRole('listitem', { name: title }).first()
+  await card.getByRole('button', { name: '批准生效' }).click()
+})
+
+When('I roll back the card {string}', async function (this: BiWorld, title: string) {
+  const card = this.page.getByRole('listitem', { name: title }).first()
+  await card.getByRole('button', { name: '回滚' }).click()
+})
+
+Then(
   'the card {string} should be {string}',
   async function (this: BiWorld, title: string, status: string) {
     await expect(this.page.getByRole('listitem', { name: title }).first()).toContainText(
