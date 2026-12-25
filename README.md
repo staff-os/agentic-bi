@@ -254,14 +254,17 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 设计文档索引（`docs/design/`）
 
+完整文档导航与推荐阅读顺序见 **[设计文档总索引](docs/design/README.md)**。
+
 | 领域 | 文档 |
 | --- | --- |
+| **总体架构与核心原理** | [总体架构设计](docs/design/architecture.md) · [语义查询引擎实现原理（SemQ / bi-engine）](docs/design/semantic-query-engine.md) · [快慢双路径 Agent 与独立审查（bi-agent & bi-review）](docs/design/agent-and-review.md) |
 | **问数与智能分析** | [对话式问数工作台](docs/design/conversation-workspace.md) · [问数对话分流](docs/design/dialogue-routing.md) · [多轮问数](docs/design/multi-turn-qa.md) · [单表问数与实体消歧](docs/design/single-table-qa.md) · [陌生业务库问数](docs/design/unfamiliar-business.md) · [图谱辅助问数](docs/design/graph-assist.md) · [图谱辅助归因](docs/design/graph-attribution.md) · [大模型管理与切换](docs/design/model-management.md) |
 | **分析与看板** | [自助分析](docs/design/self-service-analysis.md) · [交互式看板](docs/design/dashboards.md) · [智能检索、时序预测与 MCP](docs/design/intelligence.md) |
-| **数据源与建模治理** | [直连数据源（SQL Server / ClickHouse / Oracle）](docs/design/direct-sources.md) · [SQL 方言与 JDBC 适配](docs/design/dialect-refactoring.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [发布前影响分析](docs/design/impact.md) |
-| **本体与持续进化** | [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
-| **评测与盲测** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) |
-| **企业运维与安全** | [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与连接巡检](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
+| **数据源、建模与血缘** | [直连数据源（SQL Server / ClickHouse / Oracle）](docs/design/direct-sources.md) · [SQL 方言与 JDBC 适配](docs/design/dialect-refactoring.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [字段血缘图](docs/design/field-lineage.md) · [血缘和影响分析](docs/design/impact.md) |
+| **本体演进与持续进化** | [本体增强（按需召回 / 五层诊断 / SQL 规则 / 值域画像 / Diff 飞轮 / 口径时间线）](docs/design/ontology-enrichment.md) · [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
+| **评测与路线规划** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) · [后续开发计划（W0–W6）](docs/design/development-plan.md) |
+| **企业运维与安全** | [租户归属](docs/design/tenant-ownership.md) · [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与数据质量](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
 | **前端设计系统** | [UI 设计系统与工程防线](docs/design/ui-design-system.md) · [根目录 DESIGN.md](DESIGN.md) |
 
 ---
@@ -272,7 +275,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | --- | --- | --- |
 | 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd frontend && npm run format` | google-java-format；Prettier |
 | 静态检查 | `cd backend && ./mvnw verify` | Checkstyle（0 违规）、SpotBugs（Max/Medium，0 缺陷）、JSpecify 空安全注解 |
-| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（五种方言，`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
+| 单元与快照 | `cd backend && ./mvnw verify` | 黄金 SQL 快照（七种方言，`-Dgolden.update=true`）、OpenAPI 契约快照（`-Dcontract.update=true`） |
 | 架构约束 | `ArchitectureTest` | 审查隔离、仅查询引擎接触 JDBC/Calcite、语义层在最底层、无循环依赖、控制器不越层 |
 | 覆盖率 | JaCoCo / Vitest | 每个后端模块行覆盖率 ≥ 70%；前端 `src/lib` 行 ≥ 80%、函数 ≥ 80%、分支 ≥ 70% |
 | 集成测试 | `cd backend && ./mvnw verify -Pci` | 额外运行 `@Tag("docker")` 的 Testcontainers 测试（PostgreSQL 元数据库、MySQL / PostgreSQL / SQL Server / ClickHouse 数据源） |

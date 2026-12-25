@@ -175,6 +175,17 @@ See [container-publishing.md](docs/design/container-publishing.md) for permissio
 
 ---
 
+## Design Documentation
+
+See the full documentation index in [`docs/design/README.md`](docs/design/README.md) (Chinese), including core architecture and implementation guides:
+
+- [System Architecture](docs/design/architecture.md) — 6-module layout, ArchUnit boundaries, end-to-end flows, multi-tenant isolation, storage & deployment topology, and frontend architecture
+- [Semantic Query Engine (`semq/v1` & `bi-engine`)](docs/design/semantic-query-engine.md) — deterministic compilation, Drill-Across, `CaliberTimeline`, 7 SQL dialects, `SqlGateway`, row/column ACL pushdown, and result caching
+- [Dual-Path Agent & Isolated Review (`bi-agent` & `bi-review`)](docs/design/agent-and-review.md) — intent routing, hybrid NLQ & context packer, automatic dataset choice, DAG attribution, and isolated numerical/date verification
+- [Ontology Enrichment](docs/design/ontology-enrichment.md), [Field Lineage](docs/design/field-lineage.md), [Impact & Lineage Center](docs/design/impact.md), and [UI Design System](DESIGN.md)
+
+---
+
 ## Roadmap
 
 - [x] **v1 Core Platform**: Semantic layer + SemQ (`semq/v1`) compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
