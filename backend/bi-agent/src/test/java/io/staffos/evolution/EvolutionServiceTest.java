@@ -372,6 +372,24 @@ class EvolutionServiceTest {
         assertThat(report.maxAbsChange()).isPositive();
     }
 
+    @Test
+    void aQueryWithoutACurrentTotalHasNoRelativeChange() {
+        verified(
+                "vq_empty",
+                "{\"version\":\"semq/v1\",\"metrics\":[{\"metric\":\"gmv\"}],"
+                    + "\"time\":{\"range\":{\"start\":\"2001-01-01\",\"end\":\"2001-01-07\"}}}");
+        ReplayReport report = replay(evolution);
+        assertThat(report.rows())
+                .filteredOn(r -> r.verifiedQuery().equals("vq_empty"))
+                .singleElement()
+                .satisfies(r -> {
+                    assertThat(r.before()).isZero();
+                    assertThat(r.change()).isNull();
+                });
+        // 其他问句照常给出变化幅度。
+        assertThat(report.maxAbsChange()).isPositive();
+    }
+
     /** 行数刚好等于上限时已经取全，要参与对比；多一行才算没取完。 */
     @Test
     void aResultThatExactlyFillsTheLimitIsCompared() {

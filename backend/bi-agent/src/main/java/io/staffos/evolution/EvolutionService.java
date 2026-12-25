@@ -292,8 +292,11 @@ public final class EvolutionService {
             }
             double before = total(now, metricKey);
             double after = total(then, metricKey);
-            double change = before == 0 ? 0 : (after - before) / Math.abs(before);
-            max = Math.max(max, Math.abs(change));
+            // 旧合计为 0 时算不出变化幅度，不能当作没有变化。
+            Double change = before == 0 ? null : (after - before) / Math.abs(before);
+            if (change != null) {
+                max = Math.max(max, Math.abs(change));
+            }
             rows.add(new ReplayReport.Row(vq.id(), vq.question(), before, after, change));
         }
         return new ReplayReport(candidate.id(), rows, max, incomplete);

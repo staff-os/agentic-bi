@@ -221,7 +221,7 @@ export interface SettlementCard {
   replay: {
     caliber: string
     maxAbsChange: number
-    rows: unknown[]
+    rows: { before: number; after: number }[]
     /** 结果过多、没有比较的已验证问句 */
     incomplete?: string[]
   } | null
