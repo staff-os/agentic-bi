@@ -1,6 +1,7 @@
 import { When, Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 const errors = new WeakMap<BiWorld, string[]>()
 
@@ -11,7 +12,7 @@ When('I check business suggestions in {string}', async function (this: BiWorld, 
   this.page.on('console', (message) => {
     if (message.type() === 'error') issues.push(message.text())
   })
-  if (theme === 'dark') await this.page.getByRole('button', { name: /切换主题/ }).click()
+  if (theme === 'dark') await useTheme(this.page, theme)
 })
 
 Then('I can confirm the refund amount with its date definition', async function (this: BiWorld) {

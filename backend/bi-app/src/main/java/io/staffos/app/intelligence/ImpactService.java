@@ -216,6 +216,7 @@ public class ImpactService {
     if (old == null
         || !old.base().equals(draft.base())
         || !old.joins().equals(draft.joins())
+        || !old.segments().equals(draft.segments())
         || !Objects.equals(old.grain(), draft.grain())
         || !old.domain().equals(draft.domain())
         || !old.dataSource().equals(draft.dataSource())

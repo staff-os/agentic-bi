@@ -159,6 +159,7 @@ public class SessionController {
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> deleteSession(@PathVariable String id) {
     agent.deleteSession(id, CurrentScope.get());
+    evolution.forget(id, CurrentScope.get());
     return ResponseEntity.noContent().build();
   }
 
@@ -170,7 +171,7 @@ public class SessionController {
     agent.session(id, scope);
     String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
     models.validateSelection(scope, modelId);
-    List<SettlementCard> cards = evolution.observe(msg.text(), scope);
+    List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
     for (SettlementCard c : cards) {
       events.append(id, "settlement_proposed", Map.of("card", c));
     }

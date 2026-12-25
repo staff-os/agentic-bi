@@ -233,6 +233,12 @@ function DefinitionTab({
       )}
       {detail.description && <p className="muted">{detail.description}</p>}
       <dl className="kv">
+        {c && (
+          <>
+            <dt>适用日期</dt>
+            <dd>{c.applies}</dd>
+          </>
+        )}
         {l.inputs.length > 0 ? (
           <>
             <dt>计算自</dt>
@@ -287,6 +293,7 @@ function VersionsTab({ detail }: { detail: MetricDetail }) {
         <tr>
           <th scope="col">版本</th>
           <th scope="col">状态</th>
+          <th scope="col">适用日期</th>
           <th scope="col">与上一版的差异</th>
           <th scope="col">原因</th>
           <th scope="col">提交</th>
@@ -300,6 +307,7 @@ function VersionsTab({ detail }: { detail: MetricDetail }) {
             <td>
               <span className={`badge ver-${v.status}`}>{VERSION_LABEL[v.status]}</span>
             </td>
+            <td>{v.applies}</td>
             <td>
               <ul className="plain">
                 {v.diff.map((d) => (

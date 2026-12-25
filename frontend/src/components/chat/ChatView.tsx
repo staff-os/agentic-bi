@@ -109,6 +109,8 @@ export function ChatView({
   const [atBottom, setAtBottom] = useState(true)
   // Research artifact panel toggle & selected turn index (resets cleanly per session).
   const compact = useNarrow(1120)
+  const reportButton = useRef<HTMLButtonElement>(null)
+  const closeReport = useRef<HTMLButtonElement>(null)
   const [artifactPref, setArtifactPref] = useState<{ sid: string | null; open: boolean }>({
     sid: null,
     open: true,
@@ -337,6 +339,12 @@ export function ChatView({
     />
   )
 
+  // Opening and closing swap one button for another; focus follows to the one that undoes it.
+  const showArtifact = (open: boolean) => {
+    setArtifactPref({ sid: current, open })
+    requestAnimationFrame(() => (open ? closeReport : reportButton).current?.focus())
+  }
+
   if (!session) {
     return (
       <main className="conversation new-task flex min-h-full flex-col items-center justify-center bg-background px-5 py-10">
@@ -436,41 +444,37 @@ export function ChatView({
 
   return (
     <main className="conversation relative flex h-full min-h-0 flex-col bg-background">
-      <header className="conversation-head flex h-[50px] shrink-0 items-center justify-between gap-3 border-b border-separator bg-surface px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
-            {session.title}
-          </h2>
-          {pinned.length > 0 && (
-            <span className="hidden items-center gap-1 rounded-md bg-surface-secondary px-2 py-0.5 text-[11.5px] font-medium text-muted sm:inline-flex">
-              <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{pinned.map((d) => d.name).join('、')}</span>
-            </span>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {activeArtifact && (
-            <button
-              type="button"
-              aria-pressed={artifactVisible}
-              onClick={() => setArtifactPref({ sid: current, open: !artifactVisible })}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
-                artifactVisible
-                  ? 'border-accent bg-accent text-accent-foreground'
-                  : 'border-border bg-surface text-muted hover:text-foreground'
-              }`}
-            >
-              <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{compact && artifactVisible ? '返回对话' : '研报视图'}</span>
-            </button>
-          )}
-          <SessionMenu session={session} onChanged={onChanged} onDeleted={onDeleted} />
-        </div>
-      </header>
-
       <div className={`bi-split-workspace ${artifactVisible ? '' : 'bi-split-single'}`}>
         <section className="bi-dialogue-pane relative">
+          <header className="conversation-head flex h-[52px] shrink-0 items-center gap-2 border-b border-separator bg-surface px-5">
+            <h2 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
+              {session.title}
+            </h2>
+            <SessionMenu
+              besideTitle
+              session={session}
+              onChanged={onChanged}
+              onDeleted={onDeleted}
+            />
+            {pinned.length > 0 && (
+              <span className="hidden min-w-0 items-center gap-1 rounded-md bg-surface-secondary px-2 py-0.5 text-[11.5px] font-medium text-muted sm:inline-flex">
+                <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span className="truncate">{pinned.map((d) => d.name).join('、')}</span>
+              </span>
+            )}
+            {activeArtifact && !artifactVisible && (
+              <button
+                ref={reportButton}
+                type="button"
+                onClick={() => showArtifact(true)}
+                className="ml-auto inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-surface-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>研报视图</span>
+              </button>
+            )}
+          </header>
+
           <div
             className="turns min-h-0 flex-1 overflow-y-auto px-6 pt-5 pb-6"
             ref={scroller}
@@ -553,7 +557,9 @@ export function ChatView({
               snapshot={activeArtifact}
               datasetNames={datasetNames}
               onOpenAnalysis={onOpenAnalysis}
-              onClose={() => setArtifactPref({ sid: current, open: false })}
+              compact={compact}
+              closeRef={closeReport}
+              onClose={() => showArtifact(false)}
             />
           </ErrorBoundary>
         )}

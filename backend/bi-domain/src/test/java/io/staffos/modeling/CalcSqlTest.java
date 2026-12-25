@@ -75,6 +75,7 @@ class CalcSqlTest {
         "dt",
         fields,
         List.of(),
+        List.of(),
         List.of());
   }
 

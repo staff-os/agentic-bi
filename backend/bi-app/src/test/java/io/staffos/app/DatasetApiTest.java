@@ -119,7 +119,8 @@ class DatasetApiTest extends ApiTestSupport {
                     Additivity.ADDITIVE,
                     "MB",
                     "number",
-                    Polarity.HIGHER_BETTER)));
+                    Polarity.HIGHER_BETTER)),
+            List.of());
     body(
         json(
             put("/api/v1/datasets/network_model?version=0"),
@@ -264,7 +265,8 @@ class DatasetApiTest extends ApiTestSupport {
                 Additivity.ADDITIVE,
                 "次",
                 "number",
-                Polarity.HIGHER_BETTER)));
+                Polarity.HIGHER_BETTER)),
+        List.of());
   }
 
   @Test

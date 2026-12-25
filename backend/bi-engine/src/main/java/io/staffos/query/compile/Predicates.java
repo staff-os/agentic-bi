@@ -38,6 +38,18 @@ final class Predicates {
     return out;
   }
 
+  /** 数据集中的指标条件以文本保存，按字段类型转换后再比较；YAML 中已有类型的取值不变。 */
+  static List<Object> typed(List<Object> values, DatasetField f) {
+    String type = f.dataType().toUpperCase(java.util.Locale.ROOT);
+    boolean number = type.matches(".*(?:INT|DEC|NUM|DOUBLE|FLOAT|REAL|MONEY|SERIAL).*");
+    return values.stream()
+        .map(v ->
+            number && v instanceof String s && s.matches("-?[0-9]{1,30}(?:\\.[0-9]{1,30})?")
+                ? (Object) new java.math.BigDecimal(s)
+                : v)
+        .toList();
+  }
+
   /** 状态码常以整数存储，PostgreSQL 等库不接受用文本参数比较整数列。 */
   private static Object stored(String value, DatasetField f) {
     return f.dataType()
@@ -79,7 +91,11 @@ final class Predicates {
               .add(" AND ")
               .param(values.get(1), dialect);
       case "is_null" ->
-          sql.add(expr + (Boolean.TRUE.equals(values.get(0)) ? " IS NULL" : " IS NOT NULL"));
+          sql.add(
+              expr
+                  + (values.isEmpty() || Boolean.TRUE.equals(values.get(0))
+                      ? " IS NULL"
+                      : " IS NOT NULL"));
       case "in", "not_in" -> {
         sql.add(expr + ("in".equals(op) ? " IN (" : " NOT IN ("));
         for (int i = 0; i < values.size(); i++) {

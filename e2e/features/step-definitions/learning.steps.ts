@@ -1,6 +1,7 @@
 import { When, Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 const errors = new WeakMap<BiWorld, string[]>()
 function watch(w: BiWorld) {
@@ -59,7 +60,7 @@ When('I approve the learned stock term {string}', async function (this: BiWorld,
   watch(this)
   const { page } = this
   await page.setViewportSize({ width: 1440, height: 960 })
-  await page.getByRole('button', { name: /切换主题/ }).click()
+  await useTheme(page, 'dark')
   const p = panel(this)
   await p.getByRole('button', { name: '知识缺口', exact: true }).click()
   const gap = p.getByRole('article', { name: term, exact: true })

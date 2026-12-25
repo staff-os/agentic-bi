@@ -15,7 +15,9 @@ import { CorrectionDialog, VerifiedQuestionList } from './VerifiedQuestions'
 
 const STATUS: Record<string, string> = {
   PENDING: '待确认',
-  VERIFYING: '回放验证中',
+  VERIFYING: '评审中',
+  REVISED: '内容已修改，评审中',
+  DRAFT: '已退回修改',
   ACTIVE: '已生效',
   REJECTED: '已驳回',
   ROLLED_BACK: '已回滚',
@@ -222,9 +224,17 @@ function MetricReviews({ onOpenMetric }: { onOpenMetric?: (key: string) => void 
  * conversations, the answers users rated down and the verified questions made from them.
  */
 export function StewardView({
+  user,
   onAsk,
   onOpenMetric,
-}: { onAsk?: (question: string) => void; onOpenMetric?: (key: string) => void } = {}) {
+  onOpenDataset,
+}: {
+  /** The signed-in user, who may not approve a caliber change they submitted. */
+  user?: string
+  onAsk?: (question: string) => void
+  onOpenMetric?: (key: string) => void
+  onOpenDataset?: (key: string) => void
+} = {}) {
   const [cards, setCards] = useState<SettlementCard[] | null>(null)
   const [publishes, setPublishes] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -259,7 +269,7 @@ export function StewardView({
       {cards === null && !error && <p role="status">正在读取治理权限…</p>}
       {cards !== null && (
         <>
-          <HintGovernance />
+          <HintGovernance onOpenMetric={onOpenMetric} onOpenDataset={onOpenDataset} />
           {!error && <MetricReviews onOpenMetric={onOpenMetric} />}
 
           <section className="flex flex-col gap-3">
@@ -292,11 +302,29 @@ export function StewardView({
                           · 提出人 {c.proposedBy}
                         </p>
                         <p className="evidence m-0 rounded-xl bg-surface-secondary/60 px-3 py-2 text-xs leading-relaxed text-foreground">
-                          来源：{c.evidence}
+                          来源：{c.evidence || '原会话已删除'}
                         </p>
                         {c.replay && (
                           <p className="bi-num m-0 text-xs text-muted">
                             回放：最大变化 {(c.replay.maxAbsChange * 100).toFixed(2)}%
+                          </p>
+                        )}
+                        {c.status === 'VERIFYING' && (
+                          <p className="m-0 text-xs text-muted">
+                            {c.confirmedBy === user
+                              ? '你已提交评审，需由另一位数据管理员批准后生效。'
+                              : `由 ${c.confirmedBy} 提交评审，批准后生效。`}
+                          </p>
+                        )}
+                        {c.status === 'REVISED' && (
+                          <p className="m-0 text-xs text-muted">
+                            待评审的口径与这张卡片的描述和回放结果不一致，请在上方「待评审的指标变更」中核对后处理。
+                          </p>
+                        )}
+                        {c.status === 'DRAFT' && (
+                          <p className="m-0 text-xs text-muted">
+                            评审未通过或已撤回，提交人 {c.confirmedBy}{' '}
+                            可在指标详情中修改后重新提交。
                           </p>
                         )}
                       </div>
@@ -325,17 +353,17 @@ export function StewardView({
                             </Button>
                           </>
                         )}
-                        {c.status === 'VERIFYING' && (
+                        {c.status === 'VERIFYING' && c.confirmedBy !== user && (
                           <Button
                             type="button"
                             variant="primary"
                             size="sm"
                             onPress={() => void act(c.id, 'activate')}
                           >
-                            发布生效
+                            批准生效
                           </Button>
                         )}
-                        {c.status === 'ACTIVE' && (
+                        {c.status === 'ACTIVE' && c.type === 'METRIC_CALIBER' && (
                           <Button
                             type="button"
                             variant="secondary"

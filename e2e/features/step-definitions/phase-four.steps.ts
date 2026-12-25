@@ -3,7 +3,7 @@ import { After, Given, When, Then } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
 import { snapshotPort } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
-import { openTab } from './session.steps.ts'
+import { openTab, useTheme } from './session.steps.ts'
 
 const failures = new WeakMap<Page, string[]>()
 async function checkPhone(page: Page, name: string) {
@@ -47,7 +47,7 @@ When('I use the phone layout in {string}', async function (this: BiWorld, theme:
     if (m.type() === 'error') errors.push(m.text())
   })
   await page.setViewportSize({ width: theme === 'dark' ? 360 : 390, height: 800 })
-  if (theme === 'dark') await page.getByRole('button', { name: /切换主题/ }).click()
+  if (theme === 'dark') await useTheme(page, theme)
   await expect(page.getByRole('button', { name: '打开导航' })).toBeVisible()
 })
 Then(
@@ -231,7 +231,7 @@ Then(
     await expect(panel).toContainText('无法读取外部数据')
     await expect(panel).not.toContainText(/127\.0\.0\.1|fixture-only/)
     await page.screenshot({ path: 'cucumber-report/light-snapshot-failed.png' })
-    await page.getByRole('button', { name: /切换主题/ }).click()
+    await useTheme(page, 'dark')
     await page.screenshot({ path: 'cucumber-report/dark-snapshot-failed.png' })
   },
 )

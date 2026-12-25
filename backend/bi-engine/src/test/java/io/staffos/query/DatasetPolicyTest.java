@@ -86,7 +86,8 @@ class DatasetPolicyTest {
             ds.timeField(),
             ds.freshnessSla(),
             fields,
-            ds.baseSql());
+            ds.baseSql(),
+            null);
     List<Dataset> datasets =
         m.datasets().stream().map(d -> d.key().equals("ds_trade") ? changed : d).toList();
     return m.toBuilder().datasets(datasets).build();

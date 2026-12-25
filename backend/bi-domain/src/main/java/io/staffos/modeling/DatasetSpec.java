@@ -8,6 +8,8 @@ import io.staffos.semantic.model.Enums.DimensionType;
 import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.Polarity;
 import io.staffos.semantic.model.Enums.SemanticType;
+import io.staffos.semantic.model.TableFamily;
+import io.staffos.semantic.model.TimePartitionBinding;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  * @param fields fields, including hidden ones
  * @param dimensions dimensions this dataset creates (shared ones are only referenced by fields)
  * @param metrics metrics computed on this dataset
+ * @param segments 底表按业务日期切换时每张表的起止日期，主表须是其中一段；为空表示始终读取主表
  */
 public record DatasetSpec(
     String key,
@@ -46,7 +49,8 @@ public record DatasetSpec(
     @Nullable String timeField,
     List<FieldSpec> fields,
     List<DimensionSpec> dimensions,
-    List<MetricSpec> metrics) {
+    List<MetricSpec> metrics,
+    List<TimePartitionBinding> segments) {
 
   public DatasetSpec {
     description = description == null ? "" : description;
@@ -56,6 +60,22 @@ public record DatasetSpec(
     fields = fields == null ? List.of() : List.copyOf(fields);
     dimensions = dimensions == null ? List.of() : List.copyOf(dimensions);
     metrics = metrics == null ? List.of() : List.copyOf(metrics);
+    segments = segments == null ? List.of() : List.copyOf(segments);
+  }
+
+  /** 主表和各段使用的物理表，去掉重复。自定义 SQL 返回空。 */
+  public List<String> baseTables() {
+    if (base.customSql()) {
+      return List.of();
+    }
+    List<String> out = new ArrayList<>();
+    out.add(base.table());
+    for (String t : new TableFamily(segments, List.of()).tables()) {
+      if (out.stream().noneMatch(t::equalsIgnoreCase)) {
+        out.add(t);
+      }
+    }
+    return out;
   }
 
   /** All aliases in use: the base table's and each join's. */
@@ -119,7 +139,8 @@ public record DatasetSpec(
         timeField,
         next,
         dimensions,
-        metrics);
+        metrics,
+        segments);
   }
 
   /** A copy with other joins, fields and dimensions (adding or removing a lookup table). */
@@ -138,7 +159,8 @@ public record DatasetSpec(
         timeField,
         nextFields,
         nextDimensions,
-        metrics);
+        metrics,
+        segments);
   }
 
   /** A copy with other dimensions. */
@@ -156,7 +178,27 @@ public record DatasetSpec(
         timeField,
         fields,
         next,
-        metrics);
+        metrics,
+        segments);
+  }
+
+  /** A copy with other metrics. */
+  public DatasetSpec withMetrics(List<MetricSpec> next) {
+    return new DatasetSpec(
+        key,
+        name,
+        description,
+        domain,
+        dataSource,
+        grain,
+        freshnessSla,
+        base,
+        joins,
+        timeField,
+        fields,
+        dimensions,
+        next,
+        segments);
   }
 
   /** A copy with one dimension replaced (or added). */
@@ -265,6 +307,25 @@ public record DatasetSpec(
     /** Whether the field is computed (an expression or a grouping) rather than a column. */
     public boolean calculated() {
       return calc != null;
+    }
+
+    /** 取消隐藏的副本。直接读取某个字段时使用，使它读取的列计入数据集用到的列。 */
+    FieldSpec shown() {
+      return hidden
+          ? new FieldSpec(
+              key,
+              alias,
+              column,
+              dataType,
+              role,
+              name,
+              description,
+              sensitivity,
+              false,
+              dimension,
+              suspectedSensitive,
+              calc)
+          : this;
     }
   }
 

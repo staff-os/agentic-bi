@@ -1,5 +1,5 @@
 import { Given, Then, When } from '@cucumber/cucumber'
-import { expect, type Locator } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 
 /** Pages of the personal space, by the names the features use. */
@@ -11,6 +11,51 @@ const MINE: Record<string, string> = {
   我的数据: '我的数据',
 }
 
+/** Up to this width the side bar is a drawer behind 打开导航. */
+const PHONE = 760
+
+const onPhone = (page: Page): boolean => (page.viewportSize()?.width ?? Infinity) <= PHONE
+const sidebarDrawer = (page: Page): Locator => page.getByRole('dialog', { name: '工作区导航' })
+
+/** Shows the side bar on a phone; elsewhere it is always there. */
+async function showSidebar(page: Page): Promise<void> {
+  if (!onPhone(page)) return
+  const drawer = sidebarDrawer(page)
+  if (await drawer.isVisible()) return
+  await page.getByRole('button', { name: /^打开导航/ }).click()
+  await expect(drawer).toBeVisible()
+}
+
+/** Follows a side bar entry; on a phone the drawer closes behind it. */
+async function openEntry(page: Page, entry: Locator): Promise<void> {
+  await entry.click()
+  if (onPhone(page)) await expect(sidebarDrawer(page)).toBeHidden()
+  else await expect(entry).toHaveAttribute('aria-current', 'page')
+}
+
+/** Opens the account menu at the foot of the side bar and returns it. */
+export async function openAccountMenu(page: Page): Promise<Locator> {
+  await showSidebar(page)
+  await page.getByRole('button', { name: /^账户：/ }).click()
+  const menu = page.getByRole('group', { name: '账户', exact: true })
+  await expect(menu).toBeVisible()
+  return menu
+}
+
+/** Picks the appearance in the account menu and leaves the page as it was. */
+export async function useTheme(page: Page, theme: string): Promise<void> {
+  const menu = await openAccountMenu(page)
+  const choice = menu.getByRole('button', { name: theme === 'dark' ? '深色' : '浅色', exact: true })
+  await choice.click()
+  await expect(choice).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  if (onPhone(page)) {
+    await page.keyboard.press('Escape')
+    await expect(sidebarDrawer(page)).toBeHidden()
+  }
+}
+
 /** The sidebar navigation of the 企业 space. */
 export const orgNav = (w: BiWorld): Locator => w.page.getByRole('navigation', { name: '企业导航' })
 
@@ -20,6 +65,7 @@ export const orgNav = (w: BiWorld): Locator => w.page.getByRole('navigation', { 
  */
 export async function openTab(w: BiWorld, tab: string): Promise<void> {
   const mine = MINE[tab]
+  await showSidebar(w.page)
   const space = w.page.getByRole('navigation', { name: '主导航' })
   if (mine) {
     await space.getByRole('button', { name: '我的', exact: true }).click()
@@ -28,14 +74,12 @@ export async function openTab(w: BiWorld, tab: string): Promise<void> {
         ? w.page.getByRole('complementary', { name: '我的' })
         : w.page.getByRole('navigation', { name: '我的导航' })
     const entry = scope.getByRole('button', { name: mine })
-    await entry.click()
-    await expect(entry).toHaveAttribute('aria-current', 'page')
+    await openEntry(w.page, entry)
     return
   }
   await space.getByRole('button', { name: '企业', exact: true }).click()
   const entry = orgNav(w).getByRole('button', { name: tab, exact: true })
-  await entry.click()
-  await expect(entry).toHaveAttribute('aria-current', 'page')
+  await openEntry(w.page, entry)
 }
 
 Given('I am not signed in', async function (this: BiWorld) {
@@ -74,7 +118,8 @@ Then('I should see the demo users to sign in with', async function (this: BiWorl
 })
 
 When('I sign out', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '退出' }).click()
+  const menu = await openAccountMenu(this.page)
+  await menu.getByRole('button', { name: '退出登录' }).click()
 })
 
 When('I reload the page', async function (this: BiWorld) {

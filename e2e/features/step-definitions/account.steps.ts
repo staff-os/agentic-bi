@@ -4,7 +4,7 @@ import { expect, type Locator } from '@playwright/test'
 import { startIdentityProvider } from '../support/identity-provider.ts'
 import type { BiWorld } from '../support/world.ts'
 import { send, signedIn } from './dashboard.steps.ts'
-import { openTab } from './session.steps.ts'
+import { openAccountMenu, openTab } from './session.steps.ts'
 
 const OWN_PASSWORD = 'E2e-In-Use-1'
 let provider: Server | null = null
@@ -156,7 +156,8 @@ When('I unlock the account {string}', async function (this: BiWorld, username: s
 })
 
 When('I change my password to {string}', async function (this: BiWorld, password: string) {
-  await this.page.getByRole('button', { name: '修改密码' }).click()
+  const menu = await openAccountMenu(this.page)
+  await menu.getByRole('button', { name: '修改密码' }).click()
   await replacePassword(this, OWN_PASSWORD, password)
   const dialog = this.page.getByRole('dialog', { name: '修改密码' })
   await dialog.getByRole('button', { name: '保存新密码' }).click()
@@ -196,7 +197,7 @@ When(
     await this.page.getByLabel('工号').fill(user)
     await this.page.getByLabel('姓名').fill(name)
     await this.page.getByRole('button', { name: '同意' }).click()
-    await expect(this.page.locator('header .user').getByText(name).first()).toBeAttached()
+    await expect(this.page.locator('.account-menu .user')).toHaveText(name)
   },
 )
 
@@ -205,5 +206,7 @@ Then('the address should be {string}', async function (this: BiWorld, address: s
 })
 
 Then('I should not be offered to change my password', async function (this: BiWorld) {
-  await expect(this.page.getByRole('button', { name: '修改密码' })).toHaveCount(0)
+  const menu = await openAccountMenu(this.page)
+  await expect(menu.getByRole('button', { name: '退出登录' })).toBeVisible()
+  await expect(menu.getByRole('button', { name: '修改密码' })).toHaveCount(0)
 })

@@ -19,7 +19,6 @@ import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.Additivity;
-import io.staffos.semantic.model.Enums.JoinType;
 import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
@@ -147,6 +146,7 @@ public final class SemanticCompiler {
     Dialect dialect = Dialect.of(model.dataSource(dataSource).orElseThrow().dialect());
     Ctx ctx = new Ctx(model, scope, dialect, spec, time, grain, q, masks.keySet());
     List<Branch> branches = branches(computed, spec, time);
+    Map<String, String> baseTables = BaseTables.read(branches, warnings);
     List<String> cols = metricColumns(computed, spec);
     List<OutputColumn> out = OutputColumns.outputColumns(metrics, dims, grain, q, spec);
     boolean total =
@@ -168,14 +168,7 @@ public final class SemanticCompiler {
     List<BoundMetric> all = new ArrayList<>(metrics);
     all.addAll(computed);
     List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
-    if (time != null) {
-      for (BoundMetric m : all) {
-        var timeline = CaliberTimeline.analyze(model, m.metric().key(), time.start(), time.end());
-        if (timeline.crossedSwitchBoundary() && !warnings.contains(timeline.notice())) {
-          warnings.add(timeline.notice());
-        }
-      }
-    }
+    BaseTables.caliberNotices(model, all, time, warnings);
     String acl = permissions.fingerprint(model, scope);
     String fingerprint = fingerprint(q, all, dims, time);
     LineageBuilder.Built trace =
@@ -191,7 +184,8 @@ public final class SemanticCompiler {
                 computed,
                 dims,
                 datasets.values(),
-                masks));
+                masks,
+                baseTables));
     return new CompiledQuery(
         q,
         dataSource,
@@ -288,15 +282,16 @@ public final class SemanticCompiler {
     }
     // 没有行权限时直接读维表，不必扫描事实表。
     String own = aliases.size() == 1 ? aliases.iterator().next() : "";
-    String from =
+    Sql from =
         ds.joins().stream()
             .filter(j -> rows.isEmpty() && j.alias().equals(own))
-            .map(j -> j.table() + " " + j.alias())
+            .map(j -> new Sql().add(j.table() + " " + j.alias()))
             .findFirst()
-            .orElseGet(() -> from(ds, aliases));
+            .orElseGet(() -> BaseTables.from(ds, aliases, null, f.expr() + where.text(), dialect));
     Sql sql =
         new Sql()
-            .add("SELECT DISTINCT " + f.expr() + " AS v FROM " + from)
+            .add("SELECT DISTINCT " + f.expr() + " AS v FROM ")
+            .add(from)
             .add(where)
             .add(dialect.page("", limit));
     return java.util.Optional.of(new ValueQuery(ds.dataSource(), sql.text(), sql.params()));
@@ -586,17 +581,23 @@ public final class SemanticCompiler {
     for (RowFilter rf : rowFilters) {
       where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
     }
+    // 按其他时间字段筛选时无法判断日期属于哪一段，读取全部分段。
+    Period switched = CaliberTimeline.switchesOn(ds, timeField) ? br.period() : null;
     if (br.lastValue()) {
-      where.add(" AND ").add(lastValueOnly(ctx, ds, timeField, br.period(), grain, rowFilters));
+      where
+          .add(" AND ")
+          .add(lastValueOnly(ctx, ds, timeField, br.period(), switched, grain, rowFilters));
     }
-    Sql sql = select.add(" FROM ").add(from(ds, aliases)).add(where);
+    String usedIn = select.text() + where.text() + String.join(", ", groupBy);
+    Sql from = BaseTables.from(ds, aliases, switched, usedIn, ctx.dialect());
+    Sql sql = select.add(" FROM ").add(from).add(where);
     if (!groupBy.isEmpty() && !ctx.query().detailRows()) {
       sql.add(" GROUP BY " + String.join(", ", groupBy));
     }
     return sql;
   }
 
-  private static DatasetField timeField(Dataset ds, String key) {
+  static DatasetField timeField(Dataset ds, String key) {
     DatasetField f =
         ds.field(key)
             .orElseThrow(() ->
@@ -610,24 +611,15 @@ public final class SemanticCompiler {
     return f;
   }
 
-  private static String from(Dataset ds, Set<String> aliases) {
-    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
-    for (Dataset.Join j : ds.joins()) {
-      if (aliases.contains(j.alias())) {
-        sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-            .append(j.table())
-            .append(' ')
-            .append(j.alias())
-            .append(" ON ")
-            .append(j.on());
-      }
-    }
-    return sb.toString();
-  }
-
   /** Semi-additive metrics keep only the last day with data in each period. */
   private static Sql lastValueOnly(
-      Ctx ctx, Dataset ds, DatasetField tf, Period p, @Nullable String grain, List<RowFilter> rfs) {
+      Ctx ctx,
+      Dataset ds,
+      DatasetField tf,
+      Period p,
+      @Nullable Period switched,
+      @Nullable String grain,
+      List<RowFilter> rfs) {
     if (!tf.alias().equals(ds.baseAlias())) {
       throw new BiException(
           ErrorCode.INVALID_QUERY, "Semi-additive metrics need the time field on the base table");
@@ -637,12 +629,22 @@ public final class SemanticCompiler {
     String subTime = rfs.isEmpty() ? "x." + col : tf.expr();
     Sql subWhere = new Sql().add(TimeColumn.inPeriod(tf, subTime, p, ctx.dialect()));
     rfs.forEach(rf -> subWhere.add(" AND ").add(RowFilterSql.of(rf, subAliases, ctx.dialect())));
-    String subFrom = rfs.isEmpty() ? ds.fromSource() + " x" : from(ds, subAliases);
     String subDay = TimeColumn.day(tf, subTime, ctx.dialect());
+    Sql subFrom =
+        rfs.isEmpty()
+            ? CaliberTimeline.resolveTableFamilySource(ds, switched, Set.of(col), ctx.dialect())
+                .add(" x")
+            : BaseTables.from(
+                ds, subAliases, switched, subWhere.text() + " " + subDay, ctx.dialect());
     Sql sql =
         new Sql()
-            .add(TimeColumn.day(tf, tf.expr(), ctx.dialect()) + " IN (SELECT MAX(" + subDay)
-            .add(") FROM " + subFrom + " WHERE ")
+            .add(
+                TimeColumn.day(tf, tf.expr(), ctx.dialect())
+                    + " IN (SELECT MAX("
+                    + subDay
+                    + ") FROM ")
+            .add(subFrom)
+            .add(" WHERE ")
             .add(subWhere);
     if (grain != null) {
       sql.add(" GROUP BY " + ctx.dialect().bucket(subDay, grain));
@@ -676,7 +678,9 @@ public final class SemanticCompiler {
         aliases.addAll(cf.uses());
         value
             .add(i == 0 ? "" : " AND ")
-            .add(Predicates.predicate(cf.expr(), ff.op(), ff.values(), ctx.dialect()));
+            .add(
+                Predicates.predicate(
+                    cf.expr(), ff.op(), Predicates.typed(ff.values(), cf), ctx.dialect()));
       }
       value.add(" THEN " + f.expr() + " END");
     }

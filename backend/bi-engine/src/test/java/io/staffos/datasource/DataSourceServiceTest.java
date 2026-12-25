@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Test;
 class DataSourceServiceTest {
   private static final AtomicInteger SEQ = new AtomicInteger();
 
+  /** 含有 Base64 字母表以外的字符，密文不会碰巧包含它。 */
+  private static final String PASSWORD = "pw-1";
+
   private String db;
   private Connection keepAlive;
   private InMemoryStore store;
@@ -46,7 +49,7 @@ class DataSourceServiceTest {
     db = "dstest" + SEQ.incrementAndGet();
     keepAlive =
         DriverManager.getConnection(
-            "jdbc:h2:mem:" + db + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE", "sa", "pw");
+            "jdbc:h2:mem:" + db + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE", "sa", PASSWORD);
     try (Statement s = keepAlive.createStatement()) {
       s.execute(
           "CREATE TABLE orders (id INT PRIMARY KEY, region VARCHAR(20) NOT NULL, amount DECIMAL(10,2))");
@@ -87,10 +90,10 @@ class DataSourceServiceTest {
 
   @Test
   void createTestsSavesEncryptedAndSyncsTables() {
-    DataSourceRecord r = service.create("t1", "sam", draft("sales", db, "pw"));
+    DataSourceRecord r = service.create("t1", "sam", draft("sales", db, PASSWORD));
     assertThat(r.status()).isEqualTo(Status.OK);
     assertThat(r.lastTest().product()).isEqualTo("H2");
-    assertThat(r.secret()).startsWith("v1:").doesNotContain("pw");
+    assertThat(r.secret()).startsWith("v1:").doesNotContain(PASSWORD);
     assertThat(r.address()).isEqualTo("mem:" + db);
     assertThat(r.lastSync().tables()).isEqualTo(3);
     assertThat(r.lastSync().added()).isEqualTo(3);
@@ -117,7 +120,7 @@ class DataSourceServiceTest {
               assertThat(e.code()).isEqualTo(ErrorCode.INVALID_REQUEST);
               assertThat(e.details()).containsEntry("kind", "AUTH");
             });
-    TestResult missing = service.testDraft("t1", draft("x", "nosuchdb", "pw"), null);
+    TestResult missing = service.testDraft("t1", draft("x", "nosuchdb", PASSWORD), null);
     assertThat(missing.ok()).isFalse();
     assertThat(missing.kind()).isEqualTo(ErrorKind.DATABASE_NOT_FOUND);
     assertThat(missing.hint()).isNotBlank();
@@ -126,30 +129,36 @@ class DataSourceServiceTest {
 
   @Test
   void validatesKeyNameTypeAndUniqueness() {
-    assertInvalid(draft("Bad-Key", db, "pw"), "key");
+    assertInvalid(draft("Bad-Key", db, PASSWORD), "key");
     assertInvalid(
         new DataSourceDraft(
-            "k1", " ", null, DataSourceType.H2, draft("k", db, "pw").settings(), "pw"),
+            "k1", " ", null, DataSourceType.H2, draft("k", db, PASSWORD).settings(), PASSWORD),
         "name");
-    assertInvalid(new DataSourceDraft("k1", "n", null, null, null, "pw"), "type");
+    assertInvalid(new DataSourceDraft("k1", "n", null, null, null, PASSWORD), "type");
     assertInvalid(
         new DataSourceDraft(
-            "k1", "n", null, DataSourceType.ORACLE, draft("k", db, "pw").settings(), "pw"),
+            "k1", "n", null, DataSourceType.ORACLE, draft("k", db, PASSWORD).settings(), PASSWORD),
         "type");
-    assertInvalid(new DataSourceDraft("k1", "n", null, DataSourceType.H2, null, "pw"), "settings");
+    assertInvalid(
+        new DataSourceDraft("k1", "n", null, DataSourceType.H2, null, PASSWORD), "settings");
     assertInvalid(
         new DataSourceDraft(
-            "k1", "n", "x".repeat(501), DataSourceType.H2, draft("k", db, "pw").settings(), "pw"),
+            "k1",
+            "n",
+            "x".repeat(501),
+            DataSourceType.H2,
+            draft("k", db, PASSWORD).settings(),
+            PASSWORD),
         "description");
-    service.create("t1", "sam", draft("sales", db, "pw"));
-    assertThatThrownBy(() -> service.create("t1", "sam", draft("sales", db, "pw")))
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
+    assertThatThrownBy(() -> service.create("t1", "sam", draft("sales", db, PASSWORD)))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
   }
 
   @Test
   void updateKeepsThePasswordAndChecksTheVersion() {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     DataSourceDraft rename =
         new DataSourceDraft(null, "销售库", "新描述", null, draft("sales", db, null).settings(), "");
     DataSourceRecord r = service.update("t1", "alice", "sales", rename, 1);
@@ -180,7 +189,7 @@ class DataSourceServiceTest {
 
   @Test
   void editFormTestsWithTheStoredPassword() {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     assertThat(service.testDraft("t1", draft(null, db, ""), "sales").ok()).isTrue();
     assertThat(service.testDraft("t1", draft(null, db, ""), null).ok()).isFalse();
   }
@@ -199,7 +208,7 @@ class DataSourceServiceTest {
               }
             }
           });
-      service.create("t1", "sam", draft("seed", db, "pw"));
+      service.create("t1", "sam", draft("seed", db, PASSWORD));
       DataSourceRecord seed = store.records.get("seed");
       ConnectionSettings saved = mysql("db.example.com", 3306, "reader");
       store.insert(
@@ -253,11 +262,11 @@ class DataSourceServiceTest {
 
   @Test
   void anotherNodeFollowsAChangedConnection() throws Exception {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     try (DataSourceService other = node();
         Connection second =
             DriverManager.getConnection(
-                "jdbc:h2:mem:" + db + "b;DATABASE_TO_LOWER=TRUE", "sa", "pw")) {
+                "jdbc:h2:mem:" + db + "b;DATABASE_TO_LOWER=TRUE", "sa", PASSWORD)) {
       try (Statement s = second.createStatement()) {
         s.execute("CREATE TABLE orders (id INT)");
         s.execute("INSERT INTO orders VALUES (7), (8), (9)");
@@ -290,7 +299,7 @@ class DataSourceServiceTest {
 
   @Test
   void syncReportsAddedRemovedAndChangedTables() throws Exception {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     try (Statement s = keepAlive.createStatement()) {
       s.execute("ALTER TABLE orders ADD COLUMN channel VARCHAR(10)");
       s.execute("DROP VIEW big_orders");
@@ -326,7 +335,7 @@ class DataSourceServiceTest {
 
   @Test
   void theFirstSyncListsNoChanges() {
-    var first = service.create("t1", "sam", draft("sales", db, "pw")).lastSync();
+    var first = service.create("t1", "sam", draft("sales", db, PASSWORD)).lastSync();
     assertThat(first.added()).isEqualTo(3);
     assertThat(first.changes()).isEmpty();
     assertThat(first.changedAt()).isNull();
@@ -334,7 +343,7 @@ class DataSourceServiceTest {
 
   @Test
   void previewReadsOnlySyncedTablesAndQuotesNames() {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     var p = service.preview("t1", "sales", "public", "orders", Set.of("amount"));
     assertThat(p.columns()).containsExactly("id", "region", "amount");
     assertThat(p.rows()).hasSize(2);
@@ -351,7 +360,7 @@ class DataSourceServiceTest {
 
   @Test
   void deleteIsBlockedWhileDatasetsUseTheSource() {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     usages = List.of(new Usage("dataset", "orders", "订单明细"));
     assertThat(service.usage("t1", "sales")).hasSize(1);
     assertThatThrownBy(() -> service.delete("t1", "sales"))
@@ -376,7 +385,7 @@ class DataSourceServiceTest {
     JdbcDataSource ds = new JdbcDataSource();
     ds.setURL("jdbc:h2:mem:" + db);
     ds.setUser("sa");
-    ds.setPassword("pw");
+    ds.setPassword(PASSWORD);
     service.registerBuiltIn(
         new DataSourceService.BuiltIn("warehouse", "演示数仓", "内置", DataSourceType.H2, ds));
     service.registerBuiltIn(
@@ -396,14 +405,14 @@ class DataSourceServiceTest {
             () -> service.update("t9", "sam", "warehouse", draft(null, db, ""), r.version()))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
-    assertThatThrownBy(() -> service.create("t1", "sam", draft("warehouse", db, "pw")))
+    assertThatThrownBy(() -> service.create("t1", "sam", draft("warehouse", db, PASSWORD)))
         .isInstanceOfSatisfying(
             BiException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.CONFLICT));
   }
 
   @Test
   void poolsAreRebuiltLazilyAfterARestart() {
-    service.create("t1", "sam", draft("sales", db, "pw"));
+    service.create("t1", "sam", draft("sales", db, PASSWORD));
     try (DataSourceService restarted = node()) {
       assertThat(restarted.pool("sales")).isPresent();
       assertThat(restarted.pool("nope")).isEmpty();

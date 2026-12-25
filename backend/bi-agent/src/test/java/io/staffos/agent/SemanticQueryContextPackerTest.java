@@ -93,6 +93,7 @@ class SemanticQueryContextPackerTest {
               null,
               CaliberStatus.ACTIVE,
               "sam",
+              null,
               null));
     }
     SemanticModel large = builder.build();
@@ -200,7 +201,8 @@ class SemanticQueryContextPackerTest {
             ds.timeField(),
             ds.freshnessSla(),
             fields,
-            ds.baseSql());
+            ds.baseSql(),
+            null);
     SemanticModel model = base.toBuilder().putDimension(secretDim).putDataset(updated).build();
 
     ContextRecallBridge bridge =

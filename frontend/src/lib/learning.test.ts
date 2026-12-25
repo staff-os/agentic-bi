@@ -1,5 +1,11 @@
 import { it, expect, vi } from 'vitest'
-import { eligible, formatDifferenceEntry, learningApi, type GapItem } from './learning'
+import {
+  differenceAdvice,
+  eligible,
+  formatDifferenceEntry,
+  learningApi,
+  type GapItem,
+} from './learning'
 import type { SemanticQuery } from './dashboard'
 
 it('无纠正、意见冲突或已有提案时不能采纳', () => {
@@ -32,4 +38,21 @@ it('查询编辑差异上报与聚合列表走脱敏接口并正确格式化标�
   expect(
     formatDifferenceEntry({ kind: 'FILTER_ADDED', fieldKey: 'is_test:eq', summary: '+is_test:eq' }),
   ).toBe('补充过滤条件（+is_test:eq）')
+})
+it('编辑差异按内容给出下一步，处理时只提交归组标识', async () => {
+  const entry = (kind: 'FILTER_ADDED' | 'METRIC_REPLACED' | 'TIME_CHANGED') => ({
+    kind,
+    fieldKey: 'x',
+    summary: 'x',
+  })
+  expect(differenceAdvice([entry('FILTER_ADDED')])).toContain('修改口径')
+  expect(differenceAdvice([entry('FILTER_ADDED'), entry('METRIC_REPLACED')])).toContain('业务词义')
+  expect(differenceAdvice([entry('TIME_CHANGED')])).toContain('忽略')
+  const call = vi.fn()
+  const item = { signature: 's', datasetKey: 'd', metricKeys: 'gmv', occurrences: 3 }
+  await learningApi(call).reviewQueryDifference(item, 'IGNORED')
+  expect(call).toHaveBeenCalledWith('/api/v1/semantic/query-differences/review', {
+    method: 'POST',
+    body: '{"signature":"s","datasetKey":"d","metricKeys":"gmv","state":"IGNORED"}',
+  })
 })

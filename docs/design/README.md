@@ -1,0 +1,72 @@
+# 智析 BI（agentic-bi）设计文档索引
+
+本目录收录**智析 BI**从总体架构、核心引擎原理到各业务专题、评测体系与运维部署的完整设计文档。建议新加入的开发者与 AI Agent 按「总体架构 → 核心引擎 → 专题设计 → 评测与运维」的顺序阅读。
+
+## 一、总体架构与核心实现原理
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [总体架构设计](architecture.md) | 六大后端模块分层、ArchUnit 硬性边界、端到端请求与数据流、多租户安全隔离、存储与多实例拓扑、React 19 双栏研报前端架构 |
+| [语义查询引擎实现原理](semantic-query-engine.md) | `semq/v1` 查询协议、语义绑定与 `CaliberTimeline` 口径切换提示与分段底表、Calcite 确定性编译、多方言适配、`SqlGateway`、行列权限下推、时间与节假日解析、结果缓存与暂存 |
+| [快慢双路径 Agent 与独立审查](agent-and-review.md) | 意图分流（`IntentRouter`）、对话与混合解析（规则 + LLM + `SemanticQueryContextPacker`）、自动选数据集、DAG 归因规划与并发执行、分析工具箱与独立隔离审查（`bi-review`） |
+| [UI 设计系统与工程防线](ui-design-system.md) | 石墨极简（Monochrome Graphite）设计语言、HeroUI v3 + Tailwind v4 防碰撞规范、无障碍与 E2E 语义钩子（配合根目录 [DESIGN.md](../../DESIGN.md)） |
+
+## 二、对话式问数与智能分析
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [对话式问数工作台](conversation-workspace.md) | 双栏研报工作台、连续归因交互、逐层定位、报告下载与常用问题 |
+| [问数对话分流](dialogue-routing.md) | 寒暄/帮助/元数据咨询与取数意图分流、目录卡片、会话事件序号合并 |
+| [多轮问数](multi-turn-qa.md) | 追问上下文（`QuestionFrame`）、澄清选项、理解修正、两指标比例、按变化排序、收藏与反馈 |
+| [单表问数与实体消歧](single-table-qa.md) | 单表明细查询、列注释与计量词理解、实体名称查找与消歧、限定数据集评测 |
+| [陌生业务库问数](unfamiliar-business.md) | 零样本接入陌生库、自动选数据集（`DatasetPicker` / 影子模式）、关联推荐与冻结留出集 |
+| [图谱辅助问数](graph-assist.md) | 指标目录图谱候选裁剪（`BI_GRAPH_ASSIST`）与影子评测 |
+| [图谱辅助归因](graph-attribution.md) | 同期业务事件召回、比率/复合指标构成拆解（`BI_GRAPH_ATTRIBUTION`） |
+| [大模型管理与切换](model-management.md) | 租户级对话模型与向量模型热配置、降级链路、按会话切换与本地规则引擎回退 |
+
+## 三、自助分析、交互式看板与智能增强
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [自助分析](self-service-analysis.md) | 拖选指标与维度作图、分析计算（占比/累计/移动平均/排名）、时序预测与复用 |
+| [交互式看板](dashboards.md) | 自由画布布局、页签轮播、全局筛选与联动、交叉表与权限重算、自由下钻、跨看板跳转、版本历史与整板导出 |
+| [智能检索、时序预测与 MCP](intelligence.md) | pgvector 语义检索、内置 Java 时序预测/MAD 异常检测/置换检验、MCP Streamable HTTP 协议 |
+
+## 四、数据源、建模、指标治理与数据血缘
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [直连数据源（SQL Server / ClickHouse / Oracle）](direct-sources.md) | 企业直连数据源能力边界、Oracle 部署方驱动安装与只读安全约束 |
+| [SQL 方言与 JDBC 适配](dialect-refactoring.md) | `DialectId`、`QueryDialect` 分库方言继承体系、`CalcRenderer`、`SqlText`、`GatewayDialects` 与 `JdbcAdapter` 协议策略 |
+| [数据集与语义建模](dataset-modeling.md) | 物理表同步、关系建模、维度与时间字段、草稿/发布校验与代码管理模型 |
+| [计算字段、分组字段与 SQL 数据集](calculated-fields.md) | 计算表达式编译（`CalcSql`）、分箱分组字段、自定义 SQL 视图只读审查 |
+| [自动建模与建模成本验证](auto-modeling.md) | `AutoModeler` 字段/关系/指标草稿建议与主外键实时校验 |
+| [指标管理与口径治理](metric-management.md) | 指标目录、口径版本与试算、分级会签、定时生效、复合指标与 ECharts 交互式指标关系拓扑图 |
+| [字段血缘图](field-lineage.md) | 查询编译期字段/规则/指标/派生列依赖追踪（`LineageBuilder`）、服务端权限剥离与三层口径溯源视图 |
+| [血缘和影响分析](impact.md) | 数据集/字段/指标影响预览、发布模拟与试编译、企业数据血缘中心、可选 Neo4j 远端图谱同步 |
+
+## 五、可演进语义本体与评测体系
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [本体增强](ontology-enrichment.md) | 按需多路召回上下文包、五层评测归因、生产 SQL 规则抽取与三道关校验、脱敏值域画像、`SemanticQuery` 编辑 Diff 飞轮、口径切换提示与分段底表 |
+| [业务概念治理与在线召回](hint-governance.md) | 业务词义提案、双人审批、回放试编译、租户在线模式切换与回退 |
+| [业务词义评测](ontology-evaluation.md) | 规则/字面/本体/组合四组对照评测与冻结题集维护规范 |
+| [向量与本体联合验证](vector-hints.md) | 业务口语 Embedding 向量召回与本体校验联合评测 |
+| [持续进化与效果验证](continuous-learning.md) | 脱敏短语信号采集、知识缺口、口径沉淀卡片（`SettlementCard`）与已验证问句闭环 |
+| [统一问数评测集（428 题）](question-evaluation.md) | 428 题统一回归集结构、正确率与零错误执行率门禁、运行与复核方式 |
+| [企业真实业务盲测](business-blind-validation.md) | 真实业务盲测组织流程、独立标注与验收报告规范 |
+
+## 六、企业安全、运营闭环与部署
+
+| 文档 | 覆盖范围 |
+| --- | --- |
+| [租户归属](tenant-ownership.md) | 语义对象租户归属表、引擎层强过滤、共享目录编辑权与升级兼容性 |
+| [账号与登录](accounts-and-sign-in.md) | 本地账号管理、临时密码、登录锁定、OIDC 单点登录与 StaffOS 网关鉴权 |
+| [数据权限管理](data-permissions.md) | 角色、业务域、数据集行列级权限（含排除与限制性规则）、密级脱敏、临时授权与导出管控 |
+| [数据新鲜度与数据质量](data-freshness.md) | 更新时效（日/小时/分区）、延迟影响追踪、数据质量检查（空值/主键重复/行数突变）与定时同步 |
+| [订阅与告警](subscriptions-alerts.md) | 多条件/异常波动告警、告警自动归因与审查门禁、异常恢复跟踪与站内信/多渠道投递 |
+| [文件建模、经营周报与多实例](report-operations.md) | Excel/CSV 文件源导入、按收件人权限生成的日/周/月报、多实例快照同步与分布式锁 |
+| [第四阶段企业集成与移动端](phase-four.md) | 企业推送渠道（企微/钉钉/飞书）、外部接口分页与增量快照合并、移动端适配 |
+| [GHCR 镜像发布与部署](container-publishing.md) | Docker 多阶段构建、独立体验与平台部署镜像差异、Compose 部署与升级说明 |
+| [后续开发计划](development-plan.md) | W0–W6 迭代复核、完成状态与边界取舍记录 |

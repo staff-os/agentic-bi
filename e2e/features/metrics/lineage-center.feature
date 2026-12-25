@@ -16,7 +16,7 @@ Feature: 企业数据血缘
     And I am signed in as "sam"
     When I open the "看板" tab
     And I open the dashboard "血缘测试看板"
-    Then I inspect lineage "看板血缘 · 血缘测试看板" containing "GMV"
+    Then I inspect the dashboard lineage of "血缘测试看板" containing "GMV"
     And I inspect lineage "图表血缘 · 交易周报" containing "pay_amount"
     When I subscribe to the dashboard as "血缘测试订阅" for "bob"
     And I open the "订阅与告警" tab

@@ -26,7 +26,9 @@ import io.staffos.agent.tool.SemanticQueryTool;
 import io.staffos.agent.tool.SqlExploreTool;
 import io.staffos.agent.tool.ToolBox;
 import io.staffos.agent.tool.WriteReportTool;
+import io.staffos.evolution.CaliberReviews;
 import io.staffos.evolution.EvolutionService;
+import io.staffos.evolution.SettlementCardStore;
 import io.staffos.governance.limits.ResourceLimits;
 import io.staffos.query.QueryService;
 import io.staffos.query.gateway.SqlGateway;
@@ -263,9 +265,10 @@ public class AgentConfig {
   @Bean
   EvolutionService evolutionService(
       SemanticRepository semantics,
-      CaliberGovernance governance,
+      CaliberReviews reviews,
+      SettlementCardStore cards,
       QueryService queries,
       Clock clock) {
-    return new EvolutionService(semantics, governance, queries, clock);
+    return new EvolutionService(semantics, reviews, cards, queries, clock);
   }
 }

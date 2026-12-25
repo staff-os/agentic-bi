@@ -95,6 +95,7 @@ public final class SpecValidator {
     freshness(spec, byAlias.get(spec.base().alias()), type, out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
+    SegmentChecks.check(spec, model, type, tables, out);
     names(spec, type, out);
     CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
     dimensions(spec, previous, model, out);
@@ -381,6 +382,11 @@ public final class SpecValidator {
       }
       checkComputation(spec, m, target, out);
     }
+  }
+
+  /** 指标标识是否已被任一租户使用。只返回是否占用，不透露归属。 */
+  public static boolean metricTaken(SemanticModel model, String key) {
+    return model.metric(key).isPresent() || model.unfiltered().metric(key).isPresent();
   }
 
   private static void checkComputation(

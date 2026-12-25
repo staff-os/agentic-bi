@@ -27,6 +27,8 @@ export interface Definition {
   timeField: string
   additivity: Additivity
   expression?: string | null
+  /** 从哪个业务日期起适用，只用于提示口径变化；留空时取批准生效当天。 */
+  effectiveFrom?: string | null
 }
 
 /** One compared value of a test run or trend. */
@@ -99,6 +101,8 @@ export interface CaliberVersion {
   reviewedAt: string | null
   comment: string | null
   replay: Replay | null
+  /** 这个版本适用的业务日期，例如「2026-06-01 起」。 */
+  applies: string
 }
 
 export interface KeyName {
@@ -429,6 +433,8 @@ export interface CaliberForm {
   timeField: string
   additivity: Additivity
   expression: string
+  /** 口径生效日期（yyyy-MM-dd），空字符串表示未填写。 */
+  effectiveFrom: string
   reason: string
 }
 
@@ -451,6 +457,7 @@ export function toForm(d: Definition, reason = ''): CaliberForm {
     timeField: d.timeField,
     additivity: d.additivity,
     expression: d.expression ?? '',
+    effectiveFrom: d.effectiveFrom ?? '',
     reason,
   }
 }
@@ -463,6 +470,7 @@ export function fromForm(f: CaliberForm, fields: EditorField[]): Definition {
       timeField: '',
       additivity: 'NON_ADDITIVE',
       expression: f.expression.trim(),
+      effectiveFrom: f.effectiveFrom || null,
     }
   }
   const numeric = (field: string) =>
@@ -488,6 +496,7 @@ export function fromForm(f: CaliberForm, fields: EditorField[]): Definition {
     timeField: f.timeField,
     additivity: f.additivity,
     expression: null,
+    effectiveFrom: f.effectiveFrom || null,
   }
 }
 
@@ -571,6 +580,7 @@ export function toNewAtomic(form: AtomicForm, fields: EditorField[]): NewAtomic 
     timeField: form.timeField,
     additivity: form.additivity,
     expression: '',
+    effectiveFrom: '',
     reason: form.reason,
   }
   return {

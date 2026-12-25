@@ -2,11 +2,10 @@ import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 When('I set the phase two theme to {string}', async function (this: BiWorld, theme: string) {
-  const toggle = this.page.getByRole('button', { name: /切换主题/ })
-  if (theme === 'dark') await toggle.click()
-  await expect(toggle).toHaveAccessibleName(theme === 'dark' ? /深色主题/ : /浅色主题/)
+  await useTheme(this.page, theme)
 
   this.notes.set('phaseErrors', '')
   this.page.on('pageerror', (e) => this.notes.set('phaseErrors', e.message))

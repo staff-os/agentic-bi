@@ -40,7 +40,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.annotation.Transactional;
@@ -303,6 +302,7 @@ public class ModelingService {
             FieldInference.timeField(inferred.fields()),
             inferred.fields(),
             inferred.dimensions(),
+            List.of(),
             List.of());
     Instant now = clock.instant();
     DatasetRecord r =
@@ -359,37 +359,30 @@ public class ModelingService {
 
   /** Suggests keys and fields for adding {@code table} to the (unsaved) draft. */
   public JoinSuggestion suggestJoin(String tenant, String key, DatasetSpec draft, String table) {
-    DataSourceRecord source = sourceOf(tenant, key, draft);
-    DataSourceType type = SqlDatasets.modelable(source);
-    TableMeta base = SqlDatasets.baseMeta(dataSources, tenant, source, draft);
-    TableMeta lookup = SqlDatasets.synced(dataSources, tenant, source, table);
-    if (!SpecValidator.safeTable(lookup.name(), type)) {
-      throw invalid("table", "表名 " + lookup.name() + " 含有平台暂不支持的字符或大小写");
-    }
-    List<KeyPair> keys = FieldInference.suggestKeys(base, lookup);
-    String alias = FieldInference.alias(lookup.name(), new HashSet<>(draft.aliases()));
-    Set<String> lookupKeys = new HashSet<>();
-    keys.forEach(k -> lookupKeys.add(k.lookupColumn()));
-    Set<String> taken = new HashSet<>();
-    draft.fields().forEach(f -> taken.add(f.key()));
-    FieldInference.Result inferred =
-        FieldInference.infer(
-            lookup,
-            type,
-            alias,
-            lookupKeys,
-            taken,
-            semantics.forTenant(tenant),
-            draft.dimensions(),
-            draft.key());
-    JoinSpec join =
-        new JoinSpec(
-            lookup.name(),
-            alias,
-            JoinType.LEFT,
-            io.staffos.semantic.model.Enums.Cardinality.MANY_TO_ONE,
-            keys);
-    return new JoinSuggestion(join, inferred.fields(), inferred.dimensions(), inferred.skipped());
+    return suggestJoin(tenant, key, draft, table, JoinType.LEFT, List.of());
+  }
+
+  /**
+   * 按给定的关联列生成关联和字段。
+   *
+   * @param given 关联列，按不区分大小写的列名对应到已同步的列；为空时自动推荐
+   */
+  public JoinSuggestion suggestJoin(
+      String tenant,
+      String key,
+      DatasetSpec draft,
+      String table,
+      JoinType joinType,
+      List<KeyPair> given) {
+    return JoinDrafts.suggest(
+        dataSources,
+        sourceOf(tenant, key, draft),
+        semantics.forTenant(tenant),
+        tenant,
+        draft,
+        table,
+        joinType,
+        given);
   }
 
   public AutoModeler automatic(Scope scope, String key, DatasetSpec draft, long version) {
@@ -446,17 +439,15 @@ public class ModelingService {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     DataSourceType type = SqlDatasets.modelable(source);
     TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
+    List<TableMeta> tables = dataSources.tables(tenant, source.key());
     List<Issue> structural =
-        SpecValidator.validate(
-                draft,
-                null,
-                semantics.forTenant(tenant),
-                type,
-                dataSources.tables(tenant, source.key()),
-                sqlBase)
+        SpecValidator.validate(draft, null, semantics.forTenant(tenant), type, tables, sqlBase)
             .stream()
             .filter(i ->
-                i.blocking() && (i.target().startsWith("join:") || i.target().startsWith("field:")))
+                i.blocking()
+                    && (i.target().startsWith("join:")
+                        || i.target().startsWith("field:")
+                        || i.target().equals(SegmentChecks.TARGET)))
             .toList();
     if (!structural.isEmpty()) {
       throw issues("草稿中有错误，修正后才能预览", structural);
@@ -488,23 +479,18 @@ public class ModelingService {
 
   private TablePreview rows(
       String tenant, String source, Dataset ds, List<DatasetField> shown, Scope scope) {
-    StringJoiner select = new StringJoiner(", ");
     Map<String, MaskPattern> masks = permissions.masks(ds, scope);
     Map<String, MaskPattern> masked = new HashMap<>();
     for (DatasetField f : shown) {
-      select.add(f.expr() + " AS " + f.key());
       if (f.sensitivity() > scope.clearance()) {
         masked.put(f.key(), masks.getOrDefault(f.key(), MaskPattern.FULL));
       }
     }
-    StringBuilder sql =
-        new StringBuilder("SELECT ").append(select).append(" FROM ").append(SpecCompiler.from(ds));
-    List<Object> params = new ArrayList<>();
-    String where = rowFilter(ds, scope, params);
-    if (!where.isEmpty()) {
-      sql.append(" WHERE ").append(where);
-    }
-    return dataSources.select(tenant, source, sql.toString(), params, masked);
+    List<Object> filter = new ArrayList<>();
+    String where = rowFilter(ds, scope, filter);
+    String dialect = SpecCompiler.dialect(dataSources.get(tenant, source).type());
+    RowSql.Preview sql = RowSql.preview(ds, shown, where, filter, dialect);
+    return dataSources.select(tenant, source, sql.text(), sql.params(), masked);
   }
 
   /** Computes one metric of the (unsaved) draft by day for the last 7 days. */
@@ -528,6 +514,7 @@ public class ModelingService {
                 i.target().equals("metric:" + m.key())
                     || i.target().startsWith("field:")
                     || i.target().startsWith("join:")
+                    || i.target().equals(SegmentChecks.TARGET)
                     || i.target().equals("dataset"))
             .toList();
     if (!blocking.isEmpty()) {
@@ -594,6 +581,7 @@ public class ModelingService {
         JoinCheck c = checkJoin(tenant, key, draft, j);
         checks.put(j.alias(), c);
         PublishChecks.joinIssues(j, c, issues);
+        SegmentChecks.joins(dataSources, tenant, source, draft, j, issues);
       }
     }
     if (issues.stream().noneMatch(Issue::blocking)) {
@@ -751,6 +739,15 @@ public class ModelingService {
     var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
     return SpecCompiler.candidate(
         current, r.draft(), r.published(), type, tables, r.tenant(), scope.userId(), clock);
+  }
+
+  /** 草稿中的分段底表尚未通过校验时，不得读取数据。 */
+  void requireSegments(String tenant, DatasetSpec draft, DataSourceRecord source) {
+    SegmentChecks.require(
+        draft,
+        semantics.forTenant(tenant),
+        SqlDatasets.modelable(source),
+        dataSources.tables(tenant, source.key()));
   }
 
   String rowFilter(Dataset ds, Scope scope, List<Object> params) {

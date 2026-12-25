@@ -54,4 +54,9 @@ public final class SqlServerQueryDialect extends QueryDialect {
                 || !SUMMABLE.matcher(field.dataType().toUpperCase(Locale.ROOT)).matches());
     return needed ? "DECIMAL(38, 10)" : "";
   }
+
+  @Override
+  protected String quote(String name) {
+    return "[" + name + "]";
+  }
 }

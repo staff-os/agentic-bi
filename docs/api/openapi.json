@@ -100,7 +100,31 @@
           "draft" : {
             "$ref" : "#/components/schemas/DatasetSpec"
           },
+          "filterMetrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "selectedCaseAliases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "selectedFilters" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "selectedJoins" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "selectedMetrics" : {
             "items" : {
               "type" : "string"
             },
@@ -123,8 +147,32 @@
             },
             "type" : "array"
           },
+          "adoptedFilters" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "adoptedJoins" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "adoptedMetrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "draft" : {
             "$ref" : "#/components/schemas/DatasetSpec"
+          },
+          "notes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           },
           "sourceSqlHash" : {
             "type" : "string"
@@ -803,6 +851,9 @@
       },
       "CaliberVersion" : {
         "properties" : {
+          "applies" : {
+            "type" : "string"
+          },
           "caliberId" : {
             "type" : "string"
           },
@@ -1942,6 +1993,12 @@
           "name" : {
             "type" : "string"
           },
+          "segments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TimePartitionBinding"
+            },
+            "type" : "array"
+          },
           "timeField" : {
             "type" : "string"
           }
@@ -1987,6 +2044,10 @@
           },
           "denominator" : {
             "$ref" : "#/components/schemas/Aggregation"
+          },
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
           },
           "expression" : {
             "type" : "string"
@@ -2066,7 +2127,7 @@
         },
         "type" : "object"
       },
-      "DifferencePattern" : {
+      "DifferenceItem" : {
         "properties" : {
           "changes" : {
             "items" : {
@@ -2085,11 +2146,74 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "metricKeys" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricName"
+            },
+            "type" : "array"
+          },
           "occurrences" : {
             "format" : "int64",
             "type" : "integer"
           },
           "signature" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DifferenceReview" : {
+        "properties" : {
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ChangeEntry"
+            },
+            "type" : "array"
+          },
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "metricKeys" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MetricName"
+            },
+            "type" : "array"
+          },
+          "reviewedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reviewedBy" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DifferenceReviewRequest" : {
+        "properties" : {
+          "datasetKey" : {
+            "type" : "string"
+          },
+          "metricKeys" : {
+            "type" : "string"
+          },
+          "signature" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "HANDLED", "IGNORED", "OPEN" ],
             "type" : "string"
           }
         },
@@ -2228,6 +2352,9 @@
             "type" : "string"
           },
           "fieldKey" : {
+            "type" : "string"
+          },
+          "kind" : {
             "type" : "string"
           },
           "recordedSqlHash" : {
@@ -4363,6 +4490,9 @@
           "ratio" : {
             "type" : "boolean"
           },
+          "replaces" : {
+            "type" : "string"
+          },
           "scenario" : {
             "type" : "string"
           },
@@ -4608,6 +4738,17 @@
           "score" : {
             "format" : "double",
             "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "MetricName" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6979,6 +7120,9 @@
           "caliber" : {
             "type" : "string"
           },
+          "confirmedBy" : {
+            "type" : "string"
+          },
           "createdAt" : {
             "format" : "date-time",
             "type" : "string"
@@ -7000,7 +7144,7 @@
             "$ref" : "#/components/schemas/ReplayReport"
           },
           "status" : {
-            "enum" : [ "PENDING", "VERIFYING", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
+            "enum" : [ "PENDING", "VERIFYING", "REVISED", "DRAFT", "ACTIVE", "REJECTED", "ROLLED_BACK" ],
             "type" : "string"
           },
           "tenant" : {
@@ -7686,6 +7830,25 @@
         "properties" : {
           "default" : {
             "$ref" : "#/components/schemas/TimeRange"
+          }
+        },
+        "type" : "object"
+      },
+      "TimePartitionBinding" : {
+        "properties" : {
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "effectiveTo" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "targetTable" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -15648,7 +15811,7 @@
               "*/*" : {
                 "schema" : {
                   "items" : {
-                    "$ref" : "#/components/schemas/DifferencePattern"
+                    "$ref" : "#/components/schemas/DifferenceItem"
                   },
                   "type" : "array"
                 }
@@ -15677,6 +15840,48 @@
               "*/*" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/DifferenceSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-enrichment-controller" ]
+      }
+    },
+    "/api/v1/semantic/query-differences/review" : {
+      "post" : {
+        "operationId" : "reviewQueryDifference",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DifferenceReviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "ontology-enrichment-controller" ]
+      }
+    },
+    "/api/v1/semantic/query-differences/reviews" : {
+      "get" : {
+        "operationId" : "listQueryDifferenceReviews",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/DifferenceReview"
+                  },
+                  "type" : "array"
                 }
               }
             },

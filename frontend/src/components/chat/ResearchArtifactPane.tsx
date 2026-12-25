@@ -5,7 +5,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type Ref } from 'react'
 import { bubbleText } from '../../lib/conversation'
 import { askedChanges, askedColumns, type SemanticQuery } from '../../lib/dashboard'
 import { credibilityLabel, formatCell } from '../../lib/format'
@@ -226,11 +226,16 @@ export function ResearchArtifactPane({
   snapshot,
   datasetNames,
   onOpenAnalysis,
+  compact = false,
+  closeRef,
   onClose,
 }: {
   snapshot: ArtifactSnapshot
   datasetNames: ReadonlyMap<string, string>
   onOpenAnalysis?: (query: SemanticQuery) => void
+  /** The pane takes the place of the conversation, so closing it goes back there. */
+  compact?: boolean
+  closeRef?: Ref<HTMLButtonElement>
   onClose: () => void
 }) {
   const [tab, setTab] = useState<ArtifactTab>('report')
@@ -263,7 +268,7 @@ export function ResearchArtifactPane({
 
   return (
     <aside className="bi-artifact-pane" aria-label="研报预览">
-      <header className="flex h-[50px] shrink-0 items-center justify-between gap-2 border-b border-separator px-5">
+      <header className="flex h-[52px] shrink-0 items-center justify-between gap-2 border-b border-separator px-5">
         <div
           className="inline-flex items-center gap-0.5 rounded-lg bg-surface-secondary p-0.5"
           role="tablist"
@@ -293,40 +298,25 @@ export function ResearchArtifactPane({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          {snapshot.review ? (
-            <button
-              type="button"
-              onClick={() => setTab('lineage')}
-              className={
-                reviewPass
-                  ? 'bi-teal-pill cursor-pointer border-0'
-                  : 'inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-warning-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warning-soft-foreground'
-              }
-            >
-              <span
-                className={reviewPass ? 'bi-dot-teal' : 'h-1.5 w-1.5 rounded-full bg-warning'}
-              />
-              <span>{reviewPass ? 'bi-review 已核验' : '审查待复核'}</span>
-            </button>
-          ) : snapshot.result ? (
-            <button
-              type="button"
-              onClick={() => setTab('lineage')}
-              className="bi-teal-pill cursor-pointer border-0"
-            >
-              <span className="bi-dot-teal" />
-              <span>口径已确权</span>
-            </button>
-          ) : null}
-
+        <div className="flex items-center gap-1">
+          {snapshot.report && snapshot.reportEvent && (
+            <DownloadReport
+              iconOnly
+              sessionId={snapshot.reportEvent.sessionId}
+              seq={snapshot.reportEvent.seq}
+            />
+          )}
           <button
+            ref={closeRef}
             type="button"
-            aria-label="收起研报视图"
+            aria-label={compact ? undefined : '收起研报视图'}
+            title={compact ? undefined : '收起研报视图'}
             onClick={onClose}
-            className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted transition-colors hover:bg-surface-secondary hover:text-foreground"
+            className={`inline-flex h-8 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted transition-colors hover:bg-surface-secondary hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent ${
+              compact ? 'px-2 text-xs font-medium' : 'w-8'
+            }`}
           >
-            <PanelRightClose className="h-4 w-4" aria-hidden="true" />
+            {compact ? '返回对话' : <PanelRightClose className="h-4 w-4" aria-hidden="true" />}
           </button>
         </div>
       </header>
@@ -335,10 +325,37 @@ export function ResearchArtifactPane({
         {tab === 'report' && (
           <div className="flex flex-col gap-5">
             <div>
-              <div className="bi-artifact-kicker mb-1">
-                {snapshot.report
-                  ? `ANOMALY ATTRIBUTION BRIEF${snapshot.planSkill ? ` · ${snapshot.planSkill}` : ''}`
-                  : 'SEMANTIC ANALYSIS BRIEF'}
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <div className="bi-artifact-kicker">
+                  {snapshot.report
+                    ? `ANOMALY ATTRIBUTION BRIEF${snapshot.planSkill ? ` · ${snapshot.planSkill}` : ''}`
+                    : 'SEMANTIC ANALYSIS BRIEF'}
+                </div>
+                {snapshot.review ? (
+                  <button
+                    type="button"
+                    onClick={() => setTab('lineage')}
+                    className={
+                      reviewPass
+                        ? 'bi-teal-pill cursor-pointer border-0'
+                        : 'inline-flex cursor-pointer items-center gap-1.5 rounded-full border-0 bg-warning-soft px-2.5 py-0.5 text-[11.5px] font-medium text-warning-soft-foreground'
+                    }
+                  >
+                    <span
+                      className={reviewPass ? 'bi-dot-teal' : 'h-1.5 w-1.5 rounded-full bg-warning'}
+                    />
+                    <span>{reviewPass ? 'bi-review 已核验' : '审查待复核'}</span>
+                  </button>
+                ) : snapshot.result ? (
+                  <button
+                    type="button"
+                    onClick={() => setTab('lineage')}
+                    className="bi-teal-pill cursor-pointer border-0"
+                  >
+                    <span className="bi-dot-teal" />
+                    <span>口径已确权</span>
+                  </button>
+                ) : null}
               </div>
               <h2 className="m-0 text-lg leading-snug font-bold tracking-tight text-foreground">
                 {snapshot.report?.title ?? snapshot.question}
@@ -348,14 +365,6 @@ export function ResearchArtifactPane({
                   {datasetSummary && <span>数据源：{datasetSummary}</span>}
                   {calibers.length > 0 && <span>· 口径：{calibers.join('、')}</span>}
                 </p>
-              )}
-              {snapshot.report && snapshot.reportEvent && (
-                <div className="mt-2.5">
-                  <DownloadReport
-                    sessionId={snapshot.reportEvent.sessionId}
-                    seq={snapshot.reportEvent.seq}
-                  />
-                </div>
               )}
             </div>
 

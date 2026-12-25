@@ -65,6 +65,7 @@ function version(v: number, status: CaliberVersion['status']): CaliberVersion {
     reviewedAt: null,
     comment: null,
     replay: null,
+    applies: '全部日期',
   }
 }
 
@@ -231,6 +232,7 @@ describe('caliber form', () => {
       timeField: 'dt',
       additivity: 'ADDITIVE',
       expression: null,
+      effectiveFrom: null,
     })
   })
 
@@ -259,8 +261,19 @@ describe('caliber form', () => {
       timeField: '',
       additivity: 'NON_ADDITIVE',
       expression: 'gmv / x',
+      effectiveFrom: null,
     })
     expect(toForm({ filters: [], timeField: '', additivity: 'ADDITIVE' }).fn).toBe('SUM')
+  })
+
+  it('keeps the date a caliber applies from, for either kind of definition', () => {
+    const dated = toForm({ ...plain, effectiveFrom: '2026-12-01' })
+    expect(dated.effectiveFrom).toBe('2026-12-01')
+    expect(fromForm(dated, FIELDS).effectiveFrom).toBe('2026-12-01')
+    expect(fromForm({ ...dated, effectiveFrom: '' }, FIELDS).effectiveFrom).toBeNull()
+    const composite = { ...dated, mode: 'expression' as const, expression: 'gmv / x' }
+    expect(fromForm(composite, FIELDS).effectiveFrom).toBe('2026-12-01')
+    expect(formProblem({ ...dated, effectiveFrom: '', reason: '原因' })).toBeNull()
   })
 
   it('says what is missing', () => {

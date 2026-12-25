@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * SQL for a dataset's time field. Periods are whole days, but the column may be a timestamp, where
@@ -62,6 +63,27 @@ final class TimeColumn {
                 fewer ? "not_in" : "in",
                 fewer ? left : List.copyOf(only.dates()),
                 dialect));
+  }
+
+  /** 限定在一段日期内，两端都包含；为空的一端不限制。 */
+  static Sql within(
+      DatasetField field,
+      String expr,
+      @Nullable LocalDate from,
+      @Nullable LocalDate to,
+      Dialect dialect) {
+    if (from != null && to != null) {
+      return between(field, expr, new Period(from, to), dialect);
+    }
+    if (from != null) {
+      return new Sql().add(expr + " >= ").param(from, dialect);
+    }
+    if (to == null) {
+      throw new IllegalArgumentException("日期段至少需要一端");
+    }
+    return hasTimeOfDay(field, dialect)
+        ? new Sql().add(expr + " < ").param(to.plusDays(1), dialect)
+        : new Sql().add(expr + " <= ").param(to, dialect);
   }
 
   private static Sql between(DatasetField field, String expr, Period p, Dialect dialect) {

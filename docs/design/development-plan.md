@@ -31,7 +31,7 @@
 | 结论 | 依据 |
 | --- | --- |
 | 规则引擎评测 305/307，错误执行 0 | 本次重新运行 `QuestionEvaluationTest`，结果一致 |
-| 陌生表问数偏弱 | [220 题追加盲测](model-and-entity-validation.md)最好成绩为答对 55 题、错查 12 题。本次未复跑 |
+| 陌生表问数偏弱 | [陌生业务库问数](unfamiliar-business.md) 早期 220 题追加盲测最好成绩为答对 55 题、错查 12 题（后续经 W3 改进后已单独在冻结留出集上验证） |
 | 周报按创建者算权，全员同文（W1-2 已修复） | 修复前 `SchedulerConfig` 只用创建者身份运行一次，`OutboxDeliveryChannel` 把同一正文发给所有人 |
 | `assist` 与 `impact` 行为相同 | [GraphSyncJob](../../backend/bi-app/src/main/java/io/staffos/app/intelligence/GraphSyncJob.java) 中两者走同一分支 |
 | 归因不支持计算指标和数值条件（具体日期已由 W2-5 支持） | [Unsupported](../../backend/bi-agent/src/main/java/io/staffos/agent/nlq/Unsupported.java) 的 `inPlan` |
@@ -260,7 +260,7 @@ W6 各项按需插入
 - W0 与 W1-1 可以同时开始。两者都涉及 `bi-agent`，W0 改时间参数，W1-1 改目录过滤，后合入的一方处理冲突。
 - W1-1 分三次合入：引擎强制检查、目录过滤、管理操作。每次都可独立上线。
 - W2 与 W3 都改问数帧，按顺序进行。W3-1 只加统计，可以随时开始。
-- 当前最新迁移为 V41。并行分支在合并前重新确认编号。
+- 当前最新迁移为 V46（V41 数据质量检查、V42 本体增强值域画像与规则来源、V43 `SemanticQuery` 编辑差异飞轮、V44 对话沉淀卡片、V45 口径生效日期、V46 编辑差异处理）。并行分支在合并前重新确认编号。
 
 每个工作包完成时应满足：
 

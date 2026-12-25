@@ -18,4 +18,9 @@ public final class MySqlQueryDialect extends QueryDialect {
       default -> throw new IllegalArgumentException("Unsupported grain " + grain);
     };
   }
+
+  @Override
+  protected String quote(String name) {
+    return "`" + name + "`";
+  }
 }

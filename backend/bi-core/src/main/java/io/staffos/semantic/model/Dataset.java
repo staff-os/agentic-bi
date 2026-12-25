@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
  * @param freshnessSla how fresh the data is expected to be
  * @param fields fields exposed by the dataset
  * @param baseSql read-only SQL query when {@code type == SQL_VIEW}, otherwise null
+ * @param family 底表按业务日期切换时的各段绑定，未配置时为空
  */
 public record Dataset(
     String key,
@@ -42,7 +43,8 @@ public record Dataset(
     String timeField,
     String freshnessSla,
     List<DatasetField> fields,
-    @Nullable String baseSql) {
+    @Nullable String baseSql,
+    @Nullable TableFamily family) {
 
   public Dataset {
     baseTable = baseTable == null ? "" : baseTable;
@@ -55,14 +57,33 @@ public record Dataset(
     return baseSql != null && !baseSql.isBlank();
   }
 
-  /** The SQL FROM target for the base relation: {@code (baseSql)} or {@code baseTable}. */
+  /**
+   * The SQL FROM target for the base relation: {@code (baseSql)} or {@code baseTable}.
+   * 底表分段时没有唯一的取数来源，须由编译器按时间范围选择。
+   */
   public String fromSource() {
+    if (family != null) {
+      throw new IllegalStateException("数据集 " + key + " 的底表按日期分段，不能直接读取主表");
+    }
     return customSql() ? "(" + baseSql + ")" : baseTable;
+  }
+
+  /** 底表涉及的全部物理表。自定义 SQL 没有可登记的底表，返回空。 */
+  public List<String> baseTables() {
+    if (customSql()) {
+      return List.of();
+    }
+    return family == null ? List.of(baseTable) : family.tables();
+  }
+
+  /** 底表中是否包含这张物理表，不区分大小写。 */
+  public boolean readsBase(String table) {
+    return baseTables().stream().anyMatch(t -> t.equalsIgnoreCase(table));
   }
 
   /** Human-readable label for the base source in lineage and summaries. */
   public String baseLabel() {
-    return customSql() ? "自定义 SQL" : baseTable;
+    return customSql() ? "自定义 SQL" : String.join("、", baseTables());
   }
 
   public Optional<DatasetField> field(String fieldKey) {
@@ -84,7 +105,8 @@ public record Dataset(
         timeField,
         freshnessSla,
         next,
-        baseSql);
+        baseSql,
+        family);
   }
 
   /** The field bound to a dimension in this dataset. */

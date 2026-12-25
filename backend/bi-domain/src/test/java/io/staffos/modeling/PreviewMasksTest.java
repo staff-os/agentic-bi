@@ -66,6 +66,7 @@ class PreviewMasksTest {
                     0,
                     null,
                     "联系人")),
+            null,
             null);
     SemanticModel model =
         DEMO.toBuilder()

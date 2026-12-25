@@ -1103,7 +1103,8 @@
     overflow: auto;
   }
 
-  .bi-sql-model-card {
+  .bi-sql-model-card,
+  .bi-segments-card {
     display: flex;
     flex-direction: column;
     gap: 0.625rem;
@@ -1112,6 +1113,28 @@
     border-radius: 0.75rem;
     border: 1px solid var(--border);
     background: var(--surface);
+  }
+
+  .bi-segments-card p {
+    margin: 0;
+  }
+
+  .bi-segments-card .bi-sql-model-head h3 {
+    margin: 0;
+  }
+
+  .bi-segments td {
+    vertical-align: middle;
+  }
+
+  /* 窄屏时表格横向滚动，不压缩底表和日期 */
+  .bi-segments .bi-select-wrap,
+  .bi-segments input {
+    min-width: 11rem;
+  }
+
+  .bi-segments input[type='date'] {
+    min-width: 9rem;
   }
 
   .bi-sql-model-head {
@@ -2945,6 +2968,8 @@
     }
 
     header,
+    .sidebar,
+    .bi-no-print,
     .back,
     .head-actions,
     .widget-menu,
@@ -2952,6 +2977,11 @@
     .drill-menu,
     .notice {
       display: none !important;
+    }
+
+    /* 侧栏隐藏后，主区占满整页 */
+    .app > .mine {
+      display: block !important;
     }
 
     .app,

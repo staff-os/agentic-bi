@@ -1,6 +1,7 @@
 import { Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { useTheme } from './session.steps.ts'
 
 Then('I inspect the field graph in {string}', async function (this: BiWorld, entry: string) {
   const { page } = this
@@ -10,7 +11,7 @@ Then('I inspect the field graph in {string}', async function (this: BiWorld, ent
     if (m.type() === 'error') errors.push(m.text())
   })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  if (entry === 'analysis') await page.getByRole('button', { name: /切换主题/ }).click()
+  if (entry === 'analysis') await useTheme(page, 'dark')
   await page
     .getByRole(entry === 'chat' ? 'tab' : 'button', { name: '口径溯源', exact: true })
     .click()
