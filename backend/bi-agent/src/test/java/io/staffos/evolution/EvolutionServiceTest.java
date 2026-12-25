@@ -372,6 +372,25 @@ class EvolutionServiceTest {
         assertThat(report.maxAbsChange()).isPositive();
     }
 
+    /** 行数刚好等于上限时已经取全，要参与对比；多一行才算没取完。 */
+    @Test
+    void aResultThatExactlyFillsTheLimitIsCompared() {
+        verified("vq_full", daily(30, ""));
+        verified("vq_over", daily(31, ""));
+        double all = gmv(last(30), "");
+        double online = gmv(last(30), "ne");
+        ReplayReport report =
+                replay(new EvolutionService(semantics, reviews, cards, shortResults, clock));
+        assertThat(report.incomplete()).containsExactly("vq_over");
+        assertThat(report.rows())
+                .filteredOn(r -> r.verifiedQuery().equals("vq_full"))
+                .singleElement()
+                .satisfies(r -> {
+                    assertThat(r.before()).isCloseTo(all, within(0.01));
+                    assertThat(r.after()).isCloseTo(online, within(0.01));
+                });
+    }
+
     @Test
     void aliasesGoLiveOnConfirmation() {
         List<SettlementCard> cards = evolution.observe("s1", "华东一区就是华东", analyst);
