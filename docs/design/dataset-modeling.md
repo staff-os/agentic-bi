@@ -123,6 +123,18 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 [添加关联表]
 ```
 
+物理主表还可以「按日期切换底表」，用于历史数据和新数据分在不同表的情况：
+
+```
+按日期切换底表   按 统计日期（dt） 切换
+  底表                    起始日期（含）   结束日期（含）   说明
+  fct_traffic_his_di      （不限）         2026-08-16      旧系统   [删除]
+  fct_traffic_di（主表）   2026-08-17      （不限）         新系统   [删除]
+[添加一段] [取消切换，只读取主表]
+```
+
+改切换日时，相接的上一段或下一段日期会一起调整。规则见 §5.9。
+
 “添加关联表”对话框：选表 → 系统按同名列 / 维表主键建议关联键（可增删多对键）→ 选关联方式（左关联：保留主表全部行，推荐；内关联：只保留匹配上的行）→ 选择把哪些维表列加为字段 → 确定后自动执行关联检查。
 
 关联检查结果：
@@ -259,6 +271,34 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 - 所有建模接口要求数据管理员或平台管理员。
 - 审计动作：`dataset.create`、`dataset.save`、`dataset.publish`、`dataset.delete`、`dataset.check-join`、`dataset.collect-values`、`dataset.preview`、`dataset.trial`。
 
+### 5.9 按日期切换底表
+
+每一段是一张物理表加起止日期（都含当天，留空表示不限）。切换依据是主时间字段，它必须是主表上的日期或时间戳列。
+
+发布前检查，任何一项不满足都阻止发布：
+
+- 2–20 段，主表是其中一段；自定义 SQL 数据集不支持，请在 SQL 中合并。
+- 日期不重叠，中间不留空档。
+- 每张表都在最近一次同步的元数据中，表名和列名符合 §5.2 的限制。
+- 数据集用到的主表列在每张表中都有同名列，类型兼容。日期与时间戳不混用；ClickHouse 要求类型相同，Oracle 不混用两种字符集。
+- 列在其他数据集中登记了更高的敏感级别时，须先提高本数据集中对应字段的级别。
+- 每张底表都做关联检查。
+
+取数规则：
+
+| 情形 | 处理 |
+| --- | --- |
+| 查询范围只落在一段 | 直接读取那张表 |
+| 跨段 | `UNION ALL` 合并，每段只读自己的日期，结果下方提示切换日，不显示表名 |
+| 对比期在另一段 | 本期和对比期各自选表 |
+| 有日期没有对应的底表（首段之前或末段之后） | 拒绝查询并列出缺少的日期 |
+| 时间戳主时间字段 | 起始日零点起、截止日次日零点前 |
+| 指标按其他时间字段统计 | 读取全部分段并提示 |
+| 没有时间范围（预览、采集取值、更新时效、数据质量） | 读取全部分段 |
+| 主时间为空的记录 | 不属于任何一段，不计入 |
+
+分段保存在草稿的 `segments` 中，随草稿和已发布版本一起保存，发布后生效，重启后保留，不需要数据库迁移。元数据同步检查、影响分析和数据血缘覆盖每一张底表。值域画像目前只读取主表。
+
 ## 6. 数据模型
 
 ### 6.1 草稿结构（JSON，前后端共用）
@@ -283,9 +323,15 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
                  "aggregation": { "function": "SUM", "field": "page_view" },
                  "numerator": null, "denominator": null, "filters": [],
                  "additivity": "ADDITIVE", "unit": "次", "format": "number",
-                 "polarity": "HIGHER_BETTER" } ]
+                 "polarity": "HIGHER_BETTER" } ],
+  "segments": [ { "targetTable": "fct_traffic_his_di", "effectiveFrom": null,
+                  "effectiveTo": "2026-08-16", "label": "旧系统" },
+                { "targetTable": "fct_traffic_di", "effectiveFrom": "2026-08-17",
+                  "effectiveTo": null, "label": "新系统" } ]
 }
 ```
+
+`segments` 为空数组或缺省时只读取主表，旧草稿不受影响。
 
 聚合指标填 `aggregation`；比率指标填 `numerator` 与 `denominator`，两者互斥。`dimensions` 只放本数据集新建的维度；复用的已有维度只出现在字段的 `dimension` 里。
 
@@ -301,6 +347,7 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 未隐藏字段 | `Dataset.fields`（`expr` = 列引用，角色、敏感级别、绑定维度、描述 = 显示名） |
 | dimensions | `Dimension`（新建的） |
 | metrics | `Metric` + `MetricCaliber`（`metric@v1`，生效） |
+| segments | `Dataset.family`（各段底表、起止日期和用到的列） |
 | 数据源类型 | 语义层 `DataSource.dialect`：MySQL → mysql，PostgreSQL → postgres，StarRocks / Doris → starrocks，SQL Server → sqlserver，ClickHouse → clickhouse，Oracle → oracle，H2 / CSV-Excel 文件快照 / 外部快照 → h2（运行于内存快照表 `uploaded_data`） |
 
 ## 7. 接口
@@ -338,10 +385,10 @@ traffic_daily · 交易 · 演示数仓 · 主表 fct_traffic_di
 | 单元 | 字段推断规则；草稿 → 语义层编译；标识符校验；变更与影响分析；MySQL 方言的时间截断 |
 | 数据源模块 | 关联检查（唯一 / 不唯一 / 匹配率）、取值采集，在 H2 上跑；MySQL / PostgreSQL / SQL Server / ClickHouse 容器测试（CI） |
 | 接口 | 新建 → 保存 → 关联 → 检查 → 试算 → 发布 → 用语义查询问出数；乐观锁冲突；不唯一关联阻止发布；无权限 403；删除被引用的指标被阻止；重启后已发布数据集仍在（重新加载） |
-| E2E | ① 从零建模“流量渠道日汇总”并发布，然后在问数里问“近7天各渠道的浏览量”拿到结果；② 关联到不唯一的维表，发布被阻止并给出原因；③ 疑似敏感字段被推断为机密，预览中脱敏；④ 代码管理的数据集只读；⑤ 分析师无权访问 |
+| E2E | ① 从零建模“流量渠道日汇总”并发布，然后在问数里问“近7天各渠道的浏览量”拿到结果；② 关联到不唯一的维表，发布被阻止并给出原因；③ 疑似敏感字段被推断为机密，预览中脱敏；④ 代码管理的数据集只读；⑤ 分析师无权访问；⑥ 分段底表从配置、空档拒绝到跨段取数（`@date-switch`） |
 | 无障碍 | 数据集列表、编辑器各页签、发布对话框做 WCAG AA 扫描 |
 
-演示数仓新增两张未建模的表用于体验和 E2E：`fct_traffic_di`（流量事实表，含一列手机号用于演示敏感推断）和 `dim_channel_dup`（键重复的维表，用于演示关联检查）。
+演示数仓有三张未建模的表用于体验和 E2E：`fct_traffic_di`（流量事实表，含一列手机号用于演示敏感推断）、`fct_traffic_his_di`（同结构的历史归档，日期与前者相接，用于演示按日期切换底表）和 `dim_channel_group`（键重复的维表，用于演示关联检查）。
 
 ## 9. v1 不做（后续功能）
 

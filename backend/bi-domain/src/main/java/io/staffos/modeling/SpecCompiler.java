@@ -2,11 +2,14 @@ package io.staffos.modeling;
 
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
+import io.staffos.freshness.FreshnessRule;
 import io.staffos.modeling.DatasetSpec.AggSpec;
 import io.staffos.modeling.DatasetSpec.DimensionSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
+import io.staffos.query.compile.CaliberTimeline;
+import io.staffos.query.compile.Dialect;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.DataSource;
 import io.staffos.semantic.model.Dataset;
@@ -22,6 +25,7 @@ import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.PhysicalTable;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.model.SemanticModel.Owned;
+import io.staffos.semantic.model.TableFamily;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -69,8 +73,13 @@ public final class SpecCompiler {
         .build();
   }
 
-  static String from(Dataset ds) {
-    StringBuilder sb = new StringBuilder(ds.fromSource() + " " + ds.baseAlias());
+  /**
+   * 底表和全部关联表。底表分段时合并各段，日期参数按出现顺序加入 {@code params}，因此须在其他条件之前调用。
+   *
+   * @param readBy 使用这些表的其余 SQL，据此确定需要的列
+   */
+  static String from(Dataset ds, String readBy, String dialect, List<Object> params) {
+    StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
     for (Dataset.Join j : ds.joins()) {
       sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
           .append(j.table())
@@ -79,7 +88,47 @@ public final class SpecCompiler {
           .append(" ON ")
           .append(j.on());
     }
-    return sb.toString();
+    var base = CaliberTimeline.baseSource(ds, readBy + sb, Dialect.of(dialect));
+    params.addAll(base.params());
+    return base.text() + sb;
+  }
+
+  /** 数据集会从底表读取的列：已发布字段、它们引用的字段、关联键和更新时效的分区列。 */
+  static List<String> baseColumns(DatasetSpec spec) {
+    Set<String> out = new java.util.TreeSet<>();
+    String alias = spec.base().alias();
+    for (FieldSpec f : spec.fields()) {
+      if (omitted(spec, f)) {
+        continue;
+      }
+      List<String> read = new ArrayList<>(List.of(f.key()));
+      if (f.calculated()) {
+        try {
+          read.addAll(CalcSql.render(spec, f, "h2").refs());
+        } catch (CalcExpression.CalcError e) {
+          // 无法转换的计算字段不会发布，由 CalcChecks 说明原因。
+          continue;
+        }
+      }
+      read.stream()
+          .flatMap(k -> spec.field(k).stream())
+          .filter(x -> !x.calculated() && x.alias().equals(alias))
+          .forEach(x -> out.add(x.column()));
+    }
+    spec.joins().forEach(j -> j.keys().forEach(k -> out.add(k.baseColumn())));
+    try {
+      FreshnessRule.parse(spec.freshnessSla())
+          .map(FreshnessRule::column)
+          .ifPresent(c -> out.add(c.toLowerCase(java.util.Locale.ROOT)));
+    } catch (IllegalArgumentException e) {
+      // 格式错误由 SpecValidator 说明。
+    }
+    return List.copyOf(out);
+  }
+
+  /** 隐藏且没有其他用途的字段不发布。 */
+  private static boolean omitted(DatasetSpec spec, FieldSpec f) {
+    return f.hidden() && !f.key().equals(spec.timeField()) && !usedByMetrics(spec, f.key());
   }
 
   /** The semantic dialect for a data source type. */
@@ -104,7 +153,7 @@ public final class SpecCompiler {
     }
     List<DatasetField> fields = new ArrayList<>();
     for (FieldSpec f : spec.fields()) {
-      if (f.hidden() && !f.key().equals(spec.timeField()) && !usedByMetrics(spec, f.key())) {
+      if (omitted(spec, f)) {
         continue;
       }
       String description = f.description().isBlank() ? f.name() : f.name() + "：" + f.description();
@@ -154,7 +203,8 @@ public final class SpecCompiler {
         Objects.requireNonNullElse(spec.timeField(), ""),
         spec.freshnessSla(),
         fields,
-        spec.base().sql());
+        spec.base().sql(),
+        spec.segments().isEmpty() ? null : new TableFamily(spec.segments(), baseColumns(spec)));
   }
 
   /** The join condition, e.g. {@code f.region_code = r.region_code}. */
@@ -267,12 +317,20 @@ public final class SpecCompiler {
       if (alias.equals(previous.base().alias()) && previous.base().customSql()) {
         continue;
       }
-      String table = previous.tableOf(alias).orElseThrow();
-      current
-          .table(previous.dataSource(), table)
-          .filter(t -> MODELED.equals(t.description()))
-          .ifPresent(t -> b.removeTable(t.dataSource(), t.name()));
+      for (String table : tables(previous, alias)) {
+        current
+            .table(previous.dataSource(), table)
+            .filter(t -> MODELED.equals(t.description()))
+            .ifPresent(t -> b.removeTable(t.dataSource(), t.name()));
+      }
     }
+  }
+
+  /** 一个别名对应的物理表；底表分段时有多张。 */
+  private static List<String> tables(DatasetSpec spec, String alias) {
+    return alias.equals(spec.base().alias())
+        ? spec.baseTables()
+        : List.of(spec.tableOf(alias).orElseThrow());
   }
 
   /** Marks physical tables registered by modeling, so YAML-defined ones are never touched. */
@@ -309,6 +367,7 @@ public final class SpecCompiler {
               null,
               CaliberStatus.ACTIVE,
               owner,
+              null,
               null));
     }
     b.putMetric(
@@ -339,37 +398,45 @@ public final class SpecCompiler {
       if (alias.equals(spec.base().alias()) && spec.base().customSql()) {
         continue;
       }
-      String table = spec.tableOf(alias).orElseThrow();
-      if (b.hasTable(spec.dataSource(), table)) {
-        continue;
+      for (String table : tables(spec, alias)) {
+        putTable(b, spec, alias, table, tables, tenant);
       }
-      TableMeta meta =
-          tables.stream().filter(t -> t.name().equalsIgnoreCase(table)).findFirst().orElse(null);
-      if (meta == null) {
-        continue;
-      }
-      Map<String, Integer> sensitivity = new HashMap<>();
-      for (FieldSpec f : spec.fields()) {
-        if (!f.calculated() && f.alias().equals(alias)) {
-          sensitivity.merge(f.column(), f.sensitivity(), Math::max);
-        }
-      }
-      List<PhysicalTable.Column> cols = new ArrayList<>();
-      Set<String> seen = new HashSet<>();
-      for (TableMeta.Column c : meta.columns()) {
-        String name = c.name().toLowerCase(java.util.Locale.ROOT);
-        if (seen.add(name)) {
-          cols.add(
-              new PhysicalTable.Column(
-                  name,
-                  c.dataType(),
-                  sensitivity.getOrDefault(name, 0),
-                  Objects.toString(c.remarks(), "")));
-        }
-      }
-      b.putTable(new PhysicalTable(spec.dataSource(), meta.name(), MODELED, cols, Map.of()))
-          .own(Owned.TABLE, spec.dataSource() + "." + meta.name(), tenant);
     }
+  }
+
+  private static void putTable(
+      SemanticModel.Builder b,
+      DatasetSpec spec,
+      String alias,
+      String table,
+      List<TableMeta> tables,
+      String tenant) {
+    TableMeta meta =
+        tables.stream().filter(t -> t.name().equalsIgnoreCase(table)).findFirst().orElse(null);
+    if (meta == null || b.hasTable(spec.dataSource(), table)) {
+      return;
+    }
+    Map<String, Integer> sensitivity = new HashMap<>();
+    for (FieldSpec f : spec.fields()) {
+      if (!f.calculated() && f.alias().equals(alias)) {
+        sensitivity.merge(f.column(), f.sensitivity(), Math::max);
+      }
+    }
+    List<PhysicalTable.Column> cols = new ArrayList<>();
+    Set<String> seen = new HashSet<>();
+    for (TableMeta.Column c : meta.columns()) {
+      String name = c.name().toLowerCase(java.util.Locale.ROOT);
+      if (seen.add(name)) {
+        cols.add(
+            new PhysicalTable.Column(
+                name,
+                c.dataType(),
+                sensitivity.getOrDefault(name, 0),
+                Objects.toString(c.remarks(), "")));
+      }
+    }
+    b.putTable(new PhysicalTable(spec.dataSource(), meta.name(), MODELED, cols, Map.of()))
+        .own(Owned.TABLE, spec.dataSource() + "." + meta.name(), tenant);
   }
 
   /** Whether a metric of the spec aggregates or filters on the field. */

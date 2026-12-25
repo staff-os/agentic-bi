@@ -1,0 +1,126 @@
+package io.staffos.query.compile;
+
+import io.staffos.query.compile.SemanticCompiler.BoundMetric;
+import io.staffos.query.compile.SemanticCompiler.Branch;
+import io.staffos.query.time.ResolvedTime;
+import io.staffos.query.time.ResolvedTime.Period;
+import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.Enums.JoinType;
+import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.TableFamily;
+import io.staffos.semantic.model.TimePartitionBinding;
+import io.staffos.semantic.service.CaliberText;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+
+/** 一次编译读取哪些表：选择分段底表、拼接关联表，并生成底表和口径切换的提示。 */
+final class BaseTables {
+  private BaseTables() {}
+
+  /** 本期或对比期跨过口径切换日时加入提示，不影响取数。 */
+  static void caliberNotices(
+      SemanticModel model,
+      List<BoundMetric> metrics,
+      @Nullable ResolvedTime time,
+      List<String> warnings) {
+    if (time == null) {
+      return;
+    }
+    List<Period> periods = new ArrayList<>(List.of(time.period()));
+    periods.addAll(time.compare().values());
+    for (BoundMetric m : metrics) {
+      var timeline = CaliberTimeline.analyze(model, m.metric().key(), m.caliber().id(), periods);
+      if (timeline.crossedSwitchBoundary() && !warnings.contains(timeline.notice())) {
+        warnings.add(timeline.notice());
+      }
+    }
+  }
+
+  /**
+   * 检查分段底表能否覆盖每个区间，并返回本次实际读取的底表，写入血缘。没有配置分段的数据集不受影响。
+   *
+   * @return 数据集标识到底表说明
+   */
+  static Map<String, String> read(List<Branch> branches, List<String> warnings) {
+    Map<String, Set<TimePartitionBinding>> used = new LinkedHashMap<>();
+    Map<String, String> out = new LinkedHashMap<>();
+    for (Branch br : branches) {
+      Dataset ds = br.dataset();
+      TableFamily family = ds.family();
+      if (family == null) {
+        continue;
+      }
+      DatasetField time = SemanticCompiler.timeField(ds, br.timeField());
+      List<TimePartitionBinding> read = family.segments();
+      if (CaliberTimeline.switchesOn(ds, time)) {
+        CaliberTimeline.requireCovered(ds, br.period(), br.suffix().isEmpty() ? "查询区间" : "对比期");
+        read = family.overlapping(br.period().start(), br.period().end());
+      } else {
+        String note =
+            "数据集「"
+                + ds.name()
+                + "」的底表按 "
+                + CaliberText.field(ds.timeField(), ds)
+                + " 分段，本次按 "
+                + CaliberText.field(time.key(), ds)
+                + " 筛选，只统计 "
+                + CaliberText.field(ds.timeField(), ds)
+                + " 在分段日期内且不为空的记录";
+        if (!warnings.contains(note)) {
+          warnings.add(note);
+        }
+      }
+      used.computeIfAbsent(ds.key(), k -> new LinkedHashSet<>()).addAll(read);
+    }
+    for (Branch br : branches) {
+      Dataset ds = br.dataset();
+      TableFamily family = ds.family();
+      Set<TimePartitionBinding> read = used.get(ds.key());
+      if (family == null || read == null || out.containsKey(ds.key())) {
+        continue;
+      }
+      List<TimePartitionBinding> ordered =
+          family.segments().stream().filter(read::contains).toList();
+      out.put(ds.key(), TableFamily.describe(ordered));
+      if (ordered.size() > 1) {
+        String days =
+            ordered.stream()
+                .skip(1)
+                .map(b -> String.valueOf(b.effectiveFrom()))
+                .collect(Collectors.joining("、"));
+        warnings.add(
+            "数据集「" + ds.name() + "」的底表在 " + days + " 切换，本次按日期读取了 " + ordered.size() + " 段底表");
+      }
+    }
+    return out;
+  }
+
+  /**
+   * @param period 选择分段底表的日期范围；为空时读取全部分段
+   * @param readBy 使用底表列的其余 SQL，分段合并时只取其中出现的列
+   */
+  static Sql from(
+      Dataset ds, Set<String> aliases, @Nullable Period period, String readBy, Dialect dialect) {
+    StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
+    for (Dataset.Join j : ds.joins()) {
+      if (aliases.contains(j.alias())) {
+        sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+            .append(j.table())
+            .append(' ')
+            .append(j.alias())
+            .append(" ON ")
+            .append(j.on());
+      }
+    }
+    Set<String> columns = CaliberTimeline.columnsRead(ds, readBy + sb);
+    return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect)
+        .add(sb.toString());
+  }
+}

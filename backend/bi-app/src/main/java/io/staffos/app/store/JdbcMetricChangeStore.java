@@ -29,7 +29,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
   private static final String CHANGE =
       "caliber_id, metric_key, version, dataset, definition, reason, status, proposed_by,"
           + " proposed_at, submitted_at, reviewed_by, reviewed_at, review_comment, replay,"
-          + " updated_at, tenant";
+          + " updated_at, tenant, replaced_caliber";
   private static final String DEFINITION =
       "metric_key, name, synonyms, description, domain, unit, format, polarity, owner, active,"
           + " created_by, created_at, metric_type, tenant";
@@ -74,7 +74,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
             "INSERT INTO metric_caliber_change ("
                 + CHANGE
                 + ")"
-                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .params(
             c.caliberId(),
             c.metric(),
@@ -91,7 +91,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
             c.reviewComment(),
             replay(c.replay()),
             Timestamp.from(c.updatedAt()),
-            c.tenant())
+            c.tenant(),
+            c.replaces())
         .update();
   }
 
@@ -100,7 +101,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
     return jdbc.sql(
                 "UPDATE metric_caliber_change SET definition = ?, reason = ?, status = ?,"
                     + " submitted_at = ?, reviewed_by = ?, reviewed_at = ?, review_comment = ?,"
-                    + " replay = ?, updated_at = ? WHERE caliber_id = ? AND updated_at = ?")
+                    + " replay = ?, updated_at = ?, replaced_caliber = ? WHERE caliber_id = ? AND updated_at = ?")
             .params(
                 json.writeValueAsString(c.definition()),
                 c.reason(),
@@ -111,6 +112,7 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
                 c.reviewComment(),
                 replay(c.replay()),
                 Timestamp.from(c.updatedAt()),
+                c.replaces(),
                 c.caliberId(),
                 Timestamp.from(expected))
             .update()
@@ -226,7 +228,8 @@ public class JdbcMetricChangeStore implements MetricChangeStore {
         rs.getString(13),
         replay == null ? null : json.readValue(replay, Replay.class),
         rs.getTimestamp(15).toInstant(),
-        rs.getString(16));
+        rs.getString(16),
+        rs.getString(17));
   }
 
   private CompositeDefinition definitionRow(ResultSet rs, int row) throws SQLException {

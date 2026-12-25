@@ -8,6 +8,7 @@ import io.staffos.modeling.DatasetSpec.TableRef;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.TableFamily;
 import java.util.ArrayList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -76,6 +77,7 @@ final class CodeManaged {
               m.format(),
               m.polarity()));
     }
+    TableFamily family = ds.family();
     return new DatasetSpec(
         ds.key(),
         ds.name(),
@@ -89,7 +91,8 @@ final class CodeManaged {
         ds.timeField(),
         fields,
         List.of(),
-        metrics);
+        metrics,
+        family == null ? List.of() : family.segments());
   }
 
   private static DatasetSpec.@Nullable AggSpec agg(

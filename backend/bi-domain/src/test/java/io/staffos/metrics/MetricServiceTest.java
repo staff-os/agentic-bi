@@ -454,6 +454,7 @@ class MetricServiceTest {
             null,
             null,
             java.time.Instant.EPOCH,
+            null,
             null));
     f.store.insert(
         new CaliberChange(
@@ -472,6 +473,7 @@ class MetricServiceTest {
             null,
             null,
             java.time.Instant.EPOCH,
+            null,
             null));
     f.store.savePointer(
         new DefaultPointer(

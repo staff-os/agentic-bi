@@ -5,4 +5,9 @@ public final class StarRocksQueryDialect extends QueryDialect {
   public StarRocksQueryDialect() {
     super("DOUBLE");
   }
+
+  @Override
+  protected String quote(String name) {
+    return "`" + name + "`";
+  }
 }

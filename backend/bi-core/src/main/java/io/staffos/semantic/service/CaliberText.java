@@ -8,6 +8,7 @@ import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +100,11 @@ public final class CaliberText {
     }
     if (before.additivity() != after.additivity()) {
       out.add("可加性：" + additivity(before.additivity()) + " → " + additivity(after.additivity()));
+    }
+    LocalDate from = after.effectiveFrom();
+    if (out.isEmpty() && from != null && !from.equals(before.effectiveFrom())) {
+      LocalDate old = before.effectiveFrom();
+      out.add("计算方式不变，口径生效日期：" + (old == null ? "未记录" : old) + " → " + from);
     }
     if (out.isEmpty()) {
       out.add("没有变化");

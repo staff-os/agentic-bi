@@ -3,6 +3,7 @@ package io.staffos.modeling;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.JoinSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
+import io.staffos.semantic.model.TableFamily;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -26,6 +27,15 @@ final class Changes {
     }
     if (!Objects.equals(before.timeField(), after.timeField())) {
       out.add("~ 主时间字段：" + before.timeField() + " → " + after.timeField());
+    }
+    if (!new TableFamily(before.segments(), List.of())
+        .equals(new TableFamily(after.segments(), List.of()))) {
+      out.add(
+          after.segments().isEmpty()
+              ? "- 按日期切换底表，改为只读取 " + after.base().table()
+              : (before.segments().isEmpty() ? "+" : "~")
+                  + " 按日期切换底表："
+                  + TableFamily.describe(new TableFamily(after.segments(), List.of()).segments()));
     }
     for (JoinSpec j : after.joins()) {
       Optional<JoinSpec> old =

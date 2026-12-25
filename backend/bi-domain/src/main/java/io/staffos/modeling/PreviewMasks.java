@@ -63,7 +63,7 @@ public final class PreviewMasks {
         continue;
       }
       Set<String> aliases = new HashSet<>();
-      if (!ds.customSql() && ds.baseTable().equalsIgnoreCase(table)) {
+      if (ds.readsBase(table)) {
         aliases.add(ds.baseAlias());
       }
       for (Dataset.Join j : ds.joins()) {

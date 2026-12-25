@@ -40,7 +40,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -303,6 +302,7 @@ public final class ModelingService {
             FieldInference.timeField(inferred.fields()),
             inferred.fields(),
             inferred.dimensions(),
+            List.of(),
             List.of());
     Instant now = clock.instant();
     DatasetRecord r =
@@ -444,17 +444,15 @@ public final class ModelingService {
     DataSourceRecord source = sourceOf(tenant, key, draft);
     DataSourceType type = SqlDatasets.modelable(source);
     TableMeta sqlBase = SqlDatasets.inspectBase(dataSources, tenant, source, draft);
+    List<TableMeta> tables = dataSources.tables(tenant, source.key());
     List<Issue> structural =
-        SpecValidator.validate(
-                draft,
-                null,
-                semantics.forTenant(tenant),
-                type,
-                dataSources.tables(tenant, source.key()),
-                sqlBase)
+        SpecValidator.validate(draft, null, semantics.forTenant(tenant), type, tables, sqlBase)
             .stream()
             .filter(i ->
-                i.blocking() && (i.target().startsWith("join:") || i.target().startsWith("field:")))
+                i.blocking()
+                    && (i.target().startsWith("join:")
+                        || i.target().startsWith("field:")
+                        || i.target().equals(SegmentChecks.TARGET)))
             .toList();
     if (!structural.isEmpty()) {
       throw issues("草稿中有错误，修正后才能预览", structural);
@@ -486,23 +484,18 @@ public final class ModelingService {
 
   private TablePreview rows(
       String tenant, String source, Dataset ds, List<DatasetField> shown, Scope scope) {
-    StringJoiner select = new StringJoiner(", ");
     Map<String, MaskPattern> masks = permissions.masks(ds, scope);
     Map<String, MaskPattern> masked = new HashMap<>();
     for (DatasetField f : shown) {
-      select.add(f.expr() + " AS " + f.key());
       if (f.sensitivity() > scope.clearance()) {
         masked.put(f.key(), masks.getOrDefault(f.key(), MaskPattern.FULL));
       }
     }
-    StringBuilder sql =
-        new StringBuilder("SELECT ").append(select).append(" FROM ").append(SpecCompiler.from(ds));
-    List<Object> params = new ArrayList<>();
-    String where = rowFilter(ds, scope, params);
-    if (!where.isEmpty()) {
-      sql.append(" WHERE ").append(where);
-    }
-    return dataSources.select(tenant, source, sql.toString(), params, masked);
+    List<Object> filter = new ArrayList<>();
+    String where = rowFilter(ds, scope, filter);
+    String dialect = SpecCompiler.dialect(dataSources.get(tenant, source).type());
+    RowSql.Preview sql = RowSql.preview(ds, shown, where, filter, dialect);
+    return dataSources.select(tenant, source, sql.text(), sql.params(), masked);
   }
 
   /** Computes one metric of the (unsaved) draft by day for the last 7 days. */
@@ -526,6 +519,7 @@ public final class ModelingService {
                 i.target().equals("metric:" + m.key())
                     || i.target().startsWith("field:")
                     || i.target().startsWith("join:")
+                    || i.target().equals(SegmentChecks.TARGET)
                     || i.target().equals("dataset"))
             .toList();
     if (!blocking.isEmpty()) {
@@ -592,6 +586,7 @@ public final class ModelingService {
         JoinCheck c = checkJoin(tenant, key, draft, j);
         checks.put(j.alias(), c);
         PublishChecks.joinIssues(j, c, issues);
+        SegmentChecks.joins(dataSources, tenant, source, draft, j, issues);
       }
     }
     if (issues.stream().noneMatch(Issue::blocking)) {
@@ -747,6 +742,15 @@ public final class ModelingService {
     var tables = dataSources.tables(scope.tenant(), r.draft().dataSource());
     return SpecCompiler.candidate(
         current, r.draft(), r.published(), type, tables, r.tenant(), scope.userId(), clock);
+  }
+
+  /** 草稿中的分段底表尚未通过校验时，不得读取数据。 */
+  void requireSegments(String tenant, DatasetSpec draft, DataSourceRecord source) {
+    SegmentChecks.require(
+        draft,
+        semantics.forTenant(tenant),
+        SqlDatasets.modelable(source),
+        dataSources.tables(tenant, source.key()));
   }
 
   String rowFilter(Dataset ds, Scope scope, List<Object> params) {

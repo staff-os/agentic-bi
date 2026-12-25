@@ -33,6 +33,7 @@ public final class DemoWarehouse {
   };
   static final String[] CATEGORIES = {"服饰", "数码", "食品"};
   static final int DAYS = 120;
+  static final int ARCHIVED_DAYS = 30;
   static final double BASE = 200_000;
 
   private DemoWarehouse() {}
@@ -44,6 +45,7 @@ public final class DemoWarehouse {
     jdbc.execute("DROP TABLE IF EXISTS fct_inventory_di");
     jdbc.execute("DROP TABLE IF EXISTS dim_region");
     jdbc.execute("DROP TABLE IF EXISTS fct_traffic_di");
+    jdbc.execute("DROP TABLE IF EXISTS fct_traffic_his_di");
     jdbc.execute("DROP TABLE IF EXISTS dim_channel_group");
     jdbc.execute(
         "CREATE TABLE dim_region (region_code VARCHAR(8) PRIMARY KEY, province VARCHAR(32), area VARCHAR(32))");
@@ -65,26 +67,17 @@ public final class DemoWarehouse {
   }
 
   /**
-   * Two tables the YAML model does not cover, for modeling them in the UI: a traffic fact table
-   * with column comments (one column holds phone numbers) and a channel lookup whose key repeats.
+   * Tables the YAML model does not cover, for modeling them in the UI: a traffic fact table with
+   * column comments (one column holds phone numbers), the archive of the days before it, and a
+   * channel lookup whose key repeats.
    */
   static void loadModelingDemo(JdbcTemplate jdbc, LocalDate anchor) {
-    jdbc.execute(
-        "CREATE TABLE fct_traffic_di (dt DATE, region_code VARCHAR(8), channel VARCHAR(16),"
-            + " page_view BIGINT, visitor_cnt INT, bounce_cnt INT, visitor_phone VARCHAR(16))");
-    jdbc.execute("COMMENT ON TABLE fct_traffic_di IS '流量渠道日汇总事实表'");
-    String[][] comments = {
-      {"dt", "统计日期"},
-      {"region_code", "省份编码"},
-      {"channel", "渠道"},
-      {"page_view", "浏览量"},
-      {"visitor_cnt", "访客数"},
-      {"bounce_cnt", "跳出访客数"},
-      {"visitor_phone", "最近访客手机号"},
-    };
-    for (String[] c : comments) {
-      jdbc.execute("COMMENT ON COLUMN fct_traffic_di." + c[0] + " IS '" + c[1] + "'");
-    }
+    traffic(jdbc, "fct_traffic_di", "流量渠道日汇总事实表", trafficRows(anchor, DAYS, 1));
+    traffic(
+        jdbc,
+        "fct_traffic_his_di",
+        "流量渠道日汇总历史归档（用于演示按日期切换底表）",
+        trafficRows(anchor, DAYS + ARCHIVED_DAYS, DAYS + 1));
     jdbc.execute("CREATE TABLE dim_channel_group (channel VARCHAR(16), channel_group VARCHAR(16))");
     jdbc.execute("COMMENT ON TABLE dim_channel_group IS '渠道分组（直播重复出现，用于演示关联检查）'");
     jdbc.batchUpdate(
@@ -95,8 +88,35 @@ public final class DemoWarehouse {
             new Object[] {"搜索", "货架"},
             new Object[] {"推荐", "货架"},
             new Object[] {"线下", "门店"}));
+  }
+
+  private static void traffic(
+      JdbcTemplate jdbc, String table, String remarks, List<Object[]> rows) {
+    jdbc.execute(
+        "CREATE TABLE "
+            + table
+            + " (dt DATE, region_code VARCHAR(8), channel VARCHAR(16),"
+            + " page_view BIGINT, visitor_cnt INT, bounce_cnt INT, visitor_phone VARCHAR(16))");
+    jdbc.execute("COMMENT ON TABLE " + table + " IS '" + remarks + "'");
+    String[][] comments = {
+      {"dt", "统计日期"},
+      {"region_code", "省份编码"},
+      {"channel", "渠道"},
+      {"page_view", "浏览量"},
+      {"visitor_cnt", "访客数"},
+      {"bounce_cnt", "跳出访客数"},
+      {"visitor_phone", "最近访客手机号"},
+    };
+    for (String[] c : comments) {
+      jdbc.execute("COMMENT ON COLUMN " + table + "." + c[0] + " IS '" + c[1] + "'");
+    }
+    jdbc.batchUpdate("INSERT INTO " + table + " VALUES (?, ?, ?, ?, ?, ?, ?)", rows);
+  }
+
+  /** Traffic from {@code first} days before the anchor to {@code last} days before it. */
+  private static List<Object[]> trafficRows(LocalDate anchor, int first, int last) {
     List<Object[]> rows = new ArrayList<>();
-    for (int d = DAYS; d >= 1; d--) {
+    for (int d = first; d >= last; d--) {
       LocalDate day = anchor.minusDays(d);
       double weekday = day.getDayOfWeek().getValue() >= 6 ? 1.3 : 1.0;
       for (String[] p : PROVINCES) {
@@ -124,7 +144,7 @@ public final class DemoWarehouse {
         }
       }
     }
-    jdbc.batchUpdate("INSERT INTO fct_traffic_di VALUES (?, ?, ?, ?, ?, ?, ?)", rows);
+    return rows;
   }
 
   /** The Monday of the last complete week before the anchor. */

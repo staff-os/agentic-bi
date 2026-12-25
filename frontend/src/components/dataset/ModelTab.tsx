@@ -21,6 +21,7 @@ import type { Column, TableSummary } from '../../lib/datasource'
 import { BiSelect } from '../ui'
 import { ModelingAdvice } from './ModelingAdvice'
 import type { EditorContext } from './DatasetEditor'
+import { SegmentsPanel } from './SegmentsPanel'
 import { CompactTableTreePicker } from './TableTreePicker'
 
 /** Star layout: the fact table (or custom SQL) on the left, lookups stacked on the right. */
@@ -43,6 +44,7 @@ function StarDiagram({ ctx }: { ctx: EditorContext }) {
       </text>
       <text x="20" y={mid + 14} className="node-sub">
         主表 {draft.base.alias}
+        {draft.segments?.length ? ` · 按日期切换 ${draft.segments.length} 段` : ''}
       </text>
       {draft.joins.map((j, i) => {
         const y = 8 + i * rowH + rowH / 2 - 4
@@ -210,7 +212,7 @@ export function ModelTab({ ctx }: { ctx: EditorContext }) {
         <ModelingAdvice ctx={ctx} clearChecks={() => setChecks({})} />
       )}
       <StarDiagram ctx={ctx} />
-      {isSqlBase(draft.base) && <SqlBasePanel ctx={ctx} />}
+      {isSqlBase(draft.base) ? <SqlBasePanel ctx={ctx} /> : <SegmentsPanel ctx={ctx} />}
       <h3>关联表</h3>
       <p className="muted">
         维表以多对一方式关联到主表，用来补充维度（如省份 →

@@ -13,6 +13,7 @@ import io.staffos.semantic.service.SemanticRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -163,6 +164,7 @@ public class MetricGovernance {
   }
 
   public void register(Scope scope, CaliberChange c, @Nullable MetricPolicy plan) {
+    requireStarted(c, plan == null ? null : plan.effectiveAt());
     if (plan == null) {
       return;
     }
@@ -191,6 +193,18 @@ public class MetricGovernance {
             scope.tenant(),
             json.writeValueAsString(new Approval(scope.tenant(), plan, List.of(), false)))
         .update();
+  }
+
+  /** 计划生效时间决定何时切换当前口径，不能早于口径生效日期，否则切换后的结果与标注的日期不符。 */
+  private void requireStarted(CaliberChange c, @Nullable Instant plannedAt) {
+    LocalDate from = c.definition().effectiveFrom();
+    Instant at = plannedAt == null ? clock.instant() : plannedAt;
+    if (from != null && from.isAfter(LocalDate.ofInstant(at, clock.getZone()))) {
+      throw invalid(
+          plannedAt == null
+              ? "口径生效日期 " + from + " 还没有到，请在「审批与生效时间」中设置不早于这一天的计划生效时间"
+              : "计划生效时间不能早于口径生效日期 " + from);
+    }
   }
 
   private Optional<Approval> load(String id) {

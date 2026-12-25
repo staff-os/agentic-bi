@@ -90,7 +90,8 @@ class SqlDatasetServiceTest {
                     Additivity.ADDITIVE,
                     "次",
                     "number",
-                    Polarity.HIGHER_BETTER)));
+                    Polarity.HIGHER_BETTER)),
+            List.of());
 
     DatasetRecord saved =
         fx.service.save(
@@ -153,7 +154,8 @@ class SqlDatasetServiceTest {
             saved.draft().timeField(),
             saved.draft().fields(),
             saved.draft().dimensions(),
-            saved.draft().metrics());
+            saved.draft().metrics(),
+            List.of());
     assertThatThrownBy(() ->
             fx.service.save(
                 ModelingFixture.TENANT, "sam", "sql_traffic", brokenSql, pub.record().version()))

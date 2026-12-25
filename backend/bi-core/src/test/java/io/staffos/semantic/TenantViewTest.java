@@ -76,6 +76,7 @@ class TenantViewTest {
                 trade.timeField(),
                 trade.freshnessSla(),
                 fields,
+                null,
                 null))
         .own(Owned.DATASET, "our_ds", "ours")
         .putCaliber(
@@ -94,6 +95,7 @@ class TenantViewTest {
                 null,
                 null,
                 c.status(),
+                null,
                 null,
                 null))
         .putMetric(metric(gmv, "our_gmv", "我们的成交额", "our_gmv@v1", List.of()))

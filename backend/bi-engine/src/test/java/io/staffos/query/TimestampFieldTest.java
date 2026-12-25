@@ -62,7 +62,8 @@ class TimestampFieldTest {
               d.timeField(),
               d.freshnessSla(),
               fields,
-              d.baseSql()));
+              d.baseSql(),
+              null));
     }
     return b.build();
   }

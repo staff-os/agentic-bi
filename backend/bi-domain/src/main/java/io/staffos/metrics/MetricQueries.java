@@ -14,6 +14,8 @@ import io.staffos.metrics.MetricViews.MetricDetail;
 import io.staffos.metrics.MetricViews.MetricEntry;
 import io.staffos.metrics.MetricViews.MetricLineage;
 import io.staffos.metrics.MetricViews.MetricUse;
+import io.staffos.query.compile.CaliberTimeline;
+import io.staffos.query.compile.CaliberTimeline.CaliberSegment;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
@@ -26,6 +28,7 @@ import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.MetricExpression;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.TableFamily;
 import io.staffos.semantic.model.VerifiedQuery;
 import io.staffos.semantic.service.CaliberText;
 import io.staffos.semantic.service.DependentAssetProvider;
@@ -364,6 +367,7 @@ public final class MetricQueries {
     calibers.sort(Comparator.comparingInt(MetricCaliber::version));
     List<CaliberVersion> out = new ArrayList<>();
     MetricCaliber previous = null;
+    List<CaliberSegment> timeline = CaliberTimeline.timeline(m, metric.key());
     for (MetricCaliber c : calibers) {
       CaliberChange s = stored.get(c.id());
       String approver = elsewhere.contains(c.id()) ? null : c.approver();
@@ -388,12 +392,33 @@ public final class MetricQueries {
               s == null ? approver : s.reviewedBy(),
               s == null ? null : s.reviewedAt(),
               s == null ? null : s.reviewComment(),
-              s == null ? null : s.replay()));
+              s == null ? null : s.replay(),
+              pending ? draftApplies(c, current) : applies(c, timeline)));
       if (!pending) {
         previous = c;
       }
     }
     return out;
+  }
+
+  private static String applies(MetricCaliber c, List<CaliberSegment> timeline) {
+    CaliberSegment s =
+        timeline.stream().filter(x -> x.caliberId().equals(c.id())).findFirst().orElse(null);
+    if (s == null) {
+      return "不再适用";
+    }
+    boolean unknown = s.effectiveFrom() == null && c.effectiveFrom() == null && c.version() > 1;
+    if (unknown) {
+      return s.effectiveTo() == null ? "未记录生效日期" : "至 " + s.effectiveTo() + "（未记录开始日期）";
+    }
+    return TableFamily.dates(s.effectiveFrom(), s.effectiveTo());
+  }
+
+  private static String draftApplies(MetricCaliber c, @Nullable MetricCaliber current) {
+    if (c.effectiveFrom() != null) {
+      return TableFamily.dates(c.effectiveFrom(), null);
+    }
+    return current == null ? "全部日期" : "批准生效当天起";
   }
 
   private static CaliberStatus draft(CaliberChange c) {

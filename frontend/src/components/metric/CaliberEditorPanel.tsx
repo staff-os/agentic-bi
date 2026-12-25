@@ -39,7 +39,9 @@ export function CaliberEditorPanel({
   onClose: () => void
 }) {
   const editor = detail.editor
-  const base = draft?.definition ?? detail.current?.definition
+  // 新草稿沿用当前口径的计算方式，但不沿用它的生效日期。
+  const base =
+    draft?.definition ?? (detail.current && { ...detail.current.definition, effectiveFrom: null })
   const [form, setForm] = useState<CaliberForm>(() =>
     toForm(base ?? { filters: [], timeField: '', additivity: 'ADDITIVE' }, draft?.reason ?? ''),
   )
@@ -219,6 +221,20 @@ export function CaliberEditorPanel({
             </div>
           </>
         )}
+        <div className="field">
+          <label htmlFor="ce-effective">口径生效日期（选填）</label>
+          <input
+            id="ce-effective"
+            type="date"
+            aria-describedby="ce-effective-hint"
+            value={form.effectiveFrom}
+            onChange={(e) => set({ effectiveFrom: e.target.value })}
+          />
+          <span id="ce-effective-hint" className="muted small">
+            新口径从哪个业务日期起适用，{detail.current ? '留空取批准生效当天' : '留空适用全部日期'}
+            。查询跨过这一天时提示口径变化，不改变取数：批准后所有日期都按新口径计算。平台何时切换口径由「计划生效时间」决定。
+          </span>
+        </div>
         <div className="field">
           <label htmlFor="ce-reason">变更原因（必填）</label>
           <textarea

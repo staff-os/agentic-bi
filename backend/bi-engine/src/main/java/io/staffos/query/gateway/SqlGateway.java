@@ -423,7 +423,7 @@ public final class SqlGateway {
           model.datasets().stream()
               .filter(d -> d.dataSource().equals(dataSource))
               .filter(d ->
-                  d.baseTable().equalsIgnoreCase(table.name())
+                  d.readsBase(table.name())
                       || d.joins().stream().anyMatch(j -> j.table().equalsIgnoreCase(table.name())))
               .anyMatch(d ->
                   io.staffos.semantic.service.SemanticSearch.visible(model, d.domain(), scope));
