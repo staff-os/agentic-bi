@@ -257,7 +257,8 @@ public final class AutoModeler {
         time,
         next.fields(),
         next.dimensions(),
-        metrics);
+        metrics,
+        next.segments());
   }
 
   /** 采用后每张表被关联几次；同一张表关联多次时，字段名要带上角色。 */

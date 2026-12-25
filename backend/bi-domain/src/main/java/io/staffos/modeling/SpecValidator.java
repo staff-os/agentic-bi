@@ -95,6 +95,7 @@ public final class SpecValidator {
     freshness(spec, byAlias.get(spec.base().alias()), type, out);
     joins(spec, byAlias, out);
     fields(spec, model, byAlias, out);
+    SegmentChecks.check(spec, model, type, tables, out);
     names(spec, type, out);
     CalcChecks.check(spec, previous, SpecCompiler.dialect(type), out);
     dimensions(spec, previous, model, out);

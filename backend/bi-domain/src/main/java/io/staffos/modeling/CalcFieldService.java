@@ -71,14 +71,17 @@ public final class CalcFieldService {
     if (sensitivity > scope.clearance()) {
       return new CalcCheck(r.type().label(), sensitivity, List.of(), true, own);
     }
+    List<Object> filter = new ArrayList<>();
+    String where = where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, filter);
     List<Object> params = new ArrayList<>();
     String sql =
         "SELECT DISTINCT "
             + r.sql()
             + " AS v FROM "
-            + SpecCompiler.from(c.dataset())
-            + where(c.dataset(), "(" + r.sql() + ") IS NOT NULL", scope, params)
+            + SpecCompiler.from(c.dataset(), where, c.dialect(), params)
+            + where
             + CalcRenderer.of(c.dialect()).limit(SAMPLES);
+    params.addAll(filter);
     TablePreview p = dataSources.select(tenant, c.source().key(), sql, params, Map.of(), SAMPLES);
     List<String> samples = p.rows().stream().map(row -> text(row.get(0))).toList();
     return new CalcCheck(r.type().label(), sensitivity, samples, false, own);
@@ -93,16 +96,19 @@ public final class CalcFieldService {
     }
     CalcSql.Rendered r = render(c, field);
     int sensitivity = Math.max(field.sensitivity(), r.sensitivity());
+    List<Object> filter = new ArrayList<>();
+    String where = where(c.dataset(), "", scope, filter);
     List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + r.sql()
             + " AS g, COUNT(*) AS n FROM "
-            + SpecCompiler.from(c.dataset())
-            + where(c.dataset(), "", scope, params)
+            + SpecCompiler.from(c.dataset(), r.sql() + where, c.dialect(), params)
+            + where
             + " GROUP BY "
             + r.sql()
             + " ORDER BY n DESC";
+    params.addAll(filter);
     Map<String, MaskPattern> masked =
         sensitivity > scope.clearance() ? Map.of("g", MaskPattern.FULL) : Map.of();
     TablePreview p =
@@ -119,8 +125,9 @@ public final class CalcFieldService {
     if (field.calculated()) {
       return values(tenant, key, draft, field, limit);
     }
-    if (draft.base().customSql() && field.alias().equals(draft.base().alias())) {
-      return sqlBaseValues(tenant, key, draft, field, limit);
+    boolean onBase = field.alias().equals(draft.base().alias());
+    if (onBase && (draft.base().customSql() || !draft.segments().isEmpty())) {
+      return baseValues(tenant, key, draft, field, limit);
     }
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String table =
@@ -132,24 +139,28 @@ public final class CalcFieldService {
     return dataSources.distinctValues(tenant, source.key(), table, field.column(), limit);
   }
 
-  private List<ValueCount> sqlBaseValues(
+  /** 自定义 SQL 或分段底表的取值，不能只读取单张主表。 */
+  private List<ValueCount> baseValues(
       String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
-    Dataset ds = SpecCompiler.dataset(draft, dialect);
+    DatasetSpec spec = draft.withField(field.shown());
+    modeling.requireSegments(tenant, spec, source);
+    Dataset ds = SpecCompiler.dataset(spec, dialect);
     String expr = field.alias() + "." + field.column();
+    List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + expr
             + " AS v, COUNT(*) AS n FROM "
-            + SpecCompiler.from(ds)
+            + SpecCompiler.from(ds, expr, dialect, params)
             + " WHERE "
             + expr
             + " IS NOT NULL GROUP BY "
             + expr
             + " ORDER BY n DESC"
             + CalcRenderer.of(dialect).limit(limit);
-    TablePreview p = dataSources.select(tenant, source.key(), sql, List.of(), Map.of(), limit);
+    TablePreview p = dataSources.select(tenant, source.key(), sql, params, Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
         .toList();
@@ -159,18 +170,19 @@ public final class CalcFieldService {
       String tenant, String key, DatasetSpec draft, FieldSpec field, int limit) {
     Context c = context(tenant, key, draft, field);
     CalcSql.Rendered r = render(c, field);
+    List<Object> params = new ArrayList<>();
     String sql =
         "SELECT "
             + r.sql()
             + " AS v, COUNT(*) AS n FROM "
-            + SpecCompiler.from(c.dataset())
+            + SpecCompiler.from(c.dataset(), r.sql(), c.dialect(), params)
             + " WHERE ("
             + r.sql()
             + ") IS NOT NULL GROUP BY "
             + r.sql()
             + " ORDER BY n DESC"
             + CalcRenderer.of(c.dialect()).limit(limit);
-    TablePreview p = dataSources.select(tenant, c.source().key(), sql, List.of(), Map.of(), limit);
+    TablePreview p = dataSources.select(tenant, c.source().key(), sql, params, Map.of(), limit);
     return p.rows().stream()
         .map(row -> new ValueCount(text(row.get(0)), count(row.get(1))))
         .toList();
@@ -190,8 +202,10 @@ public final class CalcFieldService {
     DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
     String dialect = SpecCompiler.dialect(SqlDatasets.modelable(source));
     DatasetSpec spec = draft.withField(field);
+    DatasetSpec reading = draft.withField(field.shown());
+    modeling.requireSegments(tenant, reading, source);
     DatasetSpec previous = modeling.find(tenant, key).map(DatasetRecord::published).orElse(null);
-    return new Context(source, dialect, spec, previous, SpecCompiler.dataset(spec, dialect));
+    return new Context(source, dialect, spec, previous, SpecCompiler.dataset(reading, dialect));
   }
 
   private static CalcSql.Rendered render(Context c, FieldSpec field) {

@@ -121,6 +121,14 @@ export interface MetricSpec {
   polarity: Polarity
 }
 
+/** 按日期切换底表的一段：起止日期都含当天，留空表示不限。 */
+export interface TableSegment {
+  targetTable: string
+  effectiveFrom: string | null
+  effectiveTo: string | null
+  label: string | null
+}
+
 export interface DatasetSpec {
   key: string
   name: string
@@ -135,6 +143,8 @@ export interface DatasetSpec {
   fields: FieldSpec[]
   dimensions: DimensionSpec[]
   metrics: MetricSpec[]
+  /** 按日期切换的底表，从早到晚；空数组表示只读取主表。 */
+  segments?: TableSegment[]
 }
 
 export interface DatasetSummary {
@@ -338,7 +348,7 @@ export function issuesFor(issues: Issue[], target: string): Issue[] {
 
 /** The editor tab an issue belongs to. */
 export function tabOf(issue: Issue): 'model' | 'fields' | 'metrics' | 'freshness' {
-  if (issue.target.startsWith('join:')) return 'model'
+  if (issue.target.startsWith('join:') || issue.target === 'segments') return 'model'
   if (issue.target.startsWith('metric:')) return 'metrics'
   if (issue.target === 'freshness') return 'freshness'
   return 'fields'
@@ -576,4 +586,112 @@ export const CARDINALITY_LABEL: Record<Cardinality, string> = {
 /** True when two drafts differ (what the editor uses for "unsaved changes"). */
 export function changed(a: DatasetSpec, b: DatasetSpec): boolean {
   return JSON.stringify(a) !== JSON.stringify(b)
+}
+
+// ---------------------------------------------------------------- 按日期切换底表
+
+/** 与后端 SegmentChecks.MAX_SEGMENTS 一致。 */
+export const MAX_SEGMENTS = 20
+
+/** {@code day} 前后若干天的日期，按日历计算，不受时区影响。 */
+export function shiftDay(day: string, days: number): string {
+  const d = new Date(`${day}T00:00:00Z`)
+  if (Number.isNaN(d.getTime())) return day
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** 开始分段时的两行：旧表待选择，主表作为当前这一段。 */
+export function startSegments(d: DatasetSpec): DatasetSpec {
+  const blank = { effectiveFrom: null, effectiveTo: null, label: null }
+  return {
+    ...d,
+    segments: [
+      { ...blank, targetTable: '' },
+      { ...blank, targetTable: d.base.table },
+    ],
+  }
+}
+
+/** 在最后追加一段，从上一段的次日开始。 */
+export function addSegment(d: DatasetSpec): DatasetSpec {
+  const list = d.segments ?? []
+  const end = list.at(-1)?.effectiveTo ?? null
+  return {
+    ...d,
+    segments: [
+      ...list,
+      {
+        targetTable: '',
+        effectiveFrom: end && shiftDay(end, 1),
+        effectiveTo: null,
+        label: null,
+      },
+    ],
+  }
+}
+
+/** 少于两段就不再切换，恢复为只读取主表。 */
+export function removeSegment(d: DatasetSpec, index: number): DatasetSpec {
+  const list = (d.segments ?? []).filter((_, i) => i !== index)
+  return { ...d, segments: list.length < 2 ? [] : list }
+}
+
+/**
+ * 修改一段。改起止日期时，相邻一段的日期若为空或原本与它相接，就一起调整，保持首尾相接；已经另外填写的日期不动。
+ */
+export function updateSegment(
+  d: DatasetSpec,
+  index: number,
+  patch: Partial<TableSegment>,
+): DatasetSpec {
+  const list = [...(d.segments ?? [])]
+  const old = list[index]
+  if (!old) return d
+  list[index] = { ...old, ...patch }
+  const before = list[index - 1]
+  const from = patch.effectiveFrom
+  if (before && from) {
+    const linked = old.effectiveFrom && before.effectiveTo === shiftDay(old.effectiveFrom, -1)
+    if (!before.effectiveTo || linked) {
+      list[index - 1] = { ...before, effectiveTo: shiftDay(from, -1) }
+    }
+  }
+  const after = list[index + 1]
+  const to = patch.effectiveTo
+  if (after && to) {
+    const linked = old.effectiveTo && after.effectiveFrom === shiftDay(old.effectiveTo, 1)
+    if (!after.effectiveFrom || linked) {
+      list[index + 1] = { ...after, effectiveFrom: shiftDay(to, 1) }
+    }
+  }
+  return { ...d, segments: list }
+}
+
+/** 编辑时即可发现的分段问题；列和类型由服务端检查。 */
+export function segmentProblems(d: DatasetSpec): string[] {
+  const list = d.segments ?? []
+  if (list.length === 0) return []
+  if (list.some((s) => !s.targetTable)) return ['请为每一段选择底表']
+  const out: string[] = []
+  if (!list.some((s) => s.targetTable.toLowerCase() === d.base.table.toLowerCase())) {
+    out.push(`主表 ${d.base.table} 须是其中一段`)
+  }
+  if (list.some((s) => s.effectiveFrom && s.effectiveTo && s.effectiveFrom > s.effectiveTo)) {
+    return [...out, '结束日期不能早于起始日期']
+  }
+  const sorted = [...list].sort((a, b) =>
+    (a.effectiveFrom ?? '').localeCompare(b.effectiveFrom ?? ''),
+  )
+  sorted.slice(1).forEach((next, i) => {
+    const prev = sorted[i] as TableSegment
+    if (!prev.effectiveTo || !next.effectiveFrom || next.effectiveFrom <= prev.effectiveTo) {
+      out.push(`${prev.targetTable} 与 ${next.targetTable} 的日期重叠，请填写切换日`)
+    } else if (next.effectiveFrom > shiftDay(prev.effectiveTo, 1)) {
+      const first = shiftDay(prev.effectiveTo, 1)
+      const last = shiftDay(next.effectiveFrom, -1)
+      out.push(`${first === last ? first : `${first} 至 ${last}`} 没有对应的底表`)
+    }
+  })
+  return out
 }

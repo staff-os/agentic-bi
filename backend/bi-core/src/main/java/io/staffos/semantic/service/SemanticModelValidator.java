@@ -10,6 +10,7 @@ import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.MetricExpression;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.model.TableFamily;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,6 +26,8 @@ import java.util.regex.Pattern;
  */
 public final class SemanticModelValidator {
   private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_]{0,62}");
+  private static final Pattern TABLE = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,127}");
+  private static final Pattern COLUMN = Pattern.compile("[a-z_][a-z0-9_]{0,62}");
   private static final Pattern FIELD_EXPR = Pattern.compile("[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*");
   private static final Pattern JOIN_ON =
       Pattern.compile(
@@ -128,6 +131,34 @@ public final class SemanticModelValidator {
     if (ds.field(ds.timeField()).isEmpty()) {
       problems.add(what + ": time field " + ds.timeField() + " is not a field");
     }
+    checkFamily(ds, what, problems);
+  }
+
+  /** 分段底表只接受安全标识符，日期不重叠、不留空，且按主时间字段所在的底表列切换。 */
+  private static void checkFamily(Dataset ds, String what, List<String> problems) {
+    var family = ds.family();
+    if (family == null) {
+      return;
+    }
+    TableFamily.problems(family.segments()).forEach(p -> problems.add(what + ": " + p));
+    if (ds.customSql()) {
+      problems.add(what + ": 自定义 SQL 不能配置分段底表");
+    }
+    family.tables().stream()
+        .filter(t -> !TABLE.matcher(t).matches())
+        .forEach(t -> problems.add(what + ": 分段底表名 '" + t + "' 不合法"));
+    family.columns().stream()
+        .filter(c -> !COLUMN.matcher(c).matches())
+        .forEach(c -> problems.add(what + ": 分段底表的列名 '" + c + "' 不合法"));
+    if (!family.tables().isEmpty() && !ds.readsBase(ds.baseTable())) {
+      problems.add(what + ": 主表 " + ds.baseTable() + " 不在分段底表中");
+    }
+    ds.field(ds.timeField())
+        .filter(f ->
+            f.calculated()
+                || !f.alias().equals(ds.baseAlias())
+                || !family.reads(f.expr().substring(f.expr().indexOf('.') + 1)))
+        .ifPresent(f -> problems.add(what + ": 分段底表须按底表上的主时间字段切换"));
   }
 
   private static void checkBaseSql(Dataset ds, String what, List<String> problems) {

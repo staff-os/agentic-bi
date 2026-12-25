@@ -87,7 +87,14 @@ final class LineageBuilder {
       List<BoundMetric> computed,
       List<BoundDim> dims,
       Collection<Dataset> datasets,
-      Map<String, MaskPattern> masks) {}
+      Map<String, MaskPattern> masks,
+      Map<String, String> baseTables) {
+
+    /** 底表按日期分段时写明本次读取的各段；关联表和其他数据集保持原名。 */
+    String table(String dataset, String table, @Nullable String joinInfo) {
+      return joinInfo == null ? baseTables.getOrDefault(dataset, table) : table;
+    }
+  }
 
   Built build(Input in) {
     List<MetricTrace> metrics = buildMetrics(in);
@@ -189,7 +196,7 @@ final class LineageBuilder {
         role,
         ds.key(),
         ds.name(),
-        ds.baseLabel(),
+        in.table(ds.key(), ds.baseLabel(), null),
         summary,
         formula(c, ds),
         fieldLabel(tfKey, ds, in.model()),
@@ -484,7 +491,7 @@ final class LineageBuilder {
         f.datasetName(),
         f.fieldKey(),
         f.fieldName(),
-        f.table(),
+        in.table(f.dataset(), f.table(), f.joinInfo()),
         f.column(),
         f.calculated(),
         f.joinInfo(),
@@ -511,7 +518,7 @@ final class LineageBuilder {
               key,
               source,
               trace.fieldName(),
-              trace.table(),
+              in.table(ds.key(), trace.table(), trace.joinInfo()),
               trace.column(),
               trace.joinInfo(),
               trace.calculated()));

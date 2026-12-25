@@ -16,7 +16,7 @@ public record TimePartitionBinding(
     String targetTable,
     @Nullable LocalDate effectiveFrom,
     @Nullable LocalDate effectiveTo,
-    String label) {
+    @Nullable String label) {
 
   /** Returns true when this binding overlaps {@code [start, end]}. */
   public boolean overlaps(LocalDate start, LocalDate end) {

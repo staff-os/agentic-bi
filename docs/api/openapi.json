@@ -803,6 +803,9 @@
       },
       "CaliberVersion" : {
         "properties" : {
+          "applies" : {
+            "type" : "string"
+          },
           "caliberId" : {
             "type" : "string"
           },
@@ -1942,6 +1945,12 @@
           "name" : {
             "type" : "string"
           },
+          "segments" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TimePartitionBinding"
+            },
+            "type" : "array"
+          },
           "timeField" : {
             "type" : "string"
           }
@@ -1987,6 +1996,10 @@
           },
           "denominator" : {
             "$ref" : "#/components/schemas/Aggregation"
+          },
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
           },
           "expression" : {
             "type" : "string"
@@ -4362,6 +4375,9 @@
           },
           "ratio" : {
             "type" : "boolean"
+          },
+          "replaces" : {
+            "type" : "string"
           },
           "scenario" : {
             "type" : "string"
@@ -7689,6 +7705,25 @@
         "properties" : {
           "default" : {
             "$ref" : "#/components/schemas/TimeRange"
+          }
+        },
+        "type" : "object"
+      },
+      "TimePartitionBinding" : {
+        "properties" : {
+          "effectiveFrom" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "effectiveTo" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "targetTable" : {
+            "type" : "string"
           }
         },
         "type" : "object"

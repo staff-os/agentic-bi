@@ -95,7 +95,10 @@ export function PolicyEditor({
       >
         添加审批级别
       </button>
-      <Field label="计划生效时间" hint="按本机时区，留空则审批完成后立即生效。">
+      <Field
+        label="计划生效时间"
+        hint="平台何时开始使用新口径，按本机时区，留空则审批完成后立即生效。不是口径适用的业务日期。"
+      >
         {(id, h) => (
           <input
             id={id}

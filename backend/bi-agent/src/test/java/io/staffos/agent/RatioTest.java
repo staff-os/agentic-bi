@@ -332,7 +332,8 @@ class RatioTest {
             null,
             CaliberStatus.ACTIVE,
             "trade-data-team",
-            expression);
+            expression,
+            null);
     return m.toBuilder().version(m.version()).putMetric(rate).putCaliber(caliber).build();
   }
 

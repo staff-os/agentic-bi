@@ -23,12 +23,13 @@ import org.jspecify.annotations.Nullable;
  * @param timeField dataset field key used for time ranges
  * @param additivity roll-up rule
  * @param scenario where this caliber applies
- * @param effectiveFrom first day the version applies
- * @param effectiveTo last day, or null while current
+ * @param effectiveFrom 口径适用的首个业务日期。只用于提示口径变化，不影响取数
+ * @param effectiveTo 部署目录声明的最后一天。平台内的版本由后一版的生效日期推算，保持为空
  * @param status lifecycle state
  * @param approver who approved the version
  * @param expression for a composite metric: arithmetic over atomic metric keys, e.g. {@code gmv /
  *     order_cnt}
+ * @param replaces 批准时被替换的口径版本，回滚后据此跳过不再使用的版本；部署目录和升级前的版本为空
  */
 public record MetricCaliber(
     String id,
@@ -46,7 +47,8 @@ public record MetricCaliber(
     @Nullable LocalDate effectiveTo,
     CaliberStatus status,
     @Nullable String approver,
-    @Nullable String expression) {
+    @Nullable String expression,
+    @Nullable String replaces) {
 
   public MetricCaliber {
     filters = io.staffos.common.Copies.list(filters);
@@ -79,7 +81,30 @@ public record MetricCaliber(
         effectiveTo,
         next,
         by == null ? approver : by,
-        expression);
+        expression,
+        replaces);
+  }
+
+  /** 同一版本，补上批准时确定的生效日期和被替换的版本。 */
+  public MetricCaliber effective(@Nullable LocalDate from, @Nullable String replaced) {
+    return new MetricCaliber(
+        id,
+        metric,
+        version,
+        dataset,
+        aggregation,
+        numerator,
+        denominator,
+        filters,
+        timeField,
+        additivity,
+        scenario,
+        from,
+        effectiveTo,
+        status,
+        approver,
+        expression,
+        replaced);
   }
 
   /** A new draft version derived from this one with different filters. */
@@ -100,7 +125,8 @@ public record MetricCaliber(
         null,
         CaliberStatus.DRAFT,
         null,
-        expression);
+        expression,
+        null);
   }
 
   /**
@@ -124,10 +150,14 @@ public record MetricCaliber(
         effectiveTo,
         nextStatus,
         approver,
-        expression);
+        expression,
+        replaces);
   }
 
-  /** Content identity used by the conflict arbiter: everything except status and approver. */
+  /**
+   * Content identity used by the conflict arbiter: everything except status, approver and effective
+   * dates.
+   */
   public String contentSignature() {
     return dataset
         + "|"

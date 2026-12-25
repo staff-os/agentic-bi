@@ -232,13 +232,15 @@ public final class SyncService {
       byName.put(t.qualifiedName().toLowerCase(Locale.ROOT), t);
       byName.putIfAbsent(t.name().toLowerCase(Locale.ROOT), t);
     }
-    Map<String, String> aliases = aliases(ds);
+    Map<String, List<String>> aliases = aliases(ds);
     List<String> out = new ArrayList<>();
     Set<String> missingTables = new TreeSet<>();
-    for (String table : aliases.values()) {
-      if (!byName.containsKey(table.toLowerCase(Locale.ROOT)) && missingTables.add(table)) {
-        if (!truncated) {
-          out.add("表 " + table + " 不存在");
+    for (List<String> used : aliases.values()) {
+      for (String table : used) {
+        if (!byName.containsKey(table.toLowerCase(Locale.ROOT)) && missingTables.add(table)) {
+          if (!truncated) {
+            out.add("表 " + table + " 不存在");
+          }
         }
       }
     }
@@ -250,15 +252,16 @@ public final class SyncService {
         }
         continue;
       }
-      String table = aliases.get(ref[0]);
-      if (table == null || missingTables.contains(table)) {
-        continue;
-      }
-      TableMeta t = byName.get(table.toLowerCase(Locale.ROOT));
-      boolean present =
-          t != null && t.columns().stream().anyMatch(c -> c.name().equalsIgnoreCase(ref[1]));
-      if (!present) {
-        out.add("表 " + table + " 缺少列 " + ref[1] + "（" + e.getValue() + "）");
+      for (String table : aliases.getOrDefault(ref[0], List.of())) {
+        if (missingTables.contains(table)) {
+          continue;
+        }
+        TableMeta t = byName.get(table.toLowerCase(Locale.ROOT));
+        boolean present =
+            t != null && t.columns().stream().anyMatch(c -> c.name().equalsIgnoreCase(ref[1]));
+        if (!present) {
+          out.add("表 " + table + " 缺少列 " + ref[1] + "（" + e.getValue() + "）");
+        }
       }
     }
     return out;
@@ -266,7 +269,7 @@ public final class SyncService {
 
   /** Columns a dataset uses whose type is another one since the previous sync. */
   static List<String> retyped(Dataset ds, List<TableChange> changes) {
-    Map<String, String> aliases = aliases(ds);
+    Map<String, List<String>> aliases = aliases(ds);
     Map<String, String> refs = references(ds);
     String sql = ds.customSql() ? String.valueOf(ds.baseSql()) : "";
     List<String> out = new ArrayList<>();
@@ -281,13 +284,14 @@ public final class SyncService {
         }
         for (Map.Entry<String, String> e : refs.entrySet()) {
           String[] ref = e.getKey().split("\\.", 2);
-          String table = aliases.get(ref[0]);
-          if (table != null
-              && ref[1].equalsIgnoreCase(c.name())
-              && (table.equalsIgnoreCase(change.table())
-                  || table.equalsIgnoreCase(unqualified(change.table())))) {
-            out.add("表 " + table + text + "（" + e.getValue() + "）");
+          if (!ref[1].equalsIgnoreCase(c.name())) {
+            continue;
           }
+          aliases.getOrDefault(ref[0], List.of()).stream()
+              .filter(table ->
+                  table.equalsIgnoreCase(change.table())
+                      || table.equalsIgnoreCase(unqualified(change.table())))
+              .forEach(table -> out.add("表 " + table + text + "（" + e.getValue() + "）"));
         }
       }
     }
@@ -295,13 +299,13 @@ public final class SyncService {
   }
 
   /** Physical tables by the alias expressions use; a SQL dataset's base has none. */
-  private static Map<String, String> aliases(Dataset ds) {
-    Map<String, String> aliases = new LinkedHashMap<>();
+  private static Map<String, List<String>> aliases(Dataset ds) {
+    Map<String, List<String>> aliases = new LinkedHashMap<>();
     if (!ds.customSql()) {
-      aliases.put(ds.baseAlias(), ds.baseTable());
+      aliases.put(ds.baseAlias(), ds.baseTables());
     }
     for (Dataset.Join j : ds.joins()) {
-      aliases.put(j.alias(), j.table());
+      aliases.put(j.alias(), List.of(j.table()));
     }
     return aliases;
   }

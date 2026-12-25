@@ -1,5 +1,7 @@
 package io.staffos.query.compile.dialect;
 
+import java.util.Locale;
+
 /** Oracle 查询编译方言。 */
 public final class OracleQueryDialect extends QueryDialect {
   public OracleQueryDialect() {
@@ -43,5 +45,11 @@ public final class OracleQueryDialect extends QueryDialect {
   @Override
   public String page(String order, int limit) {
     return (order.isEmpty() ? "" : " ORDER BY " + order) + " FETCH FIRST " + limit + " ROWS ONLY";
+  }
+
+  // 不加引号的名称按大写存储。
+  @Override
+  protected String quote(String name) {
+    return super.quote(name.toUpperCase(Locale.ROOT));
   }
 }

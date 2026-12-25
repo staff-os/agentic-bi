@@ -41,7 +41,7 @@ flowchart LR
     T --> B["2. 语义绑定与口径解析<br/>Binder / MetricBinding / CaliberResolver"]
     B --> P["3. 权限覆盖与脱敏校验<br/>PermissionEngine / RowFilter"]
     P --> TR["4. 时间与节假日解析<br/>TimeResolver / HolidayCalendar"]
-    TR --> CT["5. 口径时间线与表族路由<br/>CaliberTimeline"]
+    TR --> CT["5. 口径切换提示与分段底表<br/>CaliberTimeline"]
     CT --> BR["6. 分支切分与 Drill-Across<br/>Branch + 条件聚合 + UNION ALL"]
     BR --> DR["7. 派生计算、同环比、HAVING、合计与排序<br/>ExpressionCompiler / Calculation / ResultClauses"]
     DR --> DL["8. 方言适配与 SQL 生成<br/>QueryDialect (7 方言)"]
@@ -55,10 +55,10 @@ flowchart LR
 - **口径优先级**：查询显式指定 `caliber`（如 `gmv@v2`） > 用户个人口径偏好 > 指标当前默认口径。
 - **复合指标展开**：复合指标在编译期自动展开为所依赖的原子指标列（内部计算列不暴露给最终输出），结果列按表达式合成，除法自动包裹 `NULLIF(..., 0)` 防止除零。
 
-### 3.2 口径时间版本切换与表族路由（`CaliberTimeline`）
+### 3.2 口径切换提示与分段底表（`CaliberTimeline`）
 
-- 当指标配置了带 `effectiveFrom` / `effectiveTo` 的历史与生效口径且查询区间跨越切换日时，`CaliberTimeline.analyze(...)` 在编译 `warnings` 中显式输出跨期口径切换提示，不静默混算。
-- 当数据集底层存在按业务日期分表存储的同结构表族（`TimePartitionBinding`）时，`CaliberTimeline.resolveTableFamilySource(...)` 自动按查询时间窗生成确定性分段 `UNION ALL` 子查询；单分区命中时直连原表，零额外开销。
+- 查询日期（含对比期）跨过口径切换日时，编译 `warnings` 说明涉及哪些口径，以及本次统一按哪个口径计算。生效日期只用于提示，不改变取数。
+- 数据集可以配置按业务日期切换的底表（`TableFamily` / `TimePartitionBinding`）。只命中一段时直接读那张表；跨段时用 `UNION ALL` 合并，每段只取所需列并用绑定参数限制日期。查询日期没有对应底表时拒绝查询，不返回偏小的结果。规则见[数据集建模 §5.9](dataset-modeling.md#59-按日期切换底表)。
 
 ### 3.3 权限下推与脱敏（`PermissionEngine`、`RowFilterSql`）
 

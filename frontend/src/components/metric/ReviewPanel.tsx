@@ -72,6 +72,8 @@ export function ReviewPanel({
       <dl className="kv">
         <dt>新口径</dt>
         <dd>{version.text}</dd>
+        <dt>适用日期</dt>
+        <dd>{version.applies}</dd>
         <dt>差异</dt>
         <dd>
           <ul className="plain">

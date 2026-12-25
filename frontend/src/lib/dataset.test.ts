@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   actionLabel,
   addJoin,
+  addSegment,
   bindDimension,
   changed,
   emptyMetric,
@@ -14,11 +15,16 @@ import {
   parseList,
   removeJoin,
   removeMetric,
+  removeSegment,
   replaceJoin,
+  segmentProblems,
   setRole,
+  shiftDay,
+  startSegments,
   tabOf,
   uniqueKey,
   updateDimension,
+  updateSegment,
   upsertMetric,
   validateMetric,
   type DatasetSpec,
@@ -162,6 +168,7 @@ describe('fields and dimensions', () => {
     ]
     expect(issuesFor(issues, 'field:dt').map((i) => i.message)).toEqual(['e', 'w'])
     expect(tabOf({ level: 'error', target: 'join:r', message: '' })).toBe('model')
+    expect(tabOf({ level: 'error', target: 'segments', message: '' })).toBe('model')
     expect(tabOf({ level: 'error', target: 'metric:pv', message: '' })).toBe('metrics')
     expect(tabOf({ level: 'error', target: 'dataset', message: '' })).toBe('fields')
     expect(tabOf({ level: 'error', target: 'freshness', message: '' })).toBe('freshness')
@@ -307,5 +314,81 @@ describe('metrics', () => {
     expect(isSqlBase({ table: 'fct_trade_di', alias: 'f' })).toBe(false)
     expect(isSqlBase({ table: '', alias: 'f', sql: '   ' })).toBe(false)
     expect(isSqlBase({ table: '', alias: 'f', sql: 'SELECT 1 AS a' })).toBe(true)
+  })
+})
+
+describe('tables switched by date', () => {
+  const split = () => {
+    const d = updateSegment(startSegments(spec()), 0, { targetTable: 'fct_traffic_old' })
+    return updateSegment(d, 1, { effectiveFrom: '2026-12-01' })
+  }
+
+  it('shifts days over month ends and leap days', () => {
+    expect(shiftDay('2026-12-01', -1)).toBe('2026-11-30')
+    expect(shiftDay('2028-02-28', 1)).toBe('2028-02-29')
+    expect(shiftDay('', 1)).toBe('')
+  })
+
+  it('starts with the base table as the current one and joins the dates', () => {
+    const d = split()
+    expect(d.segments).toEqual([
+      {
+        targetTable: 'fct_traffic_old',
+        effectiveFrom: null,
+        effectiveTo: '2026-11-30',
+        label: null,
+      },
+      {
+        targetTable: 'fct_traffic_di',
+        effectiveFrom: '2026-12-01',
+        effectiveTo: null,
+        label: null,
+      },
+    ])
+    expect(segmentProblems(d)).toEqual([])
+    // 改切换日时，相接的一段一起移动。
+    const moved = updateSegment(d, 1, { effectiveFrom: '2026-12-05' })
+    expect(moved.segments?.[0]?.effectiveTo).toBe('2026-12-04')
+    const back = updateSegment(moved, 0, { effectiveTo: '2026-11-30' })
+    expect(back.segments?.[1]?.effectiveFrom).toBe('2026-12-01')
+  })
+
+  it('leaves dates alone that were set apart on purpose', () => {
+    const gap = updateSegment(split(), 0, { effectiveTo: null })
+    const apart = {
+      ...gap,
+      segments: gap.segments?.map((s, i) => (i === 0 ? { ...s, effectiveTo: '2026-11-20' } : s)),
+    }
+    const moved = updateSegment(apart, 1, { effectiveFrom: '2026-12-03' })
+    expect(moved.segments?.[0]?.effectiveTo).toBe('2026-11-20')
+    expect(segmentProblems(moved)).toEqual(['2026-11-21 至 2026-12-02 没有对应的底表'])
+    expect(updateSegment(moved, 9, { label: 'x' })).toBe(moved)
+  })
+
+  it('says what is wrong before anything is sent', () => {
+    expect(segmentProblems(spec())).toEqual([])
+    expect(segmentProblems(startSegments(spec()))).toEqual(['请为每一段选择底表'])
+    const undated = updateSegment(startSegments(spec()), 0, { targetTable: 'fct_traffic_old' })
+    expect(segmentProblems(undated)[0]).toContain('重叠')
+    const overlap = {
+      ...split(),
+      segments: split().segments?.map((s, i) =>
+        i === 0 ? { ...s, effectiveTo: '2026-12-01' } : s,
+      ),
+    }
+    expect(segmentProblems(overlap)[0]).toContain('重叠')
+    const noBase = updateSegment(split(), 1, { targetTable: 'fct_other' })
+    expect(segmentProblems(noBase)).toEqual(['主表 fct_traffic_di 须是其中一段'])
+    const reversed = updateSegment(split(), 0, { effectiveFrom: '2026-12-31' })
+    expect(segmentProblems(reversed)).toEqual(['结束日期不能早于起始日期'])
+  })
+
+  it('adds after the last one and stops switching below two', () => {
+    const closed = updateSegment(split(), 1, { effectiveTo: '2026-12-31' })
+    const three = addSegment(closed)
+    expect(three.segments?.[2]?.effectiveFrom).toBe('2027-01-01')
+    expect(removeSegment(three, 2).segments).toHaveLength(2)
+    expect(removeSegment(split(), 0).segments).toEqual([])
+    expect(changed(split(), spec())).toBe(true)
   })
 })

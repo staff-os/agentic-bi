@@ -491,7 +491,8 @@ class PublicTableQaTest {
             "snapshot_day",
             fields,
             dims,
-            metrics);
+            metrics,
+            List.of());
     return new Spec(dataset, hints);
   }
 
@@ -659,7 +660,8 @@ class PublicTableQaTest {
               "snapshot_day",
               spec.fields(),
               spec.dimensions(),
-              metrics);
+              metrics,
+              List.of());
       var saved = modeling.save("t1", USER, "cinema", ready, 0);
       modeling.publish("t1", USER, "cinema", saved.version());
       // 保留被拦截的歧义说法，对同一业务指标另提明确说法，不能将其记作原例已修复。

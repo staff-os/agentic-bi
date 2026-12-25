@@ -3,6 +3,7 @@ package io.staffos.query.compile;
 import io.staffos.query.time.ResolvedTime.Period;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
+import io.staffos.semantic.model.TableFamily;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,10 +53,13 @@ public final class ProfileSql {
     for (int i = 0; i < columns.size(); i++) {
       sql.add(i == 0 ? "" : ", ").add(columns.get(i)).add(" AS c" + i);
     }
-    sql.add(from(ds));
+    Sql where = new Sql();
+    Period days = null;
     if (time != null && day != null) {
-      sql.add(" WHERE ").add(on(time, day.minusDays(before), day, dialect));
+      days = new Period(day.minusDays(before), day);
+      where.add(" WHERE ").add(on(time, days.start(), days.end(), dialect));
     }
+    sql.add(from(ds, time, days, sql.text() + where.text(), dialect)).add(where);
     return new Statement(sql.text(), sql.params());
   }
 
@@ -66,21 +70,45 @@ public final class ProfileSql {
       @Nullable LocalDate day,
       List<DatasetField> keys,
       Dialect dialect) {
+    Sql where = new Sql();
+    Period days = null;
+    if (time != null && day != null) {
+      days = new Period(day, day);
+      where.add(" WHERE ").add(on(time, day, day, dialect));
+    }
+    String usedIn =
+        where.text() + String.join(", ", keys.stream().map(DatasetField::expr).toList());
     Sql sql =
         new Sql()
             .add("SELECT COUNT(*) AS k, SUM(q.n) AS n FROM (SELECT COUNT(*) AS n")
-            .add(from(ds));
-    if (time != null && day != null) {
-      sql.add(" WHERE ").add(on(time, day, day, dialect));
-    }
+            .add(from(ds, time, days, usedIn, dialect))
+            .add(where);
     sql.add(" GROUP BY ")
         .add(String.join(", ", keys.stream().map(DatasetField::expr).toList()))
         .add(" HAVING COUNT(*) > 1) q");
     return new Statement(sql.text(), sql.params());
   }
 
-  private static String from(Dataset ds) {
-    return " FROM " + ds.fromSource() + " " + ds.baseAlias();
+  /** 检查只计数，所查日期早于首段时行数为 0，不作为错误。 */
+  private static Sql from(
+      Dataset ds,
+      @Nullable DatasetField time,
+      @Nullable Period days,
+      String usedIn,
+      Dialect dialect) {
+    TableFamily family = ds.family();
+    boolean switched =
+        family != null
+            && time != null
+            && days != null
+            && CaliberTimeline.switchesOn(ds, time)
+            && !family.overlapping(days.start(), days.end()).isEmpty();
+    return new Sql()
+        .add(" FROM ")
+        .add(
+            CaliberTimeline.resolveTableFamilySource(
+                ds, switched ? days : null, CaliberTimeline.columnsRead(ds, usedIn), dialect))
+        .add(" " + ds.baseAlias());
   }
 
   private static String missing(DatasetField f) {

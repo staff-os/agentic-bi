@@ -132,7 +132,8 @@ class CalcFieldServiceTest {
             draft.timeField(),
             draft.fields(),
             draft.dimensions(),
-            List.of(ENGAGED_TOTAL));
+            List.of(ENGAGED_TOTAL),
+            List.of());
     return fx.service.save(ModelingFixture.TENANT, "sam", "traffic_daily", draft, r.version());
   }
 

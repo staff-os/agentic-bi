@@ -52,6 +52,11 @@ public enum Dialect {
     return renderer.day(expr);
   }
 
+  /** 按方言引用表名或列名。 */
+  public String identifier(String name) {
+    return renderer.identifier(name);
+  }
+
   String dateParam() {
     return renderer.dateParam();
   }

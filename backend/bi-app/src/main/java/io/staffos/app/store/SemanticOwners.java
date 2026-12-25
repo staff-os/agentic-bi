@@ -52,7 +52,8 @@ final class SemanticOwners {
     SemanticModel known = b.build();
     for (Dataset ds : known.datasets()) {
       String tenant = known.owner(Owned.DATASET, ds.key()).orElse("*");
-      own(b, base, Owned.TABLE, table(stored, ds.dataSource(), ds.baseTable()), tenant);
+      ds.baseTables()
+          .forEach(t -> own(b, base, Owned.TABLE, table(stored, ds.dataSource(), t), tenant));
       ds.joins()
           .forEach(
               j -> own(b, base, Owned.TABLE, table(stored, ds.dataSource(), j.table()), tenant));

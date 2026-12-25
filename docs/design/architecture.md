@@ -31,7 +31,7 @@ flowchart TB
         WEB["REST API & SSE & MCP Streamable HTTP<br/>*Controller"]
         INTEL["智能与治理编排<br/>Discovery / Impact / Lineage / HintGovernance / OntologyEnrichment"]
         JOBS["分布式定时任务 (ShedLock)<br/>Freshness / Monitor / Report / Snapshot / GraphSync"]
-        STORE["持久化存储 (JDBC + Flyway V1~V44)"]
+        STORE["持久化存储 (JDBC + Flyway V1~V45)"]
     end
 
     subgraph CORE_BIZ["领域与智能体层"]
@@ -92,11 +92,11 @@ flowchart TB
 | 模块 | 核心包 | 职责 | 关键技术依赖 |
 | --- | --- | --- | --- |
 | `bi-core` | `io.staffos.common`、`io.staffos.semantic.*` | 领域公共原语（`Scope`、`ErrorCode`、`MaskPattern`）、不可变语义本体模型（`SemanticModel`、`Dataset`、`Metric`、`MetricCaliber`、`Dimension`、`VerifiedQuery`、`TimePartitionBinding`）、租户视图过滤与语义搜索 | 纯 Java 21（零 Web/SQL/Agent 依赖） |
-| `bi-engine` | `io.staffos.dialect`、`io.staffos.datasource.*`、`io.staffos.query.*` | `semq/v1` 协议解析、时间与节假日解析、口径版本与表族编译、Apache Calcite 确定性编译、7 种数据库方言适配、行列级权限与脱敏引擎、只读 `SqlGateway`、多协议 `JdbcAdapter` 与连接池管理、结果缓存与暂存、字段血缘追踪、值域画像与 SQL 规则静态抽取 | Apache Calcite 1.42、HikariCP、多库 JDBC 驱动 |
+| `bi-engine` | `io.staffos.dialect`、`io.staffos.datasource.*`、`io.staffos.query.*` | `semq/v1` 协议解析、时间与节假日解析、口径切换提示与分段底表编译、Apache Calcite 确定性编译、7 种数据库方言适配、行列级权限与脱敏引擎、只读 `SqlGateway`、多协议 `JdbcAdapter` 与连接池管理、结果缓存与暂存、字段血缘追踪、值域画像与 SQL 规则静态抽取 | Apache Calcite 1.42、HikariCP、多库 JDBC 驱动 |
 | `bi-review` | `io.staffos.review` | 分析报告独立审查（数值容差核对、日期范围核对、证据引用完整性、未核验线索降级与可信度定级） | 仅依赖 `bi-core` 公共类与 JDK |
 | `bi-agent` | `io.staffos.agent.*`、`io.staffos.skill`、`io.staffos.evolution` | 意图路由（`IntentRouter`）、对话分流（`Dialogue`）、规则+大模型混合 NLQ 解析（`RuleBasedQuestionParser` / `LlmQuestionParser` / `SemanticQueryContextPacker`）、自动选数据集、DAG 归因规划与并发执行、分析工具箱、会话事件流、持续进化沉淀卡片 | Spring AI 2.1、`bi-engine`、`bi-review` |
 | `bi-domain` | `io.staffos.modeling`、`metrics`、`analysis`、`dashboard`、`freshness`、`quality`、`monitor`、`permission`、`scheduler`、`graph` | 数据集建模与计算字段、自动建模、指标目录与分级会签治理、自助分析与时序算法（预测/MAD/置换检验）、交互式看板与交叉表/下钻/跳转、更新时效与质量检查、订阅告警与异常跟踪、权限服务、周期报告调度 | `bi-core`、`bi-engine` |
-| `bi-app` | `io.staffos.app.*`、`io.staffos.governance.*` | Spring Boot 组装入口、REST/SSE/MCP 控制器、安全认证（本地账号/JWT/OIDC/StaffOS）、Resilience4j 限流与审计切面、JDBC 存储与 Flyway 迁移（V1–V44）、ShedLock 定时任务、pgvector/Neo4j/影响分析/企业血缘中心/概念治理/本体增强编排服务 | Spring Boot 4、Flyway、ShedLock、Resilience4j、SpringDoc |
+| `bi-app` | `io.staffos.app.*`、`io.staffos.governance.*` | Spring Boot 组装入口、REST/SSE/MCP 控制器、安全认证（本地账号/JWT/OIDC/StaffOS）、Resilience4j 限流与审计切面、JDBC 存储与 Flyway 迁移（V1–V45）、ShedLock 定时任务、pgvector/Neo4j/影响分析/企业血缘中心/概念治理/本体增强编排服务 | Spring Boot 4、Flyway、ShedLock、Resilience4j、SpringDoc |
 
 ### 3.2 ArchUnit 强制守护规则
 
@@ -153,7 +153,7 @@ flowchart TB
 
 ### 6.1 元数据与演进存储
 
-- **关系型元数据库**：生产使用 **PostgreSQL 16（含 `pgvector` 扩展）**，本地快速体验与单元测试支持嵌入式 **H2**。表结构由 Flyway 统一管理（当前 `V1` 至 `V44`），覆盖数据源、数据集草稿/发布、语义快照（`semantic_snapshot`）、指标口径与会签、看板与版本历史、权限与临时授权、新鲜度与质量检查、告警与异常跟踪、经营报告与发件箱、词义治理、持续学习、值域画像与规则来源（V42）、`SemanticQuery` 编辑 Diff（V43）与对话沉淀卡片（V44）。
+- **关系型元数据库**：生产使用 **PostgreSQL 16（含 `pgvector` 扩展）**，本地快速体验与单元测试支持嵌入式 **H2**。表结构由 Flyway 统一管理（当前 `V1` 至 `V45`），覆盖数据源、数据集草稿/发布、语义快照（`semantic_snapshot`）、指标口径与会签、看板与版本历史、权限与临时授权、新鲜度与质量检查、告警与异常跟踪、经营报告与发件箱、词义治理、持续学习、值域画像与规则来源（V42）、`SemanticQuery` 编辑 Diff（V43）、对话沉淀卡片（V44）与口径替换关系（V45）。
 - **多实例语义同步**：语义发布（数据集、指标、词义、已验证问句）写入 `semantic_snapshot` 并递增修订号，其他 API 实例按修订号轮询刷新内存语义模型，保证集群一致性。
 - **分布式定时调度**：`FreshnessJob`、`MonitorJob`、`ReportJob`、`SnapshotRefreshJob`、`ConnectionCheckJob`、`MetricReleaseJob`、`GraphSyncJob` 等统一由 **ShedLock**（JDBC 锁表）保障多实例下仅单节点执行。
 - **可选增强组件**：

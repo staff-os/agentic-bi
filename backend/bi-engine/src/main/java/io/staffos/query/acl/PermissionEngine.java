@@ -277,8 +277,7 @@ public final class PermissionEngine {
       }
     }
     for (Dataset ds : model.datasets()) {
-      if (ds.dataSource().equals(table.dataSource())
-          && ds.baseTable().equalsIgnoreCase(table.name())) {
+      if (ds.dataSource().equals(table.dataSource()) && ds.readsBase(table.name())) {
         for (RowFilter f : datasetFilters(ds, scope)) {
           out.add(tablePredicate(ds, table, f));
         }

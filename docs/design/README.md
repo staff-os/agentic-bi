@@ -7,7 +7,7 @@
 | 文档 | 覆盖范围 |
 | --- | --- |
 | [总体架构设计](architecture.md) | 六大后端模块分层、ArchUnit 硬性边界、端到端请求与数据流、多租户安全隔离、存储与多实例拓扑、React 19 双栏研报前端架构 |
-| [语义查询引擎实现原理](semantic-query-engine.md) | `semq/v1` 查询协议、语义绑定与 `CaliberTimeline` 时间口径切换、Calcite 确定性编译、多方言适配、`SqlGateway`、行列权限下推、时间与节假日解析、结果缓存与暂存 |
+| [语义查询引擎实现原理](semantic-query-engine.md) | `semq/v1` 查询协议、语义绑定与 `CaliberTimeline` 口径切换提示与分段底表、Calcite 确定性编译、多方言适配、`SqlGateway`、行列权限下推、时间与节假日解析、结果缓存与暂存 |
 | [快慢双路径 Agent 与独立审查](agent-and-review.md) | 意图分流（`IntentRouter`）、对话与混合解析（规则 + LLM + `SemanticQueryContextPacker`）、自动选数据集、DAG 归因规划与并发执行、分析工具箱与独立隔离审查（`bi-review`） |
 | [UI 设计系统与工程防线](ui-design-system.md) | 石墨极简（Monochrome Graphite）设计语言、HeroUI v3 + Tailwind v4 防碰撞规范、无障碍与 E2E 语义钩子（配合根目录 [DESIGN.md](../../DESIGN.md)） |
 
@@ -49,7 +49,7 @@
 
 | 文档 | 覆盖范围 |
 | --- | --- |
-| [本体增强](ontology-enrichment.md) | 按需多路召回上下文包、五层评测归因、生产 SQL 规则抽取与三道关校验、脱敏值域画像、`SemanticQuery` 编辑 Diff 飞轮、口径时间切换与表族路由 |
+| [本体增强](ontology-enrichment.md) | 按需多路召回上下文包、五层评测归因、生产 SQL 规则抽取与三道关校验、脱敏值域画像、`SemanticQuery` 编辑 Diff 飞轮、口径切换提示与分段底表 |
 | [业务概念治理与在线召回](hint-governance.md) | 业务词义提案、双人审批、回放试编译、租户在线模式切换与回退 |
 | [业务词义评测](ontology-evaluation.md) | 规则/字面/本体/组合四组对照评测与冻结题集维护规范 |
 | [向量与本体联合验证](vector-hints.md) | 业务口语 Embedding 向量召回与本体校验联合评测 |

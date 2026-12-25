@@ -10,10 +10,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.staffos.app.store.JdbcSettlementCardStore;
+import io.staffos.app.store.SharedSemantics;
 import io.staffos.evolution.CardStatus;
 import io.staffos.evolution.SettlementCard;
 import io.staffos.metrics.CaliberChange;
 import io.staffos.metrics.MetricChangeStore;
+import java.time.Clock;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,8 @@ class SettlementCardApiTest extends ApiTestSupport {
 
   @Autowired JdbcClient db;
   @Autowired MetricChangeStore changes;
+  @Autowired SharedSemantics semantics;
+  @Autowired Clock clock;
 
   private String session(String token) throws Exception {
     return JsonPath.read(body(json(post("/api/v1/sessions"), token, "{}")), "$.id");
@@ -93,6 +97,9 @@ class SettlementCardApiTest extends ApiTestSupport {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("ACTIVE"));
     assertThat(currentGmv(sam)).isEqualTo(caliber);
+    // 卡片没有填写生效日期，取批准当天。
+    assertThat(semantics.current().caliber(caliber).orElseThrow().effectiveFrom())
+        .isEqualTo(java.time.LocalDate.now(clock));
 
     // 在指标详情回滚后，卡片同步显示。
     mvc.perform(json(post("/api/v1/metrics/gmv/rollback"), sam, q("{'reason':'测试完毕'}")))
