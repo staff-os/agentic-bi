@@ -1,6 +1,6 @@
 # 可信度提升与自动化准入方案
 
-> **状态：** 第 7 节第 1 至 6 项（下钻漏读、审查扩维、盲测评分工具和单表解析补缺）已于 2026-12-25 实现，第 7 至 9 项尚未开始。同日对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
+> **状态：** 第 7 节第 1 至 8 项已于 2026-12-25 实现。第 9 项的成绩登记和启用流程已就绪，正式盲测仍在等业务方提供题目，因此两项能力都没有启用。同日对照代码并实测后编写。文中的门槛除注明已有出处外均为建议值。
 
 目标是让两项默认不生效的能力具备按租户开启的条件：自动选数据集、告警触发后的自动归因。做法分两部分：用真实业务题证明问数有多准（P0-1），让独立审查能发现归因逻辑错误（P0-2）。
 
@@ -256,11 +256,20 @@ public record ReviewRules(
 
 ## 6. 准入与按租户开启
 
+> 已实现，入口在「口径治理」的「自动化准入」。与下文设计的差别：
+>
+> - 比较影子判断时不要求用户得到回答。系统选错时，用户要的那份往往正是规则答不了的，只比较答出来的会高估一致率。
+> - 只比较用户用 `@` 限定一份数据、重问同一个问题的情况。影子模式不会列出数据集供点选。
+> - 验证成绩按材料的摘要或编号登记，同一套材料只接受首次成绩。盲测脚本用题目计算摘要，改标注后重跑仍算同一套。
+> - 条件没有全部满足时，管理员须先勾选「已了解」才能启用。
+> - 自动退回后观察重新计时，盲测成绩仍有效。标记重新验证后，成绩和观察都不再计入。
+> - `S1` 至 `S6` 在告警中始终核对，不单列为条件。
+
 ### 6.1 影子数据怎样判断对错
 
 现在的统计只有「本来会选用」的次数，不知道选得对不对。「被用户换掉」只有启用后才会出现。
 
-补充方法：影子模式下系统选了 A，但仍向用户反问。用户随后对同一问题点选或用 `@` 指定了数据集 B 并得到回答时，用原问题重新判断一次，与 B 比较，只保存「一致」或「不一致」。用户改问其他问题时不计入。
+补充方法：影子模式下系统选了 A，但仍向用户反问。用户随后对同一问题用 `@` 指定了数据集 B 时，用原问题重新判断一次，与 B 比较，只保存「一致」或「不一致」。用户改问其他问题时不计入。
 
 因此不需要保存问句或数据集名称，与现有隐私约定一致。
 
@@ -294,34 +303,24 @@ public record ReviewRules(
 
 ### 6.4 存储与接口
 
-迁移 V47（合并前重新确认编号）：
+迁移 V48：
 
 ```sql
--- 影子判断与用户后来选择的数据是否一致。为空表示没有可比较的后续选择。
-ALTER TABLE dataset_choice_decision ADD COLUMN agreed BOOLEAN;
-
--- 收件人对自动分析的评价。
-ALTER TABLE alert_analysis ADD COLUMN rating VARCHAR(12);
-ALTER TABLE alert_analysis ADD COLUMN verdict VARCHAR(24);
-
--- 自动化能力的开启记录，按租户追加。evidence 只存数量和比例。
-CREATE TABLE automation_admission (
-  tenant VARCHAR(64) NOT NULL,
-  capability VARCHAR(32) NOT NULL,
-  revision BIGINT NOT NULL,
-  state VARCHAR(16) NOT NULL,
-  evidence TEXT NOT NULL,
-  actor VARCHAR(128) NOT NULL,
-  changed_at TIMESTAMP WITH TIME ZONE NOT NULL,
-  PRIMARY KEY (tenant, capability, revision)
-);
+ALTER TABLE dataset_choice_decision ADD COLUMN agreed BOOLEAN;   -- 是否与用户指定的数据一致
+ALTER TABLE alert_analysis ADD COLUMN verdict VARCHAR(12);       -- 结论类别
+ALTER TABLE alert_analysis ADD COLUMN rating VARCHAR(12);        -- 收件人的评价
+ALTER TABLE alert_analysis ADD COLUMN rated_at TIMESTAMP WITH TIME ZONE;
+CREATE TABLE automation_admission (...);    -- 启用、停用、退回和重新验证的记录，evidence 只存数量
+CREATE TABLE automation_evaluation (...);   -- 验证成绩的汇总数字，主键为租户、种类和材料编号
 ```
 
 | 接口 | 作用 |
 | --- | --- |
 | `GET /api/v1/automation/admissions` | 各项能力的状态、每个条件的当前值和要求 |
-| `PUT /api/v1/automation/admissions/{capability}` | 开启或关闭，须带版本号 |
-| `POST /api/v1/automation/evaluations` | 导入盲测报告的汇总数字，不接收题目 |
+| `PUT /api/v1/automation/admissions/{capability}` | 启用、停用或标记重新验证，须带版本号 |
+| `POST /api/v1/automation/evaluations` | 登记验证成绩的汇总数字，不接收题目 |
+| `GET /api/v1/monitor/analyses` | 本人可以评价的自动分析及已有评价 |
+| `PUT /api/v1/monitor/analyses/{finding}/rating` | 评价自己收到的自动分析 |
 
 - 自动选数据集的实际模式仍以 `dataset_choice_mode` 为准，准入服务通过 `DatasetChoiceRuntime.change` 切换，避免两处状态不一致。
 - 未达标时管理员仍可手动开启，页面显示未满足的条件，并记入审计。这与现有权限一致。
@@ -342,9 +341,9 @@ CREATE TABLE automation_admission (
 | 4（已完成） | 合并三处审查入口，增加开关和计数 | S | 2 | 影子模式下报告与事件内容不变；周报核对报告周期 |
 | 5（已完成） | 盲测评分工具与 Excel 模板 | M | 无 | 第 3.3 节的 4 种写法判为正确；原有拒绝规则不放宽 |
 | 6（已完成） | 重跑 220 题并归类，补前几类解析 | M | 无 | 冻结题集的错误执行不增加 |
-| 7 | 影子一致性统计与准入看板 | M | 5 | 跨租户隔离；并发修改只有一次成功；自动退回可复现 |
-| 8 | 告警结论评价与自动归因准入 | M | 4、7 | 评价只限收件人本人；退回后告警照常发送 |
-| 9 | 正式盲测并按租户开启 | 依赖业务方 | 5、7 | 首次成绩存档，满足第 6.2 节 |
+| 7（已完成） | 影子一致性统计与准入看板 | M | 5 | 跨租户隔离；并发修改只有一次成功；自动退回可复现 |
+| 8（已完成） | 告警结论评价与自动归因准入 | M | 4、7 | 评价只限收件人本人；退回后告警照常发送 |
+| 9（流程已就绪，等题目） | 正式盲测并按租户开启 | 依赖业务方 | 5、7 | 首次成绩存档，满足第 6.2 节 |
 
 第 1、5、6 项互不依赖，可以同时进行。第 1 项会改变取值超过 20 个的维度在归因和周报中的结论，发布时须说明。
 
@@ -352,7 +351,7 @@ CREATE TABLE automation_admission (
 
 - 第 1 至 4 项：`ReviewAgentTest`、`StructureReviewTest`、`ReviewsTest`、`AgentServiceTest`、`DrilldownTest`、`LayeredDrillTest`、`AttributionGraphTest`、`BaselineTest`、`AlertAnalysisTest`、`OperationsTest`、`ArchitectureTest`、`@auto-analysis`、`@plan-isolation`、`@attribution-alert`、`@graph-attribution`、`@alert-analysis`、`@operations`
 - 第 5、6 项：`python -B -m unittest discover -s scripts/p4`、`TabularQuestionTest`、`PinnedDatasetTest`、`QuestionEvaluationTest`、`UnfamiliarBusinessTest`
-- 第 7、8 项：`DatasetChoiceTest`、`DatasetChoiceApiTest`、`TenantIsolationTest`、`MonitorApiTest`、`ApiContractTest`、`datasetChoice.test.ts`、`@dataset-choice`
+- 第 7、8 项：`AutomationApiTest`、`BinomialTest`、`AlertAnalysisTest`、`DatasetChoiceTest`、`DatasetChoiceApiTest`、`TenantIsolationTest`、`MonitorApiTest`、`ApiContractTest`、`datasetChoice.test.ts`、`automation.test.ts`、`@dataset-choice`、`@alert-analysis`
 
 实现时同步更新 `agent-and-review.md`、`business-blind-validation.md`、`subscriptions-alerts.md`、`unfamiliar-business.md`、`application.yml` 的注释、部署环境变量说明、`openapi.json` 和 `AGENTS.md` 的回归清单。
 

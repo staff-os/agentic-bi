@@ -183,9 +183,12 @@ final class AlertRunner {
                 }
                 actions.add(new MessageAction("open_incident", "跟踪处理", incident.id()));
             }
-            MessageBlock why = why(p, o, c, incident);
+            AlertAnalyses.Explained why = why(p, o, c, incident);
             if (why != null) {
-                more.add(why);
+                more.add(MessageBlock.text(AlertAnalyses.TITLE, why.text()));
+                if (why.rated() != null) {
+                    actions.add(new MessageAction("rate_analysis", "评价自动分析", why.rated()));
+                }
             }
             more.addAll(footer);
             MessageBody body = body(item, spec, o, c);
@@ -202,19 +205,19 @@ final class AlertRunner {
             return said;
         }
 
-        private @Nullable MessageBlock why(
+        private AlertAnalyses.@Nullable Explained why(
                 UserProfile p, Outcome o, Check c, @Nullable AlertIncident incident) {
             if (analysis == null || !spec.analyze()) {
                 return null;
             }
             if (incident != null && incident.analyzed() && o.start().isAfter(incident.started())) {
-                return MessageBlock.text(AlertAnalyses.TITLE, "这次异常已自动分析过，结论见之前的提醒，本次不重复分析。");
+                return new AlertAnalyses.Explained("这次异常已自动分析过，结论见之前的提醒，本次不重复分析。", true, null);
             }
             AlertAnalyses.Explained e = analysis.explain(p, o, c);
             if (incident != null && followed != null && e.done()) {
                 followed.analyzed(incident);
             }
-            return MessageBlock.text(AlertAnalyses.TITLE, e.text());
+            return e;
         }
 
         /** Tells the person once that an anomaly is over, unless they closed it. */

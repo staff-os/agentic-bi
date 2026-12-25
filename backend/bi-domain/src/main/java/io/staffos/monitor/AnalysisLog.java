@@ -12,8 +12,9 @@ public interface AnalysisLog {
      * One analysis.
      *
      * @param text what the message says, or null while it runs
+     * @param verdict how it ended, or null while it runs and for analyses made before it was kept
      */
-    record Entry(@Nullable String text) {}
+    record Entry(@Nullable String text, AlertAnalyst.@Nullable State verdict) {}
 
     /** A person's analysis of a finding, if there is one. */
     Optional<Entry> find(String tenant, String user, String finding);
@@ -24,7 +25,8 @@ public interface AnalysisLog {
      */
     boolean begin(String tenant, String user, String finding, LocalDate day, Instant at, int limit);
 
-    void finish(String tenant, String user, String finding, String text);
+    void finish(
+            String tenant, String user, String finding, AlertAnalyst.State verdict, String text);
 
     /** Forgets an analysis that failed, so that a later check may try again. */
     void drop(String tenant, String user, String finding);

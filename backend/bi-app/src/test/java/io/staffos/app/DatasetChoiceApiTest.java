@@ -110,10 +110,21 @@ class DatasetChoiceApiTest extends ApiTestSupport {
 
     private Map<String, Object> ask(String sid, String token, String text, String choice)
             throws Exception {
+        return asks(sid, token, text, choice, "");
+    }
+
+    /** 用户用 @ 限定一份数据提问。 */
+    private Map<String, Object> pinned(String sid, String token, String text, String dataset)
+            throws Exception {
+        return asks(sid, token, text, "", ",'datasets':['" + dataset + "']");
+    }
+
+    private Map<String, Object> asks(
+            String sid, String token, String text, String choice, String limit) throws Exception {
         int turns = replies(sid, token).size();
         String extra =
                 choice.isEmpty()
-                        ? ""
+                        ? limit
                         : ",'choice':{'kind':'dataset','text':'"
                                 + text
                                 + "','value':'"
@@ -186,6 +197,38 @@ class DatasetChoiceApiTest extends ApiTestSupport {
         var after = ask(session(sam), sam, "上周押金金额", "");
         assertThat(after.get("payload")).isEqualTo(before.get("payload"));
         assertThat(body(as(get(MODE), sam))).contains("\"mode\":\"SHADOW\"", "\"asked\":1");
+    }
+
+    private List<Boolean> agreed() {
+        return db.sql(
+                        "SELECT agreed FROM dataset_choice_decision WHERE agreed IS NOT NULL ORDER"
+                                + " BY happened_at, seq")
+                .query(Boolean.class)
+                .list();
+    }
+
+    @Test
+    void theUsersOwnChoiceSettlesWhetherTheShadowPickWasRight() throws Exception {
+        mode("OFF", 0);
+        mode("SHADOW", 1);
+        String sam = token("sam");
+        String question = "上周线上租赁的押金金额";
+        String right = session(sam);
+        assertThat(ask(right, sam, question, "").get("type")).isEqualTo("clarification");
+        // 改问别的问题不算，同一个问题限定数据后才比较，不要求得到回答。
+        pinned(right, sam, "本月押金金额", "rent_a_model");
+        assertThat(agreed()).isEmpty();
+        pinned(right, sam, question + "？", "rent_b_model");
+        assertThat(agreed()).containsExactly(true);
+        // 已经比较过的不重复计数。
+        pinned(right, sam, question, "rent_a_model");
+        assertThat(agreed()).containsExactly(true);
+
+        String wrong = session(sam);
+        ask(wrong, sam, question, "");
+        pinned(wrong, sam, question, "rent_a_model");
+        assertThat(agreed()).containsExactly(true, false);
+        assertThat(body(as(get(MODE), sam))).contains("\"switched\":0");
     }
 
     @Test

@@ -11,6 +11,7 @@ import time
 import requests
 
 from validation import (
+    admission,
     digest,
     grouped,
     indexed,
@@ -298,6 +299,12 @@ def main():
         or args.vary == "hints"
         and (not models or not cost or cost["periods"] < 2)
         else "待业务复核"
+    )
+    # 演练和只对照业务词义建议的报告不能用来开启自动选数据集。
+    report["admission"] = (
+        admission(cases, report["enabled"]["dataset_choice"])
+        if args.vary == "dataset-choice" and not args.smoke
+        else None
     )
     with output.open("x", encoding="utf8") as out:
         json.dump(report, out, ensure_ascii=False, indent=2)

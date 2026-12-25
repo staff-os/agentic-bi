@@ -8,7 +8,12 @@ import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
 final class MemoryAnalysisLog implements AnalysisLog {
-    record Row(String person, LocalDate day, Instant at, @Nullable String text) {}
+    record Row(
+            String person,
+            LocalDate day,
+            Instant at,
+            AlertAnalyst.@Nullable State verdict,
+            @Nullable String text) {}
 
     final Map<String, Row> rows = new LinkedHashMap<>();
 
@@ -19,7 +24,7 @@ final class MemoryAnalysisLog implements AnalysisLog {
     @Override
     public Optional<Entry> find(String tenant, String user, String finding) {
         return Optional.ofNullable(rows.get(key(tenant, user, finding)))
-                .map(r -> new Entry(r.text()));
+                .map(r -> new Entry(r.text(), r.verdict()));
     }
 
     @Override
@@ -31,14 +36,17 @@ final class MemoryAnalysisLog implements AnalysisLog {
                         .filter(r -> r.person().equals(person) && r.day().equals(day))
                         .count();
         return today < limit
-                && rows.putIfAbsent(key(tenant, user, finding), new Row(person, day, at, null))
+                && rows.putIfAbsent(
+                                key(tenant, user, finding), new Row(person, day, at, null, null))
                         == null;
     }
 
     @Override
-    public void finish(String tenant, String user, String finding, String text) {
+    public void finish(
+            String tenant, String user, String finding, AlertAnalyst.State verdict, String text) {
         rows.computeIfPresent(
-                key(tenant, user, finding), (k, r) -> new Row(r.person(), r.day(), r.at(), text));
+                key(tenant, user, finding),
+                (k, r) -> new Row(r.person(), r.day(), r.at(), verdict, text));
     }
 
     @Override

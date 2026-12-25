@@ -122,4 +122,5 @@ python -B scripts/p4/run.py run $env:P4_INPUT --vary dataset-choice --ports 1837
 - 正确率、错误执行率和自动选用准确率都给出 95% 区间（`interval95`，Clopper-Pearson），以及准入使用的单侧界限（`lower95`、`upper95`）。未决的题在两头都计入。
 - `by_kind` 和 `by_department` 按题型和部门统计。`dataset_choice` 只统计系统替用户选了数据集的题。
 - `reasons` 说明每题没有通过的原因，不含问句和数字。
+- `admission` 是供登记的汇总数字，只在 `--vary dataset-choice` 的正式报告中提供。管理员在「口径治理」的「自动化准入」中点「登记验证成绩」并选择 `report.json`。待复核的题按不正确计，同一套题只接受首次成绩。
 - 建模报告分别显示粒度、字段、关联准确数、误关联及遗漏数。维护报告按周期汇总，节省比例为 1 减去辅助人工秒数与手工人工秒数之比。缺少建模标注或工时不计作零成本，对照业务词义建议时整体验收标为不完整。

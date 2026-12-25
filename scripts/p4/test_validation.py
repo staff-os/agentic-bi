@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from run import check_switches, complete, main, model_check
 from validation import (
+    admission,
     grouped,
     interval,
     load_pack,
@@ -247,6 +248,20 @@ class StatisticsTests(unittest.TestCase):
         self.assertEqual((picks["picked"], picks["wrong_execution"]), (2, 1))
         self.assertEqual(picks["accuracy"]["rate"], 0.5)
         self.assertIsNone(picking(results, {})["accuracy"])
+
+    def test_admission_keeps_totals_only(self):
+        cases = {"a": dict(question="上周退款多少？"), "b": dict(question="本月押金")}
+        results = dict(a="正确", b="待复核")
+        found = admission(cases, picking(results, {"a": "x", "b": "y"}))
+        self.assertEqual((found["total"], found["failed"], found["wrong"]), (2, 1, 0))
+        self.assertEqual(set(found), {"reference", "total", "failed", "wrong"})
+        # 编号、顺序和标点不影响摘要，换题才算另一套。
+        again = {"x": dict(question="本月押金"), "y": dict(question="上周退款多少")}
+        nothing = picking(results, {})
+        self.assertEqual(admission(again, nothing)["reference"], found["reference"])
+        again["y"]["question"] = "上周退款金额"
+        self.assertNotEqual(admission(again, nothing)["reference"], found["reference"])
+        self.assertEqual(admission(again, nothing)["total"], 0)
 
 
 class RunTests(unittest.TestCase):

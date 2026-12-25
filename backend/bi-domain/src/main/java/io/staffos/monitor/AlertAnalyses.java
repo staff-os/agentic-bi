@@ -49,11 +49,17 @@ final class AlertAnalyses {
      * What the message says.
      *
      * @param done whether an analysis was made, now or before; otherwise a later check may try
+     * @param rated the finding the recipient may rate, when there is a conclusion
      */
-    record Explained(String text, boolean done) {}
+    record Explained(String text, boolean done, @Nullable String rated) {}
 
     private static Explained skipped(String text) {
-        return new Explained(text, false);
+        return new Explained(text, false, null);
+    }
+
+    private static Explained made(
+            String text, AlertAnalyst.@Nullable State verdict, String finding) {
+        return new Explained(text, true, verdict == AlertAnalyst.State.CONCLUDED ? finding : null);
     }
 
     void purge(java.time.Instant before) {
@@ -88,7 +94,9 @@ final class AlertAnalyses {
             var known = log.find(person.tenant(), person.userId(), finding);
             if (known.isPresent()) {
                 String text = known.get().text();
-                return text == null ? skipped("同一异常正在分析，本次不重复执行。") : new Explained(text, true);
+                return text == null
+                        ? skipped("同一异常正在分析，本次不重复执行。")
+                        : made(text, known.get().verdict(), finding);
             }
             if (used >= MAX_PER_RUN) {
                 return skipped("本次触发较多，没有逐一自动分析。" + MANUAL);
@@ -108,8 +116,8 @@ final class AlertAnalyses {
                 Result r = analyst.analyze(request, person.scope());
                 String text = says(r);
                 if (text != null) {
-                    log.finish(person.tenant(), person.userId(), finding, text);
-                    return new Explained(text, true);
+                    log.finish(person.tenant(), person.userId(), finding, r.state(), text);
+                    return made(text, r.state(), finding);
                 }
                 why = "";
             } catch (BiException e) {

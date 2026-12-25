@@ -363,9 +363,10 @@ public final class AgentService {
                         turn,
                         datasets);
         DatasetChoices.Reply picked =
-                choices == null || !datasets.isEmpty() || turn.choice() != null
+                choices == null
                         ? null
-                        : choices.consider(message, turn.previous() != null, outcome, model, scope);
+                        : choices.consider(
+                                sessionId, message, datasets, turn, outcome, model, scope);
         ParseOutcome settled = picked == null ? null : picked.outcome();
         respond(
                 user,

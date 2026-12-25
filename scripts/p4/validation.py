@@ -430,6 +430,21 @@ def picking(results, picked):
     )
 
 
+def admission(cases, picks):
+    """供「自动化准入」登记的汇总数字，不含题目和答案。
+
+    题目不变，摘要就不变，改标注或换资料重跑都不能算作另一套题。待复核的题按不正确计。
+    """
+    questions = sorted(normalize(c["question"]) for c in cases.values())
+    right = picks["accuracy"]["hits"] if picks["accuracy"] else 0
+    return dict(
+        reference=digest("\n".join(questions).encode()),
+        total=picks["picked"],
+        failed=picks["picked"] - right,
+        wrong=picks["wrong_execution"],
+    )
+
+
 def paired_cost(records):
     if not records:
         return None
