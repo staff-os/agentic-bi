@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.staffos.review.ReviewResult.Credibility;
 import io.staffos.review.ReviewResult.Verdict;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 class ReviewAgentTest {
@@ -122,5 +124,92 @@ class ReviewAgentTest {
   @Test
   void emptyReportsAreInsufficient() {
     assertThat(agent.review(report(List.of())).verdict()).isEqualTo(Verdict.INSUFFICIENT_EVIDENCE);
+  }
+
+  private Figure gmv(double value, String channel) {
+    return new Figure("GMV", value, "e1", Map.of("channel", channel), "gmv");
+  }
+
+  private ReviewResult one(Claim claim, Evidence... evidence) {
+    return agent.review(report(List.of(claim), evidence));
+  }
+
+  /** 容差按证据值计算，刚好等于容差时放行。 */
+  @Test
+  void theToleranceIsRelativeToTheEvidence() {
+    Evidence e =
+        new Evidence("e1", "t", List.of("channel", "gmv"), List.of(row("a", 1000d)), false, "fp");
+    assertThat(one(fact("GMV", gmv(1005, "a")), e).passed()).isTrue();
+    assertThat(one(fact("GMV", gmv(995, "a")), e).passed()).isTrue();
+    assertThat(one(fact("GMV", gmv(1005.1, "a")), e).verdict()).isEqualTo(Verdict.FAIL);
+    assertThat(one(fact("GMV", gmv(-1000, "a")), e).verdict()).isEqualTo(Verdict.FAIL);
+    ReviewResult strict =
+        new ReviewAgent(0).review(report(List.of(fact("GMV", gmv(1000.01, "a"))), e));
+    assertThat(strict.verdict()).isEqualTo(Verdict.FAIL);
+  }
+
+  private static Map<String, Object> row(String channel, @Nullable Object gmv) {
+    Map<String, Object> row = new HashMap<>();
+    row.put("channel", channel);
+    row.put("gmv", gmv);
+    return row;
+  }
+
+  /** 证据为 0 时没有相对误差，只接受 0。 */
+  @Test
+  void zeroEvidenceOnlyMatchesZero() {
+    Evidence e =
+        new Evidence("e1", "t", List.of("channel", "gmv"), List.of(row("a", 0d)), false, "fp");
+    assertThat(one(fact("GMV", gmv(0, "a")), e).passed()).isTrue();
+    assertThat(one(fact("GMV", gmv(0.01, "a")), e).verdict()).isEqualTo(Verdict.FAIL);
+  }
+
+  @Test
+  void figuresNeedExactlyOneNumericCell() {
+    Evidence e =
+        new Evidence(
+            "e1",
+            "t",
+            List.of("channel", "gmv"),
+            List.of(row("a", 1d), row("a", 1d), row("b", null), row("c", "1")),
+            false,
+            "fp");
+    assertThat(one(fact("GMV", gmv(1, "a")), e).issues().getFirst().problem()).contains("不唯一");
+    assertThat(one(fact("GMV", gmv(1, "b")), e).issues().getFirst().problem()).contains("不是数值");
+    assertThat(one(fact("GMV", gmv(1, "c")), e).issues().getFirst().problem()).contains("不是数值");
+    assertThat(one(fact("GMV", gmv(1, "d")), e).issues().getFirst().problem()).contains("没有匹配");
+  }
+
+  /** 不完整的问题与错误同时存在时，按错误处理，两类问题都要列出。 */
+  @Test
+  void aFailureOutweighsMissingEvidence() {
+    ReviewResult r =
+        agent.review(report(List.of(fact("下降了 28%"), fact("GMV", gmv(1, "直播"))), byChannel));
+    assertThat(r.verdict()).isEqualTo(Verdict.FAIL);
+    assertThat(r.credibility()).isEqualTo(Credibility.LOW);
+    assertThat(r.issues())
+        .extracting(ReviewResult.Issue::severity)
+        .containsExactly(Verdict.INSUFFICIENT_EVIDENCE, Verdict.FAIL);
+  }
+
+  @Test
+  void factsWithoutNumbersNeedNoFigures() {
+    assertThat(one(fact("直播变化最大"), byChannel).passed()).isTrue();
+    for (String text : List.of("共 3 单", "增长 5%", "约 2 亿", "2026 年")) {
+      assertThat(one(fact(text), byChannel).verdict())
+          .as(text)
+          .isEqualTo(Verdict.INSUFFICIENT_EVIDENCE);
+    }
+  }
+
+  @Test
+  void citedEvidenceMustExistAndKeepsItsUnverifiedMark() {
+    Claim cites = new Claim("可能是活动", Claim.Kind.INFERENCE, List.of(), List.of("e1"));
+    assertThat(one(cites).verdict()).isEqualTo(Verdict.FAIL);
+    Evidence sql = new Evidence("e1", "SQL", List.of("n"), List.of(), true, "sql");
+    assertThat(one(cites, sql).credibility()).isEqualTo(Credibility.MEDIUM);
+    // 没有被引用的未核验证据不影响可信度。
+    Evidence other = new Evidence("s1", "SQL", List.of("n"), List.of(), true, "sql");
+    assertThat(one(cites, byChannel, other).credibility()).isEqualTo(Credibility.HIGH);
   }
 }
