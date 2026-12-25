@@ -38,6 +38,7 @@
     <clickhouse-jdbc.version>0.11.3</clickhouse-jdbc.version>
     <resilience4j.version>2.4.0</resilience4j.version>
     <spotless.version>3.12.0</spotless.version>
+    <google-java-format.version>2.0.0</google-java-format.version>
     <enforcer-plugin.version>3.6.2</enforcer-plugin.version>
     <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>
     <checkstyle.version>14.5.0</checkstyle.version>
@@ -190,22 +191,29 @@
           </execution>
         </executions>
       </plugin>
-      <!-- Formatting: google-java-format. `mvnw spotless:apply` fixes, `verify` fails on drift. -->
+      <!-- Formatting: google-java-format (AOSP, 4-space indent). `mvnw spotless:apply` fixes, `compile` fails on drift. -->
       <plugin>
         <groupId>com.diffplug.spotless</groupId>
         <artifactId>spotless-maven-plugin</artifactId>
         <configuration>
           <skip>${quality.skip}</skip>
           <java>
-            <googleJavaFormat/>
             <removeUnusedImports/>
+            <forbidWildcardImports/>
             <importOrder/>
+            <googleJavaFormat>
+              <version>${google-java-format.version}</version>
+              <style>AOSP</style>
+              <reflowLongStrings>true</reflowLongStrings>
+              <formatJavadoc>false</formatJavadoc>
+            </googleJavaFormat>
+            <formatAnnotations/>
           </java>
         </configuration>
         <executions>
           <execution>
             <id>spotless-check</id>
-            <phase>verify</phase>
+            <phase>compile</phase>
             <goals>
               <goal>check</goal>
             </goals>

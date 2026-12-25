@@ -31,7 +31,7 @@
   npm run check   # prettier + eslint(--max-warnings 0) + tsc + vitest(含 formGuardrails)
   npm run build   # 生产构建校验
   ```
-- **后端验证**（如改动 Java 代码）：在 `backend/` 执行快速门禁 `./mvnw -B -ntp validate spotless:check checkstyle:check`（涵盖 Maven Enforcer JDK 21+/Maven 3.9.6+/禁重复依赖、Spotless 格式与 Checkstyle 含 EOF LF 校验），以及 `mvn test` 或对应模块测试。
+- **后端验证**（如改动 Java 代码）：在 `backend/` 执行快速门禁 `./mvnw -B -ntp validate spotless:check checkstyle:check`（涵盖 Maven Enforcer JDK 21+/Maven 3.9.6+/禁重复依赖、Spotless `google-java-format` AOSP 4 空格格式化——绑定在 `compile` 阶段自动检查——与 Checkstyle 含 EOF LF 校验；根目录提供 `.editorconfig` 统一缩进与换行），以及 `mvn test` 或对应模块测试。
 - **仓库文本与配置门禁**（在仓库根目录执行，CI `guards` 车道自动运行）：
   ```bash
   node scripts/check-text-hygiene.mjs       # 全仓文本 LF 换行与 EOF 换行检查（--fix 自动修复）
