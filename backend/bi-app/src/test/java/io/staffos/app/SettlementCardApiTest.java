@@ -94,6 +94,19 @@ class SettlementCardApiTest extends ApiTestSupport {
         assertThat(stored.confirmedBy()).isEqualTo("sam");
         assertThat(stored.proposal()).containsEntry("metric", "gmv").containsEntry("value", "线下");
         assertThat(stored.replay().rows()).isNotEmpty();
+        assertThat(stored.replay().incomplete()).isEmpty();
+
+        // 升级前保存的回放没有 incomplete，仍能读取。
+        String saved =
+                db.sql("SELECT replay FROM settlement_card WHERE id = ?")
+                        .param(id)
+                        .query(String.class)
+                        .single();
+        String old = saved.replaceFirst(",?\"incomplete\":\\[]", "");
+        assertThat(old).isNotEqualTo(saved);
+        db.sql("UPDATE settlement_card SET replay = ? WHERE id = ?").params(old, id).update();
+        assertThat(new JdbcSettlementCardStore(db).list("t1").getLast().replay())
+                .isEqualTo(stored.replay());
 
         mvc.perform(as(post(CARDS + "/" + id + "/activate"), ada))
                 .andExpect(status().isOk())
