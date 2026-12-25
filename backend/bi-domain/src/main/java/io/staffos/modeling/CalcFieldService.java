@@ -138,7 +138,7 @@ public final class CalcFieldService {
         if (onBase && (draft.base().customSql() || !draft.segments().isEmpty())) {
             return baseValues(tenant, key, draft, field, limit, scope);
         }
-        DataSourceRecord source = modeling.sourceOf(tenant, key, draft);
+        modeling.sourceOf(tenant, key, draft);
         draft.tableOf(field.alias())
                 .orElseThrow(() ->
                         new BiException(
