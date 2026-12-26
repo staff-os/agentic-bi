@@ -361,6 +361,9 @@ public final class FrameText {
         if (sorted == null) {
             return "";
         }
+        if (f.grain() == null) {
+            return Extra.LOWEST.equals(sorted) ? "，按数值升序排列" : "，按数值降序排列";
+        }
         // 前面有对比、数值条件或多个指标时，要写明是哪个指标最高。
         boolean follows =
                 f.compare() == null

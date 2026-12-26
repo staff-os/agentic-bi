@@ -104,12 +104,27 @@ public record QuestionFrame(
                         metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
                         extra.detail(),
                         extra.days(),
-                        grain != null
-                                        && dimensions.isEmpty()
+                        keepsOrder(grain, dimensions, metrics, kept, thresholds)
                                         && top == null
                                         && extra.detail() == null
                                 ? extra.sorted()
                                 : null);
+    }
+
+    /** 时间序列或单指标分组允许显式排序。占比和百分位的固有排序由计算口径自己生成。 */
+    private static boolean keepsOrder(
+            @Nullable String grain,
+            List<String> dimensions,
+            List<String> metrics,
+            @Nullable String calc,
+            List<Threshold> thresholds) {
+        if (grain != null) {
+            return dimensions.isEmpty();
+        }
+        return !dimensions.isEmpty()
+                && metrics.size() == 1
+                && calc == null
+                && thresholds.stream().noneMatch(t -> t.derived() != null);
     }
 
     /** Every dimension the figures are limited by. */
@@ -254,6 +269,11 @@ public record QuestionFrame(
                 extra);
     }
 
+    /** 无行数上限的排序也必须与筛选一起保存，供下一轮和历史回放还原。 */
+    public QuestionFrame sortedByValue(boolean lowestFirst) {
+        return extended(extra.withSorted(lowestFirst ? Extra.LOWEST : Extra.HIGHEST));
+    }
+
     /** Whether the period is 近 N 天、周、月 with several of them. */
     public boolean rolling() {
         return TimePhrases.rolling(range, n);
@@ -322,10 +342,10 @@ public record QuestionFrame(
         List<OrderBy> order = new ArrayList<>();
         if (top != null) {
             order.add(new OrderBy(ranking(), !ascending));
-        } else if (grain == null) {
-            ordered().ifPresent(order::add);
         } else if (extra.sorted() != null) {
             order.add(new OrderBy(ranking(), !Extra.LOWEST.equals(extra.sorted())));
+        } else if (grain == null) {
+            ordered().ifPresent(order::add);
         }
         return new SemanticQuery(
                 SemanticQuery.VERSION,

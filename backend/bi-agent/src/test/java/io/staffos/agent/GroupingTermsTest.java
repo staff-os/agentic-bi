@@ -20,6 +20,27 @@ class GroupingTermsTest {
                 text, MODEL, MODEL.dataset("ds_trade").orElseThrow(), USER, F.queries);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"上周各渠道成交额，数值小的在前", "上周各渠道成交额，金额高的在前", "上周各渠道成交额升序"})
+    void unlimitedOrderingSurvivesSavedContextAndPeriodChange(String text) {
+        var answer = read(text);
+        assertThat(answer).isNotNull();
+        var order = answer.query().orderBy();
+        assertThat(order).hasSize(1);
+        assertThat(order.getFirst().desc()).isEqualTo(text.contains("高的在前"));
+        var saved = io.staffos.agent.nlq.QuestionFrame.fromMap(answer.frame().toMap());
+        assertThat(saved.toQuery().orderBy()).isEqualTo(order);
+        var changed =
+                (ParseOutcome.Understood) F.rules.parse("那上月呢", MODEL, USER, new Turn(saved, null));
+        assertThat(changed.query().time().range().relative()).isEqualTo("last_month");
+        assertThat(changed.query().orderBy()).isEqualTo(order);
+        assertThat(changed.query().limit()).isNull();
+        var cleared =
+                (ParseOutcome.Understood)
+                        F.rules.parse("不排名", MODEL, USER, new Turn(changed.frame(), null));
+        assertThat(cleared.query().orderBy()).isEmpty();
+    }
+
     @Test
     void groupedOutputsRetainScopeCountAndDirection() {
         var original = read("昨日的成交额有多少，暂时不必减去退款金额");

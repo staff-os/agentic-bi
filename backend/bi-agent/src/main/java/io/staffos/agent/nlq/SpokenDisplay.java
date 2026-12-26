@@ -23,9 +23,7 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
                             + NUMBER
                             + ")[个家种类处座条间所名]?(.*)$");
 
-    record Result(QuestionFrame frame, @Nullable Boolean unlimitedOrder) {}
-
-    @Nullable Result read(String raw, Dates dates) {
+    @Nullable QuestionFrame read(String raw, Dates dates) {
         if (!raw.matches(".*[，,；;].*")) {
             return null;
         }
@@ -71,7 +69,7 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
         return assemble(body, limit, order, arity, all, excluded, dates);
     }
 
-    private @Nullable Result assemble(
+    private @Nullable QuestionFrame assemble(
             String body,
             Integer limit,
             Boolean order,
@@ -127,7 +125,7 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
                         null,
                         List.of(),
                         Extra.NONE);
-        return new Result(frame, limit == null ? order : null);
+        return order == null ? frame : frame.sortedByValue(order);
     }
 
     private record Group(String dimension, List<Metric> items) {}

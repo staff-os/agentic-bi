@@ -130,24 +130,10 @@ public final class SpokenQuery {
             if (frame == null) {
                 return null;
             }
-            var query = frame.toQuery();
             if (reader.ranking) {
-                query =
-                        new io.staffos.query.protocol.SemanticQuery(
-                                query.version(),
-                                query.dataset(),
-                                query.metrics(),
-                                query.derived(),
-                                query.dimensions(),
-                                query.filters(),
-                                query.having(),
-                                query.time(),
-                                List.of(
-                                        new io.staffos.query.protocol.SemanticQuery.OrderBy(
-                                                frame.metrics().getFirst(), !reader.lowest)),
-                                null,
-                                query.options());
+                frame = frame.sortedByValue(reader.lowest);
             }
+            var query = frame.toQuery();
             queries.compile(query, model, scope);
             return new ParseOutcome.Understood(
                     query, frame.withUnderstood(FrameText.understood(frame, model)), "rule");
@@ -219,9 +205,7 @@ public final class SpokenQuery {
         var columns = new SpokenColumns(ds, metrics, model);
         var display = new SpokenDisplay(columns, dimensions, values).read(rest, dates);
         if (display != null) {
-            ranking = display.unlimitedOrder() != null;
-            lowest = Boolean.TRUE.equals(display.unlimitedOrder());
-            return display.frame();
+            return display;
         }
         var selected = columns.select(rest);
         if (!selected.isEmpty()) {

@@ -238,7 +238,11 @@ public final class DatasetPicker {
                         q.limit(),
                         q.options());
         return new ParseOutcome.Understood(
-                sorted, parsed.frame(), parsed.source(), parsed.followUp(), parsed.engine());
+                sorted,
+                parsed.frame().sortedByValue(ascending),
+                parsed.source(),
+                parsed.followUp(),
+                parsed.engine());
     }
 
     static ParseOutcome confirmGrain(String question, ParseOutcome outcome) {
