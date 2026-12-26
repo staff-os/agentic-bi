@@ -160,6 +160,9 @@ class ConditionsTest {
     void aTrendStaysInTimeOrder() {
         assertThat(ask("11月GMV趋势，最高多少").toQuery().orderBy()).isEmpty();
         assertThat(ask("11月每天的GMV").toQuery().orderBy()).isEmpty();
+        assertThat(ask("11月每天的GMV不排名").toQuery().orderBy()).isEmpty();
+        assertThat(ask("11月每天的GMV，不要排名").toQuery().orderBy()).isEmpty();
+        assertThat(ask("11月哪天GMV最高，全部显示").toQuery().orderBy()).hasSize(1);
     }
 
     /** 直接给合计会忽略「最高」。 */
