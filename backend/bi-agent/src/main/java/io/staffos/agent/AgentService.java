@@ -407,7 +407,8 @@ public final class AgentService {
             }
             return;
         }
-        ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
+        var requested = (ParseOutcome.Understood) outcome;
+        var u = OutputRequirements.metricOrder(message, requested, limited);
         QueryResult r;
         try {
             r = queries.execute(u.query(), scope);
@@ -417,7 +418,8 @@ public final class AgentService {
                 return;
             }
             if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
-                offerAlternatives(sessionId, message, u, model, limited, scope);
+                // 展示列顺序只用于成功的查询。澄清沿用原始理解，保证可选改问与原来的口径一致。
+                offerAlternatives(sessionId, message, requested, model, limited, scope);
                 return;
             }
             throw e;

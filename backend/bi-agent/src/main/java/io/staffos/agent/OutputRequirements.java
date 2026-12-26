@@ -19,7 +19,7 @@ final class OutputRequirements {
         if (!(outcome instanceof ParseOutcome.Understood parsed)) {
             return outcome;
         }
-        var sorted = DatasetPicker.ordered(message, metricOrder(message, parsed, model));
+        var sorted = DatasetPicker.ordered(message, parsed);
         var q = sorted.query();
         if (GroupingTerms.conflicts(message, q, model)) {
             return clarify(message, "无法确认分组范围，请说明只需要按哪些维度统计。");
@@ -48,7 +48,7 @@ final class OutputRequirements {
     }
 
     /** 并列的普通指标按用户点名的顺序输出，后续“第二项”才与页面列顺序一致。 */
-    private static ParseOutcome.Understood metricOrder(
+    static ParseOutcome.Understood metricOrder(
             String text, ParseOutcome.Understood parsed, SemanticModel model) {
         var q = parsed.query();
         if (q.metrics().size() < 2
