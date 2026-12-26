@@ -107,7 +107,7 @@ public final class LlmQuestionParser implements QuestionParser {
                 }
                 // 已经解析完整时，模型不能增删指标或条件。
                 if (ruled instanceof ParseOutcome.Understood expected
-                        && !preserves(expected.frame(), frame)) {
+                        && !(preserves(expected.frame(), frame) && ordered(expected.frame(), q))) {
                     return ruled;
                 }
                 // 没识别到指标时模型可以补充，但不能丢掉问题里的其他条件。
@@ -133,6 +133,12 @@ public final class LlmQuestionParser implements QuestionParser {
             }
         }
         return ruled;
+    }
+
+    /** 「哪天GMV最低」没有条数限制，排列方向和依据的指标也不能被模型改掉。 */
+    private static boolean ordered(QuestionFrame expected, SemanticQuery actual) {
+        return expected.extra().sorted() == null
+                || actual.limit() == null && actual.orderBy().equals(expected.toQuery().orderBy());
     }
 
     private static boolean preserves(QuestionFrame expected, QuestionFrame actual) {

@@ -30,12 +30,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 @TestPropertySource(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:hintRuntime;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+            "spring.datasource.url=jdbc:h2:mem:hintRuntime;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
             "bi.hints.mode=OFF",
             "BI_PGVECTOR_ENABLED=false",
             "BI_NEO4J_URL="
         })
-class HintRuntimeTest extends ApiTestSupport {
+class HintRuntimeTest extends IsolatedApiTestSupport {
     @Autowired HintRuntime runtime;
     @Autowired HintGovernance governance;
     @Autowired AgentService agent;

@@ -25,8 +25,8 @@ import org.springframework.test.context.TestPropertySource;
 /** 沉淀卡片落库，口径修改须由另一位数据管理员在指标评审中批准。使用独立元数据库，不影响其他测试的口径。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:settlementCards;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class SettlementCardApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:settlementCards;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class SettlementCardApiTest extends IsolatedApiTestSupport {
     private static final String CARDS = "/api/v1/evolution/cards";
 
     @Autowired JdbcClient db;

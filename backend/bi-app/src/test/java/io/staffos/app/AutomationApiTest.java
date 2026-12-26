@@ -37,8 +37,8 @@ import org.springframework.test.context.TestPropertySource;
 /** 自动化能力的启用条件、管理员确认、并发修改、自动退回和租户隔离。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:automation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class AutomationApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:automation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class AutomationApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/automation";
     private static final String CHOICE = BASE + "/admissions/DATASET_CHOICE";
     private static final String ALERT = BASE + "/admissions/ALERT_ANALYSIS";

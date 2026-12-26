@@ -272,6 +272,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 ## 工程质量门禁
 
+后端本地完整检查推荐在仓库根目录执行 `node backend/verify.mjs`，Windows 和 Linux 使用同一命令。追加 `--clean` 从头构建，追加 `--ci` 运行 Docker 测试。脚本使用仓库的 Maven Wrapper，打包后并行执行应用测试、其他模块测试和静态分析。[并行检查说明](docs/design/backend-verification.md)列出了对应门禁和排错方法。
+
+标准 Maven 入口仍然可用。在 `backend/` 执行 `./mvnw -B -ntp verify`，Windows 使用 `.\mvnw.cmd -B -ntp verify`。资源紧张时可追加 `-T1 -Dbi.eval.workers=1`。CI 使用标准 `verify -Pci` 独立校验完整生命周期。
+
 | 门禁 | 命令 | 规则 |
 | --- | --- | --- |
 | 格式 | `cd backend && ./mvnw spotless:apply -pl '!.'` / `cd frontend && npm run format` | google-java-format（AOSP 4 空格，绑定 `compile` 阶段）；Prettier；根目录 `.editorconfig` |

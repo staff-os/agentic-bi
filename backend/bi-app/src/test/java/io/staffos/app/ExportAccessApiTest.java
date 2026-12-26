@@ -24,8 +24,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** 问数结果、自助分析、看板和报告四个下载入口使用同一套导出限制。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:exports;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class ExportAccessApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:exports;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class ExportAccessApiTest extends IsolatedApiTestSupport {
     private static final String EXPORT = "/api/v1/permissions/export";
     private static final String TRADE = "/api/v1/permissions/datasets/ds_trade";
     private static final String NOT_ALLOWED = "你没有导出权限，如需导出请联系平台管理员";

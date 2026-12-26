@@ -47,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** 外部快照的定时刷新。外部服务为回环地址上的替身，通过改写上次刷新时间使来源到期。 */
 @ExtendWith(OutputCaptureExtension.class)
-class SnapshotRefreshApiTest extends ApiTestSupport {
+class SnapshotRefreshApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/datasources/";
     private static final String SECRET = "ephemeral-token";
     private static final Scope TINA = scope("t2", "tina", Scope.DATA_STEWARD);
@@ -74,7 +74,7 @@ class SnapshotRefreshApiTest extends ApiTestSupport {
         config.add(
                 "spring.datasource.url",
                 () ->
-                        "jdbc:h2:mem:snapshots;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+                        "jdbc:h2:mem:snapshots;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH");
         endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         endpoint.createContext(
                 "/",

@@ -74,11 +74,9 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - name: Fast gate (enforcer, format, checkstyle)
+      # verify 已绑定 Enforcer、Spotless 和 Checkstyle，ci 额外运行容器测试。
+      - name: Verify backend including Docker tests
         working-directory: backend
-        run: ./mvnw -B -ntp validate spotless:check checkstyle:check
-      # The ci profile also runs the @Tag("docker") tests on Testcontainers PostgreSQL.
-      - working-directory: backend
         run: ./mvnw -B -ntp verify -Pci
       - name: Snapshot drift (golden SQL, OpenAPI contract)
         run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
