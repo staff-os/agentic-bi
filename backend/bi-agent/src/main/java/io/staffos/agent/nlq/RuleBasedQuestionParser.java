@@ -476,18 +476,19 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         return m.with(extra);
     }
 
+    /** 问题里认出的名称，包括「各类设备」这样的分组和「有多少订单」这样的计数。 */
+    private List<Hit> found(Reading reading, SemanticModel model, Scope scope) {
+        String question = reading.asked();
+        List<Hit> named =
+                ObjectNouns.kinds(question, search.mentions(model, question, scope), model, scope);
+        return RecordWords.narrowed(
+                RecordWords.counted(question, named, model, scope, reading.detail()), model);
+    }
+
     /** The mentions of a message, or a clarification when a word means several things. */
     private Object recognize(Reading reading, SemanticModel model, Scope scope, Turn turn) {
         String question = reading.asked();
-        List<Hit> found =
-                RecordWords.narrowed(
-                        RecordWords.counted(
-                                question,
-                                search.mentions(model, question, scope),
-                                model,
-                                scope,
-                                reading.detail()),
-                        model);
+        List<Hit> found = found(reading, model, scope);
         ParseOutcome.Clarify several = severalMetrics(found, model);
         if (several != null) {
             return several;

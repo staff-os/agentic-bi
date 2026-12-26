@@ -1,8 +1,12 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.common.Scope;
+import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
+import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
 import io.staffos.semantic.service.SemanticSearch.Kind;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -22,6 +26,8 @@ final class ObjectNouns {
             Pattern.compile(
                     "(?:^|[^\\p{IsHan}])(?![各每按分哪以从到和与及跟同的在把将对看查给用是为有那这该本某个家位名款支条件所只座台辆些种类据比较较由要问说算求被让]|[0-9一二两三四五六七八九十])\\p{IsHan}$");
 
+    private static final Pattern KIND_OF = Pattern.compile("(\\p{IsHan}{2,})(?:类型|种类|类别|分类|品类)");
+
     private ObjectNouns() {}
 
     private static boolean object(Hit h, SemanticModel model) {
@@ -33,6 +39,35 @@ final class ObjectNouns {
                 && model.dimension(h.key())
                         .filter(d -> d.name().endsWith(h.matchedText()))
                         .isEmpty();
+    }
+
+    /** 「各类设备」「哪种设备」要按「设备类型」分组。已经识别出设备时不处理，对应几个维度时由后续步骤追问。 */
+    static List<Hit> kinds(String question, List<Hit> hits, SemanticModel model, Scope scope) {
+        List<Hit> out = new ArrayList<>(hits);
+        for (Dimension d : model.dimensions()) {
+            Matcher name = KIND_OF.matcher(d.name());
+            if (!name.matches() || !SemanticSearch.visible(model, d.domain(), scope)) {
+                continue;
+            }
+            Matcher said =
+                    Pattern.compile("(?:各|每一?|哪一?|不同)([种类]" + Pattern.quote(name.group(1)) + ")")
+                            .matcher(question);
+            if (said.find()
+                    && hits.stream().noneMatch(h -> h.matchedText().contains(name.group(1)))) {
+                String text = said.group(1);
+                out.add(
+                        new Hit(
+                                Kind.DIMENSION,
+                                d.key(),
+                                d.name(),
+                                "",
+                                "synonym",
+                                text,
+                                true,
+                                text.length()));
+            }
+        }
+        return out;
     }
 
     /** 紧挨着筛选值、只起修饰作用的维度。 */

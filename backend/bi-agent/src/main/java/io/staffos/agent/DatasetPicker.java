@@ -51,6 +51,9 @@ public final class DatasetPicker {
     /** 直接修饰数据名称的单字。 */
     private static final Pattern QUALIFIER = Pattern.compile("[新老旧大小男女首高低好坏真假总分]$");
 
+    private static final Pattern GROUPED =
+            Pattern.compile("(?:各|每|哪|不同|按照?|分)(?:一?[个种类些]|种类|类型)?的?$");
+
     private static final Pattern EXCEPT = Pattern.compile("(?:的|数据|部分)?(?:以外|之外|除外|不算|不要)");
 
     private static final Pattern HOW_MANY = Pattern.compile("(?:多少|几)\\p{IsHan}?$");
@@ -167,6 +170,12 @@ public final class DatasetPicker {
         return at > 0 && !known[at - 1] && QUALIFIER.matcher(question.substring(0, at)).find();
     }
 
+    /** 「各类设备」说的是怎么分组，不是从哪份数据取数。 */
+    private static boolean grouped(String question, String word) {
+        int at = question.toLowerCase(Locale.ROOT).indexOf(word.toLowerCase(Locale.ROOT));
+        return at > 0 && GROUPED.matcher(question.substring(0, at)).find();
+    }
+
     private static boolean negated(String question, String word) {
         int at = question.toLowerCase(Locale.ROOT).indexOf(word.toLowerCase(Locale.ROOT));
         return at >= 0
@@ -233,7 +242,7 @@ public final class DatasetPicker {
      * 对一份数据的尝试。
      *
      * @param question 去掉了取数来源的问题
-     * @param text 又去掉了只有这份数据才用的说法
+     * @param text 又去掉了只出现在这份数据名称里的说法
      * @param limited 只含这份数据的目录
      * @param negated 问题排除了这份数据，不能用它回答
      */
@@ -280,7 +289,10 @@ public final class DatasetPicker {
         for (String own : words.own(ds.key(), lower, covered)) {
             score += own.length();
             negated |= negated(question, own) || qualified(question, own, before);
-            text = without(text, own);
+            // 「解决了多少通电话」「一共多少分钟」里的词出自字段或指标，去掉就漏了条件，只能去掉数据集名称里的说法。
+            if (ds.name().toLowerCase(Locale.ROOT).contains(own) && !grouped(question, own)) {
+                text = without(text, own);
+            }
         }
         return new Trial(ds, base, text, limited, score, negated);
     }

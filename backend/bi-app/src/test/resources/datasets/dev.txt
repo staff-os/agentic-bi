@@ -48,3 +48,6 @@ n07|上月供应商的优惠金额|ls_purchase|!
 n08|退货单上月的优惠金额|ls_return|!
 n09|上月退货的数量波动大不大|ls_return|!
 n10|上月采购和退货的数量|ls_purchase|!
+n11|上月各类采购的数量|ls_purchase|!
+n12|上月有多少退货单，退款一共多少|ls_return|!select count(*), sum(refund_amount) from r where d @lm
+n13|上月收银了多少门店销售单|ls_sale|!
