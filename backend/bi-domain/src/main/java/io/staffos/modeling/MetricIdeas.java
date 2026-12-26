@@ -456,7 +456,7 @@ final class MetricIdeas {
             return unit.matches("年|岁|周岁|月|个月|天|日");
         }
         if (type == Kind.SCORE) {
-            return unit.equals("分");
+            return unit.matches("分|[%％‰]");
         }
         if (unit.matches("岁|周岁")) {
             return false;

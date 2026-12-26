@@ -324,6 +324,35 @@ class AutoModelerTest {
     }
 
     @Test
+    void scoreScalesStayNonAdditiveAndRetainTheDeclaredUnit() {
+        db.execute(
+                "CREATE TABLE survey_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                    + " satisfaction DECIMAL, grade DECIMAL, points DECIMAL, fee DECIMAL, duration"
+                    + " INT)");
+        db.execute("COMMENT ON COLUMN survey_log.ticket_id IS '问卷编号'");
+        db.execute("COMMENT ON COLUMN survey_log.satisfaction IS '服务满意度（%）'");
+        db.execute("COMMENT ON COLUMN survey_log.grade IS '回访评分（％）'");
+        db.execute("COMMENT ON COLUMN survey_log.points IS '复核得分（‰）'");
+        db.execute("COMMENT ON COLUMN survey_log.fee IS '合计费用（%）'");
+        db.execute("COMMENT ON COLUMN survey_log.duration IS '处理时间（％）'");
+        var metrics = plan(create("survey_log")).metrics();
+        assertThat(metrics)
+                .filteredOn(m -> m.unit().matches("[%％‰]"))
+                .allSatisfy(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.additivity()).isEqualTo(Additivity.NON_ADDITIVE);
+                    assertThat(m.format()).isEqualTo("number");
+                })
+                .extracting(DatasetSpec.MetricSpec::name, DatasetSpec.MetricSpec::unit)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.api.Assertions.tuple("平均服务满意度", "%"),
+                        org.assertj.core.api.Assertions.tuple("平均回访评分", "％"),
+                        org.assertj.core.api.Assertions.tuple("平均复核得分", "‰"));
+        assertThat(metrics).noneMatch(m -> m.name().contains("费用") || m.name().contains("处理时间"));
+    }
+
+    @Test
     void agesHaveTheirOwnUnitsAndNeverSuggestSumming() {
         db.execute(
                 "CREATE TABLE intake_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE, first_age"
