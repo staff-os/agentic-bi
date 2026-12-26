@@ -120,6 +120,8 @@ flowchart LR
 
 ---
 
+临时均值、条件子集与全部记录的状态计数见[临时计算口径](temporary-calculations.md)。
+
 ## 6. 核心回归验证清单
 
 - 编译与方言：`CompilerSnapshotTest`、`DialectContractTest`、`DialectTest`、`TimestampFieldTest`、`CaliberTimelineTest`

@@ -147,6 +147,11 @@ public final class QueryService implements Today {
     }
 
     /** Compiles without executing; used for explain, replay verification and tests. */
+    public boolean coversScope(
+            SemanticModel model, String metric, Scope scope, Map<String, List<String>> values) {
+        return compiler.coversScope(model, metric, scope, values);
+    }
+
     public CompiledQuery compile(SemanticQuery query, Scope scope) {
         return compile(query, semantics.current(scope), scope);
     }

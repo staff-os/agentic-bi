@@ -54,7 +54,16 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
                         && a.fn() == AggFunction.COUNT
                         && c.filters().isEmpty()
                         && ds.field(a.field())
-                                .filter(f -> f.semanticType() == SemanticType.IDENTIFIER)
+                                .filter(f ->
+                                        f.semanticType() == SemanticType.IDENTIFIER
+                                                || f.semanticType() == SemanticType.TIME
+                                                        && f.key().equals(ds.timeField())
+                                                        && m.name().endsWith("记录数")
+                                                || f.semanticType() == SemanticType.DIMENSION
+                                                        && f.sensitivity() == 0
+                                                        && f.description() != null
+                                                        && f.description()
+                                                                .matches("(?:.+编号|.+单号|合同号|流水号)"))
                                 .isPresent()) {
                     List<String> nouns = nouns(m, ds);
                     if (!nouns.isEmpty()) {
@@ -96,6 +105,22 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
         return out.stream().sorted(Comparator.comparingInt(String::length).reversed()).toList();
     }
 
+    /** 只有字段名明确带单位时才允许口语省略单位后缀。 */
+    private static String unitOf(String described, Set<String> names) {
+        for (String suffix : List.of("分钟", "天数", "秒数", "评分")) {
+            if (described.endsWith(suffix) && described.length() > suffix.length() + 1) {
+                names.add(described.substring(0, described.length() - suffix.length()));
+                return switch (suffix) {
+                    case "天数" -> "天";
+                    case "秒数" -> "秒";
+                    case "评分" -> "分";
+                    default -> suffix;
+                };
+            }
+        }
+        return "";
+    }
+
     private static List<Measure> measures(
             Dataset ds, List<Metric> metrics, SemanticModel model, Scope scope) {
         List<Measure> out = new ArrayList<>();
@@ -125,6 +150,9 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
                 if (a.fn() == AggFunction.SUM || a.fn() == AggFunction.AVG) {
                     unit = m.unit();
                 }
+            }
+            if (unit.isEmpty()) {
+                unit = unitOf(described, names);
             }
             if (!names.isEmpty()) {
                 out.add(new Measure(f.key(), List.copyOf(names), unit, sum));

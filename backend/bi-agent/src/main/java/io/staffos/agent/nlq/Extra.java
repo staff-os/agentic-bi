@@ -46,6 +46,9 @@ public record Extra(
     public record RowLimit(
             String field, String name, String noun, String op, BigDecimal value, String unit) {
         String text() {
+            if ("is_null".equals(op)) {
+                return name + "为空";
+            }
             Threshold limit = new Threshold(field, op, value);
             return Threshold.scale(unit).compareTo(BigDecimal.ONE) > 0
                     ? name + limit.text(false, "", unit)
@@ -53,6 +56,9 @@ public record Extra(
         }
 
         FilterNode node() {
+            if ("is_null".equals(op)) {
+                return FilterNode.leaf(field, op, true);
+            }
             return FilterNode.leaf(field, op, Threshold.number(value));
         }
     }

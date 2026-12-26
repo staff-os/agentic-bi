@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.SpokenQuery;
 import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.nlq.Unclear;
@@ -102,6 +103,138 @@ public final class DatasetPicker {
         }
     }
 
+    /** 单说业务渠道时，它既可能是来源，也可能要求分组，需明确而非默认拆分。 */
+    private boolean sourceOrGroup(String question, ParseOutcome parsed, SemanticModel model) {
+        if (!(parsed instanceof ParseOutcome.Understood u) || u.frame().dimensions().size() != 1) {
+            return false;
+        }
+        var name =
+                model.dimension(u.frame().dimensions().getFirst())
+                        .map(d -> d.name().replaceFirst("名称$", ""))
+                        .orElse("");
+        if (name.length() < 2
+                || !question.matches("(?:上个?月|上周|昨天)" + Pattern.quote(name) + "的[^，,]+")) {
+            return false;
+        }
+        return u.frame().metrics().stream()
+                .flatMap(key -> model.datasetsOf(key).stream())
+                .anyMatch(
+                        k -> model.dataset(k).filter(ds -> ds.name().startsWith(name)).isPresent());
+    }
+
+    /** 明确询问受限业务域的指标时统一拒绝，不展示候选、域或字段。 */
+    static void requireAccess(
+            ParseOutcome result,
+            String text,
+            SemanticModel model,
+            Scope scope,
+            Turn turn,
+            List<String> datasets) {
+        if (!(result instanceof ParseOutcome.Clarify)
+                || !datasets.isEmpty()
+                || turn.previous() != null
+                || turn.choice() != null) {
+            return;
+        }
+        // 只有明确指定分组和指标，且两者同属不可见域时才拒绝。孤立名称可能仍需消歧。
+        var parts =
+                Pattern.compile(
+                                "^(?:昨天|今天|上周|上个?月)?(?:各|每个)([^的]{1,12})的(.{2,32}?)(?:还有|有|是|一共)?多少[？?]?$")
+                        .matcher(text);
+        if (!parts.matches()) {
+            return;
+        }
+        var own = model.forTenant(scope.tenant());
+        String target = parts.group(2);
+        String group = parts.group(1);
+        var matches =
+                own.metrics().stream()
+                        .filter(m -> m.name().equals(target) || m.synonyms().contains(target))
+                        .toList();
+        var dims =
+                own.dimensions().stream()
+                        .filter(d -> d.name().equals(group) || d.synonyms().contains(group))
+                        .toList();
+        if (!matches.isEmpty()
+                && !dims.isEmpty()
+                && matches.stream()
+                        .allMatch(m ->
+                                !SemanticSearch.visible(own, m.domain(), scope)
+                                        && own.datasetsOf(m.key()).stream()
+                                                .map(own::dataset)
+                                                .flatMap(java.util.Optional::stream)
+                                                .anyMatch(ds ->
+                                                        dims.stream()
+                                                                .anyMatch(d ->
+                                                                        d.domain()
+                                                                                        .equals(
+                                                                                                m
+                                                                                                        .domain())
+                                                                                && ds.fieldForDimension(
+                                                                                                d
+                                                                                                        .key())
+                                                                                        .isPresent())))) {
+            throw new BiException(io.staffos.common.ErrorCode.PERMISSION_DENIED, "当前权限无法回答该请求。");
+        }
+    }
+
+    /** 纯泛称缺少业务对象时不推荐某一个具体金额指标。 */
+    ParseOutcome ambiguousMeasure(
+            ParseOutcome parsed,
+            List<String> datasets,
+            Turn turn,
+            String message,
+            SemanticModel model) {
+        if (turn.previous() == null
+                && turn.choice() == null
+                && sourceOrGroup(message, parsed, model)) {
+            return new ParseOutcome.Clarify("请确认要看数据集合计还是按该维度分别统计。", "append", message, List.of());
+        }
+        if (parsed instanceof ParseOutcome.Clarify
+                && datasets.isEmpty()
+                && turn.previous() == null
+                && turn.choice() == null
+                && message.matches("(?:昨天|上周|上个?月)?(?:一共)?(?:金额|有多少条记录)(?:一共)?(?:多少)?[？?]?")) {
+            return new ParseOutcome.Clarify("请先指定数据集和统计口径。", "append", message, List.of());
+        }
+        return parsed;
+    }
+
+    /** 明确的升降序约束须进入查询，即使未要求限制返回条数。 */
+    static ParseOutcome.Understood ordered(String text, ParseOutcome.Understood parsed) {
+        var q = parsed.query();
+        if (!text.matches(".*(?:从高到低|从低到高|降序|升序)(?:排|排列|排序)?[?？]?$")
+                || !q.orderBy().isEmpty()
+                || q.dimensions().isEmpty()
+                || q.metrics().size() != 1
+                || !q.derived().isEmpty()
+                || q.detailRows()) {
+            return parsed;
+        }
+        boolean desc = text.contains("从高到低") || text.contains("降序");
+        var col = q.metrics().getFirst();
+        String key =
+                col.projection() == null
+                        ? col.metric()
+                        : io.staffos.query.protocol.SemanticQuery.Projection.COLUMN;
+        var order = new io.staffos.query.protocol.SemanticQuery.OrderBy(key, desc);
+        var sorted =
+                new io.staffos.query.protocol.SemanticQuery(
+                        q.version(),
+                        q.dataset(),
+                        q.metrics(),
+                        q.derived(),
+                        q.dimensions(),
+                        q.filters(),
+                        q.having(),
+                        q.time(),
+                        List.of(order),
+                        q.limit(),
+                        q.options());
+        return new ParseOutcome.Understood(
+                sorted, parsed.frame(), parsed.source(), parsed.followUp(), parsed.engine());
+    }
+
     public Decision decide(String question, SemanticModel model, Scope scope) {
         if (question.length() > MAX_LENGTH) {
             return Decision.NOTHING;
@@ -129,7 +262,33 @@ public final class DatasetPicker {
                                         t.score(),
                                         answer(t, model, scope)))
                         .toList();
+        if (status(candidates) == Status.NONE
+                && candidates.stream().noneMatch(c -> c.answer() != null)) {
+            var extra = spoken(question, model, scope);
+            if (extra != null) {
+                return extra;
+            }
+        }
         return new Decision(status(candidates), candidates);
+    }
+
+    /** 仅在正常候选均不能回答时补充完整匹配的口语，不改变已有答案。 */
+    private @Nullable Decision spoken(String question, SemanticModel model, Scope scope) {
+        var matches = new ArrayList<Candidate>();
+        var sources = Words.of(model, scope).datasets();
+        if (sources.size() > MAX_OPTIONS * 3) {
+            return null;
+        }
+        for (var ds : sources) {
+            var parsed = SpokenQuery.read(question, model, ds, scope, queries);
+            if (parsed != null) {
+                matches.add(new Candidate(ds.key(), ds.name(), question.length(), parsed));
+            }
+        }
+        if (matches.size() != 1) {
+            return null;
+        }
+        return new Decision(Status.PICKED, matches);
     }
 
     private static Status status(List<Candidate> candidates) {
@@ -204,6 +363,15 @@ public final class DatasetPicker {
             return outcome;
         }
         ParseOutcome.Understood within = within(message, datasets.getFirst(), model, scope);
+        if (within == null && outcome instanceof ParseOutcome.Clarify) {
+            var ds = limited.dataset(datasets.getFirst()).orElse(null);
+            if (ds != null) {
+                var spoken = SpokenQuery.read(message, limited, ds, scope, queries);
+                if (spoken != null) {
+                    return spoken;
+                }
+            }
+        }
         return within != null
                         && TableIntent.check(message, limited, scope, turn, datasets, within)
                                 instanceof ParseOutcome.Understood u
@@ -328,6 +496,9 @@ public final class DatasetPicker {
                             instanceof ParseOutcome.Understood u)
                     || u.source().startsWith("verified:")
                     || !complete(text, t.limited(), model, scope)) {
+                return null;
+            }
+            if (sourceOrGroup(t.question(), u, t.limited())) {
                 return null;
             }
             queries.compile(u.query(), t.limited(), scope);

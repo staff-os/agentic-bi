@@ -67,6 +67,11 @@ public final class TimeResolver {
         ZoneId zone = spec.timezone() == null ? defaultZone : ZoneId.of(spec.timezone());
         String calendar = spec.calendar() == null ? "natural" : spec.calendar();
         LocalDate today = LocalDate.now(clock.withZone(zone));
+        if (spec.allRecords()
+                && (spec.grain() != null || spec.days() != null || !spec.compare().isEmpty())) {
+            throw new io.staffos.common.BiException(
+                    io.staffos.common.ErrorCode.INVALID_QUERY, "全部历史不能与分期、日历筛选或同期比较同时使用");
+        }
         Period p = range(spec.range(), today, "fiscal".equals(calendar));
         Map<String, Period> compare = new LinkedHashMap<>();
         TimeRange asked = spec.range();
@@ -121,6 +126,8 @@ public final class TimeResolver {
         LocalDate quarterStart = quarterStart(today, fiscal);
         LocalDate yearStart = yearStart(today, fiscal);
         return switch (relative) {
+            // 仅为不分段查询的内部构造范围，编译时不生成日期谓词或日期血缘。
+            case "all_records" -> new Period(LocalDate.of(1, 1, 1), LocalDate.of(9999, 12, 31));
             case "today" -> new Period(today, today);
             case "yesterday" -> new Period(today.minusDays(1), today.minusDays(1));
             case "this_week" -> new Period(weekStart, today);

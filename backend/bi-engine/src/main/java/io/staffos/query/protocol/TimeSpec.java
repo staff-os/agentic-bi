@@ -29,6 +29,11 @@ public record TimeSpec(
         @Nullable String calendar,
         @Nullable String days) {
 
+    /** 全部记录按当前状态统计，不应用日期过滤。 */
+    public boolean allRecords() {
+        return range != null && "all_records".equals(range.relative());
+    }
+
     /** Period over period: the adjoining period of the same length, the 环比 of a rolling range. */
     public static final String POP = "pop";
 

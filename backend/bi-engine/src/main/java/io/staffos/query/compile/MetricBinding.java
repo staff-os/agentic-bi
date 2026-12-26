@@ -3,6 +3,7 @@ package io.staffos.query.compile;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.query.acl.PermissionEngine;
 import io.staffos.query.compile.SemanticCompiler.BoundMetric;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.MetricRef;
@@ -31,12 +32,35 @@ final class MetricBinding {
      */
     record Bound(List<BoundMetric> visible, List<BoundMetric> computed) {}
 
-    Bound bind(SemanticQuery q, SemanticModel model, Scope scope, List<String> warnings) {
+    Bound bind(
+            SemanticQuery q,
+            SemanticModel model,
+            Scope scope,
+            List<String> warnings,
+            PermissionEngine permissions) {
         Map<String, BoundMetric> visible = new LinkedHashMap<>();
         Map<String, BoundMetric> computed = new LinkedHashMap<>();
         for (MetricRef ref : q.metrics()) {
             Metric metric = binder.metric(model, ref.metric(), scope);
             var resolved = calibers.resolve(model, metric.key(), ref.caliber(), scope.userId());
+            if (ref.projection() != null) {
+                BoundMetric projected =
+                        ProjectedMeasure.bind(
+                                q,
+                                model,
+                                scope,
+                                permissions,
+                                metric,
+                                resolved.caliber(),
+                                resolved.source(),
+                                ref.projection());
+                if (computed.putIfAbsent(projected.column(), projected) != null) {
+                    throw new BiException(ErrorCode.INVALID_QUERY, "一次仅允许一个临时口径");
+                }
+                visible.put(projected.column(), projected);
+                warnings.add("临时计算：" + projected.label());
+                continue;
+            }
             String label = ref.alias() == null ? metric.name() : ref.alias();
             String expression = resolved.caliber().expression();
             if (expression != null) {

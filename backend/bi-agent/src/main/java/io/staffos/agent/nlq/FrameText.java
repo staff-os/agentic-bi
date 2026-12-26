@@ -28,6 +28,7 @@ public final class FrameText {
             Map.ofEntries(
                     Map.entry("last_week", "上周"),
                     Map.entry("this_week", "本周"),
+                    Map.entry("all_records", "全部记录（按当前状态）"),
                     Map.entry("last_month", "上个月"),
                     Map.entry("this_month", "本月"),
                     Map.entry("last_quarter", "上季度"),

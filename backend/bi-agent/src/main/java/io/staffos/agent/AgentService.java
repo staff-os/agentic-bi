@@ -359,21 +359,16 @@ public final class AgentService {
                         scope,
                         turn,
                         datasets);
+        outcome = picker.ambiguousMeasure(outcome, datasets, turn, message, limited);
         DatasetChoices.Reply picked =
                 choices == null
                         ? null
                         : choices.consider(
                                 sessionId, message, datasets, turn, outcome, model, scope);
         ParseOutcome settled = picked == null ? null : picked.outcome();
-        respond(
-                user,
-                message,
-                scope,
-                turn,
-                settled == null ? outcome : settled,
-                picked,
-                model,
-                limited);
+        var decision = settled == null ? outcome : settled;
+        DatasetPicker.requireAccess(decision, message, limited, scope, turn, datasets);
+        respond(user, message, scope, turn, decision, picked, model, limited);
     }
 
     /** 反问，或取数并回答。 */
@@ -397,7 +392,8 @@ public final class AgentService {
             }
             return;
         }
-        ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
+        ParseOutcome.Understood u =
+                DatasetPicker.ordered(message, (ParseOutcome.Understood) outcome);
         QueryResult r;
         try {
             r = queries.execute(u.query(), scope);

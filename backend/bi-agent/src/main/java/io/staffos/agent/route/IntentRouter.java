@@ -167,7 +167,8 @@ public final class IntentRouter {
     public Intent dataRoute(String message) {
         String m = message.toLowerCase(Locale.ROOT);
         // 「上月报废数量」里没有月报，「报告厅」是场地。
-        String reports = m.replaceAll("[日周月]报(?=[废修名工价警销错税关损])", "").replaceAll("报告[厅会员人单]", "");
+        String reports =
+                m.replaceAll("[日周月]报(?=[废修名工价警销错税关损刊纸社摊])", "").replaceAll("报告[厅会员人单]", "");
         if (report.stream().anyMatch(reports::contains)) {
             return Intent.REPORT;
         }

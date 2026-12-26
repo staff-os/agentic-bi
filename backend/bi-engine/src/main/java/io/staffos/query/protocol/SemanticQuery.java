@@ -76,12 +76,27 @@ public record SemanticQuery(
      * @param metric metric key (or a name or synonym, resolved by the binder)
      * @param caliber explicit caliber id, e.g. {@code pay_cvr@v2}
      * @param alias display label
+     * @param projection 临时均值或条件子集，保留原始指标引用以便每次重查权限
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record MetricRef(String metric, @Nullable String caliber, @Nullable String alias) {
+    public record MetricRef(
+            String metric,
+            @Nullable String caliber,
+            @Nullable String alias,
+            @Nullable Projection projection) {
+        public MetricRef(String metric, @Nullable String caliber, @Nullable String alias) {
+            this(metric, caliber, alias, null);
+        }
+
         public static MetricRef of(String key) {
             return new MetricRef(key, null, null);
         }
+    }
+
+    /** average 绑定非敏感数值字段，subset 绑定维度及一个值。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Projection(String operation, String field, @Nullable String value) {
+        public static final String COLUMN = "projected_measure";
     }
 
     /**

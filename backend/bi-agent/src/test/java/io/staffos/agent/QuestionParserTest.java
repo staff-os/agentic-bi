@@ -37,6 +37,9 @@ class QuestionParserTest {
     @CsvSource({
         "为什么上周华东GMV下滑了, ANALYSIS",
         "生成上周经营周报, REPORT",
+        "上周报纸的发行量, QUERY",
+        "统计上月报刊收入, QUERY",
+        "生成报刊的经营周报, REPORT",
         "上周各渠道GMV, QUERY",
         "本月支付转化率是多少, QUERY",
     })

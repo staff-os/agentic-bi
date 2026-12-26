@@ -100,7 +100,9 @@ final class LineageBuilder {
         List<MetricTrace> metrics = buildMetrics(in);
         Map<String, FieldTrace> fields = new LinkedHashMap<>();
         addMeasureAndCaliberFields(in, fields);
-        addTimeFields(in, fields);
+        if (!in.spec().allRecords()) {
+            addTimeFields(in, fields);
+        }
         addDimensionFields(in, fields);
         addQueryFilterFields(in, fields);
         List<String> rowFilters = new ArrayList<>();
@@ -205,7 +207,7 @@ final class LineageBuilder {
                 in.table(ds.key(), ds.baseLabel(), null),
                 summary,
                 formula(c, ds),
-                fieldLabel(tfKey, ds, in.model()),
+                in.spec().allRecords() ? "" : fieldLabel(tfKey, ds, in.model()),
                 c.additivity().name(),
                 c.approver(),
                 List.of());

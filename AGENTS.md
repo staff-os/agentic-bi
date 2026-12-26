@@ -81,6 +81,10 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、RatioTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 428 题。按变化排名、两个指标的变化条件和后 N% 另跑 ChangeRankTest 和 `@change-rank`。两个指标相除时另跑 `@question-ratio`，已发布的同公式指标优先于临时计算。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
+修改临时计算（ProjectedMeasure、SpokenCalculations）时回归 ProjectedMeasureTest、SpokenQueryTest、QueryExecutionTest、TimeResolverTest 和 CompilerSnapshotTest，核实空值、有效分母、条件聚合、行权限和缓存隔离。
+
+修改口语首问（SpokenQuery、SpokenMetrics）时另跑 SpokenQueryTest、DatasetChoiceTest、DatasetChoiceApiTest、PinnedDatasetTest 与 @dataset-choice。核对未识别条件、并列要求、来源和分组歧义、空值以及用户可见取值。固定题集保持不变，分别记录开关两侧的错误执行和原正确题回退。
+
 修改实体查找、比例、连续变化、「或」条件、单条记录条件、明细追问或关联推荐时，回归 UnfamiliarBusinessTest、CompoundQuestionsTest、EntityNamesTest、BusinessNamesTest、AutoModelerTest、CalculationExecutionTest 和 alertFromAnswer.test.ts。`holdout.txt`、`retest.txt` 及其业务库已冻结，不得按结果修改。新增业务另建题集，运行前记录摘要，首次成绩单独记录。自动选数据集（`DatasetPicker`、`DatasetChoices`）另跑 DatasetChoiceTest、DatasetChoiceApiTest、TenantIsolationTest、datasetChoice.test.ts 和 @dataset-choice：错误执行必须为 0，影子模式须保留原回复，`datasets/holdout.txt` 与 `school.sql` 已冻结。限定一份数据的问数另跑 PinnedDatasetTest 和 TabularQuestionTest，`tables/holdout.txt` 与 `library.sql` 已冻结。单表识别的结果只有在 `TableFollowUp` 能完整还原条件时才可追问。维度取值只能经 `QueryService.values` 按提问人权限读取。见[陌生业务库问数](docs/design/unfamiliar-business.md)。
 
 修改自动化准入（`AutomationAdmissions`、`AutomationEvidence`、`AnalysisRatings`）时，回归 AutomationApiTest、BinomialTest、DatasetChoiceApiTest、MonitorApiTest、AlertAnalysisTest、automation.test.ts、@dataset-choice 和 @alert-analysis：证据和状态按租户隔离，不得保存问句、数据集名称或题目；启用必须由管理员确认，自动退回只能切回观察；同一套材料只接受首次成绩；影子判断与用户选择不一致时，不论是否得到回答都须计入；评价只限收件人本人。

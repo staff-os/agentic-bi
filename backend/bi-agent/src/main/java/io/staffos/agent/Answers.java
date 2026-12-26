@@ -64,6 +64,12 @@ final class Answers {
         payload.put("result", withSqlVisibility(r, scope));
         payload.put("chart", charts.advise(r, u.query()));
         QuestionFrame frame = u.frame();
+        if (u.query().metrics().stream().anyMatch(m -> m.projection() != null)) {
+            payload.put("standalone", message);
+            payload.put("conditions", List.of());
+            payload.put("suggestions", List.of());
+            return payload;
+        }
         // 不能由问数帧完整还原的结果不保存，避免下一轮丢失限制。
         QuestionFrame next =
                 table

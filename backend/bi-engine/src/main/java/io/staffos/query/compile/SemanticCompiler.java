@@ -20,7 +20,6 @@ import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.SemanticType;
-import io.staffos.semantic.model.FieldFilter;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
@@ -79,6 +78,11 @@ public final class SemanticCompiler {
         this.lineageBuilder = new LineageBuilder(binder, permissions);
     }
 
+    public boolean coversScope(
+            SemanticModel model, String metric, Scope scope, Map<String, List<String>> values) {
+        return permissions.allowsEvent(model.forTenant(scope.tenant()), metric, scope, values);
+    }
+
     /** What time phrases are read by. */
     public TimeResolver time() {
         return timeResolver;
@@ -123,7 +127,7 @@ public final class SemanticCompiler {
             SemanticQuery q, SemanticModel source, Scope scope, Limits limits) {
         SemanticModel model = source.forTenant(scope.tenant());
         List<String> warnings = new ArrayList<>();
-        MetricBinding.Bound bound = metricBinding.bind(q, model, scope, warnings);
+        MetricBinding.Bound bound = metricBinding.bind(q, model, scope, warnings, permissions);
         List<BoundMetric> metrics = bound.visible();
         List<BoundMetric> computed = bound.computed();
         List<BoundDim> dims = bindDims(q, model, scope);
@@ -134,6 +138,9 @@ public final class SemanticCompiler {
         TimeSpec asked = q.time();
         TimeSpec spec =
                 asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
+        if (spec.allRecords()) {
+            ProjectedMeasure.checkHistory(q, computed);
+        }
         if (spec.range() == null) {
             warnings.add("未指定时间范围，默认查询近 30 天");
         }
@@ -185,7 +192,7 @@ public final class SemanticCompiler {
         List<BoundMetric> all = new ArrayList<>(metrics);
         all.addAll(computed);
         List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
-        BaseTables.caliberNotices(model, all, time, warnings);
+        BaseTables.caliberNotices(model, all, spec.allRecords() ? null : time, warnings);
         String acl = permissions.fingerprint(model, scope);
         String fingerprint = fingerprint(q, all, dims, time);
         LineageBuilder.Built trace =
@@ -213,7 +220,7 @@ public final class SemanticCompiler {
                 out,
                 caliberIds,
                 applied.datasets(),
-                time,
+                spec.allRecords() ? null : time,
                 limit,
                 total,
                 warnings,
@@ -566,7 +573,9 @@ public final class SemanticCompiler {
         Dataset ds = br.dataset();
         DatasetField timeField = timeField(ds, br.timeField());
         Set<String> aliases = new LinkedHashSet<>();
-        aliases.addAll(timeField.uses());
+        if (!ctx.spec().allRecords()) {
+            aliases.addAll(timeField.uses());
+        }
         List<String> groupBy = new ArrayList<>();
         Sql select = new Sql().add("SELECT ");
         List<Sql> items = new ArrayList<>();
@@ -601,10 +610,10 @@ public final class SemanticCompiler {
             } else {
                 items.add(
                         ctx.exact()
-                                ? measure(ctx, ds, m.caliber(), aliases).add(" AS " + c)
+                                ? MeasureSql.measure(ctx, ds, m.caliber(), aliases).add(" AS " + c)
                                 : new Sql()
                                         .add("CAST(")
-                                        .add(measure(ctx, ds, m.caliber(), aliases))
+                                        .add(MeasureSql.measure(ctx, ds, m.caliber(), aliases))
                                         .add(" AS " + ctx.dialect().doubleType() + ") AS " + c));
             }
         }
@@ -615,8 +624,13 @@ public final class SemanticCompiler {
                 new Sql()
                         .add(" WHERE ")
                         .add(
-                                TimeColumn.inPeriod(
-                                        timeField, timeField.expr(), br.period(), ctx.dialect()));
+                                ctx.spec().allRecords()
+                                        ? new Sql().add("1 = 1")
+                                        : TimeColumn.inPeriod(
+                                                timeField,
+                                                timeField.expr(),
+                                                br.period(),
+                                                ctx.dialect()));
         FilterNode filters = ctx.query().filters();
         if (filters != null) {
             where.add(" AND ").add(filter(ctx, filters, ds, aliases));
@@ -702,54 +716,6 @@ public final class SemanticCompiler {
             sql.add(" GROUP BY " + ctx.dialect().bucket(subDay, grain));
         }
         return sql.add(")");
-    }
-
-    private static Sql measure(Ctx ctx, Dataset ds, MetricCaliber c, Set<String> aliases) {
-        if (c.isRatio()) {
-            return new Sql()
-                    .add("CAST(")
-                    .add(agg(ctx, ds, java.util.Objects.requireNonNull(c.numerator()), c, aliases))
-                    .add(" AS " + ctx.dialect().doubleType() + ") / NULLIF(CAST(")
-                    .add(
-                            agg(
-                                    ctx,
-                                    ds,
-                                    java.util.Objects.requireNonNull(c.denominator()),
-                                    c,
-                                    aliases))
-                    .add(" AS " + ctx.dialect().doubleType() + "), 0)");
-        }
-        return agg(ctx, ds, java.util.Objects.requireNonNull(c.aggregation()), c, aliases);
-    }
-
-    private static Sql agg(
-            Ctx ctx, Dataset ds, Aggregation a, MetricCaliber c, Set<String> aliases) {
-        DatasetField f = ds.field(a.field()).orElseThrow();
-        aliases.addAll(f.uses());
-        Sql value = new Sql();
-        if (c.filters().isEmpty()) {
-            value.add(f.expr());
-        } else {
-            value.add("CASE WHEN ");
-            for (int i = 0; i < c.filters().size(); i++) {
-                FieldFilter ff = c.filters().get(i);
-                DatasetField cf = ds.field(ff.field()).orElseThrow();
-                aliases.addAll(cf.uses());
-                value.add(i == 0 ? "" : " AND ")
-                        .add(
-                                Predicates.predicate(
-                                        cf.expr(),
-                                        ff.op(),
-                                        Predicates.typed(ff.values(), cf),
-                                        ctx.dialect()));
-            }
-            value.add(" THEN " + f.expr() + " END");
-        }
-        String type = ctx.dialect().widen(a.fn(), f);
-        return new Sql()
-                .add(ctx.dialect().aggregate(a.fn()) + (type.isEmpty() ? "" : "CAST("))
-                .add(value)
-                .add(type.isEmpty() ? ")" : " AS " + type + "))");
     }
 
     // ---------------------------------------------------------------- filters
@@ -860,8 +826,12 @@ public final class SemanticCompiler {
         canon.put("filters", q.filters() == null ? "" : canonical.writeValueAsString(q.filters()));
         canon.put("having", q.having() == null ? "" : canonical.writeValueAsString(q.having()));
         canon.put("derived", canonical.writeValueAsString(q.derived()));
-        canon.put("time", canonical.writeValueAsString(time));
         TimeSpec spec = q.time();
+        canon.put(
+                "time",
+                spec != null && spec.allRecords()
+                        ? "all_records"
+                        : canonical.writeValueAsString(time));
         String grain = spec == null ? null : spec.grain();
         canon.put("grain", grain == null ? "" : grain);
         canon.put("order", canonical.writeValueAsString(q.orderBy()));

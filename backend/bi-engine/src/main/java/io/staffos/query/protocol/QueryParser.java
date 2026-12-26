@@ -51,6 +51,7 @@ public final class QueryParser {
     static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod", TimeSpec.POP);
     static final Set<String> RELATIVE =
             Set.of(
+                    "all_records",
                     "today",
                     "yesterday",
                     "this_week",
@@ -138,9 +139,22 @@ public final class QueryParser {
         if (m.isString()) {
             return MetricRef.of(m.asString());
         }
-        keys(m, Set.of("metric", "caliber", "alias"), "metric");
+        keys(m, Set.of("metric", "caliber", "alias", "projection"), "metric");
+        SemanticQuery.Projection projection = null;
+        if (m.has("projection")) {
+            var p = m.get("projection");
+            keys(p, Set.of("operation", "field", "value"), "projection");
+            projection =
+                    new SemanticQuery.Projection(
+                            text(p, "operation", true),
+                            text(p, "field", true),
+                            text(p, "value", false));
+        }
         return new MetricRef(
-                text(m, "metric", true), text(m, "caliber", false), text(m, "alias", false));
+                text(m, "metric", true),
+                text(m, "caliber", false),
+                text(m, "alias", false),
+                projection);
     }
 
     private static DimensionRef dimension(JsonNode d) {
