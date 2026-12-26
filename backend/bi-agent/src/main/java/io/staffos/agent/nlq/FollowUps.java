@@ -41,13 +41,6 @@ final class FollowUps {
         Map<String, List<String>> excluded = new LinkedHashMap<>(prev.excluded());
         Set<String> dims = groups(question, m, prev, filters, excluded);
         TimePhrases.Range range = m.range() != null ? m.range() : TimePhrases.Range.of(prev);
-        if (turned && dims.isEmpty()) {
-            return new ParseOutcome.Clarify(
-                    "「" + end.group() + "」需要按一个分组比较，例如“各城市”。请补充后重试。",
-                    "replace",
-                    question,
-                    List.of());
-        }
         Extra extra =
                 ExtraRules.carried(
                         question,
@@ -68,19 +61,28 @@ final class FollowUps {
             dims.clear();
         }
         String grain = grain(m, prev, range, extra);
+        boolean single = dims.isEmpty() && grain == null;
+        if (turned && single) {
+            return new ParseOutcome.Clarify(
+                    "「" + end.group() + "」需要按一个分组比较，例如“各城市”。请补充后重试。",
+                    "replace",
+                    question,
+                    List.of());
+        }
+        String other = turned ? end.group() : null;
+        extra = sorted(extra, m, prev, dims, other);
         String calc = listed ? null : calculation(m, prev);
         ChangeRank rank =
                 listed
                         ? new ChangeRank(m.top(), m.ascending(), null)
-                        : ranking(
-                                m, prev, turned ? end.group() : null, metrics, calc, model, scope);
+                        : ranking(m, prev, dims, other, metrics, calc, model, scope);
         QuestionFrame frame =
                 new QuestionFrame(
                         metrics,
                         List.copyOf(dims),
                         filters,
                         excluded,
-                        dims.isEmpty() && grain == null
+                        single
                                 ? List.of()
                                 : rank.limits(
                                         limits(question, m, prev, metrics), prev, metrics, calc),
@@ -177,12 +179,26 @@ final class FollowUps {
                 : prev.grain();
     }
 
+    /** 只按时间列出时，「最高的是哪天」换的是排列方式，不限制条数。 */
+    private static boolean periods(QuestionFrame prev, Set<String> dims) {
+        return dims.isEmpty() && prev.top() == null;
+    }
+
+    private static Extra sorted(
+            Extra extra, Mentions m, QuestionFrame prev, Set<String> dims, @Nullable String end) {
+        if (m.noTop()) {
+            return extra.withSorted(null);
+        }
+        return end != null && periods(prev, dims) ? extra.withSorted(Ranking.end(end)) : extra;
+    }
+
     /**
      * @param end 「最少的呢」这样换到排名另一端的词
      */
     private static ChangeRank ranking(
             Mentions m,
             QuestionFrame prev,
+            Set<String> dims,
             @Nullable String end,
             List<String> metrics,
             @Nullable String calc,
@@ -199,7 +215,7 @@ final class FollowUps {
                         calc,
                         model,
                         scope);
-        if (end == null || rank.by() != null) {
+        if (end == null || rank.by() != null || periods(prev, dims)) {
             return rank;
         }
         Integer top = rank.top();

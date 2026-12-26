@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
@@ -237,6 +238,51 @@ class FollowUpTest {
         assertThat(s.forAnswer(south, model, sam, f -> false)).isEmpty();
         QuestionFrame trend = ask("近8周GMV趋势");
         assertThat(s.forAnswer(trend, model, sam, f -> true)).containsExactly("按大区拆开");
+    }
+
+    /** 另外两份数据都有「品类」、GMV 的数据没有时，推荐「按品类拆开」会解析失败，但不能连累答案。 */
+    @Test
+    void aSuggestionThatCannotBeReadIsLeftOut() {
+        Dimension category = model.dimension("category").orElseThrow();
+        List<Dimension> dims = new ArrayList<>();
+        dims.add(category);
+        dims.add(
+                new Dimension(
+                        "other_category",
+                        category.name(),
+                        List.of(),
+                        category.domain(),
+                        category.type(),
+                        null,
+                        List.of()));
+        model.dimensions().stream().filter(d -> !d.key().equals("category")).forEach(dims::add);
+        SemanticModel shared = model.toBuilder().dimensions(dims).build();
+        QuestionFrame gmv = ask("上周GMV");
+        assertThatThrownBy(() -> parser.parse("按品类拆开", shared, sam, new Turn(gmv, null)))
+                .isInstanceOf(BiException.class);
+        assertThat(new Suggestions(parser).forAnswer(gmv, shared, sam, f -> answerable(f, sam)))
+                .containsExactly("按大区拆开", "看近8周趋势", "看环比");
+    }
+
+    @Test
+    void rankedPeriodsCarryOver() {
+        QuestionFrame high = then(ask("11月每天的GMV"), "最高的是哪一天").frame();
+        assertThat(high.toQuery().orderBy())
+                .containsExactly(new SemanticQuery.OrderBy("gmv", true));
+        assertThat(high.top()).isNull();
+        assertThat(QuestionFrame.fromMap(high.toMap()).toQuery()).isEqualTo(high.toQuery());
+        assertThat(QuestionFrame.fromQuery(high.toQuery(), List.of()).toQuery())
+                .isEqualTo(high.toQuery());
+        assertThat(then(high, "最低的呢").frame().toQuery().orderBy())
+                .containsExactly(new SemanticQuery.OrderBy("gmv", false));
+        assertThat(then(high, "那10月呢").frame().toQuery().orderBy()).hasSize(1);
+        assertThat(then(high, "换成订单数").frame().toQuery().orderBy())
+                .containsExactly(new SemanticQuery.OrderBy("order_cnt", true));
+        for (String back : List.of("不排名", "看趋势", "按省份拆开")) {
+            assertThat(then(high, back).frame().toQuery().orderBy()).as(back).isEmpty();
+        }
+        assertThat(then(ask("11月GMV"), "哪天最高呢").frame().grain()).isEqualTo("day");
+        assertThat(then(ask("11月每天的GMV前5名"), "最低的呢").frame().top()).isEqualTo(5);
     }
 
     private boolean answerable(QuestionFrame f, Scope scope) {

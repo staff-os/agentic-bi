@@ -1,5 +1,6 @@
 package io.staffos.agent.nlq;
 
+import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
@@ -70,12 +71,17 @@ public final class Suggestions {
             SemanticModel model,
             Scope scope,
             Predicate<QuestionFrame> answerable) {
-        ParseOutcome o = rules.parse(text, model, scope, new Turn(frame, null));
-        if (!(o instanceof ParseOutcome.Understood u) || u.followUp() == null) {
+        try {
+            ParseOutcome o = rules.parse(text, model, scope, new Turn(frame, null));
+            if (!(o instanceof ParseOutcome.Understood u) || u.followUp() == null) {
+                return false;
+            }
+            QuestionFrame next = u.frame();
+            return !next.toMap().equals(frame.toMap()) && answerable.test(next);
+        } catch (BiException ex) {
+            // 答案的数据没有这个维度，而另外几份数据的维度同名时无法绑定。推荐问不通只能少推荐一条，不能影响答案。
             return false;
         }
-        QuestionFrame next = u.frame();
-        return !next.toMap().equals(frame.toMap()) && answerable.test(next);
     }
 
     /** A split dimension or a filtered value with a child level: 按省份拆开 / 华南各省份呢. */

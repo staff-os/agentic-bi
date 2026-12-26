@@ -10,6 +10,7 @@ import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.protocol.SemanticQuery;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -130,6 +131,74 @@ class ConditionsTest {
         assertThat(ask("2025年GMV趋势").grain()).isEqualTo("month");
         assertThat(ask("上周哪天GMV最高").grain()).isEqualTo("day");
         assertThat(ask("今年以来各月GMV").grain()).isEqualTo("month");
+    }
+
+    /** 列出每一期，最高或最低的在前，不能只当作趋势。 */
+    @ParameterizedTest
+    @CsvSource({
+        "上个月GMV最高的是哪一天, day, gmv, true",
+        "上周哪天GMV最低, day, gmv, false",
+        "11月哪几天GMV最高, day, gmv, true",
+        "11月每天GMV最高是多少, day, gmv, true",
+        "近8周哪一周退款金额最低, week, refund_amount, false",
+        "今年哪个月订单数最多, month, order_cnt, true",
+        "今年哪个季度GMV最高, quarter, gmv, true",
+        "上周GMV和订单数最高的是哪天, day, order_cnt, true",
+        "上周GMV/订单数最高的是哪天, day, metric_ratio, true",
+        "上周GMV同比，GMV最高的是哪天, day, gmv, true",
+    })
+    void theHighestPeriodComesFirst(String question, String grain, String by, boolean desc) {
+        QuestionFrame f = ask(question);
+        assertThat(f.grain()).isEqualTo(grain);
+        assertThat(f.top()).isNull();
+        assertThat(f.toQuery().orderBy()).containsExactly(new SemanticQuery.OrderBy(by, desc));
+        String again = FrameText.standalone(f, F.semantics.current());
+        assertThat(ask(again).toQuery()).as(again).isEqualTo(f.toQuery());
+    }
+
+    @Test
+    void aTrendStaysInTimeOrder() {
+        assertThat(ask("11月GMV趋势，最高多少").toQuery().orderBy()).isEmpty();
+        assertThat(ask("11月每天的GMV").toQuery().orderBy()).isEmpty();
+    }
+
+    /** 直接给合计会忽略「最高」。 */
+    @ParameterizedTest
+    @CsvSource({
+        "上周GMV最高是多少, 上周的GMV最高的是哪天",
+        "上周GMV最低, 上周的GMV最低的是哪天",
+        "上周GMV最高, 上周按省份的GMV前10名",
+        "昨天GMV最高, 昨天按省份的GMV前10名",
+        "上个月GMV最高的是哪个省, 省份",
+        "上周哪个省GMV多, 省份",
+    })
+    void theHighestOfNothingIsAskedAbout(String question, String offered) {
+        ParseOutcome o = parser.parse(question, F.semantics.current(), sam);
+        assertThat(o).as(question + " " + o).isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(((ParseOutcome.Clarify) o).options())
+                .extracting(ParseOutcome.Clarify.Option::value)
+                .contains(offered)
+                .doesNotContain("昨天的GMV最高的是哪天");
+        if (offered.length() > 2) {
+            ask(offered);
+        }
+    }
+
+    /** 前面没有数字的「万」「亿」是一万和一亿，不是 0。 */
+    @ParameterizedTest
+    @CsvSource({
+        "上周订单数过万的省份有哪些, 10000",
+        "上周订单数破万的省份, 10000",
+        "上周GMV过亿的省份, 100000000",
+        "上周GMV万元以上的省份, 10000",
+        "上周GMV过百万的省份, 1000000",
+        "上周GMV过千万的省份, 10000000",
+        "上周GMV超过一万的省份, 10000",
+    })
+    void aBareUnitCountsAsOne(String question, String value) {
+        var limits = ask(question).thresholds();
+        assertThat(limits).hasSize(1);
+        assertThat(limits.getFirst().value()).isEqualByComparingTo(value);
     }
 
     @ParameterizedTest

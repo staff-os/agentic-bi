@@ -34,7 +34,7 @@ final class Unsupported {
                     "^[项种类自位方级]|^一?下$|^是?多少|小时|分钟|时段|天|日|周|星期|月|季|年|时间|顺序|排名|排序|降序|升序|倒序|正序|趋势|口径|情况|数据|结果|维度|指标|^(?:变化|变动|增减|增长|下降)(?:量|额|金额|率|幅度)$");
 
     /** A limit in a yes-or-no question needs no filter: the figure answers it. */
-    private static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
+    static final Pattern YES_NO = Pattern.compile("吗|是否|有没有|能不能|了没|是不是|没有[？?]?$");
 
     /** What taking a condition out leaves behind. */
     private static final String DANGLING =
@@ -180,7 +180,7 @@ final class Unsupported {
         if (dates != null && dates.holiday() != null && "yoy".equals(f.compare())) {
             throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能和去年的同一节日对比，请改为环比后重试");
         }
-        if (!f.extra().none()) {
+        if (!f.extra().withSorted(null).none()) {
             throw new BiException(ErrorCode.INVALID_QUERY, "归因分析还不能使用「或」、连续变化或明细，请改为单个指标和简单筛选后重试");
         }
     }
@@ -403,8 +403,13 @@ final class Unsupported {
                                 + metrics
                                 + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
                         Pattern.CASE_INSENSITIVE);
+        // 「哪个省」只有一个字也是分组，漏掉会给出不分组的合计。
+        Pattern place =
+                Pattern.compile(
+                        "哪[个些]([省市区县店仓厂])(?=" + metrics + "[的最是呢\\s，,。？?！!A-Za-z]|$)",
+                        Pattern.CASE_INSENSITIVE);
         List<String> words = new ArrayList<>();
-        for (Pattern p : List.of(BY, each)) {
+        for (Pattern p : List.of(BY, each, place)) {
             Matcher m = p.matcher(question);
             while (m.find()) {
                 // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。

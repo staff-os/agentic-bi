@@ -96,7 +96,12 @@ final class ExtraRules {
                                 null,
                                 List.of(),
                                 new Extra(
-                                        x.extra().either(), x.extra().rows(), streak, null, null));
+                                        x.extra().either(),
+                                        x.extra().rows(),
+                                        streak,
+                                        null,
+                                        null,
+                                        null));
         if (f.dimensions().isEmpty()) {
             return ask(
                     "「" + streak.text() + "」需要按一个维度逐个比较，你想看哪一个？",
@@ -106,6 +111,38 @@ final class ExtraRules {
                             .toArray(String[]::new));
         }
         return understood(complete.apply(f));
+    }
+
+    /** 只有一个合计，没有可以比较高低的分组或时间。「是不是华东最高」给出数字即可。 */
+    static boolean single(String question, QuestionFrame f) {
+        return !Unsupported.YES_NO.matcher(question).find()
+                && f.dimensions().isEmpty()
+                && f.grain() == null
+                && f.extra().detail() == null;
+    }
+
+    /** 「上周GMV最高」没说在什么里面最高。直接给合计会忽略「最高」，因此先问清楚。 */
+    static ParseOutcome.Clarify ungrouped(
+            String question, String end, QuestionFrame f, SemanticModel model, Scope scope) {
+        boolean lowest = Extra.LOWEST.equals(end);
+        List<QuestionFrame> choices =
+                new ArrayList<>(
+                        by(f, model, scope).stream()
+                                .limit(MAX_OPTIONS - 1)
+                                .map(x -> x.ranked(Ranking.DEFAULT, lowest))
+                                .toList());
+        Dates dates = f.dates();
+        boolean oneDay =
+                dates == null
+                        ? "yesterday".equals(f.range()) || "today".equals(f.range())
+                        : dates.start().equals(dates.end());
+        if (!oneDay) {
+            choices.add(f.grained("day").extended(f.extra().withSorted(end)));
+        }
+        return ask(
+                "比较高低需要有分组或日期，你想看哪一种？",
+                question,
+                choices.stream().map(x -> FrameText.standalone(x, model)).toArray(String[]::new));
     }
 
     private static List<QuestionFrame> by(QuestionFrame f, SemanticModel model, Scope scope) {
@@ -162,7 +199,12 @@ final class ExtraRules {
                 detail,
                 said.days() != null || HolidayPhrases.EVERY_DAY.matcher(question).find()
                         ? said.days()
-                        : old.days());
+                        : old.days(),
+                said.sorted() != null
+                                || computed
+                                || RuleBasedQuestionParser.TREND.matcher(question).find()
+                        ? said.sorted()
+                        : old.sorted());
     }
 
     /** 原来对单条记录的条件：说了同一个字段，或者没说「再」「并且」时换成新的。 */

@@ -43,6 +43,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
     private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
     private static final String DROP_DIM = "(不按|不看|不分|不拆)";
+    static final Pattern TREND = Pattern.compile("趋势|走势|曲线");
     private static final Pattern NO_LIMIT = Pattern.compile("去掉数值条件|不限(?:数值|大小)");
     private final Today today;
     private final SemanticSearch search = new SemanticSearch();
@@ -598,7 +599,18 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                 NO_TOP.matcher(question).find(),
                 NO_LIMIT.matcher(question).find(),
                 trend || TimePhrases.compare(plain, null, day) != null,
-                new Extra(or == Compound.Or.EITHER, List.of(), named.streak(), null, days.kind()));
+                new Extra(
+                        or == Compound.Or.EITHER,
+                        List.of(),
+                        named.streak(),
+                        null,
+                        days.kind(),
+                        trend ? sorted(plain, rest) : null));
+    }
+
+    /** 「哪天GMV最高」列出每一天，最高的在前。「11月GMV趋势」要按时间看。 */
+    private static @Nullable String sorted(String plain, String rest) {
+        return TREND.matcher(plain).find() ? null : Ranking.end(rest);
     }
 
     /** The names in a question, and what it calculates from the metrics among them. */
@@ -740,11 +752,10 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         boolean asc = m.ascending();
         // 「排名前10%」已经当作条件，不再另外排名。
         String q = said.conditions().rest().toLowerCase(Locale.ROOT);
-        if (top == null && !m.dims().isEmpty() && q.matches(".*(最[高多大好长]|排名|排行).*")) {
+        String end = Ranking.end(q);
+        if (top == null && !m.dims().isEmpty() && end != null) {
             top = Ranking.DEFAULT;
-        } else if (top == null && !m.dims().isEmpty() && q.matches(".*最[低少小差短].*")) {
-            top = Ranking.DEFAULT;
-            asc = true;
+            asc = Extra.LOWEST.equals(end);
         }
         QuestionFrame frame =
                 new QuestionFrame(
@@ -765,6 +776,11 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         List.of(),
                         m.extra());
         ParseOutcome settled = ExtraRules.settle(question, m.extra(), frame, said, model, scope);
+        if (end != null
+                && settled instanceof ParseOutcome.Understood
+                && ExtraRules.single(question, frame)) {
+            return ExtraRules.ungrouped(question, end, frame, model, scope);
+        }
         if (!(settled instanceof ParseOutcome.Understood extended)) {
             return settled;
         }

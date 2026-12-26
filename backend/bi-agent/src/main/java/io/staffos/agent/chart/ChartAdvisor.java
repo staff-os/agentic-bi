@@ -2,6 +2,7 @@ package io.staffos.agent.chart;
 
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.QueryResult;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -45,9 +46,24 @@ public final class ChartAdvisor {
                 .orElse(null);
     }
 
-    /** As {@link #advise(QueryResult)}, showing the change when the question ranks by it. */
+    /** Whether periods are ordered by a figure (哪天GMV最高) and not by time. */
+    static boolean ranksPeriods(SemanticQuery query) {
+        TimeSpec time = query.time();
+        return time != null
+                && time.grain() != null
+                && !query.orderBy().isEmpty()
+                && !"period".equals(query.orderBy().getFirst().field());
+    }
+
+    /**
+     * As {@link #advise(QueryResult)}, showing the change when the question ranks by it. Periods out
+     * of time order cannot be joined by a line, so a ranking of them is a table.
+     */
     public ChartSpec advise(QueryResult r, SemanticQuery query) {
         ChartSpec chart = advise(r);
+        if (chart.type().equals("line") && ranksPeriods(query)) {
+            return new ChartSpec("table", null, chart.y(), null, chart.percent());
+        }
         OutputColumn change = rankedChange(r, query);
         return change == null || !chart.type().equals("bar")
                 ? chart
