@@ -39,6 +39,7 @@ Feature: Metric management and caliber changes
     Then I should be told "已回滚到 v1"
     And the metric definition should not read "直播"
 
+  @messages
   Scenario: A rejected change goes back to its proposer, who cannot approve it themself
     Given I am signed in as "sam"
     When I open the "指标目录" tab

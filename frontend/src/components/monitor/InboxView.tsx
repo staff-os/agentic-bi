@@ -252,14 +252,18 @@ function Message({
   const Icon =
     category === '数据源' ? Database : category === '权限' ? KeyRound : MESSAGE_ICONS[m.kind]
   const { blocks, actions } = m.body
+  const metricNotice = m.kind === 'SYSTEM' && actions.some((a) => a.kind === 'open_metric')
   // 表格和长通知的补充信息按需展开，告警条件和分析结论始终可见。
   const summary: MessageBlock[] = []
   const details: MessageBlock[] = []
   for (const block of blocks) {
     if (m.kind === 'SUBSCRIPTION' && (block.type === 'table' || summary.length >= 3)) {
       details.push(block)
-    } else if (m.kind === 'SYSTEM' && summary.length >= 2 && block.title !== '原因') {
-      details.push(block)
+    } else if (m.kind === 'SYSTEM' && block.title !== '原因') {
+      // 指标变更优先展示评审意见，较长的新旧口径留在明细中。
+      const fold = metricNotice ? block.type === 'note' : summary.length >= 2
+      if (fold) details.push(block)
+      else summary.push(block)
     } else {
       summary.push(block)
     }
