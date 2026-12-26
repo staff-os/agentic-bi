@@ -303,12 +303,7 @@ record Ratio(
         if (!alone || TimePhrases.range(text, Day.plain(LocalDate.EPOCH)) != null) {
             return null;
         }
-        Optional<Metric> same =
-                model.metrics().stream()
-                        .filter(x -> x.type() == MetricType.COMPOSITE)
-                        .filter(x -> SemanticSearch.queryable(model, x, scope))
-                        .filter(x -> hasFormula(x, model))
-                        .findFirst();
+        Optional<Metric> same = equivalent(numerator, denominator, model, scope);
         if (same.isEmpty()) {
             return null;
         }
@@ -319,13 +314,24 @@ record Ratio(
         return out;
     }
 
-    private boolean hasFormula(Metric x, SemanticModel model) {
+    /** 普通除法和口语平摊共用同一条已发布口径匹配规则。 */
+    static Optional<Metric> equivalent(
+            String numerator, String denominator, SemanticModel model, Scope scope) {
+        String expression = numerator + "/" + denominator;
+        return model.metrics().stream()
+                .filter(x -> x.type() == MetricType.COMPOSITE)
+                .filter(x -> SemanticSearch.queryable(model, x, scope))
+                .filter(x -> hasFormula(x, model, expression))
+                .findFirst();
+    }
+
+    private static boolean hasFormula(Metric x, SemanticModel model, String expression) {
         String id = x.defaultCaliber();
         return id != null
                 && model.caliber(id)
                         .map(c -> c.expression())
                         .map(e -> e.replaceAll("\\s+", "").replaceFirst("^\\((.*)\\)$", "$1"))
-                        .filter((numerator + "/" + denominator)::equals)
+                        .filter(expression::equals)
                         .isPresent();
     }
 

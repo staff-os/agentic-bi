@@ -574,9 +574,14 @@ record SpokenCalculations(
         return matches.size() == 1 ? matches.getFirst() : null;
     }
 
-    private static @Nullable Plan division(Metric above, Metric below) {
+    private @Nullable Plan division(Metric above, Metric below) {
         if (above.equals(below)) {
             return null;
+        }
+        var published = Ratio.equivalent(above.key(), below.key(), model, scope);
+        if (published.isPresent()) {
+            var metric = published.get();
+            return new Plan(metric, null, null, null, metric.name());
         }
         return new Plan(above, null, below, null, above.name() + " ÷ " + below.name());
     }

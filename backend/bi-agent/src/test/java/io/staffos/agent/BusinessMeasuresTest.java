@@ -9,6 +9,7 @@ import io.staffos.agent.nlq.SpokenQuery;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Enums.Additivity;
@@ -18,8 +19,9 @@ import io.staffos.semantic.model.Enums.MetricType;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
-import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -86,7 +88,7 @@ class BusinessMeasuresTest {
     }
 
     @Test
-    void comparesTwoAuthorizedFieldsBeforeCounting() throws SQLException {
+    void comparesTwoAuthorizedFieldsBeforeCounting() {
         var parsed = parse("上周合格箱数低于检验箱数的抽检记录有多少条");
         assertThat(parsed).isNotNull();
         var q = parsed.query();
@@ -94,18 +96,22 @@ class BusinessMeasuresTest {
         assertThat(q.filters().value()).isEqualTo("visit_user_cnt");
         var scope = DemoModel.analyst("restricted", "华东");
         var r = F.queries.execute(q, scope);
-        try (var conn = F.warehouse.getConnection();
-                var statement = conn.createStatement();
-                var rows =
-                        statement.executeQuery(
-                                "SELECT COUNT(*) FROM fct_trade_di f JOIN dim_region r ON"
-                                        + " f.region_code=r.region_code WHERE r.area='华东' AND f.dt"
-                                        + " BETWEEN '2026-12-07' AND '2026-12-13' AND"
-                                        + " f.pay_user_cnt<f.visit_user_cnt")) {
-            assertThat(rows.next()).isTrue();
-            assertThat(((Number) r.rows().getFirst().get("sample_n")).longValue())
-                    .isEqualTo(rows.getLong(1));
-        }
+        // 使用引擎执行独立对照查询，保留原始行权限和逐行比较的数值核对。
+        var executor = new JdbcQueryExecutor(Map.of("warehouse", F.warehouse));
+        var reference =
+                executor.execute(
+                        "warehouse",
+                        "SELECT COUNT(*) AS expected_count FROM fct_trade_di f JOIN dim_region r ON"
+                                + " f.region_code=r.region_code WHERE r.area=? AND f.dt"
+                                + " BETWEEN '2026-12-07' AND '2026-12-13' AND"
+                                + " f.pay_user_cnt<f.visit_user_cnt",
+                        List.of("华东"),
+                        Duration.ofSeconds(5),
+                        1);
+        assertThat(reference.rows()).hasSize(1);
+        assertThat(((Number) r.rows().getFirst().get("sample_n")).longValue())
+                .isEqualTo(
+                        ((Number) reference.rows().getFirst().get("expected_count")).longValue());
         assertThat(r.lineage().fields())
                 .filteredOn(f -> f.role().equals("QUERY_FILTER"))
                 .extracting(f -> f.fieldKey())
@@ -135,6 +141,77 @@ class BusinessMeasuresTest {
         var allocation = F.queries.execute(allocated.query(), USER);
         assertThat(allocation.rows()).isNotEmpty();
         assertThat(allocation.columns().getLast().unit()).isEqualTo("元/箱");
+    }
+
+    @Test
+    void allocationUsesThePublishedMetricOnlyForTheExactFormula() {
+        var cost =
+                new Metric(
+                        "cost_per_box",
+                        "每箱仓储成本",
+                        List.of(),
+                        "",
+                        "trade",
+                        MetricType.COMPOSITE,
+                        "元/箱",
+                        "number",
+                        io.staffos.semantic.model.Enums.Polarity.LOWER_BETTER,
+                        "cost_per_box@v1",
+                        "qa",
+                        List.of("expense", "tested"),
+                        null);
+        var caliber =
+                new MetricCaliber(
+                        "cost_per_box@v1",
+                        cost.key(),
+                        1,
+                        "",
+                        null,
+                        null,
+                        null,
+                        List.of(),
+                        "",
+                        Additivity.NON_ADDITIVE,
+                        "",
+                        null,
+                        null,
+                        CaliberStatus.ACTIVE,
+                        "qa",
+                        "(expense / tested)",
+                        null);
+        var model = MODEL.toBuilder().putMetric(cost).putCaliber(caliber).build();
+        var ds = model.dataset("ds_trade").orElseThrow();
+        for (var text :
+                List.of(
+                        "上月每箱检验箱数对应多少仓储费",
+                        "上月将仓储费均摊给检验箱数，每箱多少钱",
+                        "上月每箱的仓储费，用仓储费合计除以检验箱数合计",
+                        "上月仓储费除以检验箱数")) {
+            var parsed = SpokenQuery.read(text, model, ds, USER, F.queries);
+            assertThat(parsed).as(text).isNotNull();
+            assertThat(parsed.query().metrics())
+                    .as(text)
+                    .containsExactly(SemanticQuery.MetricRef.of(cost.key()));
+            assertThat(parsed.query().derived()).isEmpty();
+        }
+        var other = SpokenQuery.read("上月检验箱数除以仓储费", model, ds, USER, F.queries);
+        assertThat(other.query().derived().getFirst().expr()).isEqualTo("ratio(tested, expense)");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"一", "1"})
+    void quantityPerOneKeepsItsNumericUnit(String scale) {
+        var query = parse("上月每" + scale + "箱检验箱中平均合格几箱").query();
+        var result = F.queries.execute(query, USER);
+        var column = result.columns().getLast();
+        assertThat(column.format()).isEqualTo("number");
+        assertThat(column.unit()).isEqualTo("箱");
+        var row = result.rows().getFirst();
+        double expected =
+                ((Number) row.get("passed")).doubleValue()
+                        / ((Number) row.get("tested")).doubleValue();
+        assertThat(((Number) row.get("per_quantity")).doubleValue())
+                .isCloseTo(expected, within(0.000001));
     }
 
     @Test

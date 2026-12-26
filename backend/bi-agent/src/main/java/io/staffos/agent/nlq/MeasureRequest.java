@@ -45,7 +45,7 @@ record MeasureRequest(
             }
             var numerator = sum(each.group(4).replaceFirst("了$", ""), unit);
             var denominator = sum(each.group(3), unit);
-            return ratio(numerator, denominator, scale(each.group(1)), dates);
+            return quantity(numerator, denominator, scale(each.group(1)), dates);
         }
         var split = SPLIT.matcher(body);
         if (split.matches()) {
@@ -60,7 +60,7 @@ record MeasureRequest(
                                             && "CNY".equals(cost.unit()))) {
                 return null;
             }
-            return ratio(cost, sum(split.group(2), split.group(3)), 1, dates);
+            return ratio(cost, sum(split.group(2), split.group(3)), dates);
         }
         var arithmetic = declared(body, dates, count);
         if (arithmetic != null) {
@@ -114,14 +114,14 @@ record MeasureRequest(
             if (above == null || below == null || !explained(split.group(1), above, below)) {
                 return null;
             }
-            return ratio(above, below, 1, dates);
+            return ratio(above, below, dates);
         }
         var per =
                 Pattern.compile(
                                 "^每一?(.{1,4}?)(.{2,24}?)对应多少(.{2,24}?)(?:[，,]按同一(?:个)?(?:月|周期|期间)总量计算)?$")
                         .matcher(body);
         if (per.matches()) {
-            return ratio(sum(per.group(3), null), sum(per.group(2), per.group(1)), 1, dates);
+            return ratio(sum(per.group(3), null), sum(per.group(2), per.group(1)), dates);
         }
         return null;
     }
@@ -207,18 +207,35 @@ record MeasureRequest(
     }
 
     private ParseOutcome.@Nullable Understood ratio(
+            @Nullable Metric above, @Nullable Metric below, Dates dates) {
+        if (above == null || below == null || above.equals(below)) {
+            return null;
+        }
+        var published = Ratio.equivalent(above.key(), below.key(), model, scope);
+        if (published.isPresent()) {
+            var metric = published.get();
+            return answer(
+                    dates, List.of(MetricRef.of(metric.key())), List.of(), null, metric.name());
+        }
+        return answer(
+                dates,
+                List.of(MetricRef.of(above.key()), MetricRef.of(below.key())),
+                List.of(
+                        new Derived(
+                                QuestionFrame.RATIO_COLUMN,
+                                "ratio(" + above.key() + ", " + below.key() + ")")),
+                null,
+                above.name() + " ÷ " + below.name());
+    }
+
+    /** 明确询问每 N 个单位的数量时，即使 N 为 1 也应保留原单位，不能转为百分比。 */
+    private ParseOutcome.@Nullable Understood quantity(
             @Nullable Metric above, @Nullable Metric below, int n, Dates dates) {
         if (above == null || below == null || above.equals(below) || n < 1 || n > 10000) {
             return null;
         }
-        var result =
-                n == 1
-                        ? new Derived(
-                                QuestionFrame.RATIO_COLUMN,
-                                "ratio(" + above.key() + ", " + below.key() + ")")
-                        : new Derived(
-                                "per_quantity", above.key() + " * " + n + ".0 / " + below.key());
-        String label = above.name() + " ÷ " + below.name() + (n == 1 ? "" : " × " + n);
+        var result = new Derived("per_quantity", above.key() + " * " + n + ".0 / " + below.key());
+        String label = above.name() + " ÷ " + below.name() + " × " + n;
         return answer(
                 dates,
                 List.of(MetricRef.of(above.key()), MetricRef.of(below.key())),
