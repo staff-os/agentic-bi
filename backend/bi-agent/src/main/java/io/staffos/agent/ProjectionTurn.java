@@ -68,7 +68,7 @@ record ProjectionTurn(
             clarify(user, text, previous.seq());
             return true;
         }
-        respond(user, text, scope, model, previous, next, lineage);
+        respond(user, text, scope, model, previous, base, next, lineage);
         return true;
     }
 
@@ -167,9 +167,9 @@ record ProjectionTurn(
             Scope scope,
             SemanticModel model,
             SessionEvent previous,
+            SemanticQuery base,
             SemanticQuery next,
             Lineage lineage) {
-        var body = JSON.valueToTree(previous.payload());
         var session = user.sessionId();
         events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
         var hints = new ArrayList<String>();
@@ -178,10 +178,13 @@ record ProjectionTurn(
                 hints.add("指标：" + model.metric(m.metric()).orElseThrow().name());
             }
         }
-        for (var hint : body.path("understood")) {
-            var value = hint.asString("");
-            if (value.startsWith("计算：") || value.startsWith("合计：")) {
-                hints.add(value);
+        // 只有指标和公式都没变时，上一轮的计算说明才仍然适用。
+        if (base.metrics().equals(next.metrics()) && base.derived().equals(next.derived())) {
+            for (var hint : JSON.valueToTree(previous.payload()).path("understood")) {
+                var value = hint.asString("");
+                if (value.startsWith("计算：") || value.startsWith("合计：")) {
+                    hints.add(value);
+                }
             }
         }
         var result = queries.execute(next, scope);

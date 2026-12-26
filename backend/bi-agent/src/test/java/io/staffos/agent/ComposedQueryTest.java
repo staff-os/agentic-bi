@@ -196,6 +196,35 @@ class ComposedQueryTest {
     }
 
     @Test
+    void editedDescriptionsNeverMentionRemovedOrReplacedMeasures() {
+        var query =
+                F.queries
+                        .parser()
+                        .parse(
+                                """
+                                {"version":"semq/v1","dataset":"ds_trade","metrics":["gmv","order_cnt"],"time":{"range":"last_week"}}
+                                """);
+        F.events.append(
+                sid,
+                EventType.ANSWER,
+                Map.of(
+                        "query", query,
+                        "result", F.queries.execute(query, owner),
+                        "understood", List.of("计算：GMV", "合计：订单数")));
+        turn("再按渠道分组", EventType.ANSWER);
+        var dated = turn("上月呢", EventType.ANSWER);
+        assertThat(dated.payload().get("understood").toString()).contains("计算：GMV", "合计：订单数");
+        var changed = turn("第二列改成退款金额", EventType.ANSWER);
+        assertThat(changed.payload().get("understood").toString())
+                .contains("指标：GMV", "指标：退款金额")
+                .doesNotContain("订单数");
+        var only = turn("只看第二列", EventType.ANSWER);
+        assertThat(only.payload().get("understood").toString())
+                .contains("指标：退款金额")
+                .doesNotContain("GMV", "订单数");
+    }
+
+    @Test
     void selectingByPositionWorksOnlyForThePreviousVisibleMetrics() {
         F.agent.ask(sid, "上周成交额和订单数", owner);
         var changed = ask("第二列改成退款金额");
