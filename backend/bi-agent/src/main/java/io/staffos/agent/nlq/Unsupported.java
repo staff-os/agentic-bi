@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,6 +40,8 @@ final class Unsupported {
     /** What taking a condition out leaves behind. */
     private static final String DANGLING =
             "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
+
+    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下");
 
     private static final int MAX_OPTIONS = 4;
 
@@ -85,6 +88,10 @@ final class Unsupported {
                         : time(a);
         if (time != null) {
             return time;
+        }
+        ParseOutcome.Clarify since = since(a, model, scope);
+        if (since != null) {
+            return since;
         }
         ParseOutcome.Clarify limit = limit(a);
         if (limit != null) {
@@ -213,6 +220,27 @@ final class Unsupported {
         }
         List<String> single = TimePhrases.oneRangeEach(a.plain(), a.question(), a.today());
         return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
+    }
+
+    /** 「目前在租的合同」要算上很早以前签的，默认的近 30 天会漏掉。每天都有快照的汇总表没有这个问题。 */
+    private static ParseOutcome.@Nullable Clarify since(Asked a, SemanticModel model, Scope scope) {
+        Matcher now = NOW.matcher(a.plain());
+        // 「当前状态」是字段名，不是时间。
+        if (a.range() != null
+                || a.followUp()
+                || !now.find()
+                || a.hits().stream().anyMatch(h -> h.matchedText().contains(now.group()))
+                || RecordTable.of(model, scope).stream()
+                        .noneMatch(t -> t.holds(a.metrics(), model))) {
+            return null;
+        }
+        return new ParseOutcome.Clarify(
+                "「" + now.group() + "」没有说明从什么时候开始统计，不指定时只统计近30天的记录。请选择时间范围：",
+                "replace",
+                now.group(),
+                Stream.of("近30天", "今年", "去年以来")
+                        .map(x -> new ParseOutcome.Clarify.Option(x, x))
+                        .toList());
     }
 
     private static ParseOutcome.Clarify times(String ask, String phrase) {
@@ -415,7 +443,7 @@ final class Unsupported {
                 // 「滨江分馆的」「按图书分类看」里的分是名称的一部分。
                 if (!insideName(question, hits, m.start(1))
                         && !insideName(question, hits, m.end(1))) {
-                    words.add(m.group(1));
+                    words.add(kind(m.group(1), hits));
                 }
             }
         }
@@ -432,6 +460,14 @@ final class Unsupported {
                                                         && w.equals(h.matchedText()))))
                 .min(Comparator.comparingInt(question::indexOf))
                 .orElse(null);
+    }
+
+    /** 「各类门店」和「各门店」一样，要先认出「门店」。「各类渠道」已经识别为渠道类型时保持原样。 */
+    private static String kind(String word, List<Hit> hits) {
+        return hits.stream()
+                        .anyMatch(h -> h.kind() == Kind.DIMENSION && word.contains(h.matchedText()))
+                ? word
+                : word.replaceFirst("^[种类](?=\\p{IsHan}{2})", "");
     }
 
     /** 这个位置是否落在一个已识别的维度或取值中间。 */

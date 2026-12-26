@@ -7,6 +7,8 @@ import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.SemanticModel;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -87,5 +89,32 @@ class CompoundQuestionsTest {
         assertThat(bottom.top()).isEqualTo(3);
         assertThat(parse("最小的呢", ask("上周GMV环比降幅最大的3个省份"))).isInstanceOf(ParseOutcome.Clarify.class);
         assertThat(parse("最低的呢", ask("上周GMV"))).isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
+    /** 「各类渠道」就是按「渠道类型」分组，漏掉会只给合计。说的是渠道本身时仍按渠道分组。 */
+    @Test
+    void kindsOfAThingAreItsType() {
+        SemanticModel model = F.semantics.current();
+        Dimension channel = model.dimension("channel").orElseThrow();
+        SemanticModel typed =
+                model.toBuilder()
+                        .putDimension(
+                                new Dimension(
+                                        channel.key(),
+                                        "渠道类型",
+                                        List.of(),
+                                        channel.domain(),
+                                        channel.type(),
+                                        channel.parent(),
+                                        channel.values()))
+                        .build();
+        for (String q : List.of("上周各类渠道的GMV", "上周每种渠道的GMV", "上周哪类渠道GMV最高", "上周各类渠道分别有多少GMV")) {
+            assertThat(understood(F.rules.parse(q, typed, sam, Turn.NEW), q).dimensions())
+                    .as(q)
+                    .containsExactly("channel");
+        }
+        assertThat(F.rules.parse("上周各类门店的GMV", typed, sam, Turn.NEW))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(ask("上周各渠道的GMV").dimensions()).containsExactly("channel");
     }
 }
