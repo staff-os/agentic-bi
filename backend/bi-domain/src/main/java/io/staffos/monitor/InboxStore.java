@@ -33,6 +33,9 @@ public interface InboxStore {
     /** Marks one message read; false when the user has no such message. */
     boolean markRead(String tenant, String user, String id, Instant at);
 
+    /** 将收件人自己的消息标为未读，找不到消息时返回 false。 */
+    boolean markUnread(String tenant, String user, String id);
+
     /** Marks all of a user's messages read; returns how many changed. */
     int markAllRead(String tenant, String user, Instant at);
 

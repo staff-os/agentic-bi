@@ -56,6 +56,12 @@ public class InboxController {
         service.read(CurrentScope.get(), id);
     }
 
+    @PostMapping("/{id}/unread")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void markInboxMessageUnread(@PathVariable String id) {
+        service.markUnread(CurrentScope.get(), id);
+    }
+
     @PostMapping("/read-all")
     public MarkedCount readAllInbox() {
         return new MarkedCount(service.readAll(CurrentScope.get()));

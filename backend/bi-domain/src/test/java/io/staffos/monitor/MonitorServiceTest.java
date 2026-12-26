@@ -577,6 +577,15 @@ class MonitorServiceTest {
         assertThat(inboxes.list(ALICE, null, true)).isEmpty();
         assertThat(inboxes.list(ALICE, null)).hasSize(1);
         assertThat(inboxes.unread(ALICE)).isZero();
+        assertThatThrownBy(() -> inboxes.markUnread(BOB, id)).hasMessage("消息不存在");
+        assertThat(inboxes.unread(ALICE)).isZero();
+        inboxes.markUnread(ALICE, id);
+        inboxes.markUnread(ALICE, id);
+        assertThat(inboxes.unread(ALICE)).isEqualTo(1);
+        assertThat(inboxes.list(ALICE, InboxMessage.Kind.ALERT, true))
+                .extracting(InboxMessage::id)
+                .containsExactly(id);
+        assertThat(inboxes.readAll(ALICE)).isEqualTo(1);
         assertThat(inboxes.readAll(SAM)).isEqualTo(1);
         assertThat(inboxes.unread(SAM)).isZero();
         // Messages older than 90 days go at the next purge.

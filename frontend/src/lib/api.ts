@@ -770,6 +770,8 @@ function inboxApi() {
     unread: () => call<{ count: number }>(`${base}/unread`),
     read: (id: string) =>
       call<undefined>(`${base}/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+    markUnread: (id: string) =>
+      call<undefined>(`${base}/${encodeURIComponent(id)}/unread`, { method: 'POST' }),
     readAll: () => call<{ marked: number }>(`${base}/read-all`, { method: 'POST' }),
   }
 }

@@ -55,6 +55,49 @@ class MonitorApiTest extends ApiTestSupport {
         assertThat(inboxStore.list("t2", "limit-user", null, true, 1)).isEmpty();
     }
 
+    @Test
+    @Transactional
+    void markingUnreadRestoresOnlyTheRecipientsOriginalMessage() throws Exception {
+        String alice = token("alice");
+        String path = "/api/v1/inbox/reminder/unread";
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        inboxStore.markAllRead("t1", "alice", now);
+        InboxMessage original =
+                new InboxMessage(
+                        "reminder",
+                        "t1",
+                        "alice",
+                        InboxMessage.Kind.SYSTEM,
+                        null,
+                        "reminder",
+                        "待办提醒",
+                        new MessageBody(List.of(), List.of()),
+                        now,
+                        now);
+        assertThat(inboxStore.add(original)).isTrue();
+        mvc.perform(as(post(path), token("bob"))).andExpect(status().isNotFound());
+        mvc.perform(as(post("/api/v1/inbox/missing/unread"), alice))
+                .andExpect(status().isNotFound());
+        assertThat(inboxStore.markUnread("t2", "alice", original.id())).isFalse();
+        assertThat(inboxStore.unread("t1", "alice")).isZero();
+
+        mvc.perform(as(post(path), alice)).andExpect(status().isNoContent());
+        mvc.perform(as(post(path), alice)).andExpect(status().isNoContent());
+        mvc.perform(as(get("/api/v1/inbox/unread"), alice)).andExpect(jsonPath("$.count").value(1));
+        mvc.perform(as(get("/api/v1/inbox?kind=SYSTEM&unreadOnly=true"), alice))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(original.id()));
+        InboxMessage restored = inboxStore.list("t1", "alice", null, true, 1).getFirst();
+        assertThat(restored.readAt()).isNull();
+        assertThat(restored)
+                .usingRecursiveComparison()
+                .ignoringFields("readAt")
+                .isEqualTo(original);
+        mvc.perform(as(post("/api/v1/inbox/reminder/read"), alice))
+                .andExpect(status().isNoContent());
+        assertThat(inboxStore.unread("t1", "alice")).isZero();
+    }
+
     private static String alert(String name, String recipients) {
         return q(
                 "{'name':'"

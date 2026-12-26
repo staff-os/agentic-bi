@@ -879,7 +879,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           <InboxView
             key={visit}
             revision={inboxRevision}
-            onRead={refreshInbox}
+            onReadChange={refreshInbox}
             onAsk={(q) => ask(q, true)}
             onOpenDashboard={openBoard}
             onOpenItem={(id) => {

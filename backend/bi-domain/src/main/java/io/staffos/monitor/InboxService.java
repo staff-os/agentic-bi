@@ -37,6 +37,12 @@ public final class InboxService {
         }
     }
 
+    public void markUnread(Scope s, String id) {
+        if (!store.markUnread(s.tenant(), s.userId(), id)) {
+            throw new BiException(ErrorCode.NOT_FOUND, "消息不存在");
+        }
+    }
+
     public int readAll(Scope s) {
         return store.markAllRead(s.tenant(), s.userId(), clock.instant());
     }

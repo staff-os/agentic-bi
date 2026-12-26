@@ -265,6 +265,7 @@ describe('api', () => {
     await api.inbox.list('SYSTEM', true)
     await api.inbox.unread()
     await api.inbox.read('m1')
+    await api.inbox.markUnread('m 1')
     await api.inbox.readAll()
     fetchMock.mockImplementation(async () => new Response(null, { status: 204 }))
     await api.monitor.remove('al1')
@@ -286,6 +287,7 @@ describe('api', () => {
       'GET /api/v1/inbox?kind=SYSTEM&unreadOnly=true',
       'GET /api/v1/inbox/unread',
       'POST /api/v1/inbox/m1/read',
+      'POST /api/v1/inbox/m%201/unread',
       'POST /api/v1/inbox/read-all',
       'DELETE /api/v1/monitor/items/al1',
     ])

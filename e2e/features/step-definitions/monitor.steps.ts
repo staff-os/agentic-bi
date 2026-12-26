@@ -387,6 +387,7 @@ Then('the message {string} should be read', async function (this: BiWorld, title
   const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
   await expect(m.getByLabel('已读')).toBeVisible()
   await expect(m.getByRole('button', { name: '标为已读' })).toHaveCount(0)
+  await expect(m.getByRole('button', { name: '标为未读' })).toBeVisible()
 })
 
 When('I filter messages to unread alerts', async function (this: BiWorld) {
@@ -423,5 +424,40 @@ Then(
     await page.getByRole('checkbox', { name: '只看未读' }).uncheck()
     await expect(page.getByLabel('消息类型')).toHaveValue('ALERT')
     await expect(message(this, title).getByLabel('已读', { exact: true })).toBeVisible()
+  },
+)
+
+When('I mark the message {string} as unread', async function (this: BiWorld, title: string) {
+  const page = this.page
+  await expect(inboxButton(this)).toHaveAccessibleName('消息')
+  await page.getByLabel('消息类型').selectOption('ALERT')
+  const notice = message(this, title)
+  const action = notice.getByRole('button', { name: '标为未读' })
+  await expect(action).toBeVisible()
+  await page.screenshot({ path: 'cucumber-report/mark-unread.png' })
+  await useTheme(page, 'dark')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect(action).toBeInViewport()
+  await page.screenshot({ path: 'cucumber-report/mark-unread-mobile.png' })
+  await action.click()
+  await expect(notice.getByLabel('未读', { exact: true })).toBeVisible()
+  await expect(notice.getByRole('button', { name: '标为已读' })).toBeVisible()
+  await expect(page.getByLabel('消息类型')).toHaveValue('ALERT')
+  await expect(page.getByRole('button', { name: '打开导航，1 条未读消息' })).toBeVisible()
+})
+
+Then(
+  'the reminder {string} is still unread after reloading',
+  async function (this: BiWorld, title: string) {
+    const page = this.page
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.reload()
+    await expect(inboxButton(this)).toHaveAccessibleName('消息，1 条未读')
+    await inboxButton(this).click()
+    await page.getByRole('checkbox', { name: '只看未读' }).check()
+    await expect(message(this, title).getByLabel('未读', { exact: true })).toBeVisible()
+    await expect(page.getByRole('article')).toHaveCount(1)
+    await page.getByLabel('消息类型').selectOption('ALERT')
+    await expect(message(this, title)).toBeVisible()
   },
 )

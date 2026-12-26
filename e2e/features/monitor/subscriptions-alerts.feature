@@ -155,3 +155,16 @@ Feature: Subscriptions, alerts and messages
     Then the unread list includes "【告警】待处理订单提醒" but excludes "【告警】已处理订单提醒"
     When I mark the message "【告警】待处理订单提醒" as read
     Then the unread alerts are empty and I can return to "【告警】待处理订单提醒"
+
+  @unread-inbox @mark-unread
+  Scenario: A recipient puts a read alert back into the unread list
+    Given "sam" has run an order count alert "稍后处理提醒" for "guest"
+    And I am signed in as "guest"
+    When I open the messages
+    And I mark the message "【告警】稍后处理提醒" as read
+    Then the message "【告警】稍后处理提醒" should be read
+    When I mark the message "【告警】稍后处理提醒" as unread
+    Then the reminder "【告警】稍后处理提醒" is still unread after reloading
+    And the page should have no "AA" accessibility violations
+    When I mark the message "【告警】稍后处理提醒" as read
+    Then the unread alerts are empty and I can return to "【告警】稍后处理提醒"

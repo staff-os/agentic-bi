@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Database,
   KeyRound,
+  Mail,
   Newspaper,
   Settings2,
 } from 'lucide-react'
@@ -34,7 +35,7 @@ export function InboxView({
   onOpenDataset,
   onOpenDataSource,
   onOpenMetric,
-  onRead,
+  onReadChange,
 }: {
   revision: number
   onAsk: (question: string) => void
@@ -44,8 +45,8 @@ export function InboxView({
   onOpenMetric: (key: string) => void
   onOpenItem: (id: string) => void
   onOpenIncident: (id: string) => void
-  /** Called after messages were marked read, so the unread count can refresh. */
-  onRead: () => void
+  /** 读状态保存成功后，同步刷新未读数和消息列表。 */
+  onReadChange: () => void
 }) {
   const [kind, setKind] = useState<MessageKind | ''>('')
   const [unreadOnly, setUnreadOnly] = useState(false)
@@ -103,13 +104,14 @@ export function InboxView({
     }
   }
 
-  const markRead = async (m: InboxMessage) => {
-    if (m.readAt) return
+  const setRead = async (m: InboxMessage, read: boolean) => {
+    if (Boolean(m.readAt) === read) return
     try {
-      await api.inbox.read(m.id)
-      const at = new Date().toISOString()
+      if (read) await api.inbox.read(m.id)
+      else await api.inbox.markUnread(m.id)
+      const at = read ? new Date().toISOString() : null
       setItems((all) => all?.map((x) => (x.id === m.id ? { ...x, readAt: at } : x)) ?? null)
-      onRead()
+      onReadChange()
     } catch (e) {
       setError((e as Error).message)
     }
@@ -120,14 +122,14 @@ export function InboxView({
       await api.inbox.readAll()
       const at = new Date().toISOString()
       setItems((all) => all?.map((x) => (x.readAt ? x : { ...x, readAt: at })) ?? null)
-      onRead()
+      onReadChange()
     } catch (e) {
       setError((e as Error).message)
     }
   }
 
   const follow = (m: InboxMessage, a: MessageAction) => {
-    void markRead(m)
+    void setRead(m, true)
     if (a.kind === 'ask') onAsk(a.target)
     else if (a.kind === 'open_dashboard') onOpenDashboard(a.target)
     else if (a.kind === 'open_incident') onOpenIncident(a.target)
@@ -243,7 +245,7 @@ export function InboxView({
                 ratings={ratings}
                 onRate={rate}
                 onFollow={(action) => follow(m, action)}
-                onRead={() => void markRead(m)}
+                onReadChange={() => setRead(m, !m.readAt)}
               />
             </li>
           ))}
@@ -261,15 +263,17 @@ function Message({
   ratings,
   onRate,
   onFollow,
-  onRead,
+  onReadChange,
 }: {
   message: InboxMessage
   ratings: Record<string, Rating | null>
   onRate: (finding: string, rating: Rating) => void
   onFollow: (action: MessageAction) => void
-  onRead: () => void
+  onReadChange: () => Promise<void>
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const ReadIcon = m.readAt ? Mail : Check
   const detailId = useId()
   const prefix = /^【([^】]+)】(?=.)/.exec(m.title)
   const category = prefix?.[1] ?? MESSAGE_KIND_LABEL[m.kind]
@@ -318,18 +322,20 @@ function Message({
         {m.title.slice(prefix?.[0].length ?? 0)}
       </h3>
       <div className="col-start-2 row-start-1 flex min-h-9 items-center gap-2 md:col-start-3 md:min-h-6 md:gap-4">
-        {!m.readAt && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="link gap-1 px-1 text-xs text-muted md:h-6 md:min-h-6"
-            onPress={onRead}
-          >
-            <Check className="size-3.5" aria-hidden="true" />
-            标为已读
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="link gap-1 px-1 text-xs text-muted md:h-6 md:min-h-6"
+          isPending={saving}
+          onPress={() => {
+            setSaving(true)
+            void onReadChange().finally(() => setSaving(false))
+          }}
+        >
+          <ReadIcon className="size-3.5" aria-hidden="true" />
+          {m.readAt ? '标为未读' : '标为已读'}
+        </Button>
         <time dateTime={m.createdAt} className="bi-num text-xs whitespace-nowrap text-muted">
           {shortTime(m.createdAt)}
         </time>

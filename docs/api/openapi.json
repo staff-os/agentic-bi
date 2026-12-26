@@ -15040,6 +15040,25 @@
         "tags" : [ "inbox-controller" ]
       }
     },
+    "/api/v1/inbox/{id}/unread" : {
+      "post" : {
+        "operationId" : "markInboxMessageUnread",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "inbox-controller" ]
+      }
+    },
     "/api/v1/mcp" : {
       "get" : {
         "operationId" : "mcpStream",

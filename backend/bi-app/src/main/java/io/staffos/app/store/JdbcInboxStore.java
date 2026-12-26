@@ -103,6 +103,16 @@ public class JdbcInboxStore implements InboxStore {
     }
 
     @Override
+    public boolean markUnread(String tenant, String user, String id) {
+        return jdbc.sql(
+                                "UPDATE inbox_message SET read_at = NULL WHERE id = ? AND tenant ="
+                                        + " ? AND user_id = ?")
+                        .params(id, tenant, user)
+                        .update()
+                > 0;
+    }
+
+    @Override
     public int markAllRead(String tenant, String user, Instant at) {
         return jdbc.sql(
                         "UPDATE inbox_message SET read_at = ? WHERE tenant = ? AND user_id = ?"

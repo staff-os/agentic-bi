@@ -53,10 +53,19 @@ final class MemoryInbox implements InboxStore {
 
     @Override
     public boolean markRead(String tenant, String user, String id, Instant at) {
+        return setReadAt(tenant, user, id, at);
+    }
+
+    @Override
+    public boolean markUnread(String tenant, String user, String id) {
+        return setReadAt(tenant, user, id, null);
+    }
+
+    private boolean setReadAt(String tenant, String user, String id, @Nullable Instant at) {
         for (int i = 0; i < messages.size(); i++) {
             InboxMessage m = messages.get(i);
             if (m.id().equals(id) && m.tenant().equals(tenant) && m.user().equals(user)) {
-                messages.set(i, read(m, at));
+                messages.set(i, withReadAt(m, at));
                 return true;
             }
         }
@@ -69,7 +78,7 @@ final class MemoryInbox implements InboxStore {
         for (int i = 0; i < messages.size(); i++) {
             InboxMessage m = messages.get(i);
             if (m.tenant().equals(tenant) && m.user().equals(user) && m.readAt() == null) {
-                messages.set(i, read(m, at));
+                messages.set(i, withReadAt(m, at));
                 n++;
             }
         }
@@ -83,7 +92,7 @@ final class MemoryInbox implements InboxStore {
         return n - messages.size();
     }
 
-    private static InboxMessage read(InboxMessage m, Instant at) {
+    private static InboxMessage withReadAt(InboxMessage m, @Nullable Instant at) {
         return new InboxMessage(
                 m.id(),
                 m.tenant(),
