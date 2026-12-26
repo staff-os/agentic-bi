@@ -188,6 +188,8 @@ See the full documentation index in [`docs/design/README.md`](docs/design/README
 
 ## Roadmap
 
+The [proposed W7–W11 roadmap](docs/design/product-roadmap.md) starts with [W7 and W8 design and acceptance criteria](docs/design/w7-w8-design.md) for answer quality, reconciliation, business objects and historical relationships. These capabilities are in design.
+
 - [x] **v1 Core Platform**: Semantic layer + SemQ (`semq/v1`) compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
 - [x] **Phase Two**: Draggable 12-col free-layout grids, multi-page tabs & fullscreen carousel, 11 analysis calculation functions & LOD (also recalculated per viewer in dashboard tables), pivot subtotals & transpose, version comparison, ownership transfer, and scheduled multi-stage metric approvals.
 - [x] **Phase Three**: Local & pgvector semantic retrieval, Neo4j metric relationship & pre-publish impact analysis, graph-assisted querying and attribution (shadow mode by default), embedded Java engine for forecasts, MAD anomaly detection & permutation tests, and authenticated MCP Streamable HTTP tools.
@@ -196,7 +198,7 @@ See the full documentation index in [`docs/design/README.md`](docs/design/README
 - [x] **Access Governance & Proactive Analysis (W4–W5)**: Time-bound grants, export permission & exporter marks, excluding/restrictive row rules, SSO group mapping, automatic attribution of alerts (off by default), anomaly recovery tracking, layered drill-down, and daily/weekly/monthly reports calculated per recipient.
 - [x] **Data Ingestion & Dashboards (W6)**: Paginated APIs & incremental snapshots, hourly/partition freshness, delay impact tracing, data quality checks, crosstabs & calculated-field charts on dashboards, free drill-down & cross-dashboard jumps, and Oracle direct connect (driver installed by the deployment; not yet verified on a live database).
 - [ ] **Enterprise Blind Validation**: 300+ independent questions supplied and labelled by business users.
-- [ ] **Smart Business Modeling & Graph Assist**: Metadata/sample-driven business definitions, formula drafts & concept suggestions, multi-fact/SCD historical join discovery, and runtime field-level lineage.
+- [ ] **Smart Business Modeling & Graph Assist**: Metadata/sample-driven business definitions, formula drafts & concept suggestions, multi-fact/SCD historical join discovery. [Query field lineage](docs/design/field-lineage.md) is already available.
 - [ ] **Further Attribution & Governance**: Attribution of ratio/calculated metrics and numeric filters, what-if scenarios, approvals for sensitive exports, and directory API sync.
 - [ ] **More Data & Presentation**: File imports beyond 5 MB / 10k rows, cross-source joins, quarterly & custom report templates, map/funnel/Sankey/waterfall charts, embedded BI, and mobile editing.
 
