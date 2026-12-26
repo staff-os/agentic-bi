@@ -22,7 +22,7 @@ import org.springframework.test.context.TestPropertySource;
 /** 按收件人权限生成的经营周报。只检查发件箱，不向外发送。 */
 @TestPropertySource(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:report-recipient;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+            "spring.datasource.url=jdbc:h2:mem:report-recipient;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
             "bi.smtp.interval=PT1H",
             "bi.reports.mail-domains=partner.example",
             "bi.enterprise.public-url=https://bi.example.com/",
@@ -43,7 +43,7 @@ import org.springframework.test.context.TestPropertySource;
             "bi.enterprise.routes[2].url=http://127.0.0.1:1/group",
             "bi.enterprise.routes[2].include-details=true",
         })
-class ReportRecipientApiTest extends ApiTestSupport {
+class ReportRecipientApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/schedules";
 
     @Autowired JdbcClient jdbc;

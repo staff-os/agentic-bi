@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+- 接口测试默认继承 `ApiTestSupport` 复用 Spring 环境。需要单独修改元数据的测试可继承 `IsolatedApiTestSupport` 并指定独立 H2 元数据库，测试类结束即释放环境。禁止关闭组件初始化或共用可变元数据来缩短检查时间。问数评测可加 `-Dbi.eval.workers=1` 串行核对逐题结果。
+- 后端本地全量验证可在根目录运行 `node backend/verify.mjs`，或在 `backend/` 运行 `./mvnw -B -ntp verify`，均覆盖下述快速门禁和本地测试，无需重复运行。CI 使用标准 `verify -Pci`。新增模块、调整 Maven 执行 ID 或增加门禁时同步核对[并行检查](docs/design/backend-verification.md)与标准生命周期。新增 `io.staffos` 之外的 Java 包时同步调整 JaCoCo 的 `prepare-agent` 插桩范围。
 - **前端门禁**（在 `frontend/` 下执行）：
   ```bash
   npm run check   # prettier + eslint(--max-warnings 0) + tsc + vitest(含 formGuardrails)

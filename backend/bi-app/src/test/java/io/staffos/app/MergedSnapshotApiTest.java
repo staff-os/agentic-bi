@@ -31,7 +31,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** 外部快照的增量合并。外部服务为回环地址上的替身，记录收到的查询串或 SQL。 */
-class MergedSnapshotApiTest extends ApiTestSupport {
+class MergedSnapshotApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/datasources/";
     private static final int PAGE = 10_000;
     private static final List<String> ASKED = new CopyOnWriteArrayList<>();
@@ -49,7 +49,7 @@ class MergedSnapshotApiTest extends ApiTestSupport {
         config.add(
                 "spring.datasource.url",
                 () ->
-                        "jdbc:h2:mem:merged;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+                        "jdbc:h2:mem:merged;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH");
         endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         endpoint.createContext(
                 "/",

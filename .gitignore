@@ -1,4 +1,5 @@
 target/
+/backend/.verify-*/
 node_modules/
 dist/
 coverage/

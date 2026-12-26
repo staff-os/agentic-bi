@@ -1,6 +1,6 @@
 # 问数评测集
 
-[陌生业务库问数](unfamiliar-business.md)记录六个陌生业务库上 446 道冻结题的首次运行和修正后成绩，与下列 307 题分开统计。
+[陌生业务库问数](unfamiliar-business.md)记录六个陌生业务库上 446 道冻结题的首次运行和修正后成绩，与下列 428 题分开统计。
 
 用同一批标注好的问题衡量问数效果，判断换模型、改规则或接入图谱之后是变好还是变差。
 
@@ -67,6 +67,8 @@ cd backend
 ./mvnw -pl bi-app -am test -Dtest=QuestionEvaluationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
+本地规则、图谱和业务词义对照默认使用 4 个线程。每道题独占会话，题内追问、点选和反例按原顺序执行。整轮结束后按原题序评分汇总，再切换配置。部署模型和启用真实向量服务的对照仍串行执行。报告记录线程数，比较单题延迟时应使用相同的线程数。追加 `-Dbi.eval.workers=1` 可串行复核。
+
 报告写在 `backend/bi-app/target/question-eval/rules.md`。出现下面两种情况时测试失败：
 
 - 没有标 `known` 的题目答错。
@@ -74,7 +76,7 @@ cd backend
 
 要评测部署模型，另外设置 `BI_EVAL_MODEL=true`、`BI_PLATFORM_LLM_ENABLED=true` 和 `BI_LLM_*` 变量，结果写在同目录的 `environment.md`。这一项只出报告，不设门槛。它会把题目和演示目录发送给所配置的模型服务，不含业务数据。密钥只通过环境变量传入，不要写进仓库。
 
-## 当前统一回归基线（307 题）
+## 历史统一回归基线（307 题）
 
 使用同一份 307 题和同一评分器（含 92 道指标前后要求与计量专项题：60 道澄清、32 道直接回答），当前规则路径基线如下：
 

@@ -38,8 +38,8 @@ import tools.jackson.databind.node.ObjectNode;
 /** 两个租户的同名角色。一方发布的数据集、维度和指标，另一方（含管理员）在任何入口都看不到、查不到、改不了。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:tenantIsolation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class TenantIsolationTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:tenantIsolation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class TenantIsolationTest extends IsolatedApiTestSupport {
     private static final String DATASET = "iso_visits";
     private static final String METRIC = "iso_views";
     private static final String NAME = "隔离浏览量";

@@ -24,8 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:p2Model;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class AutoModelApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:p2Model;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class AutoModelApiTest extends IsolatedApiTestSupport {
     @Autowired ModelingService service;
     @Autowired DataSourceService sources;
     @Autowired JsonMapper mapper;

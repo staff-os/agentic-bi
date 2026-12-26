@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-class PhaseFourApiTest extends ApiTestSupport {
+class PhaseFourApiTest extends IsolatedApiTestSupport {
     private static HttpServer endpoint;
     private static final AtomicInteger AMOUNT = new AtomicInteger(17);
 
@@ -24,7 +24,7 @@ class PhaseFourApiTest extends ApiTestSupport {
         config.add(
                 "spring.datasource.url",
                 () ->
-                        "jdbc:h2:mem:phase4;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+                        "jdbc:h2:mem:phase4;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH");
         endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         endpoint.createContext(
                 "/",

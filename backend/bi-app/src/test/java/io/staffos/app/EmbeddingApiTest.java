@@ -26,8 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:embed;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class EmbeddingApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:embed;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class EmbeddingApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/models/embedding";
     @Autowired EmbeddingSettings settings;
     @Autowired JsonMapper json;

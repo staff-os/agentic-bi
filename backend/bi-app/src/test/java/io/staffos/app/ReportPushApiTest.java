@@ -37,7 +37,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
 /** 按创建者权限生成的经营周报的多渠道投递。机器人和 SMTP 均为回环地址上的替身。 */
-class ReportPushApiTest extends ApiTestSupport {
+class ReportPushApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/schedules";
     private static final String OK = "{\"errcode\":0,\"code\":0}";
 
@@ -59,7 +59,7 @@ class ReportPushApiTest extends ApiTestSupport {
         config.add(
                 "spring.datasource.url",
                 () ->
-                        "jdbc:h2:mem:report-push;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+                        "jdbc:h2:mem:report-push;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH");
         robots = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         robots.createContext(
                 "/",

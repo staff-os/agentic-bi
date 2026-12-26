@@ -36,12 +36,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 @TestPropertySource(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:hintGovernance;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+            "spring.datasource.url=jdbc:h2:mem:hintGovernance;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
             "bi.hints.mode=ACTIVE",
             "BI_PGVECTOR_ENABLED=false",
             "BI_NEO4J_URL="
         })
-class HintGovernanceApiTest extends ApiTestSupport {
+class HintGovernanceApiTest extends IsolatedApiTestSupport {
     static final String ROOT = "/api/v1/semantic/hint-";
     static final String PATH = ROOT + "proposals";
     @Autowired HintGovernance governance;
