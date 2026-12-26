@@ -16,15 +16,20 @@ import org.jspecify.annotations.Nullable;
  * @param streak 连续若干期上升或下降
  * @param detail 逐条列出原始记录
  * @param days 只看工作日、休息日或法定节假日
+ * @param sorted 逐期列出时按指标排列，{@link #HIGHEST} 或 {@link #LOWEST} 在前（哪天GMV最高）
  */
 public record Extra(
         boolean either,
         List<RowLimit> rows,
         @Nullable Streak streak,
         @Nullable Detail detail,
-        @Nullable String days) {
+        @Nullable String days,
+        @Nullable String sorted) {
 
-    public static final Extra NONE = new Extra(false, List.of(), null, null, null);
+    static final String HIGHEST = "highest";
+    static final String LOWEST = "lowest";
+
+    public static final Extra NONE = new Extra(false, List.of(), null, null, null, null);
 
     public Extra {
         rows = io.staffos.common.Copies.list(rows);
@@ -96,19 +101,23 @@ public record Extra(
     }
 
     Extra withRows(List<RowLimit> next) {
-        return new Extra(either, next, streak, detail, days);
+        return new Extra(either, next, streak, detail, days, sorted);
     }
 
     Extra withDetail(@Nullable Detail next) {
-        return new Extra(either, rows, streak, next, days);
+        return new Extra(either, rows, streak, next, days, sorted);
     }
 
     Extra withEither(boolean next) {
-        return new Extra(next, rows, streak, detail, days);
+        return new Extra(next, rows, streak, detail, days, sorted);
     }
 
     Extra withDays(@Nullable String next) {
-        return new Extra(either, rows, streak, detail, next);
+        return new Extra(either, rows, streak, detail, next, sorted);
+    }
+
+    Extra withSorted(@Nullable String next) {
+        return new Extra(either, rows, streak, detail, days, next);
     }
 
     Map<String, Object> toMap() {
@@ -140,6 +149,9 @@ public record Extra(
         }
         if (days != null) {
             m.put("days", days);
+        }
+        if (sorted != null) {
+            m.put("sorted", sorted);
         }
         return m;
     }
@@ -192,6 +204,7 @@ public record Extra(
                 rows,
                 streak,
                 detail,
-                m.get("days") instanceof String d ? d : null);
+                m.get("days") instanceof String d ? d : null,
+                m.get("sorted") instanceof String s ? s : null);
     }
 }

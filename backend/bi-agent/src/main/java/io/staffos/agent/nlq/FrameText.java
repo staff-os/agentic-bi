@@ -190,6 +190,9 @@ public final class FrameText {
         } else if (f.top() != null) {
             out.add((f.ascending() ? "后 " : "前 ") + f.top() + " 名");
         }
+        if (f.extra().sorted() != null) {
+            out.add("排列：" + sorted(f, model) + "的在前");
+        }
         return out;
     }
 
@@ -296,6 +299,9 @@ public final class FrameText {
                                     + "）";
             out.add(new Condition("top", label, "不排名"));
         }
+        if (x.sorted() != null) {
+            out.add(new Condition("top", sorted(f, model) + "的在前", "不排名"));
+        }
         return out;
     }
 
@@ -325,10 +331,7 @@ public final class FrameText {
         if (streak != null) {
             s.append(streak.text());
         }
-        String g = streak == null ? f.grain() : null;
-        if (g != null) {
-            s.append(grain(g));
-        }
+        s.append(trend(f));
         // 「GMV环比下降最多」已经说了环比，不用再写一遍。
         boolean changes =
                 f.by() != null && !limited && (ratio || f.metrics().size() == 1) && !shareLast;
@@ -340,7 +343,53 @@ public final class FrameText {
                     plain(f) ? limit(f.thresholds().getFirst(), f, model) : "，" + limits(f, model));
         }
         ranking(f, model, changes, s);
-        return s.toString();
+        return s.append(highest(f, model)).toString();
+    }
+
+    /** 按时间先后列出时的趋势粒度，连续变化和按指标排列的说法已经包含粒度。 */
+    private static String trend(QuestionFrame f) {
+        String g = f.grain();
+        return g == null || f.extra().streak() != null || f.extra().sorted() != null
+                ? ""
+                : grain(g);
+    }
+
+    /** 「最高的是哪天」，没有按指标排列各期时为空。 */
+    private static String highest(QuestionFrame f, SemanticModel model) {
+        String sorted = f.extra().sorted();
+        if (sorted == null) {
+            return "";
+        }
+        // 前面有对比、数值条件或多个指标时，要写明是哪个指标最高。
+        boolean follows =
+                f.compare() == null
+                        && ChangeRank.besides(f).findAny().isEmpty()
+                        && (QuestionFrame.RATIO.equals(f.calc()) || f.metrics().size() == 1);
+        return (follows ? end(sorted) : "，" + sorted(f, model))
+                + "的是"
+                + which(String.valueOf(f.grain()));
+    }
+
+    private static String end(String sorted) {
+        return Extra.LOWEST.equals(sorted) ? "最低" : "最高";
+    }
+
+    /** 逐期列出时排在前面的是哪一端，例如 GMV最高。 */
+    private static String sorted(QuestionFrame f, SemanticModel model) {
+        String name =
+                QuestionFrame.RATIO.equals(f.calc())
+                        ? calc(f, model)
+                        : metricName(model, f.metrics().getFirst());
+        return name + end(String.valueOf(f.extra().sorted()));
+    }
+
+    private static String which(String grain) {
+        return switch (grain) {
+            case "day" -> "哪天";
+            case "month" -> "哪个月";
+            case "quarter" -> "哪个季度";
+            default -> "哪一周";
+        };
     }
 
     /** 时间、筛选和分组，写在指标前面。 */

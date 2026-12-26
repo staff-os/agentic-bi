@@ -103,7 +103,13 @@ public record QuestionFrame(
                         extra.rows(),
                         metrics.size() == 1 && !dimensions.isEmpty() ? extra.streak() : null,
                         extra.detail(),
-                        extra.days());
+                        extra.days(),
+                        grain != null
+                                        && dimensions.isEmpty()
+                                        && top == null
+                                        && extra.detail() == null
+                                ? extra.sorted()
+                                : null);
     }
 
     /** Every dimension the figures are limited by. */
@@ -318,6 +324,8 @@ public record QuestionFrame(
             order.add(new OrderBy(ranking(), !ascending));
         } else if (grain == null) {
             ordered().ifPresent(order::add);
+        } else if (extra.sorted() != null) {
+            order.add(new OrderBy(ranking(), !Extra.LOWEST.equals(extra.sorted())));
         }
         return new SemanticQuery(
                 SemanticQuery.VERSION,
@@ -714,6 +722,11 @@ public record QuestionFrame(
                 ranked && q.limit() != null && !order.get(0).desc(),
                 by,
                 understood,
-                Extra.NONE.withDays(t == null ? null : t.days()));
+                Extra.NONE
+                        .withDays(t == null ? null : t.days())
+                        .withSorted(
+                                !ranked || q.limit() != null
+                                        ? null
+                                        : order.get(0).desc() ? Extra.HIGHEST : Extra.LOWEST));
     }
 }

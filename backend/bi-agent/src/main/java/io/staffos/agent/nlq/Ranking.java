@@ -30,6 +30,9 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
                     "最([高多大好长低少小差短])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家位条种款类座台辆所只支张笔单项]?(?!\\s*[0-9天日周月年季]))?");
     private static final Pattern FIRST = Pattern.compile("(?:排名?|排行)?第一名?(?![个次周季月天步])");
 
+    private static final Pattern HIGH = Pattern.compile("最[高多大好长]|排名|排行");
+    private static final Pattern LOW = Pattern.compile("最[低少小差短]");
+
     private static final List<Pattern> PATTERNS = List.of(TOP, BOTTOM, MOST, FIRST);
 
     /** 「下降最多的十个」里的「最多」说的是降幅，方向和默认条数以变化为准。 */
@@ -71,6 +74,13 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
         }
         Matcher first = FIRST.matcher(q);
         return first.find() ? new Ranking(1, false, first.start()) : new Ranking(null, false, -1);
+    }
+
+    /** Which end a question without a number asks for, {@link Extra#HIGHEST} or {@link Extra#LOWEST}; null for neither. */
+    static @Nullable String end(String text) {
+        return HIGH.matcher(text).find()
+                ? Extra.HIGHEST
+                : LOW.matcher(text).find() ? Extra.LOWEST : null;
     }
 
     /** The text with 前三名 and the like replaced by spaces. */

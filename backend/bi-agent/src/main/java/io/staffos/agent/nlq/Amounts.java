@@ -20,7 +20,33 @@ final class Amounts {
         return end;
     }
 
-    /** The number, or null when the words are not one unambiguous number (一百五, 2万3). */
+    /** 单位前面的数，没有写时为空。 */
+    private static @Nullable BigDecimal before(BigDecimal section, @Nullable BigDecimal digit) {
+        if (digit != null) {
+            return section.add(digit);
+        }
+        return section.signum() == 0 ? null : section;
+    }
+
+    /**
+     * 到「万」或「亿」为止的数。
+     *
+     * @param sum 单位前面的数，没有写时为空
+     * @param first 单位是否在最前面，「过万」就是过一万
+     */
+    private static @Nullable BigDecimal raised(
+            BigDecimal total, @Nullable BigDecimal sum, boolean tenThousand, boolean first) {
+        BigDecimal part = sum == null && first ? BigDecimal.ONE : sum;
+        if (!tenThousand) {
+            return total.add(part == null ? BigDecimal.ZERO : part).movePointRight(8);
+        }
+        // 「万万」「零万」说不清是多少。
+        return part == null ? null : total.add(part.movePointRight(4));
+    }
+
+    /**
+     * The number, or null when the words are not one unambiguous number (一百五, 2万3). 「过万」「破亿」前面没有数字，指一万和一亿。
+     */
     static @Nullable BigDecimal read(String text) {
         String s = text.replaceAll("[,\\s]", "").replaceAll("[wW]$", "万").replaceAll("[kK]$", "千");
         BigDecimal total = BigDecimal.ZERO;
@@ -61,11 +87,10 @@ final class Amounts {
                                     (digit == null ? BigDecimal.ONE : digit)
                                             .movePointRight(power + 1));
                 } else {
-                    BigDecimal sum = section.add(digit == null ? BigDecimal.ZERO : digit);
-                    total =
-                            power == 3
-                                    ? total.add(sum.movePointRight(4))
-                                    : total.add(sum).movePointRight(8);
+                    total = raised(total, before(section, digit), power == 3, i == 0);
+                    if (total == null) {
+                        return null;
+                    }
                     section = BigDecimal.ZERO;
                 }
                 digit = null;
