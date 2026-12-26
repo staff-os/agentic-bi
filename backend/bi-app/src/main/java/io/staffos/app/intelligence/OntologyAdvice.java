@@ -85,6 +85,26 @@ public class OntologyAdvice {
             @Nullable OntologyDraft draft,
             List<DatasetField> fields,
             Map<String, String> profiles) {
+        Choice choice(
+                AdviceKind kind,
+                String key,
+                String label,
+                String evidence,
+                String assumption,
+                String negative,
+                String verify,
+                @Nullable String unit,
+                @Nullable OntologyAsset asset) {
+            String ref =
+                    Hashing.sha256(
+                            proof() + "|" + kind + "|" + key + "|" + label + "|" + evidence + "|"
+                                    + asset);
+            return new Choice(
+                    new Candidate(
+                            ref, kind, label, key, evidence, assumption, negative, verify, unit),
+                    asset);
+        }
+
         String proof() {
             return scope.tenant()
                     + "|"
@@ -182,31 +202,11 @@ public class OntologyAdvice {
                 .toList();
     }
 
-    private static Choice choice(
-            Context c,
-            AdviceKind kind,
-            String key,
-            String label,
-            String evidence,
-            String assumption,
-            String negative,
-            String verify,
-            @Nullable String unit,
-            @Nullable OntologyAsset asset) {
-        String ref =
-                Hashing.sha256(
-                        c.proof() + "|" + kind + "|" + key + "|" + label + "|" + evidence + "|"
-                                + asset);
-        return new Choice(
-                new Candidate(ref, kind, label, key, evidence, assumption, negative, verify, unit),
-                asset);
-    }
-
     private List<Choice> choices(Context c) {
         if (c.draft() == null) {
             return objects(c);
         }
-        var draft = c.draft().definition();
+        var draft = java.util.Objects.requireNonNull(c.draft()).definition();
         var result = new ArrayList<Choice>();
         for (var f : c.fields()) {
             String name =
@@ -223,8 +223,7 @@ public class OntologyAdvice {
             }
             if (draft.properties().stream().noneMatch(p -> p.field().equals(f.key()))) {
                 result.add(
-                        choice(
-                                c,
+                        c.choice(
                                 AdviceKind.PROPERTY,
                                 f.key(),
                                 name,
@@ -242,8 +241,7 @@ public class OntologyAdvice {
                     && c.dataset().timeField() != null
                     && !c.dataset().timeField().isBlank()) {
                 result.add(
-                        choice(
-                                c,
+                        c.choice(
                                 AdviceKind.METRIC,
                                 f.key(),
                                 name + "合计",
@@ -262,8 +260,7 @@ public class OntologyAdvice {
             if (HintGovernance.unit(m) != null) {
                 String phrase = draft.label() + m.name();
                 result.add(
-                        choice(
-                                c,
+                        c.choice(
                                 AdviceKind.CONCEPT,
                                 metric,
                                 phrase,
@@ -317,8 +314,7 @@ public class OntologyAdvice {
                         null,
                         null);
         return List.of(
-                choice(
-                        c,
+                c.choice(
                         AdviceKind.OBJECT,
                         asset.key(),
                         asset.label(),
@@ -373,8 +369,7 @@ public class OntologyAdvice {
                             null,
                             null);
             out.add(
-                    choice(
-                            c,
+                    c.choice(
                             AdviceKind.EVENT,
                             asset.key(),
                             label,
@@ -413,8 +408,9 @@ public class OntologyAdvice {
                                 .filter(f ->
                                         f.key().equals(key)
                                                 || f.dimension() != null
-                                                        && f.dimension()
-                                                                .equals(targetField.dimension()))
+                                                        && java.util.Objects.equals(
+                                                                f.dimension(),
+                                                                targetField.dimension()))
                                 .filter(f -> f.dataType().equalsIgnoreCase(targetField.dataType()))
                                 .toList();
                 if (matches.size() != 1) {
@@ -453,8 +449,7 @@ public class OntologyAdvice {
                             relation,
                             null);
             out.add(
-                    choice(
-                            c,
+                    c.choice(
                             AdviceKind.RELATION,
                             asset.key(),
                             label,

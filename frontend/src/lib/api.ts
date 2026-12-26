@@ -1,3 +1,4 @@
+import { releaseApi } from './release'
 import { businessApi } from './business'
 import { reconciliationApi } from './reconciliation'
 import { accountsApi } from './accounts'
@@ -248,6 +249,7 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
 
 const modelPath = '/api/v1/models'
 export const api = {
+  releases: releaseApi(call),
   business: businessApi(call),
   reconciliation: reconciliationApi(call),
   evidence: {

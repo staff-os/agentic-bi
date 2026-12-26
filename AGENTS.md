@@ -47,6 +47,8 @@
 
 修改质量检查版本与覆盖时回归 QualityAssessmentTest、QualityApiTest、QualityServiceTest 和 SharedResultsApiTest。缓存命中也要重新核对覆盖，未完成检查不能沿用上次失败状态作为本次结论。业务对象目录改动回归 OntologyValidatorTest、OntologySnapshotTest、OntologyApiTest、ApiContractTest、ontology.test.ts 和 @business-object。新类型按租户归属，已发布的引用固定版本，审批与提交分离。目录校验不得扫描业务行。
 
+W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、ReportDownloadApiTest、RelationBindingTest、OntologyApiTest、@quality-coverage、@answer-quality、@business-object。练习报告不得写入自动化准入。历史关系的 AS_OF 参数必须按方言绑定，隐私字段与重复键不得进入验证输出。数据校验与只读试编译分离。
+
 ## 数据源连接
 
 修改 JDBC 连接、会话或目录策略时，按协议在 `JdbcAdapter` 中选择实现，同步和实时键校验须共用目录策略。回归 `JdbcAdapterTest`、`JdbcUrlsTest`、`ConnectionTesterTest` 及下述直连场景。

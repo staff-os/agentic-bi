@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -34,7 +35,7 @@ import tools.jackson.databind.json.JsonMapper;
             "BI_NEO4J_URL=",
             "BI_PGVECTOR_ENABLED=false"
         })
-class OntologyApiTest extends ApiTestSupport {
+class OntologyApiTest extends IsolatedApiTestSupport {
     static final String ROOT = "/api/v1/ontology";
     static final String DRAFTS = ROOT + "/drafts";
     static final String CATALOG = ROOT + "/catalog";
@@ -196,7 +197,8 @@ class OntologyApiTest extends ApiTestSupport {
                 mapper.readTree(
                         body(json(post(DRAFTS + "/" + id + "/suggestions"), sam, q("{'rev':1}"))));
         assertThat(rows.toString()).doesNotContain("top_buyer_phone", "fct_trade_di", "r.province");
-        String property = "", metric = "";
+        String property = "";
+        String metric = "";
         for (var row : rows) {
             if ("pay_amount".equals(row.path("key").asString())) {
                 if ("PROPERTY".equals(row.path("kind").asString())) {
@@ -254,6 +256,8 @@ class OntologyApiTest extends ApiTestSupport {
         String alice = token("alice");
         String id = approve(sam, ada, object("trade_selection").replace("交易汇总", "渠道日交易"));
         step(ada, id, "publish", 4);
+        mvc.perform(json(put(ROOT + "/mode"), ada, q("{'expectedRev':0,'mode':'ACTIVE'}")))
+                .andExpect(status().isOk());
         String read = ROOT + "/explore";
         String restricted =
                 mvc.perform(json(post(read + "/catalog"), sam, q("{'datasets':['ds_inventory']}")))
@@ -307,6 +311,73 @@ class OntologyApiTest extends ApiTestSupport {
         assertThat(body(as(get(parent + "/history"), alice)))
                 .contains("resultId", "ontology", "objectRefs")
                 .doesNotContain("fct_trade_di");
+    }
+
+    @Test
+    void bundlePinsRevisionsAndRequiresAnotherApprover() throws Exception {
+        String sam = token("sam");
+        String ada = token("ada");
+        String first = create(sam, object("bundle_trade")).path("id").asString();
+        String members =
+                mapper.writeValueAsString(
+                        Map.of(
+                                "members",
+                                List.of(Map.of("id", first, "expectedRev", 1)),
+                                "refreshReferences",
+                                false));
+        var created =
+                mapper.readTree(
+                        mvc.perform(
+                                        json(post(ROOT + "/bundles"), sam, members)
+                                                .header("Idempotency-Key", "trade-bundle"))
+                                .andExpect(status().isOk())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
+        String id = created.path("id").asString();
+        String base = ROOT + "/releases/" + id;
+        var check =
+                mapper.readTree(
+                        mvc.perform(
+                                        json(
+                                                        post(base + "/validate"),
+                                                        sam,
+                                                        q("{'expectedRev':1,'mode':'COMPILE'}"))
+                                                .header("Idempotency-Key", "trade-validation"))
+                                .andExpect(status().isAccepted())
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString());
+        String run = ROOT + "/validations/" + check.path("id").asString();
+        long until = System.nanoTime() + java.time.Duration.ofSeconds(25).toNanos();
+        while (System.nanoTime() < until
+                && mapper.readTree(body(as(get(run), sam)))
+                        .path("state")
+                        .asString()
+                        .equals("RUNNING")) {
+            Thread.sleep(80);
+        }
+        mvc.perform(as(get(run), sam)).andExpect(jsonPath("$.state").value("REVIEWABLE"));
+        mvc.perform(json(post(base + "/decide"), sam, q("{'expectedRev':3,'action':'SUBMIT'}")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post(base + "/decide"), sam, q("{'expectedRev':4,'action':'APPROVE'}")))
+                .andExpect(status().isForbidden());
+        mvc.perform(json(post(base + "/decide"), ada, q("{'expectedRev':4,'action':'APPROVE'}")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post(base + "/decide"), ada, q("{'expectedRev':5,'action':'PUBLISH'}")))
+                .andExpect(status().isOk());
+        mvc.perform(json(post(base + "/decide"), ada, q("{'expectedRev':5,'action':'PUBLISH'}")))
+                .andExpect(status().isConflict());
+        mvc.perform(as(get(base + "/outcomes"), sam))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.windows").isEmpty());
+        mvc.perform(
+                        json(
+                                post(ROOT + "/assets/" + first + "/restore-draft"),
+                                sam,
+                                q("{'expectedRev':2,'sourceRev':1}")))
+                .andExpect(jsonPath("$.state").value("DRAFT"));
+        assertThat(semantics.forTenant("t1").ontologyAsset(first).orElseThrow().revision()).isOne();
     }
 
     @Test

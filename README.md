@@ -295,7 +295,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 ## Roadmap（路线图）
 
-[W7.1 质量检查版本与覆盖范围](docs/design/w7-answer-trust.md)已接入查询响应，缓存命中也重新核对检查范围。[W8.1 业务对象目录](docs/design/w8-business-ontology.md)位于「数据集 → 业务对象」，数据管理员可建立对象、事件和关系，经过独立审批后发布定义。关联取数和财务对账见[后续实施顺序](docs/design/w7-w8-design.md)。
+[W7 答案核验和财务对账](docs/design/w7-answer-trust.md)已接入问数、看板、订阅、告警和经营报告。通过「数据集 → 财务对账」核验独立控制数。通过「数据集 → 业务对象」建立对象、事件、属性及有时间约束的关系，复核发布包后在「问数 → 对象问数」使用。[W8 使用说明与边界](docs/design/w8-business-ontology.md)列出数据校验与启用条件。
 
 [W7–W11 产品路线图建议](docs/design/product-roadmap.md)从经营问题出发，补充答案可信度与对账、业务对象和历史关系、目标差距分析、异常协作复查、企业运行治理。以下勾选项记录已有交付，新增建议尚未排期。
 

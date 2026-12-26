@@ -244,7 +244,10 @@ public final class QualityAssessment implements QualityLookup {
                 .anyMatch(p ->
                         !day.isBefore(p.start())
                                 && !day.isAfter(p.end())
-                                && (p.only() == null || p.only().dates().contains(day)));
+                                && (p.only() == null
+                                        || java.util.Objects.requireNonNull(p.only())
+                                                .dates()
+                                                .contains(day)));
     }
 
     /** 区间按起点合并，工作日等离散日期只补入连续范围之外的日期。 */
@@ -264,7 +267,7 @@ public final class QualityAssessment implements QualityLookup {
         HashSet<LocalDate> extra = new HashSet<>();
         for (Period period : periods) {
             if (period.only() != null) {
-                for (LocalDate day : period.only().dates()) {
+                for (LocalDate day : java.util.Objects.requireNonNull(period.only()).dates()) {
                     if (!includes(ranges, day)) {
                         extra.add(day);
                     }

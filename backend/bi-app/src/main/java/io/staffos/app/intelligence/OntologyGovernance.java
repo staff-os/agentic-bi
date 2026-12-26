@@ -315,45 +315,99 @@ public class OntologyGovernance {
 
     /** 原样复制历史内容到新草稿，原审批及生效版本不随之恢复。 */
     @Transactional
-    public OntologyDraft restore(Scope scope,String id,long expectedRev,long sourceRev){
-        var source=asset(scope,id,sourceRev);
-        return save(scope,id,new OntologyEdit(expectedRev,source));
+    public OntologyDraft restore(Scope scope, String id, long expectedRev, long sourceRev) {
+        var source = asset(scope, id, sourceRev);
+        return save(scope, id, new OntologyEdit(expectedRev, source));
     }
 
     /** 只由发布包在外层事务中调用，所有引用版本与快照共同提交。 */
-    long install(Scope scope,long baseVersion,List<OntologyBundles.Member> members,String submitter,String reviewer){
-        var m=model(scope);
-        if(m.version()!=baseVersion || reviewer.equals(submitter))throw conflict();
-        var ordered=members.stream().sorted(java.util.Comparator.comparing(x->x.asset().id())).toList();
-        for(var member:ordered){
-            var a=member.asset();
-            var head=current(scope,m,a.id(),member.lockVersion());
-            if(head.author().equals(reviewer) && head.state()!=State.PUBLISHED)throw conflict();
-            boolean changed=member.rebound();
-            if(changed){
-                if(a.revision()!=head.asset().revision()+1)throw conflict();
-                jdbc.sql("""
-                        INSERT INTO ontology_revision (tenant,id,rev,author,definition_json) VALUES (?,?,?,?,?)
-                        """).params(scope.tenant(),a.id(),a.revision(),submitter,json.writeValueAsString(a)).update();
-                index(scope,a,m);
-            }else if(!head.asset().equals(a))throw conflict();
-            checkChanged(jdbc.sql("""
-                   UPDATE ontology_asset SET lock_version=lock_version+1,head_rev=?,active_rev=?,state='PUBLISHED',
-                    validated_version=?,submitted_by=?,reviewed_by=?
-                   WHERE tenant=? AND id=? AND lock_version=?
-                   """).params(a.revision(),a.revision(),baseVersion,submitter,reviewer,scope.tenant(),a.id(),head.rev()).update());
-            recorded(scope,m,new Head(head.rev()+1,a,State.PUBLISHED,changed?submitter:head.author(),submitter,reviewer,baseVersion));
+    long install(
+            Scope scope,
+            long baseVersion,
+            List<OntologyBundles.Member> members,
+            String submitter,
+            String reviewer) {
+        var m = model(scope);
+        if (m.version() != baseVersion || reviewer.equals(submitter)) {
+            throw conflict();
         }
-        try{
-            return semantics.update(b->{
-                if(semantics.current(scope).version()!=baseVersion)throw conflict();
-                for(var member:ordered){
-                    var a=member.asset();
-                    if(!m.ontologyAsset(a.id()).filter(a::equals).isPresent())b.putOntologyAsset(a,scope.tenant());
+        var ordered =
+                members.stream()
+                        .sorted(java.util.Comparator.comparing(x -> x.asset().id()))
+                        .toList();
+        for (var member : ordered) {
+            var a = member.asset();
+            var head = current(scope, m, a.id(), member.lockVersion());
+            if (head.author().equals(reviewer) && head.state() != State.PUBLISHED) {
+                throw conflict();
+            }
+            boolean changed = member.rebound();
+            if (changed) {
+                if (a.revision() != head.asset().revision() + 1) {
+                    throw conflict();
                 }
-                return b;
-            }).version();
-        }catch(SemanticModelException|IllegalArgumentException e){throw conflict();}
+                jdbc.sql(
+                                """
+                                INSERT INTO ontology_revision (tenant,id,rev,author,definition_json) VALUES (?,?,?,?,?)
+                                """)
+                        .params(
+                                scope.tenant(),
+                                a.id(),
+                                a.revision(),
+                                submitter,
+                                json.writeValueAsString(a))
+                        .update();
+                index(scope, a, m);
+            } else if (!head.asset().equals(a)) {
+                throw conflict();
+            }
+            checkChanged(
+                    jdbc.sql(
+                                    """
+                                    UPDATE ontology_asset SET lock_version=lock_version+1,head_rev=?,active_rev=?,state='PUBLISHED',
+                                     validated_version=?,submitted_by=?,reviewed_by=?
+                                    WHERE tenant=? AND id=? AND lock_version=?
+                                    """)
+                            .params(
+                                    a.revision(),
+                                    a.revision(),
+                                    baseVersion,
+                                    submitter,
+                                    reviewer,
+                                    scope.tenant(),
+                                    a.id(),
+                                    head.rev())
+                            .update());
+            recorded(
+                    scope,
+                    m,
+                    new Head(
+                            head.rev() + 1,
+                            a,
+                            State.PUBLISHED,
+                            changed ? submitter : head.author(),
+                            submitter,
+                            reviewer,
+                            baseVersion));
+        }
+        try {
+            return semantics
+                    .update(b -> {
+                        if (semantics.current(scope).version() != baseVersion) {
+                            throw conflict();
+                        }
+                        for (var member : ordered) {
+                            var a = member.asset();
+                            if (!m.ontologyAsset(a.id()).filter(a::equals).isPresent()) {
+                                b.putOntologyAsset(a, scope.tenant());
+                            }
+                        }
+                        return b;
+                    })
+                    .version();
+        } catch (SemanticModelException | IllegalArgumentException e) {
+            throw conflict();
+        }
     }
 
     private void index(Scope scope, OntologyAsset a, SemanticModel model) {

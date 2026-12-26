@@ -573,10 +573,9 @@ public final class MonitorService implements DependentAssetProvider {
                         + o.start()
                         + (o.start().equals(o.end()) ? "" : " ~ " + o.end())
                         + "）";
+        var check = o.quality();
         return new Trial(
-                period,
-                rows,
-                o.quality() != null && o.quality().needsAttention() ? o.quality().note() : null);
+                period, rows, check != null && check.needsAttention() ? check.note() : null);
     }
 
     // ------------------------------------------------------------------ running

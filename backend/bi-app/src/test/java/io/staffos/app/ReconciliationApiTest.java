@@ -33,7 +33,7 @@ import tools.jackson.databind.json.JsonMapper;
             "BI_NEO4J_URL=",
             "BI_PGVECTOR_ENABLED=false"
         })
-class ReconciliationApiTest extends ApiTestSupport {
+class ReconciliationApiTest extends IsolatedApiTestSupport {
     static final String ROOT = "/api/v1/reconciliations";
     static final String RUN = "/api/v1/reconciliation-runs/";
     @Autowired JsonMapper mapper;
@@ -119,6 +119,71 @@ class ReconciliationApiTest extends ApiTestSupport {
                         .getResponse()
                         .getContentAsString();
         return JsonPath.read(response, "$.id");
+    }
+
+    @Test
+    void dataValidationUsesTheFrozenFileAndBlocksDuplicateIdentities() throws Exception {
+        String sam = token("sam");
+        String ada = token("ada");
+        publish(sam, "validate_file", "2026-03-10,E,40\n2026-03-15,S,60\n2026-03-20,S,120\n");
+        String root = "/api/v1/ontology";
+        String object =
+                q(
+                        """
+                        {'definition':{'id':'','revision':0,'kind':'OBJECT','key':'verify_ledger','label':'回款记录','domain':'trade','dataset':'validate_file',
+                          'identityFields':['field_2'],'grain':'按片区','metricRefs':['validate_file_paid'],'stewardRef':'sam'}}
+                        """);
+        var response =
+                mvc.perform(json(post(root + "/drafts"), sam, object))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse();
+        String id = JsonPath.read(response.getContentAsString(), "$.id");
+        validateFile(root, ada, id, 1, "FAILED");
+        String corrected =
+                object.replace("field_2", "field_1").replaceFirst("\\{", "{\"expectedRev\":1,");
+        mvc.perform(json(put(root + "/drafts/" + id), sam, corrected)).andExpect(status().isOk());
+        validateFile(root, ada, id, 2, "REVIEWABLE");
+    }
+
+    private void validateFile(String root, String ada, String id, int rev, String expected)
+            throws Exception {
+        var manifest =
+                mapper.writeValueAsString(
+                        Map.of(
+                                "members",
+                                List.of(Map.of("id", id, "expectedRev", rev)),
+                                "refreshReferences",
+                                false));
+        var r =
+                mvc.perform(
+                                json(post(root + "/bundles"), ada, manifest)
+                                        .header("Idempotency-Key", "book-check-" + rev))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        String bundle = JsonPath.read(r.getResponse().getContentAsString(), "$.id");
+        var v =
+                mvc.perform(
+                                json(
+                                                post(root + "/releases/" + bundle + "/validate"),
+                                                ada,
+                                                q("{'expectedRev':1,'mode':'DATA'}"))
+                                        .header("Idempotency-Key", "book-run-" + rev))
+                        .andExpect(status().isAccepted())
+                        .andReturn();
+        String path =
+                root
+                        + "/validations/"
+                        + JsonPath.read(v.getResponse().getContentAsString(), "$.id");
+        long until = System.nanoTime() + Duration.ofSeconds(25).toNanos();
+        while (System.nanoTime() < until
+                && mapper.readTree(body(as(get(path), ada)))
+                        .path("state")
+                        .asString()
+                        .equals("RUNNING")) {
+            Thread.sleep(80);
+        }
+        mvc.perform(as(get(path), ada)).andExpect(jsonPath("$.state").value(expected));
     }
 
     @Test

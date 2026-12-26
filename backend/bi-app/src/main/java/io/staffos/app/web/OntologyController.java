@@ -109,7 +109,7 @@ public class OntologyController {
                 CurrentScope.get(),
                 id,
                 change,
-                change.approved() ? State.APPROVED : State.REJECTED);
+                Boolean.TRUE.equals(change.approved()) ? State.APPROVED : State.REJECTED);
     }
 
     @PostMapping("/bundles/{id}/publish")

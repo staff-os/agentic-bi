@@ -79,6 +79,7 @@ public class BusinessExplorer {
     private final OntologyPaths paths;
     private final AgentService agent;
     private final SessionEventStore events;
+    private final OntologyEffect effects;
     private static final Pattern DEFINITION =
             Pattern.compile("^(?:什么是(.{1,64}?)|(.{1,64}?)(?:是什么|的定义|的业务定义|有哪些属性|有哪些关系))[？?。]?$");
 
@@ -88,7 +89,9 @@ public class BusinessExplorer {
             QueryService queries,
             OntologyPaths paths,
             AgentService agent,
-            SessionEventStore events) {
+            SessionEventStore events,
+            OntologyEffect effects) {
+        this.effects = effects;
         this.semantics = semantics;
         this.planner = planner;
         this.queries = queries;
@@ -181,12 +184,19 @@ public class BusinessExplorer {
             return false;
         }
         String name = (matcher.group(1) == null ? matcher.group(2) : matcher.group(1)).strip();
+        var mode = effects.setting(scope).mode();
+        if (mode == OntologyEffect.Mode.OFF) {
+            return false;
+        }
         var entries = catalog(scope, datasets);
         var matches =
                 entries.objects().stream()
                         .filter(a -> a.label().equals(name) || a.key().equals(name))
                         .toList();
         if (matches.isEmpty()) {
+            return false;
+        }
+        if (mode == OntologyEffect.Mode.SHADOW) {
             return false;
         }
         String text =
@@ -205,16 +215,24 @@ public class BusinessExplorer {
                         "datasets",
                         agent.limitedTo(datasets, scope)));
         events.append(session, EventType.INTENT, Map.of("intent", "METADATA"));
-        events.append(
-                session,
-                EventType.DIALOGUE,
-                Map.of(
-                        "text",
-                        text,
-                        "visibility",
-                        scope.permissionFingerprint(),
-                        "catalogVersion",
-                        String.valueOf(model.version())));
+        var reply =
+                events.append(
+                        session,
+                        EventType.DIALOGUE,
+                        Map.of(
+                                "text",
+                                text,
+                                "visibility",
+                                scope.permissionFingerprint(),
+                                "catalogVersion",
+                                String.valueOf(model.version())));
+        effects.record(
+                scope,
+                reply,
+                matches.stream().map(ObjectCard::ref).toList(),
+                mode.name(),
+                matches.size() == 1,
+                matches.size() > 1);
         events.append(session, EventType.TURN_DONE, Map.of());
         return true;
     }
@@ -441,7 +459,8 @@ public class BusinessExplorer {
                         "datasets",
                         agent.limitedTo(request.datasets(), scope)));
         events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
-        events.append(session, EventType.ANSWER, payload);
+        var answer = events.append(session, EventType.ANSWER, payload);
+        effects.record(scope, answer, plan.references(), "MANUAL", !result.truncated(), false);
         events.append(session, EventType.TURN_DONE, Map.of());
     }
 

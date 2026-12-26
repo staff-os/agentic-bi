@@ -137,10 +137,11 @@ final class BaseTables {
 
     static Sql condition(Dataset ds, Dataset.Join join, Dialect dialect) {
         Sql sql = new Sql().add(join.on());
-        if (join.binding() == null || join.binding().window() == null) {
+        var binding = join.binding();
+        var window = binding == null ? null : binding.window();
+        if (window == null) {
             return sql;
         }
-        var window = join.binding().window();
         String from = join.alias() + "." + window.startColumn();
         String to = join.alias() + "." + window.endColumn();
         Sql time = new Sql();

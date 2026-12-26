@@ -188,7 +188,7 @@ See the full documentation index in [`docs/design/README.md`](docs/design/README
 
 ## Roadmap
 
-The [proposed W7–W11 roadmap](docs/design/product-roadmap.md) starts with [W7 and W8 design and acceptance criteria](docs/design/w7-w8-design.md) for answer quality, reconciliation, business objects and historical relationships. Query responses now include versioned quality coverage (W7.1). Data stewards can draft, review and publish object, event and relationship definitions (W8.1). Publishing catalog definitions does not enable joins or run data checks.
+[W7](docs/design/w7-answer-trust.md) adds quality policies, historical answer checks and frozen-ledger reconciliation. [W8](docs/design/w8-business-ontology.md) adds governed object modeling, release validation, historical joins and permission-aware object queries. Automatic definition lookup starts in shadow mode. See the [roadmap](docs/design/product-roadmap.md).
 
 - [x] **v1 Core Platform**: Semantic layer + SemQ (`semq/v1`) compiler (H2 / PostgreSQL / MySQL / StarRocks / Doris), dialogue routing & multi-turn NLQ, auto-executed DAG attribution (stop / adjust / re-analyze) + isolated review agent, self-service BI, interactive dashboards (drill-down, cross-filtering, Excel export, 30-version publish history), metric governance, row/column security & impersonation preview, freshness monitoring, per-recipient subscriptions & multi-condition/anomaly alerts.
 - [x] **Phase Two**: Draggable 12-col free-layout grids, multi-page tabs & fullscreen carousel, 11 analysis calculation functions & LOD (also recalculated per viewer in dashboard tables), pivot subtotals & transpose, version comparison, ownership transfer, and scheduled multi-stage metric approvals.

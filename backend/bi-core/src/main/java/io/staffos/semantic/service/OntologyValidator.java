@@ -124,10 +124,8 @@ public final class OntologyValidator {
         } catch (DateTimeException e) {
             throw invalid("profile.zone", "时区无效");
         }
-        require(
-                profile.currency() == null || profile.currency().matches("[A-Z]{3}"),
-                "profile.currency",
-                "请使用三位币种代码");
+        String currency = profile.currency();
+        require(currency == null || currency.matches("[A-Z]{3}"), "profile.currency", "请使用三位币种代码");
         var codes = profile.allowedCodes();
         if (profile.stateProperty() == null) {
             require(

@@ -111,13 +111,16 @@ public class BusinessQuery {
                 throw invalid("AMBIGUOUS_OBJECT", "同一指标出现多次，请选择一个来源");
             }
             var c = model.caliber(m.defaultCaliber()).orElseThrow(OntologyPaths::hidden);
-            if (asset.occurredAt() != null && !asset.occurredAt().equals(c.timeField())) {
+            if (asset.occurredAt() != null && !Objects.equals(asset.occurredAt(), c.timeField())) {
                 throw invalid("TIME_ROLE_REQUIRED", "事件时间与指标口径不一致");
             }
             metrics.add(ref);
             objects.add(asset);
             refs.add(selected.asset());
-            String role = asset.profile() == null ? c.timeField() : asset.profile().timeRole();
+            String role =
+                    asset.profile() == null
+                            ? c.timeField()
+                            : Objects.requireNonNull(asset.profile()).timeRole();
             roles.add(asset.label() + " · " + m.name() + " · " + role + " · " + m.defaultCaliber());
             labels.add(m.name());
         }
@@ -134,8 +137,9 @@ public class BusinessQuery {
             }
         } else {
             var link = OntologyPaths.resolve(model, scope, request.relation(), request.datasets());
-            if (link.relation() == null
-                    || !link.relation().source().equals(OntologyPaths.ref(first))
+            var relation = link.relation();
+            if (relation == null
+                    || !relation.source().equals(OntologyPaths.ref(first))
                     || objects.stream().anyMatch(a -> !first.id().equals(a.id()))
                     || group == null) {
                 throw hidden();
@@ -144,11 +148,11 @@ public class BusinessQuery {
             paths.requireCertified(model, scope, link, request.asOf());
             view = r.apply(model, group, scope, permissions);
             refs.add(request.relation());
-            refs.add(link.relation().target());
+            refs.add(relation.target());
             roles.add(
                     link.label()
                             + " · "
-                            + switch (link.relation().timeBinding().mode()) {
+                            + switch (relation.timeBinding().mode()) {
                                 case AT_EVENT -> "按业务发生时间归属";
                                 case AS_OF -> "按 " + request.asOf() + " 的归属";
                                 case STATIC -> "按固定关系";

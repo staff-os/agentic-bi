@@ -17,6 +17,7 @@ When('I submit the daily trade object for review', async function (this: BiWorld
   for (const field of ['province', 'channel', 'dt']) {
     await fields.getByRole('checkbox', { name: new RegExp('· ' + field + '$') }).check()
   }
+  await editor.getByRole('checkbox', { name: /GMV · gmv$/ }).check()
   await editor.getByRole('button', { name: '保存草稿' }).click()
   const detail = page.getByRole('dialog', { name: '定义详情' })
   await detail.getByRole('button', { name: '校验定义' }).click()
@@ -49,4 +50,41 @@ Then('the catalog retains the published daily trade definition', async function 
   await expect(detail).toContainText('v1 · 已发布')
   await expect(detail).toContainText(key)
   await expect(detail.getByRole('button', { name: '创建新修订' })).toBeVisible()
+})
+
+Then('I validate the selected business definition as a release', async function (this: BiWorld) {
+  const page = this.page
+  await page.keyboard.press('Escape')
+  await page.getByText('发布包与效果跟踪', { exact: true }).click()
+  await page.getByRole('checkbox', { name: new RegExp(label) }).check()
+  await page.getByRole('button', { name: '建立发布包' }).click()
+  await page.getByRole('button', { name: '试编译', exact: true }).click()
+  await expect(page.getByRole('button', { name: '提交发布包' })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: '校验结果' }).click()
+  await expect(page.getByRole('dialog', { name: '校验结果' })).toContainText('退化 0')
+})
+
+When('I query the published business object by province', async function (this: BiWorld) {
+  const page = this.page
+  await page.getByRole('button', { name: '对象问数', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '对象问数' })
+  await dialog.getByLabel('业务对象或事件').selectOption({ label: label + ' · ' + key + ' · v1' })
+  await dialog.getByLabel('查询指标').selectOption('gmv')
+  await dialog.getByLabel('开始日期').fill('2026-12-07')
+  await dialog.getByLabel('结束日期').fill('2026-12-13')
+  await dialog.getByLabel('分组维度').selectOption('province')
+  await dialog.getByRole('button', { name: '核对条件' }).click()
+  await expect(dialog).toContainText('2026-12-07 至 2026-12-13')
+  await dialog.getByRole('button', { name: '确认取数' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
+Then('I can recompute the answer for the original dates', async function (this: BiWorld) {
+  const page = this.page
+  await page.getByRole('button', { name: '核对依据', exact: true }).first().click()
+  const panel = page.getByRole('dialog', { name: '核对依据' })
+  await expect(panel).toContainText('2026-12-07 至 2026-12-13')
+  await panel.getByRole('button', { name: '按原日期重算' }).click()
+  await expect(panel.getByRole('table', { name: '查询结果' })).toHaveCount(2)
+  await expect(panel).toContainText('本次重算')
 })

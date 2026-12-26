@@ -165,8 +165,9 @@ public class SchedulerConfig {
             return new ReportOutcome(false, schedule.name(), "", "LOW", List.of("报告没有生成"), access);
         }
         StringBuilder body = new StringBuilder();
-        if (run.quality() != null && run.quality().needsAttention() && !run.quality().held()) {
-            body.append("数据质量：").append(run.quality().note()).append("\n");
+        var checkStatus = run.quality();
+        if (checkStatus != null && checkStatus.needsAttention() && !checkStatus.held()) {
+            body.append("数据质量：").append(checkStatus.note()).append("\n");
         }
         body.append(report.conclusion());
         for (Claim c : report.claims()) {

@@ -1,6 +1,6 @@
 # 智析 BI 产品路线图建议（W7–W11）
 
-按 main `816a199` 复核。本文区分已有能力、原计划遗留项和从产品定位推导的新建议。W7.1 已接入查询质量摘要，W8.1 已提供业务定义目录和审批发布。其余阶段按建议顺序列出。历史进度见 [W0–W6](development-plan.md)。
+W7 与 W8 的当前实现见两份详设开头。W9–W11 仍为产品建议。历史进度见 [W0–W6](development-plan.md)。
 
 优先阅读 [W7 与 W8 研究、依赖和验收样例](w7-w8-design.md)、[W7 详细设计](w7-answer-trust.md)与 [W8 详细设计](w8-business-ontology.md)。
 
