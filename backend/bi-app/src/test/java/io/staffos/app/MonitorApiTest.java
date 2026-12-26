@@ -10,15 +10,50 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jayway.jsonpath.JsonPath;
 import io.staffos.app.store.JdbcMonitorStore;
+import io.staffos.monitor.InboxMessage;
+import io.staffos.monitor.InboxStore;
+import io.staffos.monitor.MessageBody;
 import io.staffos.monitor.MonitorRun;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.annotation.Transactional;
 
 class MonitorApiTest extends ApiTestSupport {
     @Autowired JdbcClient jdbc;
     @Autowired JdbcMonitorStore store;
+    @Autowired InboxStore inboxStore;
+
+    @Test
+    @Transactional
+    void unreadFilterAppliesBeforeTheRowLimit() {
+        Instant now = Instant.parse("2026-12-01T00:00:00Z");
+        MessageBody content = new MessageBody(List.of(), List.of());
+        for (int i = 0; i < 2; i++) {
+            String id = "limit-" + i;
+            inboxStore.add(
+                    new InboxMessage(
+                            id,
+                            "t1",
+                            "limit-user",
+                            InboxMessage.Kind.ALERT,
+                            null,
+                            id,
+                            id,
+                            content,
+                            now.plusSeconds(i),
+                            i == 0 ? null : now.plusSeconds(2)));
+        }
+        assertThat(inboxStore.list("t1", "limit-user", null, 1))
+                .extracting(InboxMessage::id)
+                .containsExactly("limit-1");
+        assertThat(inboxStore.list("t1", "limit-user", null, true, 1))
+                .extracting(InboxMessage::id)
+                .containsExactly("limit-0");
+        assertThat(inboxStore.list("t2", "limit-user", null, true, 1)).isEmpty();
+    }
 
     private static String alert(String name, String recipients) {
         return q(
@@ -58,12 +93,18 @@ class MonitorApiTest extends ApiTestSupport {
         assertThat((String) JsonPath.read(inbox, "$[0].body.actions[0].target"))
                 .isEqualTo("为什么上周华东GMV下滑了");
         String msg = JsonPath.read(inbox, "$[0].id");
+        mvc.perform(as(get("/api/v1/inbox?kind=ALERT&unreadOnly=true"), alice))
+                .andExpect(jsonPath("$[0].id").value(msg));
+        mvc.perform(as(get("/api/v1/inbox?kind=SYSTEM&unreadOnly=true"), alice))
+                .andExpect(jsonPath("$").isEmpty());
         // Nobody else can mark it read.
         mvc.perform(as(post("/api/v1/inbox/" + msg + "/read"), token("bob")))
                 .andExpect(status().isNotFound());
         mvc.perform(as(post("/api/v1/inbox/" + msg + "/read"), alice))
                 .andExpect(status().isNoContent());
         mvc.perform(as(get("/api/v1/inbox/unread"), alice)).andExpect(jsonPath("$.count").value(0));
+        mvc.perform(as(get("/api/v1/inbox?unreadOnly=true"), alice))
+                .andExpect(jsonPath("$").isEmpty());
         List<String> bobItems =
                 JsonPath.read(body(as(get("/api/v1/inbox"), token("bob"))), "$[*].itemId");
         assertThat(bobItems).doesNotContain(id);

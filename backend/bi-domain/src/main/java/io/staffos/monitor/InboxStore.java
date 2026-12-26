@@ -15,8 +15,18 @@ public interface InboxStore {
     boolean add(InboxMessage message);
 
     /** A user's messages, newest first. */
+    default List<InboxMessage> list(
+            String tenant, String user, InboxMessage.@Nullable Kind kind, int limit) {
+        return list(tenant, user, kind, false, limit);
+    }
+
+    /** 按类型和未读状态筛选后，再取最近的消息。 */
     List<InboxMessage> list(
-            String tenant, String user, InboxMessage.@Nullable Kind kind, int limit);
+            String tenant,
+            String user,
+            InboxMessage.@Nullable Kind kind,
+            boolean unreadOnly,
+            int limit);
 
     int unread(String tenant, String user);
 

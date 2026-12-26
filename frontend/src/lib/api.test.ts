@@ -261,6 +261,8 @@ describe('api', () => {
     await api.monitor.runs('al1')
     await api.monitor.tryAlert(alert)
     await api.inbox.list('ALERT')
+    await api.inbox.list(undefined, true)
+    await api.inbox.list('SYSTEM', true)
     await api.inbox.unread()
     await api.inbox.read('m1')
     await api.inbox.readAll()
@@ -280,6 +282,8 @@ describe('api', () => {
       'GET /api/v1/monitor/items/al1/runs',
       'POST /api/v1/monitor/alerts/try',
       'GET /api/v1/inbox?kind=ALERT',
+      'GET /api/v1/inbox?unreadOnly=true',
+      'GET /api/v1/inbox?kind=SYSTEM&unreadOnly=true',
       'GET /api/v1/inbox/unread',
       'POST /api/v1/inbox/m1/read',
       'POST /api/v1/inbox/read-all',

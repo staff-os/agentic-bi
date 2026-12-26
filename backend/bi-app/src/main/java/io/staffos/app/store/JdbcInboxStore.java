@@ -54,14 +54,19 @@ public class JdbcInboxStore implements InboxStore {
 
     @Override
     public List<InboxMessage> list(
-            String tenant, String user, InboxMessage.@Nullable Kind kind, int limit) {
+            String tenant,
+            String user,
+            InboxMessage.@Nullable Kind kind,
+            boolean unreadOnly,
+            int limit) {
         String k = kind == null ? "*" : kind.name();
         return jdbc.sql(
                         "SELECT "
                                 + COLUMNS
                                 + " FROM inbox_message WHERE tenant = ? AND user_id = ? AND (kind ="
-                                + " ? OR ? = '*') ORDER BY created_at DESC, id DESC FETCH FIRST ?"
-                                + " ROWS ONLY")
+                                + " ? OR ? = '*')"
+                                + (unreadOnly ? " AND read_at IS NULL" : "")
+                                + " ORDER BY created_at DESC, id DESC FETCH FIRST ? ROWS ONLY")
                 .params(tenant, user, k, k, limit)
                 .query(this::message)
                 .list();

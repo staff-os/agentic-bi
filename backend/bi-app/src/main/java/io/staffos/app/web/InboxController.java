@@ -40,8 +40,9 @@ public class InboxController {
 
     @GetMapping
     public List<InboxMessage> listInbox(
-            @RequestParam(required = false) InboxMessage.@Nullable Kind kind) {
-        return service.list(CurrentScope.get(), kind);
+            @RequestParam(required = false) InboxMessage.@Nullable Kind kind,
+            @RequestParam(defaultValue = "false") boolean unreadOnly) {
+        return service.list(CurrentScope.get(), kind, unreadOnly);
     }
 
     @GetMapping("/unread")

@@ -142,3 +142,16 @@ Feature: Subscriptions, alerts and messages
     Then I should see the message "【告警】E2E 订单数提醒"
     When I mark the message "【告警】E2E 订单数提醒" as read
     Then the message "【告警】E2E 订单数提醒" should be read
+
+  @unread-inbox
+  Scenario: Only unread messages of the selected type remain until they are read
+    Given "sam" has run an order count alert "已处理订单提醒" for "guest"
+    And "sam" has run an order count alert "待处理订单提醒" for "guest"
+    And I am signed in as "guest"
+    When I open the messages
+    And I mark the message "【告警】已处理订单提醒" as read
+    Then the message "【告警】已处理订单提醒" should be read
+    When I filter messages to unread alerts
+    Then the unread list includes "【告警】待处理订单提醒" but excludes "【告警】已处理订单提醒"
+    When I mark the message "【告警】待处理订单提醒" as read
+    Then the unread alerts are empty and I can return to "【告警】待处理订单提醒"

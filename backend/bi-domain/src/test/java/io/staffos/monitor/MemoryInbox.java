@@ -26,10 +26,15 @@ final class MemoryInbox implements InboxStore {
 
     @Override
     public List<InboxMessage> list(
-            String tenant, String user, InboxMessage.@Nullable Kind kind, int limit) {
+            String tenant,
+            String user,
+            InboxMessage.@Nullable Kind kind,
+            boolean unreadOnly,
+            int limit) {
         return messages.stream()
                 .filter(m -> m.tenant().equals(tenant) && m.user().equals(user))
                 .filter(m -> kind == null || m.kind() == kind)
+                .filter(m -> !unreadOnly || m.readAt() == null)
                 .sorted(Comparator.comparing(InboxMessage::createdAt).reversed())
                 .limit(limit)
                 .toList();

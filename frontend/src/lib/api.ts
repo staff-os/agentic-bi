@@ -765,7 +765,8 @@ function permissionApi() {
 function inboxApi() {
   const base = '/api/v1/inbox'
   return {
-    list: (kind?: MessageKind) => call<InboxMessage[]>(base + query({ kind })),
+    list: (kind?: MessageKind, unreadOnly = false) =>
+      call<InboxMessage[]>(base + query({ kind, unreadOnly: unreadOnly ? 'true' : undefined })),
     unread: () => call<{ count: number }>(`${base}/unread`),
     read: (id: string) =>
       call<undefined>(`${base}/${encodeURIComponent(id)}/read`, { method: 'POST' }),

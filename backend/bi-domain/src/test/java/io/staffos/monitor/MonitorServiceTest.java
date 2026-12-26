@@ -570,7 +570,12 @@ class MonitorServiceTest {
         String id = inboxes.list(ALICE, InboxMessage.Kind.ALERT).get(0).id();
         assertThat(inboxes.list(ALICE, InboxMessage.Kind.SUBSCRIPTION)).isEmpty();
         assertThatThrownBy(() -> inboxes.read(BOB, id)).hasMessage("消息不存在");
+        assertThat(inboxes.list(ALICE, InboxMessage.Kind.ALERT, true))
+                .extracting(InboxMessage::id)
+                .containsExactly(id);
         inboxes.read(ALICE, id);
+        assertThat(inboxes.list(ALICE, null, true)).isEmpty();
+        assertThat(inboxes.list(ALICE, null)).hasSize(1);
         assertThat(inboxes.unread(ALICE)).isZero();
         assertThat(inboxes.readAll(SAM)).isEqualTo(1);
         assertThat(inboxes.unread(SAM)).isZero();

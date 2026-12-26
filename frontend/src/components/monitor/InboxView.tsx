@@ -48,7 +48,10 @@ export function InboxView({
   onRead: () => void
 }) {
   const [kind, setKind] = useState<MessageKind | ''>('')
-  const [messages, setMessages] = useState<InboxMessage[] | null>(null)
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [items, setItems] = useState<InboxMessage[] | null>(null)
+  // 标记成功后立即移除已读项，服务端刷新时再补齐更早的未读消息。
+  const messages = unreadOnly && items ? items.filter((m) => !m.readAt) : items
   const [error, setError] = useState<string | null>(null)
   /** 本人可以评价的自动分析，未列出的已过期 */
   const [ratings, setRatings] = useState<Record<string, Rating | null>>({})
@@ -58,10 +61,10 @@ export function InboxView({
   useEffect(() => {
     // 切换筛选或收到新的刷新通知后，旧请求即使晚返回也不能覆盖当前列表。
     let active = true
-    api.inbox.list(kind || undefined).then(
-      (items) => {
+    api.inbox.list(kind || undefined, unreadOnly).then(
+      (result) => {
         if (!active) return
-        setMessages(items)
+        setItems(result)
         setError(null)
       },
       (e: Error) => {
@@ -71,7 +74,7 @@ export function InboxView({
     return () => {
       active = false
     }
-  }, [kind, revision])
+  }, [kind, unreadOnly, revision])
 
   const rateable = (messages ?? []).some((m) =>
     m.body.actions.some((a) => a.kind === 'rate_analysis'),
@@ -105,7 +108,7 @@ export function InboxView({
     try {
       await api.inbox.read(m.id)
       const at = new Date().toISOString()
-      setMessages((all) => (all ?? []).map((x) => (x.id === m.id ? { ...x, readAt: at } : x)))
+      setItems((all) => all?.map((x) => (x.id === m.id ? { ...x, readAt: at } : x)) ?? null)
       onRead()
     } catch (e) {
       setError((e as Error).message)
@@ -116,7 +119,7 @@ export function InboxView({
     try {
       await api.inbox.readAll()
       const at = new Date().toISOString()
-      setMessages((all) => (all ?? []).map((x) => (x.readAt ? x : { ...x, readAt: at })))
+      setItems((all) => all?.map((x) => (x.readAt ? x : { ...x, readAt: at })) ?? null)
       onRead()
     } catch (e) {
       setError((e as Error).message)
@@ -135,7 +138,14 @@ export function InboxView({
     else onOpenItem(a.target)
   }
 
-  const unread = (messages ?? []).filter((m) => !m.readAt).length
+  const hasUnread = messages?.some((m) => !m.readAt)
+
+  const changeFilter = (nextKind: MessageKind | '', nextUnreadOnly: boolean) => {
+    setItems(null)
+    setError(null)
+    setKind(nextKind)
+    setUnreadOnly(nextUnreadOnly)
+  }
 
   return (
     <section className="inbox flex w-full min-w-0 flex-col" aria-label="消息">
@@ -143,19 +153,29 @@ export function InboxView({
         title="消息"
         className="max-sm:[&>div:first-child]:basis-full max-sm:[&>.actions]:w-full"
         badges={
-          <BiSelect
-            size="sm"
-            aria-label="消息类型"
-            value={kind}
-            onChange={(e) => setKind(e.target.value as MessageKind | '')}
-          >
-            <option value="">全部类型</option>
-            {(Object.keys(MESSAGE_KIND_LABEL) as MessageKind[]).map((k) => (
-              <option key={k} value={k}>
-                {MESSAGE_KIND_LABEL[k]}
-              </option>
-            ))}
-          </BiSelect>
+          <>
+            <BiSelect
+              size="sm"
+              aria-label="消息类型"
+              value={kind}
+              onChange={(e) => changeFilter(e.target.value as MessageKind | '', unreadOnly)}
+            >
+              <option value="">全部类型</option>
+              {(Object.keys(MESSAGE_KIND_LABEL) as MessageKind[]).map((k) => (
+                <option key={k} value={k}>
+                  {MESSAGE_KIND_LABEL[k]}
+                </option>
+              ))}
+            </BiSelect>
+            <label className="bi-choice min-h-8">
+              <input
+                type="checkbox"
+                checked={unreadOnly}
+                onChange={(e) => changeFilter(kind, e.target.checked)}
+              />
+              只看未读
+            </label>
+          </>
         }
         actions={
           <div className="head-actions flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
@@ -174,7 +194,7 @@ export function InboxView({
               variant="secondary"
               size="sm"
               className="gap-1.5"
-              isDisabled={unread === 0}
+              isDisabled={!hasUnread}
               onPress={() => void readAll()}
             >
               <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
@@ -205,8 +225,12 @@ export function InboxView({
       {messages && messages.length === 0 && (
         <EmptyState
           icon={<Bell className="h-5 w-5" aria-hidden="true" />}
-          title="没有消息。"
-          description="订阅看板或设置告警后，推送会出现在这里；消息保留 90 天。"
+          title={unreadOnly ? '暂无未读消息' : '没有消息。'}
+          description={
+            unreadOnly
+              ? '取消「只看未读」可查看已读消息。'
+              : '订阅看板或设置告警后，推送会出现在这里；消息保留 90 天。'
+          }
         />
       )}
 

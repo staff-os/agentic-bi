@@ -20,7 +20,11 @@ public final class InboxService {
     }
 
     public List<InboxMessage> list(Scope s, InboxMessage.@Nullable Kind kind) {
-        return store.list(s.tenant(), s.userId(), kind, PAGE);
+        return list(s, kind, false);
+    }
+
+    public List<InboxMessage> list(Scope s, InboxMessage.@Nullable Kind kind, boolean unreadOnly) {
+        return store.list(s.tenant(), s.userId(), kind, unreadOnly, PAGE);
     }
 
     public int unread(Scope s) {

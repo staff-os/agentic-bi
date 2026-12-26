@@ -14958,6 +14958,14 @@
             "enum" : [ "SUBSCRIPTION", "ALERT", "SYSTEM" ],
             "type" : [ "string", "null" ]
           }
+        }, {
+          "in" : "query",
+          "name" : "unreadOnly",
+          "required" : false,
+          "schema" : {
+            "default" : false,
+            "type" : "boolean"
+          }
         } ],
         "responses" : {
           "200" : {
