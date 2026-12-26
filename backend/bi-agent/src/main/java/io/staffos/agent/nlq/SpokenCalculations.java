@@ -446,7 +446,8 @@ record SpokenCalculations(
             hints.add(top ? "按计算结果降序取第一名" : "按计算结果降序");
         }
         hints.add("时间：" + dates.start() + " 至 " + dates.end());
-        return new ParseOutcome.Understood(query, frame.withUnderstood(hints), "rule");
+        // 排序和派生列在构造基础帧之后才确定，追问必须从最终查询还原。
+        return new ParseOutcome.Understood(query, QuestionFrame.fromQuery(query, hints), "rule");
     }
 
     private @Nullable Plan plan(String text) {

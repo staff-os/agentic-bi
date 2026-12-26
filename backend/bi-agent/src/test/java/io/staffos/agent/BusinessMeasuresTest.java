@@ -88,6 +88,29 @@ class BusinessMeasuresTest {
     }
 
     @Test
+    void publishedAverageKeepsItsOrderingAfterChangingDates() {
+        var builder = MODEL.toBuilder();
+        add(builder, "average_passed", "平均合格箱数", "箱", "pay_user_cnt", AggFunction.AVG);
+        var model = builder.build();
+        var ds = model.dataset("ds_trade").orElseThrow();
+        var first = SpokenQuery.read("上周按渠道平均合格箱数从高到低排", model, ds, USER, F.queries);
+        assertThat(first).isNotNull();
+        assertThat(first.query().metrics())
+                .containsExactly(SemanticQuery.MetricRef.of("average_passed"));
+        assertThat(first.query().orderBy())
+                .containsExactly(new SemanticQuery.OrderBy("average_passed", true));
+        var saved = io.staffos.agent.nlq.QuestionFrame.fromMap(first.frame().toMap());
+        var next =
+                (ParseOutcome.Understood)
+                        F.rules.parse(
+                                "那上月呢", model, USER, new io.staffos.agent.nlq.Turn(saved, null));
+        assertThat(next.query().orderBy()).isEqualTo(first.query().orderBy());
+        assertThat(next.query().dimensions()).isEqualTo(first.query().dimensions());
+        assertThat(next.query().limit()).isNull();
+        assertThat(next.query().time().range().relative()).isEqualTo("last_month");
+    }
+
+    @Test
     void aDateFollowUpKeepsTheOtherMeasureAlongsideAPublishedAverage() {
         var builder = MODEL.toBuilder();
         add(builder, "average_passed", "平均合格箱数", "箱", "pay_user_cnt", AggFunction.AVG);
