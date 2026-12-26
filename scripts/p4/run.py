@@ -203,6 +203,7 @@ def execute(cases, answers, models, cost, ports, smoke, steward, model_id, vary)
     for key, m in models.items():
         client = clients[ports[1], steward]
         modeling[key] = model_check(m, client.advice(m["dataset"], m["source"]))
+    clarifications = [0, 0]
     results, reasons, picked = [{}, {}], [{}, {}], [{}, {}]
     for i, (key, case) in enumerate(cases.items()):
         # 交替请求顺序，减少负载或缓存热身只影响其中一组的情况。
@@ -211,6 +212,9 @@ def execute(cases, answers, models, cost, ports, smoke, steward, model_id, vary)
             try:
                 history = client.ask(case, model_id)
                 verdict, reason = judge(answers[key], history)
+                # 按题统计是否反问，与正确/未命中等评分维度分开，不能累加为答对数。
+                if any(e["type"] == "clarification" for e in history):
+                    clarifications[side] += 1
                 dataset = picked_dataset(history)
                 if dataset:
                     picked[side][key] = dataset
@@ -225,8 +229,9 @@ def execute(cases, answers, models, cost, ports, smoke, steward, model_id, vary)
         "运行时目录、开关或版本有变化",
     )
     baseline, enabled = (
-        dict(summarize(r), **grouped(cases, answers, r), dataset_choice=picking(r, p))
-        for r, p in zip(results, picked)
+        dict(summarize(r), **grouped(cases, answers, r), dataset_choice=picking(r, p),
+             clarifications=clarified, choice_coverage=len(p) / len(r))
+        for r, p, clarified in zip(results, picked, clarifications)
     )
     return dict(
         snapshot=snapshot,

@@ -1,6 +1,6 @@
 import { Alert, Button, Spinner } from '@heroui/react'
 import { Layers, Plus, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   STATUS_LABEL,
@@ -13,8 +13,15 @@ import { throughText, statusTone, type DatasetFreshness } from '../../lib/freshn
 import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { DatasetCreate } from './DatasetCreate'
 import { DatasetEditor } from './DatasetEditor'
+import { OntologyCatalog } from './OntologyCatalog'
 
-type Page = { kind: 'list' } | { kind: 'create' } | { kind: 'edit'; key: string }
+const ReconciliationPage = lazy(() => import('./ReconciliationPage'))
+type Page =
+  | { kind: 'reconcile' }
+  | { kind: 'list' }
+  | { kind: 'ontology' }
+  | { kind: 'create' }
+  | { kind: 'edit'; key: string }
 
 export function DatasetStatusBadge({ status }: { status: DatasetStatus }) {
   const color = status === 'PUBLISHED' ? 'success' : status === 'DRAFT' ? 'warning' : 'default'
@@ -27,10 +34,14 @@ export function DatasetStatusBadge({ status }: { status: DatasetStatus }) {
 
 /** Datasets: list, create and the modeling editor. */
 export function DatasetsView({
+  user,
+  roles = [],
   onAsk,
   preset,
   open,
 }: {
+  user: string
+  roles?: string[]
   onAsk: (question: string) => void
   /** Opens the create form on this source and table (from a data source's table detail). */
   preset?: { dataSource: string; table: string } | null
@@ -52,10 +63,28 @@ export function DatasetsView({
     })
   }, [revision])
 
+  const reconcile = () => setPage({ kind: 'reconcile' })
+  if (page.kind === 'reconcile')
+    return (
+      <PageShell className="datasources">
+        <Suspense fallback={<p role="status">正在读取对账目录…</p>}>
+          <ReconciliationPage user={user} back={() => setPage({ kind: 'list' })} />
+        </Suspense>
+      </PageShell>
+    )
   if (forbidden) {
     return (
       <PageShell className="datasources">
-        <PageHeader title="数据集" />
+        <PageHeader
+          title="数据集"
+          actions={
+            roles.some((r) => ['reconciliation', 'finance_reviewer'].includes(r)) ? (
+              <Button size="sm" variant="outline" onPress={reconcile}>
+                财务对账
+              </Button>
+            ) : undefined
+          }
+        />
         <Alert status="warning" role="alert">
           <Alert.Content>
             <Alert.Description>
@@ -78,8 +107,13 @@ export function DatasetsView({
       {page.kind === 'list' && (
         <DatasetList
           onCreate={() => setPage({ kind: 'create' })}
+          onReconcile={reconcile}
+          onOntology={options ? () => setPage({ kind: 'ontology' }) : undefined}
           onOpen={(key) => setPage({ kind: 'edit', key })}
         />
+      )}
+      {page.kind === 'ontology' && (
+        <OntologyCatalog user={user} onBack={() => setPage({ kind: 'list' })} />
       )}
       {page.kind === 'create' && options && (
         <DatasetCreate
@@ -107,9 +141,13 @@ export function DatasetsView({
 
 function DatasetList({
   onCreate,
+  onOntology,
+  onReconcile,
   onOpen,
 }: {
   onCreate: () => void
+  onReconcile: () => void
+  onOntology: (() => void) | undefined
   onOpen: (key: string) => void
 }) {
   const [datasets, setDatasets] = useState<DatasetSummary[] | null>(null)
@@ -146,20 +184,30 @@ function DatasetList({
         title="数据集"
         subtitle="数据集把数据源中的一张事实表和若干维表组织起来，定义字段、维度和指标；发布后即可在问数和指标目录中使用。"
         actions={
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            className="primary gap-1.5"
-            onPress={onCreate}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>新建数据集</span>
-          </Button>
+          <>
+            {onOntology && (
+              <Button type="button" variant="outline" size="sm" onPress={onOntology}>
+                业务对象
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              className="primary gap-1.5"
+              onPress={onCreate}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>新建数据集</span>
+            </Button>
+          </>
         }
       />
 
       <div className="filters mb-4 flex flex-wrap items-center gap-2.5">
+        <Button size="sm" variant="outline" onPress={onReconcile}>
+          财务对账
+        </Button>
         <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"

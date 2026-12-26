@@ -1,8 +1,10 @@
 package io.staffos.app.web;
 
+import io.staffos.app.store.QualityPolicies;
 import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
+import io.staffos.quality.QualityPolicy;
 import io.staffos.quality.QualityRule;
 import io.staffos.quality.QualityService;
 import io.staffos.quality.QualityService.DatasetQuality;
@@ -22,7 +24,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class QualityController {
     private final QualityService quality;
 
-    public QualityController(QualityService quality) {
+    private final QualityPolicies policies;
+
+    public QualityController(QualityService quality, QualityPolicies policies) {
+        this.policies = policies;
         this.quality = quality;
     }
 
@@ -40,13 +45,27 @@ public class QualityController {
     @PutMapping("/{key}")
     @Audited("quality.update")
     public DatasetQuality saveQuality(@PathVariable String key, @RequestBody QualityRule rule) {
-        return quality.save(steward(), key, rule);
+        var scope = steward();
+        policies.requireRuleEditor(scope, key);
+        return quality.save(scope, key, rule);
     }
 
     @PostMapping("/{key}/check")
     @Audited("quality.check")
     public DatasetQuality checkQuality(@PathVariable String key) {
         return quality.check(steward(), key);
+    }
+
+    @GetMapping("/{key}/policy")
+    public QualityPolicy getQualityPolicy(@PathVariable String key) {
+        return policies.policy(steward(), key);
+    }
+
+    @PutMapping("/{key}/policy")
+    @Audited("quality.policy")
+    public QualityPolicy updateQualityPolicy(
+            @PathVariable String key, @RequestBody QualityPolicies.PolicyChange change) {
+        return policies.update(steward(), key, change);
     }
 
     private static Scope steward() {

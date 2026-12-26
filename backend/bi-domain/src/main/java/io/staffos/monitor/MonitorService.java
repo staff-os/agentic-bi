@@ -153,7 +153,7 @@ public final class MonitorService implements DependentAssetProvider {
      * @param period the period checked, as it reads
      * @param checks one row per value
      */
-    public record Trial(String period, List<TrialRow> checks) {}
+    public record Trial(String period, List<TrialRow> checks, @Nullable String qualityNote) {}
 
     /**
      * One value of a trial.
@@ -573,7 +573,10 @@ public final class MonitorService implements DependentAssetProvider {
                         + o.start()
                         + (o.start().equals(o.end()) ? "" : " ~ " + o.end())
                         + "）";
-        return new Trial(period, rows);
+        return new Trial(
+                period,
+                rows,
+                o.quality() != null && o.quality().needsAttention() ? o.quality().note() : null);
     }
 
     // ------------------------------------------------------------------ running

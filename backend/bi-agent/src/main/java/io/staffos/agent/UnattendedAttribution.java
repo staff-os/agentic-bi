@@ -9,6 +9,7 @@ import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
+import io.staffos.query.result.QueryQuality;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Period;
 import io.staffos.semantic.service.SemanticRepository;
@@ -16,6 +17,7 @@ import io.staffos.skill.SkillRegistry;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 
 /** 没有会话时的归因，供告警使用。问题由告警规则给出，不经过问句解析；事件只写成同期发生，审查时核对统计日期。 */
 final class UnattendedAttribution {
@@ -75,6 +77,8 @@ final class UnattendedAttribution {
         graph.edit("report", Map.of("kind", "alert"));
         Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
         executor.run(graph, outputs, scope, frame.filterNode(), PlanRunner.SILENT);
+        var checks = ToolOutput.checks(outputs);
+        requireQuality(queries.recheck(scope, checks));
         AnalysisReport report = PlanRunner.report(outputs);
         var asked = queries.period(TimeRange.relative(range, null));
         var review =
@@ -84,6 +88,15 @@ final class UnattendedAttribution {
                         outputs,
                         frame.filterNode(),
                         new Period(asked.start(), asked.end()));
-        return new SkillRun(graph.id(), graph.nodes(), report, review);
+        var quality = queries.recheck(scope, checks);
+        requireQuality(quality);
+        return new SkillRun(graph.id(), graph.nodes(), report, review, quality);
+    }
+
+    private static void requireQuality(@Nullable QueryQuality quality) {
+        if (quality != null && quality.held()) {
+            throw new io.staffos.common.BiException(
+                    io.staffos.common.ErrorCode.INVALID_QUERY, quality.note());
+        }
     }
 }

@@ -336,13 +336,17 @@ public class MetricService {
         return req.definition();
     }
 
-    private CaliberChange submitNewMetric(
-            Scope scope,
-            CompositeDefinition d,
-            String dataset,
-            Definition def,
-            String reason,
-            @Nullable String dimension) {
+    /** 本体建议只能创建未送审的新指标草稿，不能修改已发布口径或触发试算。 */
+    public synchronized CaliberChange draftAtomic(Scope scope, NewAtomic request) {
+        Access.requireSteward(scope);
+        var model = semantics.current(scope);
+        var d = atomic(scope, model, request);
+        return insertNewMetric(
+                scope, d, request.dataset(), requireAtomicDefinition(request), request.reason());
+    }
+
+    private CaliberChange insertNewMetric(
+            Scope scope, CompositeDefinition d, String dataset, Definition def, String reason) {
         String why = DefinitionCheck.reason(reason);
         store.saveComposite(d);
         var now = now();
@@ -366,6 +370,17 @@ public class MetricService {
                         scope.tenant(),
                         null);
         store.insert(c);
+        return c;
+    }
+
+    private CaliberChange submitNewMetric(
+            Scope scope,
+            CompositeDefinition d,
+            String dataset,
+            Definition def,
+            String reason,
+            @Nullable String dimension) {
+        CaliberChange c = insertNewMetric(scope, d, dataset, def, reason);
         Replay run;
         try {
             run = run(scope, c, dimension);

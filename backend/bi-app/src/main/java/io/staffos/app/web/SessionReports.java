@@ -3,6 +3,7 @@ package io.staffos.app.web;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.app.intelligence.AnswerEvidence;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -26,6 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 public class SessionReports {
     private final SessionEventStore events;
+    private final AnswerEvidence evidence;
     private final SemanticRepository semantics;
     private final PermissionEngine permissions;
     private final JsonMapper json;
@@ -40,7 +42,9 @@ public class SessionReports {
             JsonMapper json,
             ExportGuard exports,
             Clock clock,
-            ZoneId zone) {
+            ZoneId zone,
+            AnswerEvidence evidence) {
+        this.evidence = evidence;
         this.exports = exports;
         this.clock = clock;
         this.events = events;
@@ -104,7 +108,7 @@ public class SessionReports {
         for (JsonNode step : payload.path("stepLineages")) {
             same &= now.equals(step.path("lineage").path("aclFingerprint").asString(""));
         }
-        if (!same) {
+        if (!same || !evidence.safe(payload, scope)) {
             throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在报告生成后有调整，请重新分析后再下载");
         }
     }

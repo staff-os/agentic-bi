@@ -138,6 +138,7 @@ export interface TrialCondition {
 }
 
 export interface Trial {
+  qualityNote?: string | null
   period: string
   checks: TrialRow[]
 }

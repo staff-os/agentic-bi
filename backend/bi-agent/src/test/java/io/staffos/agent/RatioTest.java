@@ -256,7 +256,9 @@ class RatioTest {
                         r.warnings(),
                         false,
                         r.sql(),
-                        r.freshness());
+                        r.freshness(),
+                        r.quality(),
+                        r.executedAt());
         assertThat(new AnswerWriter().write(empty)).isEqualTo("退款金额/GMV 无法计算：分母为 0，或者其中一个指标没有数据。");
     }
 

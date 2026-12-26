@@ -165,7 +165,9 @@ public final class AnalysisCalculations {
                 raw.warnings(),
                 raw.cached(),
                 raw.sql(),
-                raw.freshness());
+                raw.freshness(),
+                raw.quality(),
+                raw.executedAt());
     }
 
     /** 下载文件按列键输出表头，计算列改用字段名称，与已有列重名时保留列键。 */

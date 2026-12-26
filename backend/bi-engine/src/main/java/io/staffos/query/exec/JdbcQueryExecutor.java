@@ -53,6 +53,22 @@ public final class JdbcQueryExecutor implements QueryExecutor {
     @Override
     public RowSet execute(
             String dataSource, String sql, List<Object> params, Duration timeout, int maxRows) {
+        return execute(dataSource, sql, params, timeout, maxRows, false);
+    }
+
+    @Override
+    public RowSet exact(
+            String source, String sql, List<Object> params, Duration timeout, int maxRows) {
+        return execute(source, sql, params, timeout, maxRows, true);
+    }
+
+    private RowSet execute(
+            String dataSource,
+            String sql,
+            List<Object> params,
+            Duration timeout,
+            int maxRows,
+            boolean exact) {
         DataSource ds =
                 dataSources
                         .apply(dataSource)
@@ -87,7 +103,7 @@ public final class JdbcQueryExecutor implements QueryExecutor {
                                     cancelQuietly(rs.getStatement());
                                     throw new SQLException("Query interrupted during fetch");
                                 }
-                                return row(rs, columns);
+                                return row(rs, columns, exact);
                             });
             return new RowSet(columns, rows);
         } catch (QueryTimeoutException e) {
@@ -121,7 +137,8 @@ public final class JdbcQueryExecutor implements QueryExecutor {
                 e);
     }
 
-    private static Map<String, Object> row(ResultSet rs, List<String> columns) throws SQLException {
+    private static Map<String, Object> row(ResultSet rs, List<String> columns, boolean exact)
+            throws SQLException {
         ResultSetMetaData md = rs.getMetaData();
         if (columns.isEmpty()) {
             for (int i = 1; i <= md.getColumnCount(); i++) {
@@ -140,7 +157,7 @@ public final class JdbcQueryExecutor implements QueryExecutor {
                 int len = (int) Math.min(MAX_TEXT, c.length());
                 v = len <= 0 ? "" : c.getSubString(1, len);
             }
-            row.put(columns.get(i - 1), normalize(v));
+            row.put(columns.get(i - 1), exact && v instanceof BigDecimal ? v : normalize(v));
         }
         return row;
     }

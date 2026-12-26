@@ -1,3 +1,4 @@
+import { QualityNote } from '../QualityNote'
 import { Code2, Layers } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
@@ -265,6 +266,7 @@ export function AnalysisResult({
           {result.sql}
         </pre>
       )}
+      <QualityNote value={result.quality} />
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
         <p key={w} className="warning m-0" role="note">

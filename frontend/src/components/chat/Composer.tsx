@@ -25,6 +25,7 @@ export function Composer({
   modelId,
   onModelChange,
   onRefreshModels,
+  onBusiness,
   value,
   onChange,
   onSend,
@@ -42,6 +43,7 @@ export function Composer({
   modelId: string
   onModelChange: (id: string) => void
   onRefreshModels: () => void
+  onBusiness?: () => void
   value: string
   onChange: (text: string) => void
   onSend: () => void
@@ -292,6 +294,16 @@ export function Composer({
             <AtSign className="h-3.5 w-3.5" aria-hidden="true" />
             <span>选择数据</span>
           </button>
+          {onBusiness && (
+            <button
+              type="button"
+              className="bi-link-btn text-xs"
+              onClick={onBusiness}
+              disabled={busy}
+            >
+              对象问数
+            </button>
+          )}
           <BiSelect
             size="sm"
             aria-label="问数模型"

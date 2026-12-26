@@ -45,6 +45,8 @@
 - 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 
+修改质量检查版本与覆盖时回归 QualityAssessmentTest、QualityApiTest、QualityServiceTest 和 SharedResultsApiTest。缓存命中也要重新核对覆盖，未完成检查不能沿用上次失败状态作为本次结论。业务对象目录改动回归 OntologyValidatorTest、OntologySnapshotTest、OntologyApiTest、ApiContractTest、ontology.test.ts 和 @business-object。新类型按租户归属，已发布的引用固定版本，审批与提交分离。目录校验不得扫描业务行。
+
 ## 数据源连接
 
 修改 JDBC 连接、会话或目录策略时，按协议在 `JdbcAdapter` 中选择实现，同步和实时键校验须共用目录策略。回归 `JdbcAdapterTest`、`JdbcUrlsTest`、`ConnectionTesterTest` 及下述直连场景。

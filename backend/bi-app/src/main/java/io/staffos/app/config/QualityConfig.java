@@ -8,11 +8,13 @@ import io.staffos.monitor.InboxStore;
 import io.staffos.monitor.MessageBody;
 import io.staffos.monitor.MessageBody.MessageAction;
 import io.staffos.monitor.MessageBody.MessageBlock;
+import io.staffos.quality.QualityAssessment;
 import io.staffos.quality.QualityNotifier;
 import io.staffos.quality.QualityResult;
 import io.staffos.quality.QualityResult.Finding;
 import io.staffos.quality.QualityService;
 import io.staffos.quality.QualityStore;
+import io.staffos.query.QueryService;
 import io.staffos.query.exec.QueryExecutor;
 import io.staffos.semantic.service.SemanticRepository;
 import java.time.Clock;
@@ -27,6 +29,17 @@ import org.springframework.context.annotation.Configuration;
 /** Data quality checks and the inbox messages about them. */
 @Configuration(proxyBeanMethods = false)
 public class QualityConfig {
+
+    @Bean
+    QueryService.Metadata queryMetadata(FreshnessService freshness, QualityAssessment quality) {
+        return new QueryService.Metadata(freshness, freshness, quality);
+    }
+
+    @Bean
+    QualityAssessment qualityAssessment(
+            QualityAssessment.History history, Clock clock, ZoneId zone) {
+        return new QualityAssessment(history, clock, zone);
+    }
 
     @Bean
     QualityService qualityService(

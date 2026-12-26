@@ -31,10 +31,7 @@ import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
-import io.staffos.review.AnalysisReport;
-import io.staffos.review.Period;
 import io.staffos.review.ReviewAgent;
-import io.staffos.review.ReviewResult;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
@@ -829,20 +826,7 @@ public final class AgentService {
                                 : variables);
         Map<String, ToolOutput> outputs = new ConcurrentHashMap<>();
         executor.run(graph, outputs, scope, null, PlanRunner.SILENT);
-        AnalysisReport report = PlanRunner.report(outputs);
-        ReviewResult review =
-                reviews.review(
-                        Reviews.Entry.REPORT, report, outputs, null, period(skillName, variables));
-        return new SkillRun(graph.id(), graph.nodes(), report, review);
-    }
-
-    /** 周期报告统计的日期，由任务的周期另行折算，不取自计划参数。 */
-    private @Nullable Period period(String skillName, Map<String, Object> variables) {
-        if (!skillName.equals("weekly-business-report")) {
-            return null;
-        }
-        var p = queries.period(TimeRange.relative(ReportPeriod.of(variables).range(), null));
-        return new Period(p.start(), p.end());
+        return runner.reviewSkill(graph, outputs, scope, skillName, variables);
     }
 
     /** 按告警规则归因，不经过会话；以 {@code scope} 的权限取数。 */

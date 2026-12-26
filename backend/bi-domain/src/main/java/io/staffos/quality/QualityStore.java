@@ -1,6 +1,7 @@
 package io.staffos.quality;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
@@ -19,7 +20,20 @@ public interface QualityStore {
             QualityRule rule,
             String updatedBy,
             Instant updatedAt,
-            @Nullable QualityResult result) {}
+            @Nullable QualityResult result,
+            long ruleRev,
+            long appliedSeq,
+            @Nullable String appliedBinding) {}
+
+    /** 记录检查开始时的绑定。日检查未取得日期时保留未知范围。 */
+    record Run(
+            Entry entry,
+            long seq,
+            String binding,
+            boolean dated,
+            @Nullable LocalDate day,
+            @Nullable Instant notifiedAt,
+            Instant startedAt) {}
 
     Optional<Entry> find(String tenant, String dataset);
 
@@ -28,9 +42,21 @@ public interface QualityStore {
 
     List<Entry> list(String tenant);
 
-    /** Replaces the rule and clears its result. */
-    void save(Entry entry);
+    /** 保存并返回新版本。 */
+    Entry save(Entry entry);
 
-    /** Records a result, unless the rule changed since {@code entry} was read. */
-    boolean finish(Entry entry, QualityResult result);
+    /** 在取数前分配序号，旧版本任务不执行。 */
+    Optional<Run> begin(
+            Entry entry,
+            String binding,
+            boolean dated,
+            @Nullable LocalDate day,
+            @Nullable Instant notifiedAt,
+            Instant startedAt);
+
+    /** 只有成功提交且出现新的失败项才需要发通知。 */
+    boolean finish(Run run, QualityResult result, boolean current);
+
+    /** 清理过期检查，失去租约的未完成任务不能再提交。 */
+    void maintain(Instant now);
 }

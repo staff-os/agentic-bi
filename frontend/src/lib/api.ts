@@ -1,3 +1,5 @@
+import { businessApi } from './business'
+import { reconciliationApi } from './reconciliation'
 import { accountsApi } from './accounts'
 import { hintApi } from './hints'
 import type {
@@ -11,6 +13,7 @@ import type {
 import type { ChoiceView } from './datasetChoice'
 import type { HolidayView } from './holidays'
 import { learningApi } from './learning'
+import { ontologyApi } from './ontology'
 import type {
   EmbeddingView,
   EmbeddingDraft,
@@ -245,9 +248,21 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
 
 const modelPath = '/api/v1/models'
 export const api = {
+  business: businessApi(call),
+  reconciliation: reconciliationApi(call),
+  evidence: {
+    inspect: (id: string) =>
+      call<import('./evidence').Basis>('/api/v1/evidence/' + encodeURIComponent(id)),
+    recheck: (id: string) =>
+      call<import('./evidence').Rechecked>(
+        '/api/v1/evidence/' + encodeURIComponent(id) + '/recheck',
+        { method: 'POST', body: JSON.stringify({ mode: 'ORIGINAL_DATES' }) },
+      ),
+  },
   accounts: accountsApi(call),
   hints: hintApi(call),
   learning: learningApi(call),
+  ontology: ontologyApi(call),
   impact: {
     catalog: () => call<import('./impact').LineageEntry[]>('/api/v1/semantic/lineage/catalog'),
     trace: (target: import('./impact').LineageTarget) =>
@@ -897,6 +912,16 @@ function qualityApi() {
   const one = (key: string) => `${base}/${encodeURIComponent(key)}`
   return {
     list: () => call<QualitySummary[]>(base),
+    policy: (key: string) => call<import('./quality').QualityPolicy>(one(key) + '/policy'),
+    savePolicy: (key: string, policy: import('./quality').QualityPolicy) =>
+      call<import('./quality').QualityPolicy>(one(key) + '/policy', {
+        method: 'PUT',
+        body: JSON.stringify({
+          expectedRev: policy.rev,
+          mode: policy.mode,
+          severityByRule: policy.severityByRule,
+        }),
+      }),
     get: (key: string) => call<DatasetQuality>(one(key)),
     save: (key: string, rule: QualityRule) =>
       call<DatasetQuality>(one(key), { method: 'PUT', body: JSON.stringify(rule) }),

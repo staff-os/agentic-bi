@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import io.staffos.agent.plan.TaskNode;
+import io.staffos.query.result.QueryQuality;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.ReviewResult;
 import java.util.List;
@@ -18,7 +19,16 @@ public record SkillRun(
         String planId,
         List<TaskNode> nodes,
         @Nullable AnalysisReport report,
-        @Nullable ReviewResult review) {
+        @Nullable ReviewResult review,
+        @Nullable QueryQuality quality) {
+    public SkillRun(
+            String planId,
+            List<TaskNode> nodes,
+            @Nullable AnalysisReport report,
+            @Nullable ReviewResult review) {
+        this(planId, nodes, report, review, null);
+    }
+
     public SkillRun {
         nodes = io.staffos.common.Copies.list(nodes);
     }

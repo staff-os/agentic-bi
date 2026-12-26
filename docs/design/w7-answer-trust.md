@@ -1,6 +1,13 @@
 # W7 详细设计 · 答案可信度、历史核对与业务对账
 
-[研究与实施顺序](w7-w8-design.md) · [后续业务本体](w8-business-ontology.md) · **状态：设计提案，尚未实现**。以 `816a199` 为基线。以下接口、数据表和性能预算均为建议。
+[研究与实施顺序](w7-w8-design.md) · [后续业务本体](w8-business-ontology.md) · **W7.1 已实现，W7.2–W7.5 待开发。** 下方保留基于 `816a199` 的完整方案，以下列实际交付边界为准。
+
+## W7.1 实现范围
+
+- Flyway V49 给 `dataset_quality` 增加规则版本、检查序号和绑定信息。`quality_run` 保存检查时间、业务日期、规则版本、绑定摘要、回刷标记和结果状态。超过 10 分钟未结束的运行由定时维护标为未完成，运行记录保留 90 天。历史结果不补造检查证据。
+- 管理接口 `GET /api/v1/quality/datasets/{key}` 增加 `ruleRev` 与 `appliedSeq`。规则即使改回同一内容也获得新版本；同一版本内，晚返回的旧检查不能覆盖新结果。超时保留原通知去重记录，质量摘要按本次未完成处理。
+- 查询响应增加可选 `quality`。按本期、比较期和实际限定日期的并集评估主表范围。缓存命中后重新评估，单数据集可返回日期数及最近检查日，跨表不累加日期数。不返回失败字段、样本值和业务行数。覆盖完整只说明已配置检查适用的主表范围，不能证明每一笔数据正确。
+- 当前 `decision` 为 NOTICE。该阶段提供 API 与前端类型，四个入口的展示和暂停策略留在 W7.2。没有新增策略开关、历史重算或对账接口。验证见 QualityApiTest、QualityServiceTest、QualityAssessmentTest 和 @quality-coverage。
 
 ## 1. 用户能得到什么
 
@@ -157,4 +164,4 @@
 | QualityDecision | 一人失败一人正常、不可判定不恢复、手动和定时一致、自动分析失败仍送原告警 | AlertAnalysisTest、AlertIncidentTest、AlertReplayTest、MonitorReadinessTest、OperationsTest、ReportRecipientApiTest、@alert-analysis、@report-recipient、@operations |
 | Reconciliation | 等额对调、空与零、大数差一分、重复和脱敏键、正好上限与上限加一、并发撤权、任务抢占 | MetricApiTest、TenantIsolationTest、ApiContractTest、ArchitectureTest、@metric-access，新增 @reconciliation 与 @answer-quality |
 
-落地时同时执行 [AGENTS.md](../../AGENTS.md) 对应的完整门禁，更新 OpenAPI、前端类型、设计系统和操作说明。以上是验证计划，本次仅运行[独立 SQL 样例](w7-w8-design.md#3-共同验收数据)。
+落地时同时执行 [AGENTS.md](../../AGENTS.md) 对应的完整门禁，更新 OpenAPI、前端类型、设计系统和操作说明。表中包含后续阶段验证计划。另见[独立 SQL 样例](w7-w8-design.md#3-共同验收数据)。

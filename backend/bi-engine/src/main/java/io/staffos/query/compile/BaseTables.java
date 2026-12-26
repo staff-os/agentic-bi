@@ -120,19 +120,47 @@ final class BaseTables {
             @Nullable Period period,
             String usedIn,
             Dialect dialect) {
-        StringBuilder sb = new StringBuilder(" " + ds.baseAlias());
+        Sql joins = new Sql().add(" " + ds.baseAlias());
         for (Dataset.Join j : ds.joins()) {
             if (aliases.contains(j.alias())) {
-                sb.append(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
-                        .append(j.table())
-                        .append(' ')
-                        .append(j.alias())
-                        .append(" ON ")
-                        .append(j.on());
+                joins.add(j.type() == JoinType.LEFT ? " LEFT JOIN " : " JOIN ")
+                        .add(j.table())
+                        .add(" ")
+                        .add(j.alias())
+                        .add(" ON ")
+                        .add(condition(ds, j, dialect));
             }
         }
-        Set<String> columns = CaliberTimeline.columnsRead(ds, usedIn + sb);
-        return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect)
-                .add(sb.toString());
+        Set<String> columns = CaliberTimeline.columnsRead(ds, usedIn + joins.text());
+        return CaliberTimeline.resolveTableFamilySource(ds, period, columns, dialect).add(joins);
+    }
+
+    static Sql condition(Dataset ds, Dataset.Join join, Dialect dialect) {
+        Sql sql = new Sql().add(join.on());
+        if (join.binding() == null || join.binding().window() == null) {
+            return sql;
+        }
+        var window = join.binding().window();
+        String from = join.alias() + "." + window.startColumn();
+        String to = join.alias() + "." + window.endColumn();
+        Sql time = new Sql();
+        if (window.factColumn() != null) {
+            time.add(ds.baseAlias() + "." + window.factColumn());
+        } else {
+            var value = java.util.Objects.requireNonNull(window.observation());
+            time.param(window.day() ? value.toLocalDate() : value, dialect);
+        }
+        // 左闭右开。观察时间在上下界各用一个绑定，顺序与最终 SQL 完全一致。
+        return sql.add(" AND ")
+                .add(from)
+                .add(" <= ")
+                .add(time)
+                .add(" AND (")
+                .add(to)
+                .add(" IS NULL OR ")
+                .add(time)
+                .add(" < ")
+                .add(to)
+                .add(")");
     }
 }

@@ -751,7 +751,9 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       )}
       {tab === 'dataset' && (
         <DatasetsView
+          roles={roles}
           key={visit}
+          user={user}
           preset={modelOn}
           open={openDataset}
           onAsk={(q) => ask(q, false)}

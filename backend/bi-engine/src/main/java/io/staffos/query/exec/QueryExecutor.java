@@ -18,6 +18,12 @@ public interface QueryExecutor {
     RowSet execute(
             String dataSource, String sql, List<Object> params, Duration timeout, int maxRows);
 
+    /** 对账时保留数据库返回的十进制原精度。 */
+    default RowSet exact(
+            String source, String sql, List<Object> params, Duration timeout, int maxRows) {
+        return execute(source, sql, params, timeout, maxRows);
+    }
+
     /**
      * A token that changes when the data source's data changes; part of cache keys. The default
      * changes every hour, which bounds staleness when no better signal exists.

@@ -1,3 +1,5 @@
+import { needsAttention } from '../../lib/quality'
+import { QualityNote } from '../QualityNote'
 import { Skeleton } from '@heroui/react'
 import {
   BellPlus,
@@ -97,7 +99,7 @@ export function WidgetCard({
     open: (data: DataView, picked: { dimension: string; value: string } | null) => void
   }
   /** Reports the datasets' freshness of the loaded data (empty on error). */
-  onFreshness?: (widget: string, list: DataFreshness[]) => void
+  onFreshness?: (widget: string, list: DataFreshness[], risk: boolean) => void
   toolbar?: React.ReactNode
 }) {
   const [loaded, setLoaded] = useState<Loaded>(NOTHING)
@@ -187,7 +189,11 @@ export function WidgetCard({
   // Tell the page how current this widget's data is, for the dashboard's 数据截至 line.
   useEffect(() => {
     if (!onFreshness || widget.kind === 'text' || loaded.key !== key) return
-    onFreshness(widget.id, loaded.data?.result.freshness ?? [])
+    onFreshness(
+      widget.id,
+      loaded.data?.result.freshness ?? [],
+      needsAttention(loaded.data?.result.quality),
+    )
   }, [onFreshness, widget.id, widget.kind, loaded, key])
 
   const loading = widget.kind !== 'text' && loaded.key !== key
@@ -501,6 +507,7 @@ export function WidgetCard({
           未保存的组件：保存草稿后才会应用看板筛选。
         </p>
       )}
+      {data && !error && <QualityNote value={data.result.quality} compact />}
       {data && !error && (
         <p className="widget-foot bi-num m-0 mt-2 border-t border-separator/60 pt-2 text-[11px] text-muted">
           口径：{data.result.lineage.calibers.join('、') || '—'}

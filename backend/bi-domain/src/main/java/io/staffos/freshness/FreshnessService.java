@@ -252,8 +252,12 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
      */
     @Override
     public String version(String dataSource) {
-        long v = store.version(dataSource);
-        return v == 0 ? "h" + clock.millis() / 3_600_000L : "v" + v;
+        return versionToken(store.version(dataSource), clock.instant());
+    }
+
+    /** 为批量读取的版本生成与查询缓存一致的标记。 */
+    public static String versionToken(long v, Instant now) {
+        return v == 0 ? "h" + now.toEpochMilli() / 3_600_000L : "v" + v;
     }
 
     // ------------------------------------------------------------------ internals

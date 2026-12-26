@@ -43,6 +43,39 @@ class ReportDownloadApiTest extends ApiTestSupport {
         }
     }
 
+    @Test
+    void sameOwnerMayRecheckFixedDatesButDeletionRemovesProof() throws Exception {
+        String token = token("alice");
+        String sid =
+                JsonPath.read(
+                        body(json(post("/api/v1/sessions"), token, q("{'title':'复算'}"))), "$.id");
+        String base = "/api/v1/sessions/" + sid;
+        mvc.perform(json(post(base + "/messages"), token, q("{'text':'上周华东GMV是多少'}")))
+                .andExpect(status().isAccepted());
+        var event = waitFor(base, token, "answer", 1);
+        String id = String.valueOf(((Map<?, ?>) event.get("payload")).get("evidenceId"));
+        String path = "/api/v1/evidence/" + id;
+        mvc.perform(as(get(path), token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canRecheck").value(true))
+                .andExpect(jsonPath("$.original.time.range.start").value("2026-12-07"))
+                .andExpect(jsonPath("$.original.time.range.end").value("2026-12-13"))
+                .andExpect(jsonPath("$.original.filters").exists())
+                .andExpect(jsonPath("$.traces[0].metrics[0].table").value(""));
+        mvc.perform(as(get(path), token("ada"))).andExpect(status().isNotFound());
+        var request = q("{'mode':'ORIGINAL_DATES'}");
+        mvc.perform(json(post(path + "/recheck"), token("bob"), request))
+                .andExpect(status().isNotFound());
+        mvc.perform(json(post(path + "/recheck"), token, request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.result.cached").value(false))
+                .andExpect(jsonPath("$.result.sql").value(""))
+                .andExpect(jsonPath("$.result.lineage.resolvedTime.start").value("2026-12-07"))
+                .andExpect(jsonPath("$.result.rows[0].gmv").isNumber());
+        mvc.perform(as(delete(base), token)).andExpect(status().isNoContent());
+        mvc.perform(as(get(path), token)).andExpect(status().isNotFound());
+    }
+
     private String file(String url, String token) throws Exception {
         var res =
                 mvc.perform(as(get(url), token))

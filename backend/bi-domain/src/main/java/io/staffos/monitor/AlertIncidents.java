@@ -91,7 +91,7 @@ public final class AlertIncidents {
             this.open = open;
         }
 
-        private @Nullable AlertIncident current(UserProfile p, @Nullable String member) {
+        @Nullable AlertIncident current(UserProfile p, @Nullable String member) {
             return open.stream()
                     .filter(i -> i.user().equals(p.userId()) && Objects.equals(i.member(), member))
                     .findFirst()

@@ -74,6 +74,7 @@ public final class SemanticModelValidator {
         if (!problems.isEmpty()) {
             throw new SemanticModelException(problems);
         }
+        OntologyValidator.validateSnapshot(model);
     }
 
     private static void key(List<String> problems, String kind, String key) {

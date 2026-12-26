@@ -1,3 +1,4 @@
+import { QualityNote } from './QualityNote'
 import { formatCell } from '../lib/format'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
@@ -56,6 +57,7 @@ export function ResultTable({
           </span>
         )}
       </p>
+      {limitNote && <QualityNote value={result.quality} />}
       <LateWarning list={result.freshness} />
       {result.warnings.map((w) => (
         <p key={w} className="warning m-0" role="note">

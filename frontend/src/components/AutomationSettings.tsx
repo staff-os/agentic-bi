@@ -7,6 +7,8 @@ import {
   conditionResult,
   evaluationProblem,
   readReport,
+  readPractice,
+  type PracticeSummary,
   stateHint,
   stateName,
   unmetBefore,
@@ -64,6 +66,7 @@ export function AutomationSettings() {
           </Alert.Content>
         </Alert>
       )}
+      {view && <PracticePreview />}
       {view?.capabilities.map((c) => (
         <CapabilityCard
           key={`${c.capability}-${c.revision}-${c.state}`}
@@ -416,5 +419,70 @@ function EvaluationDialog({
         )}
       </form>
     </BiDialog>
+  )
+}
+
+function PracticePreview() {
+  const [rows, setRows] = useState<PracticeSummary[]>([])
+  const [error, setError] = useState('')
+  return (
+    <details className="border-t border-separator py-2 text-sm">
+      <summary className="cursor-pointer font-medium">本机查看练习对照</summary>
+      <p className="mt-2 text-xs text-muted">
+        读取
+        smoke-report.json。仅在当前页面查看，文件不上传，不写入启用依据。反问次数与答对题数可重叠。
+      </p>
+      <Field label="练习报告">
+        {(id) => (
+          <input
+            id={id}
+            type="file"
+            accept=".json"
+            onChange={async (e) => {
+              const file = e.target.files?.[0]
+              setRows([])
+              setError('')
+              if (!file) return
+              try {
+                if (file.size > 8 * 1024 * 1024) throw new Error('练习报告请限制在 8 MB 内。')
+                setRows(readPractice(await file.text()))
+              } catch (ex) {
+                setError(ex instanceof Error ? ex.message : '读取失败')
+              }
+            }}
+          />
+        )}
+      </Field>
+      {error && <p role="alert">{error}</p>}
+      {!!rows.length && (
+        <div className="bi-table-wrap">
+          <table className="bi-table" aria-label="练习结果对照">
+            <thead>
+              <tr>
+                {['自动选数', '正确 / 全部', '错误执行', '待核实', '反问', '选用覆盖率'].map(
+                  (k) => (
+                    <th key={k}>{k}</th>
+                  ),
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i} className="bi-num">
+                  <th scope="row">{i ? '开启' : '关闭'}</th>
+                  <td>
+                    {r.correct} / {r.total}
+                  </td>
+                  <td>{r.wrong}</td>
+                  <td>{r.unresolved}</td>
+                  <td>{r.clarified ?? '未记录'}</td>
+                  <td>{((100 * r.picked) / r.total).toFixed(1)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </details>
   )
 }

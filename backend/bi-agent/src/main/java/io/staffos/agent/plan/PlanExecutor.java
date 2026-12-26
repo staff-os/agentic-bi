@@ -6,6 +6,7 @@ import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.FilterNode;
+import io.staffos.query.result.QueryChecks;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -84,10 +85,7 @@ public final class PlanExecutor {
                     }
                     ToolCall call =
                             new ToolCall(node.id(), node.params(), scope, filters, upstream);
-                    inflight.put(
-                            done.submit(
-                                    () -> Map.entry(node.id(), tools.tool(node.tool()).run(call))),
-                            node.id());
+                    inflight.put(done.submit(() -> execute(node, call)), node.id());
                 }
                 if (inflight.isEmpty()) {
                     return;
@@ -122,7 +120,7 @@ public final class PlanExecutor {
                 try {
                     ToolOutput out = f.get().getValue();
                     outputs.put(nodeId, out);
-                    graph.done(nodeId, out.summary());
+                    graph.done(nodeId, out.progress());
                     listener.done(graph.node(nodeId), out);
                     if (out.halt()) {
                         List<String> abandoned = graph.abandonPending(out.summary());
@@ -144,6 +142,13 @@ public final class PlanExecutor {
             }
         } finally {
             inflight.keySet().forEach(x -> x.cancel(true));
+        }
+    }
+
+    private Map.Entry<String, ToolOutput> execute(TaskNode node, ToolCall call) {
+        try (var read = QueryChecks.start()) {
+            var out = tools.tool(node.tool()).run(call);
+            return Map.entry(node.id(), out.checked(read.probes()));
         }
     }
 
