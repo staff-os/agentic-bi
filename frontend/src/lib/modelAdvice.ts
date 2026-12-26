@@ -56,12 +56,20 @@ export function relationEvidence(r: SuggestedRelation) {
   )
 }
 
+/** 指标建议沿用服务端给出的聚合，文件来源须逐项确认。 */
+export function suggestedMetricLabel(m: MetricSpec) {
+  const aggregate = m.aggregation
+    ? m.aggregation.function + '(' + m.aggregation.field + ')'
+    : '待确认计算方式'
+  return m.name + ' · ' + aggregate + ' · ' + (m.unit || '单位待核实')
+}
+
 export function suggestedChoices(plan: Advice, draft: DatasetSpec) {
   const ids: string[] = []
   if (!draft.grain.trim() && plan.grain) ids.push('grain')
   if (!draft.timeField && plan.timeField) ids.push('time')
   for (const f of plan.fields) if (f.rename && !f.protectedField) ids.push('field:' + f.key)
-  for (const m of plan.metrics) if (m.unit) ids.push('metric:' + m.key)
+  for (const m of plan.metrics) if (m.unit && !m.fileEvidence) ids.push('metric:' + m.key)
   for (const r of plan.relations)
     if (
       r.status === 'READY' &&

@@ -90,7 +90,8 @@ public final class LayoutQueries {
     /** The layout closest to a query, with what had to be left out. */
     public static FromQuery fromQuery(SemanticQuery q) {
         TimeSpec queryTime = q.time();
-        if (q.metrics().stream().anyMatch(m -> m.projection() != null)
+        if (q.needsFullCalculation()
+                || q.metrics().stream().anyMatch(m -> m.projection() != null)
                 || queryTime != null && queryTime.allRecords()) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "分析台无法保留临时计算或全部记录范围，请选择已发布的指标和时间范围");
         }

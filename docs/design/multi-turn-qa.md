@@ -328,6 +328,8 @@ create index answer_feedback_recent on answer_feedback (tenant, rating, updated_
 
 ## 口语首问
 
+当前支持的[动词、单位、日期与目录召回](generalization-language-delivery.md)可用于限定单表和受控选表。上一轮存在临时计算时，可按[完整查询编辑规则](generalization-query-delivery.md)一次修改多个明确条件。旧问数帧已有的条件移除动作仍由原解析器处理。单字维度别名只在明确的分组位置且紧接可识别指标时补充识别。
+
 从指标识别到空值和明细处理，见[口语问数的五轮优化复盘](spoken-query-optimization.md)。
 
 原有规则没有给出可执行答案时，`SpokenQuery` 尝试解释不超过 100 字、带可识别日期的首问。明确询问全部记录当前状态的计数可按[临时计算口径](temporary-calculations.md)处理。限定单表时只在该表中检查。未限定时，补充选择遵守[自动选数据集](unfamiliar-business.md#自动选数据集)的开关，影子模式不采用补充选择。

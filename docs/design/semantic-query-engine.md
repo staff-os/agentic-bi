@@ -1,5 +1,13 @@
 # 语义查询引擎实现原理（SemQ / `bi-engine`）
 
+## 同一记录的两个度量如何比较
+
+普通 `filters` 叶节点可使用 `lt_field`、`lte_field`、`gt_field`、`gte_field`、`eq_field`、`ne_field`。例如 `{"field":"actual","op":"lt_field","value":"planned"}` 表示逐行核对实际量是否小于计划量。右侧是当前数据集的语义字段键；比较常量仍用原有 `lt` 等操作符。只允许在记录筛选中使用，不能放进 `having`。旧版解析器拒绝未知操作符，需要所有执行节点升级后再使用。
+
+[FieldComparison](../../backend/bi-engine/src/main/java/io/staffos/query/compile/FieldComparison.java) 要求明确限定单表，两端为当前用户可访问的不同主表直接度量。只有存在未附加过滤的可加 SUM 口径、单位明确且一致、时间字段与主时间一致时才能编译。计算列、受保护列、分段表以及全部记录查询不开放。服务端从已绑定的字段生成列引用和固定比较符，任何一端缺失都停止。原有行级权限和时间筛选继续生效。任一端为空时不计入比较命中，两端都进入过滤血缘。查询指纹包含比较方向和双方引用。
+
+这类条件先筛选记录，再执行计数或汇总。两组总和之间的比较是另一种计算。不能把记录比较改成汇总门槛，不能去掉条件转告警或分析台。
+
 本文阐述**语义查询协议（`semq/v1`）**及其确定性编译、权限下推、多方言生成、SQL 网关、直连池与结果缓存的底层实现原理。核心代码位于 `backend/bi-core`（`io.staffos.semantic.*`）与 `backend/bi-engine`（`io.staffos.query.*`、`io.staffos.dialect`、`io.staffos.datasource.*`）。
 
 ---

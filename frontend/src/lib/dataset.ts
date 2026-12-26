@@ -108,6 +108,7 @@ export interface FilterSpec {
 
 export interface MetricSpec {
   key: string
+  fileEvidence?: string | null
   name: string
   synonyms: string[]
   description: string

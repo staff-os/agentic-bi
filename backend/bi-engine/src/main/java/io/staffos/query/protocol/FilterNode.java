@@ -40,6 +40,17 @@ public record FilterNode(
         return field != null;
     }
 
+    /** 右侧是另一语义字段的键，不是 SQL 表达式或用户输入的字面值。 */
+    @JsonIgnore
+    public boolean comparesFields() {
+        return "eq_field".equals(op)
+                || "ne_field".equals(op)
+                || "lt_field".equals(op)
+                || "gt_field".equals(op)
+                || "lte_field".equals(op)
+                || "gte_field".equals(op);
+    }
+
     /** Every leaf in the tree, depth first. */
     public List<FilterNode> leaves() {
         if (isLeaf()) {

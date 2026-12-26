@@ -274,6 +274,11 @@ public class AutomationAdmissions {
         }
         State now = state(tenant, c, last);
         if (target == now) {
+            // 选表模式与修订分两次读取，若中间已有别人提交，应提示版本冲突。
+            if (c == Capability.DATASET_CHOICE
+                    && !revision.equals(latest(tenant, c).map(Entry::revision).orElse(0L))) {
+                throw conflict();
+            }
             throw new BiException(ErrorCode.INVALID_REQUEST, "已经是这个状态");
         }
         var conditions = conditions(tenant, c);

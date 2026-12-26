@@ -297,11 +297,13 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 ## Roadmap（路线图）
 
+本轮重点为[陌生业务迁移与连续问数](docs/design/generalization-transfer.md)。新增带范围的占比、每 N 单位换算、同一记录两字段比较、组合筛选和撤销修改。自动建模按原始表头、字段角色及整批核查提出建议，需人工确认后发布。新业务首次验证、已揭晓材料回归及未复核项分别记录。
+
 [W7 答案核验和财务对账](docs/design/w7-answer-trust.md)已接入问数、看板、订阅、告警和经营报告。通过「数据集 → 财务对账」核验独立控制数。通过「数据集 → 业务对象」建立对象、事件、属性及有时间约束的关系，复核发布包后在「问数 → 对象问数」使用。[W8 使用说明与边界](docs/design/w8-business-ontology.md)列出数据校验与启用条件。
 
-[W7–W11 产品路线图](docs/design/product-roadmap.md)与[主线能力盘点](docs/design/roadmap-audit.md)已按当前代码更新。下一阶段建议先解决临时口径跨入口复用问题，并行建设有版本的经营目标，再扩展对象下钻和协作复查。以下勾选表示主体能力已交付，实际使用范围见各模块说明。
+[陌生业务泛化与自动建模的六项 P0](docs/design/generalization-p0.md)已有首批实现。文件可从原始字段生成[建模建议](docs/design/generalization-modeling-delivery.md)，经人工核实、保存和发布后，可使用[口语问数与目录候选](docs/design/generalization-language-delivery.md)、[条件计算和连续追问](docs/design/generalization-query-delivery.md)。[独立验证工具](docs/design/generalization-validation-delivery.md)分开评估辅助建模和已确认模型，不改变自动化准入。长期方向见 [W7–W11 产品路线图](docs/design/product-roadmap.md)与[主线能力盘点](docs/design/roadmap-audit.md)。以下勾选表示主体能力已交付，实际使用范围见各模块说明。
 
-[四项 P0 联合设计与并行计划](docs/design/p0-delivery-design.md)涵盖跨入口口径保护、独立评测、月度目标版本和经营进度。第一、二阶段已实现[转用保护](docs/design/w76-implementation.md)、[配对评测](docs/design/w77-implementation.md)、[月度目标版本接口](docs/design/w91-implementation.md)和[经营进度试点接口](docs/design/w92-implementation.md)。目标接口默认关闭。试点可使用目标管理、进度问数、只读看板组件和[问数留出评测](docs/design/w77-stage-two.md)。
+[上一阶段四项 P0 联合设计与并行计划](docs/design/p0-delivery-design.md)涵盖跨入口口径保护、独立评测、月度目标版本和经营进度。第一、二阶段已实现[转用保护](docs/design/w76-implementation.md)、[配对评测](docs/design/w77-implementation.md)、[月度目标版本接口](docs/design/w91-implementation.md)和[经营进度试点接口](docs/design/w92-implementation.md)。目标接口默认关闭。试点可使用目标管理、进度问数、只读看板组件和[问数留出评测](docs/design/w77-stage-two.md)。
 
 - [x] **核心闭环（v1）**：统一语义层与语义查询协议（SemQ，`semq/v1`）编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理

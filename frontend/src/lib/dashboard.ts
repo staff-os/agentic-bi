@@ -422,8 +422,19 @@ export function calculationProblem(
   return '计算字段不能在指标卡或文本组件中展示'
 }
 
+function comparesFields(node?: FilterNode): boolean {
+  if (!node) return false
+  return Boolean(
+    node.op?.endsWith('_field') || node.and?.some(comparesFields) || node.or?.some(comparesFields),
+  )
+}
+
 /** 这些计算无法还原成告警或分析台使用的基础指标。 */
 export function specialMeasure(q: SemanticQuery): string | null {
+  if (comparesFields(q.filters)) return '逐行字段比较'
+  if (q.derived?.some((d) => d.name.startsWith('converted_'))) return '单位换算'
+  if (q.derived?.some((d) => d.name === 'per_quantity')) return '按指定数量换算'
+  if (q.derived?.some((d) => d.name === 'calculated_value')) return '合计间运算'
   const projected = q.metrics.find((m) => m.projection)?.projection
   if (projected)
     return projected.operation === 'average'

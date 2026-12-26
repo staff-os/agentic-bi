@@ -42,7 +42,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     private static final Pattern NO_COMPARE = Pattern.compile("不(要)?(对比|比较|看环比|看同比)|取消对比");
     private static final Pattern NO_TOP = Pattern.compile("不(要)?排名|取消排名|全部显示");
     private static final String DROP_FILTER = "(去掉|去除|取消|不限|全部|所有)";
-    private static final String DROP_DIM = "(不按|不看|不分|不拆)";
     static final Pattern TREND = Pattern.compile("趋势|走势|曲线");
     private static final Pattern NO_LIMIT = Pattern.compile("去掉数值条件|不限(?:数值|大小)");
     private final Today today;
@@ -480,7 +479,12 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     private List<Hit> found(Reading reading, SemanticModel model, Scope scope) {
         String question = reading.asked();
         List<Hit> named =
-                ObjectNouns.kinds(question, search.mentions(model, question, scope), model, scope);
+                ObjectNouns.kinds(
+                        question,
+                        ObjectNouns.groupAliases(
+                                question, search.mentions(model, question, scope), model, scope),
+                        model,
+                        scope);
         return RecordWords.narrowed(
                 RecordWords.counted(question, named, model, scope, reading.detail()), model);
     }
@@ -698,7 +702,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         if (!rest.contains(h.matchedText().toLowerCase(Locale.ROOT))) {
                             continue;
                         }
-                        if (Pattern.compile(DROP_DIM + quoted).matcher(question).find()) {
+                        if (GroupingTerms.excluded(question, h.matchedText())
+                                || Pattern.compile("不看" + quoted).matcher(question).find()) {
                             dropDims.add(h.key());
                         } else if (Pattern.compile(DROP_FILTER + quoted + "|" + quoted + "不限")
                                 .matcher(question)

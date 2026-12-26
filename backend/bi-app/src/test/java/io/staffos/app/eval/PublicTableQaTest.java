@@ -611,7 +611,8 @@ class PublicTableQaTest {
                             Additivity.ADDITIVE,
                             unit,
                             "number",
-                            Polarity.NEUTRAL));
+                            Polarity.NEUTRAL,
+                            null));
             if (rich && (rate || money) && op == AggFunction.SUM) {
                 var phrases =
                         java.util.stream.Stream.concat(
@@ -712,7 +713,8 @@ class PublicTableQaTest {
                                             m.additivity(),
                                             m.unit(),
                                             m.format(),
-                                            m.polarity()))
+                                            m.polarity(),
+                                            null))
                             .toList();
             assertThat(metrics).hasSize(2);
             var ready =

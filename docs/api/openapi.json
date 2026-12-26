@@ -5628,6 +5628,9 @@
           "description" : {
             "type" : "string"
           },
+          "fileEvidence" : {
+            "type" : "string"
+          },
           "filters" : {
             "items" : {
               "$ref" : "#/components/schemas/FilterSpec"

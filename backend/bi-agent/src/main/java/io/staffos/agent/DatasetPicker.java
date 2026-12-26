@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.agent.nlq.SpokenQuery;
 import io.staffos.agent.nlq.TableIntent;
 import io.staffos.agent.nlq.Turn;
@@ -31,8 +32,10 @@ import org.jspecify.annotations.Nullable;
  * <p>把每份数据单独当作限定范围，用同一套规则解析，再按提问人的权限试编译，不取数。全目录里认出的每个词，在选中的数据里也要认得，否则就是漏掉了条件。
  */
 public final class DatasetPicker {
-    /** 最多试几份数据。得分相同的一并保留，避免漏掉同样合适的。 */
-    private static final int TRIALS = 3;
+    /** 解析预算和界面可显示的数量相互独立。未完成所有候选的核对时不自动选用。 */
+    private static final int MAX_SOURCES = 18;
+
+    private static final long BUDGET_NANOS = java.time.Duration.ofSeconds(5).toNanos();
 
     private static final int MAX_OPTIONS = 6;
     private static final int MAX_LENGTH = 300;
@@ -72,6 +75,8 @@ public final class DatasetPicker {
         PICKED,
         /** 几份数据都能回答，请用户选择。 */
         SEVERAL,
+        /** 候选过多或超出本轮预算，不能证明唯一。 */
+        INCOMPLETE,
         /** 没有数据能完整回答，或者最符合的那份回答不了。 */
         NONE
     }
@@ -203,7 +208,8 @@ public final class DatasetPicker {
     /** 明确的升降序约束须进入查询，即使未要求限制返回条数。 */
     static ParseOutcome.Understood ordered(String text, ParseOutcome.Understood parsed) {
         var q = parsed.query();
-        if (!text.matches(".*(?:从高到低|从低到高|降序|升序)(?:排|排列|排序)?[?？]?$")
+        Boolean ascending = SpokenOrder.direction(text);
+        if (ascending == null
                 || !q.orderBy().isEmpty()
                 || q.dimensions().isEmpty()
                 || q.metrics().size() != 1
@@ -211,7 +217,7 @@ public final class DatasetPicker {
                 || q.detailRows()) {
             return parsed;
         }
-        boolean desc = text.contains("从高到低") || text.contains("降序");
+        boolean desc = !ascending;
         var col = q.metrics().getFirst();
         String key =
                 col.projection() == null
@@ -232,7 +238,11 @@ public final class DatasetPicker {
                         q.limit(),
                         q.options());
         return new ParseOutcome.Understood(
-                sorted, parsed.frame(), parsed.source(), parsed.followUp(), parsed.engine());
+                sorted,
+                parsed.frame().sortedByValue(ascending),
+                parsed.source(),
+                parsed.followUp(),
+                parsed.engine());
     }
 
     static ParseOutcome confirmGrain(String question, ParseOutcome outcome) {
@@ -255,56 +265,87 @@ public final class DatasetPicker {
         if (question.length() > MAX_LENGTH) {
             return Decision.NOTHING;
         }
+        long started = System.nanoTime();
+        model = model.forTenant(scope.tenant());
         Words words = Words.of(model, scope);
+        var sources = words.relevant(question);
+        if (sources.size() > MAX_SOURCES) {
+            return incomplete(sources);
+        }
         List<Trial> trials = new ArrayList<>();
-        for (Dataset ds : words.datasets()) {
+        for (Dataset ds : sources) {
+            if (overBudget(started)) {
+                return incomplete(sources);
+            }
             Trial t = trial(question, ds, words, model, scope);
             if (t.score() > 0) {
                 trials.add(t);
             }
         }
         trials.sort(Comparator.comparingInt(Trial::score).reversed());
-        if (trials.size() > TRIALS) {
-            int last = trials.get(TRIALS - 1).score();
-            trials.removeIf(t -> t.score() < last);
+        List<Candidate> candidates = new ArrayList<>();
+        for (var t : trials) {
+            if (overBudget(started)) {
+                return incomplete(sources);
+            }
+            candidates.add(
+                    new Candidate(t.ds().key(), t.ds().name(), t.score(), answer(t, model, scope)));
         }
-        List<Candidate> candidates =
-                trials.stream()
-                        .limit(MAX_OPTIONS)
-                        .map(t ->
-                                new Candidate(
-                                        t.ds().key(),
-                                        t.ds().name(),
-                                        t.score(),
-                                        answer(t, model, scope)))
-                        .toList();
-        if (status(candidates) == Status.NONE
-                && candidates.stream().noneMatch(c -> c.answer() != null)) {
-            var extra = spoken(question, model, scope);
+        if (overBudget(started)) {
+            return incomplete(sources);
+        }
+        if (candidates.stream().noneMatch(c -> c.answer() != null)) {
+            var extra = spoken(question, model, scope, sources, started);
             if (extra != null) {
                 return extra;
             }
         }
-        return new Decision(status(candidates), candidates);
+        // 所有候选先判定，再按可回答与相关性限制展示条数。
+        var result = status(candidates);
+        candidates.sort(Comparator.comparing(c -> c.answer() == null));
+        return new Decision(result, candidates.stream().limit(MAX_OPTIONS).toList());
+    }
+
+    private static boolean overBudget(long started) {
+        return Thread.currentThread().isInterrupted()
+                || System.nanoTime() - started >= BUDGET_NANOS;
+    }
+
+    private static Decision incomplete(List<Dataset> sources) {
+        return new Decision(
+                Status.INCOMPLETE,
+                sources.stream()
+                        .limit(MAX_OPTIONS)
+                        .map(ds -> new Candidate(ds.key(), ds.name(), 0, null))
+                        .toList());
     }
 
     /** 仅在正常候选均不能回答时补充完整匹配的口语，不改变已有答案。 */
-    private @Nullable Decision spoken(String question, SemanticModel model, Scope scope) {
+    private @Nullable Decision spoken(
+            String question,
+            SemanticModel model,
+            Scope scope,
+            List<Dataset> sources,
+            long started) {
         var matches = new ArrayList<Candidate>();
-        var sources = Words.of(model, scope).datasets();
-        if (sources.size() > MAX_OPTIONS * 3) {
-            return null;
-        }
         for (var ds : sources) {
+            if (overBudget(started)) {
+                return incomplete(sources);
+            }
             var parsed = SpokenQuery.read(question, model, ds, scope, queries);
             if (parsed != null) {
                 matches.add(new Candidate(ds.key(), ds.name(), question.length(), parsed));
             }
         }
-        if (matches.size() != 1) {
+        if (overBudget(started)) {
+            return incomplete(sources);
+        }
+        if (matches.isEmpty()) {
             return null;
         }
-        return new Decision(Status.PICKED, matches);
+        return new Decision(
+                matches.size() == 1 ? Status.PICKED : Status.SEVERAL,
+                matches.stream().limit(MAX_OPTIONS).toList());
     }
 
     private static Status status(List<Candidate> candidates) {
@@ -538,14 +579,27 @@ public final class DatasetPicker {
     }
 
     /** 每份数据的名称、指标和维度里用到的说法，用来判断一个词是不是只属于某一份数据。 */
-    private record Words(List<Dataset> datasets, Map<String, Set<String>> parts) {
+    private record Words(
+            List<Dataset> datasets,
+            Map<String, Set<String>> parts,
+            Map<String, Set<String>> anchors) {
         static Words of(SemanticModel model, Scope scope) {
             Map<String, Set<String>> labels = new LinkedHashMap<>();
+            Map<String, Set<String>> anchors = new LinkedHashMap<>();
             for (var m : model.metrics()) {
                 List<String> uses = model.datasetsOf(m.key());
                 if (uses.size() == 1 && SemanticSearch.queryable(model, m, scope)) {
                     labels.computeIfAbsent(uses.getFirst(), k -> new LinkedHashSet<>())
                             .add(m.name());
+                    var terms =
+                            anchors.computeIfAbsent(uses.getFirst(), k -> new LinkedHashSet<>());
+                    anchor(m.name(), terms);
+                    m.synonyms().forEach(n -> anchor(n, terms));
+                    if (!m.unit().isBlank()) {
+                        String unit = "CNY".equals(m.unit()) ? "元" : m.unit();
+                        terms.add("多少" + unit);
+                        terms.add("几" + unit);
+                    }
                 }
             }
             List<Dataset> datasets =
@@ -558,8 +612,18 @@ public final class DatasetPicker {
             for (Dataset ds : datasets) {
                 Set<String> own = labels.getOrDefault(ds.key(), Set.of());
                 own.add(ds.name());
+                var terms = anchors.get(ds.key());
+                anchor(ds.name(), terms);
                 for (var f : ds.fields()) {
+                    if (f.sensitivity() > scope.clearance()) {
+                        continue;
+                    }
                     String key = f.dimension();
+                    if (f.description() != null
+                            && f.semanticType()
+                                    == io.staffos.semantic.model.Enums.SemanticType.MEASURE) {
+                        anchor(f.description().split("[：:]", 2)[0], terms);
+                    }
                     if (key != null) {
                         model.dimension(key)
                                 .filter(d -> SemanticSearch.visible(model, d.domain(), scope))
@@ -570,7 +634,28 @@ public final class DatasetPicker {
                 own.forEach(label -> grams(label.toLowerCase(Locale.ROOT), grams));
                 parts.put(ds.key(), grams);
             }
-            return new Words(datasets, parts);
+            return new Words(datasets, parts, anchors);
+        }
+
+        /** 仅在可见语义目录中按来源、指标、度量字段和明确量词召回，单字名称保留全词。 */
+        private static void anchor(String name, Set<String> terms) {
+            String lower = name.strip().toLowerCase(Locale.ROOT);
+            if (lower.length() == 1) {
+                terms.add(lower);
+            }
+            for (int i = 0; i + 2 <= lower.length(); i++) {
+                terms.add(lower.substring(i, i + 2));
+            }
+        }
+
+        List<Dataset> relevant(String text) {
+            if (datasets.size() <= MAX_SOURCES) {
+                return datasets;
+            }
+            String lower = text.toLowerCase(Locale.ROOT);
+            return datasets.stream()
+                    .filter(ds -> anchors.get(ds.key()).stream().anyMatch(lower::contains))
+                    .toList();
         }
 
         private static void grams(String label, Set<String> out) {

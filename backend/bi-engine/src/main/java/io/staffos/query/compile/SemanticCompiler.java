@@ -731,6 +731,9 @@ public final class SemanticCompiler {
             }
             return sql.add(")");
         }
+        if (n.comparesFields()) {
+            return FieldComparison.compile(ctx, n, ds, permissions, aliases);
+        }
         String name = java.util.Objects.requireNonNull(n.field());
         DatasetField f = ds.field(name).orElse(null);
         Dimension dim = null;

@@ -84,11 +84,20 @@ record Ratio(BoundMetric numerator, BoundMetric denominator) {
         String below = unit(denominator);
         boolean share = proportion();
         String label = label();
+        String resultUnit = null;
         if (!share && !above.isEmpty() && !below.isEmpty()) {
-            label += "（" + above + "/" + below + "）";
+            resultUnit = above + "/" + below;
+            label += "（" + resultUnit + "）";
         }
         return new OutputColumn(
-                name, "derived", source, label, null, null, share ? "percent" : "number", null);
+                name,
+                "derived",
+                source,
+                label,
+                null,
+                resultUnit,
+                share ? "percent" : "number",
+                null);
     }
 
     private static String unit(BoundMetric m) {

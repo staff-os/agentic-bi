@@ -114,7 +114,8 @@ public final class AnswerWriter {
         boolean lowest = end.lowest();
         OutputColumn change = end.change();
         OutputColumn m = change == null ? asked.get(0) : change;
-        if (ratio(m) && details.stream().allMatch(row -> row.get(m.name()) == null)) {
+        if ((ratio(m) || m.name().equals("per_quantity") && "derived".equals(m.role()))
+                && details.stream().allMatch(row -> row.get(m.name()) == null)) {
             return m.label() + " 无法计算：分母为 0，或者其中一个指标没有数据。";
         }
         if (change != null && details.stream().allMatch(row -> row.get(m.name()) == null)) {

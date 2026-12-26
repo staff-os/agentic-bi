@@ -140,10 +140,10 @@ final class Leftover {
         return to - from >= 2 && EDGES.indexOf(s.charAt(from + 1)) < 0;
     }
 
-    /** 「席位」里的位不是量词。 */
+    /** 「席位」里的位和「基地」里的地不能当成虚词删掉，否则两字专名只剩一个字。 */
     private static boolean classified(String s, int from, int to) {
         char last = s.charAt(to - 1);
-        return (last == '位' || last == '名')
+        return (last == '位' || last == '名' || last == '地')
                 && to - from >= 2
                 && s.substring(to - 2, to - 1).matches("\\p{IsHan}")
                 && !s.substring(from, to - 1).matches("[一二两三四五六七八九十几哪每各这那多]+");

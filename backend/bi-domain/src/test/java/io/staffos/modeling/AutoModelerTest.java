@@ -281,6 +281,127 @@ class AutoModelerTest {
     }
 
     @Test
+    void repeatedCounterInCommentAndUnitCanBeCheckedAcrossDomains() {
+        assertThat(ColumnComment.measure("藏品匣数（匣）").unit()).isEqualTo("匣");
+        assertThat(ColumnComment.measure("运输筐数(筐)").unit()).isEqualTo("筐");
+        assertThat(ColumnComment.measure("运输筐数(约)").unit()).isBlank();
+        assertThat(ColumnComment.measure("技术指数(指)").unit()).isBlank();
+        db.execute(
+                "CREATE TABLE binding_log(activity_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                        + " volume_cnt INT, raw_value INT, duration_sec INT)");
+        db.execute("COMMENT ON COLUMN binding_log.activity_id IS '装订单编号'");
+        db.execute("COMMENT ON COLUMN binding_log.volume_cnt IS '装订卷数（卷）'");
+        db.execute("COMMENT ON COLUMN binding_log.raw_value IS '装订函数（函）'");
+        db.execute("COMMENT ON COLUMN binding_log.duration_sec IS '处理秒数（小时）'");
+        var result = plan(create("binding_log"));
+        assertThat(result.metrics()).anyMatch(m -> m.name().equals("装订函数") && m.unit().equals("函"));
+        assertThat(result.metrics()).noneMatch(m -> m.name().contains("处理秒数"));
+        assertThat(result.warnings()).anyMatch(w -> w.contains("处理秒数"));
+    }
+
+    @Test
+    void pointsAndMinutesDependOnTheMeasureKind() {
+        db.execute(
+                "CREATE TABLE feedback_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                        + " rating INT, elapsed INT, incompatible_score INT, wrong_time INT)");
+        db.execute("COMMENT ON COLUMN feedback_log.ticket_id IS '反馈单编号'");
+        db.execute("COMMENT ON COLUMN feedback_log.rating IS '服务评分（分）'");
+        db.execute("COMMENT ON COLUMN feedback_log.elapsed IS '办理耗时（分）'");
+        db.execute("COMMENT ON COLUMN feedback_log.incompatible_score IS '审核评分（分钟）'");
+        db.execute("COMMENT ON COLUMN feedback_log.wrong_time IS '处理秒数（分）'");
+        var suggestions = plan(create("feedback_log")).metrics();
+        assertThat(suggestions)
+                .filteredOn(m -> m.name().contains("服务评分"))
+                .singleElement()
+                .satisfies(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.unit()).isEqualTo("分");
+                });
+        assertThat(suggestions).anyMatch(m -> m.name().equals("办理耗时") && m.unit().equals("分"));
+        assertThat(suggestions)
+                .noneMatch(m -> m.name().contains("审核评分") || m.name().contains("处理秒数"));
+    }
+
+    @Test
+    void scoreScalesStayNonAdditiveAndRetainTheDeclaredUnit() {
+        db.execute(
+                "CREATE TABLE survey_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                    + " satisfaction DECIMAL, grade DECIMAL, points DECIMAL, fee DECIMAL, duration"
+                    + " INT)");
+        db.execute("COMMENT ON COLUMN survey_log.ticket_id IS '问卷编号'");
+        db.execute("COMMENT ON COLUMN survey_log.satisfaction IS '服务满意度（%）'");
+        db.execute("COMMENT ON COLUMN survey_log.grade IS '回访评分（％）'");
+        db.execute("COMMENT ON COLUMN survey_log.points IS '复核得分（‰）'");
+        db.execute("COMMENT ON COLUMN survey_log.fee IS '合计费用（%）'");
+        db.execute("COMMENT ON COLUMN survey_log.duration IS '处理时间（％）'");
+        var metrics = plan(create("survey_log")).metrics();
+        assertThat(metrics)
+                .filteredOn(m -> m.unit().matches("[%％‰]"))
+                .allSatisfy(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.additivity()).isEqualTo(Additivity.NON_ADDITIVE);
+                    assertThat(m.format()).isEqualTo("number");
+                })
+                .extracting(DatasetSpec.MetricSpec::name, DatasetSpec.MetricSpec::unit)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.api.Assertions.tuple("平均服务满意度", "%"),
+                        org.assertj.core.api.Assertions.tuple("平均回访评分", "％"),
+                        org.assertj.core.api.Assertions.tuple("平均复核得分", "‰"));
+        assertThat(metrics).noneMatch(m -> m.name().contains("费用") || m.name().contains("处理时间"));
+    }
+
+    @Test
+    void agesHaveTheirOwnUnitsAndNeverSuggestSumming() {
+        db.execute(
+                "CREATE TABLE intake_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE, first_age"
+                        + " INT, second_age INT, third_age INT, wrong_age INT, wrong_score INT,"
+                        + " wrong_amount INT)");
+        db.execute("COMMENT ON COLUMN intake_log.ticket_id IS '登记单编号'");
+        db.execute("COMMENT ON COLUMN intake_log.first_age IS '登记年龄（年）'");
+        db.execute("COMMENT ON COLUMN intake_log.second_age IS '参与年龄（岁）'");
+        db.execute("COMMENT ON COLUMN intake_log.third_age IS '入学年龄（周岁）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_age IS '错误年龄（分）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_score IS '服务评分（年）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_amount IS '交易金额（岁）'");
+        var suggestions = plan(create("intake_log")).metrics();
+        assertThat(suggestions)
+                .filteredOn(m -> m.name().endsWith("年龄"))
+                .allSatisfy(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.additivity()).isEqualTo(Additivity.NON_ADDITIVE);
+                })
+                .extracting(DatasetSpec.MetricSpec::name, DatasetSpec.MetricSpec::unit)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.api.Assertions.tuple("平均登记年龄", "年"),
+                        org.assertj.core.api.Assertions.tuple("平均参与年龄", "岁"),
+                        org.assertj.core.api.Assertions.tuple("平均入学年龄", "周岁"));
+        assertThat(suggestions)
+                .noneMatch(m -> m.name().contains("服务评分") || m.name().contains("交易金额"));
+    }
+
+    @Test
+    void physicalPrimaryKeyAndDeclaredUnitsProvideReusableEvidence() {
+        db.execute(
+                "CREATE TABLE dispatch_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                    + " work_time INT, refund_amount DECIMAL, weight DECIMAL, unit_price DECIMAL)");
+        db.execute("COMMENT ON COLUMN dispatch_log.ticket_id IS '派工单编号'");
+        db.execute("COMMENT ON COLUMN dispatch_log.work_time IS '作业耗时（分钟）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.refund_amount IS '费用（分钟）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.weight IS '消耗重量（公斤）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.unit_price IS '采购单价（元）'");
+        var result = plan(create("dispatch_log"));
+        assertThat(result.metrics())
+                .extracting(DatasetSpec.MetricSpec::name)
+                .containsExactlyInAnyOrder("派工单数", "作业耗时", "平均作业耗时", "消耗重量", "平均消耗重量");
+        assertThat(result.metrics()).allMatch(m -> m.fileEvidence() == null);
+        assertThat(result.warnings()).anyMatch(s -> s.contains("费用"));
+        assertThat(result.timeField()).isEqualTo("happened_at");
+    }
+
+    @Test
     void inventoryOnlyOffersPeriodEnd() {
         var r = create("fct_inventory_di");
         var a = plan(r);

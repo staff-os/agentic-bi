@@ -147,7 +147,8 @@ final class AdoptedMetrics {
                         before.additivity(),
                         before.unit(),
                         before.format(),
-                        before.polarity());
+                        before.polarity(),
+                        null);
         return draft.withMetrics(
                 draft.metrics().stream().map(m -> m.key().equals(metric) ? after : m).toList());
     }
@@ -200,7 +201,8 @@ final class AdoptedMetrics {
                 additivity,
                 before == null ? "" : before.unit(),
                 before == null ? "number" : before.format(),
-                before == null ? Polarity.HIGHER_BETTER : before.polarity());
+                before == null ? Polarity.HIGHER_BETTER : before.polarity(),
+                null);
     }
 
     private static AggSpec spec(Aggregate a, String calculated) {

@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param streak 连续若干期上升或下降
  * @param detail 逐条列出原始记录
  * @param days 只看工作日、休息日或法定节假日
- * @param sorted 逐期列出时按指标排列，{@link #HIGHEST} 或 {@link #LOWEST} 在前（哪天GMV最高）
+ * @param sorted 逐期或分组列出时按指标排列，不限制条数，{@link #HIGHEST} 或 {@link #LOWEST} 在前
  */
 public record Extra(
         boolean either,

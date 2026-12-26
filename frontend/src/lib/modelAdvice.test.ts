@@ -10,13 +10,14 @@ import {
   formatNullRate,
   relationEvidence,
   suggestedChoices,
+  suggestedMetricLabel,
   type Advice,
   type ExtractedSqlRules,
   type FieldValueProfile,
   type RuleDriftReport,
   type SuggestedRelation,
 } from './modelAdvice'
-import type { DatasetSpec } from './dataset'
+import type { DatasetSpec, MetricSpec } from './dataset'
 const safe: SuggestedRelation = {
   id: 'valid',
   table: 'dim_customer',
@@ -44,6 +45,28 @@ const plan: Advice = {
   relations: [safe],
 }
 const draft = { grain: '', timeField: null } as DatasetSpec
+it('按实际口径展示建议，文件指标须逐项确认', () => {
+  const count = {
+    key: 'rows',
+    name: '记录数',
+    aggregation: { function: 'COUNT', field: 'id' },
+    unit: '条',
+    fileEvidence: 'snapshot',
+  } as MetricSpec
+  const avg = {
+    key: 'duration',
+    name: '平均耗时',
+    aggregation: { function: 'AVG', field: 'duration' },
+    unit: '',
+  } as MetricSpec
+  expect(suggestedMetricLabel(count)).toBe('记录数 · COUNT(id) · 条')
+  expect(suggestedMetricLabel(avg)).toBe('平均耗时 · AVG(duration) · 单位待核实')
+  expect(suggestedChoices({ ...plan, metrics: [count, avg] }, draft)).toEqual([
+    'grain',
+    'time',
+    'join:valid',
+  ])
+})
 it('不覆盖既有粒度、时间字段，不默认采用有歧义的角色', () => {
   expect(suggestedChoices(plan, draft)).toEqual(['grain', 'time', 'join:valid'])
   expect(

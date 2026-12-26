@@ -54,6 +54,18 @@ public record SemanticQuery(
         return "detail".equals(effectiveOptions().rollup());
     }
 
+    /** 需要完整筛选树或专用换算的查询不能简化成一个普通指标。 */
+    public boolean needsFullCalculation() {
+        if (derived.stream().anyMatch(d -> d.name().startsWith("converted_"))) {
+            return true;
+        }
+        return filters != null && filters.leaves().stream().anyMatch(FilterNode::comparesFields)
+                || derived.stream()
+                        .anyMatch(d ->
+                                "per_quantity".equals(d.name())
+                                        || "calculated_value".equals(d.name()));
+    }
+
     /** The same query with another row limit. */
     public SemanticQuery withLimit(int rows) {
         return new SemanticQuery(

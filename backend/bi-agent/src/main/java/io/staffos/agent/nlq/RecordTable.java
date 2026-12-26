@@ -63,7 +63,8 @@ record RecordTable(Dataset dataset, String count, List<String> nouns, List<Measu
                                                         && f.sensitivity() == 0
                                                         && f.description() != null
                                                         && f.description()
-                                                                .matches("(?:.+编号|.+单号|合同号|流水号)"))
+                                                                .matches(
+                                                                        "(?i)(?:.+编号|.+单号|合同号|流水号|[a-z][a-z0-9_]*_id)"))
                                 .isPresent()) {
                     List<String> nouns = nouns(m, ds);
                     if (!nouns.isEmpty()) {

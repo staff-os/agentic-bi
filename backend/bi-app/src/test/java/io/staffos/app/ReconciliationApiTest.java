@@ -96,7 +96,8 @@ class ReconciliationApiTest extends IsolatedApiTestSupport {
                                         Additivity.ADDITIVE,
                                         "CNY",
                                         "currency",
-                                        Polarity.HIGHER_BETTER)),
+                                        Polarity.HIGHER_BETTER,
+                                        null)),
                         List.of());
         mvc.perform(
                         json(

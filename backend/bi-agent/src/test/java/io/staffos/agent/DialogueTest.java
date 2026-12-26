@@ -34,6 +34,34 @@ class DialogueTest {
         return turn.get(2);
     }
 
+    @Test
+    void casualTermsInUnknownGroupingMustNotHideTheRequestedMetric() {
+        for (String group : List.of("天气", "星期几")) {
+            var turn = ask("上周按" + group + "分组的GMV");
+            assertThat(turn)
+                    .extracting(SessionEvent::type)
+                    .contains("clarification")
+                    .doesNotContain("answer", "dialogue");
+            assertThat(turn.toString()).contains(group);
+            if (group.equals("天气")) {
+                assertThat(turn.get(2).payload().get("question").toString())
+                        .contains("天气")
+                        .doesNotContain("组的");
+            }
+        }
+        dialogue("今天天气怎么样");
+    }
+
+    @Test
+    void keepTheLeadingCharacterOfUnknownDimensions() {
+        var turn = ask("上月每家分支机构的GMV");
+        assertThat(turn)
+                .extracting(SessionEvent::type)
+                .contains("clarification")
+                .doesNotContain("answer");
+        assertThat(turn.get(2).payload().get("question").toString()).contains("分支机构");
+    }
+
     @ParameterizedTest
     @CsvSource({
         "为什么天空是蓝色的, UNKNOWN",

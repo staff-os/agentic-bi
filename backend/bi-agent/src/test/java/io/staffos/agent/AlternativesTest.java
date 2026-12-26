@@ -75,6 +75,10 @@ class AlternativesTest {
     @Test
     void aSplitOnlySomeMetricsHaveOffersASharedSplitAndSeparateQuestions() {
         var advice = advise("上周各渠道的GMV和期末库存");
+        var sid = F.agent.createSession(sam, "跨指标维度澄清").id();
+        var messages = turn(sid, "上周各渠道的GMV和期末库存", AgentService.Ask.PLAIN);
+        assertThat(options(payload(messages, EventType.CLARIFICATION)))
+                .containsExactlyElementsOf(advice.questions());
         assertThat(advice.reason()).isEqualTo("「期末库存」没有「渠道」维度");
         assertThat(advice.questions()).containsExactly("上周按大区的期末库存和GMV", "上周按渠道的GMV", "上周的期末库存");
     }

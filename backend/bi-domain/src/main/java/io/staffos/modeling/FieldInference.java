@@ -172,6 +172,9 @@ public final class FieldInference {
                             : Math.max(sensitivity(col), personal(name) ? 3 : 0);
             boolean suspected = sensitivity >= 2;
             SemanticType role = role(c, col, joinKeys.contains(col), note, lookup != null);
+            if (file) {
+                role = fileRole(role, name);
+            }
             if (suspected && role == SemanticType.DIMENSION) {
                 // Personal data is never something to group by.
                 role = SemanticType.IDENTIFIER;
@@ -414,6 +417,15 @@ public final class FieldInference {
             return SemanticType.MEASURE;
         }
         return SemanticType.DIMENSION;
+    }
+
+    /** 文件列号不含业务含义，数字编码也应允许作为维度筛选，不能相加。 */
+    private static SemanticType fileRole(SemanticType role, String name) {
+        return role == SemanticType.MEASURE
+                        && (FileGrain.identifier(name)
+                                || name.matches(".*(?:编码|代码|状态|类型|级别|等级|标志|类别|年份|月份|季度)$"))
+                ? SemanticType.DIMENSION
+                : role;
     }
 
     public static int fileSensitivity(String label) {
