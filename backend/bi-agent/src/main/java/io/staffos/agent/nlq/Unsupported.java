@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -227,29 +228,38 @@ final class Unsupported {
 
     /** 「目前在租的合同」要算上很早以前签的，默认的近 30 天会漏掉。每天都有快照的汇总表没有这个问题。 */
     private static ParseOutcome.@Nullable Clarify since(Asked a, SemanticModel model, Scope scope) {
-        Matcher now = NOW.matcher(a.plain());
-        // 「当前状态」是字段名，不是时间。
-        if (a.range() != null
-                || a.followUp()
-                || !now.find()
-                || a.hits().stream()
-                        .anyMatch(h ->
-                                h.matchedText().contains(now.group())
-                                        // 「所有渠道」说的是渠道，不是时间。
-                                        || h.kind() == Kind.DIMENSION
-                                                && now.group().matches("所有|全部")
-                                                && a.question()
-                                                        .startsWith(h.matchedText(), now.end()))
-                || !records(a.metrics(), model, scope)) {
+        if (a.range() != null || a.followUp() || !records(a.metrics(), model, scope)) {
+            return null;
+        }
+        // 「所有场站目前有多少订单」里「所有」说的是场站，还要看后面的「目前」。
+        String now =
+                NOW.matcher(a.plain())
+                        .results()
+                        .filter(m -> !named(m, a))
+                        .map(MatchResult::group)
+                        .findFirst()
+                        .orElse(null);
+        if (now == null) {
             return null;
         }
         return new ParseOutcome.Clarify(
-                "「" + now.group() + "」没有说明从什么时候开始统计，不指定时只统计近30天的记录。请选择时间范围：",
+                "「" + now + "」没有说明从什么时候开始统计，不指定时只统计近30天的记录。请选择时间范围：",
                 "replace",
-                now.group(),
+                now,
                 Stream.of("近30天", "今年", "去年以来")
                         .map(x -> new ParseOutcome.Clarify.Option(x, x))
                         .toList());
+    }
+
+    /** 「当前状态」是字段名，「所有渠道」说的是渠道，都不是时间。 */
+    private static boolean named(MatchResult word, Asked a) {
+        boolean every = word.group().matches("所有|全部");
+        return a.hits().stream()
+                .anyMatch(h ->
+                        h.matchedText().contains(word.group())
+                                || every
+                                        && h.kind() == Kind.DIMENSION
+                                        && a.question().startsWith(h.matchedText(), word.end()));
     }
 
     /** 指标取自一行一张单据的表，或者本身就是在数有多少条。 */
