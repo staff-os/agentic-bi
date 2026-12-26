@@ -20,6 +20,7 @@ import { ReportDialog } from './components/monitor/ReportDelivery'
 import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
+import { PageShell } from './components/ui'
 import { BrandMark } from './components/workspace/BrandMark'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
 import { roleSummary } from './lib/accounts'
@@ -874,7 +875,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
         </main>
       )}
       {tab === 'inbox' && (
-        <main className="datasources bi-page-shell mx-auto w-full max-w-[1360px] min-w-0 px-6 py-6">
+        <PageShell className="datasources">
           <InboxView
             key={visit}
             revision={inboxRevision}
@@ -902,7 +903,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
               setOpenMetric(key)
             }}
           />
-        </main>
+        </PageShell>
       )}
     </>
   )

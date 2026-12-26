@@ -24,7 +24,7 @@
 | `dark` | `.dark` | **深海曜石（Executive Midnight）**：Hue 222 深海蓝灰四级微层叠表面 + 柔和天际蓝主色（`#3B82F6`）与降饱和语义色 | `chartTokens('dark')` |
 | `blue-nssa` | `.light` | StaffOS NSSA 企业蓝主题（`#165dff` 品牌蓝 + 冷白淡蓝画布） | `chartTokens('blue-nssa')` |
 
-- 不设全局顶栏，无论处于「我的」还是「企业」空间，都是**左侧可折叠工作栏 + 右侧主区**。独立运行（非 iframe 嵌入）时，侧栏顶部展示品牌标识和「我的 / 企业」切换，中部是「我的导航 + 历史记录」或「企业导航」，底部是「消息」和账户菜单（`AccountMenu`：三主题切换、修改密码、退出登录）。嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时使用同一侧栏，只去掉品牌和账户，避免与门户顶栏重复，主题由门户下发。
+- 不设全局顶栏，无论处于「我的」还是「企业」空间，都是**左侧可折叠工作栏 + 右侧主区**。独立运行（非 iframe 嵌入）时，侧栏顶部展示品牌标识和「我的 / 企业」切换，中部是「我的导航 + 历史记录」或「企业导航」，底部同行显示消息铃铛和账户菜单（`AccountMenu`：三主题切换、修改密码、退出登录）。嵌入 StaffOS 门户（`isEmbeddedInPortal()` 或 `PORTAL_INIT.hideChrome = true`）时使用同一侧栏，只去掉品牌和账户，避免与门户顶栏重复，主题由门户下发。铃铛位于账户右侧，收起侧栏后移到账户上方。未读时显示小圆点，按钮标题与可访问名称包含未读数。
 - `Chart.tsx` 通过 `MutationObserver` 监听 `html[data-theme]` 与 `class` 变化，实时切换图表调色板、坐标轴、虚线网格和悬浮 Tooltip 质感。
 
 ## 3. 公共 UI 原语（`src/components/ui/`）

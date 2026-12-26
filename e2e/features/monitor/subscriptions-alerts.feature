@@ -1,4 +1,4 @@
-@core
+@core @messages
 Feature: Subscriptions, alerts and messages
   Analysts subscribe colleagues to a dashboard and set alerts on metrics. Every scheduled message
   is computed with each recipient's own data permissions, arrives in the message center, and an
@@ -19,10 +19,12 @@ Feature: Subscriptions, alerts and messages
     And I run "E2E 周报订阅" now
     Then I should be told "「E2E 周报订阅」发送完成：已发送 2 人"
     When I open the messages
-    Then the message "【订阅】E2E 周报订阅" should show "华东" but not "华南"
+    Then I can expand the table "各大区GMV" in the message "【订阅】E2E 周报订阅"
+    And the message "【订阅】E2E 周报订阅" should show "华东" but not "华南"
     Given I am signed in as "bob"
     When I open the messages
-    Then the message "【订阅】E2E 周报订阅" should show "华南" but not "华东"
+    Then I can expand the table "各大区GMV" in the message "【订阅】E2E 周报订阅"
+    And the message "【订阅】E2E 周报订阅" should show "华南" but not "华东"
 
   @attribution-alert
   Scenario: An alert finds a drop and leads to an analysis of why

@@ -41,7 +41,7 @@
   ```
   同时 CI 运行 `codespell`（白名单见 `config/lint/.codespell.ignorewords`，忽略路径见 `config/lint/.codespell.skip`）、`scripts/no-new-violations.mjs` 与 `gitleaks`。
 - **镜像发布与部署**：修改 `.github/workflows/publish-images.yml`、`Dockerfile` 或部署 Compose 时，检查 Actions 语法、Compose 变量展开及前后端版本一致性；保留独立体验 `web` 与平台部署 `web-platform` 的 Nginx 配置区别。运行环境与验证边界见 [镜像发布说明](docs/design/container-publishing.md)。
-- 修改消息中心、告警或订阅手动运行时回归 `@inbox-race` 及订阅告警无障碍场景。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
+- 修改消息中心、告警或订阅手动运行时回归 `@messages`（含 `@inbox-race` 及订阅告警无障碍场景）。仅展开明细不标记已读，按收件人核对展开后的表格。保持正常点击速度，覆盖先打开消息列表和旧筛选结果晚返回两种顺序。
 - 修改告警条件或异常波动判断时回归 AlertConditionsTest、MonitorCodecTest、SeriesAnalyticsTest、MonitorApiTest、monitor.test.ts 和 `@alert-conditions`。单条件规则的存储格式不得改变，异常判断只能复用 SeriesAnalytics。告警的自动分析另跑 AlertAnalysisTest、AgentServiceTest 和 `@alert-analysis`：以收件人权限运行，审查未通过不得附结论，业务事件只能写「同期发生，待核实」，分析失败不得影响告警发送。修改异常跟踪时另跑 AlertIncidentTest 和 AlertReplayTest：没有数据或无法判断不算恢复，收件人只能处理自己的异常。
 - **文档同步**：每次新增、修改或重构功能/设计系统后，同步核查并更新 `DESIGN.md`、`AGENTS.md`、`docs/design/` 及 `README.md`，避免文档与代码漂移。
 

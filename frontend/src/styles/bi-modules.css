@@ -2376,6 +2376,20 @@
     font-size: 0.75rem;
   }
 
+  /* 消息表格按内容确定宽度，宽表只在明细区内滚动。 */
+  .bi-inbox-table {
+    width: fit-content;
+    min-width: min(100%, 20rem);
+    max-width: 100%;
+    box-shadow: none;
+  }
+
+  .bi-inbox-table > table.grid.compact {
+    min-width: 100%;
+    width: 100%;
+    white-space: nowrap;
+  }
+
   .monitor-dialog input.short {
     width: 6.5rem;
   }

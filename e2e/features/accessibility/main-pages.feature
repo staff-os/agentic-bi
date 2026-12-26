@@ -116,6 +116,7 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the widget dialog
     Then the page should have no "AA" accessibility violations
 
+  @messages
   Scenario: Subscriptions and alerts, the alert dialog and the messages
     Given "sam" has shared a dashboard "无障碍订阅" filtered by "channel" with the widgets:
       | title  | question |

@@ -115,6 +115,7 @@ export function Sidebar({
 }) {
   const [searching, setSearching] = useState('')
   const wanted = searching.trim()
+  const inboxLabel = unread > 0 ? `消息，${unread} 条未读` : '消息'
   // Results keep the text they answer, so an older answer is never shown for newer text.
   const [found, setFound] = useState<{ text: string; hits: SessionHit[]; error?: string } | null>(
     null,
@@ -413,34 +414,26 @@ export function Sidebar({
         </>
       )}
 
-      <div className="mt-auto flex w-full shrink-0 flex-col gap-0.5 border-t border-separator pt-2">
+      <div
+        className={`mt-auto flex w-full shrink-0 items-center gap-1 border-t border-separator pt-2 ${collapsed ? 'flex-col-reverse' : 'justify-end'}`}
+      >
+        {account && <AccountMenu {...account} collapsed={collapsed} />}
         <button
           type="button"
           aria-current={page === 'inbox' ? 'page' : undefined}
-          aria-label={unread > 0 ? `消息，${unread} 条未读` : '消息'}
-          title={collapsed ? '消息' : undefined}
+          aria-label={inboxLabel}
+          title={inboxLabel}
           onClick={() => onNavigate('inbox')}
-          className={`inbox-button relative flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-2.5 py-2 text-left text-[13px] transition-[color,border-color,box-shadow] duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
-            collapsed ? 'justify-center px-0' : ''
-          } ${
-            page === 'inbox'
-              ? 'bg-surface font-semibold text-foreground shadow-2xs'
-              : 'bg-transparent font-medium text-muted hover:bg-surface/70 hover:text-foreground'
-          }`}
+          className={`inbox-button relative inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 p-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${page === 'inbox' ? 'bg-surface text-foreground' : 'bg-transparent text-muted hover:bg-surface/70 hover:text-foreground'}`}
         >
-          <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {!collapsed && <span className="label flex-1 text-current">消息</span>}
+          <Bell className="size-4" aria-hidden="true" />
           {unread > 0 && (
             <span
-              className={`count bi-num inline-flex min-w-5 items-center justify-center rounded-full bg-danger px-1.5 py-0.5 text-[10px] leading-none font-semibold text-danger-foreground ${
-                collapsed ? 'absolute top-0.5 right-0' : ''
-              }`}
-            >
-              {unread > 99 ? '99+' : unread}
-            </span>
+              aria-hidden="true"
+              className="count absolute top-2 right-2 size-1.5 rounded-full bg-(--bi-teal)"
+            />
           )}
         </button>
-        {account && <AccountMenu {...account} collapsed={collapsed} />}
       </div>
     </aside>
   )

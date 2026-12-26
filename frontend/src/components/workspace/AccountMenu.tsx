@@ -66,14 +66,14 @@ export function AccountMenu({
   )
 
   return (
-    <div ref={wrap} className="account-menu relative w-full">
+    <div ref={wrap} className="account-menu relative w-full min-w-0">
       <button
         ref={trigger}
         type="button"
         // Expanded, the button is named by its own text, so what is read matches what is shown.
         aria-label={collapsed ? `账户：${name}` : undefined}
         aria-expanded={open}
-        title={collapsed ? name : undefined}
+        title={role ? `${name}，${role}` : name}
         onClick={() => setOpen((o) => !o)}
         className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent py-1.5 text-left text-foreground transition-colors hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
           collapsed ? 'justify-center px-0' : 'px-2'

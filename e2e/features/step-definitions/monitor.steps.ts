@@ -321,6 +321,25 @@ Then('I should see the message {string}', async function (this: BiWorld, title: 
 })
 
 Then(
+  'I can expand the table {string} in the message {string}',
+  async function (this: BiWorld, name: string, title: string) {
+    const notice = message(this, title)
+    const table = notice.getByRole('table', { name, exact: true })
+    const toggle = notice.locator('button[aria-expanded]')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(table).toBeHidden()
+    await toggle.press('Enter')
+    await expect(table).toBeVisible()
+    await expect(notice.getByLabel('未读', { exact: true })).toBeVisible()
+    await toggle.press('Space')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(table).toBeHidden()
+    await toggle.click()
+    await expect(table).toBeVisible()
+  },
+)
+
+Then(
   'the message {string} should show {string} but not {string}',
   async function (this: BiWorld, title: string, shown: string, hidden: string) {
     const m = this.page.getByRole('article', { name: new RegExp(`^${title}`) }).first()
