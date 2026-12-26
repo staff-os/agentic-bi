@@ -447,6 +447,10 @@ final class MetricIdeas {
 
     /** 同类计量词互相冲突也要停下，不能用外层括号覆盖原字段标注的单位。 */
     private static boolean compatible(Kind type, String title, String unit) {
+        // 同一个“分”在评分中是分值，在时长中才表示分钟。
+        if (type == Kind.SCORE && unit.equals("分")) {
+            return !title.endsWith("年龄");
+        }
         if (unit.matches("[%％‰]") || unit.matches(".*元|港币") != (type == Kind.MONEY)) {
             return false;
         }

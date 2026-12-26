@@ -367,7 +367,8 @@ record SpokenCalculations(
         queries.compile(combined, model, scope);
         var hints = new ArrayList<>(parsed.frame().understood());
         hints.add("合计：" + sum.name());
-        return new ParseOutcome.Understood(combined, parsed.frame().withUnderstood(hints), "rule");
+        return new ParseOutcome.Understood(
+                combined, QuestionFrame.fromQuery(combined, hints), "rule");
     }
 
     private ParseOutcome.Understood query(

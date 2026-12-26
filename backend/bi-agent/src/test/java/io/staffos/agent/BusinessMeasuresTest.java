@@ -72,7 +72,7 @@ class BusinessMeasuresTest {
                         null,
                         List.of(),
                         "dt",
-                        Additivity.ADDITIVE,
+                        op == AggFunction.AVG ? Additivity.NON_ADDITIVE : Additivity.ADDITIVE,
                         "",
                         null,
                         null,
@@ -85,6 +85,31 @@ class BusinessMeasuresTest {
     private static ParseOutcome.Understood parse(String text) {
         return SpokenQuery.read(
                 text, MODEL, MODEL.dataset("ds_trade").orElseThrow(), USER, F.queries);
+    }
+
+    @Test
+    void aDateFollowUpKeepsTheOtherMeasureAlongsideAPublishedAverage() {
+        var builder = MODEL.toBuilder();
+        add(builder, "average_passed", "平均合格箱数", "箱", "pay_user_cnt", AggFunction.AVG);
+        var model = builder.build();
+        var ds = model.dataset("ds_trade").orElseThrow();
+        for (var text : List.of("上周平均合格箱数和检验箱数合计", "上周检验箱数合计和平均合格箱数")) {
+            var first = SpokenQuery.read(text, model, ds, USER, F.queries);
+            assertThat(first).as(text).isNotNull();
+            assertThat(first.query().metrics()).hasSize(2).allMatch(m -> m.projection() == null);
+            var saved = io.staffos.agent.nlq.QuestionFrame.fromMap(first.frame().toMap());
+            var next =
+                    (ParseOutcome.Understood)
+                            F.rules.parse(
+                                    "那上月呢",
+                                    model,
+                                    USER,
+                                    new io.staffos.agent.nlq.Turn(saved, null));
+            assertThat(next.query().time().range().relative()).isEqualTo("last_month");
+            assertThat(next.query().metrics()).isEqualTo(first.query().metrics());
+            assertThat(next.frame().metrics())
+                    .containsExactlyInAnyOrder("average_passed", "tested");
+        }
     }
 
     @Test

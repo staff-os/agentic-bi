@@ -300,6 +300,30 @@ class AutoModelerTest {
     }
 
     @Test
+    void pointsAndMinutesDependOnTheMeasureKind() {
+        db.execute(
+                "CREATE TABLE feedback_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                        + " rating INT, elapsed INT, incompatible_score INT, wrong_time INT)");
+        db.execute("COMMENT ON COLUMN feedback_log.ticket_id IS '反馈单编号'");
+        db.execute("COMMENT ON COLUMN feedback_log.rating IS '服务评分（分）'");
+        db.execute("COMMENT ON COLUMN feedback_log.elapsed IS '办理耗时（分）'");
+        db.execute("COMMENT ON COLUMN feedback_log.incompatible_score IS '审核评分（分钟）'");
+        db.execute("COMMENT ON COLUMN feedback_log.wrong_time IS '处理秒数（分）'");
+        var suggestions = plan(create("feedback_log")).metrics();
+        assertThat(suggestions)
+                .filteredOn(m -> m.name().contains("服务评分"))
+                .singleElement()
+                .satisfies(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.unit()).isEqualTo("分");
+                });
+        assertThat(suggestions).anyMatch(m -> m.name().equals("办理耗时") && m.unit().equals("分"));
+        assertThat(suggestions)
+                .noneMatch(m -> m.name().contains("审核评分") || m.name().contains("处理秒数"));
+    }
+
+    @Test
     void physicalPrimaryKeyAndDeclaredUnitsProvideReusableEvidence() {
         db.execute(
                 "CREATE TABLE dispatch_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
