@@ -45,8 +45,8 @@ import tools.jackson.databind.json.JsonMapper;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:tabular;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class TabularQuestionTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:tabular;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class TabularQuestionTest extends IsolatedApiTestSupport {
     @Autowired DataSourceService sources;
     @Autowired ModelingService modeling;
     @Autowired AgentService agent;

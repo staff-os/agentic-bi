@@ -27,8 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 通过接口配置口径生效日期和分段底表，再取数核对。今天是 2026-12-15，流量归档表到 2026-08-16 为止。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:dateSwitch;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class DateSwitchApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:dateSwitch;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class DateSwitchApiTest extends IsolatedApiTestSupport {
     private static final LocalDate CUT = LocalDate.of(2026, 8, 17);
 
     @Autowired JsonMapper mapper;

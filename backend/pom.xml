@@ -44,6 +44,10 @@
     <checkstyle.version>14.5.0</checkstyle.version>
     <spotbugs-plugin.version>4.10.5.0</spotbugs-plugin.version>
     <jacoco.version>0.8.16</jacoco.version>
+    <!-- 短生命周期的检查进程只做一级即时编译，减少每个模块重复预热的开销。 -->
+    <spotbugs.jvmArgs>-XX:TieredStopAtLevel=1</spotbugs.jvmArgs>
+    <test.jvmArgs>-XX:TieredStopAtLevel=1</test.jvmArgs>
+    <argLine/>
     <!-- Per-module line coverage floor; modules raise it in their own pom. -->
     <jacoco.line.minimum>0.70</jacoco.line.minimum>
     <!-- Quality gates run by default; -Dquality.skip=true only for quick local loops. -->
@@ -128,6 +132,8 @@
           <configuration>
             <!-- Integration tests that need Docker (Testcontainers) are tagged and run in CI only. -->
             <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+            <!-- 等 JaCoCo 写入探针参数后再展开。 -->
+            <argLine>@{argLine} ${test.jvmArgs}</argLine>
           </configuration>
         </plugin>
         <plugin>
@@ -273,6 +279,12 @@
             <goals>
               <goal>prepare-agent</goal>
             </goals>
+            <configuration>
+              <!-- 仅给项目类加探针，报告和门槛仍检查各模块的全部生产类。 -->
+              <includes>
+                <include>io.staffos.*</include>
+              </includes>
+            </configuration>
           </execution>
           <execution>
             <id>report</id>

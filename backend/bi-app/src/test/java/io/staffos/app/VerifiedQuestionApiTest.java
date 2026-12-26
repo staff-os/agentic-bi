@@ -28,8 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 在独立元数据库中验证跨实例发布，避免口径变更影响其他测试的指标顺序。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:verifiedQuestion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class VerifiedQuestionApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:verifiedQuestion;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class VerifiedQuestionApiTest extends IsolatedApiTestSupport {
     private static final String ASKED = "上周订单数分布";
     private static final String CORRECTED = "上周各省份的订单数";
     private static final String VERIFIED = "/api/v1/questions/verified";

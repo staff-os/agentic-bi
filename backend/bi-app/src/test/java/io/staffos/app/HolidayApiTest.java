@@ -24,8 +24,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** 节假日安排只由本租户管理员维护，保存后马上用于取数。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:holidays;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class HolidayApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:holidays;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class HolidayApiTest extends IsolatedApiTestSupport {
     private static final String BASE = "/api/v1/holidays";
     private static final String QUERY =
             "{'version':'semq/v1','metrics':['gmv'],'time':{'range':{'start':'2026-10-01',"

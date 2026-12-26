@@ -27,8 +27,8 @@ import tools.jackson.databind.node.ObjectNode;
 /** 两份文件都有「押金金额」。没有指定数据集时，按租户的模式选用、反问或只统计。 */
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:datasetChoice;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class DatasetChoiceApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:datasetChoice;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class DatasetChoiceApiTest extends IsolatedApiTestSupport {
     private static final String MODE = "/api/v1/semantic/dataset-choice";
 
     @Autowired JsonMapper mapper;

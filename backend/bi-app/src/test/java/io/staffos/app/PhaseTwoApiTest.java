@@ -25,8 +25,8 @@ import org.springframework.test.context.TestPropertySource;
 
 @TestPropertySource(
         properties =
-                "spring.datasource.url=jdbc:h2:mem:secondPhase;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1")
-class PhaseTwoApiTest extends ApiTestSupport {
+                "spring.datasource.url=jdbc:h2:mem:secondPhase;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+class PhaseTwoApiTest extends IsolatedApiTestSupport {
     @Autowired MetricGovernance governance;
     @Autowired UserDirectory directory;
     @Autowired Clock clock;

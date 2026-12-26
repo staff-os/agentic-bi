@@ -51,11 +51,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
@@ -67,10 +72,11 @@ import tools.jackson.databind.json.JsonMapper;
  * only measured, because its answers may vary. The report goes to {@code target/question-eval}.
  */
 @SpringBootTest
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @ActiveProfiles({"dev", "test"})
 @TestPropertySource(
         properties = {
-            "spring.datasource.url=jdbc:h2:mem:questionEval;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1",
+            "spring.datasource.url=jdbc:h2:mem:questionEval;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
             "bi.hints.mode=SHADOW",
             "BI_PGVECTOR_ENABLED=false",
             "BI_NEO4J_URL="
@@ -264,11 +270,18 @@ class QuestionEvaluationTest {
         assertThat(time.today()).as("题集按这一天标注").isEqualTo(LocalDate.of(2026, 12, 15));
         AgentService sameName = withSharedNames(selected);
         Scorer scorer = new Scorer(time);
-        List<Row> rows = new ArrayList<>();
-        for (Question q : Question.load()) {
-            rows.add(ask(q, "same_name".equals(q.model()) ? sameName : service, modelId, scorer));
-        }
-        report(reportId, name, rows);
+        int workers = modelId.equals("rules") ? localWorkers() : 1;
+        List<Row> rows =
+                evaluate(
+                        Question.load(),
+                        workers,
+                        q ->
+                                ask(
+                                        q,
+                                        "same_name".equals(q.model()) ? sameName : service,
+                                        modelId,
+                                        scorer));
+        report(reportId, name, rows, workers);
         var model = semantics.current();
         List<EvaluationDiagnosis.QuestionDiagnosis> diagnoses =
                 rows.stream()
@@ -287,6 +300,29 @@ class QuestionEvaluationTest {
                         diagnoses);
         EvaluationDiagnosis.writeReports(snapshot, json);
         return rows;
+    }
+
+    // 外部向量服务保持原有请求节奏，规则题最多同时占用四个会话。
+    private static int localWorkers() {
+        return System.getenv("BI_EVAL_BGE_PORT") == null
+                ? Math.clamp(Integer.getInteger("bi.eval.workers", 4), 1, 4)
+                : 1;
+    }
+
+    /** 题内追问和点选顺序不变。等待整轮结束并按题库顺序取回，之后才能切换租户配置。 */
+    private static <T, R> List<R> evaluate(List<T> cases, int workers, Function<T, R> run)
+            throws Exception {
+        if (workers == 1) {
+            return cases.stream().map(run).toList();
+        }
+        var tasks = cases.stream().<Callable<R>>map(item -> () -> run.apply(item)).toList();
+        List<R> results = new ArrayList<>(cases.size());
+        try (var pool = Executors.newFixedThreadPool(workers)) {
+            for (var result : pool.invokeAll(tasks)) {
+                results.add(result.get());
+            }
+        }
+        return results;
     }
 
     private Row ask(Question q, AgentService service, String modelId, Scorer scorer) {
@@ -324,7 +360,7 @@ class QuestionEvaluationTest {
     }
 
     /** A steward of another tenant, whose administrator has imported 2025 and 2026. */
-    private Scope withHolidays() {
+    private synchronized Scope withHolidays() {
         Scope s = DemoModel.steward("eval-calendar");
         Scope other =
                 new Scope(
@@ -625,15 +661,20 @@ class QuestionEvaluationTest {
                                             sessions,
                                             clock))
                             .toList();
-            List<HintReport.Row> paired = new ArrayList<>();
-            for (var g : groups) {
-                var scores = new HintCases.Score[variants.size()];
-                for (int j = 0; j < variants.size(); j++) {
-                    int i = (paired.size() + j) % variants.size();
-                    scores[i] = exercise(g, services.get(i));
-                }
-                paired.add(new HintReport.Row(g, scores[0], scores[1], scores[2], scores[3]));
-            }
+            var paired =
+                    evaluate(
+                            IntStream.range(0, groups.size()).boxed().toList(),
+                            localWorkers(),
+                            index -> {
+                                var g = groups.get(index);
+                                var scores = new HintCases.Score[variants.size()];
+                                for (int j = 0; j < variants.size(); j++) {
+                                    int i = (index + j) % variants.size();
+                                    scores[i] = exercise(g, services.get(i));
+                                }
+                                return new HintReport.Row(
+                                        g, scores[0], scores[1], scores[2], scores[3]);
+                            });
             var cost = bench(variants, groups);
             HintReport.write(
                     paired, cost, Hashing.sha256(json.writeValueAsString(settings.entries())));
@@ -689,12 +730,11 @@ class QuestionEvaluationTest {
             Map<String, AgentService> services = new LinkedHashMap<>();
             variants.forEach((name, d) -> services.put(name, service(d)));
             Map<String, List<GraphCases.Score>> scores = new LinkedHashMap<>();
+            var cases = GraphCases.load();
             for (var entry : services.entrySet()) {
-                List<GraphCases.Score> rows = new ArrayList<>();
-                for (var q : GraphCases.load()) {
-                    rows.add(exercise(q, entry.getValue()));
-                }
-                scores.put(entry.getKey(), rows);
+                scores.put(
+                        entry.getKey(),
+                        evaluate(cases, localWorkers(), q -> exercise(q, entry.getValue())));
             }
             GraphCases.write(scores, graphCost(variants));
             assertThat(meters.find("bi.graph.assist.failures").counters()).isEmpty();
@@ -743,14 +783,24 @@ class QuestionEvaluationTest {
                     .as(at)
                     .isNotEqualTo(Scorer.Outcome.WRONG_ANSWER);
         }
-        List<String> worse = new ArrayList<>();
-        for (var g : HintCases.load()) {
-            var before = exercise(g, services.get(name));
-            var after = exercise(g, services.get(with));
-            if (regresses(after, before)) {
-                worse.add(g.id() + "：" + before.detail() + " → " + after.detail());
-            }
-        }
+        var worse =
+                evaluate(
+                                HintCases.load(),
+                                localWorkers(),
+                                g -> {
+                                    var before = exercise(g, services.get(name));
+                                    var after = exercise(g, services.get(with));
+                                    return regresses(after, before)
+                                            ? g.id()
+                                                    + "："
+                                                    + before.detail()
+                                                    + " → "
+                                                    + after.detail()
+                                            : "";
+                                })
+                        .stream()
+                        .filter(detail -> !detail.isEmpty())
+                        .toList();
         assertThat(worse).as(with).isEmpty();
     }
 
@@ -953,7 +1003,8 @@ class QuestionEvaluationTest {
 
     // ------------------------------------------------------------------ report
 
-    private static void report(String id, String name, List<Row> rows) throws java.io.IOException {
+    private static void report(String id, String name, List<Row> rows, int workers)
+            throws java.io.IOException {
         StringBuilder out = new StringBuilder("# 问数评测：" + name + "\n\n");
         long wrong =
                 rows.stream()
@@ -973,6 +1024,7 @@ class QuestionEvaluationTest {
         out.append("\n- 前 3 候选命中率 ")
                 .append(rate(ranked.stream().filter(Row::top3).count(), ranked.size()));
         out.append("\n- 正确拒答率 ").append(rate(correct(refusals), refusals.size()));
+        out.append("\n- 评测线程数 ").append(workers);
         out.append("\n- 耗时 P50 ").append(ms.get(ms.size() / 2)).append(" ms，P95 ");
         out.append(ms.get((int) Math.ceil(ms.size() * 0.95) - 1)).append(" ms\n");
         Map<String, List<Row>> groups = new LinkedHashMap<>();
