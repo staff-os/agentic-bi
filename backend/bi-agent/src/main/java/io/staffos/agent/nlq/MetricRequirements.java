@@ -28,9 +28,14 @@ final class MetricRequirements {
         UNKNOWN
     }
 
+    // 与记录计数共用常见量词。保留句尾单字单位，避免清理口语词时丢掉。
+    private static final String CLASSIFIERS = "张条份台起家辆场例宗趟票批通册本套箱袋包只把支间项名";
     private static final Pattern MEASURE =
             Pattern.compile(
                     "总金额|金额|总额|件数|单数|笔数|人数|人次|次数|数量|总数|总量|"
+                            + "(?:有|是)?(?:多少|几)\\s*["
+                            + CLASSIFIERS
+                            + "](?=[？?，,。！!呢啊吗呀\\s]|$)|"
                             + "(?:来自|涉及|折合|值|有|是)?(?:多少|几)(?:块?钱|元|件|单|笔|个?人|位|次)|"
                             + "(?<=\\s)[额量率]");
     private static final Pattern FIGURE =
@@ -150,7 +155,8 @@ final class MetricRequirements {
                             : listed
                                     ? List.of(named.get(i).metric())
                                     : targets(named, inherited, word.at());
-            if (targets.isEmpty() || targets.stream().anyMatch(m -> !matches(m, requested))) {
+            if (targets.isEmpty()
+                    || targets.stream().anyMatch(m -> !matches(m, requested, word.text()))) {
                 missing.add(
                         new Word(
                                 word.at(),
@@ -253,6 +259,17 @@ final class MetricRequirements {
                                 .matcher(m.name() + " " + String.join(" ", m.synonyms()))
                                 .find())
                 .orElse(false);
+    }
+
+    private static boolean matches(Metric metric, Kind requested, String wording) {
+        char unit = wording.charAt(wording.length() - 1);
+        if (CLASSIFIERS.indexOf(unit) < 0) {
+            return matches(metric, requested);
+        }
+        String actual = metric.unit().strip().replaceFirst("^[十百千万亿]+", "");
+        return actual.equals(String.valueOf(unit))
+                || unit == '名' && kind(metric) == Kind.PEOPLE
+                || unit == '张' && kind(metric) == Kind.ORDERS;
     }
 
     private static boolean matches(Metric metric, Kind requested) {

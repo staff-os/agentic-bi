@@ -207,7 +207,7 @@ export interface LoginResult {
   mustChangePassword: boolean
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return send<T>(path, init, auth.token())
 }
 
@@ -249,6 +249,22 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
 
 const modelPath = '/api/v1/models'
 export const api = {
+  previewReuse: (
+    source: { sessionId: string; seq: number },
+    action: 'CREATE_ALERT' | 'ADD_WIDGET',
+    candidate: AlertSpec | Widget,
+  ) =>
+    call<{ decision: string; reasons: string[]; previewId: string | null }>(
+      '/api/v1/reuse/preview',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          source: { type: 'ANSWER', sessionId: source.sessionId, seq: source.seq },
+          action,
+          candidate,
+        }),
+      },
+    ),
   releases: releaseApi(call),
   business: businessApi(call),
   reconciliation: reconciliationApi(call),
@@ -661,10 +677,11 @@ function monitorApi() {
     recipients: () => call<Recipient[]>(`${base}/recipients`),
     list: (kind?: ItemKind) => call<MonitorItemView[]>(`${base}/items${query({ kind })}`),
     get: (id: string) => call<MonitorItemView>(item(id)),
-    create: (name: string, spec: MonitorSpec) =>
-      post<MonitorItemView>(`${base}/${spec.type === 'alert' ? 'alerts' : 'subscriptions'}`, {
-        name,
-        spec,
+    create: (name: string, spec: MonitorSpec, previewId?: string) =>
+      call<MonitorItemView>(`${base}/${spec.type === 'alert' ? 'alerts' : 'subscriptions'}`, {
+        method: 'POST',
+        body: JSON.stringify({ name, spec }),
+        headers: previewId ? { 'X-BI-Reuse-Preview': previewId } : undefined,
       }),
     update: (id: string, version: number, name: string, spec: MonitorSpec) =>
       call<MonitorItemView>(`${item(id)}?version=${version}`, {
@@ -682,7 +699,12 @@ function monitorApi() {
     retry: (id: string, mailId: number) =>
       post<undefined>(item(id) + '/mail/' + String(mailId) + '/retry'),
     runs: (id: string) => call<MonitorRun[]>(`${item(id)}/runs`),
-    tryAlert: (spec: AlertSpec) => post<Trial>(`${base}/alerts/try`, spec),
+    tryAlert: (spec: AlertSpec, previewId?: string) =>
+      call<Trial>(`${base}/alerts/try`, {
+        method: 'POST',
+        body: JSON.stringify(spec),
+        headers: previewId ? { 'X-BI-Reuse-Preview': previewId } : undefined,
+      }),
     incidents: () => call<Incident[]>(`${base}/incidents`),
     handleIncident: (id: string, handling: Handling, note: string | null) =>
       call<undefined>(`${base}/incidents/${encodeURIComponent(id)}`, {
@@ -1096,7 +1118,12 @@ function dashboardApi() {
         method: 'PUT',
         body: JSON.stringify({ visibility }),
       }),
-    addWidget: (id: string, widget: Widget) => post<DashboardView>(`${one(id)}/widgets`, widget),
+    addWidget: (id: string, widget: Widget, previewId?: string) =>
+      call<DashboardView>(`${one(id)}/widgets`, {
+        method: 'POST',
+        body: JSON.stringify(widget),
+        headers: previewId ? { 'X-BI-Reuse-Preview': previewId } : undefined,
+      }),
     data: (id: string, widget: string, state: Record<string, unknown>) =>
       post<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, state),
     versions: (id: string) => call<VersionSummary[]>(`${one(id)}/versions`),

@@ -42,6 +42,10 @@ springdoc:
     path: /v3/api-docs
 
 bi:
+  goals:
+    reconciliation-required: ${BI_GOALS_RECONCILIATION_REQUIRED:false}
+    enabled: ${BI_GOALS_ENABLED:false}
+    progress-enabled: ${BI_GOALS_PROGRESS_ENABLED:false}
   security:
     jwt-secret: ${BI_JWT_SECRET:}
     issuer-uri: ${BI_OIDC_ISSUER:}

@@ -37,6 +37,21 @@ public class DashboardService implements DependentAssetProvider {
     static final String ANALYST = "analyst";
     private static final String ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
+    private java.util.function.BiConsumer<Scope, String> goalAccess =
+            (s, id) -> {
+                throw DashboardRules.invalid("widget", "目标进度不可用");
+            };
+
+    public void goalAccess(java.util.function.BiConsumer<Scope, String> guard) {
+        goalAccess = guard;
+    }
+
+    private void checkGoal(Widget w, Scope scope) {
+        if (w.goal()) {
+            goalAccess.accept(scope, java.util.Objects.requireNonNull(w.goalRef()));
+        }
+    }
+
     private final DashboardStore store;
     private final SemanticRepository semantics;
     private final QueryService queries;
@@ -352,6 +367,7 @@ public class DashboardService implements DependentAssetProvider {
         DashboardRecord r = historical(s, id);
         checkVersion(r, version);
         DashboardSpec content = version(id, number).content();
+        content.widgets().forEach(w -> checkGoal(w, s));
         return write(r.withDraft(content, s.userId(), clock.instant()));
     }
 
@@ -505,8 +521,10 @@ public class DashboardService implements DependentAssetProvider {
         DashboardRules.validate(spec, model);
         List<Widget> widgets = new ArrayList<>();
         for (Widget w : spec.widgets()) {
+            checkGoal(w, s);
             Widget n = DashboardRules.normalize(w, model);
             Optional<Widget> before = previous == null ? Optional.empty() : previous.widget(w.id());
+            before.ifPresent(old -> DashboardRules.protectExisting(old, w));
             boolean unchanged =
                     before.isPresent() && java.util.Objects.equals(before.get().query(), n.query());
             if (n.query() != null && !unchanged) {
@@ -638,6 +656,9 @@ public class DashboardService implements DependentAssetProvider {
         FilterState plain =
                 new FilterState(
                         state.time(), state.dimensions(), state.linkage(), false, state.draft());
+        if (spec.widgets().stream().anyMatch(Widget::goal)) {
+            throw DashboardRules.invalid("widgets", "含经营目标的看板暂不支持整板导出");
+        }
         List<DashboardExport.Part> parts = new ArrayList<>();
         int failed = 0;
         for (Widget w : spec.widgets()) {
@@ -674,6 +695,9 @@ public class DashboardService implements DependentAssetProvider {
 
     private WidgetData run(DashboardSpec spec, Widget w, FilterState state, Scope s) {
         SemanticModel model = semantics.current(s);
+        if (w.goal()) {
+            throw DashboardRules.invalid("widget", "请使用经营目标进度接口");
+        }
         if (w.query() == null) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "文本组件没有数据");
         }

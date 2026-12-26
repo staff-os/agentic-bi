@@ -93,6 +93,22 @@ public final class AgentService {
     }
 
     /** The intent router is built from the skill registry's meta skill. */
+    @FunctionalInterface
+    public interface GoalResponder {
+        boolean answer(
+                String session,
+                String message,
+                Scope scope,
+                List<String> datasets,
+                SessionEventStore events);
+    }
+
+    private volatile GoalResponder goals = (session, text, who, keys, store) -> false;
+
+    public void goals(GoalResponder handler) {
+        this.goals = handler;
+    }
+
     private volatile RelationAdvice relations = (scope, datasets, question) -> "";
 
     private final DatasetPicker picker;
@@ -227,27 +243,23 @@ public final class AgentService {
     private void ask(String sessionId, String message, Scope scope, Ask how, boolean preview) {
         session(sessionId, scope);
         Turn.Choice choice = how.choice();
-        Map<String, Object> said = new LinkedHashMap<>();
-        said.put("text", message);
-        if (!how.modelId().isBlank()) {
-            said.put("modelId", how.modelId());
-        }
-        if (how.fresh()) {
-            said.put("fresh", true);
-        }
-        if (choice != null) {
-            said.put("choice", choice.label());
-        }
-        List<Map<String, String>> limited = limitedTo(how.datasets(), scope);
-        if (!limited.isEmpty()) {
-            said.put("datasets", limited);
-        }
-        SessionEvent user = events.append(sessionId, EventType.USER_MESSAGE, said);
+        SessionEvent user =
+                dialogue.userMessage(sessionId, message, how, limitedTo(how.datasets(), scope));
         try {
             String text =
                     choice != null && !"value".equals(choice.kind())
                             ? Turn.rewrite(message, choice)
                             : message;
+            if (!preview
+                    && choice == null
+                    && goals.answer(sessionId, text, scope, how.datasets(), events)) {
+                return;
+            }
+            if (!preview
+                    && new ProjectionTurn(events, queries, semantics, answers)
+                            .handle(user, text, scope, how)) {
+                return;
+            }
             var result = dialogue.handle(sessionId, text, scope, how);
             if (result.intent() == Intent.QUERY) {
                 answer(
@@ -382,6 +394,7 @@ public final class AgentService {
             SemanticModel model,
             SemanticModel limited) {
         String sessionId = user.sessionId();
+        outcome = DatasetPicker.confirmGrain(message, outcome);
         if (outcome instanceof ParseOutcome.Clarify c) {
             if (c.reason() != null) {
                 unclear.accept(c.reason());

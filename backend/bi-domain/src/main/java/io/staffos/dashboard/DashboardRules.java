@@ -39,7 +39,7 @@ public final class DashboardRules {
     /** Published versions kept per dashboard, the current one included. */
     public static final int MAX_VERSIONS = 30;
 
-    static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, PIVOT, TEXT);
+    static final Set<String> KINDS = Set.of(KPI, LINE, BAR, TABLE, PIVOT, TEXT, "goalProgress");
     static final Set<Integer> WIDTHS = Set.of(3, 4, 6, 8, 12);
     static final Set<String> HEIGHTS = Set.of("S", "M", "L");
     static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter");
@@ -137,6 +137,11 @@ public final class DashboardRules {
             throw invalid(field, "组件标题最多 " + MAX_TITLE + " 个字");
         }
         validateLayout(w.layout(), field);
+        if (w.goal()) {
+            validateGoal(w, field);
+            return;
+        }
+        require(w.goalRef() == null, field, "普通组件不能携带目标引用");
         WidgetCalculations.validate(w, field);
         WidgetPivots.validate(w, field);
         DashboardSpec.Jump jump = w.jump();
@@ -161,7 +166,9 @@ public final class DashboardRules {
         if (time == null || time.range() == null) {
             throw invalid(field, "请选择时间范围");
         }
-        checkRange(time.range(), field);
+        if (!time.allRecords()) {
+            checkRange(time.range(), field);
+        }
         for (String c : time.compare()) {
             if (!COMPARES.contains(c)) {
                 throw invalid(field, "不支持的对比方式：" + c);
@@ -230,6 +237,71 @@ public final class DashboardRules {
         return w.calculations().isEmpty() ? plain : AnalysisCalculations.PAGE_ROWS;
     }
 
+    /** A fixed interval and an all-records query cannot be replaced by a dashboard period. */
+    public static boolean canFollowTime(SemanticQuery query) {
+        TimeSpec time = query.time();
+        if (time == null || time.allRecords()) {
+            return false;
+        }
+        TimeRange range = time.range();
+        return range != null && range.relative() != null;
+    }
+
+    /** An old client may silently rebuild an unsupported query using only its metric keys. */
+    static void protectExisting(Widget original, Widget proposed) {
+        if (original.goal() && !java.util.Objects.equals(original.goalRef(), proposed.goalRef())) {
+            throw invalid("widgets." + original.id(), "不可覆盖已有目标引用，请新增组件");
+        }
+        SemanticQuery q = original.query();
+        if (q == null || !presentationOnly(q)) {
+            return;
+        }
+        if (!q.equals(proposed.query())
+                || !original.kind().equals(proposed.kind())
+                || original.followTime() != proposed.followTime()
+                || original.linkage() != proposed.linkage()
+                || !original.calculations().equals(proposed.calculations())
+                || !java.util.Objects.equals(original.pivot(), proposed.pivot())
+                || !java.util.Objects.equals(original.jump(), proposed.jump())) {
+            throw invalid("widgets." + original.id(), "此组件只能调整标题和布局，更换口径请另建组件");
+        }
+    }
+
+    private static void validateGoal(Widget w, String field) {
+        var ref = w.goalRef();
+        require(
+                ref != null
+                        && ref.matches("gpr_[0-9a-f]{16}")
+                        && w.query() == null
+                        && w.text() == null
+                        && !w.linkage()
+                        && !w.followTime()
+                        && w.jump() == null
+                        && w.pivot() == null
+                        && w.calculations().isEmpty()
+                        && w.title().equals("经营目标进度"),
+                field,
+                "目标进度只允许使用已授权引用和独立时间范围");
+    }
+
+    private static boolean presentationOnly(SemanticQuery q) {
+        TimeSpec time = q.time();
+        TimeRange range = time == null ? null : time.range();
+        return !canFollowTime(q)
+                || q.dataset() != null
+                || q.metrics().stream()
+                        .anyMatch(m ->
+                                m.projection() != null || m.caliber() != null || m.alias() != null)
+                || q.dimensions().stream().anyMatch(d -> d.level() != null || d.alias() != null)
+                || q.orderBy().size() > 1
+                || range != null && range.lastYear() != null
+                || time != null
+                        && (time.field() != null
+                                || time.calendar() != null
+                                || time.timezone() != null
+                                || time.compare().size() > 1);
+    }
+
     /** Fills in defaults: row limits by kind and a generated title when blank. */
     public static Widget normalize(Widget w, SemanticModel model) {
         SemanticQuery q = w.query();
@@ -273,11 +345,12 @@ public final class DashboardRules {
                 query,
                 null,
                 w.layout(),
-                w.followTime(),
+                w.followTime() && canFollowTime(q),
                 w.linkage(),
                 w.calculations(),
                 w.pivot(),
-                w.jump());
+                w.jump(),
+                null);
     }
 
     /** "近8周各渠道GMV": time phrase, "各" + dimension names, metric names. */
@@ -301,6 +374,18 @@ public final class DashboardRules {
                                         .orElse(d.dimension())));
         if (!dims.isEmpty()) {
             sb.append('各').append(String.join("各", dims));
+        }
+        var projected =
+                q.metrics().stream()
+                        .map(SemanticQuery.MetricRef::projection)
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst();
+        if (projected.isPresent()) {
+            sb.append("average".equals(projected.get().operation()) ? "临时均值" : "条件子集");
+            if (q.metrics().size() > 1) {
+                sb.append(q.derived().isEmpty() ? "及其他指标" : "占比");
+            }
+            return sb.substring(0, Math.min(sb.length(), MAX_TITLE));
         }
         List<String> metrics = new ArrayList<>();
         q.metrics()
@@ -349,6 +434,7 @@ public final class DashboardRules {
         }
         Integer n = r.n();
         return switch (relative) {
+            case "all_records" -> "全部记录（按当前状态）";
             case "today" -> "今天";
             case "yesterday" -> "昨天";
             case "this_week" -> "本周";
@@ -368,6 +454,9 @@ public final class DashboardRules {
 
     /** The widget kind that suits a query: a trend, a breakdown or a single number. */
     public static String kindFor(SemanticQuery q) {
+        if (q.metrics().stream().anyMatch(m -> m.projection() != null)) {
+            return TABLE;
+        }
         TimeSpec t = q.time();
         if (t != null
                 && t.grain() != null

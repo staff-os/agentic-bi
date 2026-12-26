@@ -16,6 +16,7 @@ import {
   Pin,
   Search,
   ShieldCheck,
+  Target,
   SquarePen,
   User,
   Users,
@@ -37,6 +38,7 @@ export type OrgPage =
   | 'datasource'
   | 'dataset'
   | 'steward'
+  | 'goals'
   | 'permission'
   | 'models'
   | 'accounts'
@@ -54,6 +56,7 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
   datasource: Database,
   dataset: Layers,
   steward: ShieldCheck,
+  goals: Target,
   permission: Lock,
   models: Cpu,
   accounts: Users,

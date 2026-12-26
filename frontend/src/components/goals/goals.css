@@ -1,0 +1,22 @@
+/* 目标页使用主题表面色，避免上层表单主题覆盖背景导致深色文字对比不足。 */
+.bi-goals-page .field input,
+.bi-goals-page .field select.bi-select {
+  background-color: var(--surface);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.bi-goals-page .field input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.bi-goals-page .field input:hover:not(:disabled),
+.bi-goals-page .field select.bi-select:hover:not(:disabled) {
+  background-color: var(--surface-secondary);
+}
+
+.bi-goals-page .bi-goals-amounts tr > :nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+}

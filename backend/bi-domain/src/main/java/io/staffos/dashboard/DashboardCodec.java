@@ -43,7 +43,8 @@ public final class DashboardCodec {
                     "linkage",
                     "calculations",
                     "pivot",
-                    "jump");
+                    "jump",
+                    "goalRef");
     private static final Set<String> STATE_KEYS =
             Set.of("time", "dimensions", "linkage", "refresh", "draft", "drill");
 
@@ -194,7 +195,8 @@ public final class DashboardCodec {
                 bool(n, "linkage", true),
                 calculations(n.get("calculations")),
                 pivot(n.get("pivot")),
-                jump(n.get("jump")));
+                jump(n.get("jump")),
+                n.hasNonNull("goalRef") ? text(n, "goalRef", "") : null);
     }
 
     private static DashboardSpec.@Nullable Jump jump(@Nullable JsonNode n) {

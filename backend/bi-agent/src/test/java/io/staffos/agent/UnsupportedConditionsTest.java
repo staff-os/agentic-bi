@@ -257,6 +257,10 @@ class UnsupportedConditionsTest {
         "万件, 金额, true",
         "万件, 件数, false",
         "万元, 件数, true",
+        "元, 有多少张, true",
+        "元, 几箱, true",
+        "张, 有多少张, false",
+        "万册, 多少册, false",
         "元/单, 金额, false",
         "单/人, 人数, true",
         "PV, 金额, true",
@@ -287,6 +291,13 @@ class UnsupportedConditionsTest {
         var model = F.semantics.current().toBuilder().putMetric(counted).build();
         assertThat(parser.parse("上周期末库存" + said, model, sam))
                 .isInstanceOf(asks ? ParseOutcome.Clarify.class : ParseOutcome.Understood.class);
+    }
+
+    @Test
+    void aSingleClassifierMustNotBeSilentlyDropped() {
+        var result = parser.parse("上周退款金额有多少张", F.semantics.current(), sam);
+        assertThat(result).isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(((ParseOutcome.Clarify) result).question()).contains("张");
     }
 
     @Test

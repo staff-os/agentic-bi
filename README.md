@@ -265,7 +265,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | **分析与看板** | [自助分析](docs/design/self-service-analysis.md) · [交互式看板](docs/design/dashboards.md) · [智能检索、时序预测与 MCP](docs/design/intelligence.md) |
 | **数据源、建模与血缘** | [直连数据源（SQL Server / ClickHouse / Oracle）](docs/design/direct-sources.md) · [SQL 方言与 JDBC 适配](docs/design/dialect-refactoring.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [字段血缘图](docs/design/field-lineage.md) · [血缘和影响分析](docs/design/impact.md) |
 | **本体演进与持续进化** | [本体增强（按需召回 / 五层诊断 / SQL 规则 / 值域画像 / Diff 飞轮 / 口径时间线）](docs/design/ontology-enrichment.md) · [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
-| **评测与路线规划** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) · [后续开发计划（W0–W6）](docs/design/development-plan.md) |
+| **评测与路线规划** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) · [产品路线图（W7–W11）](docs/design/product-roadmap.md) · [历史计划（W0–W6）](docs/design/development-plan.md) |
 | **企业运维与安全** | [租户归属](docs/design/tenant-ownership.md) · [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与数据质量](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
 | **前端设计系统** | [UI 设计系统与工程防线](docs/design/ui-design-system.md) · [根目录 DESIGN.md](DESIGN.md) |
 
@@ -298,7 +298,9 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 [W7 答案核验和财务对账](docs/design/w7-answer-trust.md)已接入问数、看板、订阅、告警和经营报告。通过「数据集 → 财务对账」核验独立控制数。通过「数据集 → 业务对象」建立对象、事件、属性及有时间约束的关系，复核发布包后在「问数 → 对象问数」使用。[W8 使用说明与边界](docs/design/w8-business-ontology.md)列出数据校验与启用条件。
 
-[W7–W11 产品路线图建议](docs/design/product-roadmap.md)从经营问题出发，补充答案可信度与对账、业务对象和历史关系、目标差距分析、异常协作复查、企业运行治理。以下勾选项记录已有交付，新增建议尚未排期。
+[W7–W11 产品路线图](docs/design/product-roadmap.md)与[主线能力盘点](docs/design/roadmap-audit.md)已按当前代码更新。下一阶段建议先解决临时口径跨入口复用问题，并行建设有版本的经营目标，再扩展对象下钻和协作复查。以下勾选表示主体能力已交付，实际使用范围见各模块说明。
+
+[四项 P0 联合设计与并行计划](docs/design/p0-delivery-design.md)涵盖跨入口口径保护、独立评测、月度目标版本和经营进度。第一、二阶段已实现[转用保护](docs/design/w76-implementation.md)、[配对评测](docs/design/w77-implementation.md)、[月度目标版本接口](docs/design/w91-implementation.md)和[经营进度试点接口](docs/design/w92-implementation.md)。目标接口默认关闭。试点可使用目标管理、进度问数、只读看板组件和[问数留出评测](docs/design/w77-stage-two.md)。
 
 - [x] **核心闭环（v1）**：统一语义层与语义查询协议（SemQ，`semq/v1`）编译器（H2 / PostgreSQL / MySQL / StarRocks / Doris）、多轮问数与对话分流、连续归因 DAG + 隔离审查 Agent、自助分析、交互看板（下钻/联动/导出/版本历史）、指标双人评审、行列权限与脱敏预览、数据新鲜度、按人算权订阅与组合异常告警
 - [x] **高级分析与治理（第二阶段）**：自由布局画布、多页签与大屏轮播、分析级聚合/窗口/LOD 计算字段（支持带入看板表格按人重算）、交叉表层级小计与转置、指标分级会签、定时生效与生命周期管理
@@ -307,8 +309,11 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 - [x] **结果正确性、租户边界与问数扩展（W0–W3）**：归因完整时间窗、上一等长周期对比、对比期缺数据说明，数据集/维度/指标按租户隔离，跨指标比例、占比环比、变化排名、连续涨跌、节假日/工作日，自动选数据集（默认影子模式）、关联数据集与明细追问
 - [x] **权限治理与主动分析（W4–W5）**：带有效期的临时授权、导出权限与导出人标记、行规则排除与限制条件、SSO 用户组映射，告警自动归因（默认关闭）、异常恢复跟踪、逐层定位、日报/周报/月报按收件人权限生成
 - [x] **数据接入与看板体验（W6）**：外部接口分页与增量快照、小时级与分区时效、延迟影响追踪、数据质量检查、交叉表与计算字段图表上看板、自由下钻与跨看板跳转、Oracle 直连（驱动由部署方安装，待真实库验证）
-- [ ] **企业真实业务盲测**：由业务方提供并标注不少于 300 道独立题，见[盲测流程](docs/design/business-blind-validation.md)
-- [ ] **智能业务建模与图谱增强**：基于元数据与样本自动推荐业务定义、公式草案与业务词义，增强多事实表与历史拉链关联识别。已有[查询字段血缘](docs/design/field-lineage.md)
+- [x] **答案核验与业务本体（W7–W8）**：质量摘要与自动结论控制、历史依据与受限重算、月度财务对账、对象建议与治理、显式对象查询、历史关系校验、发布包与效果统计
+- [x] **口语问数与临时计算**：字段平均、条件占比、状态计数、按计算结果排序，见[计算边界](docs/design/temporary-calculations.md)
+- [ ] **试点可信度**：跨入口保留口径、独立业务盲测与告警回放、财务冻结控制数签认。合成练习题继续用于工程回归，见[盲测流程](docs/design/business-blind-validation.md)
+- [ ] **经营目标与业务协作扩展**：目标缺口的分层拆解、受控自然语言对象路径、多步经营问题、任务指派与到期复查
+- [ ] **智能业务建模扩展**：复杂公式模板、宽目录召回、关系凭证持续复检。已有[查询字段血缘](docs/design/field-lineage.md)
 - [ ] **归因与权限的后续扩展**：比率/计算指标归因、数值筛选归因、情景模拟，敏感导出审批，通讯录接口同步
 - [ ] **更多数据与展示形式**：文件导入突破单文件 5 MB / 1 万行、跨数据源关联、季报与自定义报告模板、地图/漏斗/桑基/瀑布图、嵌入式 BI、移动端编辑
 

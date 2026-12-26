@@ -4,6 +4,8 @@ import io.staffos.analysis.AnalysisLayout.LayoutCondition;
 import io.staffos.analysis.AnalysisLayout.LayoutFilter;
 import io.staffos.analysis.AnalysisLayout.LayoutSort;
 import io.staffos.analysis.AnalysisLayout.LayoutTime;
+import io.staffos.common.BiException;
+import io.staffos.common.ErrorCode;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.protocol.SemanticQuery.DimensionRef;
@@ -87,6 +89,11 @@ public final class LayoutQueries {
 
     /** The layout closest to a query, with what had to be left out. */
     public static FromQuery fromQuery(SemanticQuery q) {
+        TimeSpec queryTime = q.time();
+        if (q.metrics().stream().anyMatch(m -> m.projection() != null)
+                || queryTime != null && queryTime.allRecords()) {
+            throw new BiException(ErrorCode.INVALID_REQUEST, "分析台无法保留临时计算或全部记录范围，请选择已发布的指标和时间范围");
+        }
         List<String> dropped = new ArrayList<>();
         List<String> metrics = q.metrics().stream().map(MetricRef::metric).distinct().toList();
         if (metrics.size() > AnalysisLayout.MAX_METRICS) {

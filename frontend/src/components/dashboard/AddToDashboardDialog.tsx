@@ -1,5 +1,6 @@
 import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
+import { useAnswerReuse, type AnswerSource } from '../../lib/useAnswerReuse'
 import { api } from '../../lib/api'
 import {
   widgetFromAnswer,
@@ -14,6 +15,7 @@ import { BiDialog, BiSelect } from '../ui'
 /** Adds a 问数 answer (its query and chart type) to an existing or a new dashboard's draft. */
 export function AddToDashboardDialog({
   query,
+  source,
   chart,
   calculations,
   pivot,
@@ -22,6 +24,7 @@ export function AddToDashboardDialog({
   onClose,
 }: {
   query: SemanticQuery
+  source?: AnswerSource
   chart: ChartSpec | undefined
   /** Calculated fields of the analysis, carried over with the query. */
   calculations?: Calculation[]
@@ -32,7 +35,7 @@ export function AddToDashboardDialog({
   onDone: (dashboardId: string, title: string) => void
   onClose: () => void
 }) {
-  const [boards, setBoards] = useState<DashboardSummary[] | null>(null)
+  const [boards, setBoards] = useState<Pick<DashboardSummary, 'id' | 'title'>[] | null>(null)
   const [target, setTarget] = useState<'existing' | 'new'>('existing')
   const [boardId, setBoardId] = useState('')
   const [newTitle, setNewTitle] = useState('')
@@ -52,6 +55,7 @@ export function AddToDashboardDialog({
     )
   }, [])
 
+  const preview = useAnswerReuse(source)
   const submit = async () => {
     setError(null)
     if (target === 'new' && !newTitle.trim()) {
@@ -64,14 +68,19 @@ export function AddToDashboardDialog({
     }
     setBusy(true)
     try {
+      const widget = widgetFromAnswer(query, chart, title, calculations, pivot)
+      const previewId = await preview('ADD_WIDGET', widget)
       let id = boardId
       let name = boards?.find((b) => b.id === boardId)?.title ?? ''
       if (target === 'new') {
         const created = await api.dashboards.create(newTitle.trim())
+        setBoards((previous) => [...(previous ?? []), { id: created.id, title: newTitle.trim() }])
+        setTarget('existing')
+        setBoardId(created.id)
         id = created.id
         name = newTitle.trim()
       }
-      await api.dashboards.addWidget(id, widgetFromAnswer(query, chart, title, calculations, pivot))
+      await api.dashboards.addWidget(id, widget, previewId)
       onDone(id, name)
       onClose()
     } catch (e) {

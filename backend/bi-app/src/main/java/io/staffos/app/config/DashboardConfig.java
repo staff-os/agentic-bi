@@ -25,7 +25,12 @@ public class DashboardConfig {
             SemanticRepository semantics,
             QueryService queries,
             ExportGuard exports,
-            Clock clock) {
-        return new DashboardService(store, semantics, queries, exports, clock);
+            Clock clock,
+            org.springframework.beans.factory.ObjectProvider<
+                            io.staffos.app.intelligence.GoalReferences>
+                    goals) {
+        var service = new DashboardService(store, semantics, queries, exports, clock);
+        service.goalAccess((s, id) -> goals.getObject().check(s, id));
+        return service;
     }
 }

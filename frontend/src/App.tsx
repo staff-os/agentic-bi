@@ -12,6 +12,8 @@ import { DataSourcesView } from './components/datasource/DataSourcesView'
 import { DashboardsView } from './components/dashboard/DashboardsView'
 import { DatasetsView } from './components/dataset/DatasetsView'
 import { InboxView } from './components/monitor/InboxView'
+import { GoalsPage } from './components/goals/GoalsPage'
+import { goals, type GoalCapabilities } from './lib/goals'
 import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
 import { ReportDialog } from './components/monitor/ReportDelivery'
@@ -51,6 +53,7 @@ const ORG_TABS: OrgTab[] = [
   'dataset',
   'lineage',
   'steward',
+  'goals',
   'permission',
   'models',
   'accounts',
@@ -68,6 +71,7 @@ const TAB_TITLES: Record<Tab, string> = {
   dataset: '数据集',
   lineage: '数据血缘',
   steward: '口径治理',
+  goals: '经营目标',
   permission: '数据权限',
   models: '大模型管理',
   accounts: '账号管理',
@@ -423,6 +427,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
   // An answer's query to open in 分析.
   const [analysisQuery, setAnalysisQuery] = useState<SemanticQuery | null>(null)
   const [canTrace, setCanTrace] = useState(false)
+  const [goalAccess, setGoalAccess] = useState<GoalCapabilities>()
   const [canManage, setCanManage] = useState(false)
   // A subscription or alert rule to show first in 订阅与告警.
   const [item, setItem] = useState<string | null>(null)
@@ -494,6 +499,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
     setChangingPassword(false)
     setRoles([])
     setAccountRoles(null)
+    setGoalAccess(undefined)
     setCanManage(false)
     setSessions([])
   }
@@ -527,6 +533,22 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       },
       () => undefined,
     )
+  }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    let active = true
+    goals.capabilities().then(
+      (value) => {
+        if (active) setGoalAccess(value)
+      },
+      () => {
+        if (active) setGoalAccess(undefined)
+      },
+    )
+    return () => {
+      active = false
+    }
   }, [user])
 
   useEffect(() => {
@@ -714,6 +736,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
     ['dataset', '数据集'],
     ...(canTrace ? [['lineage', '数据血缘'] as [OrgTab, string]] : []),
     ['steward', '口径治理'],
+    ...(goalAccess?.enabled ? [['goals', '经营目标'] as [OrgTab, string]] : []),
     ...(canManage
       ? ([
           ['permission', '数据权限'],
@@ -727,6 +750,9 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
 
   const orgContent = (
     <>
+      {tab === 'goals' && goalAccess?.enabled && (
+        <GoalsPage key={visit} user={user} access={goalAccess} />
+      )}
       {tab === 'catalog' && (
         <MetricsView
           key={visit}

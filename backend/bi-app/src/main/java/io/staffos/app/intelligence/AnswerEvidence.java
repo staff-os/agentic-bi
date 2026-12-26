@@ -155,6 +155,41 @@ public class AnswerEvidence {
         return source;
     }
 
+    /** 来源必须是当前用户本人的会话。不可见、已删除与不存在的来源使用同一个提示。 */
+    SemanticQuery reusable(Scope scope, String session, long seq) {
+        final var unavailable = new BiException(ErrorCode.NOT_FOUND, "没有可复用的回答，请重新提问。");
+        String id =
+                jdbc.sql(
+                                "SELECT id FROM answer_evidence WHERE tenant=? AND owner=? AND"
+                                        + " parent_id=? AND event_seq=? AND parent_kind=?")
+                        .params(scope.tenant(), scope.userId(), session, seq, EventType.ANSWER)
+                        .query(String.class)
+                        .optional()
+                        .orElseThrow(() -> unavailable);
+        try {
+            var payload = source(scope, id).payload();
+            var original = traces(payload);
+            if (original.size() != 1
+                    || original.getFirst().unverified()
+                    || payload.has("objectRefs")
+                    || !payload.path("query").isObject()) {
+                throw unavailable;
+            }
+            var query = queries.parser().parse(payload.path("query"));
+            var compiled = queries.compile(query, scope);
+            if (!compiled.calibers().equals(original.getFirst().calibers())
+                    || !compiled.datasets().equals(original.getFirst().datasets())) {
+                throw new BiException(ErrorCode.CONFLICT, "来源口径已更新，请重新提问。");
+            }
+            return query;
+        } catch (BiException problem) {
+            if (problem.code() == ErrorCode.CONFLICT) {
+                throw problem;
+            }
+            throw unavailable;
+        }
+    }
+
     public Basis inspect(Scope scope, String id) {
         return basis(scope, id, source(scope, id), null);
     }
@@ -175,6 +210,14 @@ public class AnswerEvidence {
         boolean allowed = false;
         QueryQuality current = null;
         String limitation = "原事件没有可完整还原的单条查询，仅提供历史依据。";
+        if (body.path("query")
+                .path("time")
+                .path("range")
+                .path("relative")
+                .asString("")
+                .equals("all_records")) {
+            limitation = "全部记录按查询时的当前状态统计，无法还原当时状态。请重新提问查看最新状态。";
+        }
         if (fixed != null) {
             try {
                 var compiled = queries.compile(fixed.query(), scope);

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAnswerReuse, type AnswerSource } from '../../lib/useAnswerReuse'
 import { api } from '../../lib/api'
 import {
   COMPARE_LABEL,
   GRAIN_LABEL,
   MAX_NAME,
   alertProblem,
+  newAlert,
   alertQueryProblem,
   alertSpec,
   conditionState,
@@ -25,6 +27,7 @@ export function AlertDialog({
   me,
   catalog,
   initial,
+  source,
   editing,
   dropped = [],
   onSaved,
@@ -33,6 +36,7 @@ export function AlertDialog({
   me: string
   catalog: Catalog
   initial: AlertForm
+  source?: AnswerSource
   editing?: MonitorItemView
   /** What the answer this alert starts from asked for and an alert cannot hold. */
   dropped?: string[]
@@ -62,6 +66,8 @@ export function AlertDialog({
   const metric = catalog.metrics.find((m) => m.key === form.metric)
   const dims = catalog.dimensions
   const dimName = (k: string) => dims.find((d) => d.key === k)?.name ?? k
+  const [independent, setIndependent] = useState(false)
+  const preview = useAnswerReuse(independent ? undefined : source)
   const problem = alertProblem(form)
   // One threshold or change fits the plain columns; anything else lists its conditions.
   const only = form.conditions.length === 1 ? form.conditions[0] : undefined
@@ -76,7 +82,8 @@ export function AlertDialog({
     }
     setBusy(true)
     try {
-      const t = await api.monitor.tryAlert(alertSpec({ ...form, recipients: [me] }))
+      const spec = alertSpec({ ...form, recipients: [me] })
+      const t = await api.monitor.tryAlert(spec, await preview('CREATE_ALERT', spec))
       setTrial({ ok: true, trial: t })
     } catch (e) {
       setTrial({ ok: false, text: (e as Error).message })
@@ -87,14 +94,14 @@ export function AlertDialog({
 
   const submit = async () => {
     setTried(true)
-    if (problem) return
+    if (problem || (independent && !trial?.ok)) return
     setBusy(true)
     setError(null)
     try {
       const spec = alertSpec(form)
       const saved = editing
         ? await api.monitor.update(editing.id, editing.version, form.name.trim(), spec)
-        : await api.monitor.create(form.name.trim(), spec)
+        : await api.monitor.create(form.name.trim(), spec, await preview('CREATE_ALERT', spec))
       onSaved(saved)
       ref.current?.close()
     } catch (e) {
@@ -120,7 +127,31 @@ export function AlertDialog({
           void submit()
         }}
       >
-        {dropped.length > 0 && (
+        {source && !independent && (
+          <p className="small">
+            试运行和保存时将核对原回答的口径。要使用不同条件，请
+            <button
+              type="button"
+              disabled={busy}
+              className="link"
+              onClick={() => {
+                setIndependent(true)
+                change(newAlert('', me))
+                setTried(false)
+                setError(null)
+              }}
+            >
+              清空并另建告警
+            </button>
+            。
+          </p>
+        )}
+        {independent && (
+          <p role="status" className="small">
+            已清空原条件，请重新选择指标和收件人，再试运行并保存。
+          </p>
+        )}
+        {!independent && dropped.length > 0 && (
           <div className="bi-callout-stripe mb-4 text-xs" role="note" aria-label="没有带入的条件">
             <p className="m-0 font-semibold text-foreground">
               这条回答里有 {dropped.length} 项告警无法表达，没有带入：
@@ -375,7 +406,7 @@ export function AlertDialog({
           <button type="button" onClick={() => ref.current?.close()}>
             取消
           </button>
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy || (independent && !trial?.ok)}>
             保存
           </button>
         </div>

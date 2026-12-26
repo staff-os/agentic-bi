@@ -287,6 +287,14 @@ public class AgentConfig {
         return service;
     }
 
+    @Bean
+    AgentService.GoalResponder goalResponder(
+            AgentService agent, io.staffos.app.intelligence.GoalReferences goals) {
+        AgentService.GoalResponder handler = goals::answer;
+        agent.goals(handler);
+        return handler;
+    }
+
     /** 问题涉及尚未关联的表时，给数据管理员的建议。启动时接入问数服务。 */
     @Bean
     io.staffos.agent.RelationAdvice relationAdvice(
