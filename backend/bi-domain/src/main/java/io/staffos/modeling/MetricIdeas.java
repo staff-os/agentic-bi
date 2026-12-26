@@ -46,7 +46,7 @@ final class MetricIdeas {
     private static final Pattern DURATION =
             Pattern.compile(".*(?:时长|工时|耗时|用时|小时数?|分钟数?|毫?秒数?|天数|停机时间|等待时间|处理时间)$");
 
-    private static final Pattern SCORE = Pattern.compile(".*(?:评分|得分|分数|满意度|星级|年龄)$");
+    private static final Pattern SCORE = Pattern.compile(".*(?:评分|得分|分数|满意度|星级)$");
 
     private static final Pattern MONEY_WORD =
             Pattern.compile("amount|amt|fee|fees|cost|revenue|income|expense|profit|gmv");
@@ -63,6 +63,7 @@ final class MetricIdeas {
         MONEY,
         QUANTITY,
         DURATION,
+        AGE,
         SCORE
     }
 
@@ -185,7 +186,7 @@ final class MetricIdeas {
                     unit.isEmpty() ? "件" : unit);
             return out;
         }
-        if (type != Kind.SCORE) {
+        if (type != Kind.SCORE && type != Kind.AGE) {
             String note = type == Kind.MONEY && unit.isEmpty() ? "，请核对币种与单位" : "";
             add(
                     out,
@@ -371,6 +372,9 @@ final class MetricIdeas {
         if (STOCK.matcher(column + " " + name).find()) {
             return Kind.STOCK;
         }
+        if (name.endsWith("年龄")) {
+            return Kind.AGE;
+        }
         if (SCORE.matcher(name).matches()) {
             return Kind.SCORE;
         }
@@ -447,14 +451,20 @@ final class MetricIdeas {
 
     /** 同类计量词互相冲突也要停下，不能用外层括号覆盖原字段标注的单位。 */
     private static boolean compatible(Kind type, String title, String unit) {
-        // 同一个“分”在评分中是分值，在时长中才表示分钟。
-        if (type == Kind.SCORE && unit.equals("分")) {
-            return !title.endsWith("年龄");
+        // 年龄和评分都是非可加度量，分别核对单位，不沿用时长的判定。
+        if (type == Kind.AGE) {
+            return unit.matches("年|岁|周岁|月|个月|天|日");
+        }
+        if (type == Kind.SCORE) {
+            return unit.equals("分");
+        }
+        if (unit.matches("岁|周岁")) {
+            return false;
         }
         if (unit.matches("[%％‰]") || unit.matches(".*元|港币") != (type == Kind.MONEY)) {
             return false;
         }
-        if (unit.matches("(?i)小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|月|年") != (type == Kind.DURATION)) {
+        if (unit.matches("(?i)小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|个月|月|年") != (type == Kind.DURATION)) {
             return false;
         }
         if (type == Kind.QUANTITY && title.matches(".*[张件箱份台单笔次套辆册批]数$")) {

@@ -324,6 +324,36 @@ class AutoModelerTest {
     }
 
     @Test
+    void agesHaveTheirOwnUnitsAndNeverSuggestSumming() {
+        db.execute(
+                "CREATE TABLE intake_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE, first_age"
+                        + " INT, second_age INT, third_age INT, wrong_age INT, wrong_score INT,"
+                        + " wrong_amount INT)");
+        db.execute("COMMENT ON COLUMN intake_log.ticket_id IS '登记单编号'");
+        db.execute("COMMENT ON COLUMN intake_log.first_age IS '登记年龄（年）'");
+        db.execute("COMMENT ON COLUMN intake_log.second_age IS '参与年龄（岁）'");
+        db.execute("COMMENT ON COLUMN intake_log.third_age IS '入学年龄（周岁）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_age IS '错误年龄（分）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_score IS '服务评分（年）'");
+        db.execute("COMMENT ON COLUMN intake_log.wrong_amount IS '交易金额（岁）'");
+        var suggestions = plan(create("intake_log")).metrics();
+        assertThat(suggestions)
+                .filteredOn(m -> m.name().endsWith("年龄"))
+                .allSatisfy(m -> {
+                    assertThat(m.aggregation().function())
+                            .isEqualTo(io.staffos.semantic.model.Enums.AggFunction.AVG);
+                    assertThat(m.additivity()).isEqualTo(Additivity.NON_ADDITIVE);
+                })
+                .extracting(DatasetSpec.MetricSpec::name, DatasetSpec.MetricSpec::unit)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.api.Assertions.tuple("平均登记年龄", "年"),
+                        org.assertj.core.api.Assertions.tuple("平均参与年龄", "岁"),
+                        org.assertj.core.api.Assertions.tuple("平均入学年龄", "周岁"));
+        assertThat(suggestions)
+                .noneMatch(m -> m.name().contains("服务评分") || m.name().contains("交易金额"));
+    }
+
+    @Test
     void physicalPrimaryKeyAndDeclaredUnitsProvideReusableEvidence() {
         db.execute(
                 "CREATE TABLE dispatch_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
