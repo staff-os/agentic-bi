@@ -94,7 +94,10 @@ Then(
         await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
       ).toBe(true)
       for (const field of ['查找月度计划', '对照已发布版本']) {
-        const delta = await p.getByLabel(field, { exact: true }).evaluate((el) => {
+        const delta = await p.getByLabel(field, { exact: true }).evaluate(async (el) => {
+          // 切换主题时文字立即变色，等控件背景的过渡结束后再检查最终对比度。
+          const transitions = el.getAnimations().filter((a) => a instanceof CSSTransition)
+          await Promise.all(transitions.map((a) => a.finished.catch(() => undefined)))
           const style = getComputedStyle(el)
           const brightness = (color: string) =>
             (color.match(/[0-9.]+/g) ?? [])
