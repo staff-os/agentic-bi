@@ -39,14 +39,11 @@ CREATE TABLE ontology_mode (
  actor VARCHAR(128) NOT NULL,changed_at TIMESTAMP WITH TIME ZONE NOT NULL,
  PRIMARY KEY (tenant,revision)
 );
-CREATE TABLE ontology_outcome (
- tenant VARCHAR(64) NOT NULL, release_id VARCHAR(40) NOT NULL, business_day DATE NOT NULL,
- cohort VARCHAR(80) NOT NULL, mode VARCHAR(16) NOT NULL, eligible BIGINT NOT NULL, resolved BIGINT NOT NULL,
- clarified BIGINT NOT NULL, corrected BIGINT NOT NULL, reviewed BIGINT NOT NULL, wrong_count BIGINT NOT NULL,
- unresolved BIGINT NOT NULL,
- PRIMARY KEY(tenant,release_id,business_day,cohort,mode)
+CREATE TABLE ontology_release_asset (
+ tenant VARCHAR(64) NOT NULL,bundle_id VARCHAR(40) NOT NULL,id VARCHAR(36) NOT NULL,rev BIGINT NOT NULL,previous_rev BIGINT,
+ PRIMARY KEY(tenant,bundle_id,id),
+ FOREIGN KEY (tenant,bundle_id) REFERENCES ontology_release(tenant,id)
 );
-
 CREATE TABLE ontology_release_event (
  tenant VARCHAR(64) NOT NULL, bundle_id VARCHAR(40) NOT NULL, rev BIGINT NOT NULL,
  actor VARCHAR(128) NOT NULL, state VARCHAR(24) NOT NULL, happened_at TIMESTAMP WITH TIME ZONE NOT NULL,
@@ -54,3 +51,14 @@ CREATE TABLE ontology_release_event (
  FOREIGN KEY (tenant,bundle_id) REFERENCES ontology_release(tenant,id)
 );
 CREATE INDEX ontology_cert_by_release ON ontology_certificate(tenant,bundle_id);
+
+-- 只关联原事件编号。撤回或删除后从统计中移除，无问句、答案或筛选字面量。
+CREATE TABLE ontology_task (
+ tenant VARCHAR(64) NOT NULL, session_id VARCHAR(40) NOT NULL, seq BIGINT NOT NULL,
+ asset_id VARCHAR(36) NOT NULL, asset_rev BIGINT NOT NULL, business_day DATE NOT NULL,
+ cohort VARCHAR(80) NOT NULL, mode VARCHAR(16) NOT NULL, resolved BOOLEAN NOT NULL,
+ clarified BOOLEAN NOT NULL, reviewed_by VARCHAR(128), verdict VARCHAR(16),
+ PRIMARY KEY(tenant,session_id,seq,asset_id),
+ FOREIGN KEY(session_id,seq) REFERENCES session_event(session_id,seq) ON DELETE CASCADE
+);
+CREATE INDEX ontology_task_period ON ontology_task(tenant,asset_id,business_day);

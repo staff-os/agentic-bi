@@ -78,9 +78,10 @@ final class Answers {
         if (followUp != null) {
             payload.put("followUp", followUp);
         }
+        var check = r.quality();
         payload.put(
                 "suggestions",
-                table || u.query().detailRows() || r.quality() != null && r.quality().held()
+                table || u.query().detailRows() || check != null && check.held()
                         ? List.of()
                         : suggestions.forAnswer(
                                 frame, model, scope, f -> planning.answerable(f, model, scope)));

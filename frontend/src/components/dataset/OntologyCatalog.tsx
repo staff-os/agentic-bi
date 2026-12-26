@@ -1,3 +1,4 @@
+import { ReleaseDesk } from './ReleaseDesk'
 import { OntologySuggestions } from './OntologySuggestions'
 import { Button } from '@heroui/react'
 import { Boxes, Plus } from 'lucide-react'
@@ -173,6 +174,7 @@ export function OntologyCatalog({ user, onBack }: { user: string; onBack: () => 
               if (draft) open({ edit: false, draft })
             }}
           />
+          <ReleaseDesk catalog={catalog} refresh={() => setReload((n) => n + 1)} />
           {!rows.length ? (
             <EmptyState
               icon={<Boxes className="size-5" aria-hidden="true" />}

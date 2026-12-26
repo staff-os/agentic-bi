@@ -205,7 +205,8 @@ public class JdbcQualityStore implements QualityStore, QualityAssessment.History
                         e.tenant(),
                         e.dataset())
                 .update();
-        List<String> previous = latest.result() == null ? List.of() : latest.result().failing();
+        var prior = latest.result();
+        List<String> previous = prior == null ? List.of() : prior.failing();
         return result.error() == null && !previous.containsAll(result.failing());
     }
 

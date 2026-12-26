@@ -114,9 +114,10 @@ public class ReconciliationQueries {
         var c =
                 model.caliber(java.util.Objects.requireNonNull(metric.defaultCaliber()))
                         .orElseThrow(ReconciliationQueries::denied);
+        var aggregation = c.aggregation();
         if (c.status() != CaliberStatus.ACTIVE
-                || c.aggregation() == null
-                || c.aggregation().fn() != AggFunction.SUM
+                || aggregation == null
+                || aggregation.fn() != AggFunction.SUM
                 || c.additivity() != Additivity.ADDITIVE
                 || c.isRatio()
                 || c.isComposite()
@@ -263,7 +264,8 @@ public class ReconciliationQueries {
         if (r.rows().isEmpty()) {
             throw new Incomplete("MISSING_ROWS");
         }
-        if (r.quality() != null && r.quality().held()) {
+        var checkStatus = r.quality();
+        if (checkStatus != null && checkStatus.held()) {
             throw new Incomplete("QUALITY_HOLD");
         }
         String name =

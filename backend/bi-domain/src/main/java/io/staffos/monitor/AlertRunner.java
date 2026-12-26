@@ -157,8 +157,9 @@ final class AlertRunner {
                     notes.add(recovery(p, o, over));
                 }
             }
-            if (o.quality() != null && o.quality().needsAttention()) {
-                notes.add(o.quality().note());
+            var checkStatus = o.quality();
+            if (checkStatus != null && checkStatus.needsAttention()) {
+                notes.add(checkStatus.note());
             }
             String unjudged = unjudged(o);
             if (unjudged != null) {
@@ -315,8 +316,9 @@ final class AlertRunner {
         List<MessageBlock> blocks = new ArrayList<>();
         blocks.add(
                 MessageBlock.kpi(period(spec, o) + member + " " + m.label(), figure(spec, m, c)));
-        if (o.quality() != null && o.quality().needsAttention()) {
-            blocks.add(MessageBlock.text("数据质量", o.quality().note()));
+        var checkStatus = o.quality();
+        if (checkStatus != null && checkStatus.needsAttention()) {
+            blocks.add(MessageBlock.text("数据质量", checkStatus.note()));
         }
         ConditionGroup g = spec.conditions();
         if (g.single()) {

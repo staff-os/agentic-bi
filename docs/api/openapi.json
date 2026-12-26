@@ -213,6 +213,21 @@
         },
         "type" : "object"
       },
+      "Adopted" : {
+        "properties" : {
+          "draft" : {
+            "$ref" : "#/components/schemas/OntologyDraft"
+          },
+          "kind" : {
+            "enum" : [ "OBJECT", "PROPERTY", "EVENT", "RELATION", "METRIC", "CONCEPT" ],
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Adoption" : {
         "properties" : {
           "choices" : {
@@ -230,6 +245,39 @@
           "version" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "AdoptionRequest" : {
+        "properties" : {
+          "candidateId" : {
+            "type" : "string"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          },
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "negative" : {
+            "type" : "string"
+          },
+          "phrase" : {
+            "type" : "string"
+          },
+          "positive" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -278,6 +326,15 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "AdviceRequest" : {
+        "properties" : {
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -628,11 +685,92 @@
         },
         "type" : "object"
       },
+      "Basis" : {
+        "properties" : {
+          "cached" : {
+            "type" : "boolean"
+          },
+          "canRecheck" : {
+            "type" : "boolean"
+          },
+          "checked" : {
+            "$ref" : "#/components/schemas/QueryQuality"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/QueryQuality"
+          },
+          "differences" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "executedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "limitation" : {
+            "type" : "string"
+          },
+          "original" : {
+            "description" : "语义查询，格式见语义查询协议（SemQ，version 固定为 semq/v1，与 POST /api/v1/query 相同）",
+            "type" : "object"
+          },
+          "servedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "traces" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Lineage"
+            },
+            "type" : "array"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Book" : {
         "properties" : {
           "concepts" : {
             "items" : {
               "$ref" : "#/components/schemas/Concept"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Browse" : {
+        "properties" : {
+          "objects" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ObjectCard"
+            },
+            "type" : "array"
+          },
+          "paths" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PathCard"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "BrowseScope" : {
+        "properties" : {
+          "datasets" : {
+            "items" : {
+              "type" : "string"
             },
             "type" : "array"
           }
@@ -671,6 +809,47 @@
           },
           "role" : {
             "enum" : [ "MEASURE", "DIMENSION", "TIME", "IDENTIFIER" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "BusinessProfile" : {
+        "properties" : {
+          "allowedCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "calendar" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "namespace" : {
+            "type" : "string"
+          },
+          "stateProperty" : {
+            "type" : "string"
+          },
+          "terminalCodes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "timeRole" : {
+            "type" : "string"
+          },
+          "transitions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "zone" : {
             "type" : "string"
           }
         },
@@ -944,6 +1123,39 @@
           "version" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Candidate" : {
+        "properties" : {
+          "assumption" : {
+            "type" : "string"
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "candidateId" : {
+            "type" : "string"
+          },
+          "counterexample" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "OBJECT", "PROPERTY", "EVENT", "RELATION", "METRIC", "CONCEPT" ],
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          },
+          "verification" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2743,6 +2955,23 @@
         },
         "type" : "object"
       },
+      "Execute" : {
+        "properties" : {
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "session" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ExportInput" : {
         "properties" : {
           "allowed" : {
@@ -4352,6 +4581,20 @@
         },
         "type" : "object"
       },
+      "Manifest" : {
+        "properties" : {
+          "members" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Pin"
+            },
+            "type" : "array"
+          },
+          "refreshReferences" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "Mapping" : {
         "properties" : {
           "metric" : {
@@ -4458,6 +4701,17 @@
           "trials" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Measure" : {
+        "properties" : {
+          "asset" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "metric" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -5536,6 +5790,44 @@
         },
         "type" : "object"
       },
+      "ObjectCard" : {
+        "properties" : {
+          "grain" : {
+            "type" : "string"
+          },
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Term"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Term"
+            },
+            "type" : "array"
+          },
+          "properties" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "ref" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "timeRole" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "OntologyAsset" : {
         "properties" : {
           "dataset" : {
@@ -5574,6 +5866,9 @@
           },
           "occurredAt" : {
             "type" : "string"
+          },
+          "profile" : {
+            "$ref" : "#/components/schemas/BusinessProfile"
           },
           "properties" : {
             "items" : {
@@ -5635,6 +5930,29 @@
         },
         "type" : "object"
       },
+      "OntologyCheckRequest" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ledger" : {
+            "type" : "string"
+          },
+          "ledgerRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "COMPILE", "DATA" ],
+            "type" : "string"
+          },
+          "observed" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "OntologyDataset" : {
         "properties" : {
           "domain" : {
@@ -5659,6 +5977,22 @@
             "type" : "array"
           },
           "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyDecision" : {
+        "properties" : {
+          "action" : {
+            "enum" : [ "SUBMIT", "APPROVE", "REJECT", "PUBLISH" ],
+            "type" : "string"
+          },
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reason" : {
             "type" : "string"
           }
         },
@@ -5741,6 +6075,19 @@
         },
         "type" : "object"
       },
+      "OntologyModeChange" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "OntologyRelation" : {
         "properties" : {
           "cardinality" : {
@@ -5764,6 +6111,130 @@
           },
           "timeBinding" : {
             "$ref" : "#/components/schemas/TimeBinding"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyReleaseView" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "baseVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "canReview" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "manifest" : {
+            "$ref" : "#/components/schemas/Manifest"
+          },
+          "publishedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "publishedVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reviewedBy" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "submittedBy" : {
+            "type" : "string"
+          },
+          "validation" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologySetting" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "OFF", "SHADOW", "ACTIVE" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologySummary" : {
+        "properties" : {
+          "affected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "assets" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "changes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "comparison" : {
+            "type" : "string"
+          },
+          "compiled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "regressions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "review" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "verified" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyValidation" : {
+        "properties" : {
+          "bundle" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "COMPILE", "DATA" ],
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/OntologySummary"
+          },
+          "validUntil" : {
+            "format" : "date-time",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -5855,6 +6326,28 @@
           },
           "reason" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Outcomes" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "published" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "through" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "windows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WindowStats"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -5962,6 +6455,35 @@
           },
           "unit" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PathCard" : {
+        "properties" : {
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Term"
+            },
+            "type" : "array"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "precision" : {
+            "type" : "string"
+          },
+          "ref" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "target" : {
+            "$ref" : "#/components/schemas/Ref"
           }
         },
         "type" : "object"
@@ -6165,6 +6687,18 @@
         },
         "type" : "object"
       },
+      "Pin" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Pivot" : {
         "properties" : {
           "column" : {
@@ -6274,6 +6808,26 @@
         },
         "type" : "object"
       },
+      "PolicyChange" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "enum" : [ "NOTICE", "HOLD_CRITICAL", "REQUIRE_FULL" ],
+            "type" : "string"
+          },
+          "severityByRule" : {
+            "additionalProperties" : {
+              "enum" : [ "WARNING", "CRITICAL" ],
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "PolicyRecord" : {
         "properties" : {
           "dataset" : {
@@ -6312,6 +6866,27 @@
           "y" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Prepared" : {
+        "properties" : {
+          "descriptions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "expires" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6484,6 +7059,26 @@
         },
         "type" : "object"
       },
+      "QualityPolicy" : {
+        "properties" : {
+          "mode" : {
+            "enum" : [ "NOTICE", "HOLD_CRITICAL", "REQUIRE_FULL" ],
+            "type" : "string"
+          },
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "severityByRule" : {
+            "additionalProperties" : {
+              "enum" : [ "WARNING", "CRITICAL" ],
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "QualityResult" : {
         "properties" : {
           "checkedAt" : {
@@ -6577,6 +7172,9 @@
       },
       "QueryQuality" : {
         "properties" : {
+          "checkRef" : {
+            "type" : "string"
+          },
           "checkedDays" : {
             "format" : "int64",
             "type" : "integer"
@@ -6619,6 +7217,10 @@
               "$ref" : "#/components/schemas/OutputColumn"
             },
             "type" : "array"
+          },
+          "executedAt" : {
+            "format" : "date-time",
+            "type" : "string"
           },
           "freshness" : {
             "items" : {
@@ -6758,6 +7360,25 @@
         },
         "type" : "object"
       },
+      "RecheckRequest" : {
+        "properties" : {
+          "mode" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Rechecked" : {
+        "properties" : {
+          "basis" : {
+            "$ref" : "#/components/schemas/Basis"
+          },
+          "result" : {
+            "$ref" : "#/components/schemas/QueryResult"
+          }
+        },
+        "type" : "object"
+      },
       "Recipient" : {
         "properties" : {
           "email" : {
@@ -6807,6 +7428,279 @@
           },
           "user" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileCancel" : {
+        "properties" : {
+          "expectedAttempt" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileCounts" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "different" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "matched" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missingActual" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missingControl" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalMatches" : {
+            "type" : "boolean"
+          },
+          "unknown" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileDefinition" : {
+        "properties" : {
+          "batch" : {
+            "type" : "string"
+          },
+          "controlDataset" : {
+            "type" : "string"
+          },
+          "controlKey" : {
+            "type" : "string"
+          },
+          "controlMetric" : {
+            "type" : "string"
+          },
+          "groupKey" : {
+            "type" : "string"
+          },
+          "metric" : {
+            "type" : "string"
+          },
+          "period" : {
+            "type" : "string"
+          },
+          "rounding" : {
+            "enum" : [ "UP", "DOWN", "CEILING", "FLOOR", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "UNNECESSARY" ],
+            "type" : "string"
+          },
+          "scale" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "scopeRef" : {
+            "enum" : [ "ALL", "PARTITION" ],
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileDifference" : {
+        "properties" : {
+          "actual" : {
+            "type" : "string"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "delta" : {
+            "type" : "string"
+          },
+          "expected" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileFreeze" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sourceAttestation" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileRevision" : {
+        "properties" : {
+          "definition" : {
+            "$ref" : "#/components/schemas/ReconcileDefinition"
+          },
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileRunView" : {
+        "properties" : {
+          "attempt" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "counts" : {
+            "$ref" : "#/components/schemas/ReconcileCounts"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "details" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReconcileDifference"
+            },
+            "type" : "array"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "specId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "enum" : [ "QUEUED", "RUNNING", "MATCHED", "MISMATCH", "REVIEW_REQUIRED", "FAILED", "CANCELLED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileSourceMetric" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "datasetName" : {
+            "type" : "string"
+          },
+          "groups" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileSpec" : {
+        "properties" : {
+          "attestation" : {
+            "type" : "string"
+          },
+          "canFreeze" : {
+            "type" : "boolean"
+          },
+          "current" : {
+            "type" : "boolean"
+          },
+          "definition" : {
+            "$ref" : "#/components/schemas/ReconcileDefinition"
+          },
+          "frozenBy" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "owner" : {
+            "type" : "string"
+          },
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileStart" : {
+        "properties" : {
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconcileWorkspace" : {
+        "properties" : {
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReconcileSourceMetric"
+            },
+            "type" : "array"
+          },
+          "reviewer" : {
+            "type" : "boolean"
+          },
+          "specs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReconcileSpec"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ReconciliationWorkspace" : {
+        "properties" : {
+          "definitions" : {
+            "$ref" : "#/components/schemas/ReconcileWorkspace"
+          },
+          "runs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReconcileRunView"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -7125,6 +8019,19 @@
         },
         "type" : "object"
       },
+      "RestoreDefinition" : {
+        "properties" : {
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sourceRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "RestoreRequest" : {
         "properties" : {
           "base" : {
@@ -7338,6 +8245,21 @@
         },
         "type" : "object"
       },
+      "SampleReview" : {
+        "properties" : {
+          "correct" : {
+            "type" : "boolean"
+          },
+          "seq" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "session" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "SaveAnalysis" : {
         "properties" : {
           "description" : {
@@ -7463,6 +8385,49 @@
           "variables" : {
             "additionalProperties" : { },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "Selection" : {
+        "properties" : {
+          "asOf" : {
+            "type" : "string"
+          },
+          "datasets" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "end" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "filterKey" : {
+            "type" : "string"
+          },
+          "groupKey" : {
+            "type" : "string"
+          },
+          "measures" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Measure"
+            },
+            "type" : "array"
+          },
+          "option" : {
+            "type" : "string"
+          },
+          "relation" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "session" : {
+            "type" : "string"
+          },
+          "start" : {
+            "format" : "date",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -8298,6 +9263,17 @@
         },
         "type" : "object"
       },
+      "Term" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "TestResult" : {
         "properties" : {
           "detail" : {
@@ -8441,6 +9417,9 @@
             "type" : "array"
           },
           "period" : {
+            "type" : "string"
+          },
+          "qualityNote" : {
             "type" : "string"
           }
         },
@@ -8669,6 +9648,17 @@
             "type" : "integer"
           },
           "value" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ValueOption" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "label" : {
             "type" : "string"
           }
         },
@@ -8969,6 +9959,48 @@
           },
           "title" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WindowStats" : {
+        "properties" : {
+          "clarified" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cohort" : {
+            "type" : "string"
+          },
+          "corrected" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "period" : {
+            "type" : "string"
+          },
+          "resolved" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reviewed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tasks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unresolved" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "wrong" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -12122,6 +13154,68 @@
         "tags" : [ "dev-token-controller" ]
       }
     },
+    "/api/v1/evidence/{id}" : {
+      "get" : {
+        "operationId" : "evidence",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Basis"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evidence-controller" ]
+      }
+    },
+    "/api/v1/evidence/{id}/recheck" : {
+      "post" : {
+        "operationId" : "recheck",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RecheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Rechecked"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "evidence-controller" ]
+      }
+    },
     "/api/v1/evolution/cards" : {
       "get" : {
         "operationId" : "cards",
@@ -14174,6 +15268,78 @@
         "tags" : [ "ontology-controller" ]
       }
     },
+    "/api/v1/ontology/assets/{id}/restore-draft" : {
+      "post" : {
+        "operationId" : "restoreDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RestoreDefinition"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/bundles" : {
+      "post" : {
+        "operationId" : "bundle",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Manifest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
     "/api/v1/ontology/bundles/{id}/publish" : {
       "post" : {
         "operationId" : "publishDefinition",
@@ -14336,6 +15502,71 @@
         "tags" : [ "ontology-controller" ]
       }
     },
+    "/api/v1/ontology/datasets/{key}/adopt" : {
+      "post" : {
+        "operationId" : "adoptObject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdoptionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Adopted"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/datasets/{key}/suggestions" : {
+      "post" : {
+        "operationId" : "suggestObjects",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Candidate"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
     "/api/v1/ontology/drafts" : {
       "post" : {
         "operationId" : "createDefinition",
@@ -14398,6 +15629,432 @@
           }
         },
         "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/drafts/{id}/adopt" : {
+      "post" : {
+        "operationId" : "adoptBinding",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdoptionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Adopted"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/drafts/{id}/suggestions" : {
+      "post" : {
+        "operationId" : "suggestBindings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AdviceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/Candidate"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/catalog" : {
+      "post" : {
+        "operationId" : "businessCatalog",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrowseScope"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Browse"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/execute" : {
+      "post" : {
+        "operationId" : "executeBusinessQuery",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Execute"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/prepare" : {
+      "post" : {
+        "operationId" : "prepareBusinessQuery",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Prepared"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/explore/values" : {
+      "post" : {
+        "operationId" : "businessValues",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/ValueOption"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "business-controller" ]
+      }
+    },
+    "/api/v1/ontology/mode" : {
+      "get" : {
+        "operationId" : "ontologyMode",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologySetting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      },
+      "put" : {
+        "operationId" : "setOntologyMode",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyModeChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologySetting"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/releases" : {
+      "get" : {
+        "operationId" : "releases",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/OntologyReleaseView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/releases/{id}/decide" : {
+      "post" : {
+        "operationId" : "decideRelease",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyDecision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyReleaseView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/releases/{id}/outcomes" : {
+      "get" : {
+        "operationId" : "outcomes",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Outcomes"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/releases/{id}/validate" : {
+      "post" : {
+        "operationId" : "checkRelease",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyValidation"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/sample-reviews" : {
+      "post" : {
+        "operationId" : "sampleReview",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SampleReview"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/validations/{id}" : {
+      "get" : {
+        "operationId" : "validation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyValidation"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
+      }
+    },
+    "/api/v1/ontology/validations/{id}/cancel" : {
+      "post" : {
+        "operationId" : "cancelValidation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyValidation"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "release-controller" ]
       }
     },
     "/api/v1/permissions/capabilities" : {
@@ -15241,6 +16898,66 @@
         "tags" : [ "quality-controller" ]
       }
     },
+    "/api/v1/quality/datasets/{key}/policy" : {
+      "get" : {
+        "operationId" : "getQualityPolicy",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QualityPolicy"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      },
+      "put" : {
+        "operationId" : "updateQualityPolicy",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QualityPolicy"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "quality-controller" ]
+      }
+    },
     "/api/v1/query" : {
       "post" : {
         "operationId" : "query",
@@ -15600,6 +17317,227 @@
           }
         },
         "tags" : [ "verified-question-controller" ]
+      }
+    },
+    "/api/v1/reconciliation-runs/{id}" : {
+      "get" : {
+        "operationId" : "readReconciliation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileRunView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      }
+    },
+    "/api/v1/reconciliation-runs/{id}/cancel" : {
+      "post" : {
+        "operationId" : "cancelReconciliation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReconcileCancel"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileRunView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      }
+    },
+    "/api/v1/reconciliations" : {
+      "get" : {
+        "operationId" : "reconciliationWorkspace",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconciliationWorkspace"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      },
+      "post" : {
+        "operationId" : "createReconciliation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReconcileDefinition"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileSpec"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      }
+    },
+    "/api/v1/reconciliations/{id}/freeze" : {
+      "post" : {
+        "operationId" : "freezeReconciliation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReconcileFreeze"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileSpec"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      }
+    },
+    "/api/v1/reconciliations/{id}/revisions" : {
+      "post" : {
+        "operationId" : "reviseReconciliation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReconcileRevision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileSpec"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
+      }
+    },
+    "/api/v1/reconciliations/{id}/runs" : {
+      "post" : {
+        "operationId" : "startReconciliation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReconcileStart"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReconcileRunView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "reconciliation-controller" ]
       }
     },
     "/api/v1/results/{id}" : {
