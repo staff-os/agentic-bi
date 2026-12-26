@@ -128,6 +128,7 @@ export function WidgetDialog({
   const dimension = (k: string) => catalog.dimensions.find((d) => d.key === k)
   const isData = form.kind !== 'text'
   const source = form.source
+  const preserved = form.preserved
   const followToggle = (
     <label className="check">
       <input
@@ -244,7 +245,13 @@ export function WidgetDialog({
               </p>
             </fieldset>
           )}
-          {!source && (
+          {preserved && (
+            <p className="notice" role="status">
+              此组件使用{preserved.reason}
+              。为保留原有计算条件，只能调整标题和布局。更换口径请另建组件。
+            </p>
+          )}
+          {!source && !preserved && (
             <fieldset>
               <legend>类型</legend>
               <div className="row">
@@ -262,7 +269,7 @@ export function WidgetDialog({
               </div>
             </fieldset>
           )}
-          {isData && !source && (
+          {isData && !source && !preserved && (
             <>
               <PickList
                 label="指标"
@@ -472,7 +479,7 @@ export function WidgetDialog({
               />
             </div>
           )}
-          {isData && (
+          {isData && !preserved && (
             <JumpField
               form={form}
               dashboardId={dashboardId}

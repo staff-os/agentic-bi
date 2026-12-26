@@ -235,6 +235,22 @@ public final class DatasetPicker {
                 sorted, parsed.frame(), parsed.source(), parsed.followUp(), parsed.engine());
     }
 
+    static ParseOutcome confirmGrain(String question, ParseOutcome outcome) {
+        if (outcome instanceof ParseOutcome.Understood understood) {
+            var frame = understood.frame();
+            if (frame.dimensions().stream().anyMatch(frame.excluded()::containsKey)
+                    && question.matches(".*(?:各|每个|每家).*(?:合计|总计|总和|汇总|加起来).*")
+                    && !question.matches(".*(?:分别|逐个|各自|分组|逐一).*")) {
+                return new ParseOutcome.Clarify(
+                        "排除指定取值后，是把其余数据合计为一个总数，还是按剩余各项分别统计？请在原问题中明确汇总范围。",
+                        "append",
+                        question,
+                        List.of());
+            }
+        }
+        return outcome;
+    }
+
     public Decision decide(String question, SemanticModel model, Scope scope) {
         if (question.length() > MAX_LENGTH) {
             return Decision.NOTHING;

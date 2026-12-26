@@ -1,5 +1,5 @@
 import type { Condition } from './conversation'
-import { COMPARE_LABEL, type FilterNode, type SemanticQuery } from './dashboard'
+import { specialMeasure, COMPARE_LABEL, type FilterNode, type SemanticQuery } from './dashboard'
 import { DAY_LABEL } from './holidays'
 import {
   COMPARES,
@@ -54,7 +54,7 @@ export interface AnswerAlert {
 
 /** Whether an answer can become an alert: alerts watch exactly one metric. */
 export function canAlertOn(query: SemanticQuery | undefined): query is SemanticQuery {
-  return query?.metrics.length === 1
+  return query?.metrics.length === 1 && !specialMeasure(query)
 }
 
 /**
@@ -67,6 +67,7 @@ export function alertFromAnswer(
   chips: Condition[],
   me: string,
 ): AnswerAlert {
+  if (!canAlertOn(q)) throw new Error('告警需要一个可按周期检查的已发布指标，请重新选择口径。')
   const dropped: string[] = []
   const metric = q.metrics[0]?.metric ?? ''
   const metricName = catalog.metrics.find((m) => m.key === metric)?.name ?? metric

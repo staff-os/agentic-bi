@@ -1,5 +1,6 @@
 package io.staffos.app.web;
 
+import io.staffos.app.intelligence.AnswerReuse;
 import io.staffos.app.intelligence.AutomationAdmissions;
 import io.staffos.app.intelligence.AutomationAdmissions.Capability;
 import io.staffos.common.BiException;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -42,6 +44,7 @@ import tools.jackson.databind.JsonNode;
 @RestController
 @RequestMapping("/api/v1/monitor")
 public class MonitorController {
+    private final AnswerReuse reuse;
     private final MonitorService service;
     private final MonitorCodec codec;
 
@@ -51,6 +54,7 @@ public class MonitorController {
     private final int analysesPerDay;
 
     public MonitorController(
+            AnswerReuse reuse,
             MonitorService service,
             MonitorCodec codec,
             io.staffos.app.store.MailQueue mail,
@@ -59,6 +63,7 @@ public class MonitorController {
         this.mail = mail;
         this.admissions = admissions;
         this.analysesPerDay = analysesPerDay;
+        this.reuse = reuse;
         this.service = service;
         this.codec = codec;
     }
@@ -155,17 +160,30 @@ public class MonitorController {
     @PostMapping(path = "/alerts", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @Audited("alert.create")
-    public MonitorItemView createAlert(@RequestBody String body) {
+    public MonitorItemView createAlert(
+            @RequestBody String body,
+            @RequestHeader(value = "X-BI-Reuse-Preview", required = false)
+                    @Nullable String preview) {
         Named n = codec.named(body);
         requireKind(n.spec(), MonitorItem.Kind.ALERT);
+        if (preview != null) {
+            return view(
+                    reuse.createAlert(CurrentScope.get(), preview, n.name(), (AlertSpec) n.spec()));
+        }
         return view(service.create(CurrentScope.get(), n.name(), n.spec()));
     }
 
     @PostMapping(path = "/alerts/try", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public Trial tryAlert(@RequestBody String body) {
+    public Trial tryAlert(
+            @RequestBody String body,
+            @RequestHeader(value = "X-BI-Reuse-Preview", required = false)
+                    @Nullable String preview) {
         MonitorSpec spec = codec.read(body);
         if (!(spec instanceof AlertSpec a)) {
             throw new BiException(ErrorCode.INVALID_REQUEST, "只有告警规则可以试运行");
+        }
+        if (preview != null) {
+            reuse.verifyTrial(CurrentScope.get(), preview, a);
         }
         return service.tryAlert(CurrentScope.get(), a);
     }

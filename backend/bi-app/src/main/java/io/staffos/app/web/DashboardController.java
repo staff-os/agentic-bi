@@ -5,6 +5,7 @@ import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.app.intelligence.AnswerReuse;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -42,6 +43,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -54,6 +56,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/dashboards")
 public class DashboardController {
+    private final AnswerReuse reuse;
     private static final String XLSX =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     private final DashboardService service;
@@ -64,11 +67,13 @@ public class DashboardController {
     private final Alternatives alternatives;
 
     public DashboardController(
+            AnswerReuse reuse,
             DashboardService service,
             DashboardCodec codec,
             QuestionParser parser,
             SemanticRepository semantics,
             QueryService queries) {
+        this.reuse = reuse;
         this.service = service;
         this.codec = codec;
         this.parser = parser;
@@ -238,9 +243,18 @@ public class DashboardController {
 
     @PostMapping(path = "/{id}/widgets", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Audited("dashboard.add-widget")
-    public DashboardView addWidget(@PathVariable String id, @RequestBody String widget) {
+    public DashboardView addWidget(
+            @PathVariable String id,
+            @RequestBody String widget,
+            @RequestHeader(value = "X-BI-Reuse-Preview", required = false)
+                    @Nullable String preview) {
         Scope scope = CurrentScope.get();
-        service.addWidget(scope, id, codec.widget(codec.tree(widget)));
+        var candidate = codec.widget(codec.tree(widget));
+        if (preview == null) {
+            service.addWidget(scope, id, candidate);
+        } else {
+            reuse.addWidget(scope, preview, id, candidate);
+        }
         return service.get(scope, id);
     }
 

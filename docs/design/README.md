@@ -73,5 +73,11 @@
 | [W7 与 W8 研究及实施顺序](w7-w8-design.md) | 现状核查、外部研究、设计取舍、可执行样例、里程碑 |
 | [W7 答案可信度与业务对账](w7-answer-trust.md) | 质量策略、历史核对、财务对账及练习评测 |
 | [W8 业务本体](w8-business-ontology.md) | 业务定义、元数据建议、受权查询、历史归属与发布评价 |
-| [产品路线图建议](product-roadmap.md) | W7–W11 定位、功能缺口、优先级与验收场景 |
+| [产品路线图](product-roadmap.md) | W7–W11 优先级、下一阶段迭代、目标差距算例与放量条件 |
+| [四项 P0 联合设计与并行计划](p0-delivery-design.md) | 研究依据、契约、并行依赖、五个交付检查点与回退 |
+| [W7.6 跨入口口径](w76-query-reuse.md) · [W7.7 评测与放量](w77-evaluation-gates.md) | 转换判定、权限、重算、独立留出及业务操作测试 |
+| [W9.1 目标版本](w91-goal-versions.md) · [W9.2 经营进度](w92-goal-progress.md) | 月度目标、组织授权、计划修订、进度曲线和差距核验 |
+| [W7.6 口径保护](w76-implementation.md) · [W7.7 离线评测](w77-implementation.md) | 来源预检、评测 CLI 与[真实浏览器采集](w77-stage-two.md) |
+| [W9.1 版本管理](w91-implementation.md) · [W9.2 进度查询](w92-implementation.md) | 经营目标管理、分版比较、问数、看板与水位凭据 |
+| [主线能力盘点](roadmap-audit.md) | W0–W8 交付边界、跨入口口径复现、后续缺口与代码依据 |
 | [后续开发计划](development-plan.md) | W0–W6 迭代复核、完成状态与边界取舍记录 |

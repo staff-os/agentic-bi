@@ -100,7 +100,11 @@ public final class WidgetQueries {
         if (range == null && timeFilter != null) {
             range = timeFilter.defaultRange();
         }
-        if (widget.followTime() && timeFilter != null && time != null && range != null) {
+        if (widget.followTime()
+                && DashboardRules.canFollowTime(base)
+                && timeFilter != null
+                && time != null
+                && range != null) {
             time =
                     new TimeSpec(
                             time.field(),

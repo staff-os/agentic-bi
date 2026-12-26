@@ -58,6 +58,7 @@ class DashboardPivotTest {
                 true,
                 List.of(calcs),
                 p,
+                null,
                 null);
     }
 
@@ -375,6 +376,7 @@ class DashboardPivotTest {
                         true,
                         List.of(),
                         BY_CHANNEL,
+                        null,
                         null),
                 "只有交叉表组件");
     }

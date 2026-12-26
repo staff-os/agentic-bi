@@ -305,7 +305,6 @@ describe('widget form', () => {
             { field: 'area', op: 'eq', value: '华南' },
           ],
         },
-        time: { range: { start: '2026-12-01', end: '2026-12-07' } },
         derived: [{ name: 'x' }],
       }),
     })

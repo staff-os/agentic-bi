@@ -1,6 +1,7 @@
 import { BellPlus } from 'lucide-react'
 import { useState } from 'react'
 import { alertFromAnswer } from '../../lib/alertFromAnswer'
+import type { AnswerSource } from '../../lib/useAnswerReuse'
 import { api } from '../../lib/api'
 import type { Condition } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
@@ -11,11 +12,13 @@ import { AlertDialog } from '../monitor/AlertDialog'
 /** Turns an answer about one metric into an alert the user checks before saving. */
 export function AnswerAlert({
   me,
+  source,
   query,
   conditions,
   onOpen,
 }: {
   me: string
+  source: AnswerSource
   query: SemanticQuery
   conditions: Condition[]
   /** Shows the saved alert in 我的订阅. */
@@ -74,6 +77,7 @@ export function AnswerAlert({
       )}
       {draft && catalog && (
         <AlertDialog
+          source={source}
           me={me}
           catalog={catalog}
           initial={{ ...draft.form, analyze }}

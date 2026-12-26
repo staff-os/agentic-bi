@@ -328,7 +328,8 @@ class DashboardEnhancementsTest {
                 w.linkage(),
                 w.calculations(),
                 w.pivot(),
-                new DashboardSpec.Jump(to));
+                new DashboardSpec.Jump(to),
+                null);
     }
 
     @Test

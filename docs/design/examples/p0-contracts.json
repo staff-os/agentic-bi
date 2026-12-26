@@ -1,0 +1,182 @@
+{
+  "reusePreview": {
+    "source": {
+      "type": "ANSWER",
+      "sessionId": "demo-session",
+      "seq": 3
+    },
+    "action": "CREATE_ALERT",
+    "candidate": {
+      "metric": "visit_count",
+      "grain": "week"
+    }
+  },
+  "sourceQuery": {
+    "version": "semq/v1",
+    "metrics": [
+      {
+        "metric": "visit_count",
+        "projection": {
+          "operation": "average",
+          "field": "duration_minutes"
+        }
+      }
+    ],
+    "dimensions": [],
+    "time": {
+      "range": {
+        "relative": "last_week"
+      },
+      "compare": []
+    }
+  },
+  "reuseDecision": {
+    "decision": "NEW_ONLY",
+    "reasons": [
+      "PROJECTION_LOST"
+    ],
+    "allowedEdits": [],
+    "sourceRev": 3,
+    "expiresAt": null,
+    "previewId": null
+  },
+  "goalEvents": [
+    {
+      "publishedAt": "2026-03-01T09:00:00+08:00",
+      "effectiveAt": "2026-03-01T09:00:00+08:00",
+      "eventNo": 1,
+      "revision": 1,
+      "kind": "SET",
+      "target": "1000000.00"
+    },
+    {
+      "publishedAt": "2026-03-16T09:00:00+08:00",
+      "effectiveAt": "2026-03-16T09:00:00+08:00",
+      "eventNo": 2,
+      "revision": 2,
+      "kind": "SET",
+      "target": "1200000.00"
+    },
+    {
+      "publishedAt": "2026-03-20T09:00:00+08:00",
+      "effectiveAt": "2026-03-20T09:00:00+08:00",
+      "eventNo": 3,
+      "revision": 3,
+      "kind": "WITHDRAW",
+      "target": null
+    },
+    {
+      "publishedAt": "2026-03-21T09:00:00+08:00",
+      "effectiveAt": "2026-03-21T09:00:00+08:00",
+      "eventNo": 4,
+      "revision": 4,
+      "kind": "SET",
+      "target": "1000000.00"
+    }
+  ],
+  "resolvedGoal": {
+    "planId": "p-march",
+    "orgId": "east",
+    "revision": 2,
+    "eventNo": 2,
+    "month": "2026-03",
+    "zone": "Asia/Shanghai",
+    "orgRev": "org-v3",
+    "metricKey": "receipts",
+    "caliberId": "receipts@v3",
+    "currency": "CNY",
+    "unit": "元",
+    "target": "1200000.00",
+    "publishedAt": "2026-03-16T09:00:00+08:00",
+    "effectiveAt": "2026-03-16T09:00:00+08:00"
+  },
+  "progressRequest": {
+    "planId": "p-march",
+    "orgId": "east",
+    "throughDate": "2026-03-17",
+    "knowledgeAt": "2026-03-18T10:00:00+08:00",
+    "selectors": [
+      {
+        "type": "ORIGINAL"
+      },
+      {
+        "type": "CURRENT"
+      }
+    ]
+  },
+  "progressResult": {
+    "planId": "p-march",
+    "orgId": "east",
+    "currency": "CNY",
+    "unit": "元",
+    "throughDate": "2026-03-17",
+    "dataThrough": "2026-03-17",
+    "observedAt": "2026-03-18T10:00:01+08:00",
+    "evidence": {
+      "caliberId": "receipts@v3",
+      "orgRev": "org-v3",
+      "quality": "PASS",
+      "coverage": "FULL",
+      "reconciliation": "NOT_REQUIRED",
+      "ref": "example-basis"
+    },
+    "rows": [
+      {
+        "selector": "ORIGINAL",
+        "revision": 1,
+        "effectiveAt": "2026-03-01T09:00:00+08:00",
+        "state": "OK",
+        "riskCodes": [],
+        "automaticAllowed": true,
+        "actual": "600000.00",
+        "target": "1000000.00",
+        "variance": "-400000.00",
+        "remaining": "400000.00",
+        "excess": "0.00",
+        "attainment": "0.600000",
+        "plannedToDate": null,
+        "paceVariance": null,
+        "pace": "NO_CURVE"
+      },
+      {
+        "selector": "CURRENT",
+        "revision": 2,
+        "effectiveAt": "2026-03-16T09:00:00+08:00",
+        "state": "OK",
+        "riskCodes": [],
+        "automaticAllowed": true,
+        "actual": "600000.00",
+        "target": "1200000.00",
+        "variance": "-600000.00",
+        "remaining": "600000.00",
+        "excess": "0.00",
+        "attainment": "0.500000",
+        "plannedToDate": "750000.00",
+        "paceVariance": "-150000.00",
+        "pace": "BEHIND"
+      }
+    ]
+  },
+  "journeyResult": {
+    "packId": "fictional",
+    "caseId": "illustration",
+    "actorClass": "author",
+    "checkpoint": "preview",
+    "action": "CREATE_ALERT",
+    "expectedAction": "NEW_ONLY",
+    "observedAction": "NEW_ONLY",
+    "answerVerdict": "PASS",
+    "semanticVerdict": "PASS",
+    "valueVerdict": "NA",
+    "accessVerdict": "PASS",
+    "replayVerdict": "NA",
+    "effects": {
+      "created": 0,
+      "delivered": 0
+    },
+    "reasonCodes": [
+      "PROJECTION_LOST"
+    ],
+    "evidenceRef": "example-preview"
+  }
+}

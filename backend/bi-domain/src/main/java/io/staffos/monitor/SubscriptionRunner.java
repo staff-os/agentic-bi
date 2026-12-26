@@ -67,6 +67,9 @@ final class SubscriptionRunner {
                         : board.widgets().stream()
                                 .filter(w -> spec.widgets().contains(w.id()))
                                 .toList();
+        if (widgets.stream().anyMatch(Widget::goal)) {
+            return RunOutcome.failed("目标进度暂不支持订阅，请调整组件范围");
+        }
         if (widgets.isEmpty()) {
             return RunOutcome.failed("所选组件已从看板中删除");
         }

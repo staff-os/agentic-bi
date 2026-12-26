@@ -9,6 +9,7 @@ export interface TimeRange {
   n?: number
   start?: string
   end?: string
+  last_year?: { start: string; end: string }
 }
 
 export interface FilterLeaf {
@@ -28,13 +29,21 @@ export interface FilterNode {
 /** A semantic query (semq/v1) as the API returns it. */
 export interface SemanticQuery {
   version: string
-  metrics: { metric: string; caliber?: string; alias?: string }[]
+  dataset?: string
+  metrics: {
+    metric: string
+    caliber?: string
+    alias?: string
+    projection?: { operation: 'average' | 'subset'; field: string; value?: string }
+  }[]
   dimensions: { dimension: string; level?: string; alias?: string }[]
   derived?: { name: string; expr?: string }[]
   filters?: FilterNode
   having?: FilterNode
   time?: {
     field?: string
+    timezone?: string
+    calendar?: string
     grain?: string
     range?: TimeRange
     compare?: string[]
@@ -46,7 +55,7 @@ export interface SemanticQuery {
   options?: Record<string, unknown>
 }
 
-export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'pivot' | 'text'
+export type WidgetKind = 'kpi' | 'line' | 'bar' | 'table' | 'pivot' | 'text' | 'goalProgress'
 
 /** How a crosstab widget spreads its rows. */
 export interface PivotSetting {
@@ -61,6 +70,7 @@ export interface PivotSetting {
 export type Height = 'S' | 'M' | 'L'
 
 export interface Widget {
+  goalRef?: string
   id: string
   kind: WidgetKind
   title: string
@@ -207,6 +217,7 @@ export const KIND_LABEL: Record<WidgetKind, string> = {
   table: '表格',
   pivot: '交叉表',
   text: '文本',
+  goalProgress: '目标进度',
 }
 
 export const WIDTHS: { w: number; label: string }[] = [
@@ -267,6 +278,7 @@ export function rangeLabel(range: TimeRange | undefined): string {
   if (!range) return '—'
   const hit = TIME_OPTIONS.find((o) => o.key === timeKey(range))
   if (hit) return hit.label
+  if (range.relative === 'all_records') return '全部记录（按当前状态）'
   if (range.relative === 'last_n_days') return `近 ${range.n ?? ''} 天`
   if (range.relative === 'last_n_weeks') return `近 ${range.n ?? ''} 周`
   if (range.relative === 'last_n_months') return `近 ${range.n ?? ''} 个月`
@@ -410,6 +422,41 @@ export function calculationProblem(
   return '计算字段不能在指标卡或文本组件中展示'
 }
 
+/** 这些计算无法还原成告警或分析台使用的基础指标。 */
+export function specialMeasure(q: SemanticQuery): string | null {
+  const projected = q.metrics.find((m) => m.projection)?.projection
+  if (projected)
+    return projected.operation === 'average'
+      ? '临时均值'
+      : projected.operation === 'subset'
+        ? '条件子集'
+        : '临时计算'
+  if (q.time?.range?.relative === 'all_records') return '全部记录的当前状态'
+  return null
+}
+
+function preserveReason(q: SemanticQuery): string | null {
+  const special = specialMeasure(q)
+  if (special) return special
+  if (q.version !== 'semq/v1' && q.version !== 'sq/1') return '未知查询格式'
+  if (
+    q.metrics.some((m) => m.caliber || m.alias) ||
+    q.dimensions.some((d) => d.alias || d.level) ||
+    q.dataset
+  )
+    return '指定的数据或口径'
+  if (
+    timeKey(q.time?.range) === 'custom' ||
+    q.time?.range?.last_year ||
+    q.time?.field ||
+    q.time?.timezone ||
+    q.time?.calendar
+  )
+    return '指定的时间范围或日历'
+  if ((q.time?.compare?.length ?? 0) > 1 || (q.order_by?.length ?? 0) > 1) return '多项对比或排序'
+  return null
+}
+
 /** A widget from a 问数 answer. The server assigns the id and generates a blank title. */
 export function widgetFromAnswer(
   query: SemanticQuery,
@@ -420,7 +467,7 @@ export function widgetFromAnswer(
 ): Widget {
   const wanted = kindForChart(chart, query)
   const plain = calculationProblem(wanted, calculations, query) ? 'table' : wanted
-  const kind = pivot ? 'pivot' : plain
+  const kind = pivot ? 'pivot' : query.metrics.some((m) => m.projection) ? 'table' : plain
   return {
     ...(pivot ? { pivot } : {}),
     ...(calculations.length > 0 ? { calculations } : {}),
@@ -429,7 +476,7 @@ export function widgetFromAnswer(
     title: title.trim(),
     query,
     layout: defaultLayout(kind),
-    followTime: true,
+    followTime: Boolean(query.time?.range?.relative && query.time.range.relative !== 'all_records'),
     linkage: true,
   }
 }
@@ -507,6 +554,8 @@ export interface WidgetForm {
    * dimensions all change what the fields mean, so the form does not edit them.
    */
   source?: Required<Pick<Widget, 'query' | 'calculations'>>
+  /** 原始查询在表单中不能无损表示。只保留展示属性修改。 */
+  preserved?: { widget: Widget; reason: string }
 }
 
 export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
@@ -601,6 +650,11 @@ export function widgetToForm(w: Widget): WidgetForm {
     f.pivotFlipped = w.pivot.flipped
   }
   if (!q) return f
+  const reason = preserveReason(q)
+  if (reason) {
+    f.preserved = { widget: w, reason }
+    return f
+  }
   if (w.calculations?.length) f.source = { query: q, calculations: w.calculations }
   f.metrics = q.metrics.map((m) => m.metric)
   f.dimensions = q.dimensions.map((d) => d.dimension)
@@ -631,6 +685,7 @@ export function widgetToForm(w: Widget): WidgetForm {
 /** Checks the form against the same rules the server applies; returns a message or null. */
 export function formError(f: WidgetForm): string | null {
   if (f.title.length > 64) return '标题最多 64 个字'
+  if (f.preserved) return null
   if (f.kind === 'text') {
     if (!f.text.trim()) return '请输入文本内容'
     return f.text.length > 2000 ? '文本最多 2000 字' : null
@@ -666,6 +721,7 @@ function withoutFields(node: FilterNode, fields: Set<string>): FilterNode | null
 
 /** The widget for a valid form. */
 export function formToWidget(f: WidgetForm, id: string): Widget {
+  if (f.preserved) return { ...f.preserved.widget, id, title: f.title.trim(), layout: f.layout }
   const base: Pick<Widget, 'id' | 'kind' | 'title' | 'layout' | 'pivot' | 'jump'> = {
     id,
     kind: f.kind,

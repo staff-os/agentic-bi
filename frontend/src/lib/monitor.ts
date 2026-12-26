@@ -1,4 +1,10 @@
-import type { FilterNode, FilterState, TimeRange, Widget } from './dashboard'
+import {
+  specialMeasure,
+  type FilterNode,
+  type FilterState,
+  type TimeRange,
+  type Widget,
+} from './dashboard'
 import { DEFAULT_READINESS, type Readiness } from './freshness'
 
 /** Subscriptions and alert rules, as the monitor API reads and writes them. */
@@ -578,6 +584,12 @@ const GRAIN_OF_RANGE: Record<string, Grain> = {
 /** An alert on a KPI widget's metric, with its filters and the period it shows. */
 export function alertFromWidget(w: Widget, me: string): AlertForm {
   const q = w.query
+  if (
+    w.kind === 'goalProgress' ||
+    (q &&
+      (specialMeasure(q) || q.metrics.length !== 1 || q.time?.range?.start || q.time?.range?.end))
+  )
+    throw new Error('该组件不能完整转换为周期告警。')
   const form = newAlert(q?.metrics[0]?.metric ?? '', me)
   const grain = GRAIN_OF_RANGE[q?.time?.range?.relative ?? ''] ?? 'week'
   const compare = q?.time?.compare?.find((c): c is Compare =>

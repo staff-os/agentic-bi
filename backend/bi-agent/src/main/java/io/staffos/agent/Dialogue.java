@@ -54,6 +54,9 @@ record Dialogue(
         boolean asked = false;
         for (int i = all.size() - 1; i >= 0; i--) {
             var event = all.get(i);
+            if (EventType.GOAL_PROGRESS.equals(event.type())) {
+                break;
+            }
             var p = event.payload();
             if (EventType.ANSWER.equals(event.type())) {
                 var frame = QuestionFrame.fromMap(p.get("frame"));
@@ -124,6 +127,26 @@ record Dialogue(
             return Intent.DISCOVERY;
         }
         return Intent.UNKNOWN;
+    }
+
+    SessionEvent userMessage(
+            String sessionId, String message, Ask how, List<Map<String, String>> limited) {
+        var choice = how.choice();
+        Map<String, Object> said = new java.util.LinkedHashMap<>();
+        said.put("text", message);
+        if (!how.modelId().isBlank()) {
+            said.put("modelId", how.modelId());
+        }
+        if (how.fresh()) {
+            said.put("fresh", true);
+        }
+        if (choice != null) {
+            said.put("choice", choice.label());
+        }
+        if (!limited.isEmpty()) {
+            said.put("datasets", limited);
+        }
+        return events.append(sessionId, EventType.USER_MESSAGE, said);
     }
 
     Result handle(String sid, String text, Scope scope, Ask how) {

@@ -1,3 +1,4 @@
+import { GoalReferenceCard } from './goals/GoalProgressPanel'
 import { EvidencePanel } from './EvidencePanel'
 import { QualityNote } from './QualityNote'
 import { Button } from '@heroui/react'
@@ -24,6 +25,7 @@ import {
 import { useState } from 'react'
 import { api } from '../lib/api'
 import { MeaningCorrection } from './MeaningCorrection'
+import { specialMeasure } from '../lib/dashboard'
 import { canAlertOn } from '../lib/alertFromAnswer'
 import {
   answerExtras,
@@ -416,6 +418,7 @@ function AnswerCard({
   const [error, setError] = useState<string | null>(null)
   const result = p.result as QueryResult | undefined
   const query = p.query as SemanticQuery | undefined
+  const restricted = query && specialMeasure(query)
   const chart = p.chart as ChartSpec | undefined
   const first = defaultView(chart)
   const hasChart = first !== null
@@ -626,10 +629,23 @@ function AnswerCard({
           )}
 
           {alertsAs && canAlertOn(query) && (
-            <AnswerAlert me={alertsAs} query={query} conditions={conditions} onOpen={onOpenAlert} />
+            <AnswerAlert
+              source={event}
+              me={alertsAs}
+              query={query}
+              conditions={conditions}
+              onOpen={onOpenAlert}
+            />
           )}
 
-          {query && onOpenAnalysis && (
+          {restricted && (alertsAs || onOpenAnalysis) && (
+            <span className="order-last basis-full text-xs text-muted">
+              {restricted}暂不能直接用于
+              {alertsAs && onOpenAnalysis ? '周期告警或分析台' : alertsAs ? '周期告警' : '分析台'}
+              ，请先选择可完整表达该口径的已发布指标。
+            </span>
+          )}
+          {query && onOpenAnalysis && !restricted && (
             <button
               type="button"
               onClick={() => onOpenAnalysis(query)}
@@ -696,6 +712,7 @@ function AnswerCard({
 
       {adding && query && (
         <AddToDashboardDialog
+          source={event}
           query={query}
           chart={chart}
           onDone={(id, title) => setAdded({ id, title })}
@@ -748,6 +765,14 @@ export function EventCard({
         <div className="bubble user max-w-[82%] self-end rounded-2xl rounded-tr-sm bg-accent px-4 py-2.5 text-sm text-accent-foreground">
           {bubbleText(p)}
         </div>
+      )
+    case 'goal_progress':
+      return (
+        <GoalReferenceCard
+          reference={String(p.goalRef)}
+          open={onOpenDashboard}
+          canPin={canBuildDashboards}
+        />
       )
     case 'answer':
       return (

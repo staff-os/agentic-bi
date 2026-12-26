@@ -179,9 +179,13 @@ function steps(replies: SessionEvent[], running: boolean): TurnStep[] {
       summary: skipped ? '未生成报告' : undefined,
     })
   } else {
-    const answered = has('answer') || has('clarification') || has('out_of_scope')
+    const answered =
+      has('answer') || has('goal_progress') || has('clarification') || has('out_of_scope')
     out.push({ label: '查询数据', state: answered ? 'done' : 'todo' })
-    out.push({ label: '生成图表与结论', state: has('answer') ? 'done' : 'todo' })
+    out.push({
+      label: '生成图表与结论',
+      state: has('answer') || has('goal_progress') ? 'done' : 'todo',
+    })
   }
   if (has('error')) {
     const first = out.find((s) => s.state !== 'done')

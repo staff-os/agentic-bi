@@ -63,6 +63,7 @@ import {
 import { formatTime } from '../../lib/datasource'
 import type { DataFreshness } from '../../lib/freshness'
 import { LineageAccess } from '../../lib/lineageAccess'
+import { canAlertOn } from '../../lib/alertFromAnswer'
 import { alertFromWidget, newSubscription } from '../../lib/monitor'
 import { arrivalAt, contextOf, type Arrival } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
@@ -377,7 +378,7 @@ export function DashboardPage({
   const active = pages.includes(page) ? page : (pages[0] ?? '首页')
   const widgets = (editing && preview ? preview : all).filter((w) => pageOf(w) === active)
   const free = widgets.some((w) => w.layout.box)
-  const dataWidgets = widgets.filter((w) => w.kind !== 'text')
+  const dataWidgets = widgets.filter((w) => w.kind !== 'text' && w.kind !== 'goalProgress')
   const summary =
     !editing && dataWidgets.length > 0 && dataWidgets.every((w) => freshness[w.id])
       ? freshnessSummary(dataWidgets.map((w) => freshness[w.id] ?? []))
@@ -526,6 +527,8 @@ export function DashboardPage({
         </button>
         <button
           type="button"
+          disabled={w.kind === 'goalProgress'}
+          title={w.kind === 'goalProgress' ? '只读目标，调整计划请重新添加' : undefined}
           onClick={() => setDialog({ kind: 'edit', widget: w })}
           className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-border bg-surface px-2 text-xs font-medium text-foreground hover:bg-surface-tertiary"
         >
@@ -1011,7 +1014,13 @@ export function DashboardPage({
               jump={jumpOf(w)}
               onFreshness={onFreshness}
               onAlert={
-                !editing && canSubscribe && catalog && w.kind === 'kpi'
+                !editing &&
+                canSubscribe &&
+                catalog &&
+                w.kind === 'kpi' &&
+                canAlertOn(w.query) &&
+                !w.query.time?.range?.start &&
+                !w.query.time?.range?.end
                   ? () => setMonitor({ kind: 'alert', widget: w })
                   : undefined
               }

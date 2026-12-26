@@ -460,6 +460,11 @@ public final class MonitorService implements DependentAssetProvider {
             throw MonitorRules.invalid("dashboard", "看板尚未发布，发布后才能订阅");
         }
         Set<String> ids = new LinkedHashSet<>();
+        if (board.widgets().stream()
+                .anyMatch(w ->
+                        w.goal() && (sub.widgets().isEmpty() || sub.widgets().contains(w.id())))) {
+            throw MonitorRules.invalid("widgets", "目标进度暂不支持订阅，请单独选择其他组件");
+        }
         board.widgets().forEach(w -> ids.add(w.id()));
         for (String w : sub.widgets()) {
             if (!ids.contains(w)) {
@@ -495,6 +500,12 @@ public final class MonitorService implements DependentAssetProvider {
         } catch (BiException e) {
             return false;
         }
+    }
+
+    /** 转用前只试编译告警的取数计划，不投递也不执行。 */
+    public void previewAlert(Scope owner, AlertSpec alert) {
+        requireCreate(owner);
+        checkAlert(owner, alert);
     }
 
     private void checkAlert(Scope owner, AlertSpec a) {

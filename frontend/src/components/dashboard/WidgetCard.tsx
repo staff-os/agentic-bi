@@ -1,3 +1,4 @@
+import { GoalReferenceCard } from '../goals/GoalProgressPanel'
 import { needsAttention } from '../../lib/quality'
 import { QualityNote } from '../QualityNote'
 import { Skeleton } from '@heroui/react'
@@ -141,7 +142,7 @@ export function WidgetCard({
   }, [menu])
 
   useEffect(() => {
-    if (widget.kind === 'text') return
+    if (widget.kind === 'text' || widget.kind === 'goalProgress') return
     let live = true
     const body = JSON.parse(request) as Record<string, unknown>
     if (tokens.current.refresh !== refresh || tokens.current.own !== own) body.refresh = true
@@ -188,7 +189,13 @@ export function WidgetCard({
 
   // Tell the page how current this widget's data is, for the dashboard's 数据截至 line.
   useEffect(() => {
-    if (!onFreshness || widget.kind === 'text' || loaded.key !== key) return
+    if (
+      !onFreshness ||
+      widget.kind === 'text' ||
+      widget.kind === 'goalProgress' ||
+      loaded.key !== key
+    )
+      return
     onFreshness(
       widget.id,
       loaded.data?.result.freshness ?? [],
@@ -196,7 +203,7 @@ export function WidgetCard({
     )
   }, [onFreshness, widget.id, widget.kind, loaded, key])
 
-  const loading = widget.kind !== 'text' && loaded.key !== key
+  const loading = widget.kind !== 'text' && widget.kind !== 'goalProgress' && loaded.key !== key
   const data = loading ? null : loaded.data
   const error = loading ? null : (loaded.error ?? csvError)
   const loadedAt = loaded.at
@@ -259,7 +266,7 @@ export function WidgetCard({
         <h3 className="m-0 truncate text-sm font-semibold tracking-tight text-foreground">
           {widget.title || '未命名组件'}
         </h3>
-        {widget.kind !== 'text' && (
+        {widget.kind !== 'text' && widget.kind !== 'goalProgress' && (
           <div ref={menuRef} className="widget-menu relative shrink-0">
             <button
               type="button"
@@ -434,6 +441,13 @@ export function WidgetCard({
       ))}
 
       <div className="widget-body flex flex-1 flex-col justify-center">
+        {widget.kind === 'goalProgress' && widget.goalRef && (
+          <GoalReferenceCard
+            key={JSON.stringify([widget.goalRef, refresh, reload])}
+            reference={widget.goalRef}
+            board
+          />
+        )}
         {widget.kind === 'text' && (
           <p className="widget-text m-0 text-sm leading-relaxed whitespace-pre-wrap text-foreground">
             {widget.text}
@@ -502,7 +516,7 @@ export function WidgetCard({
         )}
       </div>
 
-      {unsaved && widget.kind !== 'text' && (
+      {unsaved && widget.kind !== 'text' && widget.kind !== 'goalProgress' && (
         <p className="widget-foot m-0 mt-2 border-t border-separator/60 pt-2 text-[11px] text-warning-soft-foreground">
           未保存的组件：保存草稿后才会应用看板筛选。
         </p>

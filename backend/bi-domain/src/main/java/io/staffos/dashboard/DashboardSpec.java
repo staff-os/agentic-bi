@@ -114,6 +114,7 @@ public record DashboardSpec(
      * @param linkage whether clicking its dimension values filters the other widgets
      * @param calculations fields computed over a table's rows, brought in from an analysis
      * @param pivot how a crosstab is laid out; null for other kinds
+     * @param goalRef 目标进度引用，不保存计划金额或组织名称
      * @param jump the dashboard this widget leads to, or null
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -128,7 +129,12 @@ public record DashboardSpec(
             boolean linkage,
             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<Calculation> calculations,
             @Nullable Pivot pivot,
-            @Nullable Jump jump) {
+            @Nullable Jump jump,
+            @Nullable String goalRef) {
+        public boolean goal() {
+            return "goalProgress".equals(kind);
+        }
+
         public Widget {
             calculations = Copies.list(calculations);
             title = title == null ? "" : title;
@@ -156,6 +162,7 @@ public record DashboardSpec(
                     followTime,
                     linkage,
                     calculations,
+                    null,
                     null,
                     null);
         }
@@ -191,7 +198,8 @@ public record DashboardSpec(
                     linkage,
                     calculations,
                     pivot,
-                    jump);
+                    jump,
+                    goalRef);
         }
     }
 
