@@ -136,6 +136,29 @@ class BusinessMeasuresTest {
     }
 
     @Test
+    void dateEditsKeepTheCompleteComparisonOnBothTurns() {
+        var session = F.agent.createSession(USER, "记录比较追问").id();
+        var original = parse("上周合格箱数低于检验箱数的抽检记录有多少条").query();
+        var source =
+                F.events.append(
+                        session,
+                        io.staffos.agent.event.EventType.ANSWER,
+                        Map.of("query", original, "result", F.queries.execute(original, USER)));
+        for (String question : List.of("那上月呢", "本周呢")) {
+            F.agent.ask(session, question, USER);
+            var events = F.events.after(session, source.seq());
+            source = events.get(events.size() - 2);
+            assertThat(source.type()).isEqualTo(io.staffos.agent.event.EventType.ANSWER);
+            var changed = (SemanticQuery) source.payload().get("query");
+            assertThat(changed.filters()).isEqualTo(original.filters());
+            assertThat(changed.metrics()).isEqualTo(original.metrics());
+            assertThat(changed.time().range().relative())
+                    .isEqualTo(question.contains("上月") ? "last_month" : "this_week");
+            assertThat(source.payload()).doesNotContainKey("frame");
+        }
+    }
+
+    @Test
     void comparesTwoAuthorizedFieldsBeforeCounting() {
         var parsed = parse("上周合格箱数低于检验箱数的抽检记录有多少条");
         assertThat(parsed).isNotNull();

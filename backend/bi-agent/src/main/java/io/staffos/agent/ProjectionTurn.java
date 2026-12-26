@@ -57,12 +57,12 @@ record ProjectionTurn(
         if (!raw.path("metrics").isArray()) {
             return false;
         }
-        if (!accepts(text, body, history, explicit)) {
+        var base = queries.parser().parse(raw);
+        if (!accepts(text, body, base, history, explicit)) {
             return false;
         }
         var model = semantics.current(scope);
         var lineage = JSON.treeToValue(body.path("result").path("lineage"), Lineage.class);
-        var base = queries.parser().parse(raw);
         var next = edited(base, lineage, scope, how.datasets(), model, history, text);
         if (next == null || !sameDates(base, next, lineage, scope, model)) {
             clarify(user, text, previous.seq());
@@ -114,7 +114,11 @@ record ProjectionTurn(
     }
 
     private static boolean accepts(
-            String text, tools.jackson.databind.JsonNode body, boolean history, boolean explicit) {
+            String text,
+            tools.jackson.databind.JsonNode body,
+            SemanticQuery base,
+            boolean history,
+            boolean explicit) {
         // 旧回答里已提供的条件移除动作由原帧处理，其中可能包含排名、比率或数值门槛。
         for (var condition : body.path("conditions")) {
             if (text.equals(condition.path("remove").asString("")) && body.has("frame")) {
@@ -124,20 +128,18 @@ record ProjectionTurn(
         if (history || explicit) {
             return true;
         }
-        boolean projected = false;
-        for (var m : body.path("query").path("metrics")) {
-            if (m.hasNonNull("projection")) {
-                projected = true;
-            }
-        }
+        // 与回答保存帧时使用相同的判定，包括只有行级字段比较、没有投影或派生列的查询。
+        boolean full =
+                base.needsFullCalculation()
+                        || base.metrics().stream().anyMatch(m -> m.projection() != null);
         boolean grouped = text.matches("^(?:改为|改成)?按[^，,。？?]{1,25}?(?:分组|拆分|汇总)(?:呢)?[？?]?$");
         // 普通问数有完整帧时保留原解析器对别名、排名、阈值和明细的处理。
         boolean narrowed = !body.has("frame") && text.startsWith("只看");
-        return (projected
+        return (full
                         || body.has("editedFrom")
                         || grouped
                         || narrowed
-                        || !body.has("frame") && body.path("query").path("derived").size() > 0)
+                        || !body.has("frame") && !base.derived().isEmpty())
                 && QueryEdits.command(text);
     }
 
