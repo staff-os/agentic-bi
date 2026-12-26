@@ -611,7 +611,9 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
     /** 「哪天GMV最高」列出每一天，最高的在前。「11月GMV趋势」要按时间看。 */
     private static @Nullable String sorted(String plain, String rest) {
-        return TREND.matcher(plain).find() ? null : Ranking.end(rest);
+        // 「不排名」里也有「排名」两个字。
+        String said = NO_TOP.matcher(rest).replaceAll(" ");
+        return TREND.matcher(plain).find() ? null : Ranking.end(said);
     }
 
     /** The names in a question, and what it calculates from the metrics among them. */

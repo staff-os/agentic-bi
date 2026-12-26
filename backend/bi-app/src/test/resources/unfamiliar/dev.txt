@@ -64,3 +64,5 @@ x05|上月充电桩利用率|!
 x06|上月电费不含税是多少|!
 x07|目前上海一共有多少充电订单|!
 x08|目前本月上海有多少充电订单|select count(*) from o where d @tm and city='上海市'
+x09|上海所有已支付的充电订单有多少|!
+x10|上月上海所有场站的充电订单有多少|select count(*) from o where d @lm and city='上海市'

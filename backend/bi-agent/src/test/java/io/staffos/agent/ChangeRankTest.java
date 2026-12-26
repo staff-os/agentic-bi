@@ -12,6 +12,7 @@ import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.QueryResult;
 import java.util.Comparator;
 import java.util.List;
@@ -178,6 +179,28 @@ class ChangeRankTest {
         List<Double> all = numbers(run(ask("上周各省份GMV")), "gmv").stream().sorted().toList();
         assertThat(bottom).isEqualTo(all.subList(0, bottom.size()));
         assertThat(bottom.size()).isBetween(all.size() / 2, all.size() / 2 + 1);
+    }
+
+    /** 规则已读懂「哪天最低」，模型漏掉或写反排列方向时用规则的结果。 */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "|rule",
+                ",\"order_by\":[{\"field\":\"gmv\",\"desc\":true}]|rule",
+                ",\"order_by\":[{\"field\":\"gmv\",\"desc\":false}],\"limit\":3|rule",
+                ",\"order_by\":[{\"field\":\"gmv\",\"desc\":false}]|model",
+            })
+    void aModelMayNotReorderThePeriods(String order, String source) {
+        String reply =
+                "{\"version\":\"semq/v1\",\"metrics\":[{\"metric\":\"gmv\"}],\"time\":{\"grain\":\"day\",\"range\":{\"relative\":\"last_week\"}}"
+                        + (order == null ? "" : order)
+                        + "}";
+        var model = new LlmQuestionParser((system, user) -> reply, F.queries, F.rules);
+        var out = (ParseOutcome.Understood) model.parse("上周哪天GMV最低", F.semantics.current(), sam);
+        assertThat(out.source()).isEqualTo(source);
+        assertThat(out.query().orderBy()).containsExactly(new SemanticQuery.OrderBy("gmv", false));
+        assertThat(out.query().limit()).isNull();
     }
 
     @Test

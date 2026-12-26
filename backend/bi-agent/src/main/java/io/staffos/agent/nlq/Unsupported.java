@@ -4,6 +4,9 @@ import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.AggFunction;
+import io.staffos.semantic.model.Metric;
+import io.staffos.semantic.model.MetricCaliber;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import io.staffos.semantic.service.SemanticSearch.Hit;
@@ -41,7 +44,7 @@ final class Unsupported {
     private static final String DANGLING =
             "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
 
-    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下");
+    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下|所有|全部");
 
     private static final int MAX_OPTIONS = 4;
 
@@ -229,9 +232,15 @@ final class Unsupported {
         if (a.range() != null
                 || a.followUp()
                 || !now.find()
-                || a.hits().stream().anyMatch(h -> h.matchedText().contains(now.group()))
-                || RecordTable.of(model, scope).stream()
-                        .noneMatch(t -> t.holds(a.metrics(), model))) {
+                || a.hits().stream()
+                        .anyMatch(h ->
+                                h.matchedText().contains(now.group())
+                                        // 「所有渠道」说的是渠道，不是时间。
+                                        || h.kind() == Kind.DIMENSION
+                                                && now.group().matches("所有|全部")
+                                                && a.question()
+                                                        .startsWith(h.matchedText(), now.end()))
+                || !records(a.metrics(), model, scope)) {
             return null;
         }
         return new ParseOutcome.Clarify(
@@ -241,6 +250,21 @@ final class Unsupported {
                 Stream.of("近30天", "今年", "去年以来")
                         .map(x -> new ParseOutcome.Clarify.Option(x, x))
                         .toList());
+    }
+
+    /** 指标取自一行一张单据的表，或者本身就是在数有多少条。 */
+    private static boolean records(List<String> metrics, SemanticModel model, Scope scope) {
+        return RecordTable.of(model, scope).stream().anyMatch(t -> t.holds(metrics, model))
+                || metrics.stream()
+                        .flatMap(k -> model.metric(k).stream())
+                        .map(Metric::defaultCaliber)
+                        .filter(Objects::nonNull)
+                        .flatMap(id -> model.caliber(id).stream())
+                        .map(MetricCaliber::aggregation)
+                        .filter(Objects::nonNull)
+                        .anyMatch(x ->
+                                x.fn() == AggFunction.COUNT
+                                        || x.fn() == AggFunction.COUNT_DISTINCT);
     }
 
     private static ParseOutcome.Clarify times(String ask, String phrase) {
