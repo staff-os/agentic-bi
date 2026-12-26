@@ -445,6 +445,7 @@ public record DatasetSpec(
      * @param unit unit, e.g. 元 or %
      * @param format number, percent or currency
      * @param polarity which direction is good
+     * @param fileEvidence 文件建议所依据的来源版本和字段摘要，旧草稿与手工指标可为空
      */
     public record MetricSpec(
             String key,
@@ -458,7 +459,8 @@ public record DatasetSpec(
             Additivity additivity,
             String unit,
             String format,
-            Polarity polarity) {
+            Polarity polarity,
+            @Nullable String fileEvidence) {
         public MetricSpec {
             synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
             description = description == null ? "" : description;

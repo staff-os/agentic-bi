@@ -95,6 +95,52 @@ final class OutputColumns {
         }
         Calculation c = Calculation.parse(d.expr());
         if (c == null) {
+            if (d.name().startsWith("converted_") && metrics.size() == 1) {
+                var m = metrics.getFirst();
+                for (var unit : io.staffos.query.protocol.QuantityUnit.values()) {
+                    if (d.equals(unit.from(m.metric().key(), m.metric().unit()))) {
+                        return new OutputColumn(
+                                d.name(),
+                                "derived",
+                                source,
+                                m.label() + "（" + unit.label() + "）",
+                                null,
+                                unit.label(),
+                                "number",
+                                null);
+                    }
+                }
+            }
+            if ("per_quantity".equals(d.name()) && metrics.size() == 2) {
+                var per = perQuantity(d, source, metrics);
+                if (per != null) {
+                    return per;
+                }
+            }
+            if ("calculated_value".equals(d.name()) && metrics.size() == 2) {
+                var left = metrics.getFirst();
+                var right = metrics.getLast();
+                for (String op : List.of("+", "-", "*")) {
+                    if (d.expr()
+                            .equals(left.metric().key() + " " + op + " " + right.metric().key())) {
+                        String unit =
+                                "*".equals(op)
+                                        ? left.metric().unit() + "·" + right.metric().unit()
+                                        : left.metric().unit().equals(right.metric().unit())
+                                                ? left.metric().unit()
+                                                : null;
+                        return new OutputColumn(
+                                d.name(),
+                                "derived",
+                                source,
+                                left.label() + " " + op + " " + right.label(),
+                                null,
+                                unit,
+                                "number",
+                                null);
+                    }
+                }
+            }
             return new OutputColumn(
                     d.name(), "derived", source, d.name(), null, null, "number", null);
         }
@@ -110,6 +156,35 @@ final class OutputColumns {
                 m.caliber().id(),
                 c.keepsUnit() ? m.metric().unit() : null,
                 c.keepsUnit() ? m.metric().format() : "percent",
+                null);
+    }
+
+    /** 只为具有相同量纲、且表达式与已绑定操作数严格一致的每 N 单位换算添加说明。 */
+    private static @Nullable OutputColumn perQuantity(
+            Derived d, String source, List<BoundMetric> metrics) {
+        var left = metrics.getFirst();
+        var right = metrics.getLast();
+        String unit = left.metric().unit();
+        if (unit.isBlank() || !unit.equals(right.metric().unit())) {
+            return null;
+        }
+        var match =
+                java.util.regex.Pattern.compile(
+                                java.util.regex.Pattern.quote(left.metric().key())
+                                        + " \\* ([1-9][0-9]{0,4})\\.0 / "
+                                        + java.util.regex.Pattern.quote(right.metric().key()))
+                        .matcher(d.expr());
+        if (!match.matches()) {
+            return null;
+        }
+        return new OutputColumn(
+                d.name(),
+                "derived",
+                source,
+                "每" + match.group(1) + unit + right.label() + "对应的" + left.label(),
+                null,
+                unit,
+                "number",
                 null);
     }
 

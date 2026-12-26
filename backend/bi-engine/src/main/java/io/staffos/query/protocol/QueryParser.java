@@ -44,8 +44,23 @@ public final class QueryParser {
                     "context");
     static final Set<String> OPS =
             Set.of(
-                    "eq", "ne", "in", "not_in", "gt", "gte", "lt", "lte", "between", "like",
-                    "is_null");
+                    "eq",
+                    "ne",
+                    "in",
+                    "not_in",
+                    "gt",
+                    "gte",
+                    "lt",
+                    "lte",
+                    "between",
+                    "like",
+                    "is_null",
+                    "lt_field",
+                    "eq_field",
+                    "ne_field",
+                    "gt_field",
+                    "lte_field",
+                    "gte_field");
     static final Set<String> GRAINS = Set.of("day", "week", "month", "quarter", "year");
     static final Set<String> DAYS = Set.of(TimeSpec.WORKDAY, TimeSpec.OFFDAY, TimeSpec.HOLIDAY);
     static final Set<String> COMPARES = Set.of("yoy", "mom", "wow", "dod", TimeSpec.POP);
@@ -192,7 +207,12 @@ public final class QueryParser {
         }
         Object value = value(n.get("value"));
         checkArity(where, op, value);
-        return FilterNode.leaf(text(n, "field", true), op, value);
+        var leaf = FilterNode.leaf(text(n, "field", true), op, value);
+        if (leaf.comparesFields()
+                && (!"filters".equals(where) || !(value instanceof String key) || key.isBlank())) {
+            throw invalid("逐行比较只能在记录筛选中使用，右侧须为字段标识");
+        }
+        return leaf;
     }
 
     private static void checkArity(String where, String op, @Nullable Object value) {

@@ -8,13 +8,11 @@ import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.protocol.SemanticQuery.DimensionRef;
-import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.result.Lineage;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
-import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,51 +20,109 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 临时口径不可用基础指标帧追问。只在完整保留原查询时允许替换一个时间或分组。 */
+/** 追问在原查询上逐项修改，重新校验原授权与口径后才执行。 */
 record ProjectionTurn(
         SessionEventStore events,
         QueryService queries,
         SemanticRepository semantics,
         Answers answers) {
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final Pattern GROUP =
-            Pattern.compile("^(?:改为|改成|再)?按([^，,。？?]{1,25}?)(?:分组|拆分|看|统计)?(?:呢)?[？?]?$");
-    private static final Pattern PERIOD =
-            Pattern.compile("^(?:改为|改成|换成|那)?(今天|昨天|本周|上周|本月|上月|上个月)(?:呢)?[？?]?$");
-    private static final Map<String, String> RANGES =
-            Map.of(
-                    "今天",
-                    "today",
-                    "昨天",
-                    "yesterday",
-                    "本周",
-                    "this_week",
-                    "上周",
-                    "last_week",
-                    "本月",
-                    "this_month",
-                    "上月",
-                    "last_month",
-                    "上个月",
-                    "last_month");
+    private static final Pattern UNDO =
+            Pattern.compile("^撤销(?:上一次|最近一次|上次|上一轮|刚才)(?:的)?(?:修改|调整|更改)[。？?]?$");
+    private static final Pattern EDIT =
+            Pattern.compile(
+                    "^(?:改为|改成|换成|那|再)?(?:今天|昨天|本周|上周|本月|上月|上个月|同比|(?:和|与)?去年同期|按|只看|限定|排除|去掉|不含|只保留|筛选|再加|单笔|单条).*");
 
     boolean handle(SessionEvent user, String message, Scope scope, AgentService.Ask how) {
         if (how.fresh() || how.choice() != null) {
             return false;
         }
         String text = message.strip();
-        var group = GROUP.matcher(text);
-        var period = PERIOD.matcher(text);
-        if (!period.matches() && !group.matches()) {
+        int restore = EditLanguage.restore(text);
+        boolean history = restore > 0 || UNDO.matcher(text).matches();
+        boolean explicit = QueryEdits.explicit(text);
+        if (!explicit && !history && !EDIT.matcher(text).matches()) {
             return false;
         }
-        var previous = prior(user);
+        var previous = previous(user, text, restore);
         if (previous == null) {
+            if (history || explicit && interrupted(user)) {
+                clarify(user, text, 0);
+                return true;
+            }
             return false;
         }
         var body = JSON.valueToTree(previous.payload());
-        if (!body.path("query").path("metrics").isArray()) {
+        var raw = body.path("query");
+        if (!raw.path("metrics").isArray()) {
             return false;
+        }
+        if (!accepts(text, body, history, explicit)) {
+            return false;
+        }
+        var model = semantics.current(scope);
+        var lineage = JSON.treeToValue(body.path("result").path("lineage"), Lineage.class);
+        var base = queries.parser().parse(raw);
+        var next = edited(base, lineage, scope, how.datasets(), model, history, text);
+        if (next == null || !sameDates(base, next, lineage, scope, model)) {
+            clarify(user, text, previous.seq());
+            return true;
+        }
+        respond(user, text, scope, model, previous, next, lineage);
+        return true;
+    }
+
+    /** 原指标先完整核验，只有同一来源的明确指标编辑才允许改变口径列表。 */
+    private @Nullable SemanticQuery edited(
+            SemanticQuery base,
+            @Nullable Lineage lineage,
+            Scope scope,
+            List<String> datasets,
+            SemanticModel model,
+            boolean history,
+            String text) {
+        SemanticQuery next = null;
+        if (lineage != null
+                && lineage.datasets().size() == 1
+                && allowed(base, lineage, scope, datasets, model, false)) {
+            var ds = model.dataset(lineage.datasets().getFirst()).orElse(null);
+            if (ds != null) {
+                next = history ? base : new QueryEdits(base, ds, model, queries, scope).apply(text);
+            }
+        }
+        if (next == null || lineage == null) {
+            return null;
+        }
+        boolean replaced = !base.metrics().equals(next.metrics()) && EditLanguage.replaceable(base);
+        return allowed(next, lineage, scope, datasets, model, replaced) ? next : null;
+    }
+
+    /** 只沿着本会话中由服务端生成的修改关系回退一步，不能按客户端传入的序号读其他回答。 */
+    private @Nullable SessionEvent previous(SessionEvent user, String text, int restore) {
+        var event = prior(user, restore);
+        if (event == null || !UNDO.matcher(text).matches()) {
+            return event;
+        }
+        if (!(event.payload().get("editedFrom") instanceof Number parent)
+                || parent.longValue() >= event.seq()) {
+            return null;
+        }
+        return events.after(user.sessionId(), 0).stream()
+                .filter(e -> e.seq() == parent.longValue() && e.type().equals(EventType.ANSWER))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean accepts(
+            String text, tools.jackson.databind.JsonNode body, boolean history, boolean explicit) {
+        // 旧回答里已提供的条件移除动作由原帧处理，其中可能包含排名、比率或数值门槛。
+        for (var condition : body.path("conditions")) {
+            if (text.equals(condition.path("remove").asString("")) && body.has("frame")) {
+                return false;
+            }
+        }
+        if (history || explicit) {
+            return true;
         }
         boolean projected = false;
         for (var m : body.path("query").path("metrics")) {
@@ -74,66 +130,207 @@ record ProjectionTurn(
                 projected = true;
             }
         }
-        if (!projected) {
-            return false;
-        }
-        var model = semantics.current(scope);
-        var lineage = JSON.treeToValue(body.path("result").path("lineage"), Lineage.class);
-        var base = queries.parser().parse(body.path("query"));
-        String dimension = group.matches() ? group.group(1) : null;
-        String time = period.matches() ? period.group(1) : null;
-        var next = replace(base, model, scope, dimension, time);
-        var session = user.sessionId();
-        events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
-        if (next == null
-                || lineage == null
-                || !allowed(next, lineage, scope, how.datasets(), model)) {
-            events.append(
-                    session,
-                    EventType.CLARIFICATION,
-                    Map.of(
-                            "kind",
-                            "replace",
-                            "text",
-                            text,
-                            "question",
-                            "无法完整沿用原有口径，请重新说明指标、条件和日期。",
-                            "options",
-                            List.of()));
-        } else {
-            List<String> hints = new ArrayList<>();
-            for (var hint : body.path("understood")) {
-                String value = hint.asString("");
-                if (!value.startsWith(time != null ? "时间：" : "分组：")) {
-                    hints.add(value);
-                }
-            }
-            hints.add(time != null ? "时间：" + time : "分组：" + dimension);
-            var result = queries.execute(next, scope);
-            var parsed =
-                    new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
-            events.append(
-                    session,
-                    EventType.ANSWER,
-                    answers.answered(message, parsed, result, model, scope, null));
-        }
-        events.append(session, EventType.TURN_DONE, Map.of());
-        return true;
+        boolean grouped = text.matches("^(?:改为|改成)?按[^，,。？?]{1,25}?(?:分组|拆分|汇总)(?:呢)?[？?]?$");
+        // 普通问数有完整帧时保留原解析器对别名、排名、阈值和明细的处理。
+        boolean narrowed = !body.has("frame") && text.startsWith("只看");
+        return (projected
+                        || body.has("editedFrom")
+                        || grouped
+                        || narrowed
+                        || !body.has("frame") && body.path("query").path("derived").size() > 0)
+                && QueryEdits.command(text);
     }
 
-    private @Nullable SessionEvent prior(SessionEvent user) {
-        for (var event : events.after(user.sessionId(), 0).reversed()) {
-            if (event.seq() >= user.seq()) {
+    /** 上一轮修改没有形成新答案时，不能跨过该轮拿更早的筛选自动回答。 */
+    private boolean interrupted(SessionEvent user) {
+        for (var e : events.after(user.sessionId(), 0).reversed()) {
+            if (e.seq() >= user.seq()) {
                 continue;
             }
-            if (event.type().equals(EventType.ANSWER)) {
-                return event;
+            if (e.type().equals(EventType.USER_MESSAGE) || e.type().equals(EventType.ANSWER)) {
+                return false;
             }
-            if (event.type().equals(EventType.USER_MESSAGE)) {
-                break;
+            if (e.type().equals(EventType.CLARIFICATION)
+                    || e.type().equals(EventType.ERROR)
+                    || e.type().equals(EventType.DIALOGUE)) {
+                return true;
             }
         }
-        return null;
+        return false;
+    }
+
+    private void respond(
+            SessionEvent user,
+            String message,
+            Scope scope,
+            SemanticModel model,
+            SessionEvent previous,
+            SemanticQuery next,
+            Lineage lineage) {
+        var body = JSON.valueToTree(previous.payload());
+        var session = user.sessionId();
+        events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
+        var hints = new ArrayList<String>();
+        for (var m : next.metrics()) {
+            if (m.projection() == null) {
+                hints.add("指标：" + model.metric(m.metric()).orElseThrow().name());
+            }
+        }
+        for (var hint : body.path("understood")) {
+            var value = hint.asString("");
+            if (value.startsWith("计算：") || value.startsWith("合计：")) {
+                hints.add(value);
+            }
+        }
+        var result = queries.execute(next, scope);
+        var dates = result.lineage().resolvedTime();
+        if (dates != null) {
+            hints.add("时间：" + dates.start() + " 至 " + dates.end());
+        }
+        var time = next.time();
+        if (time != null && !time.compare().isEmpty()) {
+            hints.add("对比：" + String.join("、", time.compare()));
+        }
+        for (var g : next.dimensions()) {
+            hints.add("分组：" + model.dimension(g.dimension()).orElseThrow().name());
+        }
+        var conditions = next.filters();
+        if (conditions != null) {
+            hints.add("条件：" + describe(conditions, model, lineage.datasets().getFirst()));
+        }
+        if (next.orderBy().size() == 1) {
+            hints.add(next.orderBy().getFirst().desc() ? "降序排列" : "升序排列");
+        }
+        if (next.limit() != null) {
+            hints.add("最多返回 " + next.limit() + " 项");
+        }
+        var parsed =
+                new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
+        var payload = answers.answered(message, parsed, result, model, scope, null);
+        payload.put("editedFrom", previous.seq());
+        if (!parsed.frame().toQuery().equals(next)) {
+            payload.remove("frame");
+            payload.put("suggestions", List.of());
+            payload.put("conditions", List.of());
+            payload.put("standalone", message);
+        }
+        events.append(session, EventType.ANSWER, payload);
+        events.append(session, EventType.TURN_DONE, Map.of());
+    }
+
+    private String describe(FilterNode node, SemanticModel model, String dataset) {
+        if (node.comparesFields()) {
+            return "按原有逐条比较条件筛选";
+        }
+        if (!node.isLeaf()) {
+            var nodes = node.and() == null ? node.or() : node.and();
+            if (nodes == null) {
+                return "未知条件";
+            }
+            return "（"
+                    + String.join(
+                            node.and() == null ? " 或 " : " 且 ",
+                            nodes.stream().map(n -> describe(n, model, dataset)).toList())
+                    + "）";
+        }
+        var name =
+                model.dimension(node.field())
+                        .map(d -> d.name())
+                        .orElseGet(() ->
+                                model.dataset(dataset)
+                                        .flatMap(d -> d.field(node.field()))
+                                        .map(f -> f.description())
+                                        .orElse("数值"));
+        String op =
+                switch (java.util.Objects.toString(node.op(), "")) {
+                    case "eq", "in" -> "为";
+                    case "ne", "not_in" -> "排除";
+                    case "gt" -> "大于";
+                    case "gte" -> "不低于";
+                    case "lt" -> "小于";
+                    case "lte" -> "不超过";
+                    default -> node.op();
+                };
+        return name + op + node.value();
+    }
+
+    private boolean sameDates(
+            SemanticQuery base,
+            SemanticQuery next,
+            Lineage lineage,
+            Scope scope,
+            SemanticModel model) {
+        var original = base.time();
+        var changed = next.time();
+        var resolved = lineage.resolvedTime();
+        if (resolved == null
+                || original == null
+                || changed == null
+                || !java.util.Objects.equals(original.range(), changed.range())) {
+            return true;
+        }
+        var current = queries.compile(next, model, scope).resolvedTime();
+        return current != null
+                && current.start().equals(resolved.start())
+                && current.end().equals(resolved.end());
+    }
+
+    private void clarify(SessionEvent user, String text, long source) {
+        var session = user.sessionId();
+        events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
+        events.append(
+                session,
+                EventType.CLARIFICATION,
+                Map.of(
+                        "kind",
+                        "replace",
+                        "text",
+                        text,
+                        "question",
+                        "无法完整沿用原有口径，本轮修改未生效。请明确要修改的日期、分组和筛选条件，或重新提问。",
+                        "options",
+                        List.of(),
+                        "editSource",
+                        source));
+        events.append(session, EventType.TURN_DONE, Map.of());
+    }
+
+    private @Nullable SessionEvent prior(SessionEvent user, int turn) {
+        var all = events.after(user.sessionId(), 0);
+        long source = 0;
+        int index = 0;
+        SessionEvent last = null;
+        for (var event : all) {
+            if (event.seq() >= user.seq()) {
+                break;
+            }
+            if (event.type().equals(EventType.USER_MESSAGE)) {
+                index++;
+                source = 0;
+                last = null;
+            }
+            if (event.type().equals(EventType.ANSWER)) {
+                if (turn != 0 && index == turn) {
+                    return event;
+                }
+                last = event;
+            }
+            if (event.type().equals(EventType.CLARIFICATION)
+                    && event.payload().get("editSource") instanceof Number n) {
+                source = n.longValue();
+            }
+        }
+        if (turn != 0) {
+            return null;
+        }
+        if (source > 0) {
+            for (var event : all) {
+                if (event.seq() == source && event.type().equals(EventType.ANSWER)) {
+                    return event;
+                }
+            }
+        }
+        return last;
     }
 
     private boolean allowed(
@@ -141,7 +338,8 @@ record ProjectionTurn(
             Lineage lineage,
             Scope scope,
             List<String> datasets,
-            SemanticModel model) {
+            SemanticModel model,
+            boolean changedMetric) {
         if (lineage.unverified()
                 || lineage.modelVersion() != model.version()
                 || !queries.mayReplay(lineage, scope)
@@ -150,75 +348,10 @@ record ProjectionTurn(
         }
         try {
             var next = queries.compile(query, model, scope);
-            return lineage.calibers().equals(next.calibers())
+            return (changedMetric || lineage.calibers().equals(next.calibers()))
                     && lineage.datasets().equals(next.datasets());
         } catch (BiException e) {
             return false;
         }
-    }
-
-    static @Nullable SemanticQuery replace(
-            SemanticQuery q,
-            SemanticModel model,
-            Scope scope,
-            @Nullable String name,
-            @Nullable String period) {
-        var time = q.time();
-        if (time == null
-                || time.allRecords()
-                || time.days() != null
-                || time.grain() != null
-                || !time.compare().isEmpty()
-                || q.detailRows()
-                || q.having() != null
-                || q.dimensions().size() > 1
-                || q.metrics().stream().noneMatch(m -> m.projection() != null)) {
-            return null;
-        }
-        var dimensions = q.dimensions();
-        if (period != null) {
-            if (!RANGES.containsKey(period) || name != null) {
-                return null;
-            }
-            time =
-                    new TimeSpec(
-                            time.field(),
-                            null,
-                            TimeSpec.TimeRange.relative(RANGES.get(period), null),
-                            List.of(),
-                            time.timezone(),
-                            time.calendar());
-        } else {
-            if (name == null || q.limit() != null || q.dataset() == null) {
-                return null;
-            }
-            var ds = model.dataset(q.dataset()).orElse(null);
-            if (ds == null) {
-                return null;
-            }
-            var options =
-                    model.dimensions().stream()
-                            .filter(d -> d.name().equals(name) || d.synonyms().contains(name))
-                            .filter(d ->
-                                    SemanticSearch.visible(model, d.domain(), scope)
-                                            && ds.fieldForDimension(d.key()).isPresent())
-                            .toList();
-            if (options.size() != 1) {
-                return null;
-            }
-            dimensions = List.of(DimensionRef.of(options.getFirst().key()));
-        }
-        return new SemanticQuery(
-                q.version(),
-                q.dataset(),
-                q.metrics(),
-                q.derived(),
-                dimensions,
-                q.filters(),
-                q.having(),
-                time,
-                q.orderBy(),
-                q.limit(),
-                q.options());
     }
 }

@@ -24,6 +24,7 @@ import io.staffos.query.result.QueryResult;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.JoinType;
+import io.staffos.semantic.model.Enums.SemanticType;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticModelException;
 import io.staffos.semantic.service.SemanticModelValidator;
@@ -307,7 +308,13 @@ public class ModelingService {
                         "",
                         resolved.ref(),
                         List.of(),
-                        FieldInference.timeField(inferred.fields()),
+                        type == DataSourceType.FILE
+                                        && inferred.fields().stream()
+                                                        .filter(f -> f.role() == SemanticType.TIME)
+                                                        .count()
+                                                > 1
+                                ? null
+                                : FieldInference.timeField(inferred.fields()),
                         inferred.fields(),
                         inferred.dimensions(),
                         List.of(),
@@ -600,6 +607,14 @@ public class ModelingService {
         issues.addAll(
                 SpecValidator.validate(
                         draft, r.published(), semantics.forTenant(tenant), type, tables, sqlBase));
+        for (var metric : draft.metrics()) {
+            if (metric.fileEvidence() != null
+                    && (r.published() == null
+                            || r.published().metric(metric.key()).filter(metric::equals).isEmpty())
+                    && !FileGrain.current(source, draft, metric)) {
+                issues.add(Issue.error("metric:" + metric.key(), "文件批次或字段已变化，请移除该指标建议后重新分析。"));
+            }
+        }
         Map<String, JoinCheck> checks = new LinkedHashMap<>();
         boolean structural =
                 issues.stream().anyMatch(i -> i.blocking() && i.target().startsWith("join:"));

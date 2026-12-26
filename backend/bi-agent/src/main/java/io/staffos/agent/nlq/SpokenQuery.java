@@ -27,15 +27,21 @@ import org.jspecify.annotations.Nullable;
 public final class SpokenQuery {
     private static final Pattern CALL_TOTAL =
             Pattern.compile("(?:接了?|接听了?)?(?:几|多少)通电话[，,](?:一共|总共|合计)?(?:多少|几)分钟$");
+    private static final String NUMBER = "(?:[0-9]{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
     private static final Pattern DATE =
             Pattern.compile(
-                    "上上周|上周末(?:两天)?|上周|上个?月|昨天|(?<![0-9年])([1-9]|1[0-2])月份?(?:头([1-9]|[12][0-9]|3[01])天)?");
+                    "上上周|上周末(?:两天)?|上周|昨天|昨日|(?:上(?:一个|个)?月|(?<![0-9年一二三四五六七八九十])("
+                            + NUMBER
+                            + ")月份?)(?:(头|前|最后|末尾)("
+                            + NUMBER
+                            + ")天)?");
     private final Dataset ds;
     private final SemanticModel model;
     private final Scope scope;
     private final QueryService queries;
     private final List<Metric> metrics;
     private final List<Dimension> dimensions;
+    private final SpokenValues values;
     private final Map<String, List<String>> filters = new LinkedHashMap<>();
     private final List<String> groups = new ArrayList<>();
     private final List<Extra.RowLimit> rows = new ArrayList<>();
@@ -79,6 +85,7 @@ public final class SpokenQuery {
                                 Comparator.comparingInt((Dimension d) -> d.name().length())
                                         .reversed())
                         .toList();
+        values = new SpokenValues(ds, model, scope, queries, dimensions);
     }
 
     public static ParseOutcome.@Nullable Understood read(
@@ -97,7 +104,8 @@ public final class SpokenQuery {
             var reader =
                     new SpokenQuery(
                             text.strip().replaceFirst("[?？]$", ""), model, ds, scope, queries);
-            if (text.matches(".*(?:平均|占|除以|率).*")) {
+            if (text.matches(
+                    ".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以|平摊|均摊|每.+中|计算|比|低于|高于|超过|少于|多于|换算|折合|对应|扣减|等于).*")) {
                 String original = reader.rest;
                 var period = reader.period();
                 if (period != null) {
@@ -136,7 +144,7 @@ public final class SpokenQuery {
                                 query.time(),
                                 List.of(
                                         new io.staffos.query.protocol.SemanticQuery.OrderBy(
-                                                frame.metrics().getFirst(), true)),
+                                                frame.metrics().getFirst(), !reader.lowest)),
                                 null,
                                 query.options());
             }
@@ -149,6 +157,11 @@ public final class SpokenQuery {
     }
 
     private @Nullable Dates period() {
+        var explicit = SpokenPeriod.interval(rest, Day.of(queries, scope));
+        if (explicit != null) {
+            rest = explicit.remaining();
+            return explicit.dates();
+        }
         var time = DATE.matcher(rest);
         if (!time.find()) {
             return null;
@@ -167,20 +180,27 @@ public final class SpokenQuery {
         if (phrase.endsWith("周")) {
             return new Dates(monday, monday.plusDays(6));
         }
-        if ("昨天".equals(phrase)) {
+        if ("昨天".equals(phrase) || "昨日".equals(phrase)) {
             return new Dates(now.minusDays(1), now.minusDays(1));
         }
         YearMonth month = YearMonth.from(now).minusMonths(1);
         if (time.group(1) != null) {
-            int m = Integer.parseInt(time.group(1));
+            int m = TimePhrases.number(time.group(1));
+            if (m < 1 || m > 12) {
+                return null;
+            }
             month = YearMonth.of(now.getYear(), m);
             if (month.isAfter(YearMonth.from(now))) {
                 return null;
             }
         }
-        int last = time.group(2) == null ? month.lengthOfMonth() : Integer.parseInt(time.group(2));
-        if (last > month.lengthOfMonth()) {
+        int last =
+                time.group(3) == null ? month.lengthOfMonth() : TimePhrases.number(time.group(3));
+        if (last < 1 || last > month.lengthOfMonth()) {
             return null;
+        }
+        if ("最后".equals(time.group(2)) || "末尾".equals(time.group(2))) {
+            return new Dates(month.atEndOfMonth().minusDays(last - 1L), month.atEndOfMonth());
         }
         return new Dates(month.atDay(1), month.atDay(last));
     }
@@ -196,6 +216,17 @@ public final class SpokenQuery {
         if (dates == null || !pairedMonth(dates)) {
             return null;
         }
+        var columns = new SpokenColumns(ds, metrics, model);
+        var display = new SpokenDisplay(columns, dimensions, values).read(rest, dates);
+        if (display != null) {
+            ranking = display.unlimitedOrder() != null;
+            lowest = Boolean.TRUE.equals(display.unlimitedOrder());
+            return display.frame();
+        }
+        var selected = columns.select(rest);
+        if (!selected.isEmpty()) {
+            return result(selected, dates);
+        }
         structure();
         // 统计笔数和金额是两个请求，不能把第一个指标的名词当成数据来源略掉。
         if (rest.matches(".*(?:有多少|有几|多少)[^，,]{1,16}[，,].*(?:多少|几).*")
@@ -205,13 +236,21 @@ public final class SpokenQuery {
         if (first && daily) {
             return null;
         }
-        for (var d : dimensions) {
-            group(d);
+        if (!grouping()) {
+            return null;
         }
+        return withMeasures(dates);
+    }
+
+    private @Nullable QuestionFrame withMeasures(Dates dates) {
         var counts = metrics.stream().filter(this::recordCount).toList();
         var count = counts.size() == 1 ? counts.getFirst() : null;
         if (count != null) {
-            rest = new SpokenRowLimits(ds, scope, model, metrics).consume(rest, rows);
+            var limits = new SpokenRowLimits(ds, scope, model, metrics);
+            if (limits.conjunction(rest, count, rows)) {
+                return result(List.of(count), dates);
+            }
+            rest = limits.consume(rest, rows);
         }
         if (groups.size() == 1
                 && rest.matches(".*电话，?各?有多少$")
@@ -220,11 +259,22 @@ public final class SpokenQuery {
             rest = rest.replaceFirst("电话，?各?有多少$", "电话有多少通");
         }
         var chosen = choose(count);
+        bindRecordObject(chosen, count);
         region(chosen);
         if (chosen.isEmpty() || !residual() || !valid(chosen)) {
             return null;
         }
         return result(chosen, dates);
+    }
+
+    private void bindRecordObject(List<Metric> chosen, @Nullable Metric count) {
+        if (count != null
+                && chosen.size() == 1
+                && !recordCount(chosen.getFirst())
+                && filters.isEmpty()
+                && excluded.isEmpty()) {
+            rest = values.recordModifier(rest, count, filters);
+        }
     }
 
     private void region(List<Metric> chosen) {
@@ -272,6 +322,13 @@ public final class SpokenQuery {
     }
 
     private void structure() {
+        var direction = SpokenOrder.direction(rest);
+        if (direction != null) {
+            ranking = true;
+            lowest = direction;
+            rest = SpokenOrder.withoutDirection(rest);
+        }
+        rest = rest.replaceFirst("^统计", "");
         daily = take("每天");
         if (daily) {
             grain = "day";
@@ -302,8 +359,29 @@ public final class SpokenQuery {
                 YearMonth.of(queries.today().getYear(), two).atEndOfMonth());
     }
 
+    private boolean grouping() {
+        for (var d : dimensions) {
+            group(d);
+        }
+        if (groups.isEmpty() && ranking) {
+            var left = values.numbered(rest, groups);
+            if (left == null) {
+                return false;
+            }
+            rest = left;
+        }
+        return groups.size() == groups.stream().distinct().count();
+    }
+
+    private boolean validRanking(List<Metric> chosen) {
+        if (ranking && (first || groups.size() != 1 || chosen.size() != 1 || calc != null)) {
+            return false;
+        }
+        return !first || single || groups.size() == 1;
+    }
+
     private boolean valid(List<Metric> chosen) {
-        if (first && !single && groups.size() != 1) {
+        if (!validRanking(chosen)) {
             return false;
         }
         if ((single || detail)
@@ -314,9 +392,6 @@ public final class SpokenQuery {
                 && !recordCount(chosen.getFirst())
                 && !rest.isBlank()
                 && !rest.equals("一共多少")) {
-            return false;
-        }
-        if (groups.size() != groups.stream().distinct().count()) {
             return false;
         }
         if (daily && comparison != null) {
@@ -379,7 +454,9 @@ public final class SpokenQuery {
 
     private List<Metric> choose(@Nullable Metric count) {
         String source = ds.name().replaceFirst("(订单|记录|通话|合同|采收)$", "");
-        var words = new SpokenMetrics(metrics, this::recordCount).names();
+        var vocabulary = new SpokenMetrics(metrics, this::recordCount);
+        var words = vocabulary.names();
+        vocabulary.qualifiedActions(rest, words);
         normalize(count);
         if (rest.endsWith("排个名")) {
             return rank(words);
@@ -409,6 +486,11 @@ public final class SpokenQuery {
         if (metric == null) {
             return List.of();
         }
+        String unit = SpokenMetrics.unit(metric);
+        if (!unit.isBlank() && !recordCount(metric)) {
+            rest = rest.replaceFirst("(?:有多少|是多少|多少)" + Pattern.quote(unit) + "$", "");
+        }
+        rest = SpokenMetrics.monetaryAction(rest, metric);
         if (!rows.isEmpty() && count != null && !metric.equals(count)) {
             if (!take(count.name().replaceFirst("数$", "") + "，")) {
                 return List.of();
@@ -542,6 +624,11 @@ public final class SpokenQuery {
 
     private List<Metric> records(Metric count, Map<String, List<Metric>> words) {
         String noun = count.name().replaceFirst("数$", "");
+        var remaining = values.count(rest, count, filters);
+        if (remaining != null) {
+            rest = remaining;
+            return List.of(count);
+        }
         if (qualifiedCount(count, noun)) {
             return List.of(count);
         }
@@ -690,13 +777,22 @@ public final class SpokenQuery {
                     case "坐席组" -> "坐席组|组";
                     default -> Pattern.quote(name);
                 };
-        String prefix = first ? "(?:哪个|哪种|哪家|哪些|哪个|各|每个)" : "(?:各个|各种|各家|每家|每个|每种|各)";
+        String prefix =
+                first
+                        ? "(?:哪(?:个|家|种|类|处|座|条|间|所|些)|各|每个)"
+                        : "(?:(?:不同|各|每)(?:个|家|种|类|处|座|条|间|所)?|按照?)";
         var source = ds.name().replaceFirst("(订单|记录|通话|合同|采收)$", "");
         String qualifier = source.length() >= 2 ? "(?:" + Pattern.quote(source) + ")?" : "";
-        var m = Pattern.compile(prefix + qualifier + "(?:" + aliases + ")(?:的)?").matcher(rest);
+        var m =
+                Pattern.compile(prefix + qualifier + "(?:" + aliases + ")(?:分组|汇总|统计)?的?")
+                        .matcher(rest);
         if (m.find()) {
             groups.add(d.key());
             rest = m.replaceFirst("");
+        } else if (name.endsWith("种")
+                && name.length() >= 2
+                && take("每种" + name.substring(0, name.length() - 1))) {
+            groups.add(d.key());
         }
     }
 
@@ -730,40 +826,22 @@ public final class SpokenQuery {
         return null;
     }
 
-    private boolean exclude() {
-        if (rest.startsWith("除了") && rest.contains("其他")) {
-            String[] parts = rest.split("，其他", -1);
-            if (parts.length != 2) {
-                return false;
-            }
-            String term = parts[0].substring(2);
-            var matches = dimensions.stream().filter(d -> d.findValue(term).isPresent()).toList();
-            if (matches.size() != 1) {
-                return false;
-            }
-            var d = matches.getFirst();
-            var suffix = parts[1].replaceFirst("^" + Pattern.quote(d.name()), "");
-            if (d.name().equals("门店")) {
-                suffix = suffix.replaceFirst("^店", "");
-            }
-            rest = suffix;
-            excluded.put(d.key(), List.of(d.normalize(term)));
-        }
-        return true;
-    }
-
     private boolean residual() {
         String source = ds.name().replaceFirst("(订单|记录|通话|合同|采收)$", "");
-        if (!exclude()) {
+        var after = values.exclude(rest, excluded);
+        if (after == null) {
             return false;
         }
+        rest = after;
         if (groups.size() >= 2 && rest.equals("在上的")) {
             rest = "";
         }
-        if (!consumeValues()) {
+        var remaining = values.consume(rest, filters);
+        if (remaining == null) {
             return false;
         }
 
+        rest = remaining;
         if (source.length() >= 2 && rest.contains(source)) {
             take(source);
         }
@@ -773,7 +851,9 @@ public final class SpokenQuery {
             }
             groups.add(filters.keySet().iterator().next());
         }
-        if (rest.contains("加起来") && filters.values().stream().noneMatch(v -> v.size() > 1)) {
+        if (rest.contains("加起来")
+                && !groups.isEmpty()
+                && filters.values().stream().noneMatch(v -> v.size() > 1)) {
             return false;
         }
         return connective();
@@ -792,62 +872,7 @@ public final class SpokenQuery {
         if (rest.equals("果") && ds.name().contains("果") && filters.size() == 1) {
             rest = "";
         }
-        return rest.matches("(?:的|了多少|合计|一共|总共|分别|各是|是多少|多少|有多少|收了|加起来|[，,、和])*+");
-    }
-
-    /** 只复用目录及本次受权查询已找到的值。同词多义和缩写重叠时保留反问。 */
-    private boolean consumeValues() {
-        Map<String, List<String>> hits = hits();
-        return applyValues(hits);
-    }
-
-    private Map<String, List<String>> hits() {
-        Map<String, List<String>> hits = new LinkedHashMap<>();
-        for (var d : dimensions) {
-            if (d.name().endsWith("状态") && rest.matches(".*已(?:取消|退单).*")) {
-                var states = queries.values(d.key(), ds, model, scope, List.of("已取消", "已退单"));
-                if (states.isPresent()) {
-                    for (String v : states.get().values()) {
-                        if (rest.contains(v)) {
-                            hits.computeIfAbsent(v, k -> new ArrayList<>()).add(d.key());
-                        }
-                    }
-                }
-            }
-            for (var v : d.values()) {
-                String word = v.value();
-                if (word.length() >= 2 && rest.contains(word)) {
-                    hits.computeIfAbsent(word, k -> new ArrayList<>()).add(d.key());
-                }
-            }
-        }
-        return hits;
-    }
-
-    private boolean applyValues(Map<String, List<String>> hits) {
-        for (var word :
-                hits.keySet().stream()
-                        .sorted(Comparator.comparingInt(String::length).reversed())
-                        .toList()) {
-            if (!rest.contains(word)) {
-                continue;
-            }
-            var keys = hits.get(word).stream().distinct().toList();
-            if (keys.size() != 1) {
-                return false;
-            }
-            var key = keys.getFirst();
-            String label = model.dimension(key).orElseThrow().name();
-            if (label.equals("客户等级") && take(word + "客户")
-                    || label.equals("客户行业") && take(word + "行业")) {
-                filters.computeIfAbsent(key, k -> new ArrayList<>()).add(word);
-                continue;
-            }
-            if (!take(word + label)) {
-                take(word);
-            }
-            filters.computeIfAbsent(key, k -> new ArrayList<>()).add(word);
-        }
-        return true;
+        return rest.matches(
+                "(?:的|了多少|合计|一共|总共|分别|各是|是多少|多少|有多少|收了|加起来是|加起来|总计|总和|汇总|共|[，,、和与及])*+");
     }
 }

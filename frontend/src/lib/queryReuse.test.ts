@@ -37,6 +37,15 @@ const fixed: SemanticQuery = {
   ...plain,
   time: { range: { start: '2025-01-01', end: '2025-01-31' } },
 }
+const comparison: SemanticQuery = {
+  ...plain,
+  filters: { and: [{ field: 'collected', op: 'lt_field', value: 'planned' }] },
+}
+const scaled: SemanticQuery = {
+  ...plain,
+  metrics: [{ metric: 'accepted' }, { metric: 'planned' }],
+  derived: [{ name: 'per_quantity', expr: 'accepted * 10.0 / planned' }],
+}
 describe('reuse of answers with non-editable definitions', () => {
   it('prevents KPI and goal shortcuts from reinterpreting restricted answers', () => {
     for (const query of [average, all, fixed, subset]) {
@@ -48,17 +57,22 @@ describe('reuse of answers with non-editable definitions', () => {
       alertFromWidget({ ...base, kind: 'goalProgress', query: undefined }, 'alice'),
     ).toThrow(/告警/)
   })
-  it.each([average, subset, all])('does not create a fallback alert for %#', (q) => {
-    expect(canAlertOn(q)).toBe(false)
-    expect(() =>
-      alertFromAnswer(q, { metrics: [], dimensions: [] } as unknown as Catalog, [], 'alice'),
-    ).toThrow(/告警/)
-  })
+  it.each([average, subset, all, comparison, scaled])(
+    'does not create a fallback alert for %#',
+    (q) => {
+      expect(canAlertOn(q)).toBe(false)
+      expect(() =>
+        alertFromAnswer(q, { metrics: [], dimensions: [] } as unknown as Catalog, [], 'alice'),
+      ).toThrow(/告警/)
+    },
+  )
   it.each([
     average,
     subset,
     all,
     fixed,
+    comparison,
+    scaled,
     { ...plain, metrics: [{ metric: 'records', caliber: 'records@v1' }] },
   ])('keeps query and ordering when renaming %#', (q) => {
     const widget = widgetFromAnswer(q, undefined, '原题')

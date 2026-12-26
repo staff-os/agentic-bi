@@ -124,8 +124,9 @@ def snapshot(clients, modes, actors, steward):
                 [identity, catalog, [(y["year"], y["days"]) for y in holidays["years"]]]
             )
         config[mode] = result
-        require(same(result, config["OFF"]), "实例身份、目录、词义或日历不一致")
-    return fingerprint(config)
+        require(same(result, config[modes[0]]), "实例身份、目录、词义或日历不一致")
+    # 单实例对照按顺序运行，已核实模式，摘要只比较不应随模式变化的部分。
+    return fingerprint(config[modes[0]] if len(modes) == 1 else config)
 
 
 def score_modes(cases, families, results):

@@ -124,7 +124,8 @@ class DatasetApiTest extends ApiTestSupport {
                                         Additivity.ADDITIVE,
                                         "MB",
                                         "number",
-                                        Polarity.HIGHER_BETTER)),
+                                        Polarity.HIGHER_BETTER,
+                                        null)),
                         List.of());
         body(
                 json(
@@ -279,7 +280,8 @@ class DatasetApiTest extends ApiTestSupport {
                                 Additivity.ADDITIVE,
                                 "次",
                                 "number",
-                                Polarity.HIGHER_BETTER)),
+                                Polarity.HIGHER_BETTER,
+                                null)),
                 List.of());
     }
 

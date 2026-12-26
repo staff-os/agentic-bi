@@ -146,20 +146,22 @@ public final class AutoModeler {
         var fields = ModelConcepts.describe(draft, base, model, keys.primary());
         ModelConcepts.drift(draft, base, warnings);
         String kind = ModelConcepts.kind(base, fields);
-        String grain = ModelConcepts.grain(fields, keys.primary());
-        String basis = keys.primary().isEmpty() ? "根据可见标识、维度与时间字段推测，请核实" : "按主键顺序识别";
-        var time =
-                FieldInference.timeField(
-                        draft.fields().stream()
-                                .filter(f -> !f.hidden() && f.alias().equals(draft.base().alias()))
-                                .toList());
         List<Relation> relations = List.of();
         boolean file = source.type() == DataSourceType.FILE;
+        List<String> primary = keys.primary();
         if (file) {
-            warnings.add("文件与外部快照仅提供字段和粒度建议，不推断表关联。");
+            warnings.add("文件与外部快照不推断表关联。请核对一行代表什么、指标单位和计算方式，再选择建议。");
+            primary = FileGrain.check(scope, draft, sources, source, base, kind, warnings);
+            fields = FileGrain.suggestRole(draft, fields, primary);
         } else {
             relations = finder().find(warnings);
         }
+        String grain = file && primary.isEmpty() ? "" : ModelConcepts.grain(fields, primary);
+        String basis =
+                primary.isEmpty()
+                        ? file ? "当前批次没有足够的行粒度证据，请核对后手工填写。" : "根据可见标识、维度与时间字段推测，请核实"
+                        : file ? "当前文件整批编号非空且唯一，业务对象仍需确认" : "按主键顺序识别";
+        String time = suggestTime(fields, scope, warnings);
         var lastSync = source.lastSync();
         if (lastSync != null && lastSync.truncated()) {
             warnings.add("元数据同步已截断，只分析已同步的表。");
@@ -170,16 +172,18 @@ public final class AutoModeler {
         if (!file && !keys.current()) {
             throw new BiException(ErrorCode.CONFLICT, "无法核实主表结构和键，请同步元数据并检查驱动权限");
         }
-        var ideas = new MetricIdeas(draft, base, keys.primary(), model, kind);
+        var ideas = new MetricIdeas(draft, base, primary, model, kind, file ? source : null);
         var metrics =
                 fields.stream()
-                        .filter(f -> !file)
                         .filter(f ->
                                 draft.field(f.key()).orElseThrow().sensitivity()
                                                 <= scope.clearance()
                                         || scope.isAdmin())
-                        .flatMap(f -> ideas.of(f).stream())
+                        .flatMap(f -> ideas.of(f, warnings).stream())
                         .toList();
+        if (file && sources.get(tenant, source.key()).version() != source.version()) {
+            throw new BiException(ErrorCode.CONFLICT, "来源批次已变化，请重新分析");
+        }
         var signature =
                 Hashing.sha256(
                         List.of(
@@ -192,6 +196,7 @@ public final class AutoModeler {
                                         Objects.toString(lastSync, ""),
                                         base,
                                         keys,
+                                        primary,
                                         metrics,
                                         relations.stream()
                                                 .map(r -> r.id() + r.status() + r.evidence())
@@ -208,6 +213,40 @@ public final class AutoModeler {
                 metrics,
                 relations,
                 List.copyOf(warnings));
+    }
+
+    /** 仅采用真实时间列。已有选择还可用时保留，未知、多义或失效时不静默改选。 */
+    private @Nullable String suggestTime(
+            List<BusinessField> fields, Scope scope, List<String> warnings) {
+        var times =
+                fields.stream()
+                        .filter(f -> !f.protectedField() && f.role() == SemanticType.TIME)
+                        .filter(f -> {
+                            var original = draft.field(f.key()).orElseThrow();
+                            return !original.hidden()
+                                    && (scope.isAdmin()
+                                            || original.sensitivity() <= scope.clearance())
+                                    && original.dataType().equalsIgnoreCase(f.dataType())
+                                    && f.dataType()
+                                            .toUpperCase(java.util.Locale.ROOT)
+                                            .matches("DATE.*|TIMESTAMP.*|SMALLDATETIME");
+                        })
+                        .toList();
+        var selected = draft.timeField();
+        if (selected != null && !selected.isBlank()) {
+            if (times.stream().anyMatch(f -> f.key().equals(selected))) {
+                if (times.size() > 1) {
+                    warnings.add("待核实：存在多个日期，保留当前主时间，请核对业务含义。");
+                }
+                return selected;
+            }
+            warnings.add("待核实：现有主时间无法从可见列核实，请检查时间角色与字段类型。");
+            return null;
+        }
+        if (times.size() > 1) {
+            warnings.add("待核实：存在多个日期，请确认主时间所代表的业务事件。");
+        }
+        return times.size() == 1 ? times.getFirst().key() : null;
     }
 
     public DatasetSpec apply(Scope scope, Adoption request) {

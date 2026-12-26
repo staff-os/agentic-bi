@@ -2,15 +2,109 @@ package io.staffos.agent.nlq;
 
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Dataset;
+import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** 从单条记录限定中提取字段、比较符和单位，返回仍需解释的文本。 */
 record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric> metrics) {
+    private static final Pattern AND = Pattern.compile("并且|而且|同时|且|并");
+    private static final Pattern COMPARE =
+            Pattern.compile(
+                    "^(.+?)(大于等于|小于等于|不低于|不少于|不高于|不超过|超过|大于|高于|少于|低于|不到|小于|(?:正好|恰好)?等于|正好|恰好|为|是|=|在)?"
+                        + "(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)([\\p{IsHan}a-zA-Z%]{1,10}?)(以上|以下)?$");
+
+    /** 多条条件必须共同修饰同一个记录计数。整句核实完成后才写入查询。 */
+    boolean conjunction(String text, Metric count, List<Extra.RowLimit> rows) {
+        if (count.unit().isBlank() || text.contains("或")) {
+            return false;
+        }
+        String noun = count.name().replaceFirst("(?:数量|数)$", "");
+        var ending =
+                Pattern.compile(
+                                "^(.+?)的[，,]?(?:"
+                                        + Pattern.quote(noun)
+                                        + ")?(?:一共|总共|共)?有?(?:多少|几)"
+                                        + Pattern.quote(count.unit())
+                                        + "$")
+                        .matcher(text);
+        if (!ending.matches()) {
+            return false;
+        }
+        String body = ending.group(1);
+        String explicit =
+                body.replaceFirst("^单(?:笔|条|次|份|个|" + Pattern.quote(count.unit()) + ")", "");
+        String[] conditions = AND.split(explicit, -1);
+        if ((conditions.length < 2 && body.equals(explicit))
+                || conditions.length > 4
+                || !recordKey(count)) {
+            return false;
+        }
+        var combined = new ArrayList<Extra.RowLimit>();
+        for (var term : conditions) {
+            var part = limit(term.replaceFirst("的$", ""), noun);
+            if (part == null
+                    || combined.stream().anyMatch(prior -> prior.field().equals(part.field()))) {
+                return false;
+            }
+            combined.add(part);
+        }
+        rows.addAll(combined);
+        return true;
+    }
+
+    private boolean recordKey(Metric count) {
+        return RecordTable.of(model, scope).stream()
+                .anyMatch(t -> t.dataset().key().equals(ds.key()) && t.count().equals(count.key()));
+    }
+
+    private Extra.@Nullable RowLimit limit(String term, String noun) {
+        var matched = COMPARE.matcher(term);
+        if (!matched.matches()) {
+            return null;
+        }
+        String name = matched.group(1);
+        String unit = matched.group(4);
+        String op = Objects.toString(matched.group(2), "") + Objects.toString(matched.group(5), "");
+        String fn =
+                switch (op) {
+                    case "为", "等于", "是", "=", "正好", "恰好", "正好等于", "恰好等于" -> "eq";
+                    case "超过", "大于", "高于" -> "gt";
+                    case "低于", "不到", "小于", "少于" -> "lt";
+                    case "以上", "在以上", "大于等于", "不少于", "不低于" -> "gte";
+                    case "以下", "在以下", "小于等于", "不超过", "不高于" -> "lte";
+                    default -> "";
+                };
+        if (fn.isBlank()) {
+            return null;
+        }
+        var candidates =
+                metrics.stream()
+                        .filter(m -> m.name().equals(name) || m.synonyms().contains(name))
+                        .toList();
+        if (candidates.size() != 1 || !unit.equals(SpokenMetrics.unit(candidates.getFirst()))) {
+            return null;
+        }
+        var caliber = model.caliber(candidates.getFirst().defaultCaliber()).orElseThrow();
+        var agg = caliber.aggregation();
+        if (agg == null || agg.fn() != AggFunction.SUM || !caliber.filters().isEmpty()) {
+            return null;
+        }
+        var f = ds.field(agg.field()).orElseThrow();
+        if (f.sensitivity() > scope.clearance()
+                || f.calculated()
+                || f.semanticType() != io.staffos.semantic.model.Enums.SemanticType.MEASURE) {
+            return null;
+        }
+        return new Extra.RowLimit(f.key(), name, noun, fn, new BigDecimal(matched.group(3)), unit);
+    }
+
     private static String fieldUnit(String label) {
         if (label.endsWith("秒数")) {
             return "秒";
@@ -42,7 +136,7 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
             var pattern =
                     Pattern.compile(
                             Pattern.quote(stem)
-                                    + "(?:花了)?(超过|大于|低于|不到|小于|在)?([0-9]{1,10})(?:到([0-9]{1,10}))?(分钟|秒|天|分|元|公斤)?(以上|以下|之间)?的");
+                                    + "(?:花了)?(超过|大于|低于|不到|小于|在)?([0-9]{1,10})(?:到([0-9]{1,10}))?((?!(?:以上|以下|之间)的)[\\p{IsHan}]{1,6}?)?(以上|以下|之间)?的");
             var m = pattern.matcher(rest);
             if (!m.find()) {
                 continue;
@@ -58,7 +152,7 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
                                                     .aggregation();
                                     return a != null && a.field().equals(f.key());
                                 })
-                                .map(Metric::unit)
+                                .map(SpokenMetrics::unit)
                                 .distinct()
                                 .toList();
                 if (bound.size() != 1) {

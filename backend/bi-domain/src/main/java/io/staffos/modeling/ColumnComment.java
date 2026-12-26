@@ -37,6 +37,23 @@ record ColumnComment(String name, String unit, List<Code> codes) {
 
     private static final Pattern SEPARATOR = Pattern.compile("[\\s:：（(\\[【,，;；|]+");
 
+    /** 只有计量词被列名和括号单位重复声明时，才接受词表外的短量词。 */
+    private static final Pattern REPEATED_UNIT =
+            Pattern.compile("^(.{1,28}?([\\p{IsHan}]{1,2})数)\\s*[（(\\[【]\\s*\\2\\s*[)）\\]】]$");
+
+    static ColumnComment measure(@Nullable String remarks) {
+        var known = of(remarks);
+        if (remarks == null || !known.unit().isEmpty() || !known.codes().isEmpty()) {
+            return known;
+        }
+        var repeated = REPEATED_UNIT.matcher(remarks.strip());
+        if (repeated.matches()
+                && !repeated.group(2).matches(".*(?:比|率|分|指|系|序|倍|参|因|均|基|版|位|号|得|常|名|权).*")) {
+            return new ColumnComment(repeated.group(1), repeated.group(2), List.of());
+        }
+        return known;
+    }
+
     static ColumnComment of(@Nullable String remarks) {
         if (remarks == null || remarks.isBlank()) {
             return new ColumnComment("", "", List.of());

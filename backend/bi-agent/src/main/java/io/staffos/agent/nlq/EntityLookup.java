@@ -217,6 +217,14 @@ public final class EntityLookup {
         StringBuilder left = new StringBuilder(" ".repeat(question.length()));
         unread.forEach(w -> left.replace(w.at(), w.at() + w.text().length(), w.text()));
         full(question, names, hits, left, out);
+        // 先保留完整取值。明确排除一组记录时，句尾的集合说明不能再作为另一个取值的简称。
+        var suffix =
+                java.util.regex.Pattern.compile(
+                                "(?:扣除|去掉|剔除|排除|不计入|不包含?)[^，,。；;]{1,30}的(部分|记录)[？?。]?$")
+                        .matcher(question);
+        if (suffix.find()) {
+            Conditions.blank(left, suffix.start(1), suffix.end(1));
+        }
         int i = 0;
         while (i < left.length()) {
             int end = i;

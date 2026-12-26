@@ -203,7 +203,8 @@ class DateSwitchApiTest extends IsolatedApiTestSupport {
                                 Additivity.ADDITIVE,
                                 "次",
                                 "number",
-                                Polarity.HIGHER_BETTER)),
+                                Polarity.HIGHER_BETTER,
+                                null)),
                 List.of(
                         new TimePartitionBinding("fct_traffic_his_di", null, oldUntil, "旧系统"),
                         new TimePartitionBinding("fct_traffic_di", CUT, null, "新系统")));

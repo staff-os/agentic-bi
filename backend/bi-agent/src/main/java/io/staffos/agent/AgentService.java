@@ -394,7 +394,9 @@ public final class AgentService {
             SemanticModel model,
             SemanticModel limited) {
         String sessionId = user.sessionId();
-        outcome = DatasetPicker.confirmGrain(message, outcome);
+        outcome =
+                OutputRequirements.check(
+                        message, DatasetPicker.confirmGrain(message, outcome), limited);
         if (outcome instanceof ParseOutcome.Clarify c) {
             if (c.reason() != null) {
                 unclear.accept(c.reason());
@@ -405,8 +407,7 @@ public final class AgentService {
             }
             return;
         }
-        ParseOutcome.Understood u =
-                DatasetPicker.ordered(message, (ParseOutcome.Understood) outcome);
+        ParseOutcome.Understood u = (ParseOutcome.Understood) outcome;
         QueryResult r;
         try {
             r = queries.execute(u.query(), scope);

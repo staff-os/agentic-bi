@@ -57,7 +57,8 @@ class ModelingServiceTest {
                 Additivity.ADDITIVE,
                 "次",
                 "number",
-                Polarity.HIGHER_BETTER);
+                Polarity.HIGHER_BETTER,
+                null);
     }
 
     private static MetricSpec bounceRate() {
@@ -73,7 +74,8 @@ class ModelingServiceTest {
                 Additivity.NON_ADDITIVE,
                 "%",
                 "percent",
-                Polarity.LOWER_BETTER);
+                Polarity.LOWER_BETTER,
+                null);
     }
 
     /** The traffic dataset joined to dim_region with two metrics, saved. */
@@ -470,7 +472,8 @@ class ModelingServiceTest {
                         Additivity.ADDITIVE,
                         "",
                         "number",
-                        Polarity.NEUTRAL);
+                        Polarity.NEUTRAL,
+                        null);
         DatasetSpec draft = withMetrics(r.draft(), List.of(broken));
         List<Issue> issues =
                 fx.service.validate(ModelingFixture.TENANT, "traffic_daily", draft).issues();

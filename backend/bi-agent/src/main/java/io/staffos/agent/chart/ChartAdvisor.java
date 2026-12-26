@@ -24,7 +24,17 @@ public final class ChartAdvisor {
                         .filter(c -> "derived".equals(c.role()))
                         .filter(c ->
                                 c.ref() != null
-                                        && c.ref().matches("expr:(?:share|daily|ratio)\\(.*"))
+                                        && (c.ref().matches("expr:(?:share|daily|ratio)\\(.*")
+                                                || (c.name().equals("per_quantity")
+                                                                || c.name()
+                                                                        .startsWith("converted_"))
+                                                        && c.unit() != null
+                                                || c.name().equals("calculated_value")
+                                                        && c.ref()
+                                                                .matches(
+                                                                        "expr:[\\p{L}\\p{N}_]+"
+                                                                            + " [*+-]"
+                                                                            + " [\\p{L}\\p{N}_]+")))
                         .toList();
         return calculated.isEmpty()
                 ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()

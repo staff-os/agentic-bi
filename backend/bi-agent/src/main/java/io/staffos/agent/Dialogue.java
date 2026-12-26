@@ -98,6 +98,19 @@ record Dialogue(
             return router.dataRoute(text);
         }
         Intent intent = router.route(text);
+        // 分组名可能也是日常话题。仅在分组以外明确提及授权指标时重判，原文仍交给解析器核验。
+        if (intent == Intent.CHAT) {
+            String outside = text.replaceFirst("按照?[^，,。！？?\\s]{1,16}?(?:分组|拆分|汇总)", "按字段分组");
+            if (!outside.equals(text)
+                    && router.route(outside) == Intent.QUERY
+                    && new SemanticSearch()
+                            .mentions(model, outside, scope).stream()
+                                    .filter(h -> h.kind() == SemanticSearch.Kind.METRIC)
+                                    .map(h -> model.metric(h.key()).orElseThrow())
+                                    .anyMatch(m -> SemanticSearch.queryable(model, m, scope))) {
+                return Intent.QUERY;
+            }
+        }
         if (intent == Intent.ANALYSIS
                 && !IntentRouter.dataCue(text)
                 && new SemanticSearch().mentions(model, text, scope).isEmpty()

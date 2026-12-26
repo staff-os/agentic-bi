@@ -28,7 +28,52 @@ final class ObjectNouns {
 
     private static final Pattern KIND_OF = Pattern.compile("(\\p{IsHan}{2,})(?:类型|种类|类别|分类|品类)");
 
+    private static final Pattern GROUP_ALIAS = Pattern.compile("(?:各个?|每个|按)(\\p{IsHan})的?");
+
     private ObjectNouns() {}
+
+    /** 单字别名只在明确的分组位置且紧接已识别指标时生效，避免把普通用字当成维度。 */
+    static List<Hit> groupAliases(
+            String question, List<Hit> found, SemanticModel model, Scope scope) {
+        var slot = GROUP_ALIAS.matcher(question);
+        List<Hit> matches = new ArrayList<>(found);
+        while (slot.find()) {
+            String alias = slot.group(1);
+            boolean metric =
+                    found.stream()
+                            .anyMatch(h ->
+                                    h.kind() == SemanticSearch.Kind.METRIC
+                                            && question.regionMatches(
+                                                    true,
+                                                    slot.end(),
+                                                    h.matchedText(),
+                                                    0,
+                                                    h.matchedText().length()));
+            if (!metric || found.stream().anyMatch(h -> h.matchedText().startsWith(alias))) {
+                continue;
+            }
+            for (var d : model.forTenant(scope.tenant()).dimensions()) {
+                if ((d.name().equals(alias) || d.synonyms().contains(alias))
+                        && SemanticSearch.visible(model, d.domain(), scope)
+                        && matches.stream()
+                                .noneMatch(h ->
+                                        h.kind() == SemanticSearch.Kind.DIMENSION
+                                                && h.key().equals(d.key()))) {
+                    matches.add(
+                            new Hit(
+                                    SemanticSearch.Kind.DIMENSION,
+                                    d.key(),
+                                    d.name(),
+                                    "",
+                                    "synonym",
+                                    alias,
+                                    true,
+                                    1));
+                }
+            }
+        }
+        return matches;
+    }
 
     private static boolean object(Hit h, SemanticModel model) {
         return h.kind() == Kind.DIMENSION

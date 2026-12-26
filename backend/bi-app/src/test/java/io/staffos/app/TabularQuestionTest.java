@@ -70,7 +70,8 @@ class TabularQuestionTest extends IsolatedApiTestSupport {
                 Additivity.ADDITIVE,
                 "",
                 "number",
-                Polarity.NEUTRAL);
+                Polarity.NEUTRAL,
+                null);
     }
 
     @BeforeAll

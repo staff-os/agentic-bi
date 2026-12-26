@@ -9,6 +9,7 @@ import {
   formatNullRate,
   relationEvidence,
   suggestedChoices,
+  suggestedMetricLabel,
   type Advice,
   type FieldValueProfile,
 } from '../../lib/modelAdvice'
@@ -239,14 +240,7 @@ export function ModelingAdvice({
               {plan.metrics.map((m) => (
                 <div key={m.key} className="mb-2">
                   <div className="bi-choice-group">
-                    {option(
-                      'metric:' + m.key,
-                      m.name +
-                        ' · SUM(' +
-                        m.aggregation?.field +
-                        ')' +
-                        (m.unit ? ' · ' + m.unit : ''),
-                    )}
+                    {option('metric:' + m.key, suggestedMetricLabel(m))}
                   </div>
                   <p className="my-1 pl-6 text-xs text-muted">
                     {m.description} · {m.key}

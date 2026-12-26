@@ -105,6 +105,15 @@ public final class DatasetChoices {
         if (mode == Mode.SHADOW || d.status() == Status.NONE) {
             return new Reply(mode, d, null, null, null);
         }
+        if (d.status() == Status.INCOMPLETE) {
+            return new Reply(
+                    mode,
+                    d,
+                    new ParseOutcome.Clarify(
+                            "无法核对全部候选，请先限定数据集或补充完整指标名称。", "append", question, List.of()),
+                    null,
+                    null);
+        }
         List<Candidate> able = d.able();
         if (d.status() == Status.PICKED) {
             Candidate only = able.getFirst();

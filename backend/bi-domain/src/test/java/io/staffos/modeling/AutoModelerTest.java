@@ -281,6 +281,44 @@ class AutoModelerTest {
     }
 
     @Test
+    void repeatedCounterInCommentAndUnitCanBeCheckedAcrossDomains() {
+        assertThat(ColumnComment.measure("藏品匣数（匣）").unit()).isEqualTo("匣");
+        assertThat(ColumnComment.measure("运输筐数(筐)").unit()).isEqualTo("筐");
+        assertThat(ColumnComment.measure("运输筐数(约)").unit()).isBlank();
+        assertThat(ColumnComment.measure("技术指数(指)").unit()).isBlank();
+        db.execute(
+                "CREATE TABLE binding_log(activity_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                        + " volume_cnt INT, raw_value INT, duration_sec INT)");
+        db.execute("COMMENT ON COLUMN binding_log.activity_id IS '装订单编号'");
+        db.execute("COMMENT ON COLUMN binding_log.volume_cnt IS '装订卷数（卷）'");
+        db.execute("COMMENT ON COLUMN binding_log.raw_value IS '装订函数（函）'");
+        db.execute("COMMENT ON COLUMN binding_log.duration_sec IS '处理秒数（小时）'");
+        var result = plan(create("binding_log"));
+        assertThat(result.metrics()).anyMatch(m -> m.name().equals("装订函数") && m.unit().equals("函"));
+        assertThat(result.metrics()).noneMatch(m -> m.name().contains("处理秒数"));
+        assertThat(result.warnings()).anyMatch(w -> w.contains("处理秒数"));
+    }
+
+    @Test
+    void physicalPrimaryKeyAndDeclaredUnitsProvideReusableEvidence() {
+        db.execute(
+                "CREATE TABLE dispatch_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"
+                    + " work_time INT, refund_amount DECIMAL, weight DECIMAL, unit_price DECIMAL)");
+        db.execute("COMMENT ON COLUMN dispatch_log.ticket_id IS '派工单编号'");
+        db.execute("COMMENT ON COLUMN dispatch_log.work_time IS '作业耗时（分钟）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.refund_amount IS '费用（分钟）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.weight IS '消耗重量（公斤）'");
+        db.execute("COMMENT ON COLUMN dispatch_log.unit_price IS '采购单价（元）'");
+        var result = plan(create("dispatch_log"));
+        assertThat(result.metrics())
+                .extracting(DatasetSpec.MetricSpec::name)
+                .containsExactlyInAnyOrder("派工单数", "作业耗时", "平均作业耗时", "消耗重量", "平均消耗重量");
+        assertThat(result.metrics()).allMatch(m -> m.fileEvidence() == null);
+        assertThat(result.warnings()).anyMatch(s -> s.contains("费用"));
+        assertThat(result.timeField()).isEqualTo("happened_at");
+    }
+
+    @Test
     void inventoryOnlyOffersPeriodEnd() {
         var r = create("fct_inventory_di");
         var a = plan(r);

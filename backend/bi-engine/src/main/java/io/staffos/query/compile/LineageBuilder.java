@@ -346,6 +346,30 @@ final class LineageBuilder {
                 if (df == null) {
                     continue;
                 }
+                if (leaf.comparesFields() && leaf.value() instanceof String right) {
+                    var other = ds.field(right).orElseThrow();
+                    String relation =
+                            switch (java.util.Objects.requireNonNull(leaf.op())) {
+                                case "lt_field" -> "小于";
+                                case "eq_field" -> "等于";
+                                case "ne_field" -> "不等于";
+                                case "gt_field" -> "大于";
+                                case "lte_field" -> "不高于";
+                                default -> "不低于";
+                            };
+                    String comparison =
+                            "逐行比较："
+                                    + fieldLabel(name, ds, in.model())
+                                    + relation
+                                    + fieldLabel(right, ds, in.model());
+                    putField(
+                            fields,
+                            fieldTrace("QUERY_FILTER", ds, df, in.model(), comparison, false));
+                    putField(
+                            fields,
+                            fieldTrace("QUERY_FILTER", ds, other, in.model(), comparison, false));
+                    continue;
+                }
                 String rule = formatLeafValue(leaf.op(), leaf.value()) + "（本次提问过滤）";
                 putField(fields, fieldTrace("QUERY_FILTER", ds, df, in.model(), rule, false));
             }

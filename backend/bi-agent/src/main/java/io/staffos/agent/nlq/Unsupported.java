@@ -461,7 +461,7 @@ final class Unsupported {
                         .collect(Collectors.joining());
         Pattern each =
                 Pattern.compile(
-                        "(?:各个?|每个|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类]))(\\p{IsHan}{2,8}?)(?="
+                        "(?:各个?|每个|每家|每种|每类|每处|不同|哪个|哪些|哪家|(?<![部积得评百])分(?![布别析类组]))(\\p{IsHan}{2,8}?)(?="
                                 + metrics
                                 + "的|呢|[\\s，,。？?！!A-Za-z]|$)",
                         Pattern.CASE_INSENSITIVE);
@@ -482,7 +482,7 @@ final class Unsupported {
             }
         }
         return words.stream()
-                .filter(w -> !NOT_A_GROUP.matcher(w).find())
+                .filter(w -> !NOT_A_GROUP.matcher(w).find() || explicitField(question, w))
                 // 「超过各省平均」说的是平均值，不是分组。
                 .filter(w -> !w.contains("平均") && !w.contains("均值"))
                 .filter(w ->
@@ -494,6 +494,13 @@ final class Unsupported {
                                                         && w.equals(h.matchedText()))))
                 .min(Comparator.comparingInt(question::indexOf))
                 .orElse(null);
+    }
+
+    /** 字段名含日期用字时，也要保留明确的未知分组，不能把“分组”本身截成候选。 */
+    private static boolean explicitField(String question, String word) {
+        return word.length() >= 2
+                && !word.matches(".*(?:小时|分钟|日期|时间|季度|年度|月份|星期|工作日|每天|每周|每月|每日|区间|周期|维度|指标).*")
+                && question.matches(".*按照?" + Pattern.quote(word) + "(?:分组|拆(?:分|开|解|一下)).*");
     }
 
     /** 「各类门店」和「各门店」一样，要先认出「门店」。「各类渠道」已经识别为渠道类型时保持原样。 */

@@ -125,7 +125,8 @@ class SegmentedTablesTest {
                                 Additivity.ADDITIVE,
                                 "次",
                                 "number",
-                                Polarity.HIGHER_BETTER)),
+                                Polarity.HIGHER_BETTER,
+                                null)),
                 segments);
     }
 

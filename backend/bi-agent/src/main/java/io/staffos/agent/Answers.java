@@ -64,7 +64,8 @@ final class Answers {
         payload.put("result", withSqlVisibility(r, scope));
         payload.put("chart", charts.advise(r, u.query()));
         QuestionFrame frame = u.frame();
-        if (u.query().metrics().stream().anyMatch(m -> m.projection() != null)) {
+        if (u.query().metrics().stream().anyMatch(m -> m.projection() != null)
+                || u.query().needsFullCalculation()) {
             payload.put("standalone", message);
             payload.put("conditions", List.of());
             payload.put("suggestions", List.of());

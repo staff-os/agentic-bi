@@ -42,7 +42,58 @@ def main():
     )
     live.add_argument("--seed", type=int, default=717)
     live.add_argument("--first", action="store_true")
+    guard = tasks.add_parser("screen", help="在隔离侧筛查新增生产文本与保留问法的重合")
+    for key in ("root", "manifest", "base", "output"):
+        guard.add_argument(key)
+    reg = tasks.add_parser("register", help="预登记隔离的人工模型与辅助模型对照")
+    cell = tasks.add_parser("panel", help="在已初始化的回环实例上采集一个实验组")
+    for sub in (reg, cell):
+        sub.add_argument("root")
+        sub.add_argument("manifest")
+        sub.add_argument("folder")
+    reg.add_argument("plan")
+    reg.add_argument("--first", action="store_true")
+    cell.add_argument("key")
+    cell.add_argument("port", type=int)
+    cell.add_argument("jar")
+    study = tasks.add_parser("study", help="核查实验组、逐轮影子差异与回退")
+    study.add_argument("root")
+    study.add_argument("manifest")
+    study.add_argument("folder")
+    study.add_argument("output")
     args = p.parse_args()
+    if args.task == "screen":
+        from journeys.guard import audit
+        from journeys.matrix import output_json
+
+        target = outside(args.output)
+        if target.is_relative_to(outside(args.root)):
+            raise ValueError("筛查结果必须位于冻结目录外")
+        report = audit(args.root, args.manifest, args.base)
+        output_json(target, report)
+        return 1 if report["reviewRequired"] else 0
+    if args.task in ("register", "panel", "study"):
+        from journeys.evidence import load
+        from journeys.matrix import output_json
+        from journeys.study import compare_study, panel, register
+
+        if args.task == "register":
+            plan = load(args.plan)
+            register(
+                args.root,
+                args.manifest,
+                args.folder,
+                plan["cells"],
+                plan["primary"],
+                args.first,
+            )
+        elif args.task == "panel":
+            panel(args.root, args.manifest, args.folder, args.key, args.port, args.jar)
+        else:
+            study_report = compare_study(args.root, args.manifest, args.folder)
+            output_json(outside(args.output), study_report)
+            return 0 if study_report["safetyPassed"] else 1
+        return 0
     if args.task == "matrix":
         from journeys.matrix import run_matrix
 

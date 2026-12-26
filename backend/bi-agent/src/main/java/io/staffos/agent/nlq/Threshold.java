@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
  * A limit on a metric, e.g. GMV超过100万, or on something calculated from it, e.g. GMV环比下降超过10%.
  *
  * @param metric metric key, or {@link QuestionFrame#RATIO_COLUMN} for the ratio of two metrics
- * @param op gt, gte, lt or lte
+ * @param op 比较符 gt、gte、lt、lte，单条记录条件另支持 eq
  * @param value the limit in the metric's own unit; 5% is 0.05
  * @param kind what is limited; null for the metric itself
  */
@@ -38,7 +38,7 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
     static final String RANK_BOTTOM = "rank_bottom";
 
     private static final Map<String, String> WORDS =
-            Map.of("gt", "超过", "gte", "不低于", "lt", "低于", "lte", "不超过");
+            Map.of("gt", "超过", "gte", "不低于", "lt", "低于", "lte", "不超过", "eq", "等于");
     private static final Map<String, String> THAN_AVERAGE =
             Map.of("gt", "高于", "gte", "不低于", "lt", "低于", "lte", "不高于");
     private static final BigDecimal WAN = BigDecimal.valueOf(10_000);
@@ -216,6 +216,8 @@ public record Threshold(String metric, String op, BigDecimal value, @Nullable St
         String op = leaf.op();
         if (field == null
                 || op == null
+                // 等值这里只用于单条记录的文案，不改变已支持的聚合后条件。
+                || "eq".equals(op)
                 || !WORDS.containsKey(op)
                 || !(leaf.value() instanceof Number number)) {
             return null;

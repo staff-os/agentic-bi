@@ -100,7 +100,8 @@ class CalcFieldServiceTest {
                     Additivity.ADDITIVE,
                     "人",
                     "number",
-                    Polarity.HIGHER_BETTER);
+                    Polarity.HIGHER_BETTER,
+                    null);
 
     private DatasetRecord created() {
         return fx.service.create(

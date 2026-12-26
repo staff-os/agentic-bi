@@ -36,10 +36,112 @@ record SpokenCalculations(
             String label) {}
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates) {
-        if (!text.matches(".*(?:平均|占|除以|率).*") || text.contains("平均每")) {
+        var conversion = Pattern.compile("^(?:把|将)?(.+?)的(.+?(?:换算|折算|折合).+)$").matcher(text);
+        if (conversion.matches()) {
+            var condition = qualified(conversion.group(1));
+            var request =
+                    new MeasureRequest(ds, model, scope, queries, metrics)
+                            .read(conversion.group(2), dates, count);
+            if (condition != null
+                    && request != null
+                    && request.query().derived().stream()
+                            .anyMatch(d -> d.name().startsWith("converted_"))) {
+                return applyConditions(request, Map.of(condition.dimension().key(), condition));
+            }
+        }
+        var measured =
+                new MeasureRequest(ds, model, scope, queries, metrics).read(text, dates, count);
+        if (measured != null) {
+            return measured;
+        }
+        if (!text.matches(".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以).*")) {
             return null;
         }
-        String body = text.replaceFirst("(?:是多少|多少|怎么样)$", "");
+        if (text.matches(".*(?:均值|平均).*")) {
+            text =
+                    text.replaceFirst("[，,](?:忽略|不计入?|跳过|排除)(?:空白|空值|缺失值)(?:记录|项)?$", "")
+                            .replaceFirst("[，,]不(?:把|将)(?:空白|空值|缺失值)(?:当作|视为|计为|算作)(?:零|0)$", "");
+        }
+        var within = withinGroup(text, dates);
+        if (within != null) {
+            return within;
+        }
+        int delimiter = Math.max(text.indexOf('，'), text.indexOf(','));
+        if (delimiter > 0 && text.substring(0, delimiter).matches(".+(?:为|等于|是|=).+")) {
+            return restricted(text, dates);
+        }
+        return calculation(text, dates);
+    }
+
+    /** “某范围的度量中，一类记录占多少”。范围同时限定两边，类别只影响分子。 */
+    private ParseOutcome.@Nullable Understood withinGroup(String text, Dates dates) {
+        var parts =
+                Pattern.compile(
+                                "^(.+?)(?:里|之?中)[，,]?(.+?)(?:占了?|的占比是?)(?:百分之多少|多大比例|几成|多少|多少比例|多少百分比)$")
+                        .matcher(text);
+        if (!parts.matches()) {
+            return null;
+        }
+        var matches = new ArrayList<Plan>();
+        var by = Pattern.compile("^(?:各|每)(?:个|种|家)?(.+?)(?:各自|自己)的(.+)$").matcher(parts.group(1));
+        if (by.matches()) {
+            return groupedPart(by, parts.group(2), dates);
+        }
+        for (var metric : metrics) {
+            if (!summable(metric)) {
+                continue;
+            }
+            var names = new ArrayList<>(metric.synonyms());
+            names.add(metric.name());
+            for (String label : names.stream().distinct().filter(n -> n.length() >= 2).toList()) {
+                if (!parts.group(1).endsWith(label)) {
+                    continue;
+                }
+                String prefix =
+                        parts.group(1)
+                                .substring(0, parts.group(1).length() - label.length())
+                                .replaceFirst("的$", "");
+                var common = qualified(prefix);
+                var numerator = qualified(parts.group(2));
+                if (common == null
+                        || numerator == null
+                        || common.dimension().key().equals(numerator.dimension().key())) {
+                    continue;
+                }
+                var plan = subset(metric, numerator);
+                matches.add(new Plan(plan.base(), plan.projection(), metric, common, plan.label()));
+            }
+        }
+        return matches.size() == 1
+                ? query(matches.getFirst(), dates, List.of(), false, false)
+                : null;
+    }
+
+    private ParseOutcome.@Nullable Understood groupedPart(
+            java.util.regex.Matcher by, String input, Dates dates) {
+
+        var dims =
+                dimensions.stream()
+                        .filter(d ->
+                                d.name().equals(by.group(1)) || d.synonyms().contains(by.group(1)))
+                        .toList();
+        var part = qualified(input);
+        var metric = measure(by.group(2));
+        if (dims.size() != 1
+                || part == null
+                || metric == null
+                || !summable(metric)
+                || dims.getFirst().equals(part.dimension())) {
+            return null;
+        }
+        return query(subset(metric, part), dates, List.of(dims.getFirst().key()), false, false);
+    }
+
+    private ParseOutcome.@Nullable Understood calculation(String text, Dates dates) {
+        String body =
+                text.replaceFirst("(?:是多少|多少|怎么样)$", "")
+                        .replaceFirst("(?:的)?(?:平均值|均值)$", "平均")
+                        .replaceFirst("^" + Pattern.quote(ds.name()) + "的?", "");
         boolean top = body.endsWith("最长") || body.endsWith("最高") || body.endsWith("最大");
         boolean rank = body.endsWith("从高到低排") || body.endsWith("降序排列");
         if (top || rank) {
@@ -51,8 +153,15 @@ record SpokenCalculations(
             return null;
         }
         body = body.replaceFirst("^" + Pattern.quote(ds.name()) + "的?", "");
+        if (!top && !rank && body.matches(".*(?:加上|减去|乘以).*")) {
+            return arithmetic(body, dates, groups);
+        }
         String[] requests = body.split("(?:以及|和|及|、|，)", -1);
-        if (requests.length == 2 && body.contains("平均") && !top && !rank) {
+        if (requests.length == 2
+                && body.contains("平均")
+                && !top
+                && !rank
+                && !body.matches(".*(?:占|除以).*")) {
             return combined(requests, dates, groups);
         }
         var plan = plan(body);
@@ -60,6 +169,143 @@ record SpokenCalculations(
             return null;
         }
         return query(plan, dates, groups, top, rank);
+    }
+
+    /** 逗号前的显式条件属于整个计算。分子内部的限定保留在原投影中。 */
+    private ParseOutcome.@Nullable Understood restricted(String text, Dates dates) {
+        String[] parts = text.split("[，,]", -1);
+        if (parts.length < 2 || parts.length > 5) {
+            return null;
+        }
+        var conditions = new java.util.LinkedHashMap<String, Selection>();
+        for (int i = 0; i < parts.length - 1; i++) {
+            for (String term : parts[i].split("并且|且", -1)) {
+                String requested = term.replaceFirst("^(?:限定|只看|筛选)", "");
+                var selection = explicitValue(requested);
+                if (selection == null && count != null) {
+                    var noun = count.name().replaceFirst("(?:数量|数)$", "");
+                    if (noun.length() >= 2 && requested.endsWith("的" + noun)) {
+                        selection =
+                                explicitValue(
+                                        requested.substring(
+                                                0, requested.length() - noun.length() - 1));
+                    }
+                }
+                if (selection == null
+                        || conditions.put(selection.dimension().key(), selection) != null) {
+                    return null;
+                }
+            }
+        }
+        var parsed = read(parts[parts.length - 1], dates);
+        if (parsed == null) {
+            return null;
+        }
+        return applyConditions(parsed, conditions);
+    }
+
+    private ParseOutcome.@Nullable Understood applyConditions(
+            ParseOutcome.Understood parsed, Map<String, Selection> conditions) {
+        var q = parsed.query();
+        var filters = new ArrayList<io.staffos.query.protocol.FilterNode>();
+        var existing = q.filters();
+        if (existing != null) {
+            if (existing.leaves().stream().anyMatch(f -> conditions.containsKey(f.field()))) {
+                return null;
+            }
+            filters.add(existing);
+        }
+        var hints = new ArrayList<>(parsed.frame().understood());
+        for (var part : conditions.values()) {
+            filters.add(
+                    io.staffos.query.protocol.FilterNode.leaf(
+                            part.dimension().key(), "eq", part.value()));
+            hints.add("共同条件：" + part.dimension().name() + "为" + part.value());
+        }
+        var next =
+                new SemanticQuery(
+                        q.version(),
+                        q.dataset(),
+                        q.metrics(),
+                        q.derived(),
+                        q.dimensions(),
+                        filters.size() == 1
+                                ? filters.getFirst()
+                                : io.staffos.query.protocol.FilterNode.and(filters),
+                        q.having(),
+                        q.time(),
+                        q.orderBy(),
+                        q.limit(),
+                        q.options());
+        queries.compile(next, model, scope);
+        return new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
+    }
+
+    /** 只接受已绑定的原子合计。乘法必须明确两侧都先求和，不能代替逐行乘积。 */
+    private ParseOutcome.@Nullable Understood arithmetic(
+            String body, Dates dates, List<String> groups) {
+        var parts = Pattern.compile("^(.+?)(加上|减去|乘以)(.+?)(?:之?后(?:的结果)?|的结果)?$").matcher(body);
+        if (!parts.matches()) {
+            return null;
+        }
+        String op =
+                switch (parts.group(2)) {
+                    case "加上" -> "+";
+                    case "减去" -> "-";
+                    default -> "*";
+                };
+        var left = measure(parts.group(1).replaceFirst("合计$", ""));
+        var right = measure(parts.group(3).replaceFirst("合计$", ""));
+        if (left == null
+                || right == null
+                || left.equals(right)
+                || !summable(left)
+                || !summable(right)) {
+            return null;
+        }
+        if ("*".equals(op)
+                ? !parts.group(1).endsWith("合计") || !parts.group(3).endsWith("合计")
+                : !left.unit().equals(right.unit())) {
+            return null;
+        }
+        var a = model.caliber(left.defaultCaliber()).orElseThrow();
+        var b = model.caliber(right.defaultCaliber()).orElseThrow();
+        if (!java.util.Objects.equals(a.timeField(), b.timeField())) {
+            return null;
+        }
+        String expr = left.key() + " " + op + " " + right.key();
+        var q =
+                new SemanticQuery(
+                        SemanticQuery.VERSION,
+                        ds.key(),
+                        List.of(MetricRef.of(left.key()), MetricRef.of(right.key())),
+                        List.of(new SemanticQuery.Derived("calculated_value", expr)),
+                        groups.stream().map(SemanticQuery.DimensionRef::of).toList(),
+                        null,
+                        null,
+                        new io.staffos.query.protocol.TimeSpec(
+                                null, null, dates.range(), List.of(), null, null),
+                        List.of(),
+                        null,
+                        null);
+        queries.compile(q, model, scope);
+        var hints = new ArrayList<String>();
+        hints.add("计算：" + left.name() + " " + op + " " + right.name());
+        hints.add("时间：" + dates.start() + " 至 " + dates.end());
+        for (String key : groups) {
+            hints.add("分组：" + model.dimension(key).orElseThrow().name());
+        }
+        return new ParseOutcome.Understood(q, QuestionFrame.fromQuery(q, hints), "rule");
+    }
+
+    private boolean summable(Metric m) {
+        var c = model.caliber(m.defaultCaliber()).orElseThrow();
+        var aggregate = c.aggregation();
+        return aggregate != null
+                && aggregate.fn() == AggFunction.SUM
+                && c.additivity() == io.staffos.semantic.model.Enums.Additivity.ADDITIVE
+                && !m.unit().isBlank()
+                && m.key().matches("[\\p{L}_][\\p{L}\\p{N}_]*");
     }
 
     private String group(String body, boolean top, List<String> groups) {
@@ -209,34 +455,107 @@ record SpokenCalculations(
         if (text.endsWith("率") && !text.contains("占")) {
             return rate(text.substring(0, text.length() - 1));
         }
-        var parts = text.split("占|除以", -1);
+        return portion(proportion(text));
+    }
+
+    private @Nullable Plan portion(String expression) {
+        var parts = expression.split("占|除以", -1);
         if (parts.length != 2) {
             return null;
         }
-        String right =
-                parts[1].replaceFirst("的?(?:百分比|比例|多少|占比)$", "")
-                        .replaceFirst("^全部", "")
-                        .replaceFirst("的$", "");
+        String right = parts[1].replaceFirst("的?(?:百分比|比例|多少|比重|几成)$", "").replaceFirst("的$", "");
         var denominator = measure(right);
+        if (denominator == null && expression.contains("占")) {
+            right = right.replaceFirst("^(?:全部|所有|总共|总)(?:的)?", "");
+            denominator = measure(right);
+        }
         if (denominator == null && right.endsWith("总量")) {
             denominator = measure(right.substring(0, right.length() - 2));
         }
-        if (denominator == null) {
-            return null;
-        }
         var numerator = measure(parts[0]);
         if (numerator != null) {
+            if (denominator == null
+                    || expression.contains("占") && !numerator.unit().equals(denominator.unit())) {
+                return null;
+            }
             return division(numerator, denominator);
         }
-        if (!text.contains("占")) {
+        if (!expression.contains("占")) {
             return null;
+        }
+        if (denominator == null) {
+            return scopedTotal(parts[0], right);
         }
         String prefix = parts[0].replaceFirst("的?" + Pattern.quote(right) + "$", "");
         if (prefix.equals(parts[0]) && !right.endsWith("总量")) {
-            return null;
+            if (denominator != count
+                    || right.length() < 2
+                    || !prefix.endsWith(right.substring(right.length() - 1) + "子")) {
+                return null;
+            }
+            prefix = prefix.substring(0, prefix.length() - 2).replaceFirst("的$", "");
         }
-        var select = selection(prefix, false);
+        var select = qualified(prefix);
         return select == null ? null : subset(denominator, select);
+    }
+
+    /** 只改写语法标记，保留左右两侧的所有限定。 */
+    private static String proportion(String text) {
+        var inside = Pattern.compile("^(.+?)在(.+?)中(?:的)?(?:占比|比例|比重)$").matcher(text);
+        if (inside.matches()) {
+            return inside.group(1) + "占" + inside.group(2);
+        }
+        var compared = Pattern.compile("^(.+?)(?:和|与)(.+?)相比(?:占|是几成)$").matcher(text);
+        return compared.matches() ? compared.group(1) + "占" + compared.group(2) : text;
+    }
+
+    /** 全部某维度的某个量，省略的度量前缀必须可以从分子唯一还原。 */
+    private @Nullable Plan scopedTotal(String above, String below) {
+        var plans = new ArrayList<Plan>();
+        for (var d : dimensions) {
+            if (!below.startsWith(d.name())) {
+                continue;
+            }
+            String suffix = below.substring(d.name().length()).replaceFirst("^的", "");
+            if (suffix.length() < 2) {
+                continue;
+            }
+            for (var m : metrics) {
+                if (!m.name().endsWith(suffix) || !above.endsWith(m.name()) || !plainSum(m)) {
+                    continue;
+                }
+                var prefix =
+                        above.substring(0, above.length() - m.name().length())
+                                .replaceFirst("的$", "");
+                var part = qualified(prefix);
+                if (part != null && part.dimension().key().equals(d.key())) {
+                    plans.add(subset(m, part));
+                }
+            }
+        }
+        return plans.size() == 1 ? plans.getFirst() : null;
+    }
+
+    private @Nullable Selection qualified(String prefix) {
+        var direct = selection(prefix, false);
+        if (direct != null || prefix.matches(".*(?:=|等于|为|是).*")) {
+            return direct;
+        }
+        var parts = new ArrayList<Selection>();
+        for (var dim : dimensions) {
+            if (prefix.endsWith(dim.name()) && prefix.length() > dim.name().length()) {
+                var part =
+                        explicitValue(
+                                dim.name()
+                                        + "="
+                                        + prefix.substring(
+                                                0, prefix.length() - dim.name().length()));
+                if (part != null) {
+                    parts.add(part);
+                }
+            }
+        }
+        return parts.size() == 1 ? parts.getFirst() : null;
     }
 
     private @Nullable Metric measure(String name) {
@@ -415,9 +734,11 @@ record SpokenCalculations(
         if (tables.size() != 1) {
             return null;
         }
+        var table = tables.getFirst();
+        String normalized = AverageWords.perRecord(text, table, count);
         var plans = new ArrayList<Plan>();
         for (var field : tables.getFirst().measures()) {
-            var prefix = prefix(text, field);
+            var prefix = AverageWords.prefix(normalized, field);
             if (prefix == null) {
                 continue;
             }
@@ -426,6 +747,15 @@ record SpokenCalculations(
                             .replaceFirst(
                                     "给" + Pattern.quote(ds.name().replaceFirst("通话$", "")) + "打$",
                                     "");
+            if (term.length() >= 2
+                    && ds.name().startsWith(term)
+                    && table.nouns().stream()
+                            .anyMatch(noun ->
+                                    prefix.endsWith(noun)
+                                            && prefix.length()
+                                                    == noun.length() + source(prefix).length())) {
+                term = "";
+            }
             // 记录名之前的签订动作只适用于合同，业务限定必须是数据集名称的后缀。
             if (count.name().endsWith("合同数")
                     && term.matches("(?:签|签订|签署)的.{2,}")
@@ -433,14 +763,19 @@ record SpokenCalculations(
                 term = "";
             }
 
-            var select = term.isEmpty() ? null : selection(term, false);
+            var select = term.isEmpty() ? null : qualified(term);
             if (!term.isEmpty() && select == null) {
                 continue;
             }
-            var projection = new Projection("average", field.field(), null);
+            var published = averages(field, count);
+            if (published.size() > 1) {
+                return null;
+            }
+            var projection =
+                    published.isEmpty() ? new Projection("average", field.field(), null) : null;
             plans.add(
                     new Plan(
-                            count,
+                            published.isEmpty() ? count : published.getFirst(),
                             projection,
                             null,
                             select,
@@ -449,34 +784,21 @@ record SpokenCalculations(
         return plans.size() == 1 ? plans.getFirst() : null;
     }
 
-    private static @Nullable String prefix(String text, RecordTable.Measure f) {
-        for (String name : f.names()) {
-            var alternatives = new ArrayList<String>();
-            alternatives.add(name);
-            if (f.unit().equals("秒") || f.unit().equals("分钟")) {
-                alternatives.add(name + "时间");
-            }
-            if (f.unit().equals("天") && name.endsWith("期")) {
-                alternatives.add(name.substring(0, name.length() - 1));
-            }
-            for (String alias : alternatives) {
-                String end =
-                        f.unit().isBlank() ? "" : "(?:(?:多少|几)" + Pattern.quote(f.unit()) + ")?";
-                var m =
-                        Pattern.compile(
-                                        "(?:平均"
-                                                + Pattern.quote(alias)
-                                                + "|"
-                                                + Pattern.quote(alias)
-                                                + "平均)"
-                                                + end
-                                                + "$")
-                                .matcher(text);
-                if (m.find()) {
-                    return text.substring(0, m.start());
-                }
-            }
-        }
-        return null;
+    private List<Metric> averages(RecordTable.Measure field, Metric records) {
+        return metrics.stream()
+                .filter(m -> {
+                    var c = model.caliber(m.defaultCaliber()).orElseThrow();
+                    var a = c.aggregation();
+                    return a != null
+                            && a.fn() == AggFunction.AVG
+                            && c.filters().isEmpty()
+                            && a.field().equals(field.field())
+                            && java.util.Objects.equals(
+                                    c.timeField(),
+                                    model.caliber(records.defaultCaliber())
+                                            .orElseThrow()
+                                            .timeField());
+                })
+                .toList();
     }
 }

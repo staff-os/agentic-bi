@@ -19,7 +19,8 @@ final class AlertReuse {
         if (q.metrics().stream().anyMatch(m -> m.projection() != null)) {
             reasons.add("PROJECTION_LOST");
         }
-        if (q.metrics().size() != 1
+        if (q.needsFullCalculation()
+                || q.metrics().size() != 1
                 || !q.derived().isEmpty()
                 || q.detailRows()
                 || q.having() != null) {
