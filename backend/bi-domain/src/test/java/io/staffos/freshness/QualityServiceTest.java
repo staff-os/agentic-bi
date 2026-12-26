@@ -14,6 +14,7 @@ import io.staffos.quality.QualityService;
 import io.staffos.quality.QualityStore;
 import io.staffos.query.exec.JdbcQueryExecutor;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -237,14 +238,46 @@ class QualityServiceTest {
         }
 
         @Override
-        public void save(Entry e) {
+        public Entry save(Entry e) {
             entries.put(e.tenant() + "/" + e.dataset(), e);
+            return e;
         }
 
         @Override
-        public boolean finish(Entry e, QualityResult r) {
-            save(new Entry(e.tenant(), e.dataset(), e.rule(), e.updatedBy(), e.updatedAt(), r));
-            return true;
+        public Optional<Run> begin(
+                Entry e,
+                String binding,
+                boolean dated,
+                LocalDate day,
+                Instant notified,
+                Instant start) {
+            return Optional.of(
+                    new Run(e, e.appliedSeq() + 1, binding, dated, day, notified, start));
         }
+
+        @Override
+        public boolean finish(Run run, QualityResult r, boolean current) {
+            Entry e = run.entry();
+            if (!current) {
+                return false;
+            }
+            save(
+                    new Entry(
+                            e.tenant(),
+                            e.dataset(),
+                            e.rule(),
+                            e.updatedBy(),
+                            e.updatedAt(),
+                            r.after(e.result()),
+                            e.ruleRev(),
+                            run.seq(),
+                            run.binding()));
+            return r.error() == null
+                    && !(e.result() == null ? List.of() : e.result().failing())
+                            .containsAll(r.failing());
+        }
+
+        @Override
+        public void maintain(Instant now) {}
     }
 }

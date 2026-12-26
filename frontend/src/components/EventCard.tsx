@@ -1,3 +1,5 @@
+import { EvidencePanel } from './EvidencePanel'
+import { QualityNote } from './QualityNote'
 import { Button } from '@heroui/react'
 import {
   BarChart2,
@@ -212,6 +214,10 @@ function ReportCard({ event }: { event: SessionEvent }) {
       <p className="conclusion bi-callout-stripe bi-callout-teal m-0 text-base leading-relaxed font-semibold wrap-anywhere text-foreground">
         {report.conclusion}
       </p>
+      <QualityNote
+        value={event.payload.quality as import('../lib/quality').QueryQuality | undefined}
+        compact
+      />
       <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
         {report.claims.map((c, i) => (
           <li
@@ -224,6 +230,7 @@ function ReportCard({ event }: { event: SessionEvent }) {
           </li>
         ))}
       </ul>
+      <EvidencePanel event={event} />
       <DownloadReport sessionId={event.sessionId} seq={event.seq} />
     </section>
   )
@@ -591,6 +598,7 @@ function AnswerCard({
 
       {result && (
         <div className="answer-actions flex flex-wrap items-center gap-1.5 border-t border-separator/70 pt-3">
+          <EvidencePanel event={event} />
           <Feedback sessionId={event.sessionId} seq={event.seq} />
 
           <button

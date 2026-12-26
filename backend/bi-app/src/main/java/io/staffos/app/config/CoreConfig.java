@@ -6,7 +6,6 @@ import io.micrometer.observation.ObservationRegistry;
 import io.staffos.app.store.HolidayCalendars;
 import io.staffos.app.store.SharedSemantics;
 import io.staffos.datasource.DataSourceService;
-import io.staffos.freshness.FreshnessService;
 import io.staffos.governance.limits.ResourceLimits;
 import io.staffos.permission.PermissionDirectory;
 import io.staffos.query.QueryLimits;
@@ -198,7 +197,7 @@ public class CoreConfig {
             QueryLimits limits,
             Clock clock,
             ObservationRegistry observations,
-            FreshnessService freshness) {
+            QueryService.Metadata metadata) {
         return new QueryService(
                 semantics,
                 new SemanticCompiler(permissions, time),
@@ -207,8 +206,7 @@ public class CoreConfig {
                 store,
                 limits,
                 observations,
-                freshness,
-                freshness);
+                metadata);
     }
 
     @Bean

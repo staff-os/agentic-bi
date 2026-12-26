@@ -478,7 +478,17 @@ final class LineageBuilder {
                             (j.type() == JoinType.LEFT ? "LEFT JOIN " : "JOIN ")
                                     + j.table()
                                     + " ON "
-                                    + j.on();
+                                    + (j.binding() == null
+                                            ? j.on()
+                                            : BaseTables.condition(
+                                                            ds,
+                                                            j,
+                                                            Dialect.of(
+                                                                    model.dataSource(
+                                                                                    ds.dataSource())
+                                                                            .orElseThrow()
+                                                                            .dialect()))
+                                                    .text());
                     break;
                 }
             }

@@ -147,10 +147,11 @@ export function DashboardPage({
     }, rotation * 1000)
     return () => window.clearInterval(timer)
   }, [presentation.presenting, rotation, view])
-  const onFreshness = useCallback(
-    (widget: string, list: DataFreshness[]) => setFreshness((f) => ({ ...f, [widget]: list })),
-    [],
-  )
+  const [risks, setRisks] = useState<Record<string, boolean>>({})
+  const onFreshness = useCallback((widget: string, list: DataFreshness[], risk: boolean) => {
+    setFreshness((f) => ({ ...f, [widget]: list }))
+    setRisks((r) => ({ ...r, [widget]: risk }))
+  }, [])
 
   const load = useCallback(
     (keepState: boolean) =>
@@ -724,6 +725,9 @@ export function DashboardPage({
               >
                 数据截至 {summary.through} ·{' '}
               </span>
+            )}
+            {dataWidgets.some((w) => risks[w.id]) && (
+              <span>{dataWidgets.filter((w) => risks[w.id]).length} 个组件有质量提示 · </span>
             )}
             已更新 {clock(auto.updatedAt)}
             {autoLabel && ` · ${autoLabel}`}

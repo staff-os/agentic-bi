@@ -33,6 +33,7 @@ public final class SemanticModel {
     private final Map<String, PhysicalTable> tables;
     private final Map<String, VerifiedQuery> verifiedQueries;
     private final Map<String, BusinessEvent> events;
+    private final Map<String, OntologyAsset> ontologyAssets;
     private final Map<String, UserMemory> userMemories;
     private final List<RowPolicy> rowPolicies;
     private final Map<String, String> owners;
@@ -46,7 +47,8 @@ public final class SemanticModel {
         DIMENSION,
         METRIC,
         TABLE,
-        DATA_SOURCE;
+        DATA_SOURCE,
+        ONTOLOGY;
 
         String id(String key) {
             return name().toLowerCase(Locale.ROOT) + ":" + key;
@@ -69,8 +71,17 @@ public final class SemanticModel {
         this.tables = io.staffos.common.Copies.map(b.tables);
         this.verifiedQueries = io.staffos.common.Copies.map(b.verifiedQueries);
         this.events = io.staffos.common.Copies.map(b.events);
+        this.ontologyAssets = io.staffos.common.Copies.map(b.ontologyAssets);
         this.userMemories = io.staffos.common.Copies.map(b.userMemories);
         this.rowPolicies = List.copyOf(b.rowPolicies);
+        // 新定义从一开始就要求显式归属。残缺的旧快照不能让定义变为全租户共享。
+        for (String id : ontologyAssets.keySet()) {
+            String key = Owned.ONTOLOGY.id(id);
+            String tenant = b.owners.get(key);
+            if (tenant == null || tenant.isBlank() || EVERYONE.equals(tenant)) {
+                b.owners.put(key, NOBODY);
+            }
+        }
         this.owners = Map.copyOf(b.owners);
         this.viewer = b.viewer;
         this.whole = b.whole;
@@ -120,6 +131,7 @@ public final class SemanticModel {
             case METRIC -> metrics.containsKey(key);
             case TABLE -> tables.containsKey(key);
             case DATA_SOURCE -> dataSources.containsKey(key);
+            case ONTOLOGY -> ontologyAssets.containsKey(key);
         };
     }
 
@@ -144,6 +156,7 @@ public final class SemanticModel {
                                                     .anyMatch(d -> hidden(metrics, b.metrics, d)));
         }
         b.calibers.values().removeIf(c -> hidden(metrics, b.metrics, c.metric()));
+        filterOntology(b, tenant);
         b.verifiedQueries
                 .values()
                 .removeIf(q ->
@@ -171,6 +184,36 @@ public final class SemanticModel {
                 .removeIf(
                         k -> !ownedOrShared(Owned.DATA_SOURCE, k, tenant) && !sources.contains(k));
         return b.build();
+    }
+
+    /** 先去掉无权查看的数据定义，再递归移除失去对象、事件或具体版本的关系。 */
+    private void filterOntology(Builder b, String tenant) {
+        b.ontologyAssets
+                .values()
+                .removeIf(a ->
+                        !ownedOrShared(Owned.ONTOLOGY, a.id(), tenant)
+                                || a.dataset() != null && !b.datasets.containsKey(a.dataset())
+                                || !b.metrics.keySet().containsAll(a.metricRefs()));
+        boolean removed;
+        do {
+            removed =
+                    b.ontologyAssets
+                            .values()
+                            .removeIf(a ->
+                                    a.references().stream()
+                                            .anyMatch(ref -> {
+                                                OntologyAsset target =
+                                                        b.ontologyAssets.get(ref.id());
+                                                return target == null
+                                                        || ref.kind() != target.kind()
+                                                        || ref.revision() != target.revision();
+                                            }));
+        } while (removed);
+        for (String id : ontologyAssets.keySet()) {
+            if (!b.ontologyAssets.containsKey(id)) {
+                b.owners.remove(Owned.ONTOLOGY.id(id));
+            }
+        }
     }
 
     /**
@@ -317,6 +360,14 @@ public final class SemanticModel {
         return events.values();
     }
 
+    public Collection<OntologyAsset> ontologyAssets() {
+        return ontologyAssets.values();
+    }
+
+    public Optional<OntologyAsset> ontologyAsset(String id) {
+        return Optional.ofNullable(ontologyAssets.get(id));
+    }
+
     public Collection<UserMemory> userMemories() {
         return userMemories.values();
     }
@@ -342,6 +393,7 @@ public final class SemanticModel {
         b.tables.putAll(tables);
         b.verifiedQueries.putAll(verifiedQueries);
         b.events.putAll(events);
+        b.ontologyAssets.putAll(ontologyAssets);
         b.userMemories.putAll(userMemories);
         b.rowPolicies.addAll(rowPolicies);
         b.owners.putAll(owners);
@@ -364,6 +416,7 @@ public final class SemanticModel {
         private final Map<String, PhysicalTable> tables = new LinkedHashMap<>();
         private final Map<String, VerifiedQuery> verifiedQueries = new LinkedHashMap<>();
         private final Map<String, BusinessEvent> events = new LinkedHashMap<>();
+        private final Map<String, OntologyAsset> ontologyAssets = new LinkedHashMap<>();
         private final Map<String, UserMemory> userMemories = new LinkedHashMap<>();
         private final List<RowPolicy> rowPolicies = new java.util.ArrayList<>();
         private final Map<String, String> owners = new HashMap<>();
@@ -425,6 +478,31 @@ public final class SemanticModel {
         public Builder events(Collection<BusinessEvent> items) {
             events.putAll(index(items, BusinessEvent::id));
             return this;
+        }
+
+        /** 恢复完整快照，归属从同一快照读取，缺少归属的定义在所有租户下隐藏。 */
+        public Builder ontologyAssets(Collection<OntologyAsset> items) {
+            for (OntologyAsset asset : items) {
+                if (ontologyAssets.putIfAbsent(asset.id(), asset) != null) {
+                    throw new IllegalArgumentException("业务定义标识重复");
+                }
+            }
+            return this;
+        }
+
+        /** 将当前租户审核通过的修订放入下一版模型，禁止覆盖其他租户的定义。 */
+        public Builder putOntologyAsset(OntologyAsset asset, String tenant) {
+            OntologyAsset old = ontologyAssets.get(asset.id());
+            if (tenant.isBlank()
+                    || EVERYONE.equals(tenant)
+                    || old != null && !tenant.equals(owners.get(Owned.ONTOLOGY.id(asset.id())))) {
+                throw new IllegalArgumentException("业务定义归属不符");
+            }
+            if (old != null && (old.revision() >= asset.revision() || old.kind() != asset.kind())) {
+                throw new IllegalArgumentException("业务定义类型或修订不符");
+            }
+            ontologyAssets.put(asset.id(), asset);
+            return own(Owned.ONTOLOGY, asset.id(), tenant);
         }
 
         public Builder userMemories(Collection<UserMemory> items) {

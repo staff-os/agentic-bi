@@ -1,6 +1,7 @@
 package io.staffos.query.result;
 
 import io.staffos.query.compile.OutputColumn;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -34,7 +35,9 @@ public record QueryResult(
         List<String> warnings,
         boolean cached,
         String sql,
-        List<DataFreshness> freshness) {
+        List<DataFreshness> freshness,
+        @Nullable QueryQuality quality,
+        @Nullable Instant executedAt) {
 
     public QueryResult {
         columns = List.copyOf(columns);
@@ -46,14 +49,57 @@ public record QueryResult(
     /** A copy with the given freshness. */
     public QueryResult withFreshness(List<DataFreshness> current) {
         return new QueryResult(
-                status, columns, rows, total, rowCount, truncated, resultId, lineage, warnings,
-                cached, sql, current);
+                status,
+                columns,
+                rows,
+                total,
+                rowCount,
+                truncated,
+                resultId,
+                lineage,
+                warnings,
+                cached,
+                sql,
+                current,
+                quality,
+                executedAt);
+    }
+
+    /** 只在返回前附加摘要，不能把某次检查固定到结果缓存。 */
+    public QueryResult withQuality(@Nullable QueryQuality current) {
+        return new QueryResult(
+                status,
+                columns,
+                rows,
+                total,
+                rowCount,
+                truncated,
+                resultId,
+                lineage,
+                warnings,
+                cached,
+                sql,
+                freshness,
+                current,
+                executedAt);
     }
 
     /** A copy marked as served from cache, whose full rows the caller reads under the given id. */
     public QueryResult asCached(String ownId) {
         return new QueryResult(
-                status, columns, rows, total, rowCount, truncated, ownId, lineage, warnings, true,
-                sql, freshness);
+                status,
+                columns,
+                rows,
+                total,
+                rowCount,
+                truncated,
+                ownId,
+                lineage,
+                warnings,
+                true,
+                sql,
+                freshness,
+                quality,
+                executedAt);
     }
 }

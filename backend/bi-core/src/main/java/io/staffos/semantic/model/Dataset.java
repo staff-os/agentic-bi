@@ -114,6 +114,38 @@ public record Dataset(
         return fields.stream().filter(f -> dimensionKey.equals(f.dimension())).findFirst();
     }
 
+    /** 只用于单次已授权的业务关系查询。不从用户协议或持久化快照接收。 */
+    public record BoundRelation(
+            String id,
+            long revision,
+            String sourceBinding,
+            String targetDataset,
+            String targetBinding,
+            @Nullable Window window) {}
+
+    /** 发生时间列和观察时点只能选一种，起止列由语义绑定解析，观察时点必须作为参数传入。 */
+    public record Window(
+            @Nullable String factColumn,
+            String startColumn,
+            String endColumn,
+            java.time.@Nullable LocalDateTime observation,
+            boolean day) {
+        public Window {
+            if ((factColumn == null) == (observation == null)) {
+                throw new IllegalArgumentException("请指定唯一的业务时间");
+            }
+            for (String c :
+                    List.of(
+                            startColumn,
+                            endColumn,
+                            factColumn == null ? startColumn : factColumn)) {
+                if (!c.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                    throw new IllegalArgumentException("历史字段绑定无效");
+                }
+            }
+        }
+    }
+
     /**
      * A join from the base table to a lookup table.
      *
@@ -125,7 +157,16 @@ public record Dataset(
      *     joins existed
      */
     public record Join(
-            String table, String alias, String on, Cardinality cardinality, JoinType type) {
+            String table,
+            String alias,
+            String on,
+            Cardinality cardinality,
+            JoinType type,
+            @com.fasterxml.jackson.annotation.JsonIgnore @Nullable BoundRelation binding) {
+        public Join(String table, String alias, String on, Cardinality cardinality, JoinType type) {
+            this(table, alias, on, cardinality, type, null);
+        }
+
         public Join {
             type = type == null ? JoinType.INNER : type;
         }

@@ -157,6 +157,8 @@ public class QueryController {
                 r.warnings(),
                 r.cached(),
                 "",
-                r.freshness());
+                r.freshness(),
+                r.quality(),
+                r.executedAt());
     }
 }

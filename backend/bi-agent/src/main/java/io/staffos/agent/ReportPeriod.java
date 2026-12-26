@@ -35,7 +35,7 @@ public enum ReportPeriod {
         return range;
     }
 
-    String compare() {
+    public String compare() {
         return compare;
     }
 

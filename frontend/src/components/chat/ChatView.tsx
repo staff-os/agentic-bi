@@ -1,6 +1,7 @@
+import type { BusinessCatalog } from '../../lib/business'
 import { Alert, Button } from '@heroui/react'
 import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNarrow } from '../../lib/useNarrow'
 import { api, followSession } from '../../lib/api'
 import type { AskOptions, SavedQuestion } from '../../lib/conversation'
@@ -38,6 +39,8 @@ const BOTTOM_SLACK = 80
  * A conversation with the assistant: a new task (greeting and a big question box) or an open
  * session rendered in the Monochrome Graphite two-column Research Artifact layout.
  */
+const BusinessDialog = lazy(() => import('./BusinessDialog'))
+
 export function ChatView({
   session,
   userName,
@@ -315,6 +318,41 @@ export function ChatView({
     onOpenAlert,
   }
 
+  const [business, setBusiness] = useState<{
+    session: string
+    catalog: BusinessCatalog
+    datasets: string[]
+  } | null>(null)
+  const openingBusiness = useRef(false)
+  async function openBusiness() {
+    if (busy || openingBusiness.current || !active.current) return
+    openingBusiness.current = true
+    setSending(true)
+    setError(null)
+    try {
+      const datasets = pinned.map((p) => p.key)
+      const catalog = await api.business.catalog(datasets)
+      if (!catalog.objects.length) {
+        setError('当前范围还没有可用的业务对象，请先在「数据集」中发布定义。')
+        return
+      }
+      let sid = current
+      if (!sid) {
+        const created = await api.newSession('业务对象查询')
+        if (!active.current) return
+        sid = created.id
+        setPicked({ sid, list: pinned })
+        onCreated(created)
+      }
+      if (active.current) setBusiness({ session: sid, catalog, datasets })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '加载业务对象失败')
+    } finally {
+      openingBusiness.current = false
+      setSending(false)
+    }
+  }
+
   const composer = (large: boolean) => (
     <Composer
       models={models}
@@ -324,6 +362,7 @@ export function ChatView({
         setError(null)
       }}
       onRefreshModels={loadModels}
+      onBusiness={() => void openBusiness()}
       large={large}
       value={text}
       onChange={setText}
@@ -444,6 +483,21 @@ export function ChatView({
 
   return (
     <main className="conversation relative flex h-full min-h-0 flex-col bg-background">
+      {business && business.session === current && (
+        <Suspense fallback={<p role="status">加载业务对象…</p>}>
+          <BusinessDialog
+            {...business}
+            close={() => {
+              setBusiness(null)
+              requestAnimationFrame(() => box.current?.focus())
+            }}
+            done={() => {
+              setFocusedTurnPref({ sid: current, index: null })
+              setAtBottom(true)
+            }}
+          />
+        </Suspense>
+      )}
       <div className={`bi-split-workspace ${artifactVisible ? '' : 'bi-split-single'}`}>
         <section className="bi-dialogue-pane relative">
           <header className="conversation-head flex h-[52px] shrink-0 items-center gap-2 border-b border-separator bg-surface px-5">

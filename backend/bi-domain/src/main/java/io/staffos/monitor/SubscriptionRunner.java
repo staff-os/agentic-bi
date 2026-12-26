@@ -126,6 +126,10 @@ final class SubscriptionRunner {
                     withData++;
                 }
                 blocks.add(Digest.widget(w, data));
+                var quality = data.result().quality();
+                if (quality != null && quality.needsAttention()) {
+                    blocks.add(MessageBlock.note(name, quality.note()));
+                }
                 data.notices().forEach(n -> blocks.add(MessageBlock.note(name, n)));
             } catch (BiException e) {
                 if (e.code() == ErrorCode.PERMISSION_DENIED) {

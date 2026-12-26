@@ -1,11 +1,14 @@
 package io.staffos.app.store;
 
+import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.app.intelligence.GapLedger;
 import io.staffos.app.intelligence.HintRuntime;
+import io.staffos.common.Ids;
+import io.staffos.query.result.QueryResult;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
@@ -60,12 +63,22 @@ public class JdbcSessionEventStore implements SessionEventStore {
 
     @Override
     public SessionEvent append(String sessionId, String type, Map<String, Object> payload) {
+        boolean evidence =
+                (type.equals(EventType.ANSWER) && payload.get("result") instanceof QueryResult)
+                        || (type.equals(EventType.REPORT) && payload.containsKey("stepLineages"));
+        if (evidence) {
+            payload = new java.util.LinkedHashMap<>(payload);
+            payload.put("evidenceId", Ids.newId("ev"));
+        }
         String body = json.writeValueAsString(payload);
         SessionEvent event;
         ReentrantLock lock = writeLocks[Math.floorMod(sessionId.hashCode(), LOCK_STRIPES)];
         lock.lock();
         try {
             event = insert(sessionId, type, payload, body, 0);
+            if (evidence) {
+                event = registerEvidence(event);
+            }
         } finally {
             lock.unlock();
         }
@@ -81,6 +94,40 @@ public class JdbcSessionEventStore implements SessionEventStore {
             feed.notifyLocal(event);
         }
         return event;
+    }
+
+    /** 随原事件级联删除。证据登记失败时保留普通问数，并标明无法核对。 */
+    private SessionEvent registerEvidence(SessionEvent event) {
+        var payload = event.payload();
+        var execution = payload.get("result") instanceof QueryResult r ? r.executedAt() : null;
+        try {
+            int saved =
+                    jdbc.sql(
+                                    """
+                                    INSERT INTO answer_evidence(tenant,id,owner,parent_id,event_seq,parent_kind,executed_at,served_at)
+                                    SELECT tenant,?,owner,id,?,?,?,? FROM chat_session WHERE id=?
+                                    """)
+                            .params(
+                                    payload.get("evidenceId"),
+                                    event.seq(),
+                                    event.type(),
+                                    execution == null ? null : Timestamp.from(execution),
+                                    Timestamp.from(java.time.Instant.now()),
+                                    event.sessionId())
+                            .update();
+            if (saved == 1) {
+                return event;
+            }
+        } catch (RuntimeException failure) {
+            LOG.log(System.Logger.Level.WARNING, "未能登记答案核对依据");
+        }
+        var fallback = new java.util.LinkedHashMap<>(payload);
+        fallback.remove("evidenceId");
+        fallback.put("evidenceUnavailable", true);
+        jdbc.sql("UPDATE session_event SET payload=? WHERE session_id=? AND seq=?")
+                .params(json.writeValueAsString(fallback), event.sessionId(), event.seq())
+                .update();
+        return new SessionEvent(event.sessionId(), event.seq(), event.type(), fallback, event.at());
     }
 
     @Override

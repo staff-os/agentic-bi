@@ -138,6 +138,7 @@ export interface QueryResult {
   cached?: boolean
   sql?: string
   freshness?: DataFreshness[]
+  quality?: import('./quality').QueryQuality | null
 }
 
 export interface ChartSpec {

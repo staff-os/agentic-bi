@@ -122,6 +122,7 @@ final class SemanticOwners {
             case METRIC -> m.metrics().stream().map(x -> x.key()).toList();
             case TABLE -> m.tables().stream().map(t -> t.dataSource() + "." + t.name()).toList();
             case DATA_SOURCE -> m.dataSources().stream().map(s -> s.key()).toList();
+            case ONTOLOGY -> m.ontologyAssets().stream().map(a -> a.id()).toList();
         };
     }
 

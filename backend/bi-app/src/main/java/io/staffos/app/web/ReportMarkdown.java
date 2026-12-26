@@ -66,6 +66,24 @@ final class ReportMarkdown {
         m.line("- 生成时间：" + MINUTE.format(s.at().atZone(zone)));
         m.line("- 下载：" + escape(s.by()) + "，" + MINUTE.format(s.downloadedAt().atZone(zone)));
         m.review(s.review());
+        var quality = s.payload().path("quality");
+        if (quality.isObject() && !"UNCHECKED".equals(quality.path("outcome").asString(""))) {
+            String status =
+                    switch (quality.path("outcome").asString("")) {
+                        case "FAIL" -> "检查未通过";
+                        case "PASS" -> "已检查项目通过";
+                        default -> "无法核实";
+                    };
+            m.line(
+                    "- 数据质量："
+                            + status
+                            + ("FULL".equals(quality.path("coverage").asString(""))
+                                    ? ""
+                                    : "（未覆盖全部范围）"));
+        }
+        if (s.payload().path("evidenceUnavailable").asBoolean(false)) {
+            m.line("- 未保存核对依据");
+        }
         m.section("结论");
         m.line(paragraph(report.path("conclusion").asString("")));
         m.claims(report.path("claims"));

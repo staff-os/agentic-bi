@@ -8,6 +8,8 @@ import io.staffos.monitor.MonitorSpec.AlertSpec;
 import io.staffos.query.QueryService;
 import io.staffos.query.compile.OutputColumn;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.result.QueryChecks;
+import io.staffos.query.result.QueryQuality;
 import io.staffos.query.result.QueryResult;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -119,7 +121,12 @@ final class AlertEvaluator {
             OutputColumn metric,
             LocalDate start,
             LocalDate end,
-            boolean masked) {
+            boolean masked,
+            @Nullable QueryQuality quality) {
+        boolean held() {
+            return quality != null && quality.held();
+        }
+
         List<Check> fired() {
             return checks.stream().filter(Check::fired).toList();
         }
@@ -165,6 +172,12 @@ final class AlertEvaluator {
     }
 
     Outcome evaluate(AlertSpec a, Scope scope, LocalDate today) {
+        try (var checks = QueryChecks.start()) {
+            return evaluated(a, scope, today, checks);
+        }
+    }
+
+    private Outcome evaluated(AlertSpec a, Scope scope, LocalDate today, QueryChecks trace) {
         QueryResult r = queries.execute(query(a), scope);
         OutputColumn metric =
                 r.columns().stream()
@@ -217,7 +230,8 @@ final class AlertEvaluator {
                             settled));
         }
         boolean masked = member != null && !r.lineage().maskedFields().isEmpty();
-        return new Outcome(checks, metric, period[0], period[1], masked);
+        return new Outcome(
+                checks, metric, period[0], period[1], masked, QueryChecks.initial(trace.probes()));
     }
 
     private Map<@Nullable Object, Judgement> judge(

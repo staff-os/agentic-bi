@@ -3,6 +3,7 @@ package io.staffos.query.compile;
 import io.staffos.common.mask.MaskPattern;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.Lineage;
+import io.staffos.query.result.QualityLookup;
 import io.staffos.query.time.ResolvedTime;
 import java.util.List;
 import java.util.Map;
@@ -56,10 +57,12 @@ public record CompiledQuery(
         List<Lineage.MetricTrace> metricTraces,
         List<Lineage.FieldTrace> fieldTraces,
         List<String> rowFilters,
-        List<String> maskedFields) {
+        List<String> maskedFields,
+        List<QualityLookup.Target> qualityTargets) {
 
     public CompiledQuery {
         params = List.copyOf(params);
+        qualityTargets = List.copyOf(qualityTargets);
         columns = List.copyOf(columns);
         calibers = List.copyOf(calibers);
         datasets = List.copyOf(datasets);

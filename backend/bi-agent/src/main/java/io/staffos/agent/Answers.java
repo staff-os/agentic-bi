@@ -80,7 +80,7 @@ final class Answers {
         }
         payload.put(
                 "suggestions",
-                table || u.query().detailRows()
+                table || u.query().detailRows() || r.quality() != null && r.quality().held()
                         ? List.of()
                         : suggestions.forAnswer(
                                 frame, model, scope, f -> planning.answerable(f, model, scope)));
@@ -103,6 +103,8 @@ final class Answers {
                 r.warnings(),
                 r.cached(),
                 "",
-                r.freshness());
+                r.freshness(),
+                r.quality(),
+                r.executedAt());
     }
 }

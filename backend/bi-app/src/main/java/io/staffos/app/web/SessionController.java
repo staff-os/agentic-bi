@@ -5,6 +5,8 @@ import io.staffos.agent.Session;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.app.intelligence.AnswerEvidence;
+import io.staffos.app.intelligence.BusinessExplorer;
 import io.staffos.app.store.SessionSearch;
 import io.staffos.common.Scope;
 import io.staffos.evolution.EvolutionService;
@@ -69,6 +71,8 @@ public class SessionController {
     private final io.staffos.app.config.ModelCatalog models;
     private final SessionSearch search;
     private final SessionReports reports;
+    private final AnswerEvidence evidence;
+    private final BusinessExplorer explorer;
 
     public SessionController(
             AgentService agent,
@@ -77,7 +81,11 @@ public class SessionController {
             ExecutorService agentExecutor,
             io.staffos.app.config.ModelCatalog models,
             SessionSearch search,
-            SessionReports reports) {
+            SessionReports reports,
+            AnswerEvidence evidence,
+            BusinessExplorer explorer) {
+        this.explorer = explorer;
+        this.evidence = evidence;
         this.models = models;
         this.search = search;
         this.reports = reports;
@@ -173,6 +181,14 @@ public class SessionController {
         agent.session(id, scope);
         String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
         models.validateSelection(scope, modelId);
+        if (msg.choice() == null
+                && explorer.explain(
+                        id,
+                        msg.text(),
+                        scope,
+                        msg.datasets() == null ? List.of() : msg.datasets())) {
+            return ResponseEntity.accepted().body(Map.of("accepted", true, "settlementCards", 0));
+        }
         List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
         for (SettlementCard c : cards) {
             events.append(id, "settlement_proposed", Map.of("card", c));
@@ -206,7 +222,9 @@ public class SessionController {
             @PathVariable String id, @RequestParam(defaultValue = "0") long after) {
         Scope scope = CurrentScope.get();
         agent.session(id, scope);
-        return events.after(id, after).stream().map(e -> agent.visibleEvent(e, scope)).toList();
+        return events.after(id, after).stream()
+                .map(e -> evidence.visible(agent.visibleEvent(e, scope), scope))
+                .toList();
     }
 
     /** A report of the conversation as a Markdown file; SQL only for those allowed to see it. */
@@ -238,7 +256,8 @@ public class SessionController {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         var ordered =
                 new OrderedEvents(
-                        Math.max(0, from), e -> send(emitter, agent.visibleEvent(e, scope)));
+                        Math.max(0, from),
+                        e -> send(emitter, evidence.visible(agent.visibleEvent(e, scope), scope)));
         AutoCloseable sub = events.subscribe(id, ordered);
         ScheduledFuture<?> ping =
                 heartbeats.scheduleAtFixedRate(

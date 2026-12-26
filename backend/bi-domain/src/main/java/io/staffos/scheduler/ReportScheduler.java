@@ -114,6 +114,12 @@ public final class ReportScheduler {
     private final Map<String, ReportSchedule> schedules = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastFired = new ConcurrentHashMap<>();
     private volatile Lateness lateness = s -> null;
+    private volatile java.util.function.Predicate<ReportSchedule> qualityHold = s -> false;
+
+    public void waitForQuality(java.util.function.Predicate<ReportSchedule> check) {
+        this.qualityHold = check;
+    }
+
     private final List<Delivery> log = new CopyOnWriteArrayList<>();
 
     public ReportScheduler(Clock clock, ReportRunner runner, DeliveryChannel channel) {
@@ -259,7 +265,9 @@ public final class ReportScheduler {
                 latest = n;
                 n = cron.next(latest);
             }
-            if (s.holds() && now.isBefore(latest.toInstant().plus(HOLD)) && late(s) != null) {
+            if (s.holds()
+                    && now.isBefore(latest.toInstant().plus(HOLD))
+                    && (late(s) != null || qualityHold.test(s))) {
                 continue;
             }
             if (s.perRecipient()) {

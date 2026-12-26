@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { qualityLine, qualityProblem, type QualityResult, type QualityRule } from './quality'
+import {
+  qualityText,
+  needsAttention,
+  qualityLine,
+  qualityProblem,
+  type QualityResult,
+  type QualityRule,
+} from './quality'
 
 const rule = (over: Partial<QualityRule>): QualityRule => ({
   enabled: true,
@@ -37,4 +44,20 @@ describe('quality results', () => {
     expect(qualityLine(result({ day: null, failing: ['keys'] }))).toBe('检查了整张表，1 项未通过')
     expect(qualityLine(result({ error: '超时' }))).toBe('检查未完成：超时')
   })
+})
+
+it('部分日期的检查通过不等于整周通过', () => {
+  const partial = {
+    outcome: 'PASS',
+    coverage: 'PARTIAL',
+    requestedDays: 7,
+    checkedDays: 1,
+    decision: 'NOTICE',
+    reasons: [],
+  } as const
+  const q = { ...partial, reasons: [] }
+  expect(qualityText(q)).toContain('7 天中的 1 天')
+  expect(needsAttention(q)).toBe(true)
+  expect(qualityText({ ...q, decision: 'HOLD' })).toContain('暂停自动结论')
+  expect(needsAttention(null)).toBe(false)
 })

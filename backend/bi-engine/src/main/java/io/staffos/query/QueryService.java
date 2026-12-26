@@ -17,6 +17,9 @@ import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.query.result.FreshnessLookup;
 import io.staffos.query.result.Lineage;
+import io.staffos.query.result.QualityLookup;
+import io.staffos.query.result.QueryChecks;
+import io.staffos.query.result.QueryQuality;
 import io.staffos.query.result.QueryResult;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
@@ -31,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
@@ -49,6 +53,12 @@ public final class QueryService implements Today {
     private final ObservationRegistry observations;
     private final DataVersions versions;
     private final FreshnessLookup freshness;
+    private final QualityLookup quality;
+
+    /** 查询附属信息的只读来源，由应用层注入。 */
+    public record Metadata(
+            DataVersions versions, FreshnessLookup freshness, QualityLookup quality) {}
+
     private final QueryParser parser = new QueryParser();
     private final ValueCache valueCache = new ValueCache();
 
@@ -82,8 +92,29 @@ public final class QueryService implements Today {
             ObservationRegistry observations,
             DataVersions versions,
             FreshnessLookup freshness) {
-        this.versions = versions;
-        this.freshness = freshness;
+        this(
+                semantics,
+                compiler,
+                executor,
+                cache,
+                store,
+                limits,
+                observations,
+                new Metadata(versions, freshness, QualityLookup.NONE));
+    }
+
+    public QueryService(
+            SemanticRepository semantics,
+            SemanticCompiler compiler,
+            QueryExecutor executor,
+            ResultCache cache,
+            ResultStore store,
+            QueryLimits limits,
+            ObservationRegistry observations,
+            Metadata metadata) {
+        this.versions = metadata.versions();
+        this.freshness = metadata.freshness();
+        this.quality = metadata.quality();
         this.semantics = semantics;
         this.compiler = compiler;
         this.executor = executor;
@@ -151,7 +182,11 @@ public final class QueryService implements Today {
      * @param shown 随结果返回的行数
      * @param kept 暂存供下载的行数
      */
-    private record Rows(int shown, int kept) {}
+    private record Rows(int shown, int kept, boolean exact) {
+        Rows(int shown, int kept) {
+            this(shown, kept, false);
+        }
+    }
 
     private QueryResult cached(CompiledQuery compiled, Scope scope, Rows rows) {
         String dataVersion = versions.version(compiled.dataSource());
@@ -197,7 +232,35 @@ public final class QueryService implements Today {
 
     /** The result with the datasets' freshness as of now (cached results included). */
     private QueryResult current(QueryResult r, CompiledQuery compiled, Scope scope) {
-        return r.withFreshness(freshness.of(scope.tenant(), compiled.datasets()));
+        return assessed(
+                r.withFreshness(freshness.of(scope.tenant(), compiled.datasets())),
+                compiled,
+                scope);
+    }
+
+    private QueryResult assessed(QueryResult result, CompiledQuery compiled, Scope scope) {
+        String version = result.lineage().dataAsOf();
+        var status = qualityFor(compiled, scope, version);
+        QueryChecks.observe(compiled.qualityTargets(), version, status);
+        return result.withQuality(status);
+    }
+
+    public @Nullable QueryQuality recheck(Scope scope, List<QueryChecks.Probe> probes) {
+        return QueryChecks.recheck(quality, scope, probes);
+    }
+
+    /** 只读检查记录，适用于定时任务等待判断，不查询业务库。 */
+    public @Nullable QueryQuality qualityFor(CompiledQuery compiled, Scope scope, String version) {
+        try {
+            return quality.assess(scope, compiled.qualityTargets(), version);
+        } catch (RuntimeException unavailable) {
+            return QueryQuality.unavailable();
+        }
+    }
+
+    public @Nullable QueryQuality qualityFor(SemanticQuery query, Scope scope) {
+        CompiledQuery compiled = compile(query, scope);
+        return qualityFor(compiled, scope, versions.version(compiled.dataSource()));
     }
 
     /**
@@ -206,7 +269,10 @@ public final class QueryService implements Today {
     public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
         CompiledQuery compiled = compile(query, model, scope);
         var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
-        return run(compiled, scope, versions.version(compiled.dataSource()), rows);
+        return assessed(
+                run(compiled, scope, versions.version(compiled.dataSource()), rows),
+                compiled,
+                scope);
     }
 
     /**
@@ -214,14 +280,37 @@ public final class QueryService implements Today {
      * 只返回预览行，对结果求和时须用这个方法。查询没有写行数时放宽到系统上限，并多取一行来区分“正好达到上限”与“还有更多行”，仍取不完时结果标记为截断，多出的行不返回。
      */
     public QueryResult allRows(SemanticQuery query, SemanticModel model, Scope scope) {
+        return allRows(query, model, scope, false);
+    }
+
+    /** 受权财务核对使用精确十进制，不缓存也不开放下载地址。 */
+    public QueryResult allRows(
+            SemanticQuery query, SemanticModel model, Scope scope, boolean exact) {
+        if (exact
+                && (query.limit() != null
+                        || query.metrics().size() != 1
+                        || !query.derived().isEmpty())) {
+            throw new BiException(ErrorCode.INVALID_QUERY, "对账需要一项完整的原子度量");
+        }
         boolean probe = query.limit() == null;
         int limit = Objects.requireNonNullElse(query.limit(), limits.maxLimit());
         CompiledQuery compiled =
                 probe
-                        ? compile(query.withLimit(limit + 1), model, scope, limit + 1)
+                        ? compiler.compile(
+                                query.withLimit(limit + 1),
+                                model,
+                                scope,
+                                new SemanticCompiler.Limits(
+                                        limits.defaultLimit(), limit + 1, exact))
                         : compile(query, model, scope);
-        return run(
-                compiled, scope, versions.version(compiled.dataSource()), new Rows(limit, limit));
+        return assessed(
+                run(
+                        compiled,
+                        scope,
+                        versions.version(compiled.dataSource()),
+                        new Rows(limit, limit, exact)),
+                compiled,
+                scope);
     }
 
     /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
@@ -247,13 +336,21 @@ public final class QueryService implements Today {
         if (timeout.compareTo(limits.maxTimeout()) > 0) {
             timeout = limits.maxTimeout();
         }
+        int fetch = compiled.limit() + (compiled.hasTotalRow() ? 1 : 0);
         RowSet rs =
-                executor.execute(
-                        compiled.dataSource(),
-                        compiled.sql(),
-                        compiled.params(),
-                        timeout,
-                        compiled.limit() + (compiled.hasTotalRow() ? 1 : 0));
+                rows.exact()
+                        ? executor.exact(
+                                compiled.dataSource(),
+                                compiled.sql(),
+                                compiled.params(),
+                                timeout,
+                                fetch)
+                        : executor.execute(
+                                compiled.dataSource(),
+                                compiled.sql(),
+                                compiled.params(),
+                                timeout,
+                                fetch);
         List<Map<String, Object>> detail = new ArrayList<>();
         Map<String, Object> total = null;
         for (Map<String, Object> row : rs.rows()) {
@@ -296,8 +393,11 @@ public final class QueryService implements Today {
                         compiled.maskedFields(),
                         compiled.params().stream().map(String::valueOf).toList());
         String resultId = Ids.newId("res");
-        store.put(
-                resultId, new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+        if (!rows.exact()) {
+            store.put(
+                    resultId,
+                    new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+        }
         List<Map<String, Object>> preview =
                 detail.subList(0, Math.min(rows.shown(), detail.size()));
         return new QueryResult(
@@ -312,7 +412,9 @@ public final class QueryService implements Today {
                 compiled.warnings(),
                 false,
                 compiled.sql(),
-                List.of());
+                List.of(),
+                null,
+                java.time.Instant.now());
     }
 
     /**
@@ -377,6 +479,63 @@ public final class QueryService implements Today {
         }
     }
 
+    /** 历史结果须重新核对当前可见的域、字段与指标，尤其是只改变字段密级的发布。 */
+    public boolean mayReplay(Lineage lineage, Scope scope) {
+        var model = semantics.current(scope);
+        if (!compiler.accessFingerprint(model, scope).equals(lineage.aclFingerprint())) {
+            return false;
+        }
+        if (lineage.modelVersion() == model.version()) {
+            return true;
+        }
+        if (lineage.unverified()) {
+            return false;
+        }
+        for (String key : lineage.datasets()) {
+            var ds = model.dataset(key).orElse(null);
+            if (ds == null
+                    || !io.staffos.semantic.service.SemanticSearch.visible(
+                            model, ds.domain(), scope)) {
+                return false;
+            }
+        }
+        for (var trace : lineage.metrics()) {
+            if (model.metric(trace.key())
+                    .filter(m ->
+                            io.staffos.semantic.service.SemanticSearch.queryable(model, m, scope))
+                    .isEmpty()) {
+                return false;
+            }
+        }
+        for (var f : lineage.fields()) {
+            if (f.dataset().isEmpty() || f.fieldKey().startsWith("derived:")) {
+                continue;
+            }
+            var column =
+                    model.dataset(f.dataset()).flatMap(ds -> ds.field(f.fieldKey())).orElse(null);
+            if (column == null || column.sensitivity() > scope.clearance() && !f.masked()) {
+                return false;
+            }
+            if (column.dimension() != null
+                    && model.dimension(column.dimension())
+                            .filter(d ->
+                                    io.staffos.semantic.service.SemanticSearch.visible(
+                                            model, d.domain(), scope))
+                            .isEmpty()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public String currentDataVersion(String source) {
+        return versions.version(source);
+    }
+
+    public String accessFingerprint(Scope scope) {
+        return compiler.accessFingerprint(semantics.current(scope), scope);
+    }
+
     /** Full rows of a stored result, checked against the caller. */
     public ResultStore.Stored result(String resultId, Scope scope) {
         return store.get(resultId, scope);
@@ -385,10 +544,7 @@ public final class QueryService implements Today {
     /** 供之后单独读取或下载。本人权限变化（包括临时权限到期）后，之前查出的行不再给出。 */
     public ResultStore.Stored stored(String resultId, Scope scope) {
         ResultStore.Stored s = store.get(resultId, scope);
-        if (s.owner().equals(scope.userId())
-                && !s.lineage()
-                        .aclFingerprint()
-                        .equals(compiler.accessFingerprint(semantics.current(scope), scope))) {
+        if (s.owner().equals(scope.userId()) && !mayReplay(s.lineage(), scope)) {
             throw new BiException(ErrorCode.PERMISSION_DENIED, "数据权限在查询后有调整，请重新查询");
         }
         return s;

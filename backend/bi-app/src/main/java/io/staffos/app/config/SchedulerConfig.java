@@ -13,6 +13,8 @@ import io.staffos.governance.security.LocalAccount;
 import io.staffos.governance.security.LocalAccountStore;
 import io.staffos.query.QueryService;
 import io.staffos.query.acl.PermissionEngine;
+import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.protocol.TimeSpec;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.review.AnalysisReport;
 import io.staffos.review.Claim;
@@ -84,19 +86,62 @@ public class SchedulerConfig {
             SemanticRepository semantics,
             QueryService queries) {
         MetricReadiness readiness = new MetricReadiness(freshness, semantics);
-        return () ->
-                scheduler.useLateness(s -> {
-                    if (!(s.variables().get("metrics") instanceof List<?> metrics)) {
-                        return null;
-                    }
-                    String range = ReportPeriod.of(s.variables()).range();
-                    var check =
-                            readiness.check(
-                                    s.owner().tenant(),
-                                    metrics.stream().map(String::valueOf).toList(),
-                                    queries.period(TimeRange.relative(range, null)).end());
-                    return check.ready() ? null : check.reason();
-                });
+        return () -> {
+            scheduler.waitForQuality(s -> waiting(s, queries));
+            scheduler.useLateness(s -> {
+                if (!(s.variables().get("metrics") instanceof List<?> metrics)) {
+                    return null;
+                }
+                String range = ReportPeriod.of(s.variables()).range();
+                var check =
+                        readiness.check(
+                                s.owner().tenant(),
+                                metrics.stream().map(String::valueOf).toList(),
+                                queries.period(TimeRange.relative(range, null)).end());
+                return check.ready() ? null : check.reason();
+            });
+        };
+    }
+
+    /** 等待窗口沿用时效设置。只试编译并读取检查摘要，实际生成时按每个接收人的权限再次检查。 */
+    private static boolean waiting(ReportSchedule schedule, QueryService queries) {
+        if (!(schedule.variables().get("metrics") instanceof List<?> metrics)) {
+            return false;
+        }
+        try {
+            var period = ReportPeriod.of(schedule.variables());
+            var time =
+                    new TimeSpec(
+                            null,
+                            null,
+                            TimeRange.relative(period.range(), null),
+                            List.of(period.compare()),
+                            null,
+                            null);
+            for (Object key : metrics) {
+                var q =
+                        new SemanticQuery(
+                                SemanticQuery.VERSION,
+                                null,
+                                List.of(SemanticQuery.MetricRef.of(String.valueOf(key))),
+                                List.of(),
+                                List.of(),
+                                null,
+                                null,
+                                time,
+                                List.of(),
+                                null,
+                                null);
+                var status = queries.qualityFor(q, schedule.owner());
+                if (status != null && status.held()) {
+                    return true;
+                }
+            }
+        } catch (RuntimeException unavailable) {
+            // 不能判断时交给实际接收人的受权查询处理。
+            return false;
+        }
+        return false;
     }
 
     /** The metrics were chosen by the creator, who may see more than this recipient. */
@@ -119,7 +164,11 @@ public class SchedulerConfig {
         if (report == null || review == null) {
             return new ReportOutcome(false, schedule.name(), "", "LOW", List.of("报告没有生成"), access);
         }
-        StringBuilder body = new StringBuilder(report.conclusion());
+        StringBuilder body = new StringBuilder();
+        if (run.quality() != null && run.quality().needsAttention() && !run.quality().held()) {
+            body.append("数据质量：").append(run.quality().note()).append("\n");
+        }
+        body.append(report.conclusion());
         for (Claim c : report.claims()) {
             body.append("\n- ").append(c.text());
         }

@@ -104,6 +104,16 @@ export function readReport(text: string): EvaluationDraft {
   } catch {
     throw new Error('文件不是盲测脚本生成的 report.json。')
   }
+  const source = report as {
+    manifest?: { smoke?: boolean; count?: number }
+    status?: string
+  } | null
+  if (
+    source?.manifest?.smoke ||
+    source?.status === '仅演练' ||
+    (source?.manifest?.count ?? 300) < 300
+  )
+    throw new Error('演练报告不计入准入。')
   const a = (report as { admission?: Record<string, unknown> | null } | null)?.admission
   if (!a) throw new Error('这份报告不能登记。请使用对照自动选数据集的正式报告，演练报告不计入。')
   const { reference, total, failed, wrong } = a
@@ -122,4 +132,67 @@ export function evaluationProblem(reference: string, total: string, failed: stri
   if (!/^\d{1,9}$/.test(failed) || Number(failed) > Number(total))
     return '不正确的数量请填写不超过总数的整数。'
   return null
+}
+
+export type PracticeSummary = {
+  total: number
+  correct: number
+  wrong: number
+  unresolved: number
+  clarified: number | null
+  picked: number
+}
+type PracticeSide = {
+  questions: number
+  counts: Record<string, number>
+  clarifications?: number
+  dataset_choice: { picked: number }
+}
+/** 练习只在浏览器本地做对照，不产生登记请求，不保留题目或回复。 */
+export function readPractice(text: string): PracticeSummary[] {
+  const bad = new Error('请选择自动选数据集对照生成的完整演练报告。')
+  let input: unknown
+  try {
+    input = JSON.parse(text)
+  } catch {
+    throw bad
+  }
+  const r = input as {
+    manifest?: { smoke?: boolean; count?: number }
+    admission?: unknown
+    vary?: string
+    baseline?: PracticeSide
+    enabled?: PracticeSide
+  } | null
+  const total = r?.manifest?.count
+  if (
+    !r?.manifest?.smoke ||
+    r.admission ||
+    r.vary !== 'dataset-choice' ||
+    !count(total) ||
+    total === 0
+  )
+    throw bad
+  return [r.baseline, r.enabled].map((side) => {
+    if (!side || side.questions !== total || !side.counts) throw bad
+    const values = Object.values(side.counts)
+    const picked = side.dataset_choice?.picked
+    if (
+      !values.every(count) ||
+      values.reduce((a, b) => a + b, 0) !== total ||
+      !count(picked) ||
+      picked > total
+    )
+      throw bad
+    if (side.clarifications != null && (!count(side.clarifications) || side.clarifications > total))
+      throw bad
+    return {
+      total,
+      picked,
+      correct: side.counts['正确'] ?? 0,
+      wrong: side.counts['错误执行'] ?? 0,
+      unresolved: (side.counts['待复核'] ?? 0) + (side.counts['运行失败'] ?? 0),
+      clarified: side.clarifications ?? null,
+    }
+  })
 }

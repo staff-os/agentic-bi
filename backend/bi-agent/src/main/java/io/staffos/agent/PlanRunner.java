@@ -16,7 +16,9 @@ import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.Lineage;
+import io.staffos.query.result.QueryQuality;
 import io.staffos.review.AnalysisReport;
+import io.staffos.review.Claim;
 import io.staffos.review.Period;
 import io.staffos.review.ReviewResult;
 import io.staffos.semantic.service.SemanticRepository;
@@ -97,22 +99,55 @@ final class PlanRunner {
         }
     }
 
+    SkillRun reviewSkill(
+            TaskGraph graph,
+            Map<String, ToolOutput> outputs,
+            Scope scope,
+            String skillName,
+            Map<String, Object> variables) {
+        var checks = ToolOutput.checks(outputs);
+        var quality = queries.recheck(scope, checks);
+        AnalysisReport report = PlanRunner.allowed(PlanRunner.report(outputs), quality);
+        ReviewResult review =
+                reviews.review(
+                        Reviews.Entry.REPORT, report, outputs, null, period(skillName, variables));
+        if (quality == null || !quality.held()) {
+            quality = queries.recheck(scope, checks);
+        }
+        return new SkillRun(
+                graph.id(), graph.nodes(), PlanRunner.allowed(report, quality), review, quality);
+    }
+
+    /** 周期报告统计的日期，由任务的周期另行折算，不取自计划参数。 */
+    private @Nullable Period period(String skillName, Map<String, Object> variables) {
+        if (!skillName.equals("weekly-business-report")) {
+            return null;
+        }
+        var p = queries.period(TimeRange.relative(ReportPeriod.of(variables).range(), null));
+        return new Period(p.start(), p.end());
+    }
+
+    private void validateScope(PlanState st) {
+        if (!st.datasets().isEmpty()) {
+            var model = semantics.current(st.scope());
+            for (var node : st.graph().nodes()) {
+                if (node.params().get("metric") instanceof String metric
+                        && (model.metric(metric).isEmpty()
+                                || !st.datasets().containsAll(model.datasetsOf(metric)))) {
+                    throw new BiException(ErrorCode.INVALID_QUERY, "指标已不属于限定数据，请重新提问");
+                }
+            }
+        }
+    }
+
     void run(PlanState st, boolean controlled) {
         String planId = st.graph().id();
         String sid = st.sessionId();
         AnalysisReport report;
         ReviewResult review;
+        QueryQuality initial;
         try {
-            if (!st.datasets().isEmpty()) {
-                var model = semantics.current(st.scope());
-                for (var node : st.graph().nodes()) {
-                    if (node.params().get("metric") instanceof String metric
-                            && (model.metric(metric).isEmpty()
-                                    || !st.datasets().containsAll(model.datasetsOf(metric)))) {
-                        throw new BiException(ErrorCode.INVALID_QUERY, "指标已不属于限定数据，请重新提问");
-                    }
-                }
-            }
+            validateScope(st);
             // 相对时间在执行时折算，隔天确认的计划与取数使用同一天。
             Period asked = asked(st.asked());
             executor.run(
@@ -122,7 +157,9 @@ final class PlanRunner {
                     st.filters(),
                     listener(sid, planId, st.scope()),
                     () -> controlled && sessions.runState(planId) != RunState.RUNNING);
-            report = report(st.outputs());
+            var checks = ToolOutput.checks(st.outputs());
+            initial = queries.recheck(st.scope(), checks);
+            report = allowed(report(st.outputs()), initial);
             review = reviews.review(Reviews.Entry.CHAT, report, st.outputs(), st.filters(), asked);
         } catch (RuntimeException ex) {
             if (!controlled) {
@@ -139,9 +176,17 @@ final class PlanRunner {
         if (controlled && !finishOrStop(st)) {
             return;
         }
+        var quality =
+                initial != null && initial.held()
+                        ? initial
+                        : queries.recheck(st.scope(), ToolOutput.checks(st.outputs()));
+        report = allowed(report, quality);
         if (report != null && review != null) {
             Map<String, Object> reportPayload = new LinkedHashMap<>();
             reportPayload.put("planId", planId);
+            if (quality != null) {
+                reportPayload.put("quality", quality);
+            }
             reportPayload.put("report", report);
             reportPayload.put("accessVersion", st.scope().permissionFingerprint());
             reportPayload.put("modelVersion", semantics.current(st.scope()).version());
@@ -150,7 +195,16 @@ final class PlanRunner {
                 reportPayload.put("stepLineages", steps);
             }
             events.append(sid, EventType.REPORT, reportPayload);
-            events.append(sid, EventType.REVIEW, Map.of("planId", planId, "review", review));
+            events.append(
+                    sid,
+                    EventType.REVIEW,
+                    Map.of(
+                            "planId",
+                            planId,
+                            "review",
+                            review,
+                            "readAccess",
+                            queries.accessFingerprint(st.scope())));
         } else {
             String why =
                     st.graph().nodes().stream()
@@ -158,6 +212,9 @@ final class PlanRunner {
                             .map(TaskNode::summary)
                             .reduce((a, b) -> b)
                             .orElse("计划没有完成");
+            if (quality != null && quality.needsAttention()) {
+                why = quality.held() ? quality.note() : why + "。" + quality.note();
+            }
             events.append(sid, EventType.ANSWER, Map.of("text", why, "planId", planId));
         }
         events.append(sid, EventType.TURN_DONE, Map.of("planId", planId));
@@ -217,6 +274,19 @@ final class PlanRunner {
         return steps;
     }
 
+    /** 暂停时只保留已审查的数值事实，去掉推断、事件及行动建议。 */
+    static @Nullable AnalysisReport allowed(
+            @Nullable AnalysisReport report, @Nullable QueryQuality quality) {
+        if (report == null || quality == null || !quality.held()) {
+            return report;
+        }
+        var facts =
+                report.claims().stream()
+                        .filter(c -> c.kind() == Claim.Kind.FACT && !c.figures().isEmpty())
+                        .toList();
+        return new AnalysisReport(report.title(), quality.note(), facts, report.evidence());
+    }
+
     static @Nullable AnalysisReport report(Map<String, ToolOutput> outputs) {
         for (ToolOutput o : outputs.values()) {
             if (o.data().get("report") instanceof AnalysisReport r) {
@@ -243,8 +313,13 @@ final class PlanRunner {
                 payload.put("planId", planId);
                 payload.put("node", node.id());
                 payload.put("title", node.title());
+                payload.put("readAccess", queries.accessFingerprint(scope));
                 payload.put("tool", node.tool());
-                payload.put("summary", output.summary());
+                var status = output.quality();
+                if (status != null) {
+                    payload.put("quality", status);
+                }
+                payload.put("summary", output.progress());
                 if (output.evidence() != null) {
                     payload.put("evidence", output.evidence());
                 }

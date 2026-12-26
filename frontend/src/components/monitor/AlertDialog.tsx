@@ -317,6 +317,7 @@ export function AlertDialog({
           {trial?.ok && (
             <div role="status">
               <p className="small">{trial.trial.period}</p>
+              {trial.trial.qualityNote && <p role="note">{trial.trial.qualityNote}</p>}
               {trial.trial.checks.length === 0 ? (
                 <p className="muted">所选范围内没有数据。</p>
               ) : (

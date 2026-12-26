@@ -1,3 +1,4 @@
+import { QualityNote } from '../QualityNote'
 import {
   AlertTriangle,
   FileText,
@@ -393,6 +394,13 @@ export function ResearchArtifactPane({
               </div>
             )}
 
+            <QualityNote
+              value={
+                snapshot.result?.quality ??
+                (snapshot.reportEvent?.payload.quality as
+                  import('../../lib/quality').QueryQuality | undefined)
+              }
+            />
             {(snapshot.report?.conclusion || snapshot.answerText) && (
               <div className="bi-callout-stripe">
                 <div className="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">

@@ -67,7 +67,11 @@ public final class SemanticCompiler {
      * @param defaultLimit used when the query has none
      * @param maxLimit larger limits are rejected with RESULT_TOO_LARGE
      */
-    public record Limits(int defaultLimit, int maxLimit) {}
+    public record Limits(int defaultLimit, int maxLimit, boolean exact) {
+        public Limits(int defaultLimit, int maxLimit) {
+            this(defaultLimit, maxLimit, false);
+        }
+    }
 
     public SemanticCompiler(PermissionEngine permissions, TimeResolver timeResolver) {
         this.permissions = permissions;
@@ -147,7 +151,17 @@ public final class SemanticCompiler {
                     Map.of("limit", limit, "max", limits.maxLimit()));
         }
         Dialect dialect = Dialect.of(model.dataSource(dataSource).orElseThrow().dialect());
-        Ctx ctx = new Ctx(model, scope, dialect, spec, time, grain, q, masks.keySet());
+        Ctx ctx =
+                new Ctx(
+                        model,
+                        scope,
+                        dialect,
+                        spec,
+                        time,
+                        grain,
+                        q,
+                        masks.keySet(),
+                        limits.exact());
         List<Branch> branches = branches(computed, spec, time);
         Map<String, String> baseTables = BaseTables.read(branches, warnings);
         List<String> cols = metricColumns(computed, spec);
@@ -189,6 +203,7 @@ public final class SemanticCompiler {
                                 datasets.values(),
                                 masks,
                                 baseTables));
+        var applied = QueryBindings.of(datasets, branches, model, time, fingerprint);
         return new CompiledQuery(
                 q,
                 dataSource,
@@ -197,34 +212,22 @@ public final class SemanticCompiler {
                 sql.params(),
                 out,
                 caliberIds,
-                List.copyOf(datasets.keySet()),
+                applied.datasets(),
                 time,
                 limit,
                 total,
                 warnings,
-                fingerprint,
+                applied.fingerprint(),
                 Hashing.shortSha256(sql.text() + "|" + sql.params()),
                 acl,
                 model.version(),
                 masks,
-                labels(dims, masks.keySet()),
+                QueryBindings.labels(dims, masks.keySet()),
                 trace.metrics(),
                 trace.fields(),
                 trace.rowFilters(),
-                trace.maskedFields());
-    }
-
-    /** 脱敏列不附带名称，否则名称会暴露原值。 */
-    private static Map<String, Map<String, String>> labels(
-            List<BoundDim> dims, Set<String> masked) {
-        Map<String, Map<String, String>> out = new LinkedHashMap<>();
-        for (BoundDim d : dims) {
-            Map<String, String> labels = d.dim().labels();
-            if (!labels.isEmpty() && !masked.contains(d.column())) {
-                out.put(d.column(), labels);
-            }
-        }
-        return out;
+                trace.maskedFields(),
+                applied.targets());
     }
 
     // ---------------------------------------------------------------- values
@@ -274,7 +277,8 @@ public final class SemanticCompiler {
                                 List.of(),
                                 null,
                                 null),
-                        Set.of());
+                        Set.of(),
+                        false);
         Set<String> aliases = new LinkedHashSet<>(f.uses());
         Sql where = new Sql().add(" WHERE " + f.expr() + " IS NOT NULL");
         if (!only.isEmpty()) {
@@ -285,10 +289,14 @@ public final class SemanticCompiler {
             where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
         }
         // 没有行权限时直接读维表，不必扫描事实表。
+        if (ds.joins().stream().anyMatch(j -> j.binding() != null && aliases.contains(j.alias()))) {
+            // 受时间约束的维表不能绕开本轮事实日期范围返回可选值。
+            return java.util.Optional.empty();
+        }
         String own = aliases.size() == 1 ? aliases.iterator().next() : "";
         Sql from =
                 ds.joins().stream()
-                        .filter(j -> rows.isEmpty() && j.alias().equals(own))
+                        .filter(j -> j.binding() == null && rows.isEmpty() && j.alias().equals(own))
                         .map(j -> new Sql().add(j.table() + " " + j.alias()))
                         .findFirst()
                         .orElseGet(() ->
@@ -481,7 +489,8 @@ public final class SemanticCompiler {
             ResolvedTime time,
             @Nullable String grain,
             SemanticQuery query,
-            Set<String> masked) {}
+            Set<String> masked,
+            boolean exact) {}
 
     private Sql assemble(
             Ctx ctx,
@@ -591,10 +600,12 @@ public final class SemanticCompiler {
                 items.add(new Sql().add(field.expr() + " AS " + c));
             } else {
                 items.add(
-                        new Sql()
-                                .add("CAST(")
-                                .add(measure(ctx, ds, m.caliber(), aliases))
-                                .add(" AS " + ctx.dialect().doubleType() + ") AS " + c));
+                        ctx.exact()
+                                ? measure(ctx, ds, m.caliber(), aliases).add(" AS " + c)
+                                : new Sql()
+                                        .add("CAST(")
+                                        .add(measure(ctx, ds, m.caliber(), aliases))
+                                        .add(" AS " + ctx.dialect().doubleType() + ") AS " + c));
             }
         }
         for (int i = 0; i < items.size(); i++) {

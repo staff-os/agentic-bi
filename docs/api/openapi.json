@@ -2043,6 +2043,10 @@
       },
       "DatasetQuality" : {
         "properties" : {
+          "appliedSeq" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "dataset" : {
             "type" : "string"
           },
@@ -2060,6 +2064,10 @@
           },
           "rule" : {
             "$ref" : "#/components/schemas/QualityRule"
+          },
+          "ruleRev" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -5528,6 +5536,238 @@
         },
         "type" : "object"
       },
+      "OntologyAsset" : {
+        "properties" : {
+          "dataset" : {
+            "type" : "string"
+          },
+          "domain" : {
+            "type" : "string"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "identityFields" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "OBJECT", "EVENT", "RELATION" ],
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "metricRefs" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "occurredAt" : {
+            "type" : "string"
+          },
+          "properties" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Property"
+            },
+            "type" : "array"
+          },
+          "relation" : {
+            "$ref" : "#/components/schemas/OntologyRelation"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "stewardRef" : {
+            "type" : "string"
+          },
+          "subjects" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Ref"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyCatalog" : {
+        "properties" : {
+          "assets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyAsset"
+            },
+            "type" : "array"
+          },
+          "datasets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyDataset"
+            },
+            "type" : "array"
+          },
+          "drafts" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyDraft"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyChange" : {
+        "properties" : {
+          "approved" : {
+            "type" : "boolean"
+          },
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyDataset" : {
+        "properties" : {
+          "domain" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyField"
+            },
+            "type" : "array"
+          },
+          "grain" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyMetric"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyDraft" : {
+        "properties" : {
+          "author" : {
+            "type" : "string"
+          },
+          "canReview" : {
+            "type" : "boolean"
+          },
+          "definition" : {
+            "$ref" : "#/components/schemas/OntologyAsset"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "rev" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "enum" : [ "DRAFT", "REVIEWABLE", "SUBMITTED", "APPROVED", "REJECTED", "PUBLISHED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyEdit" : {
+        "properties" : {
+          "definition" : {
+            "$ref" : "#/components/schemas/OntologyAsset"
+          },
+          "expectedRev" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyField" : {
+        "properties" : {
+          "dataType" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "semanticType" : {
+            "enum" : [ "MEASURE", "DIMENSION", "TIME", "IDENTIFIER" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyKeyPair" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyMetric" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OntologyRelation" : {
+        "properties" : {
+          "cardinality" : {
+            "enum" : [ "ONE_TO_ONE", "MANY_TO_ONE", "ONE_TO_MANY" ],
+            "type" : "string"
+          },
+          "keyPairs" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OntologyKeyPair"
+            },
+            "type" : "array"
+          },
+          "optional" : {
+            "type" : "boolean"
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "target" : {
+            "$ref" : "#/components/schemas/Ref"
+          },
+          "timeBinding" : {
+            "$ref" : "#/components/schemas/TimeBinding"
+          }
+        },
+        "type" : "object"
+      },
       "OpenedAnalysis" : {
         "properties" : {
           "description" : {
@@ -6119,6 +6359,27 @@
         },
         "type" : "object"
       },
+      "Property" : {
+        "properties" : {
+          "field" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "role" : {
+            "type" : "string"
+          },
+          "semanticType" : {
+            "enum" : [ "MEASURE", "DIMENSION", "TIME", "IDENTIFIER" ],
+            "type" : "string"
+          },
+          "unit" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Proposal" : {
         "properties" : {
           "author" : {
@@ -6314,6 +6575,40 @@
         },
         "type" : "object"
       },
+      "QueryQuality" : {
+        "properties" : {
+          "checkedDays" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "coverage" : {
+            "enum" : [ "UNKNOWN", "NONE", "PARTIAL", "FULL" ],
+            "type" : "string"
+          },
+          "decision" : {
+            "type" : "string"
+          },
+          "lastCheckedDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "outcome" : {
+            "enum" : [ "UNCHECKED", "UNKNOWN", "PASS", "FAIL" ],
+            "type" : "string"
+          },
+          "reasons" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "requestedDays" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "QueryResult" : {
         "properties" : {
           "cached" : {
@@ -6333,6 +6628,9 @@
           },
           "lineage" : {
             "$ref" : "#/components/schemas/Lineage"
+          },
+          "quality" : {
+            "$ref" : "#/components/schemas/QueryQuality"
           },
           "resultId" : {
             "type" : "string"
@@ -6509,6 +6807,22 @@
           },
           "user" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Ref" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "enum" : [ "OBJECT", "EVENT", "RELATION" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -8014,6 +8328,30 @@
             "type" : "string"
           },
           "version" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TimeBinding" : {
+        "properties" : {
+          "factTime" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "enum" : [ "STATIC", "VERSION_KEY", "AT_EVENT", "AS_OF" ],
+            "type" : "string"
+          },
+          "precision" : {
+            "type" : "string"
+          },
+          "validFrom" : {
+            "type" : "string"
+          },
+          "validTo" : {
+            "type" : "string"
+          },
+          "zone" : {
             "type" : "string"
           }
         },
@@ -13800,6 +14138,266 @@
           }
         },
         "tags" : [ "monitor-controller" ]
+      }
+    },
+    "/api/v1/ontology/assets/{id}" : {
+      "get" : {
+        "operationId" : "ontologyAsset",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "rev",
+          "required" : false,
+          "schema" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyAsset"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/bundles/{id}/publish" : {
+      "post" : {
+        "operationId" : "publishDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/bundles/{id}/review" : {
+      "post" : {
+        "operationId" : "reviewDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/bundles/{id}/submit" : {
+      "post" : {
+        "operationId" : "submitDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/bundles/{id}/validate" : {
+      "post" : {
+        "operationId" : "validateDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/catalog" : {
+      "get" : {
+        "operationId" : "ontologyCatalog",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyCatalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/drafts" : {
+      "post" : {
+        "operationId" : "createDefinition",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyEdit"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
+      }
+    },
+    "/api/v1/ontology/drafts/{id}" : {
+      "put" : {
+        "operationId" : "editDefinition",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OntologyEdit"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OntologyDraft"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "ontology-controller" ]
       }
     },
     "/api/v1/permissions/capabilities" : {

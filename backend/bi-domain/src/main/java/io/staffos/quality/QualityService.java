@@ -13,6 +13,7 @@ import io.staffos.query.compile.ProfileSql;
 import io.staffos.query.compile.ProfileSql.Statement;
 import io.staffos.query.exec.QueryExecutor;
 import io.staffos.query.exec.RowSet;
+import io.staffos.query.result.QualityLookup;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.SemanticModel;
@@ -27,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
@@ -89,7 +91,9 @@ public final class QualityService {
             QualityRule rule,
             boolean dated,
             List<QualityField> fields,
-            @Nullable QualityResult result) {}
+            @Nullable QualityResult result,
+            long ruleRev,
+            long appliedSeq) {}
 
     /** How many checks of a dataset fail. */
     public record QualitySummary(String dataset, int failing, Instant checkedAt) {}
@@ -117,8 +121,16 @@ public final class QualityService {
         validate(scope, ds, rule);
         var entry =
                 new QualityStore.Entry(
-                        scope.tenant(), key, rule, scope.userId(), clock.instant(), null);
-        store.save(entry);
+                        scope.tenant(),
+                        key,
+                        rule,
+                        scope.userId(),
+                        clock.instant(),
+                        null,
+                        0,
+                        0,
+                        null);
+        entry = store.save(entry);
         if (rule.enabled()) {
             run(entry, ds);
         }
@@ -138,6 +150,7 @@ public final class QualityService {
 
     /** Checks the datasets that are due; returns how many. Called every minute. */
     public int tick() {
+        store.maintain(clock.instant());
         int checked = 0;
         for (QualityStore.Entry entry : store.enabled()) {
             Optional<Dataset> ds = semantics.forTenant(entry.tenant()).dataset(entry.dataset());
@@ -169,7 +182,9 @@ public final class QualityService {
                         .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
                         .map(f -> new QualityField(f.key(), name(f)))
                         .toList(),
-                entry.map(QualityStore.Entry::result).orElse(null));
+                entry.map(QualityStore.Entry::result).orElse(null),
+                entry.map(QualityStore.Entry::ruleRev).orElse(0L),
+                entry.map(QualityStore.Entry::appliedSeq).orElse(0L));
     }
 
     private static void validate(Scope scope, Dataset ds, QualityRule rule) {
@@ -248,7 +263,7 @@ public final class QualityService {
             return false;
         }
         QualityResult last = entry.result();
-        if (last == null) {
+        if (last == null || !QualityLookup.binding(ds).equals(entry.appliedBinding())) {
             return true;
         }
         Instant notified = state.notifiedAt();
@@ -283,35 +298,48 @@ public final class QualityService {
     }
 
     private void run(QualityStore.Entry entry, Dataset ds) {
-        QualityResult before = entry.result();
-        List<String> failing = before == null ? List.of() : before.failing();
+        String tenant = entry.tenant();
+        boolean dated = time(ds) != null;
+        DatasetFreshness state = freshness.get(tenant, ds.key());
+        if (dated && state.latest() == null) {
+            state = freshness.check(tenant, ds.key());
+        }
+        LocalDate day = dated ? day(ds, state) : null;
+        String binding = QualityLookup.binding(ds);
+        String epoch = freshness.version(ds.dataSource());
+        QualityStore.Run run =
+                store.begin(entry, binding, dated, day, state.notifiedAt(), clock.instant())
+                        .orElse(null);
+        if (run == null) {
+            return;
+        }
         QualityResult result;
         try {
-            result = measure(entry.rule(), ds, entry.tenant());
+            if (dated && day == null) {
+                throw new Unmeasurable("没有读到数据日期，无法检查");
+            }
+            result = measure(entry.rule(), ds, tenant, day);
         } catch (RuntimeException e) {
-            LOG.log(System.Logger.Level.WARNING, "Quality check of " + ds.key() + " failed", e);
             String why =
                     e instanceof Unmeasurable
                             ? String.valueOf(e.getMessage())
                             : "取数失败或超时，请确认检查的字段仍然存在";
-            result = new QualityResult(clock.instant(), null, 0, List.of(), failing, why);
+            LOG.log(System.Logger.Level.WARNING, "数据质量检查未完成");
+            result = new QualityResult(clock.instant(), day, 0, List.of(), List.of(), why);
         }
-        boolean news = result.error() == null && !failing.containsAll(result.failing());
-        if (store.finish(entry, result) && news) {
+        boolean current =
+                semantics.forTenant(tenant).dataset(ds.key()).filter(ds::equals).isPresent()
+                        && epoch.equals(freshness.version(ds.dataSource()))
+                        && Objects.equals(
+                                state.notifiedAt(), freshness.get(tenant, ds.key()).notifiedAt());
+        if (store.finish(run, result, current)) {
             notifier.failed(entry, ds, result);
         }
     }
 
-    private QualityResult measure(QualityRule rule, Dataset ds, String tenant) {
+    private QualityResult measure(
+            QualityRule rule, Dataset ds, String tenant, @Nullable LocalDate day) {
         DatasetField time = time(ds);
-        LocalDate day = null;
-        if (time != null) {
-            DatasetFreshness state = freshness.get(tenant, ds.key());
-            day = day(ds, state.latest() == null ? freshness.check(tenant, ds.key()) : state);
-            if (day == null) {
-                throw new Unmeasurable("没有读到数据日期，无法检查");
-            }
-        }
         Dialect dialect =
                 Dialect.of(
                         semantics

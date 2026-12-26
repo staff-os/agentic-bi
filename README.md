@@ -291,7 +291,7 @@ CI（[.github/workflows/ci.yml](.github/workflows/ci.yml)）按改动路径只�
 
 ## Roadmap（路线图）
 
-优先设计 [W7 与 W8 的实施顺序和验收样例](docs/design/w7-w8-design.md)，详见 [W7 答案可信度与业务对账](docs/design/w7-answer-trust.md) 和 [W8 业务对象与历史关系](docs/design/w8-business-ontology.md)。这两项处于设计阶段。
+[W7.1 质量检查版本与覆盖范围](docs/design/w7-answer-trust.md)已接入查询响应，缓存命中也重新核对检查范围。[W8.1 业务对象目录](docs/design/w8-business-ontology.md)位于「数据集 → 业务对象」，数据管理员可建立对象、事件和关系，经过独立审批后发布定义。关联取数和财务对账见[后续实施顺序](docs/design/w7-w8-design.md)。
 
 [W7–W11 产品路线图建议](docs/design/product-roadmap.md)从经营问题出发，补充答案可信度与对账、业务对象和历史关系、目标差距分析、异常协作复查、企业运行治理。以下勾选项记录已有交付，新增建议尚未排期。
 

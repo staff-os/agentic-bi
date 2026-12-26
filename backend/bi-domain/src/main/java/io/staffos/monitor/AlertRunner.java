@@ -152,10 +152,13 @@ final class AlertRunner {
                 notes.add(String.join("、", fired.stream().map(c -> alert(p, o, c)).toList()));
             }
             // 脱敏后的取值可能重名，无法判断是不是同一处异常。
-            if (followed != null && !o.masked()) {
+            if (followed != null && !o.masked() && !o.held()) {
                 for (AlertIncident over : followed.recovered(p, o)) {
                     notes.add(recovery(p, o, over));
                 }
+            }
+            if (o.quality() != null && o.quality().needsAttention()) {
+                notes.add(o.quality().note());
             }
             String unjudged = unjudged(o);
             if (unjudged != null) {
@@ -170,7 +173,9 @@ final class AlertRunner {
         /** Sends one fired value and says it for the run record. */
         private String alert(UserProfile p, Outcome o, Check c) {
             AlertIncident incident =
-                    followed == null || o.masked() ? null : followed.fired(p, o, c);
+                    followed == null || o.masked()
+                            ? null
+                            : o.held() ? followed.current(p, c.member()) : followed.fired(p, o, c);
             String said = describe(spec, o.metric(), c);
             if (incident != null && incident.handling() == AlertIncident.Handling.CLOSED) {
                 return said + "（已关闭，不再提醒）";
@@ -207,7 +212,7 @@ final class AlertRunner {
 
         private AlertAnalyses.@Nullable Explained why(
                 UserProfile p, Outcome o, Check c, @Nullable AlertIncident incident) {
-            if (analysis == null || !spec.analyze()) {
+            if (analysis == null || !spec.analyze() || o.held()) {
                 return null;
             }
             if (incident != null && incident.analyzed() && o.start().isAfter(incident.started())) {
@@ -310,6 +315,9 @@ final class AlertRunner {
         List<MessageBlock> blocks = new ArrayList<>();
         blocks.add(
                 MessageBlock.kpi(period(spec, o) + member + " " + m.label(), figure(spec, m, c)));
+        if (o.quality() != null && o.quality().needsAttention()) {
+            blocks.add(MessageBlock.text("数据质量", o.quality().note()));
+        }
         ConditionGroup g = spec.conditions();
         if (g.single()) {
             blocks.add(MessageBlock.text(null, "条件：" + g.label(v -> Values.cell(v, m))));

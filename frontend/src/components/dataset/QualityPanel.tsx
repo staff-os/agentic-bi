@@ -1,3 +1,4 @@
+import { QualityPolicyEditor } from './QualityPolicyEditor'
 import { LineageButton } from '../LineageCenter'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
@@ -63,7 +64,7 @@ export function QualityPanel({ datasetKey }: { datasetKey: string }) {
   return (
     <section aria-label="数据质量" aria-busy={busy}>
       <p className="muted small">
-        每天的数据到齐后检查一次，收到更新通知后再查一次。只统计数量，不读取具体内容。未通过时通知设置人和数据集负责人，不会停止问数、告警和报告。
+        每天的数据到齐后检查一次，收到更新通知后再查一次。只统计数量，不读取具体内容。未通过时通知设置人和数据集负责人，人工查询仍可查看数值。可按下方策略暂停自动结论。
       </p>
       <label className="check">
         <input
@@ -208,6 +209,9 @@ export function QualityPanel({ datasetKey }: { datasetKey: string }) {
           重新检查
         </button>
       </div>
+      {view.ruleRev ? (
+        <QualityPolicyEditor key={view.ruleRev} view={view} disabled={changed || busy} />
+      ) : null}
       {notice && <p role="status">{notice}</p>}
       {error && (
         <p role="alert" className="error">

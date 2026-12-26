@@ -3,6 +3,7 @@ import {
   conditionResult,
   evaluationProblem,
   readReport,
+  readPractice,
   stateName,
   unmetBefore,
   type CapabilityView,
@@ -64,4 +65,38 @@ describe('automation admission', () => {
     expect(evaluationProblem('回放-2026Q4', '0', '0')).toContain('大于 0')
     expect(evaluationProblem('回放-2026Q4', '4', '5')).toContain('不超过总数')
   })
+})
+
+it('练习成绩只在本地查看，混入准入字段也拒绝登记', () => {
+  const side = {
+    questions: 3,
+    counts: { 正确: 1, 错误执行: 1, 待复核: 1 },
+    clarifications: 1,
+    dataset_choice: { picked: 1 },
+  }
+  const report = {
+    manifest: { smoke: true, count: 3 },
+    vary: 'dataset-choice',
+    baseline: side,
+    enabled: side,
+  }
+  expect(readPractice(JSON.stringify(report))[1]).toEqual({
+    total: 3,
+    correct: 1,
+    wrong: 1,
+    unresolved: 1,
+    clarified: 1,
+    picked: 1,
+  })
+  expect(() =>
+    readReport(
+      JSON.stringify({
+        ...report,
+        admission: { reference: 'fake', total: 100, failed: 0, wrong: 0 },
+      }),
+    ),
+  ).toThrow('演练')
+  expect(() =>
+    readPractice(JSON.stringify({ ...report, enabled: { ...side, questions: 2 } })),
+  ).toThrow('完整')
 })
