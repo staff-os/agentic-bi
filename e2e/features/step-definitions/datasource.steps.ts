@@ -1,7 +1,12 @@
 import { Given, Then, When, type DataTable } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
-import { openTab } from './session.steps.ts'
+import { openTab, useTheme } from './session.steps.ts'
+
+export async function sourceAction(w: BiWorld, name: string) {
+  await w.page.getByRole('button', { name: '数据源更多操作' }).click()
+  await w.page.getByRole('menuitem', { name, exact: true }).click()
+}
 
 const form = (w: BiWorld) => w.page.getByRole('form', { name: '连接信息' })
 
@@ -126,7 +131,7 @@ Given(
 When(
   'I edit the data source and rename it to {string}',
   async function (this: BiWorld, name: string) {
-    await this.page.getByRole('button', { name: '编辑', exact: true }).click()
+    await sourceAction(this, '编辑')
     const password = form(this).getByLabel('密码', { exact: true })
     await expect(password).toHaveAttribute('placeholder', '已保存，留空则不修改')
     await expect(password).toHaveValue('')
@@ -139,7 +144,7 @@ When(
 When(
   'I change the account of the data source to {string}',
   async function (this: BiWorld, user: string) {
-    await this.page.getByRole('button', { name: '编辑', exact: true }).click()
+    await sourceAction(this, '编辑')
     await form(this).getByLabel('用户名', { exact: true }).fill(user)
   },
 )
@@ -165,15 +170,15 @@ Then('the activity log should show {string}', async function (this: BiWorld, act
 Then(
   'I can cancel deleting the data source {string}',
   async function (this: BiWorld, name: string) {
-    const trigger = this.page.getByRole('button', { name: '删除', exact: true })
+    const trigger = this.page.getByRole('button', { name: '数据源更多操作' })
     const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
-    await trigger.click()
+    await sourceAction(this, '删除')
     await expect(dialog).toHaveJSProperty('open', true)
     await expect(dialog).toHaveAccessibleDescription(`${name} 已同步的表结构将一并删除，不可撤销。`)
     await expect(dialog.getByRole('button', { name: '确认删除' })).not.toBeFocused()
     await dialog.getByRole('button', { name: '取消' }).click()
     await expect(trigger).toBeFocused()
-    await trigger.click()
+    await sourceAction(this, '删除')
     await this.page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(trigger).toBeFocused()
@@ -189,7 +194,7 @@ When('I create a draft using this source', async function (this: BiWorld) {
 })
 
 Then('the delete dialog should lead to the referencing draft', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '删除', exact: true }).click()
+  await sourceAction(this, '删除')
   const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
   await expect(dialog).toContainText('1 个数据集')
   await expect(dialog.getByRole('button', { name: '确认删除' })).toHaveCount(0)
@@ -198,7 +203,7 @@ Then('the delete dialog should lead to the referencing draft', async function (t
 })
 
 When('I delete the data source', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '删除', exact: true }).click()
+  await sourceAction(this, '删除')
   const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
   await expect(dialog).toContainText('不可撤销')
   await dialog.getByRole('button', { name: '确认删除' }).click()
@@ -223,6 +228,11 @@ Then('I should be told the source is managed by the deployment', async function 
 })
 
 Then('I should not be offered to delete it', async function (this: BiWorld) {
+  const menu = this.page.getByRole('button', { name: '数据源更多操作' })
+  await menu.click()
+  await expect(this.page.getByRole('menuitem', { name: /查看血缘/ })).toBeVisible()
+  await expect(this.page.getByRole('menuitem', { name: /删除|编辑/ })).toHaveCount(0)
+  await this.page.keyboard.press('Escape')
   await expect(this.page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0)
   await expect(this.page.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0)
 })
@@ -269,7 +279,10 @@ When(
 
 const previewData = async (world: BiWorld) => {
   await world.page.getByRole('tab', { name: '表与字段' }).click()
-  await world.page.getByRole('button', { name: /uploaded_data/ }).click()
+  await world.page
+    .getByRole('list', { name: '表', exact: true })
+    .getByRole('button', { name: /uploaded_data/ })
+    .click()
   await world.page.getByRole('button', { name: '预览数据' }).click()
   return world.page.getByRole('table', { name: '数据预览' })
 }
@@ -305,3 +318,69 @@ When('I restore the previous version of the file', async function (this: BiWorld
   await row.getByRole('button', { name: '确认恢复' }).click()
   await expect(this.page.getByText('已恢复历史版本，共 2 行数据')).toBeVisible()
 })
+
+Then(
+  'I can locate a field across tables in {string}',
+  async function (this: BiWorld, theme: string) {
+    const page = this.page
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text())
+    })
+    const previews: string[] = []
+    page.on('request', (r) => {
+      if (r.url().includes('/warehouse/preview')) previews.push(r.url())
+    })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await useTheme(page, theme)
+    await openTab(this, '数据源')
+    await page.getByRole('button', { name: '演示数仓', exact: true }).click()
+    await expect(page.getByRole('tab', { name: '表与字段' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await expect(page.getByRole('table', { name: '字段', exact: true })).toBeVisible()
+    await page
+      .getByRole('list', { name: '表', exact: true })
+      .getByRole('button', { name: /fct_trade_di/ })
+      .click()
+    await expect(page.getByRole('cell', { name: 'pay_amount', exact: true })).toBeVisible()
+    await page.screenshot({ path: 'cucumber-report/source-' + theme + '.png' })
+    await page.getByRole('button', { name: '跨表搜索' }).click()
+    const search = page.getByRole('searchbox', { name: '搜索所有表的字段' })
+    await search.fill('no_such_column_123')
+    await expect(page.getByText(/没有匹配的字段/)).toBeVisible()
+    await search.fill('REGION_CODE')
+    const hits = page.getByRole('table', { name: '跨表搜索结果' })
+    await expect(hits).toContainText('fct_trade_di')
+    await expect(hits).toContainText('fct_inventory_di')
+    const type = page.getByRole('combobox', { name: '字段类型' })
+    await type.selectOption({ index: 1 })
+    const trade = hits.getByRole('row').filter({ hasText: 'fct_trade_di' })
+    await expect(trade).toContainText('region_code')
+    await page.screenshot({ path: 'cucumber-report/search-' + theme + '.png' })
+    await trade.getByRole('button', { name: '定位字段' }).click()
+    await expect(page.getByRole('heading', { name: 'fct_trade_di' })).toBeVisible()
+    await expect(page.locator('tr.bi-ds-match')).toContainText('region_code')
+    await page.getByRole('tab', { name: '概览' }).click()
+    await expect(page.getByRole('heading', { name: '最近动态' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: '连接状态' })).toBeVisible()
+    await page.screenshot({ path: 'cucumber-report/overview-' + theme + '.png' })
+    await page.getByRole('button', { name: /fct_inventory_di/ }).click()
+    await expect(page.getByRole('cell', { name: 'stock_qty', exact: true })).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.getByRole('heading', { name: 'fct_inventory_di' })).toBeVisible()
+    await expect(page.getByRole('cell', { name: 'stock_qty', exact: true })).toBeInViewport()
+    const directory = page.getByRole('button', { name: /表目录/ })
+    await directory.click()
+    await expect(page.getByRole('searchbox', { name: '搜索表', exact: true })).toBeVisible()
+    await directory.click()
+    await page.screenshot({ path: 'cucumber-report/phone-' + theme + '.png', fullPage: true })
+    await page.getByRole('button', { name: '跨表搜索' }).click()
+    await expect(search).toHaveValue('REGION_CODE')
+    await expect(hits).toContainText('fct_inventory_di')
+    expect(previews).toEqual([])
+    expect(errors).toEqual([])
+  },
+)

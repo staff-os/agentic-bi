@@ -61,6 +61,25 @@ class DataSourceApiTest extends ApiTestSupport {
     }
 
     @Test
+    void searchesSyncedColumnsWithoutPreviewingRows() throws Exception {
+        String sam = token("sam");
+        String path = "/api/v1/datasources/warehouse/columns";
+        mvc.perform(as(get(path).param("q", " PAY_AMOUNT "), sam))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.hits[*].table")
+                                .value(org.hamcrest.Matchers.hasItem("fct_trade_di")))
+                .andExpect(
+                        jsonPath("$.hits[*].column.name")
+                                .value(org.hamcrest.Matchers.hasItem("pay_amount")))
+                .andExpect(jsonPath("$.rows").doesNotExist());
+        mvc.perform(as(get(path).param("offset", "-1"), sam)).andExpect(status().isBadRequest());
+        mvc.perform(as(get(path).param("dataType", "missing_type"), sam))
+                .andExpect(jsonPath("$.total").value(0))
+                .andExpect(jsonPath("$.dataTypes").isNotEmpty());
+    }
+
+    @Test
     void columnsNobodyModeledAreMaskedByName() throws Exception {
         String sam = token("sam");
         mvc.perform(json(post("/api/v1/datasources"), sam, h2("unmodeled", "warehouse", "")))
@@ -216,6 +235,8 @@ class DataSourceApiTest extends ApiTestSupport {
         for (String user : List.of("alice", "guest")) {
             String t = token(user);
             mvc.perform(as(get("/api/v1/datasources"), t)).andExpect(status().isForbidden());
+            mvc.perform(as(get("/api/v1/datasources/warehouse/columns"), t))
+                    .andExpect(status().isForbidden());
             mvc.perform(json(post("/api/v1/datasources/test"), t, h2("x", "warehouse", "")))
                     .andExpect(status().isForbidden());
         }

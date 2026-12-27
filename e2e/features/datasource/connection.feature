@@ -1,4 +1,4 @@
-@core @datasource-connection
+@core @datasource-connection @datasource
 Feature: Connecting a data source
   Data stewards connect databases. The connection is tested before it can be saved, the tables
   are read right after saving, and stewards can browse tables, columns and sample rows.
@@ -129,3 +129,13 @@ Feature: Connecting a data source
     Given I am signed in as "alice"
     When I open the "数据源" tab
     Then I should be refused access to data sources
+
+  @datasource-detail
+  Scenario Outline: Browse synced fields and jump from search and overview without reading business rows
+    Given I am signed in as "sam"
+    Then I can locate a field across tables in "<theme>"
+
+    Examples:
+      | theme |
+      | light |
+      | dark  |

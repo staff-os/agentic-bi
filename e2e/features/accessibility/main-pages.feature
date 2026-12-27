@@ -56,6 +56,7 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the "指标目录" tab
     Then the page should have no "AA" accessibility violations
 
+  @datasource
   Scenario: Data source list and detail
     Given I am signed in as "sam"
     When I open the "数据源" tab
@@ -63,6 +64,7 @@ Feature: Automated WCAG AA scan of the main pages
     When I open the data source "演示数仓"
     Then the page should have no "AA" accessibility violations
 
+  @datasource
   Scenario: Daily sync of a connected source
     Given I am signed in as "sam"
     And a data source "无障碍同步库" with key "e2e_axe_sync" connected to "warehouse"
