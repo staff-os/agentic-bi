@@ -6,11 +6,14 @@
  *   node scripts/run-cucumber.ts [--headed] [-- <cucumber args>]
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, openSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { closeSync, existsSync, openSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertScenariosStarted } from '../support/cucumber-messages.ts'
+import { availableAddress, healthy, javaExecutable } from '../support/test-server.ts'
 import { baseURL, port, reuseExistingServer } from '../test-env.ts'
 
 const e2eDir = fileURLToPath(new URL('..', import.meta.url))
@@ -32,18 +35,13 @@ const run = (cmd: string, args: string[], cwd: string): Promise<void> =>
     )
   })
 
-async function waitForHealth(server: ChildProcess | null, timeoutMs: number): Promise<void> {
+async function waitForHealth(server: ChildProcess | null, marker?: string): Promise<void> {
+  const timeoutMs = 120_000
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (server && server.exitCode !== null) {
-      throw new Error(`Server exited with ${server.exitCode}; see e2e/.server.log`)
-    }
-    try {
-      const res = await fetch(`${baseURL}/actuator/health`)
-      if (res.ok) return
-    } catch {
-      // not up yet
-    }
+    const exit = server?.exitCode ?? server?.signalCode
+    if (exit != null) throw new Error(`Server exited with ${exit}; see e2e/.server.log`)
+    if (await healthy(baseURL, marker)) return
     await new Promise((r) => setTimeout(r, 1000))
   }
   throw new Error(`Server not healthy at ${baseURL} after ${timeoutMs / 1000}s`)
@@ -54,7 +52,9 @@ async function main(): Promise<void> {
   const web = path.join(root, 'frontend')
   const jar = path.join(backend, 'bi-app', 'target', 'bi-app.jar')
   let server: ChildProcess | null = null
-  if (!reuseExistingServer) {
+  const marker = reuseExistingServer ? undefined : `bi-e2e-${randomUUID()}`
+  if (marker) {
+    const address = await availableAddress(baseURL, port)
     if (process.env.E2E_FORCE_BUILD === '1' || !existsSync(path.join(web, 'dist', 'index.html'))) {
       await run('npm', ['run', 'build'], web)
     }
@@ -66,23 +66,29 @@ async function main(): Promise<void> {
       )
     }
     const log = openSync(path.join(e2eDir, '.server.log'), 'w')
-    server = spawn(
-      'java',
-      [
-        // Extra JVM flags, e.g. -Djdk.net.unixdomain.tmpdir=C:\\Windows\\Temp on Windows hosts
-        // whose user temp directory cannot hold the NIO selector's Unix-domain socket.
-        ...(process.env.E2E_JAVA_OPTS ?? '').split(' ').filter(Boolean),
-        '-jar',
-        jar,
-        '--spring.profiles.active=e2e',
-        `--server.port=${port}`,
-        `--spring.web.resources.static-locations=file:${path.join(web, 'dist')}${path.sep}`,
-      ],
-      { cwd: root, stdio: ['ignore', log, log] },
-    )
+    try {
+      server = spawn(
+        javaExecutable(process.env.JAVA_HOME),
+        [
+          // Windows 临时目录无法创建 NIO 套接字时可传 -Djdk.net.unixdomain.tmpdir=C:\Windows\Temp。
+          ...(process.env.E2E_JAVA_OPTS ?? '').split(' ').filter(Boolean),
+          '-jar',
+          jar,
+          '--spring.profiles.active=e2e',
+          `--server.address=${address}`,
+          `--server.port=${port}`,
+          `--server.server-header=${marker}`,
+          `--spring.web.resources.static-locations=file:${path.join(web, 'dist')}${path.sep}`,
+        ],
+        { cwd: root, stdio: ['ignore', log, log] },
+      )
+      await once(server, 'spawn')
+    } finally {
+      closeSync(log)
+    }
   }
   try {
-    await waitForHealth(server, 120_000)
+    await waitForHealth(server, marker)
     await rm(path.join(e2eDir, 'cucumber-report'), { recursive: true, force: true })
     let failure: unknown = null
     try {
@@ -94,7 +100,16 @@ async function main(): Promise<void> {
     assertScenariosStarted(messages)
     if (failure) throw failure
   } finally {
-    server?.kill()
+    if (server && server.exitCode === null && server.signalCode === null) {
+      const stopped = once(server, 'exit')
+      server.kill()
+      const force = setTimeout(() => server.kill('SIGKILL'), 10_000)
+      try {
+        await stopped
+      } finally {
+        clearTimeout(force)
+      }
+    }
   }
 }
 
