@@ -205,6 +205,7 @@ Feature: Multi-turn question answering
     When I ask my saved question "上周华南的GMV"
     Then the answer should be understood as "大区：华南"
 
+  @steward
   Scenario: A steward sees a down-rated answer and reproduces it
     Given I am signed in as "bob"
     When I ask "近7天订单数"
@@ -213,6 +214,7 @@ Feature: Multi-turn question answering
     Then I should be thanked for the feedback
     Given I am signed in as "sam"
     When I open the "口径治理" tab
+    And I open the governance section "问数反馈"
     Then I should see feedback from "bob" on "近7天直播的订单数" because "时间不对"
     When I reproduce the question "近7天直播的订单数"
     Then the answer should be understood as "渠道：直播"
@@ -226,9 +228,11 @@ Feature: Multi-turn question answering
     Then I should be thanked for the feedback
     Given I am signed in as "sam"
     When I open the "口径治理" tab
+    And I open the governance section "问数反馈"
     And I correct the question "上周GMV分布" to "上周各省份的GMV"
     Then the trial should have 7 rows and be understood as "按省份拆分"
     When I publish the correction
+    And I open the governance section "已验证问句"
     Then the verified question "上周GMV分布" should be "已生效"
     Given I am signed in as "bob"
     When I start a new conversation
@@ -239,6 +243,7 @@ Feature: Multi-turn question answering
       | 福建 |
     Given I am signed in as "sam"
     When I open the "口径治理" tab
+    And I open the governance section "已验证问句"
     And I disable the verified question "上周GMV分布"
     Then the verified question "上周GMV分布" should be "已停用"
     When I disable the verified question "上周各省份的GMV"

@@ -26,7 +26,13 @@ import { Field } from './Field'
 import { BiDialog, BiSelect } from './ui'
 
 /** 自动化能力的启用条件和当前状态。达标后仍由管理员确认启用。 */
-export function AutomationSettings() {
+export function AutomationSettings({
+  initial,
+  onUpdated,
+}: {
+  initial?: CapabilityView['capability']
+  onUpdated: () => void
+}) {
   const [view, setView] = useState<AdmissionView | null>(null)
   const [counts, setCounts] = useState<ChoiceCounts[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -42,13 +48,14 @@ export function AutomationSettings() {
     setError(null)
     try {
       setView(await api.automation.change(c.capability, body))
+      onUpdated()
     } catch (e) {
       setError((e as Error).message)
       await api.automation.get().then(setView, () => undefined)
     }
   }
   return (
-    <section aria-labelledby="automation" className="mt-8 flex flex-col gap-3">
+    <section aria-labelledby="automation" className="flex flex-col gap-3">
       <h3
         id="automation"
         className="m-0 flex items-center gap-2 text-base font-semibold tracking-tight text-foreground"
@@ -71,6 +78,7 @@ export function AutomationSettings() {
         <CapabilityCard
           key={`${c.capability}-${c.revision}-${c.state}`}
           view={c}
+          expanded={initial === c.capability}
           canManage={view.canManage}
           counts={c.capability === 'DATASET_CHOICE' ? counts : null}
           onChange={(body) => change(c, body)}
@@ -83,6 +91,7 @@ export function AutomationSettings() {
           onClose={() => setRecording(null)}
           onSaved={(v) => {
             setView(v)
+            onUpdated()
             setRecording(null)
           }}
         />
@@ -92,12 +101,14 @@ export function AutomationSettings() {
 }
 
 function CapabilityCard({
+  expanded,
   view,
   canManage,
   counts,
   onChange,
   onRecord,
 }: {
+  expanded: boolean
   view: CapabilityView
   canManage: boolean
   counts: ChoiceCounts[] | null
@@ -186,47 +197,55 @@ function CapabilityCard({
       ) : (
         <p className="m-0 text-muted">{stateHint(key, state)} 模式由租户管理员调整。</p>
       )}
-      <div className="bi-table-wrap">
-        <table className="bi-table" aria-label={`${CAPABILITY[key].name}的启用条件`}>
-          <thead>
-            <tr>
-              <th scope="col">条件</th>
-              <th scope="col">要求</th>
-              <th scope="col">当前</th>
-              <th scope="col">结果</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.conditions.map((c) => (
-              <tr key={c.key}>
-                <td className="text-xs">{c.name}</td>
-                <td className="text-xs text-muted">{c.required}</td>
-                <td className="bi-num text-xs">{c.current}</td>
-                <td
-                  className={`bi-num text-xs ${c.met ? 'text-muted' : 'font-medium text-foreground'}`}
-                >
-                  {conditionResult(c)}
-                </td>
+      <details open={expanded} className="min-w-0">
+        <summary className="cursor-pointer py-1 text-sm font-medium">
+          启用条件{' '}
+          <span className="bi-num ml-2 text-xs text-muted">
+            已满足 {view.conditions.filter((c) => c.met).length} / {view.conditions.length} 项
+          </span>
+        </summary>
+        <div className="bi-table-wrap mt-2">
+          <table className="bi-table" aria-label={`${CAPABILITY[key].name}的启用条件`}>
+            <thead>
+              <tr>
+                <th scope="col">条件</th>
+                <th scope="col">要求</th>
+                <th scope="col">当前</th>
+                <th scope="col">结果</th>
               </tr>
+            </thead>
+            <tbody>
+              {view.conditions.map((c) => (
+                <tr key={c.key}>
+                  <td className="text-xs">{c.name}</td>
+                  <td className="text-xs text-muted">{c.required}</td>
+                  <td className="bi-num text-xs">{c.current}</td>
+                  <td
+                    className={`bi-num text-xs ${c.met ? 'text-muted' : 'font-medium text-foreground'}`}
+                  >
+                    {conditionResult(c)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {recent && (
+          <p className="bi-num m-0 text-xs text-muted">
+            启用后最近 {recent.checked} 次使用中，{recent.failed} 次被用户否定（达到 {recent.limit}{' '}
+            次自动退回）。
+          </p>
+        )}
+        {counts && counts.length > 0 && (
+          <ul className="bi-num m-0 list-none p-0 text-xs text-muted">
+            {counts.map((c) => (
+              <li key={c.mode}>
+                近 30 天{modes[c.mode]}：{choiceSummary(c)}
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
-      {recent && (
-        <p className="bi-num m-0 text-xs text-muted">
-          启用后最近 {recent.checked} 次使用中，{recent.failed} 次被用户否定（达到 {recent.limit}{' '}
-          次自动退回）。
-        </p>
-      )}
-      {counts && counts.length > 0 && (
-        <ul className="bi-num m-0 list-none p-0 text-xs text-muted">
-          {counts.map((c) => (
-            <li key={c.mode}>
-              近 30 天{modes[c.mode]}：{choiceSummary(c)}
-            </li>
-          ))}
-        </ul>
-      )}
+          </ul>
+        )}
+      </details>
       {canManage && (
         <div className="flex flex-wrap items-center gap-2 border-t border-separator pt-3">
           <Button variant="secondary" size="sm" isDisabled={busy} onPress={onRecord}>

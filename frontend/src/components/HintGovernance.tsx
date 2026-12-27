@@ -1,6 +1,6 @@
 import { Button } from '@heroui/react'
 import { BookOpen, Plus } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { api } from '../lib/api'
 import { formatTime } from '../lib/datasource'
 import {
@@ -21,6 +21,7 @@ import {
 import { Field } from './Field'
 import { RecallSettings } from './RecallSettings'
 import { KnowledgeGaps } from './KnowledgeGaps'
+import type { BiDialogProps } from './ui/BiDialog'
 import { BiDialog, BiSelect } from './ui'
 
 const stateLabels = {
@@ -317,15 +318,44 @@ function Results({ run, w }: { run: HintReplay; w: Workspace }) {
   )
 }
 
+type Review = Extract<Panel, { kind: 'proposal' }>
+
+function InlineReview({ title, subtitle, footer, children }: BiDialogProps) {
+  return (
+    <article className="flex min-w-0 flex-col gap-4" aria-label={title}>
+      <div>
+        <h3 className="m-0 text-base font-semibold">{title}</h3>
+        <p className="m-0 text-xs text-muted">{subtitle}</p>
+      </div>
+      {children}
+      <div className="flex flex-wrap justify-end gap-2 border-t border-separator pt-4">
+        {footer}
+      </div>
+    </article>
+  )
+}
+
 export function HintGovernance({
+  w,
+  refresh,
+  startNew,
+  inline,
+  onDone,
   onOpenMetric,
   onOpenDataset,
 }: {
+  w: Workspace
+  refresh: () => Promise<void>
+  startNew?: boolean
+  inline?: Review
+  onDone?: (message: string) => void
   onOpenMetric?: (key: string) => void
   onOpenDataset?: (key: string) => void
-} = {}) {
-  const [w, set] = useState<Workspace>()
-  const [panel, show] = useState<Panel>()
+}) {
+  const Frame = inline ? InlineReview : BiDialog
+  const [panel, show] = useState<Panel | undefined>(
+    inline ?? (startNew ? { kind: 'edit', concept: empty } : undefined),
+  )
   const [tab, select] = useState('概念目录')
   const [busy, working] = useState(false)
   const [error, fail] = useState('')
@@ -334,16 +364,7 @@ export function HintGovernance({
   const [ack, confirmLoss] = useState(false)
   const [domain, setDomain] = useState('')
   const [search, filter] = useState('')
-  const key = useRef('')
-  const seq = useRef(0)
-  const refresh = useCallback(async () => {
-    const ticket = ++seq.current
-    const data = await api.hints.workspace()
-    if (ticket === seq.current) set(data)
-  }, [])
-  useEffect(() => {
-    void refresh().catch((e: Error) => fail(e.message))
-  }, [refresh])
+  const key = useRef(startNew ? requestId() : '')
   const action = async (fn: () => Promise<void>) => {
     if (busy) return
     working(true)
@@ -358,6 +379,10 @@ export function HintGovernance({
     }
   }
   const open = (value?: Panel) => {
+    if (inline && !value) {
+      onDone?.('')
+      return
+    }
     fail('')
     note('')
     confirmLoss(false)
@@ -371,6 +396,11 @@ export function HintGovernance({
     open({ kind: 'proposal', p: latest, run: report })
   }
   const finish = async (text: string) => {
+    if (inline) {
+      onDone?.(text)
+      await refresh()
+      return
+    }
     open()
     notify(text)
     await refresh()
@@ -380,17 +410,6 @@ export function HintGovernance({
       {error}
     </p>
   )
-  if (!w)
-    return (
-      <section className="mb-5">
-        {alert || '正在读取业务概念…'}
-        {error && (
-          <Button size="sm" onPress={() => void action(refresh)}>
-            重新加载
-          </Button>
-        )}
-      </section>
-    )
   const proposals = w.proposals
   const concepts = w.active.concepts.filter(
     (c) =>
@@ -412,210 +431,224 @@ export function HintGovernance({
   const viewVersion = (version: number) =>
     void action(async () => open({ kind: 'version', v: await api.hints.version(version) }))
   return (
-    <section className="mb-7 flex min-w-0 flex-col gap-3" aria-label="业务概念">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="m-0 flex items-center gap-2 text-base font-semibold">
-            <BookOpen aria-hidden="true" className="h-4 w-4" />
-            业务概念 <span className="mono text-xs font-normal text-muted">v{w.version}</span>
-          </h3>
-          <p className="mt-1 mb-0 text-xs text-muted">
-            {modeLabels[w.mode]} · 草稿须通过回放并由另一位管理员审批
-          </p>
-        </div>
-        <div className="bi-inline-row">
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void action(refresh)}>
-            刷新概念
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            isDisabled={busy}
-            onPress={() => open({ kind: 'edit', concept: empty })}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            新增概念
-          </Button>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1 border-b border-separator pb-2">
-        {['概念目录', '知识缺口', '提案审批', '版本历史', '召回设置与效果'].map((label) => (
-          <Button
-            type="button"
-            key={label}
-            variant={tab === label ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={tab === label}
-            onPress={() => select(label)}
-          >
-            {label}
-            {label === '提案审批' &&
-            proposals.some((x) => x.state === 'READY' && x.base === w.version)
-              ? ' · ' + proposals.filter((x) => x.state === 'READY' && x.base === w.version).length
-              : ''}
-          </Button>
-        ))}
-      </div>
-      {!panel && alert}
-      {notice && (
-        <p role="status" className="m-0 text-sm">
-          {notice}
-        </p>
-      )}
-      {tab === '召回设置与效果' && (
-        <RecallSettings
-          key={w.runtime.setting.revision}
-          w={w}
-          busy={busy}
-          apply={(mode) =>
-            void action(async () => {
-              const revision = w.runtime.setting.revision
-              const result = mode
-                ? await api.hints.changeMode(revision, mode)
-                : await api.hints.rollback(revision)
-              await finish(
-                '租户 ' + w.runtime.tenant + ' 的召回模式已更新为「' + modes[result.mode] + '」',
-              )
-            })
-          }
-        />
-      )}
-      {tab === '知识缺口' && (
-        <KnowledgeGaps
-          onOpen={async (row) => {
-            await refresh()
-            await inspect(row)
-            select('提案审批')
-          }}
-          onOpenMetric={onOpenMetric}
-          onOpenDataset={onOpenDataset}
-          onOpenConcepts={() => select('概念目录')}
-        />
-      )}
-      {tab === '概念目录' && (
+    <section className="flex min-w-0 flex-col gap-3" aria-label="业务概念">
+      {!inline && (
         <>
-          <div className="bi-inline-row">
-            <Domains w={w} value={domain} onChange={setDomain} />
-            {w.active.concepts.length > 0 && (
-              <input
-                type="search"
-                aria-label="筛选业务概念"
-                placeholder="搜索名称、短语或指标"
-                className="bi-input w-full max-w-sm"
-                value={search}
-                onChange={(e) => filter(e.target.value)}
-              />
-            )}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="m-0 flex items-center gap-2 text-base font-semibold">
+                <BookOpen aria-hidden="true" className="h-4 w-4" />
+                业务概念 <span className="mono text-xs font-normal text-muted">v{w.version}</span>
+              </h3>
+              <p className="mt-1 mb-0 text-xs text-muted">
+                {modeLabels[w.mode]} · 草稿须通过回放并由另一位管理员审批
+              </p>
+            </div>
+            <div className="bi-inline-row">
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() => void action(refresh)}
+              >
+                刷新概念
+              </Button>
+              <Button
+                size="sm"
+                variant="primary"
+                isDisabled={busy}
+                onPress={() => open({ kind: 'edit', concept: empty })}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                新增概念
+              </Button>
+            </div>
           </div>
-          {configured.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">
-                部署词表 · {configured.length} 条映射
-              </summary>
-              {configured.map((mapping, index) => {
-                const target = w.metrics.find((m) => m.key === mapping.metric)
-                if (!target) return null
-                return (
-                  <div key={index} className="border-b border-separator py-2 break-words">
-                    {target.domainName} · {target.name} ·{' '}
-                    {mapping.topic ? topics[mapping.topic] : '仅短语'}
-                    <p className="my-1 text-xs text-muted">{mapping.phrases.join('、')}</p>
-                  </div>
-                )
-              })}
-            </details>
-          )}
-          {!concepts.length && (
-            <p className="m-0 rounded-xl bg-surface-secondary px-4 py-3 text-sm text-muted">
-              {w.active.concepts.length
-                ? '未找到匹配的概念。'
-                : '还没有自定义概念。将业务短语关联到指标，并用容易混淆的问法检查推荐是否准确。'}
+          <div className="flex flex-wrap gap-1 border-b border-separator pb-2">
+            {['概念目录', '知识缺口', '提案审批', '版本历史', '召回设置与效果'].map((label) => (
+              <Button
+                type="button"
+                key={label}
+                variant={tab === label ? 'secondary' : 'ghost'}
+                size="sm"
+                aria-pressed={tab === label}
+                onPress={() => select(label)}
+              >
+                {label}
+                {label === '提案审批' &&
+                proposals.some((x) => x.state === 'READY' && x.base === w.version)
+                  ? ' · ' +
+                    proposals.filter((x) => x.state === 'READY' && x.base === w.version).length
+                  : ''}
+              </Button>
+            ))}
+          </div>
+          {!panel && alert}
+          {notice && (
+            <p role="status" className="m-0 text-sm">
+              {notice}
             </p>
           )}
-          {concepts.map((c) => (
-            <article
-              key={c.id}
-              aria-label={c.name}
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
-            >
-              <div className="min-w-0 flex-1 break-words">
-                <strong>{c.name}</strong> · {metric(w, c.metric)}
-                {' · '}
-                {w.metrics.find((m) => m.key === c.metric)?.domainName} ·{' '}
-                {c.topic ? topics[c.topic] : '仅短语'}
-                {!c.enabled && ' · 已停用'}
-                <p className="my-1">{c.definition}</p>
-                <span className="text-xs text-muted">
-                  {c.phrases.join('、')} · 正例 {c.positive.length} / 反例 {c.negative.length}
-                </span>
+          {tab === '召回设置与效果' && (
+            <RecallSettings
+              key={w.runtime.setting.revision}
+              w={w}
+              busy={busy}
+              apply={(mode) =>
+                void action(async () => {
+                  const revision = w.runtime.setting.revision
+                  const result = mode
+                    ? await api.hints.changeMode(revision, mode)
+                    : await api.hints.rollback(revision)
+                  await finish(
+                    '租户 ' +
+                      w.runtime.tenant +
+                      ' 的召回模式已更新为「' +
+                      modes[result.mode] +
+                      '」',
+                  )
+                })
+              }
+            />
+          )}
+          {tab === '知识缺口' && (
+            <KnowledgeGaps
+              onOpen={async (row) => {
+                await refresh()
+                await inspect(row)
+                select('提案审批')
+              }}
+              onOpenMetric={onOpenMetric}
+              onOpenDataset={onOpenDataset}
+              onOpenConcepts={() => select('概念目录')}
+            />
+          )}
+          {tab === '概念目录' && (
+            <>
+              <div className="bi-inline-row">
+                <Domains w={w} value={domain} onChange={setDomain} />
+                {w.active.concepts.length > 0 && (
+                  <input
+                    type="search"
+                    aria-label="筛选业务概念"
+                    placeholder="搜索名称、短语或指标"
+                    className="bi-input w-full max-w-sm"
+                    value={search}
+                    onChange={(e) => filter(e.target.value)}
+                  />
+                )}
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onPress={() => open({ kind: 'edit', concept: c })}
-              >
-                编辑概念
-              </Button>
-            </article>
-          ))}
-        </>
-      )}
-      {tab === '提案审批' && (
-        <>
-          {!proposals.length && <p className="m-0 text-sm text-muted">暂无提案。</p>}
-          {proposals.map((row) => (
-            <article
-              key={row.id}
-              aria-label={row.title}
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
-            >
-              <div className="min-w-0 break-words">
-                <strong>{row.title}</strong> ·{' '}
-                {row.base !== w.version ? '版本已过期' : stateLabels[row.state]}
-                <p className="mt-1 mb-0 text-xs text-muted">
-                  {row.author} · 基于 v{row.base} · {formatTime(row.updatedAt)}
+              {configured.length > 0 && (
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-muted">
+                    部署词表 · {configured.length} 条映射
+                  </summary>
+                  {configured.map((mapping, index) => {
+                    const target = w.metrics.find((m) => m.key === mapping.metric)
+                    if (!target) return null
+                    return (
+                      <div key={index} className="border-b border-separator py-2 break-words">
+                        {target.domainName} · {target.name} ·{' '}
+                        {mapping.topic ? topics[mapping.topic] : '仅短语'}
+                        <p className="my-1 text-xs text-muted">{mapping.phrases.join('、')}</p>
+                      </div>
+                    )
+                  })}
+                </details>
+              )}
+              {!concepts.length && (
+                <p className="m-0 rounded-xl bg-surface-secondary px-4 py-3 text-sm text-muted">
+                  {w.active.concepts.length
+                    ? '未找到匹配的概念。'
+                    : '还没有自定义概念。将业务短语关联到指标，并用容易混淆的问法检查推荐是否准确。'}
                 </p>
+              )}
+              {concepts.map((c) => (
+                <article
+                  key={c.id}
+                  aria-label={c.name}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1 break-words">
+                    <strong>{c.name}</strong> · {metric(w, c.metric)}
+                    {' · '}
+                    {w.metrics.find((m) => m.key === c.metric)?.domainName} ·{' '}
+                    {c.topic ? topics[c.topic] : '仅短语'}
+                    {!c.enabled && ' · 已停用'}
+                    <p className="my-1">{c.definition}</p>
+                    <span className="text-xs text-muted">
+                      {c.phrases.join('、')} · 正例 {c.positive.length} / 反例 {c.negative.length}
+                    </span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() => open({ kind: 'edit', concept: c })}
+                  >
+                    编辑概念
+                  </Button>
+                </article>
+              ))}
+            </>
+          )}
+          {tab === '提案审批' && (
+            <>
+              {!proposals.length && <p className="m-0 text-sm text-muted">暂无提案。</p>}
+              {proposals.map((row) => (
+                <article
+                  key={row.id}
+                  aria-label={row.title}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
+                >
+                  <div className="min-w-0 break-words">
+                    <strong>{row.title}</strong> ·{' '}
+                    {row.base !== w.version ? '版本已过期' : stateLabels[row.state]}
+                    <p className="mt-1 mb-0 text-xs text-muted">
+                      {row.author} · 基于 v{row.base} · {formatTime(row.updatedAt)}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    isDisabled={busy}
+                    onPress={() => void action(() => inspect(row))}
+                  >
+                    查看提案
+                  </Button>
+                </article>
+              ))}
+            </>
+          )}
+          {tab === '版本历史' && (
+            <>
+              {w.history.map((v) => (
+                <article
+                  key={v.version}
+                  aria-label={'版本 v' + v.version}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
+                >
+                  <div>
+                    <strong>
+                      v{v.version} · {v.title}
+                    </strong>
+                    {v.version === w.version && ' · 当前版本'}
+                    <p className="mt-1 mb-0 text-xs text-muted">
+                      {v.author} 提交 · {v.reviewer} 审批 · {formatTime(v.createdAt)}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="secondary" onPress={() => viewVersion(v.version)}>
+                    查看版本
+                  </Button>
+                </article>
+              ))}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                v0 · 初始版本（仅部署词表）
+                <Button size="sm" variant="secondary" onPress={() => viewVersion(0)}>
+                  查看初始版本
+                </Button>
               </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                isDisabled={busy}
-                onPress={() => void action(() => inspect(row))}
-              >
-                查看提案
-              </Button>
-            </article>
-          ))}
-        </>
-      )}
-      {tab === '版本历史' && (
-        <>
-          {w.history.map((v) => (
-            <article
-              key={v.version}
-              aria-label={'版本 v' + v.version}
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-separator pb-3 text-sm"
-            >
-              <div>
-                <strong>
-                  v{v.version} · {v.title}
-                </strong>
-                {v.version === w.version && ' · 当前版本'}
-                <p className="mt-1 mb-0 text-xs text-muted">
-                  {v.author} 提交 · {v.reviewer} 审批 · {formatTime(v.createdAt)}
-                </p>
-              </div>
-              <Button size="sm" variant="secondary" onPress={() => viewVersion(v.version)}>
-                查看版本
-              </Button>
-            </article>
-          ))}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            v0 · 初始版本（仅部署词表）
-            <Button size="sm" variant="secondary" onPress={() => viewVersion(0)}>
-              查看初始版本
-            </Button>
-          </div>
+            </>
+          )}
         </>
       )}
       {panel?.kind === 'edit' && (
@@ -709,7 +742,7 @@ export function HintGovernance({
         </BiDialog>
       )}
       {review && p && (
-        <BiDialog
+        <Frame
           wide
           title={p.title}
           subtitle={stateLabels[p.state] + ' · ' + p.author + ' 提交 · 基于 v' + p.base}
@@ -847,7 +880,7 @@ export function HintGovernance({
             )}
             {alert}
           </div>
-        </BiDialog>
+        </Frame>
       )}
     </section>
   )

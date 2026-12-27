@@ -117,7 +117,7 @@ export function HolidaySettings() {
     }
   }
   return (
-    <section aria-labelledby="holiday-settings" className="mt-8 flex flex-col gap-3">
+    <section aria-labelledby="holiday-settings" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3
           id="holiday-settings"

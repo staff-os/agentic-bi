@@ -7,6 +7,7 @@ Feature: Choosing which data answers a question
     Given two rental files that both hold "押金金额" have been modeled
     And I am signed in as "ada"
     When I open the "口径治理" tab
+    And I open the governance section "自动化准入"
     Then the dataset choice should need "真实盲测：自动选用准确率"
     When I set the dataset choice mode to "启用"
     Then the dataset choice mode should be "启用"
@@ -20,4 +21,5 @@ Feature: Choosing which data answers a question
     Then the answer should use the dataset "验收线上租赁" and show 500
     And the page should have no "AA" accessibility violations
     When I open the "口径治理" tab
+    And I open the governance section "自动化准入"
     Then I should not be able to change the dataset choice mode

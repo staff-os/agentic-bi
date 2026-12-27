@@ -159,8 +159,7 @@ Then(
   'I should see feedback from {string} on {string} because {string}',
   async function (this: BiWorld, user: string, q: string, reason: string) {
     const row = this.page
-      .getByRole('table')
-      .filter({ has: this.page.getByRole('columnheader', { name: '理解为' }) })
+      .getByRole('table', { name: '问数反馈' })
       .getByRole('row')
       .filter({ hasText: user })
       .filter({ hasText: q })

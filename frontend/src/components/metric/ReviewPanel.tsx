@@ -10,7 +10,9 @@ export function ReviewPanel({
   detail,
   version,
   onDecided,
+  compare,
 }: {
+  compare?: boolean
   detail: MetricDetail
   version: CaliberVersion
   onDecided: (message: string) => void
@@ -69,9 +71,25 @@ export function ReviewPanel({
       <p className="muted">
         {version.proposedBy} 提交于 {formatTime(version.submittedAt)} · 原因：{version.reason}
       </p>
+      {compare && (
+        <div className="bi-review-comparison">
+          <div>
+            <h4>当前口径 {detail.current && 'v' + detail.current.version}</h4>
+            <p>{detail.current?.text ?? '新指标，暂无当前口径'}</p>
+          </div>
+          <div>
+            <h4>待审口径 v{version.version}</h4>
+            <p>{version.text}</p>
+          </div>
+        </div>
+      )}
       <dl className="kv">
-        <dt>新口径</dt>
-        <dd>{version.text}</dd>
+        {!compare && (
+          <>
+            <dt>新口径</dt>
+            <dd>{version.text}</dd>
+          </>
+        )}
         <dt>适用日期</dt>
         <dd>{version.applies}</dd>
         <dt>差异</dt>
@@ -94,7 +112,7 @@ export function ReviewPanel({
         target={{ type: 'metric', key: detail.key, version: version.version }}
       />
       {version.replay && (
-        <>
+        <div className="min-w-0 overflow-x-auto">
           <h4>试算（提交时）</h4>
           <ReplayTable
             replay={version.replay}
@@ -106,7 +124,7 @@ export function ReviewPanel({
               detail.editor?.dimensions.find((d) => d.key === version.replay?.dimension)?.name
             }
           />
-        </>
+        </div>
       )}
       {detail.actions.review ? (
         <>

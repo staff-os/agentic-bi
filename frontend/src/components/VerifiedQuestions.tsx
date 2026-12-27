@@ -311,7 +311,7 @@ export function VerifiedQuestionList() {
   }
 
   return (
-    <section aria-labelledby="verified-questions" className="mt-8 flex flex-col gap-3">
+    <section aria-labelledby="verified-questions" className="flex flex-col gap-3">
       <h3
         id="verified-questions"
         className="m-0 flex items-center gap-2 text-base font-semibold tracking-tight text-foreground"
