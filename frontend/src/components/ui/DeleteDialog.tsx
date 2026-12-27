@@ -1,6 +1,5 @@
-import { Button } from '@heroui/react'
 import { useState, type ReactNode } from 'react'
-import { BiDialog } from './BiDialog'
+import { ConfirmDialog } from './ConfirmDialog'
 
 type Props = {
   title: string
@@ -41,39 +40,22 @@ export function DeleteDialog({
   }
 
   return (
-    <BiDialog
-      compact
-      title={onConfirm ? title + '？' : '暂时无法' + title}
-      role={alertLabel ? 'alertdialog' : undefined}
-      ariaLabel={alertLabel ?? title}
+    <ConfirmDialog
+      title={title}
+      name={name}
+      description={children}
+      alertLabel={alertLabel}
       busy={busy}
+      busyLabel={action + '中…'}
+      danger
       onClose={onClose}
-      footer={
-        <>
-          <form method="dialog">
-            <Button type="submit" variant="secondary" size="sm" isDisabled={busy}>
-              取消
-            </Button>
-          </form>
-          {onConfirm ? (
-            <Button type="button" variant="danger" size="sm" isDisabled={busy} onPress={submit}>
-              {busy ? action + '中…' : '确认' + action}
-            </Button>
-          ) : (
-            alternative
-          )}
-        </>
-      }
+      {...(onConfirm ? { action: '确认' + action, onConfirm: submit } : { alternative })}
     >
-      <p className="m-0 text-sm font-semibold wrap-anywhere whitespace-normal">{name}</p>
-      <p className="mt-1.5 mb-0 text-sm leading-relaxed text-balance whitespace-normal text-muted">
-        {children}
-      </p>
       {error && (
-        <p role="alert" className="mt-2 text-sm wrap-anywhere text-danger">
+        <p role="alert" className="m-0 text-sm wrap-anywhere text-danger">
           {error}
         </p>
       )}
-    </BiDialog>
+    </ConfirmDialog>
   )
 }

@@ -1,3 +1,5 @@
+import { ConfirmDialog } from '../ui'
+import { Field } from '../Field'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { formatTime } from '../../lib/datasource'
@@ -124,7 +126,7 @@ export function MetricDetailPage({
             </button>
           )}
           {!detail.offline && detail.actions.rollback && target && (
-            <button type="button" onClick={() => setRollingBack(true)}>
+            <button type="button" aria-haspopup="dialog" onClick={() => setRollingBack(true)}>
               回滚到 v{target.version}
             </button>
           )}
@@ -489,32 +491,42 @@ function RollbackBox({
     }
   }
   return (
-    <div role="dialog" aria-label="回滚口径" className="confirm">
-      <p>
-        把「{detail.name}」的当前口径从 {versionOf(detail.current?.caliberId ?? null)} 回滚到 v
-        {version}？用到它的问数、看板、订阅和告警会立即按 v{version}{' '}
-        计算，负责人和使用方会收到通知。
-      </p>
-      <div className="field">
-        <label htmlFor="rollback-reason">回滚原因（必填）</label>
-        <input
-          id="rollback-reason"
-          maxLength={500}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-        />
-      </div>
+    <ConfirmDialog
+      title="回滚口径"
+      name={`${detail.name} · ${versionOf(detail.current?.caliberId ?? null)} → v${version}`}
+      description={
+        <>
+          问数、看板、订阅和告警将立即按 v{version} 计算。
+          <br />
+          负责人和使用方会收到通知。
+        </>
+      }
+      action="确认回滚"
+      danger
+      busy={busy}
+      disabled={!reason.trim()}
+      onClose={onCancel}
+      onConfirm={() => void go()}
+    >
+      <Field label="回滚原因（必填）">
+        {(id) => (
+          <textarea
+            id={id}
+            className="bi-input resize-y"
+            rows={3}
+            required
+            disabled={busy}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+        )}
+      </Field>
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-      <button type="button" className="danger" disabled={busy} onClick={() => void go()}>
-        确认回滚
-      </button>
-      <button type="button" onClick={onCancel} disabled={busy}>
-        取消
-      </button>
-    </div>
+    </ConfirmDialog>
   )
 }

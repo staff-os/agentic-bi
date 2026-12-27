@@ -22,6 +22,15 @@ Feature: Built-in accounts and signing in
     Then I should still be signed in
     And I should not see the tab "账号管理"
 
+  @action-confirm
+  Scenario: Resetting a password shows the new password only after confirmation
+    Given the account "e2e.reset" named "重置密码测试" is in use
+    And I am signed in as "ada"
+    When I confirm resetting the password of "e2e.reset"
+    Then the account "e2e.reset" should be "待修改临时密码"
+    When "e2e.reset" signs in with the temporary password
+    Then I should have to set a new password
+
   Scenario: Disabling an account signs its user out at once
     Given the account "e2e.leaver" named "离职同事" is in use
     And I am signed in as "ada"

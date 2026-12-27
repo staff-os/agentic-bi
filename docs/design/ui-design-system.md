@@ -77,5 +77,6 @@
 - 保留既有关键语义类与结构：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.db-status`、`.dashboard-page.presenting`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`.definition-text`、看板维度筛选 `<details>/<summary>`、`monitor` 操作展开行 `tr.row-actions-line`。
 - 保留全局入口的可访问名称：导航「主导航」、`消息`（`.inbox-button`）、`账户：<姓名>`、分组「外观」、`打开导航`。
 - 保留特定按钮可访问名称：`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`、`@ 选择数据`。
+- 放弃修改、版本恢复、回滚、发布及权限变更等简短确认使用 `ConfirmDialog`。保留操作按钮，关闭后焦点回到发起位置。弹窗内按 Esc 只取消当前操作，保留背后的表单、选中版本和详情。页面刷新或关闭标签页时的未保存提醒由浏览器处理。
 - 删除已保存的对象使用 `DeleteDialog`，保留各入口的 `dialog` 或 `alertdialog` 角色。读屏可获取对象名称和操作后果。初始焦点避开「确认删除」，取消或按 Esc 后回到删除入口。入口在会话菜单内时，焦点回到「⋯」。提交期间禁用重复提交和关闭操作。
 - 会话、常用问题、分析、看板、数据源、数据集、口径草稿、用户组、订阅、告警、报告任务、节假日和模型配置共用这一交互。删除表单条件、调整尚未保存的看板组件等本地编辑操作保留原有交互。

@@ -217,7 +217,6 @@
   .config-zones select:not(.bi-select),
   .recipients select:not(.bi-select),
   .targets select:not(.bi-select),
-  .confirm input:not([type='checkbox']):not([type='radio']),
   .filter-row input:not([type='checkbox']):not([type='radio']),
   .filter-row select:not(.bi-select),
   .key-row input:not([type='checkbox']):not([type='radio']),

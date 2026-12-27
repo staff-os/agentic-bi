@@ -16,7 +16,7 @@ import {
   type Draft,
   type Transition,
 } from '../../lib/ontology'
-import { BiDialog, BiSelect, EmptyState, PageHeader } from '../ui'
+import { ConfirmDialog, BiDialog, BiSelect, EmptyState, PageHeader } from '../ui'
 import { OntologyEditor } from './OntologyEditor'
 
 type Dialog = { edit: true; draft?: Draft } | { edit: false; draft: Draft }
@@ -324,29 +324,36 @@ function DefinitionDetail({
               </Button>
             </>
           )}
-          {state === 'APPROVED' &&
-            (confirm ? (
-              <>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  isDisabled={busy}
-                  onPress={() => setConfirm(false)}
-                >
-                  取消
-                </Button>
-                <Button size="sm" isDisabled={busy} onPress={() => transition('publish')}>
-                  确认发布
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" isDisabled={busy} onPress={() => setConfirm(true)}>
-                发布定义
-              </Button>
-            ))}
+          {state === 'APPROVED' && (
+            <Button
+              size="sm"
+              aria-haspopup="dialog"
+              isDisabled={busy}
+              onPress={() => setConfirm(true)}
+            >
+              发布定义
+            </Button>
+          )}
         </div>
       }
     >
+      {state === 'APPROVED' && confirm && (
+        <ConfirmDialog
+          title="发布定义"
+          name={`${definition.label} · v${definition.revision}`}
+          description="本次修订将发布到语义目录，不会执行数据关联。"
+          action="确认发布"
+          busy={busy}
+          onClose={() => setConfirm(false)}
+          onConfirm={() => transition('publish')}
+        >
+          {error && (
+            <p role="alert" className="text-danger">
+              {error}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
       <Definition asset={definition} catalog={catalog} />
       {previous && (
         <details className="mt-5 border-t border-separator pt-4 text-sm">
@@ -360,9 +367,6 @@ function DefinitionDetail({
         {state === 'SUBMITTED' && !draft.canReview && '请另一位有审批权限的管理员核对定义。'}
         {state === 'REJECTED' && '请编辑草稿并重新校验。'}
         {state === 'DRAFT' && '校验只核对定义和引用，不验证实际数据是否唯一。'}
-        {state === 'APPROVED' &&
-          confirm &&
-          '确认将本次修订发布到语义目录？该操作不会执行数据关联。'}
         {busy && ' 正在处理…'}
       </p>
       {error && (

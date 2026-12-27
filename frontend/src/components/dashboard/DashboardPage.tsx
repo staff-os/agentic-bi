@@ -69,7 +69,15 @@ import { arrivalAt, contextOf, type Arrival } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
 import { SubscribeDialog } from '../monitor/SubscribeDialog'
-import { DeleteDialog, ActionMenu, BiSelect, EmptyState, StatusChip, type MenuAction } from '../ui'
+import {
+  ConfirmDialog,
+  DeleteDialog,
+  ActionMenu,
+  BiSelect,
+  EmptyState,
+  StatusChip,
+  type MenuAction,
+} from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { CanvasHandle } from './CanvasHandle'
@@ -124,6 +132,7 @@ export function DashboardPage({
   const [state, setState] = useState<FilterState>({ dimensions: {}, linkage: {} })
   const [refresh, setRefresh] = useState(0)
   const [dialog, setDialog] = useState<Editing>(null)
+  const [discarding, setDiscarding] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [monitor, setMonitor] = useState<
     { kind: 'subscribe' } | { kind: 'alert'; widget: Widget } | null
@@ -329,7 +338,12 @@ export function DashboardPage({
   }
 
   const leaveEdit = () => {
-    if (dirty && !window.confirm('有未保存的修改，确定放弃吗？')) return
+    if (dirty) setDiscarding(true)
+    else exitEditor()
+  }
+
+  const exitEditor = () => {
+    setDiscarding(false)
     setEditing(false)
     setDirty(false)
     setDraft(view.draft ?? null)
@@ -575,6 +589,7 @@ export function DashboardPage({
           size="sm"
           aria-label="← 看板"
           className="back -ml-2 w-fit gap-1.5 text-xs text-muted hover:text-foreground"
+          isDisabled={editing && busy}
           onPress={editing ? leaveEdit : onBack}
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -670,7 +685,7 @@ export function DashboardPage({
           )}
           {editing && (
             <>
-              <Button type="button" variant="ghost" size="sm" onPress={leaveEdit}>
+              <Button type="button" variant="ghost" size="sm" isDisabled={busy} onPress={leaveEdit}>
                 退出编辑
               </Button>
               <Button
@@ -778,6 +793,23 @@ export function DashboardPage({
         />
       )}
 
+      {discarding && (
+        <ConfirmDialog
+          title="放弃修改"
+          name={draft?.title.trim() || view.draft?.title || view.published?.title || id}
+          description={
+            <>
+              退出编辑后，未保存的修改将丢失。
+              <br />
+              已保存的草稿和已发布的看板不受影响。
+            </>
+          }
+          action="确认放弃"
+          danger
+          onClose={() => setDiscarding(false)}
+          onConfirm={exitEditor}
+        />
+      )}
       {confirmDelete && (
         <DeleteDialog
           title="删除看板"

@@ -5,7 +5,7 @@ import { formatTime } from '../../lib/datasource'
 import { ACTIONS, STATES, MODES, type Release, type Validation, type Mode } from '../../lib/release'
 import type { Catalog } from '../../lib/ontology'
 import type { FrozenSpec } from '../../lib/reconciliation'
-import { BiDialog, BiSelect } from '../ui'
+import { ConfirmDialog, BiDialog, BiSelect } from '../ui'
 import { Field } from '../Field'
 
 const service = api.releases
@@ -50,6 +50,7 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
   const [admin, setAdmin] = useState(false)
   const [mode, setMode] = useState<Awaited<ReturnType<typeof service.mode>>>()
   const [restore, setRestore] = useState('')
+  const [restoreRev, setRestoreRev] = useState<number>()
   const [action, setAction] = useState<{ r: Release; k: keyof typeof ACTIONS }>()
   const [message, tell] = useState('')
   const [review, setReview] = useState(false)
@@ -99,6 +100,10 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
   const chosen = available.find((d) => d.id === restore)
   const label = (id: string) =>
     catalog.drafts.find((d) => d.id === id)?.definition.label ?? '不可见定义'
+  const releaseName = (r: Release) =>
+    r.manifest.members.map((m) => label(m.id) + ' v' + m.expectedRev).join('、') +
+    ' · 目录版本 ' +
+    r.baseVersion
   const issue = error && (
     <p role="alert" className="notice bad">
       {error}
@@ -201,15 +206,8 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
             className="bi-inline-row mt-3"
             onSubmit={(e) => {
               e.preventDefault()
-              const rev = Number(new FormData(e.currentTarget).get('rev'))
-              void run(
-                async () => {
-                  await service.restore(chosen, rev)
-                  setRestore('')
-                },
-                '已生成新草稿，当前生效版本不变。',
-                true,
-              )
+              setError('')
+              setRestoreRev(Number(new FormData(e.currentTarget).get('rev')))
             }}
           >
             <input
@@ -227,7 +225,33 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
         )}
       </fieldset>
       {message && <p role="status">{message}</p>}
-      {!action && !check && !review && issue}
+      {chosen && restoreRev !== undefined && (
+        <ConfirmDialog
+          title="恢复历史定义"
+          name={`${chosen.definition.label} · v${restoreRev}`}
+          description="此版本将写入新草稿。当前生效的定义不变，重新发布前仍需校验和审批。"
+          action="恢复为草稿"
+          busy={busy}
+          onClose={() => {
+            setRestoreRev(undefined)
+            setError('')
+          }}
+          onConfirm={() =>
+            void run(
+              async () => {
+                await service.restore(chosen, restoreRev)
+                setRestoreRev(undefined)
+                setRestore('')
+              },
+              '已生成新草稿，当前生效版本不变。',
+              true,
+            )
+          }
+        >
+          {issue}
+        </ConfirmDialog>
+      )}
+      {!action && !check && !review && restoreRev === undefined && issue}
       {items.map((r) => (
         <section key={r.id} className="border-t border-separator py-3">
           <div className="flex flex-wrap justify-between gap-2">
@@ -312,14 +336,14 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
         </section>
       ))}
       {check && (
-        <BiDialog
+        <ConfirmDialog
           title="数据校验"
+          name={releaseName(check)}
+          description="将扫描授权的冻结批次，校验身份唯一性、时间覆盖和关联基数。不会发布或通知。"
+          busy={busy}
           onClose={() => start(undefined)}
-          footer={
-            <Button size="sm" type="submit" form="release-validate" isDisabled={busy}>
-              确认执行全量校验
-            </Button>
-          }
+          action="确认执行全量校验"
+          form="release-validate"
         >
           <form
             id="release-validate"
@@ -340,7 +364,6 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
               }, '已启动数据校验。')
             }}
           >
-            <p>将扫描授权的冻结批次，校验身份唯一性、时间覆盖和关联基数。不会发布或通知。</p>
             <Field label="观察时点（按指定时点归属时必填）">
               {(id) => <input id={id} name="at" placeholder="2026-03-15 或 2026-03-15T12:00" />}
             </Field>
@@ -358,31 +381,21 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
             </Field>
             {issue}
           </form>
-        </BiDialog>
+        </ConfirmDialog>
       )}
       {action && (
-        <BiDialog
+        <ConfirmDialog
           title={ACTIONS[action.k]}
+          name={releaseName(action.r)}
+          description="请核对所选修订、依赖和校验结果。发布后要恢复旧定义，须重新提交草稿。"
+          action="确认操作"
+          danger={action.k === 'REJECT'}
+          busy={busy}
           onClose={() => setAction(undefined)}
-          footer={
-            <Button
-              size="sm"
-              isDisabled={busy}
-              onPress={() =>
-                void run(() => service.decide(action.r, action.k), '状态已更新。', true)
-              }
-            >
-              确认操作
-            </Button>
-          }
+          onConfirm={() => void run(() => service.decide(action.r, action.k), '状态已更新。', true)}
         >
-          <p>
-            {action.r.manifest.members.map((p) => label(p.id)).join('、')} · 目录版本{' '}
-            {action.r.baseVersion}
-          </p>
-          <p>请核对所选修订、依赖和校验结果。发布后要恢复旧定义，须重新提交草稿。</p>
           {issue}
-        </BiDialog>
+        </ConfirmDialog>
       )}
       {review && (
         <BiDialog

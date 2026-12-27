@@ -41,6 +41,7 @@
    - 禁止恢复全局顶栏，或在页面里另放主题、消息、账户入口。账户相关操作加到 `AccountMenu`，次要页面操作用 `ActionMenu` 收进「⋯」。
    - 修改侧栏、账户菜单或移动端标题条时，核对展开、收起、`≤ 760px` 抽屉和嵌入 StaffOS 四种状态，并回归 `AccountMenu.test.tsx`、`@accounts` 和 `@phase-four`。
 4. **E2E 与无障碍契约保护**：
+   - 简短二次确认统一使用 `ConfirmDialog`，复用 `BiDialog` 的取消、关闭和提交保护。回归 `@action-confirm`、`@dashboard-versions`、`@business-object`、`@goal-versions`，核对取消保留编辑、嵌套弹窗的焦点回退、必填校验和草稿覆盖提醒。
    - 已保存对象的删除确认使用 `DeleteDialog`。改动组件时回归 `@delete-confirm`、`@datasource-connection`、`@holidays`、`@models` 和 `@operations`，核对对象名称、删除后果、取消与 Esc 的焦点回退以及提交期间的防重复操作。
    - 任何视觉改版不得移除或破坏既有语义类名与可访问名称：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`@ 选择数据`、`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`。
 

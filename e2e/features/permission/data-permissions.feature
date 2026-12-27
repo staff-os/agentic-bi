@@ -10,6 +10,14 @@ Feature: Data permissions
     Given I am signed in as "ada"
     Then I should see the tab "数据权限"
 
+  @action-confirm
+  Scenario: Only confirmed discards reset the permission editor
+    Given I am signed in as "ada"
+    When I open the "数据权限" tab
+    And I open the dataset permissions of "交易渠道日汇总"
+    And I turn on the dataset row permissions
+    Then the permission editor should keep changes until I confirm discarding them
+
   Scenario: A user group widens what its members see
     Given I am signed in as "ada"
     When I open the "数据权限" tab

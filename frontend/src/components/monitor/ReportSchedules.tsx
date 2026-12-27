@@ -22,7 +22,7 @@ import {
 } from '../../lib/reports'
 import type { Catalog } from '../../lib/types'
 import { Field } from '../Field'
-import { DeleteDialog, BiSelect } from '../ui'
+import { ConfirmDialog, DeleteDialog, BiSelect } from '../ui'
 import { ChannelChoice, RecipientPicker } from './RecipientPicker'
 import { ReportRuns } from './ReportDelivery'
 
@@ -68,7 +68,6 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
       await work()
       setList(await api.schedules.list())
       setReviews(await api.schedules.reviews())
-      setSwitching('')
       if (id) {
         const [runs, mail] = await Promise.all([api.schedules.runs(id), api.schedules.mail(id)])
         setHistory({ id, runs, mail })
@@ -430,6 +429,7 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
                 size="sm"
                 variant="ghost"
                 isDisabled={busy}
+                aria-haspopup="dialog"
                 onPress={() => setSwitching(s.id)}
               >
                 改为按收件人权限生成
@@ -437,21 +437,18 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
             )}
           </div>
           {switching === s.id && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span>
-                切换后每人只收到自己有权查看的数据，之前的共享全文不再对接收人开放，且不能改回。收件邮箱须对应用户目录中的账号。
-              </span>
-              <Button
-                size="sm"
-                isDisabled={busy}
-                onPress={() => void act(() => api.schedules.perRecipient(s.id))}
-              >
-                确认切换
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setSwitching('')}>
-                取消
-              </Button>
-            </div>
+            <ConfirmDialog
+              title="改为按收件人权限生成"
+              name={s.name}
+              description="每人只会收到自己有权查看的数据，之前的共享全文将不再对收件人开放。收件邮箱须对应用户目录中的账号。切换后无法改回。"
+              action="确认切换"
+              danger
+              busy={busy}
+              onClose={() => setSwitching('')}
+              onConfirm={() =>
+                void act(() => api.schedules.perRecipient(s.id)).then(() => setSwitching(''))
+              }
+            />
           )}
           {s.unapproved.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-xs">

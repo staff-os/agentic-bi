@@ -104,6 +104,26 @@ Given(
   },
 )
 
+When(
+  'I confirm resetting the password of {string}',
+  async function (this: BiWorld, username: string) {
+    await openTab(this, '账号管理')
+    const trigger = row(this, username).getByRole('button', { name: /^重置密码 / })
+    const dialog = this.page.getByRole('dialog', { name: '重置密码' })
+    const issued = this.page.getByRole('dialog', { name: '临时密码' })
+    await trigger.click()
+    await expect(dialog).toContainText(username)
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(trigger).toBeFocused()
+    await expect(issued).toHaveCount(0)
+    await trigger.click()
+    await dialog.getByRole('button', { name: '确认重置' }).click()
+    this.notes.set('temporary', await issued.locator('code').innerText())
+    await issued.getByRole('button', { name: '我已保存' }).click()
+    await expect(issued).toHaveCount(0)
+  },
+)
+
 When('I disable the account {string}', async function (this: BiWorld, username: string) {
   await openTab(this, '账号管理')
   await row(this, username).getByRole('button', { name: '停用' }).click()

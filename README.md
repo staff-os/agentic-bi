@@ -208,7 +208,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <details>
 <summary><strong>5. 数据源直连、自动建模、计算/分组字段与外部快照</strong>（见 <a href="docs/design/direct-sources.md">direct-sources.md</a>、<a href="docs/design/dataset-modeling.md">dataset-modeling.md</a>、<a href="docs/design/calculated-fields.md">calculated-fields.md</a>、<a href="docs/design/auto-modeling.md">auto-modeling.md</a>、<a href="docs/design/phase-four.md">phase-four.md</a>）</summary>
 
-- **删除确认**：删除数据源、数据集、看板、会话等已保存内容前，可在弹窗中核对名称和影响，按 Esc 取消。数据源仍被使用时，点「查看引用」可直接查看相关数据集。
+- **操作确认**：放弃修改、恢复版本、回滚口径或删除已保存的内容前，可在弹窗中核对对象和影响，按 Esc 取消。恢复看板只更新草稿，回滚指标口径立即生效。数据源仍被使用时，点「查看引用」可直接查看相关数据集。
 - **多源直连与文件/快照**：界面直连 MySQL、PostgreSQL、StarRocks、Doris、**SQL Server（2016+）、ClickHouse（23.8+）与 Oracle（12.2+，驱动由部署方安装）**（实时查询，无快照行数上限）；支持 CSV（UTF-8 / GBK）与多工作表 Excel 上传、追加/覆盖更新、历史版本恢复与目录定时刷新；Oracle、Hive、MaxCompute 与 REST API 支持部署配置外部快照与定时刷新（失败保留原数据并通知管理员）。
 - **语义建模与自动建模**：支持物理主表（Schema / 分层折叠树 + 字段速览）与自定义只读 SQL 主表（Calcite 校验与 20 行抽样）；支持星型 N:1 / 1:1 关联与键唯一性/匹配率检查；「自动分析」识别行粒度、字段业务名、聚合口径与候选维表，复核后采用到草稿并可撤销。
 - **行级计算字段与分组字段**：支持 22 个跨方言白名单函数与方括号引用、5 行实时试算，以及离散归组/数值分档预览（敏感级别自动继承）。

@@ -52,7 +52,9 @@ export function BiDialog({
       onCancel={(event) => {
         if (busy) event.preventDefault()
       }}
-      onClose={onClose}
+      onClose={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
     >
       <div
         className={`flex min-h-0 flex-1 flex-col ${fullscreen ? 'h-dvh' : 'max-h-[min(86vh,calc(100vh-3rem))]'}`}

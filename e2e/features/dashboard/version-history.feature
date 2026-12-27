@@ -3,6 +3,18 @@ Feature: Dashboard version history
   Every publish is kept. The owner and administrators can look at an old version with their own data
   permissions and copy it back into the draft; viewers see it only after it is published again.
 
+  @action-confirm
+  Scenario: Discarding changes requires confirmation and cancellation keeps the edits
+    Given "alice" has shared a dashboard "销售趋势月报" filtered by "channel" with the widgets:
+      | title    | question       |
+      | 各大区GMV | 上周各大区的GMV |
+    And I am signed in as "alice"
+    When I open the "看板" tab
+    And I open the dashboard "销售趋势月报"
+    And I start editing the dashboard
+    Then I can cancel or confirm discarding my dashboard changes
+
+  @action-confirm
   Scenario: An old version is previewed, restored to the draft and published again
     Given "alice" has shared a dashboard "E2E 版本一" filtered by "channel" with the widgets:
       | title    | question      |

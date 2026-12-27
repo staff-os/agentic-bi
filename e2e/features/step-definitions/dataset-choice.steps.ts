@@ -119,6 +119,12 @@ Then('the dataset choice should need {string}', async function (this: BiWorld, n
     .getByRole('row')
     .filter({ hasText: name })
   await expect(row).toContainText('未满足，还差 59 次')
+  const trigger = panel(this).getByRole('button', { name: '标记需要重新验证' })
+  await trigger.click()
+  const dialog = this.page.getByRole('dialog', { name: '标记为需要重新验证' })
+  await expect(dialog).toContainText('之前的成绩和观察记录')
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(trigger).toBeFocused()
 })
 
 Then('the dataset choice mode should be {string}', async function (this: BiWorld, mode: string) {
