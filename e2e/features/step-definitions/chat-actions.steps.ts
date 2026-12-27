@@ -10,6 +10,9 @@ const alertDialog = (w: BiWorld): Locator => w.page.getByRole('dialog', { name: 
 const leftOut = (w: BiWorld): Locator =>
   alertDialog(w).getByRole('note', { name: '没有带入的条件' })
 const searchBox = (w: BiWorld): Locator => w.page.getByRole('searchbox', { name: '搜索会话' })
+const clearSearch = (w: BiWorld): Locator =>
+  w.page.getByRole('button', { name: '清空会话搜索', exact: true })
+const phoneDrawer = (w: BiWorld): Locator => w.page.getByRole('dialog', { name: '工作区导航' })
 /** The line under the search box: what the search found. */
 const searchState = (w: BiWorld): Locator =>
   w.page.getByRole('complementary', { name: '我的' }).getByRole('status')
@@ -141,4 +144,28 @@ When('I clear the conversation search', async function (this: BiWorld) {
 
 Then('the conversation search should say nothing', async function (this: BiWorld) {
   await expect(searchState(this)).toHaveText('')
+})
+
+When('I click the clear conversation search button', async function (this: BiWorld) {
+  await clearSearch(this).click()
+})
+
+Then(
+  'the empty search should have focus with {string} still selected',
+  async function (this: BiWorld, title: string) {
+    await expect(searchBox(this)).toHaveValue('')
+    await expect(searchBox(this)).toBeFocused()
+    await expect(clearSearch(this)).toHaveCount(0)
+    await expect(searchState(this)).toHaveText('')
+    await expect(history(this).locator('button.session[aria-current="true"]')).toHaveText(title)
+  },
+)
+
+When('I open the phone navigation drawer', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: /^打开导航/ }).click()
+  await expect(phoneDrawer(this)).toBeVisible()
+})
+
+Then('the phone navigation drawer should be closed', async function (this: BiWorld) {
+  await expect(phoneDrawer(this)).toBeHidden()
 })

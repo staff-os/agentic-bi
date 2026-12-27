@@ -20,9 +20,10 @@ import {
   SquarePen,
   User,
   Users,
+  X,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../../lib/api'
 import type { SessionHit, SessionInfo } from '../../lib/types'
 import { AccountMenu, type AccountMenuProps } from './AccountMenu'
@@ -113,6 +114,7 @@ export function Sidebar({
   collapsed: boolean
   onToggle: () => void
 }) {
+  const searchInput = useRef<HTMLInputElement>(null)
   const [searching, setSearching] = useState('')
   const wanted = searching.trim()
   const inboxLabel = unread > 0 ? `消息，${unread} 条未读` : '消息'
@@ -120,6 +122,22 @@ export function Sidebar({
   const [found, setFound] = useState<{ text: string; hits: SessionHit[]; error?: string } | null>(
     null,
   )
+  const updateSearch = (value: string) => {
+    // 清空后重新输入相同关键词时，也要等待本次搜索完成。
+    if (value.trim() !== wanted) setFound(null)
+    setSearching(value)
+  }
+  const clearSearch = () => {
+    updateSearch('')
+    searchInput.current?.focus()
+  }
+  const onSearchKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || !searching || e.nativeEvent.isComposing) return
+    // 有内容时先清空，再按一次 Esc 才关闭导航抽屉。
+    e.preventDefault()
+    e.stopPropagation()
+    clearSearch()
+  }
   useEffect(() => {
     if (!wanted) return
     let active = true
@@ -322,21 +340,28 @@ export function Sidebar({
                     aria-hidden="true"
                   />
                   <input
+                    ref={searchInput}
                     type="search"
                     aria-label="搜索会话"
                     placeholder="搜索标题或问句"
                     maxLength={100}
                     value={searching}
-                    onChange={(e) => setSearching(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== 'Escape' || !searching) return
-                      // Clears the text first; a second Escape may close the drawer around it.
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setSearching('')
-                    }}
-                    className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface pr-2 pl-8 text-xs text-foreground outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                    onChange={(e) => updateSearch(e.target.value)}
+                    onKeyDown={onSearchKeyDown}
+                    className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface px-8 text-xs text-foreground outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 max-[761px]:h-10 max-[761px]:pr-10 [&::-webkit-search-cancel-button]:hidden"
                   />
+                  {searching && (
+                    <button
+                      type="button"
+                      aria-label="清空会话搜索"
+                      title="清空会话搜索"
+                      onClick={clearSearch}
+                      onKeyDown={onSearchKeyDown}
+                      className="absolute top-0 right-0 inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent p-0 text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent max-[761px]:size-10"
+                    >
+                      <X className="size-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
                 <p
                   role="status"
