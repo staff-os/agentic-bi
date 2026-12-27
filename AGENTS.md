@@ -26,6 +26,8 @@
 
 ## 3. 构建与验证门禁
 
+按目标并行交付见 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)。修改 PR 审查门禁时运行 `node --test scripts/codex-review.test.mjs`、actionlint 和 YAML 检查，按[交付说明](docs/design/codex-delivery.md)核对真实提交状态。审查工作流只读主线脚本，不得执行候选代码。
+
 改动问数连接词或费用简称时核对 BusinessMeasuresTest、QuestionParserTest 和 UnsupportedConditionsTest，覆盖缺少指标、否定和模型漏选条件。排名摘要与小比率显示回归 ChartAdvisorTest、sse.test.ts 和 @question-ratio。截断结果不得推断全部分组数。
 
 - 接口测试默认继承 `ApiTestSupport` 复用 Spring 环境。需要单独修改元数据的测试可继承 `IsolatedApiTestSupport` 并指定独立 H2 元数据库，测试类结束即释放环境。禁止关闭组件初始化或共用可变元数据来缩短检查时间。问数评测可加 `-Dbi.eval.workers=1` 串行核对逐题结果。
