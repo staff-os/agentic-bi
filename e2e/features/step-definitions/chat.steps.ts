@@ -4,6 +4,10 @@ import type { BiWorld } from '../support/world.ts'
 
 const ANSWER_TIMEOUT = 30_000
 
+// 追问气泡先于回答出现。相邻两轮可能有同名列，检查和操作均需等待本轮回答。
+export const latestAnswer = (w: BiWorld) =>
+  w.page.locator('.turn').last().getByRole('region', { name: '回答' }).last()
+
 When('I ask {string}', async function (this: BiWorld, question: string) {
   const input = this.page.getByRole('textbox', { name: '问题', exact: true })
   await input.fill(question)
@@ -15,7 +19,7 @@ When('I ask {string}', async function (this: BiWorld, question: string) {
 Then(
   'I should get an answer table with the column {string}',
   async function (this: BiWorld, column: string) {
-    const answer = this.page.getByRole('region', { name: '回答' }).last()
+    const answer = latestAnswer(this)
     await expect(answer).toBeVisible({ timeout: ANSWER_TIMEOUT })
     await expect(
       answer.getByRole('table', { name: '查询结果' }).getByRole('columnheader', { name: column }),
