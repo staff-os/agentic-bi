@@ -1,3 +1,4 @@
+import { sourceAction } from './datasource.steps.ts'
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
@@ -92,7 +93,10 @@ Then('I can preview an uploaded CSV in {string}', async function (this: BiWorld,
   })
   await verifyForm(page, theme, '导入文件')
   await form.getByRole('button', { name: '导入并预览' }).click()
-  await page.getByRole('button', { name: /uploaded_data/ }).click()
+  await page
+    .getByRole('list', { name: '表', exact: true })
+    .getByRole('button', { name: /uploaded_data/ })
+    .click()
   await page.getByRole('button', { name: '预览数据' }).click()
   await expect(page.getByRole('table', { name: '数据预览' })).toContainText('路由器')
   for (const replace of [false, true]) {
@@ -110,7 +114,10 @@ Then('I can preview an uploaded CSV in {string}', async function (this: BiWorld,
     await verifyForm(page, theme, '更新文件')
     await update.getByRole('button', { name: replace ? '确认覆盖' : '确认追加' }).click()
     await expect(page.getByText('文件已更新，共 ' + (replace ? 1 : 2) + ' 行数据')).toBeVisible()
-    await page.getByRole('button', { name: /uploaded_data/ }).click()
+    await page
+      .getByRole('list', { name: '表', exact: true })
+      .getByRole('button', { name: /uploaded_data/ })
+      .click()
     await page.getByRole('button', { name: '预览数据' }).click()
     const result = page.getByRole('table', { name: '数据预览' })
     await expect(result).toContainText('交换机')
@@ -120,7 +127,7 @@ Then('I can preview an uploaded CSV in {string}', async function (this: BiWorld,
       await expect(result).toContainText('路由器')
     }
   }
-  await page.getByRole('button', { name: '删除', exact: true }).click()
+  await sourceAction(this, '删除')
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByRole('button', { name: '新建数据源' })).toBeVisible()
   expect(errors).toEqual([])

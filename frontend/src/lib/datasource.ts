@@ -184,6 +184,12 @@ export interface Column {
   remarks?: string | null
 }
 
+export interface ColumnSearch {
+  hits: { schema: string; table: string; column: Column }[]
+  total: number
+  dataTypes: string[]
+}
+
 export interface TableMeta {
   schema: string
   name: string

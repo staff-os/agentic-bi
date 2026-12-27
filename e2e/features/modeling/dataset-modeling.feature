@@ -39,6 +39,7 @@ Feature: Modeling a dataset
     And I preview the dataset
     Then the dataset column "visitor_phone" should be masked
 
+  @datasource
   Scenario: A steward starts a dataset from a table in a data source
     Given I am signed in as "sam"
     When I open the "数据源" tab

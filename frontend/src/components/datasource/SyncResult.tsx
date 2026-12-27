@@ -1,3 +1,6 @@
+import { useState, type ReactNode } from 'react'
+import { History, ChevronRight } from 'lucide-react'
+import { BiDialog } from '../ui'
 import { LineageButton } from '../LineageCenter'
 import { changeText, formatTime, type SyncRunView, type SyncSummary } from '../../lib/datasource'
 
@@ -6,7 +9,9 @@ export function SyncResult({
   sourceKey,
   run,
   summary,
+  children,
 }: {
+  children: ReactNode
   sourceKey: string
   run: SyncRunView | null
   summary?: SyncSummary | null
@@ -14,7 +19,7 @@ export function SyncResult({
   const affected = run?.affected ?? []
   const changes = summary?.changes ?? []
   const failed = run?.state === 'FAILED'
-  if (!failed && affected.length === 0 && changes.length === 0) return null
+  const [open, setOpen] = useState(false)
   return (
     <section
       className={failed || affected.length > 0 ? 'bi-sync-result failed' : 'bi-sync-result'}
@@ -47,12 +52,22 @@ export function SyncResult({
           </ul>
         </>
       )}
-      {changes.length > 0 && (
-        <details>
-          <summary>
-            最近一次结构变更 <span className="bi-num">{formatTime(summary?.changedAt)}</span>
-            {`（${changes.length} 张表）`}
-          </summary>
+      <div className="bi-ds-status">
+        {children}
+        {changes.length > 0 && (
+          <button type="button" className="bi-ds-link bi-ds-changes" onClick={() => setOpen(true)}>
+            <History size={15} />
+            结构变更
+            <ChevronRight size={14} />
+          </button>
+        )}
+      </div>
+      {open && (
+        <BiDialog
+          title="最近一次结构变更"
+          subtitle={formatTime(summary?.changedAt) + ' · ' + changes.length + ' 张表'}
+          onClose={() => setOpen(false)}
+        >
           <ul aria-label="结构变更">
             {changes.map((c) => (
               <li key={c.table}>
@@ -82,7 +97,7 @@ export function SyncResult({
               </li>
             ))}
           </ul>
-        </details>
+        </BiDialog>
       )}
     </section>
   )

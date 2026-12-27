@@ -55,6 +55,8 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 修改数据源删除确认时回归 `@datasource-connection`、`@datasource-upkeep` 和 `@snapshot-refresh`，核对引用提示和确认删除后的列表。
 
+修改数据源详情、跨表搜索或同步入口时，回归 ColumnSearchTest、DataSourceApiTest、ApiContractTest、`@datasource-detail`、`@datasource-upkeep` 和 `@freshness`。检索只用当前租户已同步的元数据，先筛选后分页。选表和定位字段均不得自动预览，切表需隔离晚返回的字段与预览。
+
 修改 JDBC 连接、会话或目录策略时，按协议在 `JdbcAdapter` 中选择实现，同步和实时键校验须共用目录策略。回归 `JdbcAdapterTest`、`JdbcUrlsTest`、`ConnectionTesterTest` 及下述直连场景。
 
 修改数据源连接、连接池或预览脱敏时，回归 `DataSourceServiceTest`、`ConnectionPoolsTest`、`PreviewMasksTest`、`DataSourceApiTest` 和 E2E 的数据源场景。已保存的密码只能发往原主机、端口和用户名。取连接池必须经 `DataSourceService.pool`，替换下来的连接池交给 `PoolRetirer` 关闭，不得直接 `close`。修改时间字段的编译规则时回归 `TimestampFieldTest` 和 `CompilerSnapshotTest`。修改对比方式时另跑 `TimeResolverTest`、`FollowUpTest`、`DashboardRulesTest` 和 `AnalysisServiceTest`；`dod`、`wow`、`mom`、`yoy` 的含义不得改变，滚动周期的默认环比为 `pop`（上一个等长周期）。修改节假日或工作日时回归 HolidayCalendarTest、HolidayQuestionTest、HolidayApiTest、holidays.test.ts 和 `@holidays`；节假日安排按租户导入，缺少年份时必须先澄清，不得推测日期。

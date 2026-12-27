@@ -1,7 +1,23 @@
 import { Button } from '@heroui/react'
-import { LineageButton } from '../LineageCenter'
-import { ChevronDown, ChevronRight, Database, Eye, Layers, Table2 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { LineageDialog } from '../LineageCenter'
+import {
+  ArrowLeft,
+  ChevronRight,
+  Database,
+  Ellipsis,
+  Network,
+  Pencil,
+  PlugZap,
+  RefreshCw,
+  Search,
+  Table2,
+  Trash2,
+  History,
+  CircleCheck,
+  FileUp,
+  ListChecks,
+} from 'lucide-react'
+import { useContext, useCallback, useEffect, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   SSL_LABEL,
@@ -16,23 +32,16 @@ import {
   type FileView,
   type SnapshotRefreshView,
   type SyncRunView,
-  type TableMeta,
-  type TablePreview,
   type TableSummary,
   type TestResult,
   type Usage,
 } from '../../lib/datasource'
-import {
-  buildTableTree,
-  initialExpandedGroups,
-  tableKey,
-  type TableGroupMode,
-  type TableTypeFilter,
-} from '../../lib/tableTree'
-import { HighlightText } from '../dataset/TableTreePicker'
+import { TablesTab } from './TablesTab'
+import { ColumnFinder, type TableFocus } from './ColumnFinder'
 import { StatusBadge } from './DataSourcesView'
 import { Field } from '../Field'
-import { BiSelect, DeleteDialog } from '../ui'
+import { ActionMenu, DeleteDialog, BiSelect, type MenuAction } from '../ui'
+import { LineageAccess } from '../../lib/lineageAccess'
 import { FileHistory } from './FileHistory'
 import { FileInput } from './FileInput'
 import { SyncResult } from './SyncResult'
@@ -40,8 +49,9 @@ import { SyncSchedule } from './SyncSchedule'
 
 const SYNC_POLL_MS = 1500
 
-type Tab = 'tables' | 'connection' | 'files' | 'usage' | 'activity'
+type Tab = 'overview' | 'tables' | 'connection' | 'files' | 'usage' | 'activity'
 const TABS: [Tab, string][] = [
+  ['overview', '概览'],
   ['tables', '表与字段'],
   ['connection', '连接信息'],
   ['files', '历史版本'],
@@ -60,6 +70,14 @@ interface Props {
 
 /** One data source: status and actions, with tables, connection, usage and activity tabs. */
 export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel }: Props) {
+  const allowed = useContext(LineageAccess)
+  const [activityRevision, setActivityRevision] = useState(0)
+  const [lineage, setLineage] = useState(false)
+  const [search, setSearch] = useState({ q: '', type: '', offset: 0 })
+  const [finding, setFinding] = useState(false)
+  const [focus, setFocus] = useState<TableFocus | null>(null)
+  const [tables, setTables] = useState<TableSummary[] | null>(null)
+  const [tableError, setTableError] = useState('')
   const [source, setSource] = useState<DataSourceView | null>(null)
   const [tab, setTab] = useState<Tab>('tables')
   const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | 'file' | 'full' | null>(null)
@@ -70,6 +88,30 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
   const [sync, setSync] = useState<SyncRunView | null>(null)
   const [file, setFile] = useState<FileView | null>(null)
   const syncing = sync?.state === 'RUNNING'
+
+  useEffect(() => {
+    let active = true
+    api.dataSources.tables(sourceKey).then(
+      (data) => {
+        if (active) {
+          setTables(data)
+          setTableError('')
+        }
+      },
+      (e: Error) => {
+        if (active) setTableError(e.message)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [sourceKey, revision])
+
+  const openTable = (target: TableFocus) => {
+    setFocus(target)
+    setFinding(false)
+    setTab('tables')
+  }
 
   const load = useCallback(() => {
     api.dataSources
@@ -171,86 +213,75 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
     }
   }
 
+  const actions: MenuAction[] = []
+  if (source && allowed)
+    actions.push({
+      label: '查看血缘',
+      icon: Network,
+      onSelect: () => setLineage(true),
+    })
+  if (source && !source.builtIn) {
+    if (source.type !== 'FILE')
+      actions.push({ label: '编辑', icon: Pencil, onSelect: () => onEdit(source) })
+    actions.push({
+      label: '删除',
+      icon: Trash2,
+      separated: true,
+      onSelect: () => setConfirmDelete(true),
+    })
+  }
   return (
-    <>
-      <button type="button" className="link back" onClick={onBack}>
-        ← 返回列表
+    <div className="bi-ds-page">
+      <button type="button" className="bi-ds-link bi-ds-back" onClick={onBack}>
+        <ArrowLeft size={16} />
+        返回列表
       </button>
       {!source && !notice && <p role="status">加载中…</p>}
       {source && (
         <>
           <div className="page-head">
-            <div>
-              <h2>
-                {source.name} <StatusBadge status={source.status} />
-                {source.builtIn && <span className="badge">内置</span>}
-              </h2>
-              <p className="muted">
-                <span className="mono">{source.key}</span> · {source.typeLabel} ·{' '}
-                <span className="mono">{source.address}</span>
-              </p>
-              {source.description && <p>{source.description}</p>}
+            <div className="bi-ds-heading">
+              <Database size={25} aria-hidden="true" />
+              <div>
+                <h2>
+                  {source.name} <StatusBadge status={source.status} />
+                </h2>
+                <p className="muted">
+                  {source.typeLabel} · <span className="mono">{source.address}</span>
+                  {source.builtIn && (
+                    <span title="只能测试和同步，不能在界面修改或删除。">
+                      {' '}
+                      · 内置数据源由部署配置管理
+                    </span>
+                  )}
+                </p>
+              </div>
             </div>
             <div className="actions">
-              <LineageButton name={source.name} target={{ kind: 'source', key: sourceKey }} />
               <button type="button" disabled={busy !== null} onClick={() => void run('test')}>
+                <PlugZap size={15} />
                 {busy === 'test' ? '测试中…' : '测试连接'}
               </button>
               <button
+                className="primary"
                 type="button"
                 disabled={busy !== null || syncing}
                 onClick={() => void run('sync')}
               >
+                <RefreshCw size={15} />
                 {syncing || busy === 'sync' ? '同步中…' : '同步元数据'}
               </button>
-              {!source.builtIn && (
-                <>
-                  {source.connector ? (
-                    <>
-                      <button type="button" disabled={!!busy} onClick={() => void run('file')}>
-                        {busy === 'file' ? '刷新中…' : '刷新外部快照'}
-                      </button>
-                      {source.refresh?.merge && (
-                        <button type="button" disabled={!!busy} onClick={() => void run('full')}>
-                          {busy === 'full' ? '核对中…' : '全量核对'}
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    source.type === 'FILE' && (
-                      <button
-                        type="button"
-                        disabled={busy !== null}
-                        aria-expanded={updateOpen}
-                        onClick={() => {
-                          setUpdateOpen(!updateOpen)
-                          setNotice(null)
-                        }}
-                      >
-                        {updateOpen ? '取消更新' : '更新文件'}
-                      </button>
-                    )
-                  )}
-                  {source.type !== 'FILE' && (
-                    <button type="button" disabled={busy !== null} onClick={() => onEdit(source)}>
-                      编辑
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="danger"
-                    aria-haspopup="dialog"
-                    disabled={busy !== null}
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    删除
-                  </button>
-                </>
-              )}
+              <ActionMenu label="数据源更多操作" iconOnly isDisabled={!!busy} actions={actions}>
+                <Ellipsis size={18} />
+              </ActionMenu>
             </div>
           </div>
-          {source.builtIn && (
-            <p className="note">内置数据源由部署配置管理，只能测试和同步，不能在界面修改或删除。</p>
+          {lineage && allowed && (
+            <LineageDialog
+              name={source.name}
+              target={{ kind: 'source', key: sourceKey }}
+              onClose={() => setLineage(false)}
+            />
           )}
           {confirmDelete &&
             (source.usageCount > 0 ? (
@@ -296,12 +327,40 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               正在后台同步元数据，可以离开此页面，完成后结果会保留在这里。
             </p>
           )}
-          <p className="muted">
-            上次同步：{syncText(source.lastSync)}
-            {source.lastTest && ` · 上次连接检查：${formatTime(source.lastTest.testedAt)}`}
-          </p>
-          {!syncing && <SyncResult sourceKey={sourceKey} run={sync} summary={source.lastSync} />}
-          {source.refresh && <SnapshotRefresh refresh={source.refresh} />}
+          {!syncing && (
+            <SyncResult sourceKey={sourceKey} run={sync} summary={source.lastSync}>
+              <span className="bi-ds-sync-text bi-num">
+                {source.lastSync && sync?.state !== 'FAILED' && <CircleCheck size={15} />}
+                {source.lastSync && (sync?.state === 'FAILED' ? '上次成功同步 ' : '上次同步 ')}
+                {syncText(source.lastSync)}
+              </span>
+              {!source.builtIn && source.type !== 'FILE' && (
+                <SyncSchedule
+                  sourceKey={sourceKey}
+                  revision={revision}
+                  onSaved={() => setActivityRevision((n) => n + 1)}
+                />
+              )}
+              {uploaded && (
+                <button
+                  type="button"
+                  className="bi-ds-link"
+                  disabled={!!busy}
+                  aria-expanded={updateOpen}
+                  onClick={() => {
+                    setUpdateOpen(!updateOpen)
+                    setNotice(null)
+                  }}
+                >
+                  <FileUp size={15} />
+                  {updateOpen ? '取消更新' : '更新文件'}
+                </button>
+              )}
+            </SyncResult>
+          )}
+          {source.refresh && (
+            <SnapshotRefresh refresh={source.refresh} busy={busy} onRefresh={run} />
+          )}
           {source.type === 'FILE' && updateOpen && (
             <FileUpdate
               busy={busy !== null}
@@ -312,36 +371,102 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               }}
             />
           )}
-          {!source.builtIn && source.type !== 'FILE' && (
-            <SyncSchedule sourceKey={sourceKey} revision={revision} />
-          )}
-          <div role="tablist" aria-label="数据源详情" className="tabs">
-            {TABS.filter(([k]) => k !== 'files' || uploaded).map(([k, label]) => (
+          <div className="bi-ds-tabs">
+            <div role="tablist" aria-label="数据源详情">
+              {TABS.filter(([k]) => k !== 'files' || uploaded).map(([k, label]) => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={k}
+                  id={`ds-tab-${k}`}
+                  aria-selected={tab === k}
+                  tabIndex={tab === k ? 0 : -1}
+                  onKeyDown={(e) => {
+                    const list = e.currentTarget.parentElement
+                    if (!list) return
+                    const buttons = Array.from(list.querySelectorAll('button'))
+                    const index = buttons.indexOf(e.currentTarget)
+                    const target = {
+                      ArrowLeft: (index + buttons.length - 1) % buttons.length,
+                      ArrowRight: (index + 1) % buttons.length,
+                      Home: 0,
+                      End: buttons.length - 1,
+                    }[e.key]
+                    if (target === undefined) return
+                    e.preventDefault()
+                    buttons[target]?.focus()
+                    buttons[target]?.click()
+                  }}
+                  aria-controls={`ds-panel-${k}`}
+                  onClick={() => setTab(k)}
+                >
+                  {label}
+                  {k === 'usage' && ` (${source.usageCount})`}
+                </button>
+              ))}
+            </div>
+            {tab === 'tables' && (
               <button
+                className="bi-ds-link"
                 type="button"
-                role="tab"
-                key={k}
-                id={`ds-tab-${k}`}
-                aria-selected={tab === k}
-                aria-controls={`ds-panel-${k}`}
-                onClick={() => setTab(k)}
+                aria-pressed={finding}
+                onClick={() => setFinding(!finding)}
               >
-                {label}
-                {k === 'usage' && ` (${source.usageCount})`}
+                {finding ? (
+                  <>
+                    <ArrowLeft size={15} />
+                    返回表目录
+                  </>
+                ) : (
+                  <>
+                    <Search size={15} />
+                    跨表搜索
+                  </>
+                )}
               </button>
-            ))}
+            )}
           </div>
           <section role="tabpanel" id={`ds-panel-${tab}`} aria-labelledby={`ds-tab-${tab}`}>
-            {tab === 'tables' && (
-              <TablesTab
-                key={revision}
-                sourceKey={sourceKey}
-                revision={revision}
-                onModel={
-                  onModel && source.status === 'OK' ? (t) => onModel(sourceKey, t) : undefined
-                }
+            {tab === 'overview' && (
+              <SourceOverview
+                source={source}
+                tables={tables}
+                revision={revision + activityRevision}
+                onTab={(next) => {
+                  setFinding(false)
+                  setTab(next)
+                }}
+                onOpen={openTable}
+                error={tableError}
               />
             )}
+            {tab === 'tables' && finding && (
+              <ColumnFinder
+                key={revision}
+                search={search}
+                setSearch={setSearch}
+                sourceKey={sourceKey}
+                onOpen={openTable}
+              />
+            )}
+            {tab === 'tables' &&
+              !finding &&
+              (tableError ? (
+                <p role="alert">{tableError}</p>
+              ) : !tables ? (
+                <p role="status">加载表目录…</p>
+              ) : (
+                <TablesTab
+                  key={revision}
+                  tables={tables}
+                  sourceKey={sourceKey}
+                  focus={focus}
+                  onOpen={openTable}
+                  onModel={
+                    onModel && source.status === 'OK' ? (t) => onModel(sourceKey, t) : undefined
+                  }
+                />
+              ))}
             {tab === 'connection' && <ConnectionTab source={source} file={file} />}
             {tab === 'files' && file && (
               <FileHistory
@@ -356,7 +481,9 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
               />
             )}
             {tab === 'usage' && <UsageTab sourceKey={sourceKey} />}
-            {tab === 'activity' && <ActivityTab sourceKey={sourceKey} revision={revision} />}
+            {tab === 'activity' && (
+              <ActivityTab sourceKey={sourceKey} revision={revision + activityRevision} />
+            )}
           </section>
         </>
       )}
@@ -365,11 +492,103 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
           {notice.text}
         </p>
       )}
-    </>
+    </div>
   )
 }
 
-function SnapshotRefresh({ refresh }: { refresh: SnapshotRefreshView }) {
+function SourceOverview({
+  source,
+  tables,
+  error,
+  revision,
+  onTab,
+  onOpen,
+}: {
+  source: DataSourceView
+  tables: TableSummary[] | null
+  error: string
+  revision: number
+  onTab: (tab: Tab) => void
+  onOpen: (target: TableFocus) => void
+}) {
+  const test = source.lastTest
+  return (
+    <div className="bi-ds-overview">
+      <div className="bi-ds-stack">
+        <section className="bi-ds-card">
+          <div className="bi-ds-between">
+            <h3>连接状态</h3>
+            <button type="button" className="bi-ds-link" onClick={() => onTab('connection')}>
+              连接信息
+              <ChevronRight size={14} />
+            </button>
+          </div>
+          <p className="mono">{source.key}</p>
+          {source.description && <p>{source.description}</p>}
+          <p className="muted bi-num">
+            {test
+              ? `上次检查 · ${formatTime(test.testedAt)} · ${test.ok ? '连接成功 · ' + test.latencyMs + ' ms' : test.title}`
+              : '尚未检查连接'}
+          </p>
+          {test && !test.ok && <p>{test.hint}</p>}
+        </section>
+        <section className="bi-ds-card">
+          <div className="bi-ds-between">
+            <h3>数据表 {tables && <span className="muted bi-num">({tables.length})</span>}</h3>
+            <button type="button" className="bi-ds-link" onClick={() => onTab('tables')}>
+              全部表与字段
+              <ChevronRight size={14} />
+            </button>
+          </div>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !tables ? (
+            <p role="status">加载中…</p>
+          ) : !tables.length ? (
+            <p className="muted">还没有同步到表</p>
+          ) : (
+            tables.slice(0, 5).map((t) => (
+              <button
+                type="button"
+                className="bi-ds-summary"
+                key={JSON.stringify([t.schema, t.name])}
+                onClick={() => onOpen(t)}
+              >
+                <Table2 size={16} />
+                <span className="mono">
+                  {t.schema && t.schema + '.'}
+                  {t.name}
+                </span>
+                <span className="muted bi-num">{t.columnCount} 个字段</span>
+                <ChevronRight size={14} />
+              </button>
+            ))
+          )}
+        </section>
+      </div>
+      <section className="bi-ds-card">
+        <div className="bi-ds-between">
+          <h3>最近动态</h3>
+          <button type="button" className="bi-ds-link" onClick={() => onTab('activity')}>
+            全部记录
+            <ChevronRight size={14} />
+          </button>
+        </div>
+        <ActivityTab recent sourceKey={source.key} revision={revision} />
+      </section>
+    </div>
+  )
+}
+
+function SnapshotRefresh({
+  refresh,
+  busy,
+  onRefresh,
+}: {
+  refresh: SnapshotRefreshView
+  busy: string | null
+  onRefresh: (kind: 'file' | 'full') => Promise<void>
+}) {
   const failed = !!refresh.lastAt && !refresh.ok
   return (
     <section
@@ -392,322 +611,20 @@ function SnapshotRefresh({ refresh }: { refresh: SnapshotRefreshView }) {
         </p>
       )}
       <p className="muted bi-num">{refreshScheduleText(refresh)}</p>
+      <div className="actions">
+        <button type="button" disabled={!!busy} onClick={() => void onRefresh('file')}>
+          <RefreshCw size={14} />
+          {busy === 'file' ? '刷新中…' : '刷新外部快照'}
+        </button>
+        {refresh.merge && (
+          <button type="button" disabled={!!busy} onClick={() => void onRefresh('full')}>
+            <ListChecks size={14} />
+            {busy === 'full' ? '核对中…' : '全量核对'}
+          </button>
+        )}
+      </div>
       {refresh.merge && <p className="muted bi-num">{mergeText(refresh.merge)}</p>}
     </section>
-  )
-}
-
-function TablesTab({
-  sourceKey,
-  revision,
-  onModel,
-}: {
-  sourceKey: string
-  revision: number
-  onModel?: (table: string) => void
-}) {
-  const [tables, setTables] = useState<TableSummary[] | null>(null)
-  const [q, setQ] = useState('')
-  const [typeFilter, setTypeFilter] = useState<TableTypeFilter>('ALL')
-  const [groupMode, setGroupMode] = useState<TableGroupMode>('auto')
-  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
-  const [selected, setSelected] = useState<TableMeta | null>(null)
-  const [preview, setPreview] = useState<TablePreview | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [loadingPreview, setLoadingPreview] = useState(false)
-
-  useEffect(() => {
-    api.dataSources.tables(sourceKey).then(setTables, (e: Error) => setError(e.message))
-  }, [sourceKey, revision])
-
-  const open = (t: TableSummary) => {
-    setPreview(null)
-    setError(null)
-    api.dataSources
-      .table(sourceKey, t.schema, t.name)
-      .then(setSelected, (e: Error) => setError(e.message))
-  }
-  const loadPreview = async (t: TableMeta) => {
-    setLoadingPreview(true)
-    setError(null)
-    try {
-      setPreview(await api.dataSources.preview(sourceKey, t.schema, t.name))
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setLoadingPreview(false)
-    }
-  }
-
-  const tree = useMemo(
-    () => buildTableTree(tables ?? [], { query: q, typeFilter, groupMode }),
-    [tables, q, typeFilter, groupMode],
-  )
-  const defaultExpanded = useMemo(
-    () => initialExpandedGroups(tree.groups, selected?.name ?? ''),
-    [tree.groups, selected?.name],
-  )
-  const searching = q.trim().length > 0
-  const isGroupOpen = (groupId: string) =>
-    searching ? true : (expandedOverrides[groupId] ?? defaultExpanded.has(groupId))
-  const allExpanded = tree.groups.length > 0 && tree.groups.every((g) => isGroupOpen(g.id))
-  const showTypeFilter = tree.hasViews && tree.hasTables
-  const isFiltered = searching || typeFilter !== 'ALL'
-
-  if (tables?.length === 0) {
-    return (
-      <p className="empty">
-        尚未同步到任何表。请点击「同步元数据」，或检查账号是否有读取表结构的权限。
-      </p>
-    )
-  }
-  return (
-    <div className="tables-layout">
-      <div className="table-list">
-        <input
-          type="search"
-          aria-label="搜索表"
-          placeholder="表名、Schema 或注释"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-        />
-        {tables && tables.length > 0 && (
-          <div className="bi-ds-tree-bar">
-            <span className="bi-tree-count bi-num">
-              {isFiltered
-                ? `匹配 ${tree.matchedCount} / ${tree.totalCount}`
-                : `共 ${tree.totalCount} 张`}
-            </span>
-            <div className="bi-tree-bar-controls">
-              {showTypeFilter && (
-                <div className="bi-tree-segmented" role="group" aria-label="按对象类型筛选">
-                  {(
-                    [
-                      ['ALL', '全部'],
-                      ['TABLE', '表'],
-                      ['VIEW', '视图'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={`bi-tree-seg-btn${typeFilter === value ? ' active' : ''}`}
-                      aria-pressed={typeFilter === value}
-                      onClick={() => setTypeFilter(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {tree.canSwitchMode && (
-                <div className="bi-tree-segmented" role="group" aria-label="分组方式">
-                  <button
-                    type="button"
-                    className={`bi-tree-seg-btn${tree.mode === 'schema' ? ' active' : ''}`}
-                    aria-pressed={tree.mode === 'schema'}
-                    onClick={() => {
-                      setGroupMode('schema')
-                      setExpandedOverrides({})
-                    }}
-                  >
-                    Schema
-                  </button>
-                  <button
-                    type="button"
-                    className={`bi-tree-seg-btn${tree.mode === 'layer' ? ' active' : ''}`}
-                    aria-pressed={tree.mode === 'layer'}
-                    onClick={() => {
-                      setGroupMode('layer')
-                      setExpandedOverrides({})
-                    }}
-                  >
-                    分层
-                  </button>
-                </div>
-              )}
-              {tree.groups.length > 1 && !searching && (
-                <button
-                  type="button"
-                  className="bi-tree-text-btn"
-                  onClick={() => {
-                    const target = !allExpanded
-                    const next: Record<string, boolean> = {}
-                    for (const g of tree.groups) next[g.id] = target
-                    setExpandedOverrides(next)
-                  }}
-                >
-                  {allExpanded ? '收起' : '展开'}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-        {tables === null && <p role="status">加载中…</p>}
-        <ul aria-label="表" className="bi-ds-tree">
-          {tree.groups.map((group) => {
-            const isOpen = isGroupOpen(group.id)
-            return (
-              <li key={group.id} className="bi-ds-tree-group">
-                <button
-                  type="button"
-                  className="bi-tree-group-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => setExpandedOverrides((prev) => ({ ...prev, [group.id]: !isOpen }))}
-                >
-                  <span className="bi-tree-chevron" aria-hidden="true">
-                    {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                  </span>
-                  <span className="bi-tree-group-icon" aria-hidden="true">
-                    {group.kind === 'schema' ? <Database size={13} /> : <Layers size={13} />}
-                  </span>
-                  <span className={`bi-tree-group-label${group.kind === 'schema' ? ' mono' : ''}`}>
-                    {group.label}
-                  </span>
-                  <span className="bi-tree-group-count bi-num">{group.tables.length}</span>
-                </button>
-                {isOpen && (
-                  <ul className="bi-tree-list">
-                    {group.tables.map((t) => (
-                      <li key={tableKey(t)}>
-                        <button
-                          type="button"
-                          className="bi-ds-tree-item"
-                          aria-current={selected?.name === t.name && selected.schema === t.schema}
-                          onClick={() => open(t)}
-                        >
-                          <span className="bi-tree-item-icon" aria-hidden="true">
-                            {t.type === 'VIEW' ? <Eye size={13} /> : <Table2 size={13} />}
-                          </span>
-                          <span className="bi-tree-item-main">
-                            <span className="bi-tree-item-top">
-                              <span className="bi-tree-name mono">
-                                <HighlightText text={t.name} query={q} />
-                              </span>
-                              {t.type === 'VIEW' && <span className="bi-tree-badge">视图</span>}
-                            </span>
-                            <span className="bi-tree-remarks muted">
-                              {t.remarks ? (
-                                <HighlightText text={t.remarks} query={q} />
-                              ) : (
-                                `${t.schema || 'default'} · ${t.columnCount} 列`
-                              )}
-                            </span>
-                          </span>
-                          <span className="bi-tree-cols bi-num">{t.columnCount}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-      <div className="table-detail">
-        {error && <p role="alert">{error}</p>}
-        {!selected && <p className="muted">选择左侧的表查看字段与数据预览。</p>}
-        {selected && (
-          <>
-            <h3>
-              <span className="mono">{selected.name}</span>
-              {selected.remarks && <span className="muted"> · {selected.remarks}</span>}
-            </h3>
-            <LineageButton
-              name={selected.name}
-              label="表血缘"
-              target={{ kind: 'source', key: sourceKey, table: selected.name }}
-            />
-            <table aria-label="字段" className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">字段</th>
-                  <th scope="col">类型</th>
-                  <th scope="col">可空</th>
-                  <th scope="col">注释</th>
-                  <th scope="col">影响分析</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selected.columns.map((c) => (
-                  <tr key={c.name}>
-                    <td className="mono">
-                      {c.name}
-                      {c.primaryKey && <span className="badge">主键</span>}
-                    </td>
-                    <td className="mono">{c.dataType}</td>
-                    <td>{c.nullable ? '是' : '否'}</td>
-                    <td>{c.remarks ?? ''}</td>
-                    <td>
-                      {' '}
-                      <LineageButton
-                        name={c.name}
-                        label="列影响"
-                        target={{
-                          kind: 'source',
-                          key: sourceKey,
-                          table: selected.name,
-                          column: c.name,
-                        }}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <button
-              type="button"
-              disabled={loadingPreview}
-              onClick={() => void loadPreview(selected)}
-            >
-              {loadingPreview ? '加载中…' : '预览数据'}
-            </button>
-            {onModel && (
-              <button type="button" onClick={() => onModel(selected.name)}>
-                新建数据集
-              </button>
-            )}
-            {preview && (
-              <div className="preview">
-                <p className="muted">
-                  前 {preview.rows.length} 行（最多 50 行，预览会记录在操作记录中）
-                </p>
-                {preview.masked.length > 0 && (
-                  <p className="note">
-                    已脱敏：{preview.masked.join('、')}（敏感级别高于你的权限，与查询时的规则一致）
-                  </p>
-                )}
-                <div className="scroll">
-                  <table aria-label="数据预览" className="grid">
-                    <thead>
-                      <tr>
-                        {preview.columns.map((c) => (
-                          <th scope="col" key={c}>
-                            {c}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.rows.map((row, i) => (
-                        <tr key={i}>
-                          {row.map((v, j) => (
-                            <td key={j}>
-                              {v === null ? <span className="muted">NULL</span> : String(v)}
-                            </td>
-                          ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
   )
 }
 
@@ -744,6 +661,11 @@ function ConnectionTab({ source, file }: { source: DataSourceView; file: FileVie
     ['创建', `${source.createdBy} · ${formatTime(source.createdAt)}`],
     ['最近修改', `${source.updatedBy} · ${formatTime(source.updatedAt)}`],
   )
+  rows.unshift(
+    ['标识', source.key],
+    ['说明', source.description || '—'],
+    ['上次连接检查', source.lastTest ? formatTime(source.lastTest.testedAt) : '尚未检查'],
+  )
   return (
     <dl className="props">
       {rows.map(([k, v]) => (
@@ -776,15 +698,53 @@ function UsageTab({ sourceKey }: { sourceKey: string }) {
   )
 }
 
-function ActivityTab({ sourceKey, revision }: { sourceKey: string; revision: number }) {
+function ActivityTab({
+  sourceKey,
+  revision,
+  recent = false,
+}: {
+  sourceKey: string
+  revision: number
+  recent?: boolean
+}) {
   const [rows, setRows] = useState<AuditEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    api.dataSources.activity(sourceKey).then(setRows, (e: Error) => setError(e.message))
-  }, [sourceKey, revision])
+    let active = true
+    api.dataSources.activity(sourceKey, recent ? 5 : undefined).then(
+      (data) => {
+        if (active) {
+          setRows(data)
+          setError(null)
+        }
+      },
+      (e: Error) => {
+        if (active) setError(e.message)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [sourceKey, revision, recent])
   if (error) return <p role="alert">{error}</p>
   if (!rows) return <p role="status">加载中…</p>
   if (rows.length === 0) return <p className="empty">暂无操作记录。</p>
+  if (recent)
+    return (
+      <ol className="bi-ds-timeline">
+        {rows.map((r, i) => (
+          <li key={i}>
+            <History size={16} />
+            <div>
+              <strong>{actionLabel(r.action)}</strong> · {r.outcome === 'ok' ? '成功' : '失败'}
+              <p className="muted bi-num">
+                {formatTime(r.at)} · {r.user}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    )
   return (
     <table aria-label="操作记录" className="grid">
       <thead>

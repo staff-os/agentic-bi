@@ -1,3 +1,4 @@
+import { sourceAction } from './datasource.steps.ts'
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
@@ -246,7 +247,7 @@ Then(
     await page.screenshot({ path: 'cucumber-report/snapshot-message.png' })
     await message.getByRole('button', { name: '查看数据源' }).click()
     await expect(refreshPanel(page)).toBeVisible()
-    await page.getByRole('button', { name: '删除', exact: true }).click()
+    await sourceAction(this, '删除')
     await page
       .getByRole('dialog', { name: '删除数据源' })
       .getByRole('button', { name: '确认删除' })

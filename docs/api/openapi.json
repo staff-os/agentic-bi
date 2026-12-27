@@ -1520,6 +1520,20 @@
         },
         "type" : "object"
       },
+      "ColumnHit" : {
+        "properties" : {
+          "column" : {
+            "$ref" : "#/components/schemas/Column"
+          },
+          "schema" : {
+            "type" : "string"
+          },
+          "table" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ColumnMask" : {
         "properties" : {
           "field" : {
@@ -1528,6 +1542,27 @@
           "mask" : {
             "enum" : [ "FULL", "KEEP_ENDS", "FIRST_CHAR" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ColumnSearch" : {
+        "properties" : {
+          "dataTypes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "hits" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ColumnHit"
+            },
+            "type" : "array"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -13437,6 +13472,56 @@
                     "$ref" : "#/components/schemas/AuditRecord"
                   },
                   "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-source-controller" ]
+      }
+    },
+    "/api/v1/datasources/{key}/columns" : {
+      "get" : {
+        "operationId" : "searchColumns",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "q",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "dataType",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "offset",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ColumnSearch"
                 }
               }
             },

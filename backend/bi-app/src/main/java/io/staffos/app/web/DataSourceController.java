@@ -363,6 +363,17 @@ public class DataSourceController {
                 .toList();
     }
 
+    @GetMapping("/{key}/columns")
+    public ColumnSearch searchColumns(
+            @PathVariable String key,
+            @RequestParam(defaultValue = "") String q,
+            @RequestParam(required = false) @Nullable String dataType,
+            @RequestParam(defaultValue = "0") int offset) {
+        Scope scope = CurrentScope.get();
+        Access.requireSteward(scope);
+        return ColumnSearch.find(service.tables(scope.tenant(), key), q, dataType, offset);
+    }
+
     @GetMapping("/{key}/table")
     public TableMeta describeTable(
             @PathVariable String key, @RequestParam String schema, @RequestParam String name) {

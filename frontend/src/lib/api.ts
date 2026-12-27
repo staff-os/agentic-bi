@@ -823,12 +823,18 @@ function dataSourceApi() {
     sync: (key: string) => call<SyncRunView>(`${one(key)}/sync`, { method: 'POST' }),
     syncRun: (key: string) => call<SyncRunView>(`${one(key)}/sync`),
     tables: (key: string, q?: string) => call<TableSummary[]>(`${one(key)}/tables${query({ q })}`),
+    columns: (key: string, q: string, dataType: string, offset: number, signal: AbortSignal) =>
+      call<import('./datasource').ColumnSearch>(
+        `${one(key)}/columns${query({ q, dataType, offset: String(offset) })}`,
+        { signal },
+      ),
     table: (key: string, schema: string, name: string) =>
       call<TableMeta>(`${one(key)}/table${query({ schema, name })}`),
     preview: (key: string, schema: string, name: string) =>
       call<TablePreview>(`${one(key)}/preview${query({ schema, name })}`),
     usage: (key: string) => call<Usage[]>(`${one(key)}/usage`),
-    activity: (key: string) => call<AuditEntry[]>(`${one(key)}/activity`),
+    activity: (key: string, limit?: number) =>
+      call<AuditEntry[]>(`${one(key)}/activity${query({ limit: limit?.toString() })}`),
     syncSchedule: (key: string) => call<SyncScheduleView>(`${one(key)}/sync-schedule`),
     saveSyncSchedule: (key: string, timing: SyncTiming) =>
       call<SyncScheduleView>(`${one(key)}/sync-schedule`, {
