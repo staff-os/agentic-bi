@@ -813,6 +813,14 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             Unsupported.Asked said,
             SemanticModel model,
             Scope scope) {
+        if (SpokenClauses.paired(question)) {
+            return new ParseOutcome.Clarify(
+                    "请确认两组条件分别对应哪些字段，需要保留每组内的配对。", "append", question, List.of());
+        }
+        if (QuestionFrame.SHARE.equals(frame.calc()) && SpokenScope.withinEachGroup(question)) {
+            return new ParseOutcome.Clarify(
+                    "请确认每组内部的分子和分母，不能用所有组的合计作分母。", "append", question, List.of());
+        }
         return said.conditions().measure() != null && frame.by() == null
                 ? ChangeRank.direction(question, frame, model)
                 : Calculations.check(question, frame, said.calc(), model, scope);
@@ -842,6 +850,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             throw new io.staffos.common.BiException(
                     io.staffos.common.ErrorCode.INVALID_QUERY, "当前范围暂无可用指标，请切换数据集，或联系数据管理员配置指标");
         }
-        return new ParseOutcome.Clarify("没有识别到要看的指标，你想看哪个指标？", "append", question.strip(), options);
+        return new ParseOutcome.Clarify(
+                SpokenScope.missingMeasure(question), "append", question.strip(), options);
     }
 }

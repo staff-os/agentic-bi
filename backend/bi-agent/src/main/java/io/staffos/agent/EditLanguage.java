@@ -43,6 +43,7 @@ final class EditLanguage {
     static boolean operation(String text) {
         return text.matches(
                         "^(?:只留下?|只算|仅(?:看|显示)|限定为|再限定|还要包括|另外包括|改查|改看|改用|在这部分里|顺序倒过来|变成按|第.+项换成|把.+排除掉|只保留第).+")
+                || text.matches("(?:顺序|排序)(?:反过来|倒过来|反转)")
                 || DROP.matcher(text.split("[，,]", 2)[0]).matches()
                 || LIMIT.matcher(text).matches()
                 || POSITION.matcher(text).matches()

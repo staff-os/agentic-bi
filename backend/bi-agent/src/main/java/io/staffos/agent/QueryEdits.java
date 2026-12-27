@@ -195,8 +195,7 @@ final class QueryEdits {
     /** 排名变更沿用原计算范围。出现新的指标或分组名必须与本轮实际绑定一致。 */
     private boolean selection(String word) {
         if (groups.size() != 1
-                || metrics.size() != 1
-                || !original.derived().isEmpty()
+                || (metrics.size() != 1 || !original.derived().isEmpty()) && !word.equals("反转排序")
                 || !time.compare().isEmpty()) {
             return false;
         }
@@ -534,15 +533,31 @@ final class QueryEdits {
             limit = top.group(1) == null ? 1 : Integer.parseInt(top.group(1));
             return true;
         }
-        if (!touched.add("order")
-                || original.metrics().size() != 1
-                || !original.derived().isEmpty()
-                || limit != null) {
+        if (!touched.add("order") || limit != null) {
             return false;
         }
-        var ref = original.metrics().getFirst();
-        var m = model.metric(ref.metric()).orElseThrow();
         var target = SpokenOrder.withoutDirection(word).replaceFirst("^(?:再)?(?:把|将|按)?", "");
+        // 只有唯一计算列才能解释“按结果”，不能把分子或分母作为排序依据。
+        if (!original.derived().isEmpty()) {
+            if (original.derived().size() != 1 || !target.matches("计算结果|结果|比值")) {
+                return false;
+            }
+            var result = original.derived().getFirst();
+            if (!result.expr().startsWith("ratio(") && !target.endsWith("结果")) {
+                return false;
+            }
+            order =
+                    List.of(
+                            new SemanticQuery.OrderBy(
+                                    result.name(),
+                                    Boolean.FALSE.equals(SpokenOrder.direction(word))));
+            return true;
+        }
+        if (metrics.size() != 1) {
+            return false;
+        }
+        var ref = metrics.getFirst();
+        var m = model.metric(ref.metric()).orElseThrow();
         if (!target.isBlank()
                 && !target.equals("结果")
                 && (ref.projection() != null || !namesMetric(target, m))) {

@@ -215,6 +215,108 @@ class BusinessMeasuresTest {
     }
 
     @Test
+    void splitActionAndQuotedNameMustMatchTheVisibleCatalog() {
+        var builder = MODEL.toBuilder();
+        add(builder, "shipping", "预付运费", "元", "pay_amount", AggFunction.SUM);
+        add(builder, "return_cost", "退回费用", "元", "refund_amount", AggFunction.SUM);
+        add(builder, "worktime", "平均处理秒数", "秒", "visit_user_cnt", AggFunction.AVG);
+        var model = builder.build();
+        java.util.function.Function<String, ParseOutcome.Understood> request =
+                q ->
+                        SpokenQuery.read(
+                                q, model, model.dataset("ds_trade").orElseThrow(), USER, F.queries);
+        assertThat(request.apply("交易渠道日汇总上周的运费一共预付了多少钱").frame().metrics())
+                .containsExactly("shipping");
+        assertThat(request.apply("交易渠道日汇总上周的运费一共收到了多少钱")).isNull();
+        assertThat(request.apply("上周给《直播》检验了几箱").query().filters().value()).isEqualTo("直播");
+        assertThat(request.apply("上周给《未知来源》检验了几箱")).isNull();
+        assertThat(request.apply("上周给《直播》检验了几箱次品")).isNull();
+        assertThat(request.apply("上周退完钱后净额多少？净额按退回费用扣减预付运费。")).isNull();
+        var net = request.apply("上周退完钱后净额多少？净额按预付运费扣减退回费用。");
+        assertThat(net.query().derived().getFirst().expr()).isEqualTo("shipping - return_cost");
+        assertThat(request.apply("上周退完钱后净额多少？差额按预付运费扣减退回费用。")).isNull();
+        var rank = request.apply("根据上月的平均处理秒数，取时长最短的三个渠道，同时展示平均秒数");
+        assertThat(rank.query().limit()).isEqualTo(3);
+        assertThat(rank.query().orderBy().getFirst().desc()).isFalse();
+        assertThat(request.apply("根据上月的平均处理秒数，取时长最短的三个渠道，同时展示平均分钟数")).isNull();
+    }
+
+    @Test
+    void restatedOperandsRequireTwoDifferentUnambiguousTotals() {
+        var diff = parse("上月比较总检验箱数和总合格箱数，前者减后者");
+        assertThat(diff).isNotNull();
+        assertThat(diff.query().derived().getFirst().expr()).isEqualTo("tested - passed");
+        assertThat(parse("上周比较总检验箱数与总合格箱数，后者减去前者").query().derived().getFirst().expr())
+                .isEqualTo("passed - tested");
+        assertThat(parse("上月比较总检验箱数和总合格箱数，前者减前者")).isNull();
+        assertThat(parse("上月比较总检验箱数和总仓储费，后者减前者")).isNull();
+        assertThat(parse("上月比较总检验箱数和总合格箱数，后者减前者，排除异常")).isNull();
+        assertThat(parse("上月差了多少元？比较总检验箱数和总合格箱数，前者减后者")).isNull();
+    }
+
+    @Test
+    void twoPairsNeverBecomeFourIndependentChoices() {
+        var text = "上周华东的直播和华南的搜索，合计检验箱数";
+        var parsed = parse(text);
+        assertThat(parsed).isNotNull();
+        var tree = parsed.query().filters();
+        assertThat(tree.or()).hasSize(2);
+        assertThat(tree.or().getFirst().and())
+                .extracting(n -> n.value())
+                .containsExactly("华东", "直播");
+        assertThat(tree.or().getLast().and())
+                .extracting(n -> n.value())
+                .containsExactly("华南", "搜索");
+        assertThat(parse("上周华东的直播和华南的未知值，合计检验箱数")).isNull();
+        assertThat(parse("上周华东的直播和华南的上海，合计检验箱数")).isNull();
+        assertThat(OutputRequirements.check(text, parse("上周华东的检验箱数"), MODEL))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(OutputRequirements.check(text, parsed, MODEL))
+                .isInstanceOf(ParseOutcome.Understood.class);
+        var limited = DemoModel.analyst("south", "华南");
+        assertThat(
+                        SpokenQuery.read(
+                                text,
+                                MODEL,
+                                MODEL.dataset("ds_trade").orElseThrow(),
+                                limited,
+                                F.queries))
+                .isNull();
+        var scoped = parse("十月直播抽检记录中，每个大区各自合格箱数占该大区该渠道检验箱数的比例");
+        assertThat(scoped).isNotNull();
+        assertThat(scoped.query().filters().value()).isEqualTo("直播");
+        assertThat(scoped.query().dimensions().getFirst().dimension()).isEqualTo("area");
+        assertThat(scoped.query().derived().getFirst().expr()).isEqualTo("ratio(passed, tested)");
+        assertThat(parse("十月直播抽检记录中，每个大区各自合格箱数占该大区该省份检验箱数的比例")).isNull();
+    }
+
+    @Test
+    void sortingPhrasesVerifyTheRepeatedMetricAndBusinessTime() {
+        var parsed = parse("本月第一天到昨天，仓储费按大区从高到低排，按金额来排");
+        assertThat(parsed).isNotNull();
+        assertThat(parsed.frame().dates().start().toString()).isEqualTo("2026-12-01");
+        assertThat(parsed.frame().dates().end().toString()).isEqualTo("2026-12-14");
+        assertThat(parsed.query().orderBy())
+                .containsExactly(new SemanticQuery.OrderBy("expense", true));
+        var saved = io.staffos.agent.nlq.QuestionFrame.fromMap(parsed.frame().toMap());
+        var next =
+                (ParseOutcome.Understood)
+                        F.rules.parse(
+                                "那上月呢", MODEL, USER, new io.staffos.agent.nlq.Turn(saved, null));
+        assertThat(next.query().orderBy()).isEqualTo(parsed.query().orderBy());
+        assertThat(next.query().limit()).isNull();
+        assertThat(next.query().time().range().relative()).isEqualTo("last_month");
+        assertThat(parse("本月第一天至昨天，检验箱数按大区升序排列，按金额来排")).isNull();
+        var lowest = parse("上月哪个省的仓储费最低？列出省份和仓储费");
+        assertThat(lowest.query().limit()).isEqualTo(1);
+        assertThat(lowest.query().orderBy().getFirst().desc()).isFalse();
+        assertThat(parse("上月哪个省的仓储费最低？列出省份和合格箱数")).isNull();
+        assertThat(parse("从8月25日到9月3日这段时间检验箱数合计").frame().dates().end().toString())
+                .isEqualTo("2026-09-03");
+        assertThat(parse("从8月25日到9月3日共五天检验箱数合计")).isNull();
+    }
+
+    @Test
     void comparesTwoAuthorizedFieldsBeforeCounting() {
         var parsed = parse("上周合格箱数低于检验箱数的抽检记录有多少条");
         assertThat(parsed).isNotNull();
@@ -270,27 +372,27 @@ class BusinessMeasuresTest {
         assertThat(allocation.columns().getLast().unit()).isEqualTo("元/箱");
     }
 
-    @Test
-    void allocationUsesThePublishedMetricOnlyForTheExactFormula() {
-        var cost =
+    private static SemanticModel withRatio(
+            String key, String name, String unit, String numerator, String denominator) {
+        var metric =
                 new Metric(
-                        "cost_per_box",
-                        "每箱仓储成本",
+                        key,
+                        name,
                         List.of(),
                         "",
                         "trade",
                         MetricType.COMPOSITE,
-                        "元/箱",
+                        unit,
                         "number",
                         io.staffos.semantic.model.Enums.Polarity.LOWER_BETTER,
-                        "cost_per_box@v1",
+                        key + "@v1",
                         "qa",
-                        List.of("expense", "tested"),
+                        List.of(numerator, denominator),
                         null);
         var caliber =
                 new MetricCaliber(
-                        "cost_per_box@v1",
-                        cost.key(),
+                        metric.defaultCaliber(),
+                        metric.key(),
                         1,
                         "",
                         null,
@@ -304,9 +406,28 @@ class BusinessMeasuresTest {
                         null,
                         CaliberStatus.ACTIVE,
                         "qa",
-                        "(expense / tested)",
+                        "(" + numerator + " / " + denominator + ")",
                         null);
-        var model = MODEL.toBuilder().putMetric(cost).putCaliber(caliber).build();
+        return MODEL.toBuilder().putMetric(metric).putCaliber(caliber).build();
+    }
+
+    @Test
+    void scopedRatioKeepsTheSharedFilterAndGroupWhenUsingAPublishedMetric() {
+        var model = withRatio("pass_rate", "合格率", "%", "passed", "tested");
+        var ds = model.dataset("ds_trade").orElseThrow();
+        var text = "十月直播抽检记录中，每个大区各自合格箱数占该大区该渠道检验箱数的比例";
+        var parsed = SpokenQuery.read(text, model, ds, USER, F.queries);
+        assertThat(parsed).isNotNull();
+        var q = parsed.query();
+        assertThat(q.metrics()).containsExactly(SemanticQuery.MetricRef.of("pass_rate"));
+        assertThat(q.derived()).isEmpty();
+        assertThat(q.filters()).isEqualTo(parse(text).query().filters());
+        assertThat(q.dimensions()).isEqualTo(parse(text).query().dimensions());
+    }
+
+    @Test
+    void allocationUsesThePublishedMetricOnlyForTheExactFormula() {
+        var model = withRatio("cost_per_box", "每箱仓储成本", "元/箱", "expense", "tested");
         var ds = model.dataset("ds_trade").orElseThrow();
         for (var text :
                 List.of(
@@ -318,7 +439,7 @@ class BusinessMeasuresTest {
             assertThat(parsed).as(text).isNotNull();
             assertThat(parsed.query().metrics())
                     .as(text)
-                    .containsExactly(SemanticQuery.MetricRef.of(cost.key()));
+                    .containsExactly(SemanticQuery.MetricRef.of("cost_per_box"));
             assertThat(parsed.query().derived()).isEmpty();
         }
         var other = SpokenQuery.read("上月检验箱数除以仓储费", model, ds, USER, F.queries);
@@ -374,6 +495,109 @@ class BusinessMeasuresTest {
         assertThat(grams.from("weight", "元")).isNull();
         assertThat(io.staffos.query.protocol.QuantityUnit.parse("包")).isNull();
         assertThat(parse("上月仓储费换算成公斤")).isNull();
+    }
+
+    @Test
+    void eachGroupUsesItsOwnDenominatorEvenWhenPlainShareWouldCompile() {
+        String question = "上月每个大区各自的检验箱数中，直播占几成";
+        var initial = F.rules.parse(question, MODEL, USER, io.staffos.agent.nlq.Turn.NEW);
+        assertThat(initial).isInstanceOf(ParseOutcome.Clarify.class);
+        var picked =
+                new DatasetPicker(F.queries)
+                        .pinned(
+                                question,
+                                initial,
+                                MODEL,
+                                USER,
+                                io.staffos.agent.nlq.Turn.NEW,
+                                List.of("ds_trade"));
+        assertThat(picked).isInstanceOf(ParseOutcome.Understood.class);
+        var result = ((ParseOutcome.Understood) picked).query();
+        assertThat(result.filters()).isNull();
+        assertThat(result.metrics().getFirst().projection().value()).isEqualTo("直播");
+        assertThat(result.metrics().getLast().projection()).isNull();
+        assertThat(parse("上月每个大区各自的检验箱数中，未知渠道占几成")).isNull();
+        assertThat(parse("上月平均每条合格多少箱").query().derived().getFirst().expr())
+                .isEqualTo("ratio(passed, sample_n)");
+        assertThat(parse("上月平均每条合格多少元")).isNull();
+        assertThat(parse("上月的合格箱数和检验箱数，两列都要").frame().metrics())
+                .containsExactly("passed", "tested");
+        assertThat(parse("上月的合格箱数和检验箱数，三列都要")).isNull();
+    }
+
+    @Test
+    void combinesOnlyConfirmedRecordSets() {
+        var union = parse("上月华南或直播的抽检记录有几条");
+        assertThat(union).isNotNull();
+        assertThat(union.query().filters().or()).hasSize(2);
+        var except = parse("上周统计华东以外大区的直播抽检记录有几条");
+        assertThat(except).isNotNull();
+        assertThat(except.query().filters().and())
+                .extracting(n -> n.op())
+                .containsExactly("ne", "eq");
+        assertThat(parse("上周统计华东以外渠道的直播抽检记录有几条")).isNull();
+        assertThat(parse("上周华东或未知的抽检记录有几条")).isNull();
+        var mean = parse("上月平均每条仓储费，金额为零的也计一条");
+        assertThat(mean.query().derived().getFirst().expr()).isEqualTo("ratio(expense, sample_n)");
+        assertThat(parse("上月平均每条仓储费，金额为零的也计一箱")).isNull();
+        assertThat(parse("上月平均每条检验箱数，金额为零的也计一条")).isNull();
+        assertThat(parse("上周华东的抽检记录占当月全部抽检记录的比例")).isNull();
+    }
+
+    @Test
+    void missingAndPresentUseOppositeNullPredicates() {
+        var empty = parse("上月访问用户数为空的记录有几条");
+        var filled = parse("上月访问用户数非空的抽检记录有多少条，零也算");
+        assertThat(empty).isNotNull();
+        assertThat(filled).isNotNull();
+        assertThat(empty.query().filters().op()).isEqualTo("is_null");
+        assertThat(empty.query().filters().value()).isEqualTo(true);
+        assertThat(filled.query().filters().value()).isEqualTo(false);
+        assertThat(parse("上月访问用户数为空的抽检记录有几条，零也算")).isNull();
+        assertThat(parse("上月访问用户数为空的抽检记录有几人")).isNull();
+        assertThat(parse("上月未知字段为空的记录有几条")).isNull();
+        assertThat(parse("上月客户手机号为空的记录有几条")).isNull();
+    }
+
+    @Test
+    void countThresholdAndShareKeepTheRequestedRecordScope() {
+        var q = parse("上周单条检验箱数达到两百箱的共几条");
+        assertThat(q).isNotNull();
+        assertThat(q.query().filters().op()).isEqualTo("gte");
+        assertThat(q.query().filters().value().toString()).isEqualTo("200");
+        assertThat(parse("上周单条检验箱数达到两百元的共几条")).isNull();
+        var share = parse("只看上月的华东抽检记录，直播抽检记录占该大区所有抽检记录的比例");
+        assertThat(share).isNotNull();
+        assertThat(share.query().filters().value()).isEqualTo("华东");
+        assertThat(share.query().metrics().getFirst().projection().value()).isEqualTo("直播");
+        assertThat(parse("只看上月的华东抽检记录，直播抽检记录占该渠道所有抽检记录的比例")).isNull();
+        assertThat(parse("只看上月的华东抽检记录，华南抽检记录占该大区所有抽检记录的比例")).isNull();
+    }
+
+    @Test
+    void differenceRatioBindsOnlyItsOwnAggregates() {
+        var hit = parse("上月各大区的未通过率是多少？未通过率等于检验箱数减去合格箱数，再除以检验箱数。");
+        assertThat(hit).isNotNull();
+        assertThat(hit.query().dimensions()).hasSize(1);
+        var result = F.queries.execute(hit.query(), USER);
+        assertThat(result.columns().getLast().format()).isEqualTo("percent");
+        var chart = new io.staffos.agent.chart.ChartAdvisor().advise(result);
+        assertThat(chart.y()).containsExactly("calculated_value");
+        assertThat(chart.percent()).isTrue();
+        assertThat(new io.staffos.agent.chart.AnswerWriter().write(result)).contains("÷", "%");
+        assertThat(result.rows())
+                .isNotEmpty()
+                .allSatisfy(row -> {
+                    double tested = ((Number) row.get("tested")).doubleValue();
+                    double passed = ((Number) row.get("passed")).doubleValue();
+                    assertThat(((Number) row.get("calculated_value")).doubleValue())
+                            .isCloseTo((tested - passed) / tested, within(0.000001));
+                });
+        assertThat(parse("上周检验箱数减去合格箱数，再除以仓储费")).isNull();
+        assertThat(parse("上周仓储费减去合格箱数，再除以仓储费")).isNull();
+        assertThat(parse("上周缺口率是多少？合格率等于检验箱数减去合格箱数，再除以检验箱数")).isNull();
+        assertThat(parse("上周检验箱数减去合格箱数，再除以合格箱数").query().derived().getFirst().expr())
+                .endsWith("/ passed");
     }
 
     @Test

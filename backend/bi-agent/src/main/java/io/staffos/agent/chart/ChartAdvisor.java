@@ -29,6 +29,7 @@ public final class ChartAdvisor {
                                                                 || c.name()
                                                                         .startsWith("converted_"))
                                                         && c.unit() != null
+                                                || differenceRatio(c)
                                                 || c.name().equals("calculated_value")
                                                         && c.ref()
                                                                 .matches(
@@ -39,6 +40,15 @@ public final class ChartAdvisor {
         return calculated.isEmpty()
                 ? r.columns().stream().filter(c -> "metric".equals(c.role())).toList()
                 : calculated;
+    }
+
+    /** 百分比格式由编译器按同单位、已绑定的差额表达式核验。 */
+    static boolean differenceRatio(OutputColumn column) {
+        return "derived".equals(column.role())
+                && "calculated_value".equals(column.name())
+                && "percent".equals(column.format())
+                && column.ref() != null
+                && column.ref().startsWith("expr:(");
     }
 
     /** The change a result is ranked by, or null when it is ranked by something else. */

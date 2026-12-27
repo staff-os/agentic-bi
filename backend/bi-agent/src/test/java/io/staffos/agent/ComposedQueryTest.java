@@ -49,6 +49,20 @@ class ComposedQueryTest {
     }
 
     @Test
+    void ranksTheFractionAndPreservesTheProjectionAfterARejectedEdit() {
+        var before = seed();
+        ask("按大区分组");
+        var sorted = ask("再按计算结果从高到低排");
+        assertThat(sorted.orderBy()).containsExactly(new SemanticQuery.OrderBy("fraction", true));
+        turn("再按成交额升序排列", EventType.CLARIFICATION);
+        var next = ask("顺序反过来");
+        assertThat(next.orderBy()).containsExactly(new SemanticQuery.OrderBy("fraction", false));
+        assertThat(next.metrics()).isEqualTo(before.metrics());
+        assertThat(next.derived()).isEqualTo(before.derived());
+        assertThat(ask("只保留前2名").limit()).isEqualTo(2);
+    }
+
+    @Test
     void preservesBothSidesAcrossChangesCorrectionsAndRestore() {
         var before = seed();
         var one = ask("上月，按大区分组，只看大区为华东和华南");

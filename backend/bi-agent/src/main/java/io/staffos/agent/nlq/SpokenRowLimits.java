@@ -17,7 +17,7 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
     private static final Pattern AND = Pattern.compile("并且|而且|同时|且|并");
     private static final Pattern COMPARE =
             Pattern.compile(
-                    "^(.+?)(大于等于|小于等于|不低于|不少于|不高于|不超过|超过|大于|高于|少于|低于|不到|小于|(?:正好|恰好)?等于|正好|恰好|为|是|=|在)?"
+                    "^(.+?)(大于等于|小于等于|不低于|不少于|不高于|不超过|达到|至少|至多|超过|大于|高于|少于|低于|不到|小于|(?:正好|恰好)?等于|正好|恰好|为|是|=|在)?"
                         + "(-?[0-9]{1,12}(?:\\.[0-9]{1,6})?)([\\p{IsHan}a-zA-Z%]{1,10}?)(以上|以下)?$");
 
     /** 多条条件必须共同修饰同一个记录计数。整句核实完成后才写入查询。 */
@@ -59,13 +59,67 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
         return true;
     }
 
-    private boolean recordKey(Metric count) {
-        return RecordTable.of(model, scope).stream()
-                .anyMatch(t -> t.dataset().key().equals(ds.key()) && t.count().equals(count.key()));
+    /** 只换算紧跟比较词的整数。中文倍数和物理单位同时出现时，仍须精确核对指标单位。 */
+    private static String numeric(String term) {
+        var match =
+                Pattern.compile(
+                                "^(.+?(?:至少|至多|达到|超过|大于|小于|低于|不超过|等于))([一二两三四五六七八九])([十百千万]?)([^一二两三四五六七八九十百千万零点]+)$")
+                        .matcher(term);
+        if (!match.matches()) {
+            return term;
+        }
+        int factor =
+                switch (match.group(3)) {
+                    case "十" -> 10;
+                    case "百" -> 100;
+                    case "千" -> 1000;
+                    case "万" -> 10000;
+                    default -> 1;
+                };
+        return match.group(1) + TimePhrases.number(match.group(2)) * factor + match.group(4);
+    }
+
+    boolean recordKey(Metric count) {
+        var caliber = model.caliber(count.defaultCaliber()).orElseThrow();
+        var agg = caliber.aggregation();
+        if (agg == null
+                || agg.fn() != AggFunction.COUNT
+                || !caliber.filters().isEmpty()
+                || !Objects.equals(caliber.timeField(), ds.timeField())) {
+            return false;
+        }
+        var id = ds.field(agg.field()).orElseThrow();
+        if (id.sensitivity() > scope.clearance() || id.calculated()) {
+            return false;
+        }
+        return switch (id.semanticType()) {
+            case IDENTIFIER -> true;
+            case TIME -> id.key().equals(ds.timeField()) && count.name().endsWith("记录数");
+            case DIMENSION ->
+                    id.sensitivity() == 0
+                            && Objects.toString(id.description(), "")
+                                    .matches("(?i)(?:.+编号|.+单号|合同号|流水号|.*批号|.+_id)");
+            default -> false;
+        };
+    }
+
+    boolean matchesObject(Metric count, String object, String unit) {
+        if (object.equals("记录") && unit.equals("条")) {
+            return true;
+        }
+        if (!unit.equals(count.unit())) {
+            return false;
+        }
+        var agg =
+                Objects.requireNonNull(
+                        model.caliber(count.defaultCaliber()).orElseThrow().aggregation());
+        var id = ds.field(agg.field()).orElseThrow();
+        return object.equals(count.name().replaceFirst("(?:数量|数)$", ""))
+                || object.equals("批次") && Objects.toString(id.description(), "").endsWith("批号");
     }
 
     private Extra.@Nullable RowLimit limit(String term, String noun) {
-        var matched = COMPARE.matcher(term);
+        var matched = COMPARE.matcher(numeric(term));
         if (!matched.matches()) {
             return null;
         }
@@ -77,8 +131,8 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
                     case "为", "等于", "是", "=", "正好", "恰好", "正好等于", "恰好等于" -> "eq";
                     case "超过", "大于", "高于" -> "gt";
                     case "低于", "不到", "小于", "少于" -> "lt";
-                    case "以上", "在以上", "大于等于", "不少于", "不低于" -> "gte";
-                    case "以下", "在以下", "小于等于", "不超过", "不高于" -> "lte";
+                    case "以上", "在以上", "达到", "至少", "大于等于", "不少于", "不低于" -> "gte";
+                    case "以下", "在以下", "至多", "小于等于", "不超过", "不高于" -> "lte";
                     default -> "";
                 };
         if (fn.isBlank()) {

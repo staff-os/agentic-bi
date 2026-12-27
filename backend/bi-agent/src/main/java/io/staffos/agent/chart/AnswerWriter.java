@@ -68,7 +68,7 @@ public final class AnswerWriter {
                         .findFirst()
                         .filter(c -> c.name().equals(by))
                         .isPresent()
-                || r.columns().stream().anyMatch(c -> c.name().equals(by) && ratio(c));
+                || ChartAdvisor.asked(r).stream().anyMatch(c -> c.name().equals(by));
     }
 
     private static boolean ratio(OutputColumn c) {
@@ -114,7 +114,9 @@ public final class AnswerWriter {
         boolean lowest = end.lowest();
         OutputColumn change = end.change();
         OutputColumn m = change == null ? asked.get(0) : change;
-        if ((ratio(m) || m.name().equals("per_quantity") && "derived".equals(m.role()))
+        if ((ratio(m)
+                        || ChartAdvisor.differenceRatio(m)
+                        || m.name().equals("per_quantity") && "derived".equals(m.role()))
                 && details.stream().allMatch(row -> row.get(m.name()) == null)) {
             return m.label() + " 无法计算：分母为 0，或者其中一个指标没有数据。";
         }

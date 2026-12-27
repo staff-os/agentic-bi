@@ -21,6 +21,14 @@ final class OutputRequirements {
         }
         var sorted = DatasetPicker.ordered(message, parsed);
         var q = sorted.query();
+        if (io.staffos.agent.nlq.SpokenScope.withinEachGroup(message)
+                && q.derived().stream()
+                        .anyMatch(d -> d.expr().stripLeading().matches("share\\s*[(].*"))) {
+            return clarify(message, "需要按各组内部的总量计算占比，请确认分子条件和每组的分母。");
+        }
+        if (io.staffos.agent.nlq.SpokenScope.lostPairs(message, q)) {
+            return clarify(message, "无法保持两组条件的配对关系，请分别说明每组需要满足哪些条件。");
+        }
         if (GroupingTerms.conflicts(message, q, model)) {
             return clarify(message, "无法确认分组范围，请说明只需要按哪些维度统计。");
         }

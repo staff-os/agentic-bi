@@ -199,6 +199,23 @@ class DatasetChoiceApiTest extends IsolatedApiTestSupport {
         assertThat(body(as(get(MODE), sam))).contains("\"mode\":\"SHADOW\"", "\"asked\":1");
     }
 
+    /** 澄清事件先于选表记录写入。按本次回复的序号等到判断落库，不能等到某个期望结论才停止。 */
+    private void awaitDecision(String session, Map<String, Object> reply)
+            throws InterruptedException {
+        long until = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (System.nanoTime() < until) {
+            if (db.sql("SELECT seq FROM dataset_choice_decision WHERE session_id=? AND seq=?")
+                    .params(session, reply.get("seq"))
+                    .query(Long.class)
+                    .optional()
+                    .isPresent()) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("选表判断未在期限内写入");
+    }
+
     private List<Boolean> agreed() {
         return db.sql(
                         "SELECT agreed FROM dataset_choice_decision WHERE agreed IS NOT NULL ORDER"
@@ -214,19 +231,21 @@ class DatasetChoiceApiTest extends IsolatedApiTestSupport {
         String sam = token("sam");
         String question = "上周线上租赁的押金金额";
         String right = session(sam);
-        assertThat(ask(right, sam, question, "").get("type")).isEqualTo("clarification");
+        var first = ask(right, sam, question, "");
+        assertThat(first.get("type")).isEqualTo("clarification");
+        awaitDecision(right, first);
         // 改问别的问题不算，同一个问题限定数据后才比较，不要求得到回答。
         pinned(right, sam, "本月押金金额", "rent_a_model");
         assertThat(agreed()).isEmpty();
-        pinned(right, sam, question + "？", "rent_b_model");
+        awaitDecision(right, pinned(right, sam, question + "？", "rent_b_model"));
         assertThat(agreed()).containsExactly(true);
         // 已经比较过的不重复计数。
         pinned(right, sam, question, "rent_a_model");
         assertThat(agreed()).containsExactly(true);
 
         String wrong = session(sam);
-        ask(wrong, sam, question, "");
-        pinned(wrong, sam, question, "rent_a_model");
+        awaitDecision(wrong, ask(wrong, sam, question, ""));
+        awaitDecision(wrong, pinned(wrong, sam, question, "rent_a_model"));
         assertThat(agreed()).containsExactly(true, false);
         assertThat(body(as(get(MODE), sam))).contains("\"switched\":0");
     }
