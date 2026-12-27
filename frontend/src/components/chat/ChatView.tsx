@@ -1,3 +1,4 @@
+import { DeleteDialog } from '../ui'
 import type { BusinessCatalog } from '../../lib/business'
 import { Alert, Button } from '@heroui/react'
 import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
@@ -99,6 +100,7 @@ export function ChatView({
   }, [loadModels])
   const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<SavedQuestion | null>(null)
   const [saved, setSaved] = useState<SavedQuestion[]>([])
   const [managing, setManaging] = useState(false)
   const [choices, setChoices] = useState<DataChoice[] | null>(null)
@@ -423,6 +425,16 @@ export function ChatView({
             ))}
           </div>
 
+          {removing && (
+            <DeleteDialog
+              title="删除常用问题"
+              name={removing.question}
+              onClose={() => setRemoving(null)}
+              onConfirm={() => removeSaved(removing.id)}
+            >
+              此问题将从常用列表移除，历史会话会保留。
+            </DeleteDialog>
+          )}
           {saved.length > 0 && (
             <div
               className="saved rounded-xl border border-separator bg-surface p-4 shadow-2xs"
@@ -458,7 +470,8 @@ export function ChatView({
                         type="button"
                         className="link inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-danger hover:bg-danger-soft"
                         aria-label={`删除常用问题「${q.question}」`}
-                        onClick={() => void removeSaved(q.id)}
+                        aria-haspopup="dialog"
+                        onClick={() => setRemoving(q)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>

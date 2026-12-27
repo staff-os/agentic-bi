@@ -11,7 +11,7 @@ import {
   type Routing,
 } from '../../lib/models'
 import { Field } from '../Field'
-import { BiDialog, BiSelect, PageHeader, PageShell } from '../ui'
+import { BiSelect, DeleteDialog, PageHeader, PageShell } from '../ui'
 import { EmbeddingPanel } from './EmbeddingPanel'
 import { ModelForm } from './ModelForm'
 
@@ -243,6 +243,7 @@ export function ModelsView() {
                               variant="ghost"
                               aria-label={'删除' + m.name}
                               isDisabled={busy}
+                              aria-haspopup="dialog"
                               onPress={() => setRemoving(m)}
                             >
                               <Trash2 size={15} />
@@ -281,34 +282,16 @@ export function ModelsView() {
                 />
               )}
               {removing && (
-                <BiDialog
+                <DeleteDialog
                   title="删除模型"
+                  name={removing.name}
                   onClose={() => setRemoving(null)}
-                  footer={
-                    <>
-                      <Button size="sm" variant="secondary" onPress={() => setRemoving(null)}>
-                        取消
-                      </Button>
-                      <Button
-                        size="sm"
-                        onPress={() => {
-                          setRemoving(null)
-                          void run(
-                            () => api.models.remove(data.revision, removing.id),
-                            '模型已删除',
-                          )
-                        }}
-                      >
-                        确认删除
-                      </Button>
-                    </>
+                  onConfirm={() =>
+                    run(() => api.models.remove(data.revision, removing.id), '模型已删除')
                   }
                 >
-                  <p className="text-sm break-all">
-                    确定删除「{removing.name}
-                    」及其调用统计？使用它的默认配置将切换到规则引擎，历史回答保留。
-                  </p>
-                </BiDialog>
+                  调用统计将一并删除，历史回答会保留。使用此模型的默认配置将切换到规则引擎。
+                </DeleteDialog>
               )}
             </>
           )}

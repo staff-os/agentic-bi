@@ -69,7 +69,7 @@ import { arrivalAt, contextOf, type Arrival } from '../../lib/dashboardJump'
 import type { Catalog } from '../../lib/types'
 import { AlertDialog } from '../monitor/AlertDialog'
 import { SubscribeDialog } from '../monitor/SubscribeDialog'
-import { ActionMenu, BiSelect, EmptyState, StatusChip, type MenuAction } from '../ui'
+import { DeleteDialog, ActionMenu, BiSelect, EmptyState, StatusChip, type MenuAction } from '../ui'
 import { FilterBar } from './FilterBar'
 import { FilterDialog } from './FilterDialog'
 import { CanvasHandle } from './CanvasHandle'
@@ -700,6 +700,8 @@ export function DashboardPage({
                 variant="danger-soft"
                 size="sm"
                 className="danger gap-1.5"
+                aria-haspopup="dialog"
+                isDisabled={busy}
                 onPress={() => setConfirmDelete(true)}
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -777,30 +779,15 @@ export function DashboardPage({
       )}
 
       {confirmDelete && (
-        <div
-          className="confirm flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-soft/60 p-4 text-sm"
-          role="alertdialog"
-          aria-label="确认删除看板"
+        <DeleteDialog
+          title="删除看板"
+          alertLabel="确认删除看板"
+          name={view.draft?.title || view.published?.title || id}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={remove}
         >
-          <p className="m-0 text-foreground">
-            删除后看板、其中的组件和版本历史都无法恢复，已共享给团队的看板也会一并消失。确定删除吗？
-          </p>
-          <div className="actions flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" onPress={() => setConfirmDelete(false)}>
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              className="danger"
-              isDisabled={busy}
-              onPress={() => void remove()}
-            >
-              删除看板
-            </Button>
-          </div>
-        </div>
+          看板、组件和版本历史将一并删除，无法恢复。团队成员也将无法访问已共享的看板。
+        </DeleteDialog>
       )}
 
       {editing && draft && (

@@ -1,4 +1,4 @@
-@core
+@core @datasource-connection
 Feature: Connecting a data source
   Data stewards connect databases. The connection is tested before it can be saved, the tables
   are read right after saving, and stewards can browse tables, columns and sample rows.
@@ -93,9 +93,10 @@ Feature: Connecting a data source
 
   Scenario: A source nothing uses can be deleted
     Given I am signed in as "sam"
-    And a data source "待删除" with key "demo_delete" connected to "warehouse"
+    And a data source "示例 · 城市订单" with key "demo_delete" connected to "warehouse"
+    Then I can cancel deleting the data source "示例 · 城市订单"
     When I delete the data source
-    Then the data source list should not show "待删除"
+    Then the data source list should not show "示例 · 城市订单"
 
   Scenario: The built-in warehouse is read-only and shows what reads from it
     Given I am signed in as "sam"
@@ -105,6 +106,16 @@ Feature: Connecting a data source
     And I should not be offered to delete it
     When I open the detail tab "引用"
     Then I should see the datasets that use it
+
+  Scenario: A referenced source leads to its datasets instead of offering confirmation
+    Given I am signed in as "sam"
+    And a data source "订单测试库" with key "demo_in_use" connected to "warehouse"
+    When I open the table "fct_traffic_di"
+    And I start a dataset from this table
+    And I create a draft using this source
+    And I open the "数据源" tab
+    And I open the data source "订单测试库"
+    Then the delete dialog should lead to the referencing draft
 
   Scenario: Sensitive columns are masked in previews
     Given I am signed in as "sam"

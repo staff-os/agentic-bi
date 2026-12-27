@@ -1,3 +1,4 @@
+import { DeleteDialog } from '../ui'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
@@ -145,7 +146,6 @@ export function DatasetEditor({
       await api.datasets.remove(datasetKey)
       return true
     })
-    setConfirmDelete(false)
     if (ok) onBack()
   }
 
@@ -202,6 +202,7 @@ export function DatasetEditor({
                 type="button"
                 className="danger"
                 disabled={busy !== null}
+                aria-haspopup="dialog"
                 onClick={() => setConfirmDelete(true)}
               >
                 删除
@@ -221,25 +222,16 @@ export function DatasetEditor({
         </p>
       )}
       {confirmDelete && (
-        <div role="dialog" aria-label="删除数据集" className="confirm">
-          <p>
-            确定删除数据集「{draft.name}」吗？
-            {view.publishedVersion > 0 &&
-              ' 已发布的指标和维度会从语义层移除；如果有其他数据集或口径在使用它们，删除会被拒绝。'}
-            此操作不可撤销。
-          </p>
-          <button
-            type="button"
-            className="danger"
-            disabled={busy !== null}
-            onClick={() => void remove()}
-          >
-            确认删除
-          </button>
-          <button type="button" onClick={() => setConfirmDelete(false)}>
-            取消
-          </button>
-        </div>
+        <DeleteDialog
+          title="删除数据集"
+          name={view.draft.name}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={remove}
+        >
+          {view.publishedVersion > 0
+            ? '已发布的指标和维度将一并移除，不可撤销。如有其他数据集或口径引用，无法删除。'
+            : '数据集草稿将被删除，不可撤销。'}
+        </DeleteDialog>
       )}
       {notice && (
         <div

@@ -16,7 +16,7 @@ import {
   type MonitorRun,
 } from '../../lib/monitor'
 import type { Catalog } from '../../lib/types'
-import { EmptyState, PageHeader, StatusChip } from '../ui'
+import { DeleteDialog, EmptyState, PageHeader, StatusChip } from '../ui'
 import { ReportSchedules, MonitorMail } from './ReportSchedules'
 import { AlertDialog } from './AlertDialog'
 import { IncidentList } from './IncidentList'
@@ -118,7 +118,6 @@ export function MonitorView({
     act(item, async () => {
       await api.monitor.remove(item.id)
       setItems((all) => (all ?? []).filter((i) => i.id !== item.id))
-      setConfirm(null)
       setNotice({ ok: true, text: `已删除「${item.name}」` })
     })
 
@@ -413,6 +412,8 @@ export function MonitorView({
                                 variant="danger-soft"
                                 size="sm"
                                 className="danger ml-auto gap-1"
+                                isDisabled={busy === i.id}
+                                aria-haspopup="dialog"
                                 onPress={() => setConfirm(i)}
                               >
                                 <Trash2 className="h-3 w-3" aria-hidden="true" />
@@ -420,37 +421,6 @@ export function MonitorView({
                               </Button>
                             )}
                           </div>
-                          {confirm?.id === i.id && (
-                            <div
-                              className="confirm mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/35 bg-danger-soft/60 p-3 text-xs"
-                              role="alertdialog"
-                              aria-label="确认删除"
-                            >
-                              <p className="m-0 text-foreground">
-                                删除「{i.name}」？已发出的消息会保留，运行记录会一并删除。
-                              </p>
-                              <div className="flex items-center gap-1.5">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onPress={() => setConfirm(null)}
-                                >
-                                  取消
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="danger"
-                                  size="sm"
-                                  className="danger"
-                                  isDisabled={busy === i.id}
-                                  onPress={() => void remove(i)}
-                                >
-                                  删除
-                                </Button>
-                              </div>
-                            </div>
-                          )}
                           {runsOf?.id === i.id && (
                             <>
                               <Runs runs={runsOf.runs} />
@@ -466,6 +436,17 @@ export function MonitorView({
             </div>
           )}
         </>
+      )}
+      {confirm && (
+        <DeleteDialog
+          title={confirm.kind === 'ALERT' ? '删除告警' : '删除订阅'}
+          alertLabel="确认删除"
+          name={confirm.name}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => remove(confirm)}
+        >
+          运行记录将一并删除，已发出的消息会保留。
+        </DeleteDialog>
       )}
       {dialog?.kind === 'alert' && catalog && (
         <AlertDialog

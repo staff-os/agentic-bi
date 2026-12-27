@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { embeddingDraft, type EmbeddingView, type EmbeddingDraft } from '../../lib/models'
 import { Field } from '../Field'
-import { BiDialog } from '../ui'
+import { DeleteDialog } from '../ui'
 
 export function EmbeddingPanel() {
   const [saved, setSaved] = useState<EmbeddingView | null>(null)
@@ -79,7 +79,6 @@ export function EmbeddingPanel() {
       setError((e as Error).message)
     } finally {
       setBusy('')
-      setConfirm(false)
     }
   }
   const custom = saved?.source === 'custom'
@@ -266,6 +265,7 @@ export function EmbeddingPanel() {
                   className="ml-auto"
                   variant="ghost"
                   isDisabled={!!busy}
+                  aria-haspopup="dialog"
                   onPress={() => setConfirm(true)}
                 >
                   清除配置
@@ -274,23 +274,16 @@ export function EmbeddingPanel() {
             </div>
           </form>
           {confirm && (
-            <BiDialog
+            <DeleteDialog
               title="清除向量模型配置"
+              name={saved.model || '本租户的向量模型'}
+              action="清除"
               onClose={() => setConfirm(false)}
-              footer={
-                <>
-                  <Button size="sm" variant="secondary" onPress={() => setConfirm(false)}>
-                    取消
-                  </Button>
-                  <Button size="sm" isDisabled={!!busy} onPress={() => void act('reset')}>
-                    确认清除
-                  </Button>
-                </>
-              }
+              onConfirm={() => act('reset')}
             >
-              删除本租户的地址和密钥后，将恢复
+              本租户的地址和密钥将被清除，恢复使用
               {saved.deploymentAvailable ? '部署模型' : '本地文本向量'}。
-            </BiDialog>
+            </DeleteDialog>
           )}
         </>
       )}
