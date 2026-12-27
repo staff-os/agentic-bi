@@ -63,7 +63,10 @@ When('I turn on the daily sync at {string}', async function (this: BiWorld, time
   const box = this.page.getByRole('group', { name: '定时同步' })
   await box.getByLabel('自动同步元数据').check()
   await box.getByLabel('同步时间').fill(time)
-  await box.getByRole('button', { name: '保存' }).click()
+  await this.page
+    .getByRole('dialog', { name: '定时同步' })
+    .getByRole('button', { name: '保存' })
+    .click()
 })
 
 Then('the daily sync should be on at {string}', async function (this: BiWorld, time: string) {
@@ -82,7 +85,10 @@ When(
     await box.getByLabel('同步周期').selectOption('WEEKLY')
     await box.getByLabel('星期').selectOption(day)
     await box.getByLabel('同步时间').fill(time)
-    await box.getByRole('button', { name: '保存' }).click()
+    await this.page
+      .getByRole('dialog', { name: '定时同步' })
+      .getByRole('button', { name: '保存' })
+      .click()
     await expect(box.getByRole('status')).toHaveText(`已开启，每${day} ${time} 同步。`)
     await this.page.getByRole('button', { name: '关闭弹窗' }).click()
     await expect(this.page.getByRole('button', { name: /定时同步/ })).toContainText(time)

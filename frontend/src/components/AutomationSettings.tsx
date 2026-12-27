@@ -333,16 +333,8 @@ function EvaluationDialog({
     <BiDialog
       onClose={onClose}
       title="登记验证成绩"
-      footer={
-        <>
-          <Button type="button" variant="secondary" onPress={onClose}>
-            取消
-          </Button>
-          <Button type="submit" form="bi-evaluation" variant="primary" isDisabled={busy}>
-            {busy ? '正在登记' : '登记'}
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: busy ? '正在登记' : '登记', form: 'bi-evaluation' }}
     >
       <form
         id="bi-evaluation"

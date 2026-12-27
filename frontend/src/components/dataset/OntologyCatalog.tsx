@@ -289,11 +289,12 @@ function DefinitionDetail({
   return (
     <BiDialog
       title="定义详情"
+      busy={busy}
       wide
       onClose={close}
       subtitle={`${KINDS[definition.kind]} · v${definition.revision} · ${STATES[state]} · 创建人 ${draft.author}`}
       footer={
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           {editable && (
             <Button size="sm" variant="outline" isDisabled={busy} onPress={edit}>
               {state === 'PUBLISHED' ? '创建新修订' : '编辑草稿'}

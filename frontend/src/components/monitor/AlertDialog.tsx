@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { useAnswerReuse, type AnswerSource } from '../../lib/useAnswerReuse'
 import { api } from '../../lib/api'
 import {
@@ -43,7 +44,7 @@ export function AlertDialog({
   onSaved: (item: MonitorItemView) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [people, setPeople] = useState<import('../../lib/monitor').Recipient[]>([])
   const [form, setForm] = useState<AlertForm>(initial)
   const [error, setError] = useState<string | null>(null)
@@ -53,10 +54,6 @@ export function AlertDialog({
     { ok: true; trial: Trial } | { ok: false; text: string } | null
   >(null)
   const [adding, setAdding] = useState('')
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
 
   const change = (next: AlertForm) => {
     setForm(next)
@@ -103,7 +100,7 @@ export function AlertDialog({
         ? await api.monitor.update(editing.id, editing.version, form.name.trim(), spec)
         : await api.monitor.create(form.name.trim(), spec, await preview('CREATE_ALERT', spec))
       onSaved(saved)
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -114,14 +111,20 @@ export function AlertDialog({
   const freeDims = dims.filter((d) => !form.where[d.key] && d.key !== form.splitBy)
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog"
-      aria-label={editing ? '编辑告警' : '新建告警'}
+    <BiDialog
+      title={editing ? '编辑告警' : '新建告警'}
+      className="bi-dialog-form monitor-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{
+        error: (tried && problem) || error,
+        label: '保存',
+        form: formId,
+        disabled: independent && !trial?.ok,
+      }}
     >
-      <h3>{editing ? '编辑告警' : '新建告警'}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -392,25 +395,7 @@ export function AlertDialog({
           )}
         </div>
         <p className="muted">每位收件人按自己的数据权限分别判断，只收到自己能看到的取值。</p>
-        {tried && problem && (
-          <p className="error" role="alert">
-            {problem}
-          </p>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy || (independent && !trial?.ok)}>
-            保存
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

@@ -153,11 +153,8 @@ export function OntologySuggestions({
             setSelected(undefined)
             setError('')
           }}
-          footer={
-            <Button size="sm" type="submit" form="adopt-suggestion" isDisabled={busy}>
-              采用为草稿
-            </Button>
-          }
+          busy={busy}
+          action={{ label: '采用为草稿', form: 'adopt-suggestion' }}
         >
           <form
             id="adopt-suggestion"

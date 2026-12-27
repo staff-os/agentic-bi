@@ -207,11 +207,18 @@ function Pin({
       {shown && (
         <BiDialog
           title="添加经营目标进度"
+          busy={busy}
+          action={{
+            label: '加入草稿',
+            form: 'bi-add-goal-progress',
+            disabled: !selected && !title.trim(),
+          }}
           onClose={() => {
             if (!busy) show(false)
           }}
         >
           <form
+            id="bi-add-goal-progress"
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault()
@@ -244,9 +251,6 @@ function Pin({
               组件按查看者权限重新取数，不跟随看板筛选。现行计划随发布更新，整板导出及此组件订阅暂不可用。
             </p>
             {error && <div role="alert">{error}</div>}
-            <Button type="submit" isDisabled={busy || (!selected && !title.trim())}>
-              加入草稿
-            </Button>
           </form>
         </BiDialog>
       )}

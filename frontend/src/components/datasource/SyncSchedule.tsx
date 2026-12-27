@@ -91,7 +91,12 @@ export function SyncSchedule({
         <ChevronRight size={14} />
       </button>
       {open && (
-        <BiDialog title="定时同步" onClose={() => setOpen(false)}>
+        <BiDialog
+          title="定时同步"
+          busy={busy}
+          action={{ label: '保存', disabled: !dirty, onPress: () => void save() }}
+          onClose={() => setOpen(false)}
+        >
           <fieldset className="sync-schedule" disabled={busy}>
             <legend className="visually-hidden">定时同步</legend>
             <div className="bi-choice-group">
@@ -166,14 +171,6 @@ export function SyncSchedule({
                 </label>
               </div>
             )}
-            <button
-              className="primary"
-              type="button"
-              disabled={busy || !dirty}
-              onClick={() => void save()}
-            >
-              保存
-            </button>
             <p className="muted">
               {view.enabled && view.next ? `下次：${formatTime(view.next)}` : '未开启'}
               {view.lastRun &&

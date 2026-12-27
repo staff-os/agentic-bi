@@ -22,7 +22,7 @@ import {
   type MessageKind,
 } from '../../lib/monitor'
 import { AccessPanel } from '../permission/AccessPanel'
-import { BiDialog, BiSelect, EmptyState, PageHeader } from '../ui'
+import { BiSelect, EmptyState, PageHeader } from '../ui'
 
 /** The caller's messages from subscriptions, alerts and the platform. */
 export function InboxView({
@@ -205,9 +205,7 @@ export function InboxView({
       />
 
       {accessGroup !== null && (
-        <BiDialog title="申请部门权限" onClose={() => setAccessGroup(null)}>
-          <AccessPanel preset={accessGroup} />
-        </BiDialog>
+        <AccessPanel preset={accessGroup} onClose={() => setAccessGroup(null)} />
       )}
       {error && (
         <Alert status="danger" role="alert">

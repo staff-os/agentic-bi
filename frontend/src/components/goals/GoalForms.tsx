@@ -51,9 +51,12 @@ export function NewGoal({ choices, close, done }: Actions & { choices: GoalCandi
       title="新建月度目标"
       subtitle="先确定计划范围。新建后可授权录入和复核人员。"
       onClose={close}
+      busy={busy}
+      action={c ? { form: 'bi-new-goal', label: '创建计划' } : undefined}
     >
       {c ? (
         <form
+          id="bi-new-goal"
           className="flex flex-col gap-5"
           onSubmit={(e) => {
             e.preventDefault()
@@ -96,11 +99,6 @@ export function NewGoal({ choices, close, done }: Actions & { choices: GoalCandi
               {error}
             </p>
           )}
-          <div className="flex justify-end">
-            <Button size="sm" type="submit" isDisabled={busy}>
-              创建计划
-            </Button>
-          </div>
         </form>
       ) : (
         <p>没有符合要求的指标。请检查人民币可加金额和组织编码目录。</p>
@@ -139,6 +137,16 @@ export function GrantGoal({
   return (
     <BiDialog
       title="计划授权"
+      busy={busy}
+      action={{
+        label: '保存授权',
+        disabled: !!who.trim(),
+        onPress: () =>
+          void run(JSON.stringify(items), async (key) => {
+            await goals.grant(h.plan, items, key)
+            done(h.plan.planId)
+          }),
+      }}
       subtitle="请使用账号或用户组的稳定标识。授权不会扩大用户已有的数据权限。"
       onClose={close}
       wide
@@ -286,20 +294,6 @@ export function GrantGoal({
             {error}
           </p>
         )}
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            isDisabled={busy || !!who.trim()}
-            onPress={() =>
-              void run(JSON.stringify(items), async (key) => {
-                await goals.grant(h.plan, items, key)
-                done(h.plan.planId)
-              })
-            }
-          >
-            保存授权
-          </Button>
-        </div>
       </div>
     </BiDialog>
   )
@@ -335,11 +329,22 @@ export function ImportGoal({ history: h, close, done }: Actions & { history: Goa
   return (
     <BiDialog
       title="导入目标"
+      busy={busy}
+      action={
+        preview?.valid
+          ? {
+              label: '确认导入草稿',
+              form: 'bi-import-goal',
+              disabled: !reason.trim() || !batch.trim(),
+            }
+          : undefined
+      }
       subtitle={h.plan.month + ' · ' + h.metricName + ' · 人民币元'}
       wide
       onClose={close}
     >
       <form
+        id="bi-import-goal"
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -486,11 +491,6 @@ export function ImportGoal({ history: h, close, done }: Actions & { history: Goa
                 </Field>
               </div>
             </fieldset>
-            <div className="flex justify-end">
-              <Button size="sm" type="submit" isDisabled={busy || !reason.trim() || !batch.trim()}>
-                确认导入草稿
-              </Button>
-            </div>
           </>
         )}
         {error && (

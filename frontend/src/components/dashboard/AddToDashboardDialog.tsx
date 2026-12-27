@@ -1,4 +1,3 @@
-import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
 import { useAnswerReuse, type AnswerSource } from '../../lib/useAnswerReuse'
 import { api } from '../../lib/api'
@@ -90,8 +89,14 @@ export function AddToDashboardDialog({
   }
 
   return (
-    <BiDialog title="添加到看板" onClose={onClose}>
+    <BiDialog
+      title="添加到看板"
+      onClose={onClose}
+      busy={busy}
+      action={{ error, form: 'bi-add-to-dashboard', label: '添加', disabled: boards === null }}
+    >
       <form
+        id="bi-add-to-dashboard"
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -170,27 +175,6 @@ export function AddToDashboardDialog({
         <p className="muted m-0 text-xs leading-relaxed text-muted">
           加入的是这个答案的查询方式，不是当前的数字：看板打开时会按查看者的权限重新计算。
         </p>
-
-        {error && (
-          <p className="error m-0" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            size="sm"
-            className="primary"
-            isDisabled={busy || boards === null}
-          >
-            添加
-          </Button>
-        </div>
       </form>
     </BiDialog>
   )

@@ -31,7 +31,10 @@
 
 - `PageShell`：**全站唯一的标准页面外框容器**（`w-full max-w-[1360px] mx-auto px-6 py-6`，带 `.bi-page-shell` 钩子）。除「问数」对话阅读列外，所有个人空间与企业治理页面必须统一包裹在 `PageShell` 中，禁止各页面自行拼写 `max-w-4xl`/`max-w-6xl`/`max-w-7xl` 或漏写 `w-full`。
 - `BiSelect`：HeroUI 视觉风格的原生 `<select>` 封装，保留键盘交互与 Playwright `.selectOption()` 兼容性。
-- `BiDialog`：基于原生 `<dialog>` + `showModal()` 的现代弹窗外壳（视口居中 `margin: auto`、背景虚化、固定标题栏与底部 `footer` 操作栏、ESC 关闭与焦点管理）。
+- `BiDialog`：统一管理模态、焦点、Esc 和关闭按钮。标题、滚动正文和操作区分别为 `.bi-dialog-head`、`.bi-dialog-body`、`.bi-dialog-footer`。
+  - 新增和编辑的主按钮使用 `action={{ label: "保存", form: formId }}` 关联表单，保留回车和浏览器校验。无需表单时用 `onPress`。通过 `action.error` 展示提交错误，字段提示仍跟随控件。
+  - 需要测试连接、试算或审批等多项操作时使用 `footer`。只读详情可省略底栏。通过 `wide` 展示宽表和对照内容，`fullscreen` 用于全屏图谱，`compact` 用于简短确认。
+  - 提交期间传 `busy`，避免重复提交和意外关闭。嵌套的确认弹窗关闭时，外层详情保持打开。
 - `PageHeader`：统一页面标题区（保留 `.page-head` 语义钩子，支持返回按钮、状态徽标与右侧操作组）。
 - `StatusChip`：基于 HeroUI `Chip` 的语义状态标签（附带 `.badge` 类钩子）。
 - `EmptyState`：统一的空数据展示表面。
@@ -53,9 +56,9 @@
    - **分组边界与留白**：多区块表单通过 `<fieldset>` / `<legend>` 或圆角卡片分区，口径条件等嵌套列表使用独立子区块（`.metric-subblock` 或圆角卡片）与顶部操作行。
    - **单行控件条与操作行分离**：无标签筛选条件/关联键行使用 `.bi-inline-row`（`align-items: center`）；左侧带标签下拉 + 右侧按钮行使用 `.bi-field-action-row`（`align-items: flex-end`）。
    - **控件全覆盖与防溢出**：所有表单容器、内联编辑表格（`table.fields` / `table.values`）及分析工作台（`.field-list` / `.config-zones`）内的 `<input>` / `<select>` / `<textarea>` 必须统一套用 `bi-components.css` 令牌样式并设置 `min-width: 0`。
-   - **原生弹窗正文包裹与字号层级收口**：非 `BiDialog` 的原生 `<dialog>` 在 `<h3>` 后必须以 `<form>` / `.bi-dialog-body` / `.widget-dialog-layout` 包裹正文；所有旧/混合治理详情子页统一以 `14px` 为正文基准（`h2` `20px`、`h3` `15px`、`h4` `13px`、辅助说明 `12px–13px`），错误提示统一复用 `.notice.bad` / `p.error[role='alert']`，`<dl className="props">` 必须用 `<div>` 成对包裹 `<dt>` 与 `<dd>`，防止 Tailwind v4 Preflight 清空边距后造成字号倒挂或元素粘连。
+   - **弹窗与详情字号**：业务组件通过 `BiDialog` 放置内容，所有旧/混合治理详情子页统一以 `14px` 为正文基准（`h2` `20px`、`h3` `15px`、`h4` `13px`、辅助说明 `12px–13px`），错误提示统一复用 `.notice.bad` / `p.error[role='alert']`，`<dl className="props">` 必须用 `<div>` 成对包裹 `<dt>` 与 `<dd>`，防止 Tailwind v4 Preflight 清空边距后造成字号倒挂或元素粘连。
 4. **静态单测 + E2E 运行时双门禁**：
-   - 静态门禁：`frontend/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名、原生 `<dialog>` 正文包裹、`<dl className="props">` 成对包裹，并校验核心表单与子页排版 CSS 规则。
+   - 静态门禁：`frontend/src/lib/formGuardrails.test.ts` 在每次 `npm run test` / `npm run check` 时自动扫描 TSX 禁用类名、绕过 `BiDialog` 的独立弹窗、`<dl className="props">` 成对包裹，并校验核心表单与子页排版 CSS 规则。
    - 运行时门禁：`e2e/features/step-definitions/accessibility.steps.ts` 在每次 WCAG AA 扫描时同步校验 8 项几何不变量：
      - `.bi-page-shell` 宽度等于 `min(parentWidth, 1360px)`（误差 ≤ 8px）；
      - 所有可见 `<table>` 保持 `display: table` 且 `thead` 宽度与表格一致；
@@ -77,6 +80,7 @@
 - 保留既有关键语义类与结构：`.conversation-head`、`.bubble.user`、`.user-message`、`.turn`、`button.session`、`.kpi-value`、`.page-head`、`.db-status`、`.dashboard-page.presenting`、`.lineage`、`.follow-up`、`.conclusion`、`li[data-status]`、`.mono`、`.tag`、`.badge`、`.definition-text`、看板维度筛选 `<details>/<summary>`、`monitor` 操作展开行 `tr.row-actions-line`。
 - 保留全局入口的可访问名称：导航「主导航」、`消息`（`.inbox-button`）、`账户：<姓名>`、分组「外观」、`打开导航`。
 - 保留特定按钮可访问名称：`☆ 收藏` / `★ 已收藏`、`← 看板`、`← 分析`、`@ 选择数据`。
+- `@dialog-layout` 检查长表单在 1440px 和 360px 视口下滚动时的标题和按钮位置、关闭后的焦点、回车提交及取消编辑。
 - 放弃修改、版本恢复、回滚、发布及权限变更等简短确认使用 `ConfirmDialog`。保留操作按钮，关闭后焦点回到发起位置。弹窗内按 Esc 只取消当前操作，保留背后的表单、选中版本和详情。页面刷新或关闭标签页时的未保存提醒由浏览器处理。
 - 删除已保存的对象使用 `DeleteDialog`，保留各入口的 `dialog` 或 `alertdialog` 角色。读屏可获取对象名称和操作后果。初始焦点避开「确认删除」，取消或按 Esc 后回到删除入口。入口在会话菜单内时，焦点回到「⋯」。提交期间禁用重复提交和关闭操作。
 - 会话、常用问题、分析、看板、数据源、数据集、口径草稿、用户组、订阅、告警、报告任务、节假日和模型配置共用这一交互。删除表单条件、调整尚未保存的看板组件等本地编辑操作保留原有交互。

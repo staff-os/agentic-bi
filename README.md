@@ -126,6 +126,8 @@ export BI_LLM_TIMEOUT_SECONDS=25
 
 ## 核心界面预览
 
+新增、编辑和查看详情共用弹窗布局。长表单可以在正文内滚动，标题和保存按钮保持可见。未提交时可按 Esc 关闭。
+
 | AI 多轮问数与趋势洞察 | 自助分析台（跨集兼容性校验 + 自动推荐图表） |
 | :---: | :---: |
 | ![AI 多轮问数与趋势洞察](docs/assets/screenshot-nlq.png) | ![自助分析台](docs/assets/screenshot-analysis.png) |

@@ -401,11 +401,8 @@ function Desk({ catalog, refresh }: { catalog: Catalog; refresh: () => void }) {
         <BiDialog
           title="登记独立复核"
           onClose={() => setReview(false)}
-          footer={
-            <Button size="sm" type="submit" form="review-sample">
-              确认登记
-            </Button>
-          }
+          busy={busy}
+          action={{ label: '确认登记', form: 'review-sample' }}
         >
           <form
             id="review-sample"

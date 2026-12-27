@@ -118,13 +118,14 @@ export default function BusinessDialog({
   return (
     <BiDialog
       title="对象问数"
+      busy={busy}
       wide
       onClose={close}
       subtitle="只显示你能使用的定义。选择明确的指标、时间和分组，确认后再取数。"
       footer={
         <>
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             isDisabled={busy}
             onPress={() => (preview ? reset() : close())}

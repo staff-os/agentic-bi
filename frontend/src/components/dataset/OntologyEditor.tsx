@@ -65,16 +65,8 @@ export function OntologyEditor({
       title={previous ? '编辑定义' : '新建定义'}
       onClose={close}
       subtitle="草稿经校验、提交和另一位管理员审批后才能发布。"
-      footer={
-        <>
-          <Button type="button" variant="outline" size="sm" isDisabled={busy} onPress={close}>
-            取消
-          </Button>
-          <Button type="submit" form="ontology-definition" size="sm" isDisabled={busy}>
-            保存草稿
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: '保存草稿', form: 'ontology-definition' }}
     >
       <form
         id="ontology-definition"

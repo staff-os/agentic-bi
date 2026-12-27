@@ -8,7 +8,7 @@ import {
   type GroupOption,
   type UserGroup,
 } from '../../lib/permissions'
-import { BiSelect } from '../ui'
+import { BiDialog, BiSelect } from '../ui'
 
 const labels = { PENDING: '待审批', APPROVED: '已通过', REJECTED: '已驳回' }
 
@@ -16,11 +16,13 @@ export function AccessPanel({
   groups,
   onChanged,
   preset,
+  onClose,
 }: {
   groups?: UserGroup[]
   onChanged?: () => void
   /** 续期时预选这个用户组 */
   preset?: string
+  onClose?: () => void
 }) {
   const review = !!groups
   const load = useEffectEvent(() => void run())
@@ -61,6 +63,7 @@ export function AccessPanel({
     <div className="bi-access-panel flex flex-col gap-3 text-sm">
       {!review && (
         <form
+          id="bi-request-access"
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
@@ -112,13 +115,6 @@ export function AccessPanel({
               />
             </div>
           </div>
-          <button
-            className="primary w-fit"
-            type="submit"
-            disabled={busy || !group || !reason.trim()}
-          >
-            提交申请
-          </button>
         </form>
       )}
       <div className="bi-inline-row">
@@ -176,7 +172,21 @@ export function AccessPanel({
       })}
     </div>
   )
-  if (!review) return content
+  if (onClose)
+    return (
+      <BiDialog
+        title="申请部门权限"
+        onClose={onClose}
+        busy={busy}
+        action={{
+          label: '提交申请',
+          form: 'bi-request-access',
+          disabled: !group || !reason.trim(),
+        }}
+      >
+        {content}
+      </BiDialog>
+    )
   return (
     <details
       className="my-3 rounded-xl border border-separator bg-surface p-4"

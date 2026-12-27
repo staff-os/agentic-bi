@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { api } from '../../lib/api'
 import {
   attrRows,
@@ -23,7 +24,7 @@ export function GrantDialog({
   onSaved: (u: PermissionUser) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [rows, setRows] = useState<AttrRow[]>(() => {
     const r = attrRows(user.grantAttrs)
     return r.length ? r : [{ name: '', values: '' }]
@@ -32,10 +33,6 @@ export function GrantDialog({
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
   const problem = attrsProblem(rows)
 
   const submit = async () => {
@@ -45,7 +42,7 @@ export function GrantDialog({
     setError(null)
     try {
       onSaved(await api.permissions.saveGrant(user.userId, attrsFromRows(rows), clearance))
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -53,16 +50,20 @@ export function GrantDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog permission-dialog"
-      aria-label="个人授权"
+    <BiDialog
+      title="个人授权"
+      subtitle={`${user.name}（${user.userId}）`}
+      className="bi-dialog-form monitor-dialog permission-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{
+        error: (tried && problem) || error,
+        label: busy ? '保存中…' : '保存',
+        form: formId,
+      }}
     >
-      <h3>
-        个人授权：{user.name}（{user.userId}）
-      </h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -80,20 +81,7 @@ export function GrantDialog({
           <ClearanceSelect id="grant-clearance" value={clearance} onChange={setClearance} />
         </div>
         <p className="muted small">授权只能扩大可见范围；清空所有内容即撤销个人授权。</p>
-        {((tried && problem) || error) && (
-          <p className="error" role="alert">
-            {(tried && problem) || error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? '保存中…' : '保存'}
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

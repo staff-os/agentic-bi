@@ -77,23 +77,12 @@ export function CompositeDialog({
       subtitle="由已有原子指标组合计算，首版口径提交后经另一位管理员评审生效。"
       wide
       onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button
-            type="submit"
-            form="composite-metric-form"
-            variant="primary"
-            size="sm"
-            className="primary"
-            isDisabled={busy !== null}
-          >
-            {busy === 'submit' ? '提交中…' : '提交评审'}
-          </Button>
-        </>
-      }
+      busy={busy !== null}
+      action={{
+        error,
+        label: busy === 'submit' ? '提交中…' : '提交评审',
+        form: 'composite-metric-form',
+      }}
     >
       <form
         id="composite-metric-form"
@@ -294,11 +283,6 @@ export function CompositeDialog({
         )}
 
         <PolicyEditor value={policy} change={setPolicy} />
-        {error && (
-          <p className="error m-0" role="alert">
-            {error}
-          </p>
-        )}
       </form>
     </BiDialog>
   )

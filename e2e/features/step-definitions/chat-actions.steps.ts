@@ -5,7 +5,9 @@ import type { BiWorld } from '../support/world.ts'
 
 const ACTION_TIMEOUT = 20_000
 
-const answer = (w: BiWorld): Locator => w.page.getByRole('region', { name: '回答' }).last()
+// 新一轮已经出现但回答尚未返回时，不能点到上一轮的告警入口。
+const answer = (w: BiWorld): Locator =>
+  w.page.locator('.turn').last().getByRole('region', { name: '回答' }).last()
 const alertDialog = (w: BiWorld): Locator => w.page.getByRole('dialog', { name: '新建告警' })
 const leftOut = (w: BiWorld): Locator =>
   alertDialog(w).getByRole('note', { name: '没有带入的条件' })

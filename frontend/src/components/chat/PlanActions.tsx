@@ -103,21 +103,12 @@ export function PlanActions({
           title="调整分析计划"
           subtitle="保留原问题的指标、时间和筛选条件，在新一轮中分析。"
           onClose={close}
-          footer={
-            <>
-              <Button type="button" size="sm" variant="ghost" onPress={close}>
-                取消
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                isDisabled={disabled || selected.length > 5}
-                onPress={() => void run('apply')}
-              >
-                应用并重新分析
-              </Button>
-            </>
-          }
+          busy={pending}
+          action={{
+            label: '应用并重新分析',
+            disabled: disabled || selected.length > 5,
+            onPress: () => void run('apply'),
+          }}
         >
           <fieldset className="m-0 min-w-0 border-0 p-0">
             <legend className="mb-2 text-sm font-semibold text-foreground">

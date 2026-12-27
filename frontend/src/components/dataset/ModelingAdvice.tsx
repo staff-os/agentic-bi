@@ -175,6 +175,7 @@ export function ModelingAdvice({
         <BiDialog
           wide
           title="自动建模建议"
+          busy={busy}
           subtitle={
             draft.base.table +
             ' · ' +
@@ -187,7 +188,7 @@ export function ModelingAdvice({
               <span className="mr-auto text-xs text-muted">
                 已选 <span className="bi-num">{picked.length}</span> 项
               </span>
-              <Button variant="ghost" size="sm" onPress={close}>
+              <Button variant="secondary" size="sm" onPress={close}>
                 取消
               </Button>
               <Button

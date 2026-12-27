@@ -1,4 +1,3 @@
-import { Button } from '@heroui/react'
 import { useState } from 'react'
 import { api } from '../../lib/api'
 import type { AnalysisLayout, OpenedAnalysis } from '../../lib/analysis'
@@ -55,8 +54,11 @@ export function SaveAnalysisDialog({
       title={copy ? '另存为新的分析' : '保存分析'}
       ariaLabel={copy ? '另存为分析' : '保存分析'}
       onClose={onClose}
+      busy={busy}
+      action={{ error, form: 'bi-save-analysis', label: '保存' }}
     >
       <form
+        id="bi-save-analysis"
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -95,19 +97,6 @@ export function SaveAnalysisDialog({
           />
           <span>共享给本租户（其他人按各自的数据权限看到结果，不能修改）</span>
         </label>
-        {error && (
-          <p className="error m-0" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button type="submit" variant="primary" size="sm" className="primary" isDisabled={busy}>
-            保存
-          </Button>
-        </div>
       </form>
     </BiDialog>
   )

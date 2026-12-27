@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { api } from '../../lib/api'
 import { rangeLabel, type FilterState, type Widget } from '../../lib/dashboard'
 import {
@@ -44,16 +45,12 @@ export function SubscribeDialog({
   onSaved: (item: MonitorItemView) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [people, setPeople] = useState<import('../../lib/monitor').Recipient[]>([])
   const [form, setForm] = useState<SubscriptionForm>(initial)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [tried, setTried] = useState(false)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
 
   const set = (patch: Partial<SubscriptionForm>) => setForm((f) => ({ ...f, ...patch }))
   const problem = subscriptionProblem(form)
@@ -83,7 +80,7 @@ export function SubscribeDialog({
         saved = await api.monitor.create(form.name.trim(), spec)
       }
       onSaved(saved)
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -91,14 +88,16 @@ export function SubscribeDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog"
-      aria-label={editing ? '编辑订阅' : '订阅看板'}
+    <BiDialog
+      title={editing ? '编辑订阅' : `订阅「${title}」`}
+      ariaLabel={editing ? '编辑订阅' : '订阅看板'}
+      className="bi-dialog-form monitor-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{ error: (tried && problem) || error, label: '保存订阅', form: formId }}
     >
-      <h3>{editing ? '编辑订阅' : `订阅「${title}」`}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -264,25 +263,7 @@ export function SubscribeDialog({
         </fieldset>
         <ReadinessFields value={form.readiness} onChange={(readiness) => set({ readiness })} />
         <p className="muted">每位收件人收到的是按自己数据权限计算的数字。</p>
-        {tried && problem && (
-          <p className="error" role="alert">
-            {problem}
-          </p>
-        )}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            保存订阅
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

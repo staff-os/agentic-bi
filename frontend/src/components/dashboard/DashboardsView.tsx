@@ -263,8 +263,14 @@ function CreateDialog({
   const [busy, setBusy] = useState(false)
 
   return (
-    <BiDialog title="新建看板" onClose={onClose}>
+    <BiDialog
+      title="新建看板"
+      onClose={onClose}
+      busy={busy}
+      action={{ error, form: 'bi-new-dashboard', label: '创建' }}
+    >
       <form
+        id="bi-new-dashboard"
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
@@ -305,19 +311,6 @@ function CreateDialog({
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
-        </div>
-        {error && (
-          <p className="error m-0" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="actions flex justify-end gap-2 border-t border-separator pt-4">
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button type="submit" variant="primary" size="sm" className="primary" isDisabled={busy}>
-            创建
-          </Button>
         </div>
       </form>
     </BiDialog>

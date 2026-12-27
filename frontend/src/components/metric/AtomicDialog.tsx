@@ -131,23 +131,13 @@ export function AtomicDialog({
       subtitle="基于已有数据集配置聚合或比率口径，试算后提交另一位管理员评审生效。"
       wide
       onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button
-            type="submit"
-            form="atomic-metric-form"
-            variant="primary"
-            size="sm"
-            className="primary"
-            isDisabled={!ready || busy !== null}
-          >
-            {busy === 'submit' ? '提交中…' : '提交评审'}
-          </Button>
-        </>
-      }
+      busy={busy !== null}
+      action={{
+        error,
+        label: busy === 'submit' ? '提交中…' : '提交评审',
+        disabled: !ready,
+        form: 'atomic-metric-form',
+      }}
     >
       {datasets === null ? (
         <p role="status" className="flex items-center gap-2 py-8 text-sm text-muted">
@@ -541,11 +531,6 @@ export function AtomicDialog({
           )}
 
           <PolicyEditor value={policy} change={setPolicy} />
-          {error && (
-            <p className="error m-0" role="alert">
-              {error}
-            </p>
-          )}
         </form>
       )}
     </BiDialog>

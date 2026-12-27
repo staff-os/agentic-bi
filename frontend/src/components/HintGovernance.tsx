@@ -659,22 +659,8 @@ export function HintGovernance({
           }
           subtitle={'基于 v' + w.version + ' · 保存后先对照新旧效果，不会立即影响问数。'}
           onClose={() => open()}
-          footer={
-            <>
-              <Button size="sm" variant="ghost" onPress={() => open()}>
-                取消
-              </Button>
-              <Button
-                type="submit"
-                form="bi-hint-editor"
-                size="sm"
-                variant="primary"
-                isDisabled={busy}
-              >
-                保存草稿
-              </Button>
-            </>
-          }
+          busy={busy}
+          action={{ label: '保存草稿', form: 'bi-hint-editor' }}
         >
           <Editor
             w={w}

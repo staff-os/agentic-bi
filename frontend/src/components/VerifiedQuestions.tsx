@@ -112,22 +112,12 @@ export function CorrectionDialog({
       subtitle="写出正确的问法并核对试算结果。发布后本租户再问同一句，会直接使用这次的理解，并按提问人自己的权限取数。"
       wide
       onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            isDisabled={busy || !trial || chosen.length === 0}
-            onPress={() => void publish()}
-          >
-            确认并发布
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{
+        label: '确认并发布',
+        disabled: !trial || chosen.length === 0,
+        onPress: () => void publish(),
+      }}
     >
       <div className="flex flex-col gap-4">
         <dl className="props m-0">
@@ -256,22 +246,8 @@ function ReviewDialog({
       subtitle="以下结果按当前口径计算。确认后，本租户再问这句会重新使用它。"
       wide
       onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="ghost" size="sm" onPress={onClose}>
-            取消
-          </Button>
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            isDisabled={busy || !trial}
-            onPress={() => void confirm()}
-          >
-            确认生效
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: '确认生效', disabled: !trial, onPress: () => void confirm() }}
     >
       <div className="flex flex-col gap-4">
         {error && <ErrorNote>{error}</ErrorNote>}

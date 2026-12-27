@@ -453,16 +453,8 @@ function SpecEditor({
       wide
       onClose={close}
       subtitle="控制数必须来自独立报表。两侧均按当前权限读取，无法核实范围时停止对账。"
-      footer={
-        <>
-          <Button size="sm" variant="outline" onPress={close}>
-            取消
-          </Button>
-          <Button size="sm" type="submit" form="new-ledger" isDisabled={!a || !b || busy}>
-            保存口径
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: '保存口径', disabled: !a || !b, form: 'new-ledger' }}
     >
       <form
         id="new-ledger"
