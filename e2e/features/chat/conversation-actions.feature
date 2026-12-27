@@ -103,3 +103,18 @@ Feature: What to do with an answer
     When I press "Escape"
     Then the phone navigation drawer should be closed
     And the conversation should be open with the question "上周华南GMV"
+
+  Scenario: Clear a search and reach messages in a short landscape drawer
+    Given I am signed in as "alice"
+    When I ask "上周华南GMV"
+    Then I should get an answer table with the column "GMV"
+    When I rename the open conversation to "横屏清空后保留当前会话"
+    And I use the landscape phone layout
+    And I open the phone navigation drawer
+    And I search my conversations for "找不到的搜索清空验收"
+    Then no conversation should be found
+    When I click the clear conversation search button
+    Then the empty search should have focus with "横屏清空后保留当前会话" still selected
+    When I scroll to the messages button in the drawer
+    And I open the messages
+    Then the phone navigation drawer should be closed

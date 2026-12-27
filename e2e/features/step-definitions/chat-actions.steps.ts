@@ -2,10 +2,10 @@ import { readFile } from 'node:fs/promises'
 import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { latestAnswer as answer } from './chat.steps.ts'
 
 const ACTION_TIMEOUT = 20_000
 
-const answer = (w: BiWorld): Locator => w.page.getByRole('region', { name: '回答' }).last()
 const alertDialog = (w: BiWorld): Locator => w.page.getByRole('dialog', { name: '新建告警' })
 const leftOut = (w: BiWorld): Locator =>
   alertDialog(w).getByRole('note', { name: '没有带入的条件' })
@@ -168,4 +168,14 @@ When('I open the phone navigation drawer', async function (this: BiWorld) {
 
 Then('the phone navigation drawer should be closed', async function (this: BiWorld) {
   await expect(phoneDrawer(this)).toBeHidden()
+})
+
+When('I use the landscape phone layout', async function (this: BiWorld) {
+  await this.page.setViewportSize({ width: 667, height: 375 })
+})
+
+When('I scroll to the messages button in the drawer', async function (this: BiWorld) {
+  const messages = phoneDrawer(this).getByRole('button', { name: /^消息/ })
+  await messages.scrollIntoViewIfNeeded()
+  await expect(messages).toBeInViewport({ ratio: 1 })
 })

@@ -95,9 +95,16 @@ describe('会话搜索', () => {
     expect(api.searchSessions).not.toHaveBeenCalled()
   })
 
+  it('搜索框为空且输入法刚开始组字时，Esc 不关闭外层抽屉', () => {
+    expect(escape(true).defaultPrevented).toBe(true)
+    expect(input.value).toBe('')
+    expect(escape().defaultPrevented).toBe(false)
+  })
+
   it('输入法组字时保留内容，之后 Esc 先清空再交给抽屉', async () => {
     type('销售')
-    escape(true)
+    // 原生搜索框收到未被阻止的 Esc 会自行清空，jsdom 不执行该默认行为。
+    expect(escape(true).defaultPrevented).toBe(true)
     expect(input.value).toBe('销售')
     expect(escape().defaultPrevented).toBe(true)
     expect(input.value).toBe('')

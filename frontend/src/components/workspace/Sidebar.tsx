@@ -132,11 +132,12 @@ export function Sidebar({
     searchInput.current?.focus()
   }
   const onSearchKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || !searching || e.nativeEvent.isComposing) return
-    // 有内容时先清空，再按一次 Esc 才关闭导航抽屉。
+    const composing = e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229
+    if (e.key !== 'Escape' || (!searching && !composing)) return
+    // 组字时也要阻止搜索框原生清空和导航抽屉关闭。
     e.preventDefault()
     e.stopPropagation()
-    clearSearch()
+    if (!composing) clearSearch()
   }
   useEffect(() => {
     if (!wanted) return
@@ -281,7 +282,11 @@ export function Sidebar({
           })}
         </nav>
       ) : (
-        <>
+        <div
+          className={
+            collapsed ? 'contents' : '-mx-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto px-2.5'
+          }
+        >
           <nav aria-label="我的导航" className="flex w-full flex-col gap-0.5">
             <button
               type="button"
@@ -324,7 +329,7 @@ export function Sidebar({
 
           {!collapsed && (
             <section
-              className="history mt-4 flex min-h-0 flex-1 flex-col border-t border-separator/80 pt-3"
+              className="history mt-4 flex min-h-40 flex-1 flex-col border-t border-separator/80 pt-3"
               aria-label="历史记录"
             >
               <div className="mb-2 flex items-center justify-between px-1">
@@ -436,7 +441,7 @@ export function Sidebar({
               </nav>
             </section>
           )}
-        </>
+        </div>
       )}
 
       <div
