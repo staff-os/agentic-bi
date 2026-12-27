@@ -1,5 +1,4 @@
-# Quality gates for bi-platform (design doc, chapter "工程质量"). One required check,
-# "ci / result", aggregates every lane so branch protection lists a single name.
+# result 汇总工程检查，独立的 bi-codex-review 状态核验代码审查。
 name: ci
 
 on:
@@ -46,6 +45,8 @@ jobs:
           fetch-depth: 0
       - name: Text hygiene (LF and EOF newline)
         run: node scripts/check-text-hygiene.mjs
+      - name: 核对审查门禁的版本和来源校验
+        run: node --test scripts/codex-review.test.mjs
       - name: YAML lint and spelling check
         run: |
           python3 -m venv "$RUNNER_TEMP/lint-venv"
