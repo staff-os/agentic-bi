@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -254,37 +255,33 @@ public class SessionController {
         agent.session(id, scope);
         long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        var output = new StreamOutput(emitter);
         var ordered =
                 new OrderedEvents(
                         Math.max(0, from),
-                        e -> send(emitter, evidence.visible(agent.visibleEvent(e, scope), scope)));
-        AutoCloseable sub = events.subscribe(id, ordered);
-        ScheduledFuture<?> ping =
-                heartbeats.scheduleAtFixedRate(
-                        () -> {
-                            try {
-                                emitter.send(SseEmitter.event().comment("ping"));
-                            } catch (IOException | IllegalStateException ex) {
-                                emitter.complete();
-                            }
-                        },
-                        SSE_HEARTBEAT_SECONDS,
-                        SSE_HEARTBEAT_SECONDS,
-                        TimeUnit.SECONDS);
-        Runnable close =
-                () -> {
-                    ping.cancel(false);
-                    try {
-                        sub.close();
-                    } catch (Exception ignored) {
-                        // listener removal cannot fail in practice
-                    }
-                };
-        emitter.onCompletion(close);
-        emitter.onTimeout(close);
-        emitter.onError(t -> close.run());
-        events.after(id, from).forEach(ordered);
-        return emitter;
+                        e -> output.event(evidence.visible(agent.visibleEvent(e, scope), scope)));
+        try {
+            AutoCloseable sub = events.subscribe(id, ordered);
+            output.onClose(() -> {
+                try {
+                    sub.close();
+                } catch (Exception ex) {
+                    LOG.warn("移除会话事件订阅失败", ex);
+                }
+            });
+            ScheduledFuture<?> ping =
+                    heartbeats.scheduleAtFixedRate(
+                            output::ping,
+                            SSE_HEARTBEAT_SECONDS,
+                            SSE_HEARTBEAT_SECONDS,
+                            TimeUnit.SECONDS);
+            output.onClose(() -> ping.cancel(false));
+            events.after(id, from).forEach(ordered);
+            return emitter;
+        } catch (RuntimeException ex) {
+            output.close();
+            throw ex;
+        }
     }
 
     /** 实时事件可能先于历史回放到达。只推进连续序号，避免新回答跳过用户提问或口径说明。 */
@@ -332,15 +329,48 @@ public class SessionController {
         }
     }
 
-    private static void send(SseEmitter emitter, SessionEvent e) {
-        try {
-            emitter.send(
+    /** 每条连接独立清理。断线可能发生在订阅返回之前，后注册的清理动作也必须执行一次。 */
+    static final class StreamOutput {
+        private final SseEmitter emitter;
+        private final CompletableFuture<Void> closed = new CompletableFuture<>();
+
+        StreamOutput(SseEmitter emitter) {
+            this.emitter = emitter;
+            emitter.onCompletion(this::close);
+            emitter.onTimeout(this::close);
+            emitter.onError(t -> close());
+        }
+
+        void onClose(Runnable cleanup) {
+            closed.thenRun(cleanup);
+        }
+
+        void close() {
+            closed.complete(null);
+        }
+
+        void event(SessionEvent e) {
+            write(
                     SseEmitter.event()
                             .id(String.valueOf(e.seq()))
                             .name(e.type())
                             .data(e, MediaType.APPLICATION_JSON));
-        } catch (IOException | IllegalStateException ex) {
-            emitter.completeWithError(ex);
+        }
+
+        void ping() {
+            write(SseEmitter.event().comment("ping"));
+        }
+
+        private void write(SseEmitter.SseEventBuilder data) {
+            if (closed.isDone()) {
+                return;
+            }
+            try {
+                emitter.send(data);
+            } catch (IOException | IllegalStateException ex) {
+                // 容器负责结束失败的异步请求。再次调用 completeWithError 可能触发非法二次派发。
+                close();
+            }
         }
     }
 }

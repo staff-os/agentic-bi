@@ -108,7 +108,7 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 修改盲测评分、运行脚本或出题模板（`scripts/p4`）时，运行 `python -B -m unittest discover -s scripts/p4` 和 `scripts/p4/tableqa`。数字不对必须记为错误执行，拿不准的记为待复核，不得计为正确。题目、答案和成绩不得入库。见[真实业务盲测](docs/design/business-blind-validation.md)。
 
-大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。
+大模型管理和问数切换回归 ModelApiTest、models.test.ts 及 @models。浏览器测试在回环地址启动临时兼容接口，禁止使用真实供应商密钥或外部模型服务。修改会话事件推送或订阅清理时同时回归 SessionStreamTest、OperationsTest 和 AgentApiTest，核对旧连接中途断开时新连接仍能收到连续事件，实时回答和历史回放一致。
 
 修改业务词义后台时另跑 HintRuntimeTest、HintGovernanceApiTest、ApiContractTest、`@hint-runtime` 和 `@hint-governance`，核对在线切换、版本冲突、跨租户隔离、反馈改评、会话删除及 `tenant-active.md`、`tenant-restored.md`。模式回退只切换租户设置，恢复映射仍须新提案和双人审批。
 

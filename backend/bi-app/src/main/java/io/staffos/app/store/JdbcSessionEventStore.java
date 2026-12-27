@@ -200,13 +200,16 @@ public class JdbcSessionEventStore implements SessionEventStore {
                     feed.clients.add(listener);
                     return feed;
                 });
-        return () ->
-                listeners.computeIfPresent(
-                        sessionId,
-                        (id, feed) -> {
-                            feed.clients.remove(listener);
-                            return feed.clients.isEmpty() ? null : feed;
-                        });
+        return () -> unsubscribe(sessionId, listener);
+    }
+
+    private void unsubscribe(String sessionId, Consumer<SessionEvent> listener) {
+        listeners.computeIfPresent(
+                sessionId,
+                (id, feed) -> {
+                    feed.clients.remove(listener);
+                    return feed.clients.isEmpty() ? null : feed;
+                });
     }
 
     @org.springframework.scheduling.annotation.Scheduled(
@@ -261,7 +264,17 @@ public class JdbcSessionEventStore implements SessionEventStore {
         private void publish(SessionEvent event) {
             cursor = event.seq();
             for (var client : clients) {
-                client.accept(event);
+                try {
+                    client.accept(event);
+                } catch (RuntimeException ex) {
+                    // 事件已持久化，单个订阅者失败不能中断问数或让其他连接漏掉这个序号。
+                    unsubscribe(sessionId, client);
+                    LOG.log(
+                            System.Logger.Level.WARNING,
+                            "已移除异常会话订阅，事件序号 {0}，异常类型 {1}",
+                            event.seq(),
+                            ex.getClass().getSimpleName());
+                }
             }
         }
     }

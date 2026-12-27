@@ -665,6 +665,40 @@ class OperationsTest {
     }
 
     @Test
+    void brokenSubscriberCannotBreakTheNextTurnOrHideItFromOtherTabs() throws Exception {
+        var json = JsonMapper.builder().build();
+        var connected = new JdbcSessionEventStore(jdbc, json, clock);
+        var worker = new JdbcSessionEventStore(jdbc, json, clock);
+        var broken = new java.util.ArrayList<Long>();
+        var live = new java.util.ArrayList<Long>();
+        for (var type : List.of("user_message", "intent", "answer", "turn_done")) {
+            connected.append("sid", type, Map.of());
+        }
+        try (var old =
+                        connected.subscribe(
+                                "sid",
+                                e -> {
+                                    broken.add(e.seq());
+                                    if (e.seq() == 6) {
+                                        throw new IllegalStateException("旧连接的异步请求已结束");
+                                    }
+                                });
+                var current = connected.subscribe("sid", e -> live.add(e.seq()))) {
+            connected.append("sid", "user_message", Map.of("modelId", "rules"));
+            connected.append("sid", "intent", Map.of());
+            connected.append("sid", "answer", Map.of("engine", "规则引擎"));
+            worker.append("sid", "turn_done", Map.of());
+            connected.poll();
+            connected.poll();
+        }
+        assertThat(broken).containsExactly(5L, 6L);
+        assertThat(live).containsExactly(5L, 6L, 7L, 8L);
+        assertThat(connected.after("sid", 4))
+                .extracting(e -> e.seq())
+                .containsExactlyElementsOf(live);
+    }
+
+    @Test
     void liveProgressFollowsTheWorkerAcrossNodes() throws Exception {
         var json = JsonMapper.builder().build();
         var connected = new JdbcSessionEventStore(jdbc, json, clock);
