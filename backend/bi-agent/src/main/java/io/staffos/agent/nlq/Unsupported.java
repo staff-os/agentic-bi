@@ -393,6 +393,9 @@ final class Unsupported {
             return replace(problem + "，请换个说法，或者改为：", a.question(), splits);
         }
         String rest = MetricRequirements.without(a.question(), words);
+        if (rest.matches("(?s).*花了?多少[？?，,。\\s]*$")) {
+            return replace(problem + "。请说明要统计的费用指标。", a.question(), List.of());
+        }
         return questions(problem + "。可以改问：", a, List.of(rest));
     }
 

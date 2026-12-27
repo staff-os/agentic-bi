@@ -99,6 +99,88 @@ final class MetricRequirements {
 
     private record Mention(int start, int end, Metric metric) {}
 
+    private static final Pattern EXPENSE =
+            Pattern.compile("花了?多少([\\p{IsHan}]{2,12})费(?=[，,。？！?!、\\s]|$)");
+    private static final Pattern LINK = Pattern.compile("来自\\s*|带来了?多少\\s*");
+    private static final Pattern NEGATED = Pattern.compile("[不非未没无]\\s*$");
+
+    /** 只在明确询问支出的句式里，把「运输费」绑定到唯一的可查询金额指标「运输花费」或「运输费用」。 */
+    static List<Hit> expenses(
+            String question,
+            List<Hit> hits,
+            SemanticModel model,
+            Scope scope,
+            SemanticSearch search) {
+        Matcher phrase = EXPENSE.matcher(question);
+        if (!phrase.find()) {
+            return hits;
+        }
+        List<Hit> result = new ArrayList<>(hits);
+        do {
+            String shortName = phrase.group(1) + "费";
+            if (hits.stream()
+                    .anyMatch(h ->
+                            shortName.contains(h.matchedText())
+                                    || h.matchedText().contains(shortName))) {
+                continue;
+            }
+            var candidates = new java.util.LinkedHashMap<String, Hit>();
+            for (String suffix : List.of("花费", "费用")) {
+                for (Hit hit : search.search(model, phrase.group(1) + suffix, scope)) {
+                    if (hit.exact() && hit.kind() == SemanticSearch.Kind.METRIC) {
+                        candidates.put(hit.key(), hit);
+                    }
+                }
+            }
+            if (candidates.size() == 1) {
+                Hit match = candidates.values().iterator().next();
+                if (model.metric(match.key()).map(m -> matches(m, Kind.AMOUNT)).orElse(false)) {
+                    result.add(
+                            new Hit(
+                                    match.kind(),
+                                    match.key(),
+                                    match.name(),
+                                    "",
+                                    match.matchedOn(),
+                                    shortName,
+                                    true,
+                                    match.score()));
+                }
+            }
+        } while (phrase.find());
+        return result;
+    }
+
+    /** 只消去紧邻已绑定取值或指标的连接词，保留未识别的主体、排除条件和语气。 */
+    static String connectors(String question, String rest, List<Hit> hits) {
+        Matcher link = LINK.matcher(question);
+        StringBuilder out = new StringBuilder(rest);
+        while (link.find()) {
+            if (NEGATED.matcher(question).region(0, link.start()).find()) {
+                continue;
+            }
+            boolean source = link.group().startsWith("来自");
+            var kind = source ? SemanticSearch.Kind.DIMENSION_VALUE : SemanticSearch.Kind.METRIC;
+            for (var hit : hits) {
+                String word = hit.matchedText();
+                if (hit.kind() != kind
+                        || !question.regionMatches(true, link.end(), word, 0, word.length())) {
+                    continue;
+                }
+                // 「直播团」不能只认出「直播」就丢掉后面的单字。
+                int end = link.end() + word.length();
+                if (!source
+                        || end == rest.length()
+                        || !Character.isLetterOrDigit(rest.charAt(end))
+                        || "的和与及".indexOf(rest.charAt(end)) >= 0) {
+                    Conditions.blank(out, link.start(), link.end());
+                    break;
+                }
+            }
+        }
+        return out.toString();
+    }
+
     /** 同一个指标可能重复出现，目录的返回顺序与句中的顺序也可能不同。 */
     private static List<Mention> mentions(Unsupported.Asked a, SemanticModel model) {
         List<Mention> found = new ArrayList<>();

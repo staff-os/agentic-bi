@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.staffos.agent.chart.AnswerWriter;
 import io.staffos.agent.chart.ChartAdvisor;
+import io.staffos.agent.tool.Fmt;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.QueryParser;
@@ -13,6 +14,34 @@ import org.junit.jupiter.api.Test;
 class ChartAdvisorTest {
     private static final AgentFixture F = new AgentFixture();
     private final Scope alice = DemoModel.steward("alice");
+
+    @Test
+    void rankingDoesNotClaimTheLimitIsTheGroupCount() {
+        var query =
+                new QueryParser()
+                        .parse(
+                                """
+                                {"version":"semq/v1","metrics":["gmv"],"dimensions":["channel"],
+                                 "order_by":[{"field":"gmv","desc":true}],"limit":2}
+                                """);
+        var result = F.queries.execute(query, alice);
+        assertThat(result.truncated()).isTrue();
+        assertThat(new AnswerWriter().write(result, query, F.queries, alice, false))
+                .contains("当前展示的 2 个渠道中，GMV最高")
+                .doesNotContain("共 2 个");
+    }
+
+    @Test
+    void smallPercentagesKeepPrecision() {
+        assertThat(Fmt.number(9.0 / 80000, "percent")).isEqualTo("0.0113%");
+        assertThat(Fmt.number(14.0 / 209000, "percent")).isEqualTo("0.0067%");
+        assertThat(Fmt.number(-0.000197, "percent")).isEqualTo("-0.0197%");
+        assertThat(Fmt.number(0.00000012, "percent")).isEqualTo("0.000012%");
+        assertThat(Fmt.number(1e-10, "percent")).isEqualTo("<0.000001%");
+        assertThat(Fmt.number(-1e-10, "percent")).isEqualTo(">-0.000001%");
+        assertThat(Fmt.number(0, "percent")).isEqualTo("0.00%");
+        assertThat(Fmt.number(0.001, "percent")).isEqualTo("0.10%");
+    }
 
     private QueryResult run(String json) {
         return F.queries.execute(new QueryParser().parse(json), alice);

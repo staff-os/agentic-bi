@@ -168,7 +168,11 @@ function buildKpis(
         items.push({
           label: col.label || col.name,
           value: formatted,
-          sub: result.total ? '汇总值' : `首行 · 共 ${result.rowCount} 行`,
+          sub: result.total
+            ? '汇总值'
+            : result.truncated
+              ? `首行 · 已返回 ${result.rowCount} 行`
+              : `首行 · 共 ${result.rowCount} 行`,
           tone,
         })
       }

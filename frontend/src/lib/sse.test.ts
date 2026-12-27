@@ -47,6 +47,17 @@ describe('formatCell', () => {
     expect(formatCell(null, col('x'))).toBe('—')
     expect(formatCell('华东', col('area'))).toBe('华东')
   })
+  it('区分很接近的小比例，并保留符号和非零边界', () => {
+    const pct = (value: number) => formatCell(value, col('ratio', { format: 'percent' }))
+    expect(pct(9 / 80000)).toBe('0.0113%')
+    expect(pct(14 / 209000)).toBe('0.0067%')
+    expect(pct(-0.000197)).toBe('-0.0197%')
+    expect(pct(0.00000012)).toBe('0.000012%')
+    expect(pct(1e-10)).toBe('<0.000001%')
+    expect(pct(-1e-10)).toBe('>-0.000001%')
+    expect(pct(0)).toBe('0.00%')
+    expect(pct(0.001)).toBe('0.10%')
+  })
   it('labels credibility', () => {
     expect(credibilityLabel('HIGH')).toBe('高')
     expect(credibilityLabel('MEDIUM')).toBe('中')
