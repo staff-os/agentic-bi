@@ -12,7 +12,7 @@ import {
 } from '../../lib/analysis'
 import { shortTime } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
-import { EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
+import { DeleteDialog, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
 import { AnalysisWorkbench } from './AnalysisWorkbench'
 
 interface Open {
@@ -203,33 +203,15 @@ export function AnalysisView({
       )}
 
       {confirm && (
-        <div
-          className="confirm mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-danger/35 bg-danger-soft/60 p-4 text-sm"
-          role="alertdialog"
-          aria-label="确认删除"
+        <DeleteDialog
+          title="删除分析"
+          alertLabel="确认删除"
+          name={confirm.title}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => act(() => api.analysis.remove(confirm.id))}
         >
-          <p className="m-0 text-foreground">
-            删除「{confirm.title}」？删除后不能恢复{confirm.shared && '，其他人也将无法打开'}。
-          </p>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" onPress={() => setConfirm(null)}>
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              size="sm"
-              className="danger"
-              onPress={() => {
-                const id = confirm.id
-                setConfirm(null)
-                void act(() => api.analysis.remove(id))
-              }}
-            >
-              删除
-            </Button>
-          </div>
-        </div>
+          {confirm.shared ? '其他人将无法再打开此分析。删除后不可恢复。' : '删除后不可恢复。'}
+        </DeleteDialog>
       )}
 
       {rows === null && !error && (
@@ -304,6 +286,7 @@ export function AnalysisView({
                           variant="danger-soft"
                           size="sm"
                           className="danger gap-1"
+                          aria-haspopup="dialog"
                           onPress={() => setConfirm(a)}
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />

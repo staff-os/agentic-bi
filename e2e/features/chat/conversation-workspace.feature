@@ -26,6 +26,7 @@ Feature: Conversation workspace
     When I ask again without the limit
     Then I should get an answer table with the column "GMV"
 
+  @delete-confirm
   Scenario: Pin, rename and delete a conversation
     Given I am signed in as "bob"
     When I ask "上周华南GMV"

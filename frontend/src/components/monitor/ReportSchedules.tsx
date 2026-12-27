@@ -22,7 +22,7 @@ import {
 } from '../../lib/reports'
 import type { Catalog } from '../../lib/types'
 import { Field } from '../Field'
-import { BiSelect } from '../ui'
+import { DeleteDialog, BiSelect } from '../ui'
 import { ChannelChoice, RecipientPicker } from './RecipientPicker'
 import { ReportRuns } from './ReportDelivery'
 
@@ -68,7 +68,6 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
       await work()
       setList(await api.schedules.list())
       setReviews(await api.schedules.reviews())
-      setConfirm('')
       setSwitching('')
       if (id) {
         const [runs, mail] = await Promise.all([api.schedules.runs(id), api.schedules.mail(id)])
@@ -496,24 +495,25 @@ export function ReportSchedules({ me, catalog }: { me: string; catalog: Catalog 
             >
               {history?.id === s.id ? '刷新记录' : '投递记录'}
             </Button>
-            <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setConfirm(s.id)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={busy}
+              aria-haspopup="dialog"
+              onPress={() => setConfirm(s.id)}
+            >
               删除
             </Button>
           </div>
           {confirm === s.id && (
-            <div className="flex items-center gap-2">
-              <span>删除「{s.name}」？已入队的消息仍将投递，报告全文会一并删除。</span>
-              <Button
-                size="sm"
-                isDisabled={busy}
-                onPress={() => void act(() => api.schedules.remove(s.id))}
-              >
-                确认删除
-              </Button>
-              <Button size="sm" variant="ghost" onPress={() => setConfirm('')}>
-                取消
-              </Button>
-            </div>
+            <DeleteDialog
+              title="删除报告任务"
+              name={s.name}
+              onClose={() => setConfirm('')}
+              onConfirm={() => act(() => api.schedules.remove(s.id))}
+            >
+              报告全文将一并删除，已入队的消息仍会投递。
+            </DeleteDialog>
           )}
           {history?.id === s.id && (
             <ReportRuns

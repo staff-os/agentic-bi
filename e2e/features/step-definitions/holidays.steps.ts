@@ -58,9 +58,9 @@ When('I remove the holidays of {int}', async function (this: BiWorld, year: numb
   await row(this, year)
     .getByRole('button', { name: `删除 ${year} 年节假日`, exact: true })
     .click()
-  await row(this, year)
-    .getByRole('button', { name: `确认删除 ${year} 年节假日` })
-    .click()
+  const dialog = this.page.getByRole('dialog', { name: '删除节假日安排' })
+  await expect(dialog).toContainText(`${year} 年节假日`)
+  await dialog.getByRole('button', { name: '确认删除' }).click()
   await expect(row(this, year)).toHaveCount(0)
 })
 

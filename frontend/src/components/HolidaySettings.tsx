@@ -5,7 +5,7 @@ import { api } from '../lib/api'
 import { formatTime } from '../lib/datasource'
 import { holidayProblem, holidaySummary, type HolidayView, type HolidayYear } from '../lib/holidays'
 import { Field } from './Field'
-import { BiDialog } from './ui'
+import { BiDialog, DeleteDialog } from './ui'
 
 const EXAMPLE = '2026-10-01~2026-10-07,放假,国庆节\n2026-10-10,上班,国庆节'
 
@@ -109,7 +109,6 @@ export function HolidaySettings() {
     api.holidays.get().then(setView, (e: Error) => setError(e.message))
   }, [])
   const remove = async (year: number) => {
-    setRemoving(null)
     setError(null)
     try {
       setView(await api.holidays.remove(year))
@@ -191,16 +190,11 @@ export function HolidaySettings() {
                         <button
                           type="button"
                           className="link cursor-pointer border-0 bg-transparent p-0 text-xs font-medium text-danger hover:underline"
-                          aria-label={
-                            removing === y.year
-                              ? `确认删除 ${y.year} 年节假日`
-                              : `删除 ${y.year} 年节假日`
-                          }
-                          onClick={() =>
-                            removing === y.year ? void remove(y.year) : setRemoving(y.year)
-                          }
+                          aria-label={`删除 ${y.year} 年节假日`}
+                          aria-haspopup="dialog"
+                          onClick={() => setRemoving(y.year)}
                         >
-                          {removing === y.year ? '确认删除' : '删除'}
+                          删除
                         </button>
                       </span>
                     </td>
@@ -210,6 +204,16 @@ export function HolidaySettings() {
             </tbody>
           </table>
         </div>
+      )}
+      {removing !== null && (
+        <DeleteDialog
+          title="删除节假日安排"
+          name={`${removing} 年节假日`}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => remove(removing)}
+        >
+          重新导入前，无法按该年的节假日和工作日问数。
+        </DeleteDialog>
       )}
       {editing && (
         <Editor

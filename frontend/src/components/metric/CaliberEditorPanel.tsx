@@ -1,3 +1,4 @@
+import { DeleteDialog } from '../ui'
 import { PolicyEditor } from './Governance'
 import type { MetricPolicy } from '../../lib/metrics'
 import { useState } from 'react'
@@ -50,6 +51,7 @@ export function CaliberEditorPanel({
   const [replay, setReplay] = useState<Replay | null>(draft?.replay ?? null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [tried, setTried] = useState(false)
   const [version, setVersion] = useState<number | null>(draft?.version ?? null)
   const [dirty, setDirty] = useState(draft === null)
@@ -345,12 +347,8 @@ export function CaliberEditorPanel({
             type="button"
             className="danger"
             disabled={busy !== null}
-            onClick={() =>
-              void run('delete', async () => {
-                await api.metrics.removeChange(detail.key, version)
-                onChanged(`已删除草稿 v${version}`)
-              })
-            }
+            aria-haspopup="dialog"
+            onClick={() => setConfirmDelete(true)}
           >
             删除草稿
           </button>
@@ -359,6 +357,21 @@ export function CaliberEditorPanel({
           关闭
         </button>
       </div>
+      {confirmDelete && version !== null && !reviewing && (
+        <DeleteDialog
+          title="删除口径草稿"
+          name={`${detail.name} · v${version}`}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() =>
+            run('delete', async () => {
+              await api.metrics.removeChange(detail.key, version)
+              onChanged(`已删除草稿 v${version}`)
+            })
+          }
+        >
+          草稿及未保存的修改将一并删除，不影响已发布的口径。
+        </DeleteDialog>
+      )}
     </section>
   )
 }

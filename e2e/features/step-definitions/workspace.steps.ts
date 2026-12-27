@@ -130,7 +130,13 @@ Then('the history should list {string}', async function (this: BiWorld, title: s
 When('I delete the open conversation', async function (this: BiWorld) {
   const menu = await openMenu(this)
   await menu.getByRole('button', { name: '删除' }).click()
-  await menu.getByRole('button', { name: '确定删除' }).click()
+  const dialog = this.page.getByRole('dialog', { name: '删除会话' })
+  await expect(dialog).toContainText('不可恢复')
+  await this.page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(head(this).getByRole('button', { name: /^会话「.*」的操作$/ })).toBeFocused()
+  await (await openMenu(this)).getByRole('button', { name: '删除' }).click()
+  await dialog.getByRole('button', { name: '确认删除' }).click()
 })
 
 Then('the history should not list {string}', async function (this: BiWorld, title: string) {

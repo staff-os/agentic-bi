@@ -1,3 +1,4 @@
+import { DeleteDialog } from '../ui'
 import { AccessPanel } from './AccessPanel'
 import { departmentTree } from '../../lib/permissions'
 import { useState } from 'react'
@@ -42,7 +43,6 @@ export function PeopleTab({
     setNotice(null)
     try {
       await api.permissions.removeGroup(g.id)
-      setConfirm(null)
       setNotice({ ok: true, text: `已删除用户组「${g.name}」` })
       onChanged()
     } catch (e) {
@@ -134,26 +134,12 @@ export function PeopleTab({
                       type="button"
                       className="link danger"
                       aria-label={`删除用户组 ${g.name}`}
+                      disabled={busy}
+                      aria-haspopup="dialog"
                       onClick={() => setConfirm(g)}
                     >
                       删除
                     </button>
-                    {confirm?.id === g.id && (
-                      <div className="confirm" role="alertdialog" aria-label="确认删除">
-                        <p>删除用户组「{g.name}」？成员会失去该组授予的属性和密级。</p>
-                        <button type="button" onClick={() => setConfirm(null)}>
-                          取消
-                        </button>
-                        <button
-                          type="button"
-                          className="danger"
-                          disabled={busy}
-                          onClick={() => void remove(g)}
-                        >
-                          删除
-                        </button>
-                      </div>
-                    )}
                   </td>
                 </tr>
               ))}
@@ -253,6 +239,17 @@ export function PeopleTab({
         </p>
       </section>
 
+      {confirm && (
+        <DeleteDialog
+          title="删除用户组"
+          alertLabel="确认删除"
+          name={confirm.name}
+          onClose={() => setConfirm(null)}
+          onConfirm={() => remove(confirm)}
+        >
+          成员将失去该组授予的属性和密级。
+        </DeleteDialog>
+      )}
       {dialog?.kind === 'group' && (
         <GroupDialog
           groups={groups}

@@ -162,6 +162,41 @@ Then('the activity log should show {string}', async function (this: BiWorld, act
   ).toBeVisible()
 })
 
+Then(
+  'I can cancel deleting the data source {string}',
+  async function (this: BiWorld, name: string) {
+    const trigger = this.page.getByRole('button', { name: '删除', exact: true })
+    const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
+    await trigger.click()
+    await expect(dialog).toHaveJSProperty('open', true)
+    await expect(dialog).toHaveAccessibleDescription(`${name} 已同步的表结构将一并删除，不可撤销。`)
+    await expect(dialog.getByRole('button', { name: '确认删除' })).not.toBeFocused()
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(trigger).toBeFocused()
+    await trigger.click()
+    await this.page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(trigger).toBeFocused()
+  },
+)
+
+When('I create a draft using this source', async function (this: BiWorld) {
+  const draft = this.page.getByRole('form', { name: '新建数据集' })
+  await draft.getByLabel('名称', { exact: true }).fill('引用测试草稿')
+  await draft.getByLabel('标识', { exact: true }).fill('e2e_source_usage')
+  await draft.getByRole('button', { name: '创建并开始建模' }).click()
+  await expect(this.page.getByRole('heading', { level: 2 })).toContainText('引用测试草稿')
+})
+
+Then('the delete dialog should lead to the referencing draft', async function (this: BiWorld) {
+  await this.page.getByRole('button', { name: '删除', exact: true }).click()
+  const dialog = this.page.getByRole('dialog', { name: '删除数据源' })
+  await expect(dialog).toContainText('1 个数据集')
+  await expect(dialog.getByRole('button', { name: '确认删除' })).toHaveCount(0)
+  await dialog.getByRole('button', { name: '查看引用' }).click()
+  await expect(this.page.getByRole('list', { name: '引用的数据集' })).toContainText('引用测试草稿')
+})
+
 When('I delete the data source', async function (this: BiWorld) {
   await this.page.getByRole('button', { name: '删除', exact: true }).click()
   const dialog = this.page.getByRole('dialog', { name: '删除数据源' })

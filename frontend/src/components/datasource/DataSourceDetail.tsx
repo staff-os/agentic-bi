@@ -1,3 +1,4 @@
+import { Button } from '@heroui/react'
 import { LineageButton } from '../LineageCenter'
 import { ChevronDown, ChevronRight, Database, Eye, Layers, Table2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -31,7 +32,7 @@ import {
 import { HighlightText } from '../dataset/TableTreePicker'
 import { StatusBadge } from './DataSourcesView'
 import { Field } from '../Field'
-import { BiSelect } from '../ui'
+import { BiSelect, DeleteDialog } from '../ui'
 import { FileHistory } from './FileHistory'
 import { FileInput } from './FileInput'
 import { SyncResult } from './SyncResult'
@@ -165,7 +166,6 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
         text: (e as Error).message,
         hint: usages?.length ? `引用方：${usages.join('、')}` : undefined,
       })
-      setConfirmDelete(false)
     } finally {
       setBusy(null)
     }
@@ -239,6 +239,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
                   <button
                     type="button"
                     className="danger"
+                    aria-haspopup="dialog"
                     disabled={busy !== null}
                     onClick={() => setConfirmDelete(true)}
                   >
@@ -251,26 +252,36 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
           {source.builtIn && (
             <p className="note">内置数据源由部署配置管理，只能测试和同步，不能在界面修改或删除。</p>
           )}
-          {confirmDelete && (
-            <div role="dialog" aria-label="删除数据源" className="confirm">
-              <p>
-                确定删除数据源「{source.name}」吗？已同步的表结构会一并删除，此操作不可撤销。
-                {source.usageCount > 0 &&
-                  ` 当前有 ${source.usageCount} 个数据集在使用它，将无法删除。`}
-              </p>
-              <button
-                type="button"
-                className="danger"
-                disabled={busy !== null}
-                onClick={() => void remove()}
+          {confirmDelete &&
+            (source.usageCount > 0 ? (
+              <DeleteDialog
+                title="删除数据源"
+                name={source.name}
+                onClose={() => setConfirmDelete(false)}
+                alternative={
+                  <Button
+                    size="sm"
+                    onPress={() => {
+                      setConfirmDelete(false)
+                      setTab('usage')
+                    }}
+                  >
+                    查看引用
+                  </Button>
+                }
               >
-                确认删除
-              </button>
-              <button type="button" onClick={() => setConfirmDelete(false)}>
-                取消
-              </button>
-            </div>
-          )}
+                仍有 {source.usageCount} 个数据集在使用，请先解除引用。
+              </DeleteDialog>
+            ) : (
+              <DeleteDialog
+                title="删除数据源"
+                name={source.name}
+                onClose={() => setConfirmDelete(false)}
+                onConfirm={remove}
+              >
+                已同步的表结构将一并删除，不可撤销。
+              </DeleteDialog>
+            ))}
           {notice && (
             <div
               role={notice.ok ? 'status' : 'alert'}
