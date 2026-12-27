@@ -38,6 +38,13 @@ public final class Fmt {
     /** 9722078 → 972.21 万; 0.0739 with percent format → 7.39%. */
     public static String number(double v, String format) {
         if ("percent".equals(format)) {
+            double magnitude = Math.abs(v);
+            if (magnitude > 0 && magnitude < 1e-8) {
+                return v < 0 ? ">-0.000001%" : "<0.000001%";
+            }
+            if (magnitude > 0 && magnitude < 0.001) {
+                return String.format(Locale.ROOT, magnitude < 1e-6 ? "%.6f%%" : "%.4f%%", v * 100);
+            }
             return String.format(Locale.ROOT, "%.2f%%", v * 100);
         }
         double a = Math.abs(v);

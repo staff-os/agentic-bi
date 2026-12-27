@@ -493,6 +493,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     private Object recognize(Reading reading, SemanticModel model, Scope scope, Turn turn) {
         String question = reading.asked();
         List<Hit> found = found(reading, model, scope);
+        found = MetricRequirements.expenses(question, found, model, scope, search);
         ParseOutcome.Clarify several = severalMetrics(found, model);
         if (several != null) {
             return several;
@@ -728,6 +729,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             Reading reading,
             SemanticModel model) {
         String left = RecordWords.neutral(rest, metrics, reading.tables(), model);
+        left = MetricRequirements.connectors(question, left, hits);
         return ObjectNouns.qualified(
                 question, ObjectNouns.repeated(question, left, hits, model), hits, model);
     }

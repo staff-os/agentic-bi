@@ -52,9 +52,7 @@ export function ResultTable({
         <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
         <FreshnessNote list={result.freshness} />
         {limitNote && result.truncated && (
-          <span className="bi-num">
-            （仅显示前 {result.rows.length} 行，共 {result.rowCount} 行）
-          </span>
+          <span className="bi-num">（仅显示前 {result.rows.length} 行）</span>
         )}
       </p>
       {limitNote && <QualityNote value={result.quality} />}

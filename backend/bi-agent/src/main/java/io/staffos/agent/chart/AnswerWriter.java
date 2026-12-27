@@ -164,26 +164,25 @@ public final class AnswerWriter {
         boolean time = "time".equals(d.role());
         // 完整结果可能已被淘汰或截断，这时只能说明看到的部分。
         boolean partly = r.truncated() || r.rowCount() > details.size();
+        String count =
+                (r.truncated() ? "当前展示 " + details.size() : "共 " + r.rowCount()) + " 个" + d.label();
         if (time && !end.periods()) {
             Map<String, Object> last = details.getLast();
             return String.format(
-                    partly ? "共 %d 个%s，当前只展示到 %s，这一期%s %s。" : "共 %d 个%s，最近一期（%s）%s %s。",
-                    r.rowCount(),
-                    d.label(),
+                    partly ? "%s，当前只展示到 %s，这一期%s %s。" : "%s，最近一期（%s）%s %s。",
+                    count,
                     last.get(d.name()),
                     m.label(),
                     value(last.get(m.name()), m));
         }
         var peak = end(details, m, end.lowest());
         if (peak.isEmpty()) {
-            return String.format("共 %d 个%s，%s没有可比较的数值。", r.rowCount(), d.label(), m.label());
+            return count + "，" + m.label() + "没有可比较的数值。";
         }
         Map<String, Object> best = peak.get();
         return String.format(
-                        "共 %d 个%s，%s%s%s的是「%s」（%s）。",
-                        r.rowCount(),
-                        d.label(),
-                        partly ? "当前展示的 " + details.size() + " 个中" : "",
+                        "%s，%s%s的是「%s」（%s）。",
+                        partly ? "当前展示的 " + details.size() + " 个" + d.label() + "中" : count,
                         m.label(),
                         end.lowest() ? "最低" : "最高",
                         java.util.Objects.toString(best.get(d.name()), "未分类"),

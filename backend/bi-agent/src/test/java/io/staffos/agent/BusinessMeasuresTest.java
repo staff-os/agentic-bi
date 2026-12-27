@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import io.staffos.agent.nlq.LlmQuestionParser;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.SpokenQuery;
 import io.staffos.common.BiException;
@@ -85,6 +86,61 @@ class BusinessMeasuresTest {
     private static ParseOutcome.Understood parse(String text) {
         return SpokenQuery.read(
                 text, MODEL, MODEL.dataset("ds_trade").orElseThrow(), USER, F.queries);
+    }
+
+    @Test
+    void linksOnlyBoundValuesAndAmounts() {
+        var b = MODEL.toBuilder();
+        add(b, "freight", "运输花费", "元", "refund_amount", AggFunction.SUM);
+        var m = b.build();
+        var parsed = F.rules.parse("这个月各渠道分别带来了多少检验箱数，花了多少运输费？", m, USER);
+        assertThat(parsed).isInstanceOf(ParseOutcome.Understood.class);
+        var result = ((ParseOutcome.Understood) parsed).frame();
+        assertThat(result.metrics()).containsExactlyInAnyOrder("tested", "freight");
+        assertThat(result.dimensions()).containsExactly("channel");
+        assertThat(result.range()).isEqualTo("this_month");
+        var filter = F.rules.parse("上周华东大区来自直播间的检验箱数和合格箱数分别是多少？", m, USER);
+        assertThat(filter).isInstanceOf(ParseOutcome.Understood.class);
+        assertThat(((ParseOutcome.Understood) filter).frame().filters())
+                .containsEntry("area", List.of("华东"))
+                .containsEntry("channel", List.of("直播"));
+        for (String text :
+                List.of(
+                        "上周来自不存在渠道的检验箱数",
+                        "上周不来自直播的检验箱数",
+                        "上周来自直播团的检验箱数",
+                        "上周各渠道不带来多少检验箱数",
+                        "上周各渠道带来了多少新增检验箱数",
+                        "上周各渠道检验箱数，花了多少未知费？")) {
+            assertThat(F.rules.parse(text, m, USER))
+                    .as(text)
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+        }
+        add(b, "other", "运输费用", "元", "refund_amount", AggFunction.SUM);
+        var ambiguous = F.rules.parse("各渠道检验箱数，花了多少运输费？", b.build(), USER);
+        assertThat(ambiguous).isInstanceOf(ParseOutcome.Clarify.class);
+        assertThat(((ParseOutcome.Clarify) ambiguous).options()).isEmpty();
+    }
+
+    @Test
+    void modelCannotDropTheSourceOrTheSecondMeasure() {
+        var b = MODEL.toBuilder();
+        add(b, "promo", "推广费用", "元", "refund_amount", AggFunction.SUM);
+        var m = b.build();
+        var llm =
+                new LlmQuestionParser(
+                        (system, text) ->
+                                """
+                                {"version":"semq/v1","metrics":["tested"],"time":{"range":"last_week"}}
+                                """,
+                        F.queries,
+                        F.rules);
+        var filtered = (ParseOutcome.Understood) llm.parse("上周来自直播的检验箱数", m, USER);
+        assertThat(filtered.source()).isEqualTo("rule");
+        assertThat(filtered.frame().filters()).containsEntry("channel", List.of("直播"));
+        var both = (ParseOutcome.Understood) llm.parse("上周检验箱数，花了多少推广费？", m, USER);
+        assertThat(both.source()).isEqualTo("rule");
+        assertThat(both.frame().metrics()).containsExactlyInAnyOrder("tested", "promo");
     }
 
     @Test
