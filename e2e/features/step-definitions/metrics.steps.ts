@@ -127,8 +127,14 @@ When(
   async function (this: BiWorld, reason: string) {
     await this.page.getByRole('button', { name: /^回滚到 v/ }).click()
     const box = this.page.getByRole('dialog', { name: '回滚口径' })
-    await box.getByLabel('回滚原因（必填）').fill(reason)
-    await box.getByRole('button', { name: '确认回滚' }).click()
+    await expect(box).toContainText(/v\d+ → v\d+/)
+    const field = box.getByLabel('回滚原因（必填）')
+    const confirm = box.getByRole('button', { name: '确认回滚' })
+    await field.fill('   ')
+    await expect(confirm).toBeDisabled()
+    await field.fill(reason)
+    await box.screenshot({ path: 'cucumber-report/rollback.png' })
+    await confirm.click()
   },
 )
 

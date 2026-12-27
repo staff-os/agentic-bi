@@ -18,7 +18,7 @@ import {
   type GoalVersion,
   type VisibleGoal,
 } from '../../lib/goals'
-import { PageShell, PageHeader, BiSelect } from '../ui'
+import { ConfirmDialog, PageShell, PageHeader, BiSelect } from '../ui'
 import { Field } from '../Field'
 import { GoalProgressPanel } from './GoalProgressPanel'
 import { NewGoal, GrantGoal, ImportGoal, goalProblem, useGoalAction } from './GoalForms'
@@ -509,61 +509,75 @@ function VersionPanel({
       {v.state === 'SUBMITTED' && user === v.creator && (
         <p className="mb-2 text-xs text-muted">请由另一位复核人员审核。</p>
       )}
-      {enabled && !confirm && (
+      {enabled && (
         <div className="flex flex-wrap gap-2">
           {available.map((cmd) => (
-            <Button key={cmd} size="sm" variant="outline" onPress={() => ask(cmd)}>
+            <Button
+              key={cmd}
+              size="sm"
+              variant="outline"
+              aria-haspopup="dialog"
+              onPress={() => ask(cmd)}
+            >
               {verbs[cmd]}
               <ArrowRight aria-hidden size={13} />
             </Button>
           ))}
           {copy && (
-            <Button size="sm" variant="outline" onPress={() => ask(copy)}>
+            <Button size="sm" variant="outline" aria-haspopup="dialog" onPress={() => ask(copy)}>
               {copy === 'SET' ? '恢复为新草稿' : '发起撤销'}
             </Button>
           )}
         </div>
       )}
       {confirm && (
-        <div className="mt-3 flex flex-col gap-3 rounded-lg bg-surface-secondary p-4">
-          <div>
-            {selected} · V{v.revision}。
-            {restoring
-              ? '将生成新草稿，需要再次审核发布。'
+        <ConfirmDialog
+          title={selected}
+          name={`${h.metricName} · ${p.month} · V${v.revision}`}
+          description={
+            restoring
+              ? '将生成新草稿，需要再次审核发布，当前生效版本不变。'
               : confirm === 'publish'
                 ? '发布将立即生效，历史版本保持不变。'
-                : '请核对当前修订和金额。'}
-          </div>
+                : '请核对当前修订和金额。'
+          }
+          action="确认操作"
+          danger={confirm === 'cancel' || confirm === 'WITHDRAW' || confirm === 'reject'}
+          busy={busy}
+          disabled={!enabled || (restoring && !reason.trim())}
+          onClose={() => {
+            ask(undefined)
+            explain('')
+          }}
+          onConfirm={() =>
+            void run(confirm + ':' + reason, async (key) => {
+              if (confirm === 'SET' || confirm === 'WITHDRAW')
+                await goals.copy(p, v, confirm, reason, key)
+              else await goals.transition(p, v, confirm, key)
+              ask(undefined)
+              done(p.planId)
+            })
+          }
+        >
           {restoring && (
             <Field label="操作理由">
-              {(id) => <input id={id} value={reason} onChange={(e) => explain(e.target.value)} />}
+              {(id) => (
+                <input
+                  id={id}
+                  required
+                  disabled={busy}
+                  value={reason}
+                  onChange={(e) => explain(e.target.value)}
+                />
+              )}
             </Field>
           )}
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              isDisabled={busy || !enabled || (restoring && !reason.trim())}
-              onPress={() =>
-                void run(confirm + ':' + reason, async (key) => {
-                  if (confirm === 'SET' || confirm === 'WITHDRAW')
-                    await goals.copy(p, v, confirm, reason, key)
-                  else await goals.transition(p, v, confirm, key)
-                  done(p.planId)
-                })
-              }
-            >
-              确认操作
-            </Button>
-            <Button size="sm" variant="outline" isDisabled={busy} onPress={() => ask(undefined)}>
-              返回
-            </Button>
-          </div>
           {error && (
-            <p role="alert" className="notice bad">
+            <p role="alert" className="text-danger">
               {error}
             </p>
           )}
-        </div>
+        </ConfirmDialog>
       )}
     </div>
   )

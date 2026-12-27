@@ -13,6 +13,7 @@ Feature: Metric management and caliber changes
     And the version "v1" should be "已停用"
     And I should not be offered to change the caliber
 
+  @action-confirm
   Scenario: A steward's change goes live after an admin approves it, and can be rolled back
     Given I am signed in as "sam"
     When I open the "指标目录" tab

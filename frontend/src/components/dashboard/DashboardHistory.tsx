@@ -16,7 +16,7 @@ import {
 import { withDrill } from '../../lib/dashboardView'
 import { formatTime } from '../../lib/datasource'
 import type { Catalog } from '../../lib/types'
-import { EmptyState, StatusChip } from '../ui'
+import { ConfirmDialog, EmptyState, StatusChip } from '../ui'
 import { FilterBar } from './FilterBar'
 import { WidgetCard } from './WidgetCard'
 
@@ -166,12 +166,13 @@ export function DashboardHistory({
                     {shown.content.title}
                   </h3>
                   <StatusChip color="default">第 {shown.number} 版</StatusChip>
-                  {restorable && !confirming && (
+                  {restorable && (
                     <Button
                       type="button"
                       variant="primary"
                       size="sm"
                       className="primary ml-auto gap-1.5"
+                      aria-haspopup="dialog"
                       onPress={() => setConfirming(true)}
                     >
                       <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -182,38 +183,31 @@ export function DashboardHistory({
                 {shown.content.description && (
                   <p className="m-0 text-sm text-muted">{shown.content.description}</p>
                 )}
-                {confirming && (
-                  <div
-                    className="confirm flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-secondary p-4 text-sm"
-                    role="alertdialog"
-                    aria-label="确认恢复版本"
-                  >
-                    <p className="m-0 text-foreground">
-                      把第 {shown.number} 版写入草稿？
-                      {view.status === 'CHANGED' && '当前草稿中还没发布的修改会被覆盖，无法找回。'}
-                      其他人看到的内容不变，发布后才会生效。
-                    </p>
-                    <div className="actions flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onPress={() => setConfirming(false)}
-                      >
-                        取消
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        className="primary"
-                        isDisabled={busy}
-                        onPress={() => void restore(shown)}
-                      >
-                        写入草稿
-                      </Button>
-                    </div>
-                  </div>
+                {confirming && restorable && (
+                  <ConfirmDialog
+                    title="恢复看板版本"
+                    alertLabel="确认恢复版本"
+                    name={`${shown.content.title} · 第 ${shown.number} 版`}
+                    description={
+                      <>
+                        {view.status === 'CHANGED'
+                          ? '恢复将覆盖草稿中未发布的修改，无法找回。'
+                          : '此版本将写入草稿。'}
+                        <br />
+                        其他人看到的内容不变，发布后才会生效。
+                        {shown.problems.length > 0 && (
+                          <>
+                            <br />有 {shown.problems.length} 处内容需要修正后才能发布。
+                          </>
+                        )}
+                      </>
+                    }
+                    action="写入草稿"
+                    danger={view.status === 'CHANGED'}
+                    busy={busy}
+                    onClose={() => setConfirming(false)}
+                    onConfirm={() => void restore(shown)}
+                  />
                 )}
                 {shown.problems.length > 0 && (
                   <div className="warning m-0" role="note" aria-label="不能直接发布的内容">

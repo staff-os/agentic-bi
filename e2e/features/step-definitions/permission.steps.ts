@@ -180,6 +180,27 @@ When('I turn on the dataset row permissions', async function (this: BiWorld) {
   await this.page.getByLabel('开启数据集行权限').check()
 })
 
+Then(
+  'the permission editor should keep changes until I confirm discarding them',
+  async function (this: BiWorld) {
+    const page = this.page
+    const enabled = page.getByLabel('开启数据集行权限')
+    const dialog = page.getByRole('dialog', { name: '放弃修改' })
+    for (const name of ['← 数据集权限', '权限预览', '放弃修改']) {
+      const trigger = page.getByRole('button', { name, exact: true })
+      await trigger.click()
+      await expect(dialog).toContainText('交易渠道日汇总')
+      await dialog.getByRole('button', { name: '取消' }).click()
+      await expect(trigger).toBeFocused()
+      await expect(enabled).toBeChecked()
+    }
+    await page.getByRole('button', { name: '放弃修改' }).click()
+    await dialog.getByRole('button', { name: '确认放弃' }).click()
+    await expect(enabled).not.toBeChecked()
+    await expect(page.getByRole('button', { name: '放弃修改' })).toBeDisabled()
+  },
+)
+
 When('I show everyone all rows unless a rule applies', async function (this: BiWorld) {
   await this.page.getByLabel('看到全部数据，仍受限制规则约束').check()
 })

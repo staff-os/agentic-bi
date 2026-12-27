@@ -239,37 +239,3 @@ export function IssuedPasswordDialog({
     </BiDialog>
   )
 }
-
-/** Asks before something that ends the user's sessions. */
-export function ConfirmDialog({
-  title,
-  text,
-  action,
-  onClose,
-  onConfirm,
-}: {
-  title: string
-  text: string
-  action: string
-  onClose: () => void
-  onConfirm: () => void
-}) {
-  return (
-    <BiDialog
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" variant="secondary" onPress={onClose}>
-            取消
-          </Button>
-          <Button size="sm" onPress={onConfirm}>
-            {action}
-          </Button>
-        </>
-      }
-    >
-      <p className="m-0 text-sm">{text}</p>
-    </BiDialog>
-  )
-}

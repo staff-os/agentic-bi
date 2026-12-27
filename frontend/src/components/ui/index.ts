@@ -1,6 +1,7 @@
 export { ActionMenu, type ActionMenuProps, type MenuAction } from './ActionMenu'
 export { BiDialog, type BiDialogProps } from './BiDialog'
 export { BiSelect, type BiSelectProps } from './BiSelect'
+export { ConfirmDialog } from './ConfirmDialog'
 export { DeleteDialog } from './DeleteDialog'
 export { EmptyState, type EmptyStateProps } from './EmptyState'
 export { PageHeader, type PageHeaderProps } from './PageHeader'

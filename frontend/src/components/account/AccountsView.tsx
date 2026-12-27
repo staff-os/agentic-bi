@@ -12,8 +12,8 @@ import {
 import { api } from '../../lib/api'
 import { shortTime } from '../../lib/conversation'
 import { clearanceLabel } from '../../lib/permissions'
-import { PageHeader, PageShell, StatusChip } from '../ui'
-import { AccountForm, ConfirmDialog, IssuedPasswordDialog } from './AccountDialogs'
+import { ConfirmDialog, PageHeader, PageShell, StatusChip } from '../ui'
+import { AccountForm, IssuedPasswordDialog } from './AccountDialogs'
 
 const STATE: Record<AccountState, [string, 'default' | 'warning' | 'danger']> = {
   active: ['正常', 'default'],
@@ -197,34 +197,29 @@ export function AccountsView({ roles }: { roles: string[] }) {
           onSave={(username, draft) => save(username, draft, dialog.account !== null)}
         />
       )}
-      {dialog?.kind === 'disable' && (
+      {(dialog?.kind === 'disable' || dialog?.kind === 'reset') && (
         <ConfirmDialog
-          title="停用账号"
-          text={`停用后「${dialog.account.displayName}」会立即退出登录，其订阅、告警和定时报告也会停止运行。账号的内容会保留，可随时重新启用。`}
-          action="确认停用"
-          onClose={() => setDialog(null)}
-          onConfirm={() => {
-            setDialog(null)
-            void run(
-              () => api.accounts.enable(dialog.account.username, false),
-              `已停用「${dialog.account.displayName}」`,
-            )
-          }}
-        />
-      )}
-      {dialog?.kind === 'reset' && (
-        <ConfirmDialog
-          title="重置密码"
-          text={`将为「${dialog.account.displayName}」生成新的临时密码，原密码和现有登录立即失效。`}
-          action="确认重置"
+          title={dialog.kind === 'disable' ? '停用账号' : '重置密码'}
+          name={`${dialog.account.displayName} · ${dialog.account.username}`}
+          description={
+            dialog.kind === 'disable'
+              ? '该账号会立即退出登录，订阅、告警和定时报告将停止运行。账号内容会保留，之后可重新启用。'
+              : '将生成新的临时密码，原密码和现有登录立即失效。'
+          }
+          action={dialog.kind === 'disable' ? '确认停用' : '确认重置'}
+          danger
+          busy={busy}
           onClose={() => setDialog(null)}
           onConfirm={() => {
             const { username, displayName } = dialog.account
-            setDialog(null)
+            const disable = dialog.kind === 'disable'
             void run(
-              () => issue(api.accounts.resetPassword(username)),
-              `已重置「${displayName}」的密码`,
-            )
+              () =>
+                disable
+                  ? api.accounts.enable(username, false)
+                  : issue(api.accounts.resetPassword(username)),
+              disable ? `已停用「${displayName}」` : `已重置「${displayName}」的密码`,
+            ).then(() => setDialog((current) => (current === dialog ? null : current)))
           }}
         />
       )}

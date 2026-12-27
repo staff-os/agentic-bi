@@ -104,6 +104,9 @@ When('I approve the card {string}', async function (this: BiWorld, title: string
 When('I roll back the card {string}', async function (this: BiWorld, title: string) {
   const card = this.page.getByRole('listitem', { name: title }).first()
   await card.getByRole('button', { name: '回滚' }).click()
+  const dialog = this.page.getByRole('dialog', { name: '回滚口径' })
+  await expect(dialog).toContainText(title)
+  await dialog.getByRole('button', { name: '确认回滚' }).click()
 })
 
 Then(

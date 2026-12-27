@@ -261,6 +261,12 @@ When(
     await verifyForm(page, theme, '新建报告')
     await page.getByRole('button', { name: '保存报告' }).click()
     await expect(reportRow(this, name)).toContainText('企业微信、钉钉、飞书')
+    const switchAccess = reportRow(this, name).getByRole('button', { name: '改为按收件人权限生成' })
+    await switchAccess.click()
+    const dialog = page.getByRole('dialog', { name: '改为按收件人权限生成' })
+    await expect(dialog).toContainText('切换后无法改回')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await expect(switchAccess).toBeFocused()
   },
 )
 

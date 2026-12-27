@@ -23,7 +23,7 @@ import { choiceSummary, type ChoiceCounts } from '../lib/datasetChoice'
 import { formatTime } from '../lib/datasource'
 import { modes } from '../lib/hints'
 import { Field } from './Field'
-import { BiDialog, BiSelect } from './ui'
+import { BiDialog, BiSelect, ConfirmDialog } from './ui'
 
 /** 自动化能力的启用条件和当前状态。达标后仍由管理员确认启用。 */
 export function AutomationSettings({
@@ -251,32 +251,30 @@ function CapabilityCard({
           <Button variant="secondary" size="sm" isDisabled={busy} onPress={onRecord}>
             登记验证成绩
           </Button>
-          {resetting ? (
-            <>
-              <span className="text-xs text-foreground">
-                之前的成绩和观察记录不再计入{state === 'ENABLED' ? '，并回到观察状态' : ''}。
-              </span>
-              <Button
-                variant="danger-soft"
-                size="sm"
-                isDisabled={busy}
-                onPress={() => void send({ revision, revalidate: true, acknowledged: false })}
-              >
-                确认重新验证
-              </Button>
-              <Button variant="secondary" size="sm" onPress={() => setResetting(false)}>
-                取消
-              </Button>
-            </>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled={busy}
-              onPress={() => setResetting(true)}
-            >
-              标记需要重新验证
-            </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            isDisabled={busy}
+            aria-haspopup="dialog"
+            onPress={() => setResetting(true)}
+          >
+            标记需要重新验证
+          </Button>
+          {resetting && (
+            <ConfirmDialog
+              title="标记为需要重新验证"
+              name={CAPABILITY[key].name}
+              description={
+                state === 'ENABLED'
+                  ? '之前的成绩和观察记录不再计入，当前能力将回到观察状态。'
+                  : '之前的成绩和观察记录将不再计入启用条件。'
+              }
+              action="确认重新验证"
+              danger
+              busy={busy}
+              onClose={() => setResetting(false)}
+              onConfirm={() => void send({ revision, revalidate: true, acknowledged: false })}
+            />
           )}
         </div>
       )}

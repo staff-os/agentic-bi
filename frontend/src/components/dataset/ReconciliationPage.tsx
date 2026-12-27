@@ -15,7 +15,7 @@ import {
   type SourceMetric,
 } from '../../lib/reconciliation'
 import { Field } from '../Field'
-import { BiSelect, BiDialog, PageHeader } from '../ui'
+import { ConfirmDialog, BiSelect, BiDialog, PageHeader } from '../ui'
 
 const book = api.reconciliation
 const rounding = { HALF_UP: '四舍五入', HALF_EVEN: '四舍六入五成双', DOWN: '向零截断' }
@@ -290,14 +290,20 @@ export default function ReconciliationPage({ user, back }: { user: string; back:
             />
           )}
           {panel?.action === 'freeze' && (
-            <BiDialog
+            <ConfirmDialog
               title="核验并冻结"
-              onClose={close}
-              footer={
-                <Button type="submit" form="freeze-ledger" size="sm" isDisabled={busy}>
-                  确认冻结
-                </Button>
+              name={`${panel.spec.definition.period} · ${name(panel.spec.definition.metric)} 对照 ${name(panel.spec.definition.controlMetric)} · ${panel.spec.definition.batch}`}
+              description={
+                <>
+                  分组 {panel.spec.definition.groupKey ?? '仅总计'} /{' '}
+                  {panel.spec.definition.controlKey ?? '仅总计'} · {panel.spec.definition.unit} ·{' '}
+                  {rounding[panel.spec.definition.rounding]}保留 {panel.spec.definition.scale} 位
+                </>
               }
+              onClose={close}
+              busy={busy}
+              action="确认冻结"
+              form="freeze-ledger"
             >
               <form
                 id="freeze-ledger"
@@ -311,15 +317,6 @@ export default function ReconciliationPage({ user, back }: { user: string; back:
                   }, '已冻结，核对人可以执行。')
                 }}
               >
-                <p>
-                  {panel.spec.definition.period} · {name(panel.spec.definition.metric)} 对照{' '}
-                  {name(panel.spec.definition.controlMetric)} · {panel.spec.definition.batch}
-                </p>
-                <p>
-                  分组 {panel.spec.definition.groupKey ?? '仅总计'} /{' '}
-                  {panel.spec.definition.controlKey ?? '仅总计'} · {panel.spec.definition.unit} ·{' '}
-                  {rounding[panel.spec.definition.rounding]}保留 {panel.spec.definition.scale} 位
-                </p>
                 <Field label="独立报表复核凭据编号" hint="仅填编号，不填写业务数据或凭据内容。">
                   {(id, hint) => (
                     <input
@@ -337,7 +334,7 @@ export default function ReconciliationPage({ user, back }: { user: string; back:
                 </label>
                 {notice}
               </form>
-            </BiDialog>
+            </ConfirmDialog>
           )}
           {panel?.action === 'run' && (
             <BiDialog

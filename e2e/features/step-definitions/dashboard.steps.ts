@@ -4,7 +4,7 @@ import type { DataTable } from '@cucumber/cucumber'
 import { expect, request, type APIRequestContext, type Locator } from '@playwright/test'
 import { baseURL } from '../../test-env.ts'
 import type { BiWorld } from '../support/world.ts'
-import { E2E_PASSWORD } from './session.steps.ts'
+import { E2E_PASSWORD, useTheme } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -537,10 +537,43 @@ Then('the preview of version {int} should fit a phone screen', async function (t
   if (before) await this.page.setViewportSize(before)
 })
 
+Then('I can cancel or confirm discarding my dashboard changes', async function (this: BiWorld) {
+  const page = this.page
+  const title = page.getByLabel('名称', { exact: true })
+  const exit = page.getByRole('button', { name: '退出编辑' })
+  const back = page.getByRole('button', { name: '← 看板', exact: true })
+  const dialog = page.getByRole('dialog', { name: '放弃修改' })
+  await title.fill('销售趋势月报 · 渠道对照')
+  await exit.click()
+  await expect(dialog).toContainText('销售趋势月报 · 渠道对照')
+  await expect(dialog).toContainText('未保存的修改将丢失')
+  await dialog.screenshot({ path: 'cucumber-report/discard-light.png' })
+  await page.keyboard.press('Escape')
+  await expect(exit).toBeFocused()
+  await expect(title).toHaveValue('销售趋势月报 · 渠道对照')
+  await useTheme(page, 'dark')
+  await back.click()
+  await page.setViewportSize({ width: 360, height: 740 })
+  await dialog.screenshot({ path: 'cucumber-report/discard-dark.png' })
+  await expect(dialog.getByRole('button', { name: '确认放弃' })).toBeInViewport()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await expect(title).toHaveValue('销售趋势月报 · 渠道对照')
+  await exit.click()
+  await dialog.getByRole('button', { name: '确认放弃' }).click()
+  await expect(page.locator('.page-head h2')).toHaveText('销售趋势月报')
+  await expect(exit).toBeHidden()
+})
+
 When('I restore version {int}', async function (this: BiWorld, number: number) {
-  await versionPreview(this, number).getByRole('button', { name: '恢复到此版本' }).click()
+  const trigger = versionPreview(this, number).getByRole('button', { name: '恢复到此版本' })
+  await trigger.click()
   const confirm = this.page.getByRole('alertdialog', { name: '确认恢复版本' })
+  await expect(confirm).toContainText(`第 ${number} 版`)
   await expect(confirm).toContainText('其他人看到的内容不变，发布后才会生效')
+  await confirm.screenshot({ path: 'cucumber-report/restore-version.png' })
+  await confirm.getByRole('button', { name: '取消' }).click()
+  await expect(trigger).toBeFocused()
+  await trigger.click()
   await confirm.getByRole('button', { name: '写入草稿' }).click()
 })
 

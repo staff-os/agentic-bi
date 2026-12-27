@@ -3,7 +3,7 @@ import { Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { formatTime } from '../lib/datasource'
 import { modes, rate, type Mode, type Workspace } from '../lib/hints'
-import { BiSelect } from './ui'
+import { BiSelect, ConfirmDialog } from './ui'
 import { Field } from './Field'
 
 const descriptions: Record<Mode, string> = {
@@ -19,10 +19,11 @@ export function RecallSettings({
 }: {
   w: Workspace
   busy: boolean
-  apply: (next?: Mode) => void
+  apply: (next?: Mode) => Promise<void>
 }) {
   const { setting, canManage, tenant, configured, counts } = w.runtime
   const [mode, setMode] = useState(w.mode)
+  const [rollback, setRollback] = useState(false)
   const mappings = [...configured, ...w.active.concepts.filter((c) => c.enabled)]
   const indicators = ['匹配次数', '命中次数', '命中率', '组合命中', '候选变化']
   const comparison = counts.map((row) => ({
@@ -46,12 +47,29 @@ export function RecallSettings({
           </p>
         </div>
         {canManage && setting.previous && (
-          <Button variant="secondary" size="sm" isDisabled={busy} onPress={() => apply()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            isDisabled={busy}
+            aria-haspopup="dialog"
+            onPress={() => setRollback(true)}
+          >
             <Undo2 className="h-4 w-4" aria-hidden="true" />
             回退到{modes[setting.previous]}
           </Button>
         )}
       </div>
+      {rollback && canManage && setting.previous && (
+        <ConfirmDialog
+          title="回退召回模式"
+          name={`租户 ${tenant} · ${modes[w.mode]} → ${modes[setting.previous]}`}
+          description="从本租户下一次问数起生效。业务词义目录和已发布的映射保持不变。"
+          action="确认回退"
+          busy={busy}
+          onClose={() => setRollback(false)}
+          onConfirm={() => void apply().then(() => setRollback(false))}
+        />
+      )}
       {canManage ? (
         <div className="flex flex-wrap items-start gap-3">
           <div className="w-full sm:max-w-sm">

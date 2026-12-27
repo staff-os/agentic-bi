@@ -315,7 +315,10 @@ When('I restore the previous version of the file', async function (this: BiWorld
     .getByRole('table', { name: '历史版本' })
     .getByRole('row', { name: /device-traffic\.xlsx/ })
   await row.getByRole('button', { name: '恢复' }).click()
-  await row.getByRole('button', { name: '确认恢复' }).click()
+  const dialog = this.page.getByRole('dialog', { name: '恢复文件版本' })
+  await expect(dialog).toContainText('device-traffic.xlsx')
+  await expect(dialog).toContainText('当前内容会保留')
+  await dialog.getByRole('button', { name: '确认恢复' }).click()
   await expect(this.page.getByText('已恢复历史版本，共 2 行数据')).toBeVisible()
 })
 

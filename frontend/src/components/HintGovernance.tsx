@@ -495,7 +495,7 @@ export function HintGovernance({
               w={w}
               busy={busy}
               apply={(mode) =>
-                void action(async () => {
+                action(async () => {
                   const revision = w.runtime.setting.revision
                   const result = mode
                     ? await api.hints.changeMode(revision, mode)

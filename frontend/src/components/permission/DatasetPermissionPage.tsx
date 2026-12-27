@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../ui'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import { SENSITIVITY_LABEL } from '../../lib/dataset'
@@ -43,6 +44,7 @@ export function DatasetPermissionPage({
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState<{ index: number | null; copy?: RowRule } | null>(null)
+  const [discard, setDiscard] = useState<'reset' | 'back' | 'preview' | 'reload' | null>(null)
   const [reload, setReload] = useState(0)
 
   useEffect(() => {
@@ -92,9 +94,39 @@ export function DatasetPermissionPage({
 
   return (
     <section className="permission-page" aria-label={`数据集权限：${data.name}`}>
+      {discard && (
+        <ConfirmDialog
+          title="放弃修改"
+          name={data.name + ' · 数据集权限'}
+          description={
+            discard === 'preview'
+              ? '进入预览后，未保存的权限修改将丢失。预览使用已保存的权限。'
+              : '未保存的权限修改将丢失，已保存的行列权限保持不变。'
+          }
+          danger
+          action="确认放弃"
+          onClose={() => setDiscard(null)}
+          onConfirm={() => {
+            setDiscard(null)
+            if (discard === 'reload') {
+              setReload((r) => r + 1)
+              return
+            }
+            setPolicy(data.policy)
+            setNotice(null)
+            if (discard === 'back') onBack()
+            if (discard === 'preview') onPreview(data.key)
+          }}
+        />
+      )}
       <div className="page-head">
         <div>
-          <button type="button" className="link" onClick={onBack}>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => (dirty ? setDiscard('back') : onBack())}
+          >
             ← 数据集权限
           </button>
           <h2>{data.name}</h2>
@@ -104,16 +136,18 @@ export function DatasetPermissionPage({
           </p>
         </div>
         <div className="head-actions">
-          <button type="button" onClick={() => onPreview(data.key)}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => (dirty ? setDiscard('preview') : onPreview(data.key))}
+          >
             权限预览
           </button>
           <button
             type="button"
             disabled={!dirty || busy}
-            onClick={() => {
-              setPolicy(data.policy)
-              setNotice(null)
-            }}
+            aria-haspopup="dialog"
+            onClick={() => setDiscard('reset')}
           >
             放弃修改
           </button>
@@ -133,7 +167,11 @@ export function DatasetPermissionPage({
           {!notice.ok && (
             <>
               {' '}
-              <button type="button" className="link" onClick={() => setReload((r) => r + 1)}>
+              <button
+                type="button"
+                className="link"
+                onClick={() => (dirty ? setDiscard('reload') : setReload((r) => r + 1))}
+              >
                 重新加载
               </button>
             </>

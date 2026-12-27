@@ -4,6 +4,8 @@ import { useState } from 'react'
 import { api } from '../../lib/api'
 import { replaySummary } from '../../lib/settlement'
 import type { SettlementCard } from '../../lib/types'
+import { ConfirmDialog } from '../ui'
+
 export const cardStatus: Record<string, string> = {
   PENDING: '待确认',
   VERIFYING: '评审中',
@@ -25,6 +27,7 @@ export function CardDetail({
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [rollback, setRollback] = useState(false)
   async function act(action: Parameters<typeof api.cardAction>[1]) {
     setBusy(true)
     setError('')
@@ -116,7 +119,8 @@ export function CardDetail({
               variant="secondary"
               size="sm"
               className="gap-1"
-              onPress={() => void act('rollback')}
+              aria-haspopup="dialog"
+              onPress={() => setRollback(true)}
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>回滚</span>
@@ -124,6 +128,18 @@ export function CardDetail({
           )}
         </div>
 
+        {rollback && c.status === 'ACTIVE' && c.type === 'METRIC_CALIBER' && (
+          <ConfirmDialog
+            title="回滚口径"
+            name={c.title}
+            description="此卡片生效的口径将撤销。问数、看板、订阅和告警将立即使用上一生效版本。"
+            action="确认回滚"
+            danger
+            busy={busy}
+            onClose={() => setRollback(false)}
+            onConfirm={() => void act('rollback').then(() => setRollback(false))}
+          />
+        )}
         {error && (
           <p role="alert" className="text-danger">
             {error}
