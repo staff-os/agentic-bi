@@ -84,24 +84,17 @@ describe('form layout & CSS collision guardrails', () => {
     expect(grid3Rule?.[1]).toContain('align-items: start')
   })
 
-  it('wraps every native dialog body after <h3> in a padded container (form / .bi-dialog-body / .widget-dialog-layout)', () => {
+  it('所有业务弹窗统一由 BiDialog 管理，正文和操作栏独立布局', () => {
     const violations: string[] = []
     for (const [file, content] of Object.entries(componentSources)) {
-      if (file.endsWith('/BiDialog.tsx')) continue
-      const dialogRe = /<dialog\b[^>]*>([\s\S]*?)<\/dialog>/g
-      let match: RegExpExecArray | null
-      while ((match = dialogRe.exec(content)) !== null) {
-        const inner = match[1] ?? ''
-        // After closing </h3>, the next tag inside <dialog> must be <form or <div className="bi-dialog-body" / "widget-dialog-layout"
-        const afterH3 = /<\/h3>\s*(<[a-zA-Z0-9]+[^>]*>)/.exec(inner)
-        if (!afterH3) continue
-        const nextTag = afterH3[1] ?? ''
-        const validWrapper =
-          /^<form\b/.test(nextTag) ||
-          /^<div\b[^>]*className=["'][^"']*(?:bi-dialog-body|widget-dialog-layout)/.test(nextTag)
-        if (!validWrapper) {
-          violations.push(`${file} places unpadded ${nextTag} directly inside <dialog>`)
-        }
+      if (file.endsWith('/BiDialog.tsx')) {
+        expect(content).toContain('className="bi-dialog-head"')
+        expect(content).toContain('className="bi-dialog-body"')
+        expect(content).toContain('bi-dialog-footer')
+        continue
+      }
+      if (/<dialog\b|\.showModal\(|role=["'](?:alert)?dialog["']/.test(content)) {
+        violations.push(file)
       }
     }
     expect(violations).toEqual([])
@@ -138,7 +131,7 @@ describe('form layout & CSS collision guardrails', () => {
     expect(modulesCss).toContain('.freshness-tab h3:first-child')
     expect(modulesCss).toContain('.rule-row label')
     expect(modulesCss).toContain('.perm-block h4')
-    expect(modulesCss).toContain('dialog:not(.bi-dialog) fieldset')
-    expect(modulesCss).toContain("dialog:not(.bi-dialog) button:not([class*='button'])")
+    expect(modulesCss).toContain('dialog.bi-dialog-form fieldset')
+    expect(modulesCss).toContain("dialog.bi-dialog-form button:not([class*='button'])")
   })
 })

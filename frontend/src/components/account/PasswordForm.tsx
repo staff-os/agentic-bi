@@ -1,4 +1,3 @@
-import { Button } from '@heroui/react'
 import { useState } from 'react'
 import { checkPassword } from '../../lib/accounts'
 import { api, type LoginResult } from '../../lib/api'
@@ -94,16 +93,8 @@ export function PasswordDialog({
       title="修改密码"
       subtitle="修改后，此账号在其他设备上的登录会失效。"
       onClose={onClose}
-      footer={
-        <>
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
-            取消
-          </Button>
-          <Button size="sm" type="submit" form="bi-own-password" isDisabled={busy}>
-            保存新密码
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: '保存新密码', form: 'bi-own-password' }}
     >
       <PasswordForm
         id="bi-own-password"

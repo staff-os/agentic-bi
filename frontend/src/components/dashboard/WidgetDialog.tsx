@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { describeCalculation } from '../../lib/analysis'
 import { DAY_LABEL } from '../../lib/holidays'
 import { api } from '../../lib/api'
@@ -49,7 +50,7 @@ export function WidgetDialog({
   onSave: (w: Widget) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [form, setForm] = useState<WidgetForm>(() =>
     initial ? widgetToForm(initial) : emptyForm('bar'),
   )
@@ -62,11 +63,6 @@ export function WidgetDialog({
     error: string | null
   }>({ key: '', data: null, error: null })
   const [submitted, setSubmitted] = useState(false)
-
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
 
   const problem = formError(form)
   const widget = problem ? null : formToWidget(form, id)
@@ -172,15 +168,20 @@ export function WidgetDialog({
   )
 
   return (
-    <dialog
-      ref={ref}
-      className="widget-dialog"
-      aria-label={initial ? '编辑组件' : '添加组件'}
+    <BiDialog
+      title={initial ? '编辑组件' : '添加组件'}
+      className="bi-dialog-form widget-dialog"
       onClose={onClose}
+      action={{
+        label: initial ? '保存组件' : '添加',
+        form: formId,
+        disabled: submitted && !!problem,
+        error: submitted || form.metrics.length > 0 || !isData ? problem : null,
+      }}
     >
-      <h3>{initial ? '编辑组件' : '添加组件'}</h3>
       <div className="widget-dialog-layout">
         <form
+          id={formId}
           onSubmit={(e) => {
             e.preventDefault()
             setSubmitted(true)
@@ -539,19 +540,6 @@ export function WidgetDialog({
               onChange={(e) => set({ layout: { ...form.layout, page: e.target.value } })}
             />
           </div>
-          {problem && (submitted || form.metrics.length > 0 || !isData) && (
-            <p className="error" role="alert">
-              {problem}
-            </p>
-          )}
-          <div className="actions">
-            <button type="button" onClick={() => ref.current?.close()}>
-              取消
-            </button>
-            <button type="submit" className="primary" disabled={submitted && !!problem}>
-              {initial ? '保存组件' : '添加'}
-            </button>
-          </div>
         </form>
         {isData && (
           <section className="widget-preview" aria-label="预览">
@@ -567,7 +555,7 @@ export function WidgetDialog({
           </section>
         )}
       </div>
-    </dialog>
+    </BiDialog>
   )
 }
 

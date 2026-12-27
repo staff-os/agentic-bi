@@ -38,16 +38,8 @@ function Editor({
     <BiDialog
       onClose={onClose}
       title={current ? `修改 ${current.year} 年节假日` : '导入节假日'}
-      footer={
-        <>
-          <Button type="button" variant="secondary" onPress={onClose}>
-            取消
-          </Button>
-          <Button type="submit" form="bi-holiday-editor" variant="primary" isDisabled={busy}>
-            {busy ? '正在保存' : '保存'}
-          </Button>
-        </>
-      }
+      busy={busy}
+      action={{ label: busy ? '正在保存' : '保存', form: 'bi-holiday-editor' }}
     >
       <form
         id="bi-holiday-editor"

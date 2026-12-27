@@ -59,6 +59,7 @@ export function MeaningCorrection({ sessionId, seq }: { sessionId: string; seq: 
       {form && (
         <BiDialog
           title="纠正业务词"
+          busy={busy}
           onClose={close}
           subtitle="只提交一个业务短语和你想看的指标。管理员核实并通过回放与审批后，才可能影响其他人的问数。"
           footer={
@@ -80,7 +81,7 @@ export function MeaningCorrection({ sessionId, seq }: { sessionId: string; seq: 
                   撤回纠正
                 </Button>
               )}
-              <Button size="sm" variant="ghost" type="button" onPress={close}>
+              <Button size="sm" variant="secondary" type="button" onPress={close}>
                 取消
               </Button>
               <Button

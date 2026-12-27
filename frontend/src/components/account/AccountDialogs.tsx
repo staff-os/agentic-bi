@@ -56,27 +56,14 @@ export function AccountForm({
     <BiDialog
       wide
       title={title}
+      busy={busy}
       subtitle={
         initial
           ? '角色和密级保存后立即生效，不需要重新登录。'
           : '系统会生成临时密码，首次登录时须修改。'
       }
       onClose={onClose}
-      footer={
-        <div className="flex w-full flex-wrap items-center justify-end gap-2">
-          {failure && (
-            <p role="alert" className="m-0 mr-auto text-xs text-danger">
-              {failure}
-            </p>
-          )}
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={onClose}>
-            取消
-          </Button>
-          <Button size="sm" type="submit" form="bi-account-editor" isDisabled={busy}>
-            {initial ? '保存' : '创建账号'}
-          </Button>
-        </div>
-      }
+      action={{ form: 'bi-account-editor', label: initial ? '保存' : '创建账号', error: failure }}
     >
       <form
         id="bi-account-editor"

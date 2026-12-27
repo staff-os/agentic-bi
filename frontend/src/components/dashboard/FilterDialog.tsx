@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { TIME_OPTIONS, timeKey, type DashboardSpec } from '../../lib/dashboard'
 import type { Catalog } from '../../lib/types'
 
@@ -16,20 +17,21 @@ export function FilterDialog({
   onSave: (f: Filters) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [time, setTime] = useState(filters.time ? timeKey(filters.time.default) : '')
   const [dims, setDims] = useState(filters.dimensions)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
   const free = catalog.dimensions.filter((d) => !dims.some((x) => x.dimension === d.key))
   const dimension = (k: string) => catalog.dimensions.find((d) => d.key === k)
 
   return (
-    <dialog ref={ref} className="publish-dialog" aria-label="设置筛选器" onClose={onClose}>
-      <h3>设置筛选器</h3>
+    <BiDialog
+      title="设置筛选器"
+      className="bi-dialog-form"
+      onClose={onClose}
+      action={{ label: '确定', form: formId }}
+    >
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           const range = TIME_OPTIONS.find((o) => o.key === time)?.range
@@ -38,7 +40,7 @@ export function FilterDialog({
             time: range ? { default: range } : keepCustom,
             dimensions: dims,
           })
-          ref.current?.close()
+          onClose()
         }}
       >
         <div className="field">
@@ -117,15 +119,7 @@ export function FilterDialog({
             </label>
           )}
         </fieldset>
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary">
-            确定
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

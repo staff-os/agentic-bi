@@ -166,22 +166,13 @@ export function Lifecycle({
         <BiDialog
           title="管理指标"
           onClose={() => setOpen(false)}
-          footer={
-            <>
-              <Button size="sm" variant="ghost" onPress={() => setOpen(false)}>
-                取消
-              </Button>
-              <Button
-                size="sm"
-                isDisabled={
-                  busy || !reason.trim() || (owner === detail.owner && offline === !!detail.offline)
-                }
-                onPress={() => void save()}
-              >
-                确认变更
-              </Button>
-            </>
-          }
+          busy={busy}
+          action={{
+            error: problem || error,
+            label: '确认变更',
+            disabled: !reason.trim() || (owner === detail.owner && offline === !!detail.offline),
+            onPress: () => void save(),
+          }}
         >
           <div className="flex flex-col gap-4 text-sm">
             <Field label="指标负责人">
@@ -228,11 +219,6 @@ export function Lifecycle({
                 />
               )}
             </Field>
-            {(error || problem) && (
-              <p role="alert" className="text-danger">
-                {problem || error}
-              </p>
-            )}
           </div>
         </BiDialog>
       )}

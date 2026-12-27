@@ -26,10 +26,7 @@
     color: var(--overlay-foreground);
     font-size: 0.875rem;
     line-height: 1.55;
-    box-shadow:
-      0 24px 60px -12px rgba(15, 23, 42, 0.24),
-      0 8px 20px -6px rgba(15, 23, 42, 0.1),
-      0 0 0 1px rgba(15, 23, 42, 0.05);
+    box-shadow: var(--bi-dialog-shadow);
     overflow: hidden;
     animation: bi-dialog-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -40,14 +37,9 @@
   }
 
   dialog::backdrop {
-    background: rgba(15, 23, 42, 0.45);
+    background: var(--bi-dialog-backdrop);
     backdrop-filter: blur(6px);
     animation: bi-fade-in 140ms ease-out;
-  }
-
-  .dark dialog::backdrop,
-  [data-theme='dark'] dialog::backdrop {
-    background: rgba(0, 0, 0, 0.65);
   }
 
   dialog.bi-dialog-wide,
@@ -59,28 +51,114 @@
     width: min(920px, calc(100vw - 2.5rem));
   }
 
-  dialog:not(.bi-dialog) > h3 {
-    margin: 0;
-    padding: 1.125rem 1.5rem;
-    border-bottom: 1px solid var(--separator);
-    font-size: 1rem;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    color: var(--foreground);
-    flex-shrink: 0;
+  /* 标题、正文和操作栏共用左右边距，长表单只滚动正文。 */
+  dialog.bi-dialog {
+    --bi-dialog-inset: 1.5rem;
+    max-height: min(86dvh, calc(100dvh - 3rem));
+    overscroll-behavior: contain;
+    text-align: left;
+    white-space: normal;
   }
 
-  dialog:not(.bi-dialog) > form,
-  dialog:not(.bi-dialog) > .widget-dialog-layout,
-  dialog:not(.bi-dialog) > .bi-dialog-body,
-  dialog:not(.bi-dialog) > div {
-    padding: 1.25rem 1.5rem;
+  .bi-dialog > .bi-dialog-head,
+  .bi-dialog > .bi-dialog-footer {
+    display: flex;
+    flex: none;
+    align-items: center;
+    max-height: 30dvh;
     overflow-y: auto;
-    flex: 1;
+    padding: 1rem var(--bi-dialog-inset);
+    overflow-wrap: anywhere;
+  }
+  .bi-dialog-head {
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--separator);
+  }
+  .bi-dialog-head:has(p) {
+    align-items: flex-start;
+  }
+  .bi-dialog > .bi-dialog-body {
+    min-width: 0;
     min-height: 0;
+    flex: 1 1 auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 1.25rem var(--bi-dialog-inset);
+    overflow-wrap: anywhere;
   }
 
-  dialog:not(.bi-dialog) h4 {
+  .bi-dialog > .bi-dialog-footer {
+    justify-content: flex-end;
+    padding-block: 0.875rem;
+    border-top: 1px solid var(--separator);
+  }
+
+  .bi-dialog-error {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-height: 10dvh;
+    overflow: auto;
+    margin: 0 auto 0 0;
+    font-size: 0.8125rem;
+    color: var(--danger);
+  }
+
+  /* 收件人、表名等长选项不能撑开字段组或让整个弹窗横向滚动。 */
+  .bi-dialog-body :is(.bi-select-wrap, fieldset, form, .chips, .recipients) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .bi-dialog-body :is(select, input, textarea) {
+    max-width: 100%;
+  }
+
+  dialog.bi-dialog-compact {
+    width: 26rem;
+  }
+  .bi-dialog-compact > .bi-dialog-head {
+    padding-block: 1.25rem 0;
+    border: 0;
+  }
+  .bi-dialog-compact > .bi-dialog-body {
+    padding-top: 0.75rem;
+  }
+  .bi-dialog-compact > .bi-dialog-footer {
+    padding-block: 0 1.25rem;
+    border: 0;
+  }
+
+  .bi-dialog-body :is(.flex.flex-col, .bi-form-grid-2, .bi-form-grid-3) > .field,
+  .bi-dialog-form :is(form, .bi-dialog-body) > :last-child {
+    margin-bottom: 0;
+  }
+
+  @media (max-width: 600px) {
+    dialog.bi-dialog:not(.bi-fullscreen) {
+      --bi-dialog-inset: 1rem;
+      max-width: calc(100vw - 1.5rem);
+      max-height: calc(100dvh - 1.5rem);
+    }
+    .bi-dialog:not(.bi-dialog-compact) > .bi-dialog-head,
+    .bi-dialog:not(.bi-dialog-compact) > .bi-dialog-footer {
+      padding-block: 0.75rem;
+    }
+    .bi-dialog > .bi-dialog-body {
+      padding-block: 1rem;
+    }
+    .bi-dialog-error {
+      flex-basis: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    dialog.bi-dialog,
+    dialog.bi-dialog::backdrop {
+      animation: none;
+    }
+  }
+
+  dialog.bi-dialog-form h4 {
     margin: 1rem 0 0.5rem;
     font-size: 0.8125rem;
     font-weight: 600;
@@ -88,30 +166,21 @@
     color: var(--foreground);
   }
 
-  dialog:not(.bi-dialog) > .bi-dialog-body > h4:first-child,
-  dialog:not(.bi-dialog) > form > h4:first-child {
+  dialog.bi-dialog-form > .bi-dialog-body > h4:first-child,
+  dialog.bi-dialog-form > .bi-dialog-body > form > h4:first-child {
     margin-top: 0;
   }
 
-  dialog:not(.bi-dialog) > form > p.muted,
-  dialog:not(.bi-dialog) > .bi-dialog-body > p.muted {
+  dialog.bi-dialog-form > .bi-dialog-body > form > p.muted,
+  dialog.bi-dialog-form > .bi-dialog-body > p.muted {
     margin: 0 0 0.75rem;
     font-size: 0.8125rem;
     line-height: 1.55;
   }
 
-  dialog:not(.bi-dialog) > form > p.muted.small,
-  dialog:not(.bi-dialog) > .bi-dialog-body > p.muted.small {
+  dialog.bi-dialog-form > .bi-dialog-body > form > p.muted.small,
+  dialog.bi-dialog-form > .bi-dialog-body > p.muted.small {
     font-size: 0.75rem;
-  }
-
-  dialog:not(.bi-dialog) .actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1.25rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--separator);
   }
 
   /* HeroUI-styled native select wrapper (100% compatible with Playwright .selectOption) */

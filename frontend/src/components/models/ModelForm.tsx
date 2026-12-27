@@ -63,6 +63,7 @@ export function ModelForm({
     <BiDialog
       wide
       title={title}
+      busy={busy}
       subtitle="使用兼容 Chat Completions 的接口。测试连接只发送固定的测试消息。"
       onClose={close}
       footer={
@@ -89,7 +90,13 @@ export function ModelForm({
               {busy ? '正在处理…' : message}
             </p>
           )}
-          <Button size="sm" className="ml-auto" variant="ghost" onPress={close} isDisabled={busy}>
+          <Button
+            size="sm"
+            className="ml-auto"
+            variant="secondary"
+            onPress={close}
+            isDisabled={busy}
+          >
             取消
           </Button>
           <Button type="submit" form="bi-model-editor" size="sm" isDisabled={busy}>

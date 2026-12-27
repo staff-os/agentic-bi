@@ -1,5 +1,5 @@
 import { CheckCircle2, Code2, Play } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
 import {
   CARDINALITY_LABEL,
@@ -18,7 +18,7 @@ import {
   type SqlCheckResult,
 } from '../../lib/dataset'
 import type { Column, TableSummary } from '../../lib/datasource'
-import { BiSelect } from '../ui'
+import { BiDialog, BiSelect } from '../ui'
 import { ModelingAdvice } from './ModelingAdvice'
 import type { EditorContext } from './DatasetEditor'
 import { SegmentsPanel } from './SegmentsPanel'
@@ -335,7 +335,6 @@ function JoinDialog({
   onDone: (next: ReturnType<typeof addJoin>, join: JoinSpec) => void
 }) {
   const { draft, datasetKey } = ctx
-  const ref = useRef<HTMLDialogElement>(null)
   const [tables, setTables] = useState<TableSummary[]>([])
   const [baseColumns, setBaseColumns] = useState<Column[]>([])
   const [lookupColumns, setLookupColumns] = useState<Column[]>([])
@@ -345,11 +344,6 @@ function JoinDialog({
   const [type, setType] = useState<JoinType>(editing?.type ?? 'LEFT')
   const [include, setInclude] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
 
   useEffect(() => {
     api.dataSources.tables(draft.dataSource).then(
@@ -430,142 +424,130 @@ function JoinDialog({
   const setKey = (i: number, patch: Partial<KeyPair>) =>
     setKeys((ks) => ks.map((k, n) => (n === i ? { ...k, ...patch } : k)))
   return (
-    <dialog
-      ref={ref}
-      className="join-dialog"
-      aria-label={editing ? '编辑关联' : '添加关联表'}
+    <BiDialog
+      title={editing ? '编辑关联' : '添加关联表'}
+      subtitle={editing?.table}
+      className="bi-dialog-form join-dialog"
       onClose={onClose}
+      action={{ label: '确定并检查', onPress: confirm, disabled: !valid }}
     >
-      <h3>{editing ? `编辑关联 ${editing.table}` : '添加关联表'}</h3>
-      <div className="bi-dialog-body">
-        {!editing && (
-          <div className="field">
-            <span className="label">维表</span>
-            <CompactTableTreePicker
-              tables={choices}
-              selectedTable={table}
-              onSelect={pick}
-              ariaLabel="维表"
-            />
-          </div>
-        )}
-        {editing?.evidence && (
-          <p className="text-xs text-muted">修改键或关联方式后将按手工关联检查。</p>
-        )}
-        {(editing || suggestion) && (
-          <>
-            <fieldset>
-              <legend>关联键</legend>
-              {keys.length === 0 && (
-                <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>
-              )}
-              {keys.map((k, i) => (
-                <div className="row key-row" key={i}>
-                  <BiSelect
-                    aria-label={`主表列 ${i + 1}`}
-                    wrapperClassName="flex-1 min-w-0"
-                    value={k.baseColumn}
-                    onChange={(e) => setKey(i, { baseColumn: e.target.value })}
-                  >
-                    <option value="">主表列</option>
-                    {baseColumns.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </BiSelect>
-                  <span>=</span>
-                  <BiSelect
-                    aria-label={`维表列 ${i + 1}`}
-                    wrapperClassName="flex-1 min-w-0"
-                    value={k.lookupColumn}
-                    onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
-                  >
-                    <option value="">维表列</option>
-                    {lookupColumns.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                        {c.primaryKey ? '（主键）' : ''}
-                      </option>
-                    ))}
-                  </BiSelect>
-                  <button
-                    type="button"
-                    className="link"
-                    aria-label={`删除关联键 ${i + 1}`}
-                    onClick={() => setKeys((ks) => ks.filter((_, n) => n !== i))}
-                  >
-                    删除
-                  </button>
-                </div>
-              ))}
-              <button
-                type="button"
-                className="link"
-                onClick={() => setKeys((ks) => [...ks, { baseColumn: '', lookupColumn: '' }])}
-              >
-                添加关联键
-              </button>
-            </fieldset>
-            <fieldset>
-              <legend>关联方式</legend>
-              <label className="bi-choice">
-                <input
-                  type="radio"
-                  name="join-type"
-                  checked={type === 'LEFT'}
-                  onChange={() => setType('LEFT')}
-                />
-                左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
-              </label>
-              <label className="bi-choice">
-                <input
-                  type="radio"
-                  name="join-type"
-                  checked={type === 'INNER'}
-                  onChange={() => setType('INNER')}
-                />
-                内关联：只保留维表能匹配上的主表行
-              </label>
-            </fieldset>
-            {suggestion && suggestion.fields.length > 0 && (
-              <fieldset>
-                <legend>加入数据集的维表字段</legend>
-                {suggestion.fields.map((f) => (
-                  <label className="bi-choice" key={f.key}>
-                    <input
-                      type="checkbox"
-                      checked={include.has(f.key)}
-                      onChange={(e) =>
-                        setInclude((s) => {
-                          const n = new Set(s)
-                          if (e.target.checked) n.add(f.key)
-                          else n.delete(f.key)
-                          return n
-                        })
-                      }
-                    />
-                    <span className="mono">{f.column}</span> {f.name}
-                  </label>
-                ))}
-              </fieldset>
-            )}
-          </>
-        )}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" className="primary" disabled={!valid} onClick={confirm}>
-            确定并检查
-          </button>
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
+      {!editing && (
+        <div className="field">
+          <span className="label">维表</span>
+          <CompactTableTreePicker
+            tables={choices}
+            selectedTable={table}
+            onSelect={pick}
+            ariaLabel="维表"
+          />
         </div>
-      </div>
-    </dialog>
+      )}
+      {editing?.evidence && (
+        <p className="text-xs text-muted">修改键或关联方式后将按手工关联检查。</p>
+      )}
+      {(editing || suggestion) && (
+        <>
+          <fieldset>
+            <legend>关联键</legend>
+            {keys.length === 0 && <p className="warn">没有找到同名或主键列，请手动指定关联键。</p>}
+            {keys.map((k, i) => (
+              <div className="row key-row" key={i}>
+                <BiSelect
+                  aria-label={`主表列 ${i + 1}`}
+                  wrapperClassName="flex-1 min-w-0"
+                  value={k.baseColumn}
+                  onChange={(e) => setKey(i, { baseColumn: e.target.value })}
+                >
+                  <option value="">主表列</option>
+                  {baseColumns.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </BiSelect>
+                <span>=</span>
+                <BiSelect
+                  aria-label={`维表列 ${i + 1}`}
+                  wrapperClassName="flex-1 min-w-0"
+                  value={k.lookupColumn}
+                  onChange={(e) => setKey(i, { lookupColumn: e.target.value })}
+                >
+                  <option value="">维表列</option>
+                  {lookupColumns.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                      {c.primaryKey ? '（主键）' : ''}
+                    </option>
+                  ))}
+                </BiSelect>
+                <button
+                  type="button"
+                  className="link"
+                  aria-label={`删除关联键 ${i + 1}`}
+                  onClick={() => setKeys((ks) => ks.filter((_, n) => n !== i))}
+                >
+                  删除
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="link"
+              onClick={() => setKeys((ks) => [...ks, { baseColumn: '', lookupColumn: '' }])}
+            >
+              添加关联键
+            </button>
+          </fieldset>
+          <fieldset>
+            <legend>关联方式</legend>
+            <label className="bi-choice">
+              <input
+                type="radio"
+                name="join-type"
+                checked={type === 'LEFT'}
+                onChange={() => setType('LEFT')}
+              />
+              左关联（推荐）：保留主表全部行，维表没有匹配时维度为空
+            </label>
+            <label className="bi-choice">
+              <input
+                type="radio"
+                name="join-type"
+                checked={type === 'INNER'}
+                onChange={() => setType('INNER')}
+              />
+              内关联：只保留维表能匹配上的主表行
+            </label>
+          </fieldset>
+          {suggestion && suggestion.fields.length > 0 && (
+            <fieldset>
+              <legend>加入数据集的维表字段</legend>
+              {suggestion.fields.map((f) => (
+                <label className="bi-choice" key={f.key}>
+                  <input
+                    type="checkbox"
+                    checked={include.has(f.key)}
+                    onChange={(e) =>
+                      setInclude((s) => {
+                        const n = new Set(s)
+                        if (e.target.checked) n.add(f.key)
+                        else n.delete(f.key)
+                        return n
+                      })
+                    }
+                  />
+                  <span className="mono">{f.column}</span> {f.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      )}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </BiDialog>
   )
 }

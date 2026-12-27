@@ -44,6 +44,8 @@
     --surface-secondary: #f4f4f5;
     --surface-tertiary: #e4e4e7;
     --overlay: #ffffff;
+    --bi-dialog-backdrop: rgba(15, 23, 42, 0.42);
+    --bi-dialog-shadow: 0 16px 48px -12px rgba(15, 23, 42, 0.24), 0 4px 12px rgba(15, 23, 42, 0.06);
     --overlay-foreground: #18181b;
     --foreground: #18181b;
     --muted: #52525b;
@@ -100,6 +102,8 @@
     --surface-secondary: #0b111e;
     --surface-tertiary: #1a2642;
     --overlay: #162038;
+    --bi-dialog-backdrop: rgba(0, 0, 0, 0.62);
+    --bi-dialog-shadow: var(--surface-shadow);
     --overlay-foreground: #f1f5f9;
     --foreground: #f1f5f9;
     --muted: #94a3b8;

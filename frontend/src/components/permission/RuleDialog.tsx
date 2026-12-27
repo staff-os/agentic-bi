@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import {
   MAX_CONDITIONS,
   MAX_NAME,
@@ -34,13 +35,9 @@ export function RuleDialog({
   onDone: (rule: RowRule) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [form, setForm] = useState<RuleForm>(initial)
   const [tried, setTried] = useState(false)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
   const set = (patch: Partial<RuleForm>) => setForm((f) => ({ ...f, ...patch }))
   const setCondition = (i: number, patch: Partial<ConditionForm>) =>
     set({ conditions: form.conditions.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
@@ -48,20 +45,20 @@ export function RuleDialog({
   const problem = ruleProblem(form, fields)
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog permission-dialog"
-      aria-label={editing ? '编辑规则' : '新建规则'}
+    <BiDialog
+      title={editing ? '编辑规则' : '新建规则'}
+      className="bi-dialog-form monitor-dialog permission-dialog"
       onClose={onClose}
+      action={{ error: tried ? problem : null, label: '确定', form: formId }}
     >
-      <h3>{editing ? '编辑规则' : '新建规则'}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           setTried(true)
           if (problem) return
           onDone(ruleFromForm(form))
-          ref.current?.close()
+          onClose()
         }}
       >
         <div className="field">
@@ -208,20 +205,7 @@ export function RuleDialog({
             area」让每个人只看到自己所属大区。没有该属性的人，放行规则不生效，限制规则则看不到数据。字段为空的行不满足任何条件，包括「不属于」。
           </p>
         </fieldset>
-        {tried && problem && (
-          <p className="error" role="alert">
-            {problem}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary">
-            确定
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

@@ -20,7 +20,7 @@
    - 左侧带 `<label>` 字段 + 右侧独立操作按钮（如“上周拆分维度 + 试算”）使用 `.bi-field-action-row`（`align-items: flex-end`，且左侧字段不挂底部的 `hint`）。
 5. **所有表单控件、原生弹窗与详情子页统一受设计系统约束**：
    - 原生 `<select>` 优先使用 `BiSelect`；所有表单容器、表格内联编辑器（`table.fields` / `table.values`）与分析台（`.field-list` / `.config-zones`）内的 `<input>` / `<select>` / `<textarea>` 必须命中 `bi-components.css` 样式规则并具备 `min-width: 0`，禁止出现未美化的浏览器原生控件或横向溢出容器。
-   - 非 `BiDialog` 的原生 `<dialog>` 在 `<h3>` 标题之后必须使用 `<form>`、`.bi-dialog-body` 或 `.widget-dialog-layout` 包裹正文内容，禁止直接把 `<p>`、`<ul>`、`<h4>`、`<fieldset>` 裸挂在 `<dialog>` 下导致内容贴边。
+   - 业务弹窗统一使用 `BiDialog`。新增、编辑等标准操作传 `action`，通过 `form` 指向正文表单或使用 `onPress`。多操作场景使用 `footer`，避免把整页操作放在滚动正文中。保留原有可访问名称，提交时传 `busy`。改动后回归 `@dialog-layout`、`@business-object` 和相关业务场景。移动导航仍使用独立抽屉。
    - 结构化属性网格 `<dl className="props">` 必须用 `<div>` 包裹每一组 `<dt>` + `<dd>`，避免 CSS Grid 将标签与值拆散到不同列；所有旧/混合治理子页须收敛在 `14px` 正文基准（`h3` `15px`、`h4` `13px`、说明/辅助 `12px–13px`），不得受 Tailwind Preflight 影响退化为 `16px` 零边距排版。
    - 以上规则已纳入 `src/lib/formGuardrails.test.ts` 自动化静态扫描门禁。
 

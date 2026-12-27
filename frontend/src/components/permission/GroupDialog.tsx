@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { api } from '../../lib/api'
 import {
   MAX_NAME,
@@ -13,7 +13,7 @@ import {
   type UserGroup,
 } from '../../lib/permissions'
 import { AttrRowsEditor, ClearanceSelect } from './AttrRowsEditor'
-import { BiSelect } from '../ui'
+import { BiDialog, BiSelect } from '../ui'
 import { TargetPicker } from './TargetPicker'
 
 /** Creates or edits a user group: members, granted attributes and clearance. */
@@ -32,15 +32,11 @@ export function GroupDialog({
   onSaved: (g: UserGroup) => void
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const [form, setForm] = useState<GroupForm>(() => (editing ? groupForm(editing) : newGroup()))
   const [tried, setTried] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
   const set = (patch: Partial<GroupForm>) => setForm((f) => ({ ...f, ...patch }))
   const [batch, setBatch] = useState('')
   const problem = groupProblem(form) ?? (batch.trim() ? '请先添加批量成员或清空输入' : '')
@@ -77,7 +73,7 @@ export function GroupDialog({
         ? await api.permissions.updateGroup(editing.id, editing.version, input)
         : await api.permissions.createGroup(input)
       onSaved(saved)
-      ref.current?.close()
+      onClose()
     } catch (e) {
       setError((e as Error).message)
       setBusy(false)
@@ -85,14 +81,20 @@ export function GroupDialog({
   }
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog monitor-dialog permission-dialog"
-      aria-label={editing ? '编辑用户组' : '新建用户组'}
+    <BiDialog
+      title={editing ? '编辑用户组' : '新建用户组'}
+      subtitle={editing?.name}
+      className="bi-dialog-form monitor-dialog permission-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{
+        error: (tried && problem) || error,
+        label: busy ? '保存中…' : '保存',
+        form: formId,
+      }}
     >
-      <h3>{editing ? `编辑用户组「${editing.name}」` : '新建用户组'}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
@@ -217,20 +219,7 @@ export function GroupDialog({
             onChange={(v) => set({ clearance: v })}
           />
         </div>
-        {((tried && problem) || error) && (
-          <p className="error" role="alert">
-            {(tried && problem) || error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={() => ref.current?.close()}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? '保存中…' : '保存'}
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

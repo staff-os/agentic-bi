@@ -20,6 +20,8 @@ When('I submit the daily trade object for review', async function (this: BiWorld
   await editor.getByRole('checkbox', { name: /GMV · gmv$/ }).check()
   await editor.getByRole('button', { name: '保存草稿' }).click()
   const detail = page.getByRole('dialog', { name: '定义详情' })
+  await expect(detail).toContainText(label)
+  await detail.screenshot({ path: 'cucumber-report/definition-detail.png' })
   await detail.getByRole('button', { name: '校验定义' }).click()
   await detail.getByRole('button', { name: '提交审批' }).click()
 })

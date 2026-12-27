@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useState } from 'react'
+import { BiDialog } from '../ui'
 import { api } from '../../lib/api'
 import {
   calcField,
@@ -28,7 +29,7 @@ export function GroupFieldDialog({
   field: FieldSpec | null
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const { draft } = ctx
   const taken = draft.fields.map((f) => f.key)
   const sources = draft.fields.filter(
@@ -55,12 +56,7 @@ export function GroupFieldDialog({
   const [loading, setLoading] = useState(false)
   const [extra, setExtra] = useState('')
   const [preview, setPreview] = useState<GroupCount[] | null>(null)
-  const close = () => ref.current?.close()
-  const { check, busy, error, save, clear, setError } = useCalcSave(ctx, field, close)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
+  const { check, busy, error, save, clear, setError } = useCalcSave(ctx, field, onClose)
 
   const sourceField = draft.fields.find((f) => f.key === source)
   const canRange = sourceField ? numeric(sourceField) : false
@@ -124,14 +120,15 @@ export function GroupFieldDialog({
   const rest = ungrouped(values, groups)
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog calc-dialog"
-      aria-label={field ? `编辑分组字段「${field.name}」` : '新建分组字段'}
+    <BiDialog
+      title={field ? `编辑分组字段「${field.name}」` : '新建分组字段'}
+      className="bi-dialog-form calc-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{ error, label: '保存', form: formId }}
     >
-      <h3>{field ? `编辑分组字段「${field.name}」` : '新建分组字段'}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           const p = problem()
@@ -375,20 +372,7 @@ export function GroupFieldDialog({
           )}
         </div>
         {check && <CheckResult check={check} />}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={close}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            保存
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }

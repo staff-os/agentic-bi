@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { BiDialog } from '../ui'
 import { api } from '../../lib/api'
 import {
   FUNCTIONS,
@@ -92,7 +93,7 @@ export function CalcFieldDialog({
   field: FieldSpec | null
   onClose: () => void
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const formId = useId()
   const area = useRef<HTMLTextAreaElement>(null)
   const { draft } = ctx
   const taken = draft.fields.map((f) => f.key)
@@ -102,12 +103,7 @@ export function CalcFieldDialog({
   const [sensitivity, setSensitivity] = useState(field?.sensitivity ?? 0)
   const [expression, setExpression] = useState(field?.calc?.expression ?? '')
   const [fn, setFn] = useState('')
-  const close = () => ref.current?.close()
-  const { check, busy, error, run, save, clear, setError } = useCalcSave(ctx, field, close)
-  useEffect(() => {
-    const d = ref.current
-    if (d && !d.open) d.showModal()
-  }, [])
+  const { check, busy, error, run, save, clear, setError } = useCalcSave(ctx, field, onClose)
 
   const build = (): FieldSpec =>
     calcField(draft, {
@@ -140,14 +136,15 @@ export function CalcFieldDialog({
   const others = draft.fields.filter((f) => f.key !== field?.key)
 
   return (
-    <dialog
-      ref={ref}
-      className="publish-dialog calc-dialog"
-      aria-label={field ? `编辑计算字段「${field.name}」` : '新建计算字段'}
+    <BiDialog
+      title={field ? `编辑计算字段「${field.name}」` : '新建计算字段'}
+      className="bi-dialog-form calc-dialog"
+      busy={busy}
       onClose={onClose}
+      action={{ error, label: '保存', form: formId }}
     >
-      <h3>{field ? `编辑计算字段「${field.name}」` : '新建计算字段'}</h3>
       <form
+        id={formId}
         onSubmit={(e) => {
           e.preventDefault()
           const p = problem()
@@ -289,20 +286,7 @@ export function CalcFieldDialog({
           </button>
         </div>
         {check && <CheckResult check={check} />}
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <div className="actions">
-          <button type="button" onClick={close}>
-            取消
-          </button>
-          <button type="submit" className="primary" disabled={busy}>
-            保存
-          </button>
-        </div>
       </form>
-    </dialog>
+    </BiDialog>
   )
 }
