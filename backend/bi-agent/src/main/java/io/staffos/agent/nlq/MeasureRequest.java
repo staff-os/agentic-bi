@@ -37,6 +37,20 @@ record MeasureRequest(
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates, @Nullable Metric count) {
         var body = text.replaceFirst("^" + Pattern.quote(ds.name()) + "的?", "");
+        if (count != null) {
+            var quantity = perRecord(body, count, dates);
+            if (quantity != null) {
+                return quantity;
+            }
+            var price = inclusiveMean(body, count, dates);
+            if (price != null) {
+                return price;
+            }
+            var missing = completeness(body, count, dates);
+            if (missing != null) {
+                return missing;
+            }
+        }
         var each = EACH.matcher(body);
         if (each.matches()) {
             String unit = each.group(2);
@@ -67,6 +81,85 @@ record MeasureRequest(
             return arithmetic;
         }
         return count == null ? null : compare(recordSubject(body, count), dates, count);
+    }
+
+    /** 每条业务记录对应的总量。动作与单位须共同指向唯一的可加指标。 */
+    private ParseOutcome.@Nullable Understood perRecord(String text, Metric count, Dates dates) {
+        if (count.unit().isBlank() || !text.startsWith("平均每" + count.unit())) {
+            return null;
+        }
+        var quantity =
+                Pattern.compile(
+                                "^平均每"
+                                        + Pattern.quote(count.unit())
+                                        + "(.{2,24}?)(?:多少|几)(.{1,6})$")
+                        .matcher(text);
+        if (!quantity.matches()
+                || !new SpokenRowLimits(ds, scope, model, metrics).recordKey(count)) {
+            return null;
+        }
+        return ratio(sum(quantity.group(1), quantity.group(2)), count, dates);
+    }
+
+    /** 明确把零金额记录也算进分母时，按同一时间角色的金额合计与全部记录数相除。 */
+    private ParseOutcome.@Nullable Understood inclusiveMean(
+            String body, Metric count, Dates dates) {
+        var match =
+                Pattern.compile(
+                                "^(?:算算|算一下|计算|统计)?的?平均每(.{1,4}?)(.{2,24}?)[，,](?:零金额|金额为零|没收费|未收费|免费)的(?:也|都)(?:算|计)一(.{1,4})$")
+                        .matcher(body);
+        if (!match.matches()
+                || !match.group(1).equals(count.unit())
+                || !match.group(3).equals(count.unit())
+                || !new SpokenRowLimits(ds, scope, model, metrics).recordKey(count)) {
+            return null;
+        }
+        var amount = sum(match.group(2), null);
+        if (amount == null
+                || !Set.of("元", "人民币", "CNY", "美元", "USD", "欧元", "EUR").contains(amount.unit())) {
+            return null;
+        }
+        return ratio(amount, count, dates);
+    }
+
+    /** 按原字段的空值状态过滤后计数，零属于有效观测。 */
+    private ParseOutcome.@Nullable Understood completeness(String text, Metric count, Dates dates) {
+        var matched =
+                Pattern.compile(
+                                "^(.{2,24}?)(为空|空白|没填|未填|缺失|有值|非空|(?:留下了|有)有效数值)的(.{1,18}?)有?(?:几|多少)(.{1,4}?)([，,]零也(?:要)?算)?$")
+                        .matcher(text);
+        if (!matched.matches()) {
+            return null;
+        }
+        boolean missing = matched.group(2).matches("为空|空白|没填|未填|缺失");
+        if (missing && matched.group(5) != null) {
+            return null;
+        }
+        var limits = new SpokenRowLimits(ds, scope, model, metrics);
+        if (!limits.recordKey(count)
+                || !limits.matchesObject(count, matched.group(3), matched.group(4))) {
+            return null;
+        }
+        var fields =
+                ds.fields().stream()
+                        .filter(f ->
+                                !f.calculated()
+                                        && f.sensitivity() <= scope.clearance()
+                                        && f.semanticType()
+                                                == io.staffos.semantic.model.Enums.SemanticType
+                                                        .MEASURE
+                                        && matched.group(1).equals(f.description()))
+                        .toList();
+        if (fields.size() != 1) {
+            return null;
+        }
+        var field = fields.getFirst();
+        return answer(
+                dates,
+                List.of(MetricRef.of(count.key())),
+                List.of(),
+                FilterNode.leaf(field.key(), "is_null", missing),
+                field.description() + (missing ? "为空" : "非空（含零）") + "的" + count.name());
     }
 
     /** 记录对象可放在比较之前，必须和可见计数对象一致。 */
@@ -141,7 +234,7 @@ record MeasureRequest(
         return match;
     }
 
-    private static boolean explained(String wording, Metric above, Metric below) {
+    private boolean explained(String wording, Metric above, Metric below) {
         if (above.unit().isBlank() || below.unit().isBlank()) {
             return false;
         }
@@ -154,6 +247,23 @@ record MeasureRequest(
                         ? Pattern.quote(amount) + "(?:了)?(?:几|多少)" + Pattern.quote(above.unit())
                         : a;
         return wording.matches(per + "(?:的|要付多少|平均|平均能|平均有|平均每)?(?:" + a + "|" + spoken + ")")
+                || amount.length() >= 2
+                        && !amount.equals(above.name())
+                        && metrics.stream()
+                                .noneMatch(m ->
+                                        !m.equals(above)
+                                                && m.unit().equals(above.unit())
+                                                && m.name().startsWith(amount.substring(0, 1)))
+                        && wording.matches(
+                                "一"
+                                        + Pattern.quote(below.unit())
+                                        + "平均(?:能|可)?"
+                                        + "(?:"
+                                        + Pattern.quote(amount)
+                                        + "|"
+                                        + Pattern.quote(amount.substring(0, 1))
+                                        + ")(?:几|多少)"
+                                        + Pattern.quote(above.unit()))
                 || wording.matches(
                         "一"
                                 + Pattern.quote(below.unit())

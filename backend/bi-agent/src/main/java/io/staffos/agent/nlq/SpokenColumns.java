@@ -118,7 +118,7 @@ record SpokenColumns(Dataset dataset, List<Metric> metrics, SemanticModel model)
                 && !"元".equals(SpokenMetrics.unit(keep));
     }
 
-    private boolean additive(Metric metric) {
+    boolean additive(Metric metric) {
         var caliber = model.caliber(metric.defaultCaliber()).orElseThrow();
         var agg = caliber.aggregation();
         return agg != null

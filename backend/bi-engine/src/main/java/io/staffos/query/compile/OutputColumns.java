@@ -118,27 +118,9 @@ final class OutputColumns {
                 }
             }
             if ("calculated_value".equals(d.name()) && metrics.size() == 2) {
-                var left = metrics.getFirst();
-                var right = metrics.getLast();
-                for (String op : List.of("+", "-", "*")) {
-                    if (d.expr()
-                            .equals(left.metric().key() + " " + op + " " + right.metric().key())) {
-                        String unit =
-                                "*".equals(op)
-                                        ? left.metric().unit() + "·" + right.metric().unit()
-                                        : left.metric().unit().equals(right.metric().unit())
-                                                ? left.metric().unit()
-                                                : null;
-                        return new OutputColumn(
-                                d.name(),
-                                "derived",
-                                source,
-                                left.label() + " " + op + " " + right.label(),
-                                null,
-                                unit,
-                                "number",
-                                null);
-                    }
+                var value = arithmetic(d, source, metrics);
+                if (value != null) {
+                    return value;
                 }
             }
             return new OutputColumn(
@@ -157,6 +139,50 @@ final class OutputColumns {
                 c.keepsUnit() ? m.metric().unit() : null,
                 c.keepsUnit() ? m.metric().format() : "percent",
                 null);
+    }
+
+    private static @Nullable OutputColumn arithmetic(
+            Derived d, String source, List<BoundMetric> metrics) {
+        var left = metrics.getFirst();
+        var right = metrics.getLast();
+        // 仅对来自已绑定的同单位操作数、并以其中一项为基数的差额标注比例。
+        if (!left.metric().unit().isBlank() && left.metric().unit().equals(right.metric().unit())) {
+            String difference =
+                    "(" + left.metric().key() + " - " + right.metric().key() + ") * 1.0 / ";
+            for (var divisor : metrics) {
+                if (d.expr().equals(difference + divisor.metric().key())) {
+                    return new OutputColumn(
+                            d.name(),
+                            "derived",
+                            source,
+                            "(" + left.label() + " - " + right.label() + ") ÷ " + divisor.label(),
+                            null,
+                            null,
+                            "percent",
+                            null);
+                }
+            }
+        }
+        for (String op : List.of("+", "-", "*")) {
+            if (d.expr().equals(left.metric().key() + " " + op + " " + right.metric().key())) {
+                String unit =
+                        "*".equals(op)
+                                ? left.metric().unit() + "·" + right.metric().unit()
+                                : left.metric().unit().equals(right.metric().unit())
+                                        ? left.metric().unit()
+                                        : null;
+                return new OutputColumn(
+                        d.name(),
+                        "derived",
+                        source,
+                        left.label() + " " + op + " " + right.label(),
+                        null,
+                        unit,
+                        "number",
+                        null);
+            }
+        }
+        return null;
     }
 
     /** 只为具有相同量纲、且表达式与已绑定操作数严格一致的每 N 单位换算添加说明。 */

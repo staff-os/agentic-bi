@@ -26,6 +26,14 @@ Feature: Automated WCAG AA scan of the main pages
     Then I should get an answer table with the column "GMV"
     When I set an alert from the answer
     Then the page should have no "AA" accessibility violations
+    When I name the alert "条件无法带入的告警"
+    Then saving the alert should be blocked with "无法完整保留原查询"
+    And the page should have no "AA" accessibility violations
+    When I close the dialog
+    And I ask "上周华东各省份GMV"
+    Then I should get an answer table with the column "GMV"
+    When I set an alert from the answer
+    Then the alert dialog should carry over everything
     When I name the alert "无障碍回答告警"
     And I save the alert
     Then the answer should say the alert "无障碍回答告警" was created

@@ -26,9 +26,9 @@ record SpokenCalculations(
         List<Metric> metrics,
         List<Dimension> dimensions,
         @Nullable Metric count) {
-    private record Selection(Dimension dimension, String value) {}
+    record Selection(Dimension dimension, String value) {}
 
-    private record Plan(
+    record Plan(
             Metric base,
             @Nullable Projection projection,
             @Nullable Metric denominator,
@@ -36,6 +36,16 @@ record SpokenCalculations(
             String label) {}
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates) {
+        if (text.matches(".*(?:前者|后者|扣减|差额).*")) {
+            var expression = new SpokenArithmetic(this).declared(text, dates);
+            if (expression != null) {
+                return expression;
+            }
+        }
+        var compound = new SpokenClauses(this).read(text, dates);
+        if (compound != null || SpokenClauses.paired(text)) {
+            return compound;
+        }
         var conversion = Pattern.compile("^(?:把|将)?(.+?)的(.+?(?:换算|折算|折合).+)$").matcher(text);
         if (conversion.matches()) {
             var condition = qualified(conversion.group(1));
@@ -49,11 +59,31 @@ record SpokenCalculations(
                 return applyConditions(request, Map.of(condition.dimension().key(), condition));
             }
         }
+        if (text.matches(".*占(?:当月|该月)(?:全部|所有).*")
+                && (dates.start().getDayOfMonth() != 1
+                        || !dates.end().equals(dates.start().plusMonths(1).minusDays(1)))) {
+            return null;
+        }
+        if (count != null && text.matches(".*(?:或|以外|之外).*")) {
+            var selected =
+                    new SpokenRecordSet(
+                                    new SpokenValues(ds, model, scope, queries, dimensions),
+                                    metrics,
+                                    count)
+                            .read(text, dates);
+            if (selected != null) {
+                return selected;
+            }
+        }
         var measured =
                 new MeasureRequest(ds, model, scope, queries, metrics).read(text, dates, count);
         if (measured != null) {
             return measured;
         }
+        return aggregate(text, dates);
+    }
+
+    private ParseOutcome.@Nullable Understood aggregate(String text, Dates dates) {
         if (!text.matches(".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以).*")) {
             return null;
         }
@@ -62,15 +92,75 @@ record SpokenCalculations(
                     text.replaceFirst("[，,](?:忽略|不计入?|跳过|排除)(?:空白|空值|缺失值)(?:记录|项)?$", "")
                             .replaceFirst("[，,]不(?:把|将)(?:空白|空值|缺失值)(?:当作|视为|计为|算作)(?:零|0)$", "");
         }
+        var excluded = Pattern.compile("^(?:不含|排除|未采用|不采用)(.{1,24}?)的?[，,]?(平均.+)$").matcher(text);
+        if (excluded.matches()) {
+            var value = qualified(excluded.group(1));
+            String requested = excluded.group(2).replaceFirst("(?:是多少|多少)$", "");
+            var plan = publishedAverage(requested);
+            if (value == null || plan == null || plan.filter() != null) {
+                return null;
+            }
+            return applyConditions(
+                    query(plan, dates, List.of(), false, false),
+                    Map.of(value.dimension().key(), value),
+                    true);
+        }
+        var grouped = SpokenRatioScope.read(text, dates, this);
+        if (grouped != null) {
+            return grouped;
+        }
+        var scoped = scopedCount(text, dates);
+        if (scoped != null) {
+            return scoped;
+        }
         var within = withinGroup(text, dates);
         if (within != null) {
             return within;
+        }
+        if (text.matches(".*减去.+[，,]再除以.+")) {
+            return calculation(text, dates);
         }
         int delimiter = Math.max(text.indexOf('，'), text.indexOf(','));
         if (delimiter > 0 && text.substring(0, delimiter).matches(".+(?:为|等于|是|=).+")) {
             return restricted(text, dates);
         }
         return calculation(text, dates);
+    }
+
+    /** “只看某类记录，另一类占该范围全部记录”要求分母指回已核实的共同维度。 */
+    private ParseOutcome.@Nullable Understood scopedCount(String text, Dates dates) {
+        if (count == null || count.name().length() < 3) {
+            return null;
+        }
+        String noun = Pattern.quote(count.name().replaceFirst("(?:数量|数)$", ""));
+        var match =
+                Pattern.compile(
+                                "^(?:只考虑|只看|限定)的?(.{1,22}?)的?"
+                                        + noun
+                                        + "[，,](.{1,22}?)的?"
+                                        + noun
+                                        + "占该(.{1,16}?)(?:全部|所有)"
+                                        + noun
+                                        + "的?(?:百分比|比例|比重)$")
+                        .matcher(text);
+        if (!match.matches()) {
+            return null;
+        }
+        var common = qualified(match.group(1));
+        var part = qualified(match.group(2));
+        if (common == null
+                || part == null
+                || common.dimension().equals(part.dimension())
+                || !common.dimension().name().equals(match.group(3))) {
+            return null;
+        }
+        var plan = subset(count, part);
+        return query(
+                new Plan(count, plan.projection(), count, common, plan.label()),
+                dates,
+                List.of(),
+                false,
+                false);
     }
 
     /** “某范围的度量中，一类记录占多少”。范围同时限定两边，类别只影响分子。 */
@@ -154,7 +244,7 @@ record SpokenCalculations(
         }
         body = body.replaceFirst("^" + Pattern.quote(ds.name()) + "的?", "");
         if (!top && !rank && body.matches(".*(?:加上|减去|乘以).*")) {
-            return arithmetic(body, dates, groups);
+            return new SpokenArithmetic(this).read(body, dates, groups);
         }
         String[] requests = body.split("(?:以及|和|及|、|，)", -1);
         if (requests.length == 2
@@ -206,6 +296,11 @@ record SpokenCalculations(
 
     private ParseOutcome.@Nullable Understood applyConditions(
             ParseOutcome.Understood parsed, Map<String, Selection> conditions) {
+        return applyConditions(parsed, conditions, false);
+    }
+
+    private ParseOutcome.@Nullable Understood applyConditions(
+            ParseOutcome.Understood parsed, Map<String, Selection> conditions, boolean exclude) {
         var q = parsed.query();
         var filters = new ArrayList<io.staffos.query.protocol.FilterNode>();
         var existing = q.filters();
@@ -219,8 +314,8 @@ record SpokenCalculations(
         for (var part : conditions.values()) {
             filters.add(
                     io.staffos.query.protocol.FilterNode.leaf(
-                            part.dimension().key(), "eq", part.value()));
-            hints.add("共同条件：" + part.dimension().name() + "为" + part.value());
+                            part.dimension().key(), exclude ? "ne" : "eq", part.value()));
+            hints.add("共同条件：" + part.dimension().name() + (exclude ? "不为" : "为") + part.value());
         }
         var next =
                 new SemanticQuery(
@@ -241,64 +336,7 @@ record SpokenCalculations(
         return new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
     }
 
-    /** 只接受已绑定的原子合计。乘法必须明确两侧都先求和，不能代替逐行乘积。 */
-    private ParseOutcome.@Nullable Understood arithmetic(
-            String body, Dates dates, List<String> groups) {
-        var parts = Pattern.compile("^(.+?)(加上|减去|乘以)(.+?)(?:之?后(?:的结果)?|的结果)?$").matcher(body);
-        if (!parts.matches()) {
-            return null;
-        }
-        String op =
-                switch (parts.group(2)) {
-                    case "加上" -> "+";
-                    case "减去" -> "-";
-                    default -> "*";
-                };
-        var left = measure(parts.group(1).replaceFirst("合计$", ""));
-        var right = measure(parts.group(3).replaceFirst("合计$", ""));
-        if (left == null
-                || right == null
-                || left.equals(right)
-                || !summable(left)
-                || !summable(right)) {
-            return null;
-        }
-        if ("*".equals(op)
-                ? !parts.group(1).endsWith("合计") || !parts.group(3).endsWith("合计")
-                : !left.unit().equals(right.unit())) {
-            return null;
-        }
-        var a = model.caliber(left.defaultCaliber()).orElseThrow();
-        var b = model.caliber(right.defaultCaliber()).orElseThrow();
-        if (!java.util.Objects.equals(a.timeField(), b.timeField())) {
-            return null;
-        }
-        String expr = left.key() + " " + op + " " + right.key();
-        var q =
-                new SemanticQuery(
-                        SemanticQuery.VERSION,
-                        ds.key(),
-                        List.of(MetricRef.of(left.key()), MetricRef.of(right.key())),
-                        List.of(new SemanticQuery.Derived("calculated_value", expr)),
-                        groups.stream().map(SemanticQuery.DimensionRef::of).toList(),
-                        null,
-                        null,
-                        new io.staffos.query.protocol.TimeSpec(
-                                null, null, dates.range(), List.of(), null, null),
-                        List.of(),
-                        null,
-                        null);
-        queries.compile(q, model, scope);
-        var hints = new ArrayList<String>();
-        hints.add("计算：" + left.name() + " " + op + " " + right.name());
-        hints.add("时间：" + dates.start() + " 至 " + dates.end());
-        for (String key : groups) {
-            hints.add("分组：" + model.dimension(key).orElseThrow().name());
-        }
-        return new ParseOutcome.Understood(q, QuestionFrame.fromQuery(q, hints), "rule");
-    }
-
-    private boolean summable(Metric m) {
+    boolean summable(Metric m) {
         var c = model.caliber(m.defaultCaliber()).orElseThrow();
         var aggregate = c.aggregation();
         return aggregate != null
@@ -371,7 +409,7 @@ record SpokenCalculations(
                 combined, QuestionFrame.fromQuery(combined, hints), "rule");
     }
 
-    private ParseOutcome.Understood query(
+    ParseOutcome.Understood query(
             Plan plan, Dates dates, List<String> groups, boolean top, boolean rank) {
         var select = plan.filter();
         Map<String, List<String>> filters =
@@ -468,7 +506,7 @@ record SpokenCalculations(
         String right = parts[1].replaceFirst("的?(?:百分比|比例|多少|比重|几成)$", "").replaceFirst("的$", "");
         var denominator = measure(right);
         if (denominator == null && expression.contains("占")) {
-            right = right.replaceFirst("^(?:全部|所有|总共|总)(?:的)?", "");
+            right = right.replaceFirst("^(?:(?:当月|该月)?(?:全部|所有)|总共|总)(?:的)?", "");
             denominator = measure(right);
         }
         if (denominator == null && right.endsWith("总量")) {
@@ -560,7 +598,7 @@ record SpokenCalculations(
         return parts.size() == 1 ? parts.getFirst() : null;
     }
 
-    private @Nullable Metric measure(String name) {
+    @Nullable Metric measure(String name) {
         var matches =
                 metrics.stream()
                         .filter(m ->
@@ -577,15 +615,19 @@ record SpokenCalculations(
     }
 
     private @Nullable Plan division(Metric above, Metric below) {
+        return division(above, below, null);
+    }
+
+    @Nullable Plan division(Metric above, Metric below, @Nullable Selection filter) {
         if (above.equals(below)) {
             return null;
         }
         var published = Ratio.equivalent(above.key(), below.key(), model, scope);
         if (published.isPresent()) {
             var metric = published.get();
-            return new Plan(metric, null, null, null, metric.name());
+            return new Plan(metric, null, null, filter, metric.name());
         }
-        return new Plan(above, null, below, null, above.name() + " ÷ " + below.name());
+        return new Plan(above, null, below, filter, above.name() + " ÷ " + below.name());
     }
 
     private static Plan subset(Metric base, Selection part) {
@@ -642,7 +684,7 @@ record SpokenCalculations(
         return totals.size() == 1 ? division(loss, totals.getFirst()) : null;
     }
 
-    private boolean plainSum(Metric m) {
+    boolean plainSum(Metric m) {
         var c = model.caliber(m.defaultCaliber()).orElseThrow();
         var aggregate = c.aggregation();
         return aggregate != null && aggregate.fn() == AggFunction.SUM && c.filters().isEmpty();
@@ -727,6 +769,27 @@ record SpokenCalculations(
             }
         }
         return found.size() == 1 ? found.getFirst() : null;
+    }
+
+    private @Nullable Plan publishedAverage(String text) {
+        var exact =
+                metrics.stream()
+                        .filter(m -> m.name().equals(text) || m.synonyms().contains(text))
+                        .toList();
+        if (exact.isEmpty()) {
+            return average(text);
+        }
+        if (exact.size() != 1) {
+            return null;
+        }
+        var metric = exact.getFirst();
+        var caliber = model.caliber(metric.defaultCaliber()).orElseThrow();
+        var aggregation = caliber.aggregation();
+        return aggregation != null
+                        && aggregation.fn() == AggFunction.AVG
+                        && caliber.filters().isEmpty()
+                ? new Plan(metric, null, null, null, metric.name())
+                : null;
     }
 
     private @Nullable Plan average(String text) {

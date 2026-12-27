@@ -41,6 +41,16 @@ Then('the alert dialog should say it leaves out:', async function (this: BiWorld
   for (const item of items) await expect(leftOut(this)).toContainText(item)
 })
 
+Then(
+  'saving the alert should be blocked with {string}',
+  async function (this: BiWorld, reason: string) {
+    const dialog = alertDialog(this)
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dialog.getByRole('alert')).toContainText(reason, { timeout: ACTION_TIMEOUT })
+    await expect(dialog).toBeVisible()
+  },
+)
+
 When('I name the alert {string}', async function (this: BiWorld, name: string) {
   await alertDialog(this).getByLabel('名称').fill(name)
 })

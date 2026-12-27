@@ -24,9 +24,29 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
                             + ")[个家种类处座条间所名]?(.*)$");
 
     @Nullable QuestionFrame read(String raw, Dates dates) {
+        var ranking = new SpokenRanking(columns, dimensions).read(raw, dates);
+        if (ranking != null) {
+            return ranking;
+        }
         if (!raw.matches(".*[，,；;].*")) {
             return null;
         }
+        var corrected = allGroups(raw, dates);
+        if (corrected != null) {
+            return corrected;
+        }
+        var threshold = aggregateThreshold(raw, dates);
+        if (threshold != null) {
+            return threshold;
+        }
+        var combined = pooled(raw, dates);
+        if (combined != null) {
+            return combined;
+        }
+        return clauses(raw, dates);
+    }
+
+    private @Nullable QuestionFrame clauses(String raw, Dates dates) {
         var clauses = raw.replaceFirst("[？?。]$", "").split("[，,；;]", -1);
         String body = null;
         Integer limit = null;
@@ -69,6 +89,135 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
         return assemble(body, limit, order, arity, all, excluded, dates);
     }
 
+    /** 在同一句内撤回取值限定，旧值必须确属现在要求列全的维度。 */
+    private @Nullable QuestionFrame allGroups(String text, Dates dates) {
+        var match =
+                Pattern.compile(
+                                "^(?:本来|原先|之前)只(?:想|要)?看(.{1,20}?)[，,]现在(?:要|想|改为)?看(?:全部|所有)(.{1,20}?)分别有多少(.{2,24})$")
+                        .matcher(text);
+        if (!match.matches()) {
+            return null;
+        }
+        var dim = values.uniqueDimension(List.of(match.group(1)));
+        var metric = columns.resolve(match.group(3) + "数");
+        if (dim == null
+                || !dim.name().equals(match.group(2))
+                || metric == null
+                || !new SpokenRowLimits(
+                                columns.dataset(),
+                                values.scope(),
+                                columns.model(),
+                                columns.metrics())
+                        .recordKey(metric)) {
+            return null;
+        }
+        return summary(metric, List.of(dim.key()), Map.of(), List.of(), dates);
+    }
+
+    /** 汇总门槛只能约束结果分组，展示列必须和前文的分组、指标完全一致。 */
+    private @Nullable QuestionFrame aggregateThreshold(String text, Dates dates) {
+        var match =
+                Pattern.compile(
+                                "^(.{2,24}?)(?:总数|合计|总和|总计)(超出|超过|大于|高于|低于|小于|至少|不少于|不超过)([0-9]{1,12})(.{1,6}?)的(.{1,24}?)[，,](?:列出|展示|显示)(.{1,24}?)[与和、](.{2,24})$")
+                        .matcher(text);
+        if (!match.matches() || !match.group(5).equals(match.group(6))) {
+            return null;
+        }
+        var metric = columns.resolve(match.group(1));
+        var dims =
+                dimensions.stream()
+                        .filter(d ->
+                                d.name().equals(match.group(5))
+                                        || d.synonyms().contains(match.group(5)))
+                        .toList();
+        if (metric == null
+                || !metric.equals(columns.resolve(match.group(7)))
+                || !columns.additive(metric)
+                || !match.group(4).equals(SpokenMetrics.unit(metric))
+                || dims.size() != 1) {
+            return null;
+        }
+        String op =
+                switch (match.group(2)) {
+                    case "至少", "不少于" -> "gte";
+                    case "不超过" -> "lte";
+                    case "低于", "小于" -> "lt";
+                    default -> "gt";
+                };
+        var having =
+                new Threshold(metric.key(), op, new java.math.BigDecimal(match.group(3)), null);
+        return summary(metric, List.of(dims.getFirst().key()), Map.of(), List.of(having), dates);
+    }
+
+    /** 明确合为一组时，核对列举数、同维度取值、输出指标与单位。 */
+    private @Nullable QuestionFrame pooled(String text, Dates dates) {
+        var match =
+                Pattern.compile(
+                                "^(?:把|将)?(.{1,64}?)(?:合并为|看成|算作|合为)一组[，,]("
+                                        + NUMBER
+                                        + ")(?:种|个|项)(?:合起来|合计|加起来)有?多少(.+)$")
+                        .matcher(text);
+        if (!match.matches()) {
+            return null;
+        }
+        var terms = List.of(match.group(1).split("[、和与及]", -1));
+        if (terms.size() < 2
+                || terms.size() > 8
+                || terms.contains("")
+                || terms.size() != TimePhrases.number(match.group(2))) {
+            return null;
+        }
+        var choices =
+                columns.metrics().stream()
+                        .filter(m ->
+                                !SpokenMetrics.unit(m).isBlank()
+                                        && match.group(3).startsWith(SpokenMetrics.unit(m))
+                                        && m.equals(
+                                                columns.resolve(
+                                                        match.group(3)
+                                                                .substring(
+                                                                        SpokenMetrics.unit(m)
+                                                                                .length()))))
+                        .toList();
+        var dim = values.uniqueDimension(terms);
+        if (choices.size() != 1 || !columns.additive(choices.getFirst()) || dim == null) {
+            return null;
+        }
+        return summary(
+                choices.getFirst(),
+                List.of(),
+                Map.of(dim.key(), terms.stream().map(dim::normalize).toList()),
+                List.of(),
+                dates);
+    }
+
+    private static QuestionFrame summary(
+            Metric metric,
+            List<String> groups,
+            Map<String, List<String>> filters,
+            List<Threshold> having,
+            Dates dates) {
+        var frame =
+                new QuestionFrame(
+                        List.of(metric.key()),
+                        groups,
+                        filters,
+                        Map.of(),
+                        having,
+                        dates,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        Extra.NONE);
+        return frame;
+    }
+
     private @Nullable QuestionFrame assemble(
             String body,
             Integer limit,
@@ -98,8 +247,41 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
             limit = TimePhrases.number(extreme.group(3));
             body = "按" + extreme.group(4) + "的" + extreme.group(1);
         }
+        return bindColumns(body, limit, order, arity, all, excluded, dates);
+    }
+
+    private @Nullable QuestionFrame bindColumns(
+            String body,
+            Integer limit,
+            Boolean order,
+            Integer arity,
+            boolean all,
+            Map<String, List<String>> excluded,
+            Dates dates) {
         if ((limit != null && all) || (order == null && (limit != null || all))) {
             return null;
+        }
+        if (arity != null && order == null && excluded.isEmpty()) {
+            var listed = columns.separate(body.replaceFirst("^的", ""));
+            if (!listed.isEmpty() && listed.size() == arity) {
+                return new QuestionFrame(
+                        listed.stream().map(Metric::key).toList(),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        dates,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        false,
+                        null,
+                        List.of(),
+                        Extra.NONE);
+            }
         }
         var group = grouped(body.replaceFirst("^(?:请)?(?:把|将)?", ""));
         if (group == null

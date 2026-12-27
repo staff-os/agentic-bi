@@ -34,6 +34,25 @@ class SpokenCompositionTest {
     }
 
     @Test
+    void pooledValuesAndGroupedThresholdsStaySeparate() {
+        var pooled = parse("上月将华东与华南合为一组，两个合计多少元成交额");
+        assertThat(pooled).isNotNull();
+        assertThat(pooled.query().filters().value()).isEqualTo(List.of("华东", "华南"));
+        assertThat(pooled.query().dimensions()).isEmpty();
+        assertThat(parse("上月将华东与华南合为一组，三个合计多少元成交额")).isNull();
+        assertThat(parse("上月将华东与直播合为一组，两个合计多少元成交额")).isNull();
+        var restricted = DemoModel.analyst("onlySouth", "华南");
+        assertThat(SpokenQuery.read("上月将华东与华南合为一组，两个合计多少元成交额", BASE, SOURCE, restricted, F.queries))
+                .isNull();
+        var having = parse("上月成交额合计超过1000元的渠道，列出渠道和成交额");
+        assertThat(having).isNotNull();
+        assertThat(having.query().filters()).isNull();
+        assertThat(having.query().having()).isNotNull();
+        assertThat(parse("上月成交额合计超过1000元的渠道，列出省份和成交额")).isNull();
+        assertThat(parse("上月成交额合计超过1000吨的渠道，列出渠道和成交额")).isNull();
+    }
+
+    @Test
     void preserveColumnsAndOrder() {
         var q = parse("请把上月交易渠道日汇总的退款金额与成交额分别展示");
         assertThat(q).isNotNull();

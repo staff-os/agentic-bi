@@ -199,6 +199,74 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
     }
 
     @Test
+    void workbookUnitsAndDictionaryNotesAreCheckedAgainstHeaders() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "raw_labels",
+                        "回收作业",
+                        "job_id,作业日期,材料重量_kg,场地费（人民币元）,收集瓶数,分拣时长,v2,单价_元,合格瓶数（件）,分装件数（箱）\n"
+                                + "V1,2026-03-01,25,90,3,11,5,2,5,10\n"
+                                + "V2,2026-03-02,45,20,8,7,3,9,4,11\n");
+        var base = service.automatic(scope, draft.key(), draft, 0).preview(scope, 0);
+        assertThat(base.metrics())
+                .anyMatch(m -> m.name().equals("材料重量") && m.unit().equals("千克"))
+                .anyMatch(m -> m.name().equals("场地费") && m.unit().equals("元"))
+                .anyMatch(m -> m.name().equals("收集瓶数") && m.unit().equals("瓶"))
+                .noneMatch(m -> m.name().matches(".*(?:单价|合格瓶数|分装件数|v2).*"));
+        var revised = annotate(annotate(annotate(draft, 0, "计数单位：批"), 5, "单位：分钟"), 6, "劳务酬金（元）");
+        var plan = service.automatic(scope, draft.key(), revised, 0).preview(scope, 0);
+        assertThat(plan.metrics())
+                .anyMatch(m ->
+                        m.aggregation().function() == AggFunction.COUNT && m.unit().equals("批"))
+                .anyMatch(m -> m.name().equals("平均分拣时长") && m.unit().equals("分钟"))
+                .anyMatch(m -> m.name().equals("劳务酬金") && m.unit().equals("元"));
+        var conflicting = annotate(annotate(revised, 2, "单位：克"), 6, "采购单价（元）");
+        var blocked = service.automatic(scope, draft.key(), conflicting, 0).preview(scope, 0);
+        assertThat(blocked.metrics()).noneMatch(m -> m.name().matches(".*(?:材料重量|单价).*"));
+        assertThat(blocked.warnings()).anyMatch(w -> w.contains("材料重量"));
+        assertThat(service.get("t1", draft.key()).draft().metrics()).isEmpty();
+    }
+
+    private static DatasetSpec annotate(DatasetSpec draft, int index, String note) {
+        var f = draft.fields().get(index);
+        return draft.withField(
+                new DatasetSpec.FieldSpec(
+                        f.key(),
+                        f.alias(),
+                        f.column(),
+                        f.dataType(),
+                        f.role(),
+                        f.name(),
+                        note,
+                        f.sensitivity(),
+                        f.hidden(),
+                        f.dimension(),
+                        f.suspectedSensitive(),
+                        f.calc()));
+    }
+
+    @Test
+    void personVisitsKeepTheirUnitButHeadcountsNeedConfirmation() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "raw_attendance",
+                        "签到流水",
+                        "活动单号,签到日期,签到人次,接待人次数（人次）,报名人数（人）,到场人次（人）\n"
+                                + "A1,2026-02-01,4,6,5,3\nA2,2026-02-02,1,2,3,2\n");
+        var advice = service.automatic(scope, draft.key(), draft, 0).preview(scope, 0);
+        assertThat(advice.metrics())
+                .filteredOn(m -> m.aggregation().function() == AggFunction.SUM)
+                .allMatch(m -> m.unit().equals("人次"))
+                .extracting(DatasetSpec.MetricSpec::name)
+                .containsExactlyInAnyOrder("签到人次", "接待人次数");
+        assertThat(advice.warnings())
+                .anyMatch(s -> s.contains("报名人数"))
+                .anyMatch(s -> s.contains("到场人次"));
+    }
+
+    @Test
     void verifiedEventsSupportDeclaredCountersWithoutChangingHumanGrain() {
         var scope = DemoModel.admin("ada");
         var draft =

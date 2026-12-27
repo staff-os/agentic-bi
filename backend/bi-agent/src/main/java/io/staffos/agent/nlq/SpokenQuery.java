@@ -104,8 +104,7 @@ public final class SpokenQuery {
             var reader =
                     new SpokenQuery(
                             text.strip().replaceFirst("[?？]$", ""), model, ds, scope, queries);
-            if (text.matches(
-                    ".*(?:平均|均值|占|除以|率|几成|比重|加上|减去|乘以|平摊|均摊|每.+中|计算|比|低于|高于|超过|少于|多于|换算|折合|对应|扣减|等于).*")) {
+            if (SpokenClauses.supports(text)) {
                 String original = reader.rest;
                 var period = reader.period();
                 if (period != null) {
@@ -119,27 +118,31 @@ public final class SpokenQuery {
                                             reader.metrics,
                                             reader.dimensions,
                                             counts.size() == 1 ? counts.getFirst() : null)
-                                    .read(reader.rest, period);
+                                    .read(reader.rest.replaceFirst("^[，,]", ""), period);
                     if (answer != null) {
                         return answer;
                     }
                 }
+                if (SpokenClauses.paired(original)) {
+                    return null;
+                }
                 reader.rest = original;
             }
             var frame = reader.parse();
-            if (frame == null) {
-                return null;
-            }
-            if (reader.ranking) {
-                frame = frame.sortedByValue(reader.lowest);
-            }
-            var query = frame.toQuery();
-            queries.compile(query, model, scope);
-            return new ParseOutcome.Understood(
-                    query, frame.withUnderstood(FrameText.understood(frame, model)), "rule");
+            return frame == null ? null : reader.bound(frame);
         } catch (BiException rejected) {
             return null;
         }
+    }
+
+    private ParseOutcome.Understood bound(QuestionFrame frame) {
+        if (ranking) {
+            frame = frame.sortedByValue(lowest);
+        }
+        var query = frame.toQuery();
+        queries.compile(query, model, scope);
+        return new ParseOutcome.Understood(
+                query, frame.withUnderstood(FrameText.understood(frame, model)), "rule");
     }
 
     private @Nullable Dates period() {
