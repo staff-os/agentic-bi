@@ -112,6 +112,8 @@ When('I set the dataset choice mode to {string}', async function (this: BiWorld,
 })
 
 Then('the dataset choice should need {string}', async function (this: BiWorld, name: string) {
+  const conditions = panel(this).locator('details').filter({ hasText: '启用条件' })
+  await conditions.locator('summary').click()
   const row = panel(this)
     .getByRole('table', { name: '自动选数据集的启用条件' })
     .getByRole('row')

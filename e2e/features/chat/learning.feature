@@ -8,10 +8,12 @@ Feature: Learning from explicit corrections without silently publishing
     And I ask "昨天仓底数"
     Then I should see a clarification without the learned hint
     When I open the "口径治理" tab
+    And I open the governance section "业务概念"
     And I accept the generated suggestion for "仓底数"
     Then my concept replay is ready for another steward
     Given I am signed in as "ada"
     When I open the "口径治理" tab
+    And I open the governance section "业务概念"
     And I approve the learned stock term "仓底数"
     Given I am signed in as "sam"
     When I open the "问数" tab

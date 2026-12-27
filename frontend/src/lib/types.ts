@@ -209,6 +209,7 @@ export interface Catalog {
 }
 
 export interface SettlementCard {
+  createdAt?: string
   id: string
   type: string
   status: string

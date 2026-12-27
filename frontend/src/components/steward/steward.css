@@ -1,0 +1,373 @@
+.steward {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  container-type: inline-size;
+}
+.steward .page-head {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 12px;
+}
+.bi-steward-tabs,
+.bi-queue-filters,
+.bi-steward-toolbar,
+.bi-steward-heading,
+.bi-queue-head,
+.bi-steward-heading h3,
+.bi-queue-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.bi-steward-toolbar:not(:empty) {
+  margin-bottom: 12px;
+}
+.bi-steward-tabs {
+  gap: 4px 26px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+}
+.bi-section-button,
+.bi-filter-button,
+.bi-task-button,
+.bi-preview-button {
+  cursor: pointer;
+  color: var(--muted);
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.bi-section-button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 0 12px;
+  border-bottom: 2px solid transparent;
+}
+.bi-section-button[aria-current],
+.bi-section-button:hover {
+  color: var(--foreground);
+}
+.bi-section-button[aria-current] {
+  border-color: currentColor;
+  font-weight: 600;
+}
+.bi-section-button span,
+.bi-queue-head h3 span {
+  font-size: 0.75rem;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--surface-tertiary);
+  color: var(--muted);
+  font-weight: 500;
+}
+.bi-section-button[aria-current] span {
+  color: var(--accent-foreground);
+  background: var(--accent);
+}
+.bi-steward-overview,
+.bi-steward-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.95fr) minmax(290px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.bi-steward-split {
+  grid-template-columns: minmax(260px, 30%) minmax(0, 1fr);
+  gap: 16px;
+}
+.bi-steward-box {
+  min-width: 0;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.bi-steward-heading,
+.bi-queue-head {
+  padding: 16px 20px;
+  justify-content: space-between;
+}
+.bi-steward-heading h3,
+.bi-queue-head h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 0;
+}
+.bi-steward-overview .bi-queue-head {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+.bi-queue-filters {
+  gap: 4px;
+}
+.bi-filter-button {
+  padding: 6px 10px;
+  border-radius: 7px;
+  font-size: 0.8125rem;
+}
+.bi-filter-button span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.bi-filter-button[aria-pressed='true'] {
+  background: var(--surface-secondary);
+  font-weight: 600;
+  color: var(--foreground);
+}
+.bi-task-button,
+.bi-preview-button {
+  width: 100%;
+  display: block;
+  color: var(--foreground);
+  padding: 14px 20px;
+  border-top: 1px solid var(--separator);
+}
+.bi-task-button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.bi-task-button strong {
+  font-weight: 600;
+}
+.bi-task-button:last-child,
+.bi-preview-button:last-child,
+.bi-steward-box > .bi-preview-button + p:last-child {
+  border-radius: 0 0 13px 13px;
+}
+.bi-task-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-secondary);
+  color: var(--muted);
+}
+.bi-task-button:hover,
+.bi-preview-button:hover,
+.bi-filter-button:hover {
+  background: var(--surface-secondary);
+}
+.bi-steward-split .bi-task-queue {
+  position: sticky;
+  top: 8px;
+}
+.bi-steward-split .bi-task-list {
+  max-height: 65dvh;
+  overflow: auto;
+}
+.bi-steward-split .bi-task-button {
+  padding: 14px 16px;
+}
+.bi-task-button[aria-pressed='true'] {
+  background: var(--bi-teal-soft);
+  box-shadow: inset 3px 0 var(--bi-teal);
+}
+.bi-task-button[aria-pressed='true'] strong {
+  color: var(--bi-teal);
+}
+.bi-steward-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px 24px;
+}
+.bi-steward-detail .review-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+  min-width: 0;
+}
+.bi-steward-detail .review-panel .kv {
+  padding: 0;
+  margin-bottom: 12px;
+  border: 0;
+  box-shadow: none;
+  gap: 6px 16px;
+  font-size: 0.8125rem;
+}
+.bi-steward-detail .review-panel .replay table.grid.compact {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.bi-steward-detail .replay table.grid.compact :is(td, th):not(:first-child) {
+  text-align: right;
+}
+.bi-review-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.bi-review-comparison > div {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--background);
+  border: 1px solid var(--separator);
+}
+.bi-review-comparison > div + div {
+  background: var(--bi-teal-soft);
+  border-color: var(--bi-teal-border);
+}
+.bi-review-comparison h4,
+.bi-review-comparison p {
+  margin: 0;
+}
+.bi-review-comparison h4 {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+.bi-review-comparison > div + div h4 {
+  color: var(--bi-teal);
+}
+.bi-steward-detail .review-panel button.primary {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+.bi-steward-detail .review-panel button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.bi-steward-detail .review-panel button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.steward .feedback-table th {
+  white-space: nowrap;
+}
+.steward .feedback-table td:first-child:not([colspan]) {
+  width: 100%;
+  min-width: 240px;
+}
+.bi-feedback-button {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  width: 100%;
+  cursor: pointer;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.bi-feedback-button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.bi-feedback-button:hover strong,
+.bi-feedback-explanation div + div strong {
+  color: var(--bi-teal);
+}
+.steward .feedback-table .bi-feedback-active td {
+  background: var(--bi-teal-soft);
+}
+.bi-feedback-explanation {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  padding: 6px 22px;
+  font-size: 0.8125rem;
+  white-space: normal;
+}
+.bi-feedback-explanation div + div {
+  border-left: 2px solid var(--bi-teal);
+  padding-left: 12px;
+}
+.bi-feedback-explanation p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+@container (max-width:680px) {
+  .steward .feedback-table,
+  .steward .feedback-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .steward .feedback-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .steward .feedback-table tr {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--separator);
+  }
+  .steward .feedback-table .bi-feedback-active {
+    background: var(--bi-teal-soft);
+  }
+  .steward .feedback-table .bi-feedback-active td {
+    background: transparent;
+  }
+  .steward .feedback-table td:last-child:not([colspan]) {
+    margin-left: auto;
+  }
+  .steward .feedback-table tr td {
+    display: block;
+    padding: 6px 8px;
+    border: 0;
+    min-width: 0;
+  }
+  .steward .feedback-table td:first-child:not([colspan]) {
+    min-width: 0;
+  }
+  .bi-feedback-explanation {
+    grid-template-columns: 1fr;
+    padding: 8px;
+  }
+}
+@container (max-width: 820px) {
+  .bi-steward-overview,
+  .bi-steward-split {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .bi-steward-split .bi-task-queue {
+    position: static;
+  }
+  .bi-steward-split .bi-task-list {
+    max-height: 195px;
+  }
+  .bi-steward-tabs {
+    column-gap: 18px;
+  }
+}
+@container (max-width: 560px) {
+  .bi-steward-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0 8px;
+  }
+  .bi-section-button {
+    font-size: 0.8125rem;
+    justify-content: center;
+    padding: 8px 0;
+  }
+  .bi-steward-heading,
+  .bi-queue-head,
+  .bi-steward-overview .bi-queue-head,
+  .bi-steward-detail,
+  .bi-task-button,
+  .bi-preview-button {
+    padding: 14px;
+  }
+  .bi-filter-button {
+    padding: 6px;
+  }
+  .bi-task-icon {
+    display: none;
+  }
+  .bi-review-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bi-steward-detail .kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

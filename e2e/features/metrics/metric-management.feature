@@ -1,4 +1,4 @@
-@core
+@core @steward
 Feature: Metric management and caliber changes
   Stewards change how a metric is calculated through a reviewed draft; a second
   steward or an admin approves it, and everyone affected is told.
@@ -26,9 +26,12 @@ Feature: Metric management and caliber changes
     Then I should be told "已提交 v2 评审"
     Given I am signed in as "ada"
     When I open the "口径治理" tab
+    And I inspect the governance overview
     And I review "退款金额" v2
+    Then I can compare the two calibers in the queue
     And I approve the change
     Then I should be told "已批准 refund_amount@v2"
+    When I open the metric details after review
     And the metric definition should read "成交渠道 不等于 直播"
     Given I am signed in as "sam"
     When I open the messages

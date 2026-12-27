@@ -69,6 +69,8 @@
 
 ## 5. 无障碍与 E2E 语义契约
 
+口径治理通过「治理模块」导航切换六个工作区，当前项使用 `aria-current`。待办保留 `评审「指标名」v版本`、沉淀卡片 `listitem`、反馈表 `.feedback-table` 和原操作名称。对话沉淀转为评审后按版本去重，原卡片从「沉淀记录」打开。自动化准入用原生 `details` 展示启用条件，折叠时保留满足项数与总数。
+
 后续迭代修改 UI 时需继续维持以下契约，避免破坏 WCAG 2.1 AA（`@axe-core/playwright`）与既有 35 套 Cucumber 特性文件：
 
 - 表单筛选与配置下拉继续使用原生 `<select>`（推荐 `BiSelect`），保持 `<label>` 绑定或 `aria-label`。

@@ -61,6 +61,10 @@ Then(
   'the edit on {string} should be listed for follow-up with the advice {string}',
   async function (this: BiWorld, metric: string, text: string) {
     await openTab(this, '口径治理')
+    await this.page
+      .getByRole('navigation', { name: '治理模块' })
+      .getByRole('button', { name: '业务概念' })
+      .click()
     await this.page.getByRole('button', { name: '知识缺口', exact: true }).click()
     await expect(edit(this, metric).first()).toContainText(text)
     await edits(this).screenshot({ path: 'cucumber-report/query-differences.png' })
