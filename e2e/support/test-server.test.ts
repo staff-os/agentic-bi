@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { availableAddress, healthy, javaExecutable } from './test-server.ts'
+
+test('有可用 JAVA_HOME 时直接启动 JVM，否则沿用 PATH', async (t) => {
+  const home = await mkdtemp(path.join(process.cwd(), 'jdk-test-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  assert.equal(javaExecutable(), 'java')
+  assert.equal(javaExecutable(home), 'java')
+  const java = path.join(home, 'bin', process.platform === 'win32' ? 'java.exe' : 'java')
+  await mkdir(path.dirname(java))
+  await writeFile(java, '')
+  assert.equal(javaExecutable(home), java)
+})
+
+test('自动启动时拒绝访问其他端口或远端服务', async () => {
+  await assert.rejects(availableAddress('http://localhost:8080', 18080), /E2E_PORT/)
+  await assert.rejects(availableAddress('http://example.org:18080', 18080), /E2E_REUSE_SERVER/)
+})
+
+test('旧服务健康时仍阻止自动启动，不关闭旧服务，显式复用除外', async (t) => {
+  const old = createServer((req, res) => {
+    res.setHeader('Server', 'bi-e2e-previous')
+    res.writeHead(req.url === '/actuator/health' ? 200 : 404).end()
+  })
+  old.listen(0, '127.0.0.1')
+  await once(old, 'listening')
+  t.after(() => {
+    old.close()
+  })
+  const address = old.address()
+  assert.ok(address && typeof address === 'object')
+  const url = `http://localhost:${address.port}`
+  const runner = fileURLToPath(new URL('../scripts/run-cucumber.ts', import.meta.url))
+  await assert.rejects(
+    promisify(execFile)(process.execPath, [runner], {
+      env: {
+        ...process.env,
+        E2E_BASE_URL: url,
+        E2E_PORT: String(address.port),
+        E2E_REUSE_SERVER: '0',
+      },
+      timeout: 10_000,
+    }),
+    /已占用/,
+  )
+  await assert.rejects(healthy(url, 'bi-e2e-current'), /不属于本次启动/)
+  assert.equal(await healthy(url, 'bi-e2e-previous'), true)
+  assert.equal(await healthy(url), true)
+})

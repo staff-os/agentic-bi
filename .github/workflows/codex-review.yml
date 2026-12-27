@@ -1,9 +1,7 @@
 name: Codex review gate
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+  # 公开仓库不使用 pull_request_target。没有当前版本的审查时，必需状态保持未满足。
   issue_comment:
     types: [created, edited, deleted]
   workflow_dispatch:
@@ -20,7 +18,7 @@ jobs:
     if: >-
       github.repository == 'staff-os/agentic-bi' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name != 'issue_comment' ||
+      (github.event_name == 'workflow_dispatch' ||
         (github.event.issue.pull_request && github.event.comment.user.id == 199175422))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -30,7 +28,7 @@ jobs:
       issues: read
       statuses: write
     concurrency:
-      group: codex-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+      group: codex-review-${{ github.event.issue.number || inputs.pr }}
       cancel-in-progress: false
     steps:
       # 只读取触发时主线上的检查脚本。不得检出、构建或执行 PR 中的代码。
@@ -43,5 +41,5 @@ jobs:
       - name: 核对当前 PR 的 Codex 审查摘要
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+          PR_NUMBER: ${{ github.event.issue.number || inputs.pr }}
         run: node scripts/codex-review.mjs "$PR_NUMBER" --publish

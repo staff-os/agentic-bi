@@ -12,6 +12,7 @@ Cucumber scenarios with Playwright as the browser layer.
 - Extra JVM flags for the server: `E2E_JAVA_OPTS="..."`. On Windows hosts where Tomcat fails with
   "Unable to establish loopback connection", use `E2E_JAVA_OPTS=-Djdk.net.unixdomain.tmpdir=C:\Windows\Temp`.
 - Validate Gherkin and step bindings without a browser: `npm run check:scenarios`
+- 修改服务启动或就绪检查时，运行 `node --test support/test-server.test.ts`，再连续启动两轮真实回归。自动启动只接受本轮 JVM 的健康响应，端口被占用时停止；显式复用不关闭目标服务。
 
 ## Rules
 
