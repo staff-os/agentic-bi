@@ -103,6 +103,7 @@ public final class TableIntent {
 
     public static ParseOutcome parse(
             QuestionParser parser,
+            RuleBasedQuestionParser rules,
             String message,
             SemanticModel limited,
             Scope scope,
@@ -114,6 +115,13 @@ public final class TableIntent {
                 && turn.previous() == null
                 && turn.choice() == null
                 && (local == null || !local.source().startsWith("verified:"))) {
+            // 先在限定后的目录核对歧义，单表快捷解析不能替用户选列。
+            if (local == null
+                    && !limited.metrics().isEmpty()
+                    && rules.parse(message, limited, scope, turn) instanceof ParseOutcome.Clarify c
+                    && "value".equals(c.kind())) {
+                return c;
+            }
             var selected = parser.table(message, limited, scope, datasets.getFirst(), modelId);
             if (selected.isPresent()) {
                 return selected.get();

@@ -415,10 +415,8 @@ public final class DatasetPicker {
         }
         if (outcome instanceof ParseOutcome.Understood parsed) {
             outcome = checkedScope(message, parsed, limited, scope, turn);
-        } else if (outcome instanceof ParseOutcome.Clarify c
-                && turn.previous() == null
-                && turn.choice() == null) {
-            outcome = OutputRequirements.metricChoices(message, c, limited, scope, rules, queries);
+        } else if (outcome instanceof ParseOutcome.Clarify c) {
+            return ClarificationOptions.prepare(message, c, limited, scope, turn, rules, queries);
         }
         return OutputRequirements.check(
                 message, confirmGrain(message, outcome), limited, queries.today());
@@ -578,6 +576,9 @@ public final class DatasetPicker {
             List<String> datasets) {
         if (datasets.size() != 1 || turn.previous() != null || turn.choice() != null) {
             return outcome;
+        }
+        if (outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
+            return c;
         }
         SemanticModel limited = DatasetLimits.limitTo(model, datasets);
         if (outcome instanceof ParseOutcome.Understood

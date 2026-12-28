@@ -186,6 +186,48 @@ class DashboardApiTest extends ApiTestSupport {
     }
 
     @Test
+    void measureAndTimeButtonsCanMakeWidgetsWithoutAnotherQuestion() throws Exception {
+        String sam = token("sam");
+        String path = "/api/v1/dashboards/widgets/from-question";
+        for (String text : List.of("上周各品类验收压仓量", "上周各品类验收压仓量是多少", "本季度GMV增速", "上周各渠道期末库存前3名")) {
+            var first =
+                    mapper.readTree(
+                            body(
+                                    json(
+                                            post(path),
+                                            sam,
+                                            mapper.writeValueAsString(Map.of("question", text)))));
+            assertThat(first.path("options").size()).as(text).isPositive();
+            for (var item : first.path("options")) {
+                String alternative = item.asString();
+                assertThat(alternative).isNotEqualTo(text).doesNotContain("验收压仓量");
+                if (text.contains("前3名")) {
+                    assertThat(alternative).contains("前3名");
+                }
+                if (text.contains("季度")) {
+                    assertThat(alternative).contains("同比");
+                }
+                var second =
+                        mapper.readTree(
+                                body(
+                                        json(
+                                                post(path),
+                                                sam,
+                                                mapper.writeValueAsString(
+                                                        Map.of("question", alternative)))));
+                assertThat(second.path("widget").isObject()).as(alternative).isTrue();
+                if (text.contains("验收压仓量")) {
+                    var query = second.path("widget").path("query");
+                    assertThat(query.path("dimensions").path(0).path("dimension").asString())
+                            .isEqualTo("category");
+                    assertThat(query.path("metrics").path(0).path("metric").asString())
+                            .isEqualTo("stock_qty");
+                }
+            }
+        }
+    }
+
+    @Test
     void incompatibleQuestionsOfferOnesThatMakeAWidget() throws Exception {
         String sam = token("sam");
         String path = "/api/v1/dashboards/widgets/from-question";

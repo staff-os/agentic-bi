@@ -7,6 +7,7 @@ import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
+import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.BiException;
@@ -47,8 +48,8 @@ record Dialogue(
     /** 「不分工作日」「只看休息日」只改日期范围，没有别的取数字眼。 */
     private static final Pattern KIND_OF_DAY = Pattern.compile("工作日|休息日|节假日|法定假日");
 
-    private Context context(String sessionId, Scope scope, boolean fresh) {
-        if (fresh) {
+    private Context context(String sessionId, Scope scope, Ask how) {
+        if (how.fresh()) {
             return new Context(null, "", "", false);
         }
         var all = events.after(sessionId, 0);
@@ -65,10 +66,11 @@ record Dialogue(
             var p = event.payload();
             if (EventType.ANSWER.equals(event.type())) {
                 var last = history.last();
-                if (history.pending() != null || last == null) {
+                if (last == null || !canContinue(history, all.getLast(), scope)) {
                     return new Context(null, metric, dataset, history.pending() != null);
                 }
-                if (!history.reusable(queries, scope, List.of())) {
+                if (!history.reusable(
+                        queries, scope, history.pending() == null ? List.of() : how.datasets())) {
                     return new Context(null, metric, dataset, true);
                 }
                 var frame = QuestionFrame.fromMap(last.payload().get("frame"));
@@ -90,6 +92,16 @@ record Dialogue(
             }
         }
         return new Context(null, metric, dataset, asked);
+    }
+
+    /** 只有本次确实在回答最近的追问时才沿用起点。历史点选和失败的编辑不能解锁上文。 */
+    boolean canContinue(EditHistory state, SessionEvent user, Scope scope) {
+        var pending = state.pending();
+        return pending == null
+                || EventType.CLARIFICATION.equals(pending.type())
+                        && pending.payload().get("resumeFrom") instanceof Number from
+                        && from.longValue() == state.source()
+                        && ChoiceReplay.selected(user, pending, semantics.current(scope), scope);
     }
 
     /** 回放时按当前权限校验目录快照，避免撤权后从旧卡片读取业务定义。 */
@@ -155,7 +167,11 @@ record Dialogue(
     }
 
     SessionEvent userMessage(
-            String sessionId, String message, Ask how, List<Map<String, String>> limited) {
+            String sessionId,
+            String message,
+            Ask how,
+            List<Map<String, String>> limited,
+            Scope scope) {
         var choice = how.choice();
         Map<String, Object> said = new java.util.LinkedHashMap<>();
         said.put("text", message);
@@ -167,6 +183,7 @@ record Dialogue(
         }
         if (choice != null) {
             said.put("choice", choice.label());
+            said.put("choiceRef", ChoiceReplay.reference(choice, semantics.current(scope), scope));
         }
         if (!limited.isEmpty()) {
             said.put("datasets", limited);
@@ -179,7 +196,7 @@ record Dialogue(
 
         var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
         Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
-        Context context = context(sid, scope, how.fresh());
+        Context context = context(sid, scope, how);
         if (intent == Intent.UNKNOWN
                 && context.previous() != null
                 && (ASKS_ABOUT.matcher(text).matches() || KIND_OF_DAY.matcher(text).find())) {
@@ -271,7 +288,30 @@ record Dialogue(
     }
 
     SessionEvent clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+        return clarify(sessionId, original, c, Turn.NEW, null);
+    }
+
+    SessionEvent clarify(
+            String sessionId,
+            String original,
+            ParseOutcome.Clarify c,
+            Turn turn,
+            @Nullable Scope scope) {
         Map<String, Object> payload = new LinkedHashMap<>();
+        if (scope != null && !c.options().isEmpty()) {
+            var log = events.after(sessionId, 0);
+            var model = semantics.current(scope);
+            c = ClarificationOptions.progress(original, c, log, model, scope);
+            payload.put("choiceScope", ChoiceReplay.catalog(model, scope));
+            if (turn.previous() != null
+                    && ("value".equals(c.kind())
+                            || "replace".equals(c.kind()) && !original.equals(c.text()))) {
+                var state = EditHistory.before(log, log.getLast().seq() + 1);
+                if (state.last() != null) {
+                    payload.put("resumeFrom", state.source());
+                }
+            }
+        }
         payload.put("question", c.question());
         payload.put("kind", c.kind());
         payload.put("text", c.text());

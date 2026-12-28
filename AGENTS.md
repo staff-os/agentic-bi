@@ -28,7 +28,7 @@
 
 修改问数派发和会话并发时，联跑 QuestionGateTest、AgentApiTest 和 @question-conflict。请求冲突需在接口确认接收前返回，派发失败要释放占位。重试时保留原草稿和数据范围。
 
-更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest 和 @clarification-edit。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。完整指标改问须验证确认前不取数，点选一次后保留时间、分组和筛选。失效选项不得进入取数、缓存或分析。
+更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、MultiChoiceReplayTest、ClarificationOptionsTest、MetricChoicesTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest、DashboardApiTest 和 @clarification-edit。每个可提交按钮在独立会话内先出卡再点击，检查连续消歧不回到旧卡，归因、看板和单表限定也要覆盖。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。完整指标改问须验证确认前不取数，点选一次后保留时间、分组和筛选。失效选项不得进入取数、缓存或分析。
 
 涉及条件保留、澄清修订、连续编辑或数量与价格的换算时，联跑 QueryRequirementsTest、CatalogRequestTest、MemberProbeTest、EditRecoveryTest、RowCostTest、AutoModelApiTest、QuestionEvaluationTest、queryReuse.test.ts、@clarification-edit、@query-reuse 和 @field-lineage。取消排名限制后仍要核对排序方向，按变化排名与普通排名分开验证。编辑原问题不得发送查询或覆盖草稿。未发布的价格分母、未经核实的去重键和失败的编辑不得参与自动取数。补充工程回归、封存首测与人工修订分开报告，见[第六轮](docs/design/generalization-round-six.md)。
 

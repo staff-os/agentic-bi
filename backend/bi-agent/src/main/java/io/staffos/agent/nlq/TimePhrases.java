@@ -172,7 +172,13 @@ final class TimePhrases {
     private static Map<Integer, Range> named(String q, Day today) {
         Map<Integer, Range> found = new TreeMap<>();
         StringBuilder rest = new StringBuilder(q);
-        Matcher m = LAST_N.matcher(q);
+        // 近几个工作日尚不能按自然日计算。把数量和日期类型一起交给用户改选。
+        Matcher days = TimeChoice.RECENT_DAYS.matcher(q);
+        while (days.find()) {
+            found.put(days.start(), new Range(null, null, null, days.group()));
+            blank(rest, days.start(), days.end());
+        }
+        Matcher m = LAST_N.matcher(rest.toString());
         while (m.find()) {
             found.put(m.start(), lastN(m));
             blank(rest, m.start(), m.end());
@@ -293,6 +299,25 @@ final class TimePhrases {
             }
         }
         return out;
+    }
+
+    /** 独立日期前紧贴业务名称时，删除日期会截断原名，还可能误删相邻的连接词。 */
+    static boolean dayInsideName(String plain, Day today) {
+        for (var range : ranges(plain, today)) {
+            String label = range.label();
+            if (!label.matches("[0-9一二两三四五六七八九十]{1,3}号")) {
+                continue;
+            }
+            int at = plain.indexOf(label);
+            if (at > 0) {
+                String prefix = without(plain.substring(0, at), today);
+                if (Leftover.words(prefix).stream()
+                        .anyMatch(w -> w.at() + w.text().length() == prefix.length())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** 已匹配的完整业务维度优先于其中的日历字。隐藏词段保持原位置，不影响后面的显式粒度。 */

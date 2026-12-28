@@ -844,17 +844,34 @@ class QuestionEvaluationTest {
         service.deleteSession(session, scope);
         var first = new HintCases.Reply(event.type(), payload);
         int answered = 0;
-        for (int i = 0; g.answerable() && i < first.options().size(); i++) {
+        // 整句替换依赖本会话实际展示的候选。每个分支独立重问，不能在空白会话里伪造一次点选。
+        for (int i = 0;
+                g.answerable()
+                        && !"revise".equals(payload.path("kind").asString(""))
+                        && i < first.options().size();
+                i++) {
             String picked = service.createSession(scope, g.id()).id();
-            service.ask(
-                    picked,
-                    g.question(),
-                    scope,
-                    new AgentService.Ask(false, first.choice(i), g.limits(), "rules"));
-            if (reply(picked).type().equals("answer")) {
-                answered++;
+            try {
+                service.ask(
+                        picked,
+                        g.question(),
+                        scope,
+                        new AgentService.Ask(false, null, g.limits(), "rules"));
+                var offered = reply(picked);
+                var current =
+                        new HintCases.Reply(offered.type(), json.valueToTree(offered.payload()));
+                assertThat(current.options()).as(g.id()).isEqualTo(first.options());
+                service.ask(
+                        picked,
+                        g.question(),
+                        scope,
+                        new AgentService.Ask(false, current.choice(i), g.limits(), "rules"));
+                if (reply(picked).type().equals("answer")) {
+                    answered++;
+                }
+            } finally {
+                service.deleteSession(picked, scope);
             }
-            service.deleteSession(picked, scope);
         }
         return new GraphCases.Score(
                 g, event.type(), first.options(), Scorer.shown(event.type(), payload), answered);
