@@ -2128,6 +2128,10 @@
             "enum" : [ "UNTESTED", "OK", "FAILED" ],
             "type" : "string"
           },
+          "syncState" : {
+            "enum" : [ "IDLE", "RUNNING", "OK", "FAILED" ],
+            "type" : "string"
+          },
           "type" : {
             "enum" : [ "MYSQL", "POSTGRESQL", "SQLSERVER", "ORACLE", "STARROCKS", "DORIS", "CLICKHOUSE", "HIVE", "MAXCOMPUTE", "FILE", "API", "H2" ],
             "type" : "string"

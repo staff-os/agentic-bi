@@ -66,6 +66,7 @@ class DatasetApiTest extends ApiTestSupport {
                                 .param("name", "设备日志")
                                 .header("Authorization", "Bearer " + token))
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.syncState").value("IDLE"))
                 .andExpect(jsonPath("$.lastSync.tables").value(1));
         files.close();
         String preview =

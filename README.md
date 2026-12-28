@@ -135,6 +135,8 @@ export BI_LLM_TIMEOUT_SECONDS=25
 
 [数据集](docs/design/dataset-modeling.md#41-数据集列表)也提供这两种视图。选择数据源即可缩小范围，点选数据集可查看表关系、字段、指标和更新情况。「仅看异常」集中显示发布失败、数据延迟或质量检查未通过的数据集。
 
+[数据源](docs/design/source-catalog.md)默认分栏查阅，可切换为紧凑表格。按接入类型、状态、引用情况和异常类型筛选，查看已同步表、字段和引用数据集。连接、元数据同步和外部快照刷新分别显示结果。
+
 | AI 多轮问数与趋势洞察 | 自助分析台（跨集兼容性校验 + 自动推荐图表） |
 | :---: | :---: |
 | ![AI 多轮问数与趋势洞察](docs/assets/screenshot-nlq.png) | ![自助分析台](docs/assets/screenshot-analysis.png) |

@@ -15,6 +15,8 @@ import io.staffos.datasource.TableMeta;
 import io.staffos.datasource.TablePreview;
 import io.staffos.datasource.TestResult;
 import io.staffos.datasource.Usage;
+import io.staffos.freshness.SyncService;
+import io.staffos.freshness.SyncService.SyncState;
 import io.staffos.governance.audit.AuditRecord;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
@@ -46,6 +48,7 @@ public class DataSourceController {
     private final io.staffos.app.store.ExternalSnapshots snapshots;
     private final io.staffos.app.store.SnapshotRefresh refresh;
     private final DataSourceService service;
+    private final SyncService sync;
     private final SemanticRepository semantics;
     private final JdbcAuditSink audit;
     private final Clock clock;
@@ -55,6 +58,7 @@ public class DataSourceController {
             io.staffos.app.store.ExternalSnapshots snapshots,
             io.staffos.app.store.SnapshotRefresh refresh,
             DataSourceService service,
+            SyncService sync,
             SemanticRepository semantics,
             JdbcAuditSink audit,
             Clock clock,
@@ -63,6 +67,7 @@ public class DataSourceController {
         this.refresh = refresh;
         this.files = files;
         this.service = service;
+        this.sync = sync;
         this.semantics = semantics;
         this.audit = audit;
         this.clock = clock;
@@ -118,6 +123,7 @@ public class DataSourceController {
      * @param status status of the latest test
      * @param lastTest latest test
      * @param lastSync latest metadata sync
+     * @param syncState latest background metadata sync, independent of connection and snapshot status
      * @param refresh schedule and latest result of an external snapshot; null for other sources
      * @param usageCount datasets reading from it
      * @param createdBy creator
@@ -140,6 +146,7 @@ public class DataSourceController {
             DataSourceRecord.Status status,
             @Nullable TestResult lastTest,
             @Nullable SyncSummary lastSync,
+            SyncState syncState,
             io.staffos.app.store.SnapshotRefresh.@Nullable RefreshView refresh,
             int usageCount,
             String createdBy,
@@ -205,6 +212,7 @@ public class DataSourceController {
         Access.requireSteward(scope);
         String needle = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
         var connectors = files.connectors(scope.tenant());
+        var states = sync.latestStates(scope.tenant(), null);
         return service.list(scope.tenant()).stream()
                 .filter(r -> type == null || connectors.getOrDefault(r.key(), r.type()) == type)
                 .filter(r -> status == null || r.status() == status)
@@ -213,7 +221,7 @@ public class DataSourceController {
                                 || r.key().contains(needle)
                                 || r.name().toLowerCase(Locale.ROOT).contains(needle)
                                 || r.address().toLowerCase(Locale.ROOT).contains(needle))
-                .map(r -> view(scope, brief(r), connectors.get(r.key())))
+                .map(r -> view(scope, brief(r), connectors.get(r.key()), states))
                 .toList();
     }
 
@@ -423,11 +431,15 @@ public class DataSourceController {
                 r,
                 r.type() == DataSourceType.FILE
                         ? files.connectors(scope.tenant()).get(r.key())
-                        : null);
+                        : null,
+                sync.latestStates(scope.tenant(), r.key()));
     }
 
     private DataSourceView view(
-            Scope scope, DataSourceRecord r, @Nullable DataSourceType connector) {
+            Scope scope,
+            DataSourceRecord r,
+            @Nullable DataSourceType connector,
+            Map<String, SyncState> states) {
         return new DataSourceView(
                 r.key(),
                 r.name(),
@@ -442,6 +454,7 @@ public class DataSourceController {
                 r.status(),
                 r.lastTest(),
                 r.lastSync(),
+                states.getOrDefault(r.key(), SyncState.IDLE),
                 connector == null ? null : refresh.view(scope.tenant(), r),
                 service.usage(scope.tenant(), r.key()).size(),
                 r.createdBy(),

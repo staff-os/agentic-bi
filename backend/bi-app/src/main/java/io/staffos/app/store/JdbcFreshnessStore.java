@@ -1,5 +1,6 @@
 package io.staffos.app.store;
 
+import io.staffos.datasource.DataSourceRecord;
 import io.staffos.freshness.FreshnessState;
 import io.staffos.freshness.FreshnessStore;
 import io.staffos.freshness.SyncFrequency;
@@ -185,6 +186,28 @@ public class JdbcFreshnessStore implements FreshnessStore {
                     .params(values)
                     .update();
         }
+    }
+
+    @Override
+    public List<SyncProgress> syncProgress(String tenant, @Nullable String key) {
+        String sql =
+                """
+                SELECT r.ds_key, r.state, r.started_at
+                FROM data_source_sync r JOIN data_source d ON d.ds_key = r.ds_key
+                WHERE d.tenant IN (?, ?)
+                """;
+        var query =
+                jdbc.sql(key == null ? sql : sql + " AND r.ds_key = ?")
+                        .params(tenant, DataSourceRecord.ALL_TENANTS);
+        if (key != null) {
+            query.param(key);
+        }
+        return query.query((rs, row) ->
+                        new SyncProgress(
+                                rs.getString("ds_key"),
+                                SyncRun.State.valueOf(rs.getString("state")),
+                                rs.getTimestamp("started_at").toInstant()))
+                .list();
     }
 
     @Override

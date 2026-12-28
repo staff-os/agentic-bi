@@ -1,5 +1,5 @@
 import { Given, Then, When, type DataTable } from '@cucumber/cucumber'
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
 import { openTab, useTheme } from './session.steps.ts'
 
@@ -209,18 +209,43 @@ When('I delete the data source', async function (this: BiWorld) {
   await dialog.getByRole('button', { name: '确认删除' }).click()
 })
 
+export async function expectSourceDeleted(page: Page, name: string) {
+  // A missing row on the first page does not prove that the source was deleted.
+  await page.getByLabel('搜索数据源', { exact: true }).fill(name)
+  await expect(page.getByText(/没有符合条件的数据源/)).toBeVisible()
+  await expect(
+    page
+      .getByRole('table', { name: '数据源', exact: true })
+      .getByRole('button', { name, exact: true }),
+  ).toHaveCount(0)
+  await page.getByLabel('搜索数据源', { exact: true }).clear()
+  await expect(page.getByRole('table', { name: '数据源', exact: true })).toBeVisible()
+}
+
 Then('the data source list should not show {string}', async function (this: BiWorld, name: string) {
-  const list = this.page.getByRole('table', { name: '数据源' })
-  await expect(list).toBeVisible()
-  await expect(list.getByRole('button', { name, exact: true })).toHaveCount(0)
+  await expectSourceDeleted(this.page, name)
 })
 
-When('I open the data source {string}', async function (this: BiWorld, name: string) {
-  await this.page
-    .getByRole('table', { name: '数据源' })
+export async function openSourceDetails(page: Page, name: string) {
+  await page.getByLabel('搜索数据源', { exact: true }).fill(name)
+  const split = await page
+    .getByRole('button', { name: '分栏查阅', exact: true })
+    .getAttribute('aria-pressed')
+  await page
+    .getByRole('table', { name: '数据源', exact: true })
     .getByRole('button', { name, exact: true })
     .click()
-  await expect(this.page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+  if (split === 'true') {
+    const panel = page.getByRole('region', { name: '数据源预览' })
+    await expect(panel).toContainText(name)
+    await panel.getByRole('button', { name: '完整详情', exact: true }).click()
+  }
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
+  await expect(page.getByRole('tab', { name: '表与字段' })).toHaveAttribute('aria-selected', 'true')
+}
+
+When('I open the data source {string}', async function (this: BiWorld, name: string) {
+  await openSourceDetails(this.page, name)
 })
 
 Then('I should be told the source is managed by the deployment', async function (this: BiWorld) {
@@ -338,11 +363,7 @@ Then(
     await page.setViewportSize({ width: 1440, height: 900 })
     await useTheme(page, theme)
     await openTab(this, '数据源')
-    await page.getByRole('button', { name: '演示数仓', exact: true }).click()
-    await expect(page.getByRole('tab', { name: '表与字段' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
+    await openSourceDetails(page, '演示数仓')
     await expect(page.getByRole('table', { name: '字段', exact: true })).toBeVisible()
     await page
       .getByRole('list', { name: '表', exact: true })

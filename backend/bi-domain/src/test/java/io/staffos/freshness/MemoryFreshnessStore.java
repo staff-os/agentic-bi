@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 final class MemoryFreshnessStore implements FreshnessStore {
     final Map<String, FreshnessState> states = new LinkedHashMap<>();
@@ -17,6 +18,11 @@ final class MemoryFreshnessStore implements FreshnessStore {
     final Map<String, SyncSchedule> schedules = new LinkedHashMap<>();
     final Set<String> notices = new HashSet<>();
     final Map<String, SyncRun> runs = new HashMap<>();
+    private final MemoryDataSourceStore sources;
+
+    MemoryFreshnessStore(MemoryDataSourceStore sources) {
+        this.sources = sources;
+    }
 
     @Override
     public Optional<FreshnessState> find(String dataset) {
@@ -56,6 +62,18 @@ final class MemoryFreshnessStore implements FreshnessStore {
     @Override
     public void saveSchedule(SyncSchedule schedule) {
         schedules.put(schedule.tenant() + "/" + schedule.dataSource(), schedule);
+    }
+
+    @Override
+    public List<SyncProgress> syncProgress(String tenant, @Nullable String key) {
+        List<SyncProgress> result = new ArrayList<>();
+        for (var source : sources.list(tenant)) {
+            SyncRun run = runs.get(source.key());
+            if (run != null && (key == null || key.equals(source.key()))) {
+                result.add(new SyncProgress(source.key(), run.state(), run.startedAt()));
+            }
+        }
+        return result;
     }
 
     @Override

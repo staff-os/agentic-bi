@@ -1,4 +1,4 @@
-import { sourceAction } from './datasource.steps.ts'
+import { expectSourceDeleted, openSourceDetails, sourceAction } from './datasource.steps.ts'
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
@@ -146,10 +146,7 @@ const refreshPanel = (page: Page) => page.getByRole('region', { name: '快照刷
 
 async function openSource(w: BiWorld, name: string): Promise<void> {
   await openTab(w, '数据源')
-  await w.page
-    .getByRole('table', { name: '数据源' })
-    .getByRole('button', { name, exact: true })
-    .click()
+  await openSourceDetails(w.page, name)
   await expect(refreshPanel(w.page)).toBeVisible()
 }
 
@@ -252,6 +249,7 @@ Then(
       .getByRole('dialog', { name: '删除数据源' })
       .getByRole('button', { name: '确认删除' })
       .click()
-    await expect(page.getByRole('table', { name: '数据源' })).toBeVisible()
+    await expect(page.getByRole('table', { name: '数据源', exact: true })).toBeVisible()
+    await expectSourceDeleted(page, name)
   },
 )

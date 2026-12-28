@@ -192,6 +192,13 @@ class SourceUpkeepApiTest extends ApiTestSupport {
         String run = body(as(get(BASE + "/sync"), sam));
         assertThat(JsonPath.<String>read(run, "$.state")).isEqualTo("FAILED");
         assertThat(JsonPath.<Boolean>read(run, "$.automatic")).isTrue();
+        String catalog = body(as(get("/api/v1/datasources?q=upkeep"), sam));
+        assertThat(JsonPath.<String>read(catalog, "$[0].syncState")).isEqualTo("FAILED");
+        assertThat(catalog).doesNotContain(JsonPath.<String>read(run, "$.message"));
+        assertThat(freshness.syncProgress("t2", KEY)).isEmpty();
+        assertThat(freshness.syncProgress("t2", null))
+                .noneMatch(progress -> progress.key().equals(KEY));
+        assertThat(body(as(get(BASE + "/sync"), sam))).isEqualTo(run);
         assertThat(messages("sam")).hasSize(1);
         assertThat(messages("sam").getFirst().title()).contains("定时同步失败");
 
