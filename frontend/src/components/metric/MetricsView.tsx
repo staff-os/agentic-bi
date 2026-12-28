@@ -332,6 +332,7 @@ export function MetricsView({
 
       {shown.length > 0 && (
         <CatalogResults
+          filterKey={JSON.stringify([q, domain, type, status, semantic, sort])}
           rows={shown}
           reasons={reasons}
           split={split}

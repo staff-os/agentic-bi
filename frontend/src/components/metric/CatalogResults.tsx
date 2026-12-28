@@ -17,6 +17,7 @@ import { BiDialog, BiSelect } from '../ui'
 import { MetricPreview } from './MetricPreview'
 
 interface ResultsProps {
+  filterKey: string
   rows: MetricEntry[]
   split: boolean
   reasons: Map<string, string>
@@ -32,6 +33,7 @@ interface ResultsProps {
 
 /** Anchor pagination to a metric, so resizing or switching views keeps it in sight. */
 export function CatalogResults({
+  filterKey,
   rows,
   split,
   reasons,
@@ -67,10 +69,11 @@ export function CatalogResults({
   const active = rows[index]
   const start = Math.floor(index / count) * count
   const end = Math.min(rows.length, start + count)
+  const activeButton = useRef<HTMLButtonElement>(null)
   const focusNext = useRef(false)
   useLayoutEffect(() => {
     if (focusNext.current) {
-      list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus()
+      activeButton.current?.focus()
       focusNext.current = false
     } else if (list.current) {
       list.current.scrollTop = 0
@@ -85,7 +88,7 @@ export function CatalogResults({
         }
       }
     }
-  }, [start, split, count, index, limit])
+  }, [start, split, count, index, limit, filterKey])
   if (!active) return null
   const choose = (key: string) => {
     select(key)
@@ -182,6 +185,7 @@ export function CatalogResults({
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5">
                             <button
+                              ref={index === start + i ? activeButton : undefined}
                               className="bi-entry-button truncate text-sm font-semibold"
                               type="button"
                               aria-describedby={split || reason ? 'metric-sub-' + i : undefined}
@@ -194,7 +198,10 @@ export function CatalogResults({
                                 if (!split || !['ArrowUp', 'ArrowDown'].includes(e.key)) return
                                 e.preventDefault()
                                 const next = rows[start + i + (e.key === 'ArrowUp' ? -1 : 1)]
-                                if (next) {
+                                // Tab can move focus away from the current selection without changing it.
+                                if (next === active) {
+                                  activeButton.current?.focus()
+                                } else if (next) {
                                   focusNext.current = true
                                   select(next.key)
                                 }
