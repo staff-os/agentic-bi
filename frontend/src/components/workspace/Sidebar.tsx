@@ -353,7 +353,7 @@ export function Sidebar({
                     value={searching}
                     onChange={(e) => updateSearch(e.target.value)}
                     onKeyDown={onSearchKeyDown}
-                    className="h-8 w-full min-w-0 rounded-lg border border-border bg-surface px-8 text-xs text-foreground outline-none placeholder:text-muted focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20 max-[761px]:h-10 max-[761px]:pr-10 [&::-webkit-search-cancel-button]:hidden"
+                    className="bi-input bi-input-sm w-full px-8 max-[761px]:h-10 max-[761px]:pr-10 [&::-webkit-search-cancel-button]:hidden"
                   />
                   {searching && (
                     <button

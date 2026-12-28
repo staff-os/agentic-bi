@@ -183,250 +183,236 @@
     font-size: 0.75rem;
   }
 
-  /* HeroUI-styled native select wrapper (100% compatible with Playwright .selectOption) */
+  /* 原生表单控件和 BiSelect 共用一套外观。问数输入框由外层 Composer 绘制边框。 */
   .bi-select-wrap {
-    position: relative;
     display: inline-flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
   }
 
-  .bi-select {
-    -webkit-appearance: none;
-    -moz-appearance: none;
-    appearance: none;
-    width: 100%;
-    border: 1px solid var(--field-border);
+  :is(input, select, textarea):not(
+    :where(
+      [type='checkbox'],
+      [type='radio'],
+      [type='hidden'],
+      [type='range'],
+      [type='color'],
+      [type='button'],
+      [type='submit'],
+      [type='reset'],
+      [type='image'],
+      .bi-composer-input
+    )
+  ) {
+    --bi-control-height: 2.375rem;
+    --bi-control-padding: 0.75rem;
+    --bi-control-edge: var(--field-border);
+    --bi-control-focus: var(--focus);
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.5rem var(--bi-control-padding);
+    border: var(--field-border-width) solid var(--bi-control-edge);
     border-radius: var(--field-radius);
     background-color: var(--field-background);
-    background-image: none;
     color: var(--field-foreground);
-    font: inherit;
     font-size: 0.875rem;
     line-height: 1.25rem;
-    padding: 0.4375rem 2rem 0.4375rem 0.75rem;
-    box-shadow: var(--field-shadow);
+    box-shadow: var(--bi-field-shadow);
     transition:
-      border-color 150ms ease,
-      background-color 150ms ease,
-      box-shadow 150ms ease;
-    cursor: pointer;
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+
+    &:not(textarea, [multiple], select[size]:not([size='1'])) {
+      height: var(--bi-control-height);
+    }
+
+    &::placeholder {
+      color: var(--muted);
+      opacity: 1;
+    }
+
+    &:hover:not(:disabled, [readonly]) {
+      --bi-control-edge: var(--field-border-hover);
+    }
+
+    &:focus {
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+      border-color: var(--bi-control-focus);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--bi-control-focus) 16%, transparent);
+    }
+
+    &:is([aria-invalid='true'], :user-invalid, .field.invalid *) {
+      --bi-control-focus: var(--danger);
+      border-color: var(--danger);
+    }
+
+    &[readonly] {
+      background-color: var(--surface-secondary);
+    }
+
+    &:disabled {
+      border-color: var(--border);
+      background-color: var(--surface-secondary);
+      color: var(--muted);
+      cursor: not-allowed;
+      box-shadow: none;
+      opacity: 1;
+    }
   }
 
-  .bi-select.bi-select-sm {
+  /* 内联编辑与工具栏保持紧凑，表单中的日期、时间和文本框保持等高。 */
+  :is(.fields-tab table.fields, table.values, .field-list, .config-zones)
+    :is(input:not([type='checkbox'], [type='radio']), select),
+  select.bi-select-sm,
+  input.bi-input-sm {
+    --bi-control-height: 2rem;
+    --bi-control-padding: 0.625rem;
+    padding-block: 0.3125rem;
     font-size: 0.8125rem;
-    padding: 0.3125rem 1.85rem 0.3125rem 0.625rem;
   }
 
-  .bi-select:hover:not(:disabled) {
-    border-color: var(--field-border-hover);
-    background-color: var(--field-hover);
+  textarea:not(.bi-composer-input) {
+    resize: vertical;
   }
 
-  .bi-select::-ms-expand {
-    display: none;
+  select.bi-select {
+    width: 100%;
   }
 
-  .bi-select::picker-icon {
-    display: none;
-  }
-
-  .bi-select:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
-  }
-
-  .bi-select:disabled {
-    opacity: var(--disabled-opacity);
-    cursor: not-allowed;
-  }
-
-  .bi-select-icon {
-    position: absolute;
-    right: 0.625rem;
-    width: 0.9375rem;
-    height: 0.9375rem;
-    color: var(--muted);
-    pointer-events: none;
-  }
-
-  /* HeroUI-styled native inputs & textareas used across dense BI forms */
-  .bi-input,
-  .field input:not([type='checkbox']):not([type='radio']),
-  .field textarea,
-  .field select:not(.bi-select),
-  .filters input:not([type='checkbox']):not([type='radio']),
-  .filters select:not(.bi-select),
-  dialog input:not([type='checkbox']):not([type='radio']),
-  dialog textarea,
-  dialog select:not(.bi-select),
-  .metric-form input:not([type='checkbox']):not([type='radio']),
-  .metric-form textarea,
-  .metric-form select:not(.bi-select),
-  .caliber-editor input:not([type='checkbox']):not([type='radio']),
-  .caliber-editor textarea,
-  .caliber-editor select:not(.bi-select),
-  .create-dataset input:not([type='checkbox']):not([type='radio']),
-  .create-dataset textarea,
-  .create-dataset select:not(.bi-select),
-  .form-layout input:not([type='checkbox']):not([type='radio']),
-  .form-layout textarea,
-  .form-layout select:not(.bi-select),
-  .perm-block input:not([type='checkbox']):not([type='radio']),
-  .perm-block select:not(.bi-select),
-  .sync-schedule input:not([type='checkbox']):not([type='radio']),
-  .freshness-tab input:not([type='checkbox']):not([type='radio']),
-  .freshness-tab select:not(.bi-select),
-  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']),
-  .fields-tab table.fields select:not(.bi-select),
-  table.values input:not([type='checkbox']):not([type='radio']),
-  .field-list input:not([type='checkbox']):not([type='radio']),
-  .field-list select:not(.bi-select),
-  .config-zones input:not([type='checkbox']):not([type='radio']),
-  .config-zones select:not(.bi-select),
-  .recipients select:not(.bi-select),
-  .targets select:not(.bi-select),
-  .filter-row input:not([type='checkbox']):not([type='radio']),
-  .filter-row select:not(.bi-select),
-  .key-row input:not([type='checkbox']):not([type='radio']),
-  .key-row select:not(.bi-select),
-  .target-row input:not([type='checkbox']):not([type='radio']),
-  .target-row select:not(.bi-select),
-  .condition-row input:not([type='checkbox']):not([type='radio']),
-  .condition-row select:not(.bi-select),
-  .rule-row input:not([type='checkbox']):not([type='radio']),
-  .rule-row select:not(.bi-select),
-  .bi-inline-row input:not([type='checkbox']):not([type='radio']),
-  .bi-inline-row select:not(.bi-select) {
-    border: 1px solid var(--field-border);
-    border-radius: var(--field-radius);
-    background: var(--field-background);
-    color: var(--field-foreground);
-    font: inherit;
-    font-size: 0.875rem;
-    line-height: 1.35rem;
-    padding: 0.4375rem 0.75rem;
-    min-width: 0;
-    box-shadow: var(--field-shadow);
-    transition:
-      border-color 150ms ease,
-      background-color 150ms ease,
-      box-shadow 150ms ease;
-  }
-
-  .field select:not(.bi-select):not([multiple]),
-  .filters select:not(.bi-select):not([multiple]),
-  dialog select:not(.bi-select):not([multiple]),
-  .metric-form select:not(.bi-select):not([multiple]),
-  .caliber-editor select:not(.bi-select):not([multiple]),
-  .create-dataset select:not(.bi-select):not([multiple]),
-  .form-layout select:not(.bi-select):not([multiple]),
-  .perm-block select:not(.bi-select):not([multiple]),
-  .freshness-tab select:not(.bi-select):not([multiple]),
-  .fields-tab table.fields select:not(.bi-select):not([multiple]),
-  .field-list select:not(.bi-select):not([multiple]),
-  .config-zones select:not(.bi-select):not([multiple]),
-  .recipients select:not(.bi-select):not([multiple]),
-  .targets select:not(.bi-select):not([multiple]),
-  .filter-row select:not(.bi-select):not([multiple]),
-  .key-row select:not(.bi-select):not([multiple]),
-  .target-row select:not(.bi-select):not([multiple]),
-  .condition-row select:not(.bi-select):not([multiple]),
-  .rule-row select:not(.bi-select):not([multiple]),
-  .bi-inline-row select:not(.bi-select):not([multiple]) {
-    -webkit-appearance: none;
-    -moz-appearance: none;
+  select:not([multiple], [size]:not([size='1'])) {
     appearance: none;
-    padding-right: 2rem;
-    cursor: pointer;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    padding-right: 2.125rem;
+    background-image: var(--bi-select-arrow);
     background-repeat: no-repeat;
-    background-position: right 0.6rem center;
-    background-size: 0.95rem 0.95rem;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+    text-overflow: ellipsis;
   }
 
-  select:not(.bi-select):not([multiple])::-ms-expand,
-  select:not(.bi-select):not([multiple])::picker-icon {
-    display: none;
+  select:enabled,
+  input[type='file']:enabled {
+    cursor: pointer;
   }
 
-  /* Compact density for inline table editors & workbench filter bars */
-  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']),
-  .fields-tab table.fields select:not(.bi-select),
-  table.values input:not([type='checkbox']):not([type='radio']),
-  .field-list input:not([type='checkbox']):not([type='radio']),
-  .field-list select:not(.bi-select),
-  .config-zones input:not([type='checkbox']):not([type='radio']),
-  .config-zones select:not(.bi-select) {
+  select:is([multiple], [size]:not([size='1'])) {
+    padding: 0.25rem;
+    background-image: none;
+  }
+
+  select[multiple] option {
+    padding: 0.25rem 0.5rem;
+    border-radius: calc(var(--field-radius) * 0.6);
+  }
+
+  input[type='file'] {
+    padding: 0.25rem;
+  }
+
+  input[type='file']::file-selector-button {
+    margin-right: 0.625rem;
+    padding: 0 0.625rem;
+    border: 0;
+    border-radius: calc(var(--field-radius) * 0.65);
+    background: var(--surface-secondary);
+    color: inherit;
     font-size: 0.8125rem;
-    line-height: 1.25rem;
-    padding: 0.3125rem 0.625rem;
+    line-height: 1.75rem;
+    cursor: inherit;
   }
 
-  .fields-tab table.fields select:not(.bi-select):not([multiple]),
-  .field-list select:not(.bi-select):not([multiple]),
-  .config-zones select:not(.bi-select):not([multiple]) {
-    padding-right: 1.85rem;
+  input[type='file']:hover:not(:disabled)::file-selector-button {
+    background: var(--surface-tertiary);
   }
 
-  .bi-input:hover:not(:disabled),
-  .field input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .field textarea:hover:not(:disabled),
-  .field select:hover:not(:disabled),
-  .filters input:hover:not(:disabled),
-  .filters select:hover:not(:disabled),
-  dialog input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  dialog textarea:hover:not(:disabled),
-  dialog select:hover:not(:disabled),
-  .metric-form input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .metric-form select:hover:not(:disabled),
-  .caliber-editor input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .caliber-editor select:hover:not(:disabled),
-  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .fields-tab table.fields select:hover:not(:disabled),
-  .field-list input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .field-list select:hover:not(:disabled),
-  .config-zones input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .config-zones select:hover:not(:disabled),
-  .perm-block select:hover:not(:disabled),
-  .freshness-tab input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .freshness-tab select:hover:not(:disabled),
-  .filter-row input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .filter-row select:hover:not(:disabled),
-  .bi-inline-row input:not([type='checkbox']):not([type='radio']):hover:not(:disabled),
-  .bi-inline-row select:hover:not(:disabled) {
-    border-color: var(--field-border-hover);
+  /* 只替换绘制方式，仍由原生控件处理键盘、焦点和表单值。 */
+  input:is([type='radio'], [type='checkbox']) {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    vertical-align: middle;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--bi-choice-border);
+    border-radius: 0.25rem;
+    background: var(--field-background);
+    color: var(--accent-foreground);
+    cursor: pointer;
+    transition:
+      border-color 120ms ease,
+      box-shadow 120ms ease;
+
+    &:hover:not(:disabled) {
+      border-color: var(--focus);
+    }
+
+    &:is(:checked, [type='checkbox']:indeterminate) {
+      border-color: var(--accent);
+      background: var(--accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    &:is([aria-invalid='true'], :user-invalid) {
+      border-color: var(--danger);
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
   }
 
-  .bi-input:focus-visible,
-  .field input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .field textarea:focus-visible,
-  .field select:focus-visible,
-  .filters input:focus-visible,
-  .filters select:focus-visible,
-  dialog input:not([type='checkbox']):not([type='radio']):focus-visible,
-  dialog textarea:focus-visible,
-  dialog select:focus-visible,
-  .metric-form input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .metric-form select:focus-visible,
-  .caliber-editor input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .caliber-editor select:focus-visible,
-  .fields-tab table.fields input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .fields-tab table.fields select:focus-visible,
-  .field-list input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .field-list select:focus-visible,
-  .config-zones input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .config-zones select:focus-visible,
-  .perm-block select:focus-visible,
-  .freshness-tab input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .freshness-tab select:focus-visible,
-  .filter-row input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .filter-row select:focus-visible,
-  .bi-inline-row input:not([type='checkbox']):not([type='radio']):focus-visible,
-  .bi-inline-row select:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
+  input[type='radio'] {
+    border-radius: 50%;
+  }
+
+  input[type='radio']:checked::before,
+  input[type='checkbox']:is(:checked, :indeterminate)::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  input[type='checkbox']:checked::before {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 0;
+    clip-path: polygon(5% 49%, 18% 36%, 39% 57%, 82% 14%, 95% 27%, 39% 84%);
+  }
+
+  input[type='checkbox']:indeterminate::before {
+    width: 0.55rem;
+    height: 0.125rem;
+    border-radius: 1px;
+    clip-path: none;
+  }
+
+  @media (forced-colors: active) {
+    input:is([type='radio'], [type='checkbox']),
+    select:not([multiple], [size]:not([size='1'])) {
+      appearance: auto;
+      background-image: none;
+    }
+    input[type='radio']:checked::before,
+    input[type='checkbox']:is(:checked, :indeterminate)::before {
+      content: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :is(input, select, textarea):not([type='hidden']) {
+      transition: none;
+    }
   }
 
   /* Standard BI form layout primitives (bi-* namespace: never collide with Tailwind/HeroUI) */
@@ -468,18 +454,15 @@
     font-weight: 400;
     color: var(--foreground);
     cursor: pointer;
-    white-space: nowrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 
-  .bi-choice > input[type='radio'],
-  .bi-choice > input[type='checkbox'] {
-    width: 1rem;
-    height: 1rem;
-    margin: 0;
-    padding: 0;
-    flex-shrink: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
+  .bi-choice:has(> input:disabled),
+  label.check:has(> input:disabled) {
+    color: var(--muted);
+    cursor: not-allowed;
   }
 
   .bi-inline-row {

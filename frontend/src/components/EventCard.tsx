@@ -344,7 +344,7 @@ function Feedback({ sessionId, seq }: { sessionId: string; seq: number }) {
           <fieldset className="m-0 flex flex-wrap gap-3 border-0 p-0">
             <legend className="mb-1.5 text-xs font-semibold text-foreground">哪里不对？</legend>
             {REASONS.map((r) => (
-              <label key={r.value} className="inline-flex cursor-pointer items-center gap-1.5">
+              <label key={r.value} className="bi-choice">
                 <input
                   type="radio"
                   name={`reason-${seq}`}

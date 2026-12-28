@@ -53,7 +53,10 @@
     --separator: rgba(24, 24, 27, 0.08);
     --field-background: #ffffff;
     --field-foreground: #18181b;
-    --field-border: rgba(24, 24, 27, 0.14);
+    --field-border: rgba(24, 24, 27, 0.18);
+    --bi-field-shadow: 0 1px 2px rgba(24, 24, 27, 0.035);
+    --bi-choice-border: #87878f;
+    --bi-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --field-border-hover: rgba(24, 24, 27, 0.28);
     --field-hover: #fafafa;
     --focus: #18181b;
@@ -111,7 +114,10 @@
     --separator: rgba(148, 163, 184, 0.12);
     --field-background: #0c1322;
     --field-foreground: #f1f5f9;
-    --field-border: rgba(148, 163, 184, 0.22);
+    --field-border: rgba(148, 163, 184, 0.32);
+    --bi-field-shadow: none;
+    --bi-choice-border: #7d8da7;
+    --bi-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     --field-border-hover: rgba(148, 163, 184, 0.36);
     --field-hover: #131d33;
     --focus: #60a5fa;
@@ -175,7 +181,10 @@
     --border: #dce5f2;
     --separator: #e7eef8;
     --field-background: #ffffff;
-    --field-border: #ccd8eb;
+    --field-foreground: var(--foreground);
+    --field-border: #c3ccdc;
+    --field-border-hover: #8a9bb4;
+    --bi-choice-border: #7b8596;
     --focus: #165dff;
     --surface-shadow: 0 1px 2px 0 rgba(20, 34, 58, 0.04), 0 0 0 1px rgba(22, 93, 255, 0.05);
     --card-shadow-hover: 0 10px 24px -8px rgba(20, 34, 58, 0.12), 0 0 0 1px rgba(22, 93, 255, 0.18);

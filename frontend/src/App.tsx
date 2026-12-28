@@ -250,7 +250,7 @@ function SignIn({
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="请输入账号"
-                    className="h-10 w-full rounded-xl border border-border bg-surface pr-3.5 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="bi-input h-10 w-full pr-3.5 pl-10"
                   />
                 </div>
               </div>
@@ -273,7 +273,7 @@ function SignIn({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="请输入密码"
-                    className="h-10 w-full rounded-xl border border-border bg-surface pr-10 pl-10 text-sm text-foreground outline-none transition-colors placeholder:text-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="bi-input h-10 w-full pr-10 pl-10"
                   />
                   <button
                     type="button"

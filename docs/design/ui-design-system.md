@@ -30,7 +30,9 @@
 ## 3. 公共 UI 原语（`src/components/ui/`）
 
 - `PageShell`：**全站唯一的标准页面外框容器**（`w-full max-w-[1360px] mx-auto px-6 py-6`，带 `.bi-page-shell` 钩子）。除「问数」对话阅读列外，所有个人空间与企业治理页面必须统一包裹在 `PageShell` 中，禁止各页面自行拼写 `max-w-4xl`/`max-w-6xl`/`max-w-7xl` 或漏写 `w-full`。
-- `BiSelect`：HeroUI 视觉风格的原生 `<select>` 封装，保留键盘交互与 Playwright `.selectOption()` 兼容性。
+- 输入框、文本域、日期时间控件和下拉框由 `bi-components.css` 统一处理悬停、聚焦、禁用、只读及校验失败状态。单行控件默认高 38px，表格内联编辑和紧凑控件高 32px。文件选择保留系统文件对话框，长文件名不撑开表单。
+- `BiSelect` 保留原生 `<select>` 和键盘操作。普通单选下拉与 `BiSelect` 使用同一枚主题箭头。多选和列表模式保留多行高度，不显示下拉箭头。
+- 单选框和复选框使用原生输入，选中标记分别为圆点和勾号，半选为横线。系统强制配色时恢复原生选择控件。用 `@form-controls` 验证三种主题、窄屏、方向键、空格键、错误描述和禁用态。
 - `BiDialog`：统一管理模态、焦点、Esc 和关闭按钮。标题、滚动正文和操作区分别为 `.bi-dialog-head`、`.bi-dialog-body`、`.bi-dialog-footer`。
   - 新增和编辑的主按钮使用 `action={{ label: "保存", form: formId }}` 关联表单，保留回车和浏览器校验。无需表单时用 `onPress`。通过 `action.error` 展示提交错误，字段提示仍跟随控件。
   - 需要测试连接、试算或审批等多项操作时使用 `footer`。只读详情可省略底栏。通过 `wide` 展示宽表和对照内容，`fullscreen` 用于全屏图谱，`compact` 用于简短确认。
