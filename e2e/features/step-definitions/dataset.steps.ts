@@ -152,10 +152,20 @@ Then(
 )
 
 When('I open the dataset {string}', async function (this: BiWorld, name: string) {
-  await this.page
-    .getByRole('table', { name: '数据集' })
+  const page = this.page
+  await page.getByLabel('搜索数据集', { exact: true }).fill(name)
+  const split = page.getByRole('button', { name: '分栏查阅', exact: true })
+  const previewFirst = (await split.getAttribute('aria-pressed')) === 'true'
+  await page
+    .getByRole('table', { name: '数据集', exact: true })
     .getByRole('button', { name, exact: true })
     .click()
+  if (previewFirst) {
+    const preview = page.getByRole('region', { name: '数据集预览' })
+    await expect(preview).toContainText(name)
+    await preview.getByRole('button', { name: /^(进入建模|查看模型)$/ }).click()
+  }
+  await expect(page.getByRole('tablist', { name: '数据集编辑' })).toBeVisible()
   await expect(this.page.getByRole('heading', { level: 2, name: new RegExp(name) })).toBeVisible()
 })
 

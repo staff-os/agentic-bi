@@ -236,6 +236,8 @@ class QualityApiTest extends ApiTestSupport {
         assertThat(inbox).contains("数据质量检查未通过", "组主键重复");
 
         String list = body(as(get(URL), sam));
+        assertThat((List<String>) JsonPath.read(list, "$[?(@.dataset == 'ds_trade')].outcome"))
+                .containsExactly("FAIL");
         assertThat((List<Integer>) JsonPath.read(list, "$[?(@.dataset == 'ds_trade')].failing"))
                 .containsExactly(1);
         assertThat(body(as(post(ONE + "/check"), sam))).contains("组主键重复");

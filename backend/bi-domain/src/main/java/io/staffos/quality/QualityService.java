@@ -95,8 +95,8 @@ public final class QualityService {
             long ruleRev,
             long appliedSeq) {}
 
-    /** How many checks of a dataset fail. */
-    public record QualitySummary(String dataset, int failing, Instant checkedAt) {}
+    /** Latest outcome and the number of checks that failed in this run. */
+    public record QualitySummary(String dataset, int failing, Instant checkedAt, Outcome outcome) {}
 
     public DatasetQuality get(Scope scope, String key) {
         return view(scope, dataset(scope.tenant(), key));
@@ -109,7 +109,16 @@ public final class QualityService {
         for (QualityStore.Entry e : store.list(tenant)) {
             QualityResult r = e.result();
             if (r != null && e.rule().enabled() && model.dataset(e.dataset()).isPresent()) {
-                out.add(new QualitySummary(e.dataset(), r.failing().size(), r.checkedAt()));
+                // On error, r.failing() retains previous failures for notification deduplication.
+                Outcome outcome = r.outcome(e.rule());
+                int failing =
+                        outcome == Outcome.FAIL
+                                ? (int)
+                                        r.findings().stream()
+                                                .filter(f -> f.outcome() == Outcome.FAIL)
+                                                .count()
+                                : 0;
+                out.add(new QualitySummary(e.dataset(), failing, r.checkedAt(), outcome));
             }
         }
         return out;

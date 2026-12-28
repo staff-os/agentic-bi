@@ -7822,6 +7822,10 @@
           "failing" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "outcome" : {
+            "enum" : [ "PASS", "FAIL", "UNKNOWN" ],
+            "type" : "string"
           }
         },
         "type" : "object"

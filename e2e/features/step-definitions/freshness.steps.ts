@@ -5,9 +5,9 @@ import type { BiWorld } from '../support/world.ts'
 Then(
   'the dataset {string} should have data up to {string}',
   async function (this: BiWorld, name: string, day: string) {
-    const table = this.page.locator('table', {
-      has: this.page.getByRole('columnheader', { name: '数据截至' }),
-    })
+    await this.page.getByRole('button', { name: '紧凑表格', exact: true }).click()
+    await this.page.getByLabel('搜索数据集', { exact: true }).fill(name)
+    const table = this.page.getByRole('table', { name: '数据集', exact: true })
     const row = table.getByRole('row', { name: new RegExp(name) })
     // Read too early, there are no headers, and column -1 would be the last one.
     await expect(table).toBeVisible()
@@ -15,6 +15,7 @@ Then(
       .getByRole('columnheader')
       .allTextContents()
       .then((h) => h.indexOf('数据截至'))
+    expect(index).toBeGreaterThanOrEqual(0)
     await expect(row.getByRole('cell').nth(index)).toHaveText(day)
   },
 )

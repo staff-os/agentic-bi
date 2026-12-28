@@ -86,6 +86,9 @@ Feature: Automated WCAG AA scan of the main pages
   Scenario: Dataset list, create form and editor
     Given I am signed in as "sam"
     When I open the "数据集" tab
+    And I preview the trade dataset from the split catalog
+    Then the page should have no "AA" accessibility violations
+    When I switch to the compact dataset catalog
     Then the page should have no "AA" accessibility violations
     When I create a dataset "无障碍检查" with key "e2e_axe" from the table "fct_traffic_di"
     Then the page should have no "AA" accessibility violations

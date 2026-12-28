@@ -1,0 +1,409 @@
+@layer components {
+  .bi-dataset-catalog .bi-metric-search {
+    max-width: 360px;
+  }
+  .bi-dataset-catalog .bi-ds-attention {
+    gap: 6px;
+  }
+  .bi-ds-state,
+  .bi-ds-issue {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    font-weight: 500;
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .bi-ds-state::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bi-choice-border);
+  }
+  .bi-ds-state[data-status='PUBLISHED']::before {
+    background: var(--bi-teal);
+  }
+  .bi-ds-state[data-status='CODE']::before {
+    border-radius: 1px;
+  }
+  .bi-ds-state[data-status='DRAFT']::before {
+    background: transparent;
+    border: 1px solid var(--muted);
+  }
+  .bi-ds-state[data-status='CHANGED']::before {
+    background: var(--foreground);
+    border-radius: 1px;
+    transform: rotate(45deg);
+  }
+  .bi-ds-state[data-status='FAILED'],
+  .bi-ds-issue {
+    color: var(--danger);
+  }
+  .bi-ds-state[data-status='FAILED']::before {
+    background: currentColor;
+  }
+  .bi-ds-source {
+    width: 14%;
+  }
+  .bi-ds-base {
+    width: 17%;
+  }
+  .bi-ds-publish {
+    width: 92px;
+  }
+  .bi-ds-through {
+    width: 132px;
+  }
+  .bi-ds-quality {
+    width: 112px;
+  }
+  table.bi-metric-grid th.bi-ds-number,
+  table.bi-metric-grid td.bi-ds-number {
+    width: 50px;
+    text-align: right;
+    padding-inline: 4px;
+  }
+  .bi-ds-update {
+    width: 108px;
+  }
+  .bi-dataset-catalog .bi-metric-grid td.bi-ds-update {
+    font-size: 12px;
+  }
+  .bi-dataset-catalog .bi-entry-content {
+    gap: 9px;
+  }
+  .bi-ds-preview .bi-metric-tabs {
+    overflow-x: auto;
+    gap: 20px;
+    scrollbar-width: thin;
+    white-space: nowrap;
+  }
+  .bi-ds-preview h4 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .bi-ds-preview .bi-metric-props > div {
+    padding: 10px 0;
+  }
+  .bi-ds-preview .bi-metric-props > div:last-child {
+    border: 0;
+  }
+  .bi-ds-preview .bi-metric-props dd {
+    min-width: 0;
+  }
+  .bi-ds-preview .bi-metric-status {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .bi-ds-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 16px 0 10px;
+  }
+  .bi-ds-link-button {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--bi-teal);
+    min-height: 28px;
+  }
+  .bi-ds-link-button:hover {
+    text-decoration: underline;
+  }
+  .bi-ds-note {
+    background: var(--surface-secondary);
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    font-size: 13px;
+    line-height: 1.65;
+  }
+  .bi-ds-inventory {
+    width: 100%;
+    table-layout: fixed;
+    font-size: 13px;
+  }
+  .bi-ds-inventory th,
+  .bi-ds-inventory td {
+    text-align: left;
+    border-bottom: 1px solid var(--separator);
+    padding: 10px 8px;
+  }
+  .bi-ds-inventory th {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--muted);
+    background: var(--background);
+  }
+  .bi-ds-inventory th:first-child {
+    width: 34%;
+  }
+  .bi-ds-inventory th:last-child {
+    width: 19%;
+  }
+  .bi-ds-inventory .mono {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .bi-ds-map {
+    display: flex;
+    align-items: center;
+    background-color: var(--background);
+    background-image: radial-gradient(var(--border) 0.8px, transparent 0.8px);
+    background-size: 13px 13px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 20px;
+    --arm: clamp(12px, 3vw, 44px);
+  }
+  .bi-ds-fact,
+  .bi-ds-join-button {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 8px;
+    padding: 10px 12px;
+    box-shadow: var(--bi-field-shadow);
+    min-width: 0;
+  }
+  .bi-ds-fact {
+    flex: 1;
+    display: grid;
+    gap: 4px;
+    border-color: var(--bi-teal-border);
+    box-shadow: 0 0 0 3px var(--bi-teal-soft);
+  }
+  .bi-ds-fact strong {
+    font-weight: 600;
+    font-size: 14px;
+  }
+  .bi-ds-lookups {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    margin-left: var(--arm);
+  }
+  .bi-ds-lookups::before,
+  .bi-ds-lookup::before,
+  .bi-ds-lookup::after {
+    content: '';
+    position: absolute;
+    background: var(--bi-teal);
+    opacity: 0.58;
+  }
+  .bi-ds-lookups::before,
+  .bi-ds-lookup::before {
+    width: var(--arm);
+    height: 1px;
+    top: 50%;
+  }
+  .bi-ds-lookups::before {
+    right: 100%;
+  }
+  .bi-ds-lookup {
+    position: relative;
+    padding: 5px 0 5px var(--arm);
+  }
+  .bi-ds-lookup::before {
+    left: 0;
+  }
+  .bi-ds-lookup::after {
+    width: 1px;
+    top: 0;
+    bottom: 0;
+    left: 0;
+  }
+  .bi-ds-lookup:first-child::after {
+    top: 50%;
+  }
+  .bi-ds-lookup:last-child::after {
+    bottom: 50%;
+  }
+  .bi-ds-join-button {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    width: 100%;
+    cursor: pointer;
+    gap: 8px;
+    font-size: 13px;
+    min-height: 42px;
+    padding-block: 7px;
+    overflow-wrap: anywhere;
+  }
+  .bi-ds-join-button small {
+    margin-left: auto;
+    flex: none;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .bi-ds-join-button:hover,
+  .bi-ds-join-button[aria-expanded='true'] {
+    border-color: var(--bi-teal-border);
+    color: var(--bi-teal);
+  }
+  @container (max-width:1080px) {
+    .bi-ds-base {
+      display: none;
+    }
+    .bi-ds-source {
+      width: 18%;
+    }
+    .bi-dataset-catalog .bi-metric-search {
+      max-width: none;
+    }
+    .bi-dataset-catalog .bi-catalog-tools .bi-select-wrap {
+      max-width: 135px;
+    }
+  }
+  @container (max-width:900px) {
+    .bi-ds-update {
+      display: none;
+    }
+    .bi-ds-map {
+      padding: 12px;
+      --arm: 16px;
+    }
+    .bi-ds-fact,
+    .bi-ds-join-button {
+      padding-inline: 8px;
+    }
+    .bi-ds-join-button {
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .bi-ds-join-button small {
+      margin-left: 0;
+    }
+    .bi-ds-preview .bi-metric-tabs {
+      gap: 14px;
+    }
+    .bi-dataset-catalog .bi-metric-sign {
+      display: none;
+    }
+  }
+  @container (max-width:760px) {
+    .bi-ds-number,
+    .bi-ds-source {
+      display: none;
+    }
+    .bi-dataset-catalog .bi-metric-sign {
+      display: grid;
+    }
+  }
+  @container (max-width:600px) {
+    .bi-dataset-catalog .bi-catalog-tools .bi-select-wrap {
+      flex: 1 1 25%;
+      max-width: none;
+    }
+    .bi-dataset-catalog .bi-catalog-tools .bi-select-wrap:first-of-type {
+      flex-basis: 34%;
+    }
+    .bi-dataset-catalog .bi-ds-reset {
+      order: 1;
+      margin-left: auto;
+    }
+    .bi-dataset-catalog .bi-catalog-tools .bi-select {
+      padding-right: 24px;
+      background-position: right 5px center;
+    }
+    .bi-dataset-catalog .bi-metric-search {
+      order: -2;
+      min-width: 148px;
+    }
+    .bi-dataset-catalog .bi-ds-attention {
+      order: -1;
+    }
+    .bi-dataset-catalog .bi-select {
+      font-size: 12px;
+    }
+    .bi-ds-publish {
+      width: 76px;
+    }
+    .bi-ds-through {
+      width: 84px;
+    }
+    .bi-ds-quality {
+      width: 64px;
+    }
+    .bi-dataset-catalog .bi-metric-grid th.bi-ds-quality,
+    .bi-dataset-catalog .bi-metric-grid td.bi-ds-quality {
+      white-space: normal;
+      line-height: 1.2;
+      font-size: 12px;
+    }
+    .bi-ds-quality .bi-ds-issue {
+      white-space: normal;
+    }
+    .bi-ds-quality svg {
+      display: none;
+    }
+    .bi-ds-through .bi-ds-issue {
+      white-space: normal;
+      line-height: 1.2;
+    }
+    .bi-dataset-catalog .bi-sort-button {
+      gap: 2px;
+      font-size: 12px;
+    }
+    .bi-dataset-catalog .bi-entry-content {
+      padding-inline: 9px;
+    }
+  }
+  @container (max-width:355px) {
+    .bi-ds-state::before {
+      display: none;
+    }
+    .bi-ds-publish {
+      width: 61px;
+    }
+    .bi-ds-through {
+      width: 74px;
+    }
+    .bi-ds-quality {
+      width: 55px;
+    }
+    .bi-ds-through svg {
+      display: none;
+    }
+  }
+  @media (max-width: 550px) {
+    .bi-ds-map {
+      padding: 9px;
+      --arm: 10px;
+    }
+    .bi-ds-join-button svg {
+      display: none;
+    }
+    .bi-ds-join-button,
+    .bi-ds-fact strong {
+      font-size: 12px;
+    }
+    .bi-ds-preview .bi-metric-tabs {
+      gap: 14px;
+    }
+    .bi-ds-preview .bi-metric-tabs button:not([class*='button']) {
+      font-size: 12px;
+    }
+  }
+  @media (max-height: 810px) {
+    .bi-catalog-results > .bi-ds-preview {
+      padding-block: 16px;
+    }
+    .bi-ds-preview .bi-metric-props > div {
+      padding: 6px 0;
+    }
+    .bi-ds-preview .bi-metric-tabs {
+      margin: 8px 0 12px;
+    }
+    .bi-ds-title {
+      margin: 10px 0 6px;
+    }
+    .bi-ds-map {
+      padding-block: 8px;
+    }
+  }
+}
