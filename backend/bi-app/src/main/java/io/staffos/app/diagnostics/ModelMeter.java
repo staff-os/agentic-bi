@@ -225,7 +225,7 @@ public final class ModelMeter {
         return days;
     }
 
-    @Scheduled(fixedDelayString = "PT1H")
+    @Scheduled(initialDelayString = "PT75S", fixedDelayString = "PT1H")
     public void cleanup() {
         enqueue(() ->
                 db.sql("DELETE FROM model_attempt WHERE called_at<?")

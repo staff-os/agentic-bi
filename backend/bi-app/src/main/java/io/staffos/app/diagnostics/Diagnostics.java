@@ -325,7 +325,7 @@ public class Diagnostics {
         });
     }
 
-    @Scheduled(fixedDelayString = "PT1H")
+    @Scheduled(initialDelayString = "PT30S", fixedDelayString = "PT1H")
     public void cleanup() {
         async(() -> {
             var limit = cutoff();

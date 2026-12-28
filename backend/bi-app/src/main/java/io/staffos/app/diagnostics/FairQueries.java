@@ -276,7 +276,7 @@ public class FairQueries implements QueryScheduler {
         }
     }
 
-    @Scheduled(fixedDelayString = "PT1H")
+    @Scheduled(initialDelayString = "PT1M", fixedDelayString = "PT1H")
     public void clean() {
         tickets.clean();
     }
