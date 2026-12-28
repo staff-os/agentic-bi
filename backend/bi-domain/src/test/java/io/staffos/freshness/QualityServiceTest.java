@@ -2,6 +2,7 @@ package io.staffos.freshness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
@@ -202,6 +203,35 @@ class QualityServiceTest {
         f.sql("ALTER TABLE fct RENAME COLUMN amount2 TO amount");
         service.check(SAM, KEY);
         assertThat(result().error()).isNull();
+        assertThat(told).hasSize(1);
+    }
+
+    @Test
+    void aNewTableBindingHidesPreviousResultsUntilTheNextCheck() throws Exception {
+        f.sql("UPDATE fct SET amount = NULL WHERE dt = DATE '2026-12-14'");
+        var saved =
+                service.save(
+                        SAM,
+                        KEY,
+                        new QualityRule(true, List.of(new NullLimit("amount", 0)), null, null));
+        assertThat(saved.result().failing()).containsExactly("null:amount");
+        assertThat(told).hasSize(1);
+
+        f.publish(FreshnessFixture.segmented("fct_old"));
+        var pending = service.get(SAM, KEY);
+        assertAll(
+                () -> assertThat(service.list("t1")).isEmpty(),
+                () -> assertThat(pending.result()).isNull());
+        assertThat(pending.rule()).isEqualTo(saved.rule());
+        assertThat(pending.ruleRev()).isEqualTo(saved.ruleRev());
+        assertThat(pending.appliedSeq()).isEqualTo(saved.appliedSeq());
+
+        assertThat(service.tick()).isEqualTo(1);
+        var checked = service.get(SAM, KEY);
+        assertThat(checked.appliedSeq()).isGreaterThan(saved.appliedSeq());
+        assertThat(service.list("t1"))
+                .containsExactly(
+                        new QualitySummary(KEY, 1, checked.result().checkedAt(), Outcome.FAIL));
         assertThat(told).hasSize(1);
     }
 

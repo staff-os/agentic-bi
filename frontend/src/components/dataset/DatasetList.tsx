@@ -16,6 +16,7 @@ import { api } from '../../lib/api'
 import { STATUS_LABEL, type DatasetSummary, type Options } from '../../lib/dataset'
 import {
   catalogDatasets,
+  datasetThrough,
   filterDatasets,
   freshnessLabels,
   initialDatasetCatalog,
@@ -25,7 +26,7 @@ import {
   type DatasetSort,
 } from '../../lib/datasetCatalog'
 import { formatTime } from '../../lib/datasource'
-import { throughText, type DatasetFreshness } from '../../lib/freshness'
+import type { DatasetFreshness } from '../../lib/freshness'
 import type { QualitySummary } from '../../lib/quality'
 import { ActionMenu, BiSelect, EmptyState, PageHeader } from '../ui'
 import { CatalogSwitch, PagedCatalog } from '../ui/PagedCatalog'
@@ -131,9 +132,7 @@ function DatasetCells({ row }: { row: CatalogDataset }) {
       <td className="bi-ds-through" title={f?.note ?? f?.ruleText ?? f?.statusLabel}>
         {f ? (
           <span className={f.status === 'LATE' ? 'bi-ds-issue' : 'bi-num'}>
-            {!f.latest && (f.status === 'UNKNOWN' || f.status === 'UNDECLARED')
-              ? f.statusLabel
-              : throughText(f)}
+            {datasetThrough(f)}
             {f.status === 'LATE' ? ' 延迟' : f.latest && f.status === 'UNKNOWN' ? ' 未知' : ''}
           </span>
         ) : (

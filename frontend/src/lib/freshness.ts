@@ -88,14 +88,18 @@ export function throughText(f: { latest: string | null; latestAt?: string | null
   return f.latestAt ? `${shortDay(f.latest)} ${f.latestAt.slice(11, 16)}` : shortDay(f.latest)
 }
 
+/** Business dates have no timezone. A daily result covers the whole day, after every hourly result. */
+export function freshnessReach(f: { latest: string | null; latestAt?: string | null }) {
+  return f.latestAt ?? `${f.latest ?? ''}T24`
+}
+
 /** The dataset that reaches least far; a date without an hour covers its whole day. */
 export function earliestOf<T extends { latest: string | null; latestAt?: string | null }>(
   list: T[],
 ): T | null {
-  const reach = (f: T) => f.latestAt ?? `${f.latest ?? ''}T24`
   return list
     .filter((f) => f.latest !== null)
-    .reduce<T | null>((a, b) => (a === null || reach(b) < reach(a) ? b : a), null)
+    .reduce<T | null>((a, b) => (a === null || freshnessReach(b) < freshnessReach(a) ? b : a), null)
 }
 
 /**

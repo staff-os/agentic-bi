@@ -107,8 +107,12 @@ public final class QualityService {
         SemanticModel model = semantics.forTenant(tenant);
         List<QualitySummary> out = new ArrayList<>();
         for (QualityStore.Entry e : store.list(tenant)) {
-            QualityResult r = e.result();
-            if (r != null && e.rule().enabled() && model.dataset(e.dataset()).isPresent()) {
+            Dataset ds = model.dataset(e.dataset()).orElse(null);
+            if (ds == null || !e.rule().enabled()) {
+                continue;
+            }
+            QualityResult r = currentResult(e, ds);
+            if (r != null) {
                 // On error, r.failing() retains previous failures for notification deduplication.
                 Outcome outcome = r.outcome(e.rule());
                 int failing =
@@ -181,6 +185,14 @@ public final class QualityService {
                         () -> new BiException(ErrorCode.NOT_FOUND, "数据集 " + key + " 不存在或尚未发布"));
     }
 
+    /** 同一标识下重新发布的模型只能使用当前绑定的检查结果。 */
+    private static @Nullable QualityResult currentResult(QualityStore.Entry entry, Dataset ds) {
+        QualityResult result = entry.result();
+        return result != null && QualityLookup.binding(ds).equals(entry.appliedBinding())
+                ? result
+                : null;
+    }
+
     private DatasetQuality view(Scope scope, Dataset ds) {
         Optional<QualityStore.Entry> entry = store.find(scope.tenant(), ds.key());
         return new DatasetQuality(
@@ -191,7 +203,7 @@ public final class QualityService {
                         .filter(f -> checkable(ds, f) && f.sensitivity() <= scope.clearance())
                         .map(f -> new QualityField(f.key(), name(f)))
                         .toList(),
-                entry.map(QualityStore.Entry::result).orElse(null),
+                entry.map(e -> currentResult(e, ds)).orElse(null),
                 entry.map(QualityStore.Entry::ruleRev).orElse(0L),
                 entry.map(QualityStore.Entry::appliedSeq).orElse(0L));
     }
@@ -271,8 +283,8 @@ public final class QualityService {
             // 还没有探测到数据日期。
             return false;
         }
-        QualityResult last = entry.result();
-        if (last == null || !QualityLookup.binding(ds).equals(entry.appliedBinding())) {
+        QualityResult last = currentResult(entry, ds);
+        if (last == null) {
             return true;
         }
         Instant notified = state.notifiedAt();

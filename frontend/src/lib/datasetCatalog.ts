@@ -1,5 +1,10 @@
 import type { DatasetStatus, DatasetSummary, Options } from './dataset'
-import type { DatasetFreshness, FreshnessStatus } from './freshness'
+import {
+  freshnessReach,
+  throughText,
+  type DatasetFreshness,
+  type FreshnessStatus,
+} from './freshness'
 import type { QualitySummary } from './quality'
 
 export type DatasetSort = 'name' | 'updatedAt' | 'latest'
@@ -77,9 +82,15 @@ export function catalogDatasets(
   })
 }
 
+export function datasetThrough(f: DatasetFreshness, full = false) {
+  if (!f.latest) return f.status === 'LATE' ? '无数据' : f.statusLabel
+  if (!full) return throughText(f)
+  return f.latest + (f.latestAt ? ' ' + f.latestAt.slice(11, 16) : '')
+}
+
 function sortValue(row: CatalogDataset, sort: DatasetSort) {
   if (sort === 'name') return row.name
-  if (sort === 'latest') return row.freshness?.latestAt || row.freshness?.latest
+  if (sort === 'latest') return row.freshness?.latest ? freshnessReach(row.freshness) : null
   return row.updatedAt
 }
 
@@ -109,7 +120,9 @@ export function filterDatasets(rows: CatalogDataset[], state: DatasetCatalogStat
         right = sortValue(b, sort)
       if (!left || !right) return Number(!!right) - Number(!!left)
       const delta =
-        sort === 'name' ? left.localeCompare(right, 'zh-CN') : Date.parse(left) - Date.parse(right)
+        sort === 'updatedAt'
+          ? Date.parse(left) - Date.parse(right)
+          : left.localeCompare(right, 'zh-CN')
       return descending ? -delta : delta
     })
   return { shown, counts, issues }

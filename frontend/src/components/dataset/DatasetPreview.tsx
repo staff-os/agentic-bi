@@ -13,7 +13,7 @@ import {
   type DatasetView,
   type Options,
 } from '../../lib/dataset'
-import type { CatalogDataset } from '../../lib/datasetCatalog'
+import { datasetThrough, type CatalogDataset } from '../../lib/datasetCatalog'
 import { formatTime } from '../../lib/datasource'
 import { OUTCOMES, type DatasetQuality } from '../../lib/quality'
 
@@ -252,11 +252,12 @@ function Through({ row }: { row: CatalogDataset }) {
   if (!f) return <>—</>
   return (
     <>
-      {f.latest ?? '无数据'}
-      {f.latestAt && ' ' + f.latestAt.slice(11, 16)}
-      <span className={f.status === 'LATE' ? 'bi-ds-issue ml-2' : 'ml-2 text-muted'}>
-        {f.statusLabel}
-      </span>
+      {datasetThrough(f, true)}
+      {(f.latest || f.status === 'LATE') && (
+        <span className={f.status === 'LATE' ? 'bi-ds-issue ml-2' : 'ml-2 text-muted'}>
+          {f.statusLabel}
+        </span>
+      )}
     </>
   )
 }

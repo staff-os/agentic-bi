@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DatasetSummary, Options } from './dataset'
 import {
   catalogDatasets,
+  datasetThrough,
   filterDatasets,
   initialDatasetCatalog,
   sourceChoices,
@@ -116,6 +117,40 @@ describe('数据集目录', () => {
     expect(filterDatasets(rows, { ...initial, attention: true }).shown).toEqual([rows[1]])
     expect(filterDatasets(rows, { ...initial, freshness: 'UNDECLARED' }).shown).toEqual([])
   })
+  it('时效未知、未声明和确认无数据在两种视图中分开显示', () => {
+    const empty = { ...late('a'), latest: null }
+    for (const full of [false, true]) {
+      expect(datasetThrough(empty, full)).toBe('无数据')
+      expect(datasetThrough({ ...empty, status: 'UNKNOWN', statusLabel: '未知' }, full)).toBe(
+        '未知',
+      )
+      expect(datasetThrough({ ...empty, status: 'UNDECLARED', statusLabel: '未声明' }, full)).toBe(
+        '未声明',
+      )
+    }
+    const hourly = { ...late('a'), latestAt: '2026-12-13T02:00:00' }
+    expect(datasetThrough(hourly, true)).toBe('2026-12-13 02:00')
+    expect(datasetThrough(hourly)).toBe('12-13 02:00')
+  })
+  it('整日的覆盖范围晚于当天任意小时，早于次日', () => {
+    const rows = catalogDatasets(
+      ['daily', 'early', 'late', 'next'].map((key) => dataset(key)),
+      options,
+      [
+        late('daily'),
+        { ...late('early'), latestAt: '2026-12-13T02:00:00' },
+        { ...late('late'), latestAt: '2026-12-13T23:00:00' },
+        { ...late('next'), latest: '2026-12-14', latestAt: '2026-12-14T00:00:00' },
+      ],
+      [],
+    )
+    expect(filterDatasets(rows, { ...initial, sort: 'latest' }).shown.map((r) => r.key)).toEqual([
+      'early',
+      'late',
+      'daily',
+      'next',
+    ])
+  })
   it('按数据截至和模型更新时间分别排序，缺失值排最后，不改变原数据', () => {
     const rows = catalogDatasets(
       [
@@ -124,7 +159,7 @@ describe('数据集目录', () => {
         dataset('b', { updatedAt: '2026-12-14T06:00:00Z' }),
       ],
       options,
-      [late('a'), { ...late('b'), latestAt: '2026-12-13T02:00:00Z' }],
+      [late('a'), { ...late('b'), latestAt: '2026-12-14T02:00:00', latest: '2026-12-14' }],
       [],
     )
     expect(rows[0]?.sourceLabel).toBe('other')
