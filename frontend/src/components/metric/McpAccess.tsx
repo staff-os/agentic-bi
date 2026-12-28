@@ -6,8 +6,7 @@ export function McpAccess() {
   const [notice, setNotice] = useState('')
   const url = new URL(apiUrl('/api/v1/mcp'), window.location.origin).href
   return (
-    <details className="my-5 rounded-xl border border-border bg-surface p-4 text-sm">
-      <summary className="cursor-pointer font-semibold">通过 MCP 连接外部助手</summary>
+    <>
       <p className="my-2 text-xs text-muted">
         选择 Streamable HTTP，使用本人的 BI
         访问令牌。工具沿用当前账号的数据权限，归因计划需要在问数工作台确认。
@@ -34,6 +33,6 @@ export function McpAccess() {
           {notice}
         </span>
       </div>
-    </details>
+    </>
   )
 }

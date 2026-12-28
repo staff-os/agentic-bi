@@ -1,0 +1,350 @@
+@layer components {
+  .mine-main > .bi-metric-catalog {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 1.5rem;
+    min-height: 0;
+    container-type: inline-size;
+  }
+  .bi-metric-catalog .page-head {
+    align-items: center;
+  }
+  .bi-metric-catalog .action-menu button[aria-haspopup='menu']:not([aria-label]) {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+  .bi-metric-catalog .menu button[role='menuitem'] {
+    border: none;
+    background: transparent;
+    width: 100%;
+    white-space: nowrap;
+  }
+  .bi-metric-catalog .menu {
+    width: max-content;
+  }
+  .bi-metric-catalog .bi-catalog-tools {
+    gap: 8px;
+  }
+  .bi-metric-search {
+    min-width: 230px;
+    flex: 1;
+    max-width: 410px;
+  }
+  .bi-catalog-tools .bi-select-wrap {
+    max-width: 160px;
+    min-width: 0;
+  }
+  .bi-metric-switch {
+    display: inline-flex;
+    margin-left: auto;
+    gap: 3px;
+    padding: 3px;
+    background: var(--surface-secondary);
+    border-radius: 10px;
+  }
+  .bi-view-button,
+  .bi-sort-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
+    padding: 0 10px;
+    border-radius: 7px;
+    height: 30px;
+    white-space: nowrap;
+  }
+  .bi-view-button[aria-pressed='true'] {
+    background: var(--surface);
+    color: var(--foreground);
+    font-weight: 600;
+    box-shadow: var(--surface-shadow);
+  }
+  .bi-view-button:hover,
+  .bi-sort-button:hover {
+    color: var(--bi-teal);
+  }
+  .bi-sort-button {
+    padding: 0;
+    font-size: 12px;
+  }
+  .bi-catalog-results {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    flex: 1;
+    min-height: 260px;
+  }
+  .bi-metric-list,
+  .bi-catalog-results > .bi-metric-preview {
+    min-width: 0;
+    min-height: 0;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: 12px;
+    box-shadow: var(--bi-field-shadow);
+  }
+  .bi-metric-list {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .bi-metric-scroll,
+  .bi-catalog-results > .bi-metric-preview {
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .bi-metric-scroll {
+    flex: 1;
+    min-height: 0;
+    scroll-padding-top: 40px;
+  }
+  table.grid.bi-metric-grid {
+    table-layout: fixed;
+    overflow: visible;
+    border: none;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  table.bi-metric-grid thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    height: 40px;
+    padding: 0 12px;
+    background: var(--surface-secondary);
+  }
+  table.bi-metric-grid tbody td {
+    height: 44px;
+    padding: 0 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  table.bi-metric-grid td.mono {
+    font-size: 12px;
+  }
+  table.bi-metric-grid tbody td:first-child {
+    padding: 0;
+  }
+  table.bi-metric-grid tbody tr[data-current='true'] td {
+    background: var(--bi-teal-soft);
+  }
+  table.bi-metric-grid tbody tr[data-current='true'] td:first-child {
+    box-shadow: inset 3px 0 var(--bi-teal);
+  }
+  .bi-entry-button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+  }
+  .bi-entry-content:has(.bi-entry-button:focus-visible) {
+    outline: 2px solid var(--focus);
+  }
+  .bi-entry-content {
+    position: relative;
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 10px;
+    width: 100%;
+    min-height: 43px;
+    padding: 0 12px;
+    font-weight: 400;
+    cursor: pointer;
+    color: var(--foreground);
+    outline-offset: -3px;
+  }
+  .bi-entry-content:hover,
+  tr[data-current='true'] .bi-entry-content {
+    color: var(--bi-teal);
+  }
+  .bi-metric-sign {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: 8px;
+    background: var(--surface-secondary);
+    color: var(--muted);
+  }
+  tr[data-current='true'] .bi-metric-sign {
+    background: var(--surface);
+    color: var(--bi-teal);
+  }
+  .bi-metric-status {
+    display: inline-block;
+    flex: none;
+    padding: 2px 6px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    color: var(--muted);
+    background: var(--surface-secondary);
+  }
+  .bi-metric-key {
+    width: 16%;
+  }
+  .bi-metric-summary {
+    width: 30%;
+  }
+  .bi-metric-domain {
+    width: 11%;
+  }
+  .bi-metric-kind {
+    width: 76px;
+  }
+  .bi-metric-unit {
+    width: 64px;
+  }
+  .bi-metric-version {
+    width: 82px;
+  }
+  .bi-catalog-results[data-split='true'] .bi-entry-content {
+    min-height: 61px;
+  }
+  .bi-metric-pager {
+    display: flex;
+    align-items: center;
+    flex: none;
+    padding: 0 12px;
+    gap: 6px;
+    height: 52px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .bi-metric-preview {
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  .bi-catalog-results > .bi-metric-preview {
+    padding: 24px 28px;
+  }
+  .bi-metric-tabs {
+    display: flex;
+    gap: 24px;
+    margin: 16px 0 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .bi-metric-tabs button:not([class*='button']) {
+    border: none;
+    padding: 10px 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+  }
+  .bi-metric-tabs button[aria-pressed='true']:not([class*='button']) {
+    border-color: var(--accent);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .bi-metric-props > div {
+    display: grid;
+    grid-template-columns: minmax(70px, 18%) minmax(0, 1fr);
+    gap: 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid var(--separator);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .bi-metric-props dt {
+    color: var(--muted);
+  }
+  @container (min-width:720px) {
+    .bi-catalog-results[data-split='true'] {
+      grid-template-columns: minmax(280px, 35%) minmax(0, 1fr);
+    }
+  }
+  @container (max-width:990px) {
+    .bi-metric-key {
+      display: none;
+    }
+    .bi-catalog-results > .bi-metric-preview {
+      padding: 16px;
+    }
+  }
+  @container (max-width:800px) {
+    .bi-metric-domain,
+    .bi-metric-kind {
+      display: none;
+    }
+    .bi-metric-search {
+      max-width: none;
+    }
+  }
+  @container (max-width:600px) {
+    .bi-metric-summary {
+      display: none;
+    }
+    .bi-catalog-tools .bi-select-wrap {
+      flex: auto;
+    }
+    .bi-metric-catalog .page-head h2 {
+      white-space: nowrap;
+    }
+    .bi-metric-switch {
+      margin-left: 0;
+    }
+    .bi-metric-search {
+      min-width: 175px;
+    }
+    .bi-metric-pager {
+      gap: 3px;
+      padding: 0 6px;
+    }
+    .bi-metric-pager .bi-select {
+      max-width: 96px;
+    }
+    .bi-metric-unit {
+      width: 50px;
+    }
+    .bi-metric-version {
+      width: 72px;
+    }
+    table.bi-metric-grid tbody td,
+    table.bi-metric-grid thead th {
+      padding-inline: 6px;
+    }
+    .bi-metric-status {
+      font-size: 11px;
+      padding: 1px 4px;
+    }
+  }
+}
+@layer utilities {
+  @container (max-width: 420px) {
+    .bi-metric-catalog .page-head {
+      gap: 8px;
+    }
+    .bi-metric-catalog .page-head > div:first-child {
+      flex-basis: 100%;
+    }
+    .bi-metric-catalog .page-head .actions {
+      gap: 4px;
+    }
+  }
+  @container (max-width: 350px) {
+    .bi-metric-pager .bi-num:first-child {
+      white-space: normal;
+    }
+    .bi-metric-pager .bi-select {
+      max-width: 86px;
+    }
+  }
+  @media (max-width: 760px) {
+    .mine-main > .bi-metric-catalog {
+      padding: 12px;
+    }
+  }
+}

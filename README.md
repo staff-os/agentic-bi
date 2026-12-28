@@ -131,6 +131,8 @@ export BI_LLM_TIMEOUT_SECONDS=25
 
 输入框和下拉框使用统一的焦点提示。用 Tab 移动焦点，方向键切换单选项，空格键勾选或取消复选项。系统启用强制配色时，选择控件跟随系统显示。
 
+[指标目录](docs/design/metric-management.md#41-指标目录)默认分栏查阅，可用上下键逐项查看口径，也可切换紧凑表格批量浏览。两种视图保留当前筛选和所选指标。
+
 | AI 多轮问数与趋势洞察 | 自助分析台（跨集兼容性校验 + 自动推荐图表） |
 | :---: | :---: |
 | ![AI 多轮问数与趋势洞察](docs/assets/screenshot-nlq.png) | ![自助分析台](docs/assets/screenshot-analysis.png) |

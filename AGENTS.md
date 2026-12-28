@@ -61,6 +61,8 @@
 
 W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、ReportDownloadApiTest、RelationBindingTest、OntologyApiTest、@quality-coverage、@answer-quality、@business-object。练习报告不得写入自动化准入。历史关系的 AS_OF 参数必须按方言绑定，隐私字段与重复键不得进入验证输出。数据校验与只读试编译分离。
 
+调整指标目录时回归 metrics.test.ts、@metric-catalog、@metric-access、@steward 和 @phase-three。先按权限和筛选确定结果再分页，语义检索保留服务端排序。验证切换视图、窄屏预览和返回目录后的定位，不能将待审版本当作已生效口径。
+
 ## 数据源连接
 
 修改数据源删除确认时回归 `@datasource-connection`、`@datasource-upkeep` 和 `@snapshot-refresh`，核对引用提示和确认删除后的列表。

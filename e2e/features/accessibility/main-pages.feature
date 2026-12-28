@@ -59,6 +59,8 @@ Feature: Automated WCAG AA scan of the main pages
     Given I am signed in as "alice"
     When I open the "指标目录" tab
     Then the page should have no "AA" accessibility violations
+    When I switch the metric catalog to the compact table
+    Then the page should have no "AA" accessibility violations
 
   @datasource
   Scenario: Data source list and detail

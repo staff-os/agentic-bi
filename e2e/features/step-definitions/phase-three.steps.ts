@@ -1,6 +1,7 @@
 import { When } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { openMetricPreview } from './metrics.steps.ts'
 import { openTab, useTheme } from './session.steps.ts'
 
 When(
@@ -17,15 +18,28 @@ When(
     if (theme === 'dark') await useTheme(page, theme)
     await openTab(this, '指标目录')
     await btn('语义检索').click()
+    const discovery = page.waitForResponse((r) => {
+      const url = new URL(r.url())
+      return url.pathname.endsWith('/semantic/discover') && url.searchParams.get('q') === '下单笔数'
+    })
     await page.getByLabel('搜索指标').fill('下单笔数')
     const grid = page.getByRole('table', { name: '指标', exact: true })
-    await expect(grid.locator('tbody tr').first()).toContainText('订单数', { timeout: 30000 })
+    // 上一场景可能已发布引用订单数的复合指标。首项须与服务端一致，定义现在显示在预览中。
+    const { items } = (await (await discovery).json()) as { items: { name: string }[] }
+    expect(items.length).toBeGreaterThan(0)
+    await expect(grid.getByRole('button').first()).toHaveAccessibleName(items[0].name)
+    await expect(page.getByRole('region', { name: '指标预览' })).toContainText('订单数')
+    await expect(grid.getByRole('button', { name: '订单数', exact: true })).toBeVisible()
     if (process.env.E2E_BI_GRAPH === '1')
       await expect(page.getByText(/按相关度显示/)).toContainText('pgvector')
-    await page.getByText('通过 MCP 连接外部助手').click()
-    await expect(page.getByText(/\/api\/v1\/mcp/)).toBeVisible()
+    await btn('更多目录操作').click()
+    await page.getByRole('menuitem', { name: '通过 MCP 连接外部助手' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(/\/api\/v1\/mcp/)).toBeVisible()
+    await dialog.getByRole('button', { name: '关闭弹窗' }).click()
+    await expect(dialog).toBeHidden()
     await page.screenshot({ path: 'cucumber-report/' + theme + '-search.png' })
-    await grid.getByRole('button', { name: '订单数', exact: true }).click()
+    await openMetricPreview(this, '订单数')
     await page.getByRole('tab', { name: '关系图谱' }).click()
     const graph = page.getByRole('region', { name: '指标关系图谱' })
     if (process.env.E2E_BI_GRAPH === '1')

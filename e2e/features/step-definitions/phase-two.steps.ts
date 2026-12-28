@@ -2,6 +2,7 @@ import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 import type { BiWorld } from '../support/world.ts'
+import { openMetricPreview } from './metrics.steps.ts'
 import { useTheme } from './session.steps.ts'
 
 When('I set the phase two theme to {string}', async function (this: BiWorld, theme: string) {
@@ -85,10 +86,8 @@ Then(
     await expect(page.getByRole('table', { name: '试算对比' }).locator('tbody tr')).toHaveCount(8)
     // 无障碍场景可能已提交 GMV 的新版本，管理操作使用独立指标。
     await page.getByRole('button', { name: '← 指标目录' }).click()
-    await page
-      .getByRole('table', { name: '指标', exact: true })
-      .getByRole('button', { name: '期末库存', exact: true })
-      .click()
+    await page.getByLabel('搜索指标').fill('期末库存')
+    await openMetricPreview(this, '期末库存')
     await page.getByRole('button', { name: '管理指标' }).click()
     await page.getByLabel('上线状态').selectOption('off')
     await expect(page.getByRole('dialog')).toContainText('无法继续查询')
