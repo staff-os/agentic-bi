@@ -63,7 +63,10 @@ Then(
 Then(
   'I should not see the metric {string} in the catalog',
   async function (this: BiWorld, metric: string) {
+    // A paginated first page alone cannot prove that a metric is hidden.
     await expect(this.page.getByRole('table', { name: '指标' })).toBeVisible()
+    await this.page.getByLabel('搜索指标').fill(metric)
+    await expect(this.page.getByText(/没有符合条件的指标/)).toBeVisible()
     await expect(
       this.page
         .getByRole('table', { name: '指标' })

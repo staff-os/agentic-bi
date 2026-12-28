@@ -1,21 +1,27 @@
 import { Alert, Button, Spinner } from '@heroui/react'
-import { BookOpen, Plus, Search, Tags } from 'lucide-react'
+import {
+  BookOpen,
+  Box,
+  ChevronDown,
+  Columns2,
+  Ellipsis,
+  FunctionSquare,
+  Plug,
+  Plus,
+  Search,
+  TableProperties,
+  Tags,
+} from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api } from '../../lib/api'
-import {
-  TYPE_LABEL,
-  catalogStatus,
-  domainsOf,
-  filterCatalog,
-  versionOf,
-  type MetricEntry,
-} from '../../lib/metrics'
+import { domainsOf, filterCatalog, type MetricEntry } from '../../lib/metrics'
 import type { Catalog } from '../../lib/types'
-import { BiSelect, EmptyState, PageHeader, PageShell, StatusChip } from '../ui'
+import { BiSelect, EmptyState, PageHeader, PageShell, ActionMenu, BiDialog } from '../ui'
 import { AtomicDialog } from './AtomicDialog'
 import { CompositeDialog } from './CompositeDialog'
 import { McpAccess } from './McpAccess'
 import type { Matches } from '../../lib/intelligence'
+import { CatalogResults } from './CatalogResults'
 import { MetricDetailPage } from './MetricDetailPage'
 
 /** 指标目录: the catalog of metrics and dimensions, each metric's page, and new composites. */
@@ -40,6 +46,12 @@ export function MetricsView({
   const [revision, setRevision] = useState(0)
   const [q, setQ] = useState('')
   const [semantic, setSemantic] = useState(false)
+  const [split, setSplit] = useState(true)
+  const [selected, select] = useState<string | null>(open ?? null)
+  const [limit, setLimit] = useState(0)
+  const [status, setStatus] = useState('')
+  const [sort, setSort] = useState(0)
+  const [panel, setPanel] = useState<'dimensions' | 'mcp' | null>(null)
   const [retrieved, setRetrieved] = useState<{
     q: string
     result?: Matches
@@ -68,15 +80,36 @@ export function MetricsView({
   const [creating, setCreating] = useState<'atomic' | 'composite' | null>(null)
 
   useEffect(() => {
-    api.metrics.list().then(setRows, (e: Error) => setError(e.message))
-    api.catalog().then(setCatalog, () => setCatalog(null))
+    let live = true
+    api.metrics.list().then(
+      (result) => {
+        if (live) setRows(result)
+      },
+      (e: Error) => {
+        if (live) setError(e.message)
+      },
+    )
+    api.catalog().then(
+      (result) => {
+        if (live) setCatalog(result)
+      },
+      () => {
+        if (live) setCatalog(null)
+      },
+    )
     api.metrics.reviews().then(
       (r) => {
+        if (!live) return
         setSteward(true)
         setReviews(r.length)
       },
-      () => setSteward(false),
+      () => {
+        if (live) setSteward(false)
+      },
     )
+    return () => {
+      live = false
+    }
   }, [revision])
 
   if (page) {
@@ -86,6 +119,8 @@ export function MetricsView({
           key={page}
           metricKey={page}
           onBack={() => {
+            setRows(null)
+            setError(null)
             setPage(null)
             setRevision((r) => r + 1)
           }}
@@ -100,57 +135,72 @@ export function MetricsView({
 
   const ranked = semantic && !!q.trim()
   const match = ranked && retrieved?.q === q ? retrieved : null
-  const byKey = new Map(filterCatalog(rows ?? [], '', domain, type).map((row) => [row.key, row]))
+  const filtered = filterCatalog(rows ?? [], ranked ? '' : q, domain, type).filter((m) => {
+    if (status === 'offline') return m.offline
+    if (status === 'active') return !!m.currentCaliber && !m.offline
+    return !status || m.pending === status
+  })
+  const byKey = new Map(filtered.map((m) => [m.key, m]))
+  const reasons = new Map(match?.result?.items.map((m) => [m.key, m.reason]))
   const shown = ranked
-    ? (match?.result?.items ?? []).flatMap((x) => {
-        const entry = byKey.get(x.key)
-        return entry ? [entry] : []
-      })
-    : filterCatalog(rows ?? [], q, domain, type)
+    ? (match?.result?.items ?? []).flatMap((x) => byKey.get(x.key) ?? [])
+    : filtered
+  if (!ranked && sort) shown.sort((a, b) => sort * a.name.localeCompare(b.name, 'zh-CN'))
+  const reset = () => {
+    setQ('')
+    setSemantic(false)
+    setDomain('')
+    setType('')
+    setStatus('')
+    select(null)
+  }
   return (
-    <PageShell className="datasources catalog">
+    <PageShell className="datasources catalog bi-metric-catalog">
       <PageHeader
         title="指标目录"
+        badges={rows && <span className="bi-metric-status bi-num">{rows.length}</span>}
         subtitle={
-          <>
-            每个指标的定义、来源和口径版本。点击指标查看详情
-            {steward &&
-              '；数据管理员可以在详情中修改口径，修改经另一位数据管理员或平台管理员评审后生效'}
-            。{steward && reviews > 0 && ` 当前有 ${reviews} 个口径变更待评审，见「口径治理」。`}
-          </>
+          steward && reviews > 0 ? `${reviews} 个口径变更待评审，见「口径治理」。` : undefined
         }
         actions={
-          steward && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                aria-label="+ 新建原子指标"
-                className="primary gap-1.5"
-                onPress={() => setCreating('atomic')}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>新建原子指标</span>
+          <>
+            {catalog && (
+              <Button size="sm" variant="secondary" onPress={() => setPanel('dimensions')}>
+                <Tags size={15} aria-hidden="true" />
+                维度目录
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                aria-label="+ 新建复合指标"
-                className="gap-1.5"
-                onPress={() => setCreating('composite')}
+            )}
+            {steward && (
+              <ActionMenu
+                label="新建指标"
+                actions={[
+                  { label: '新建原子指标', icon: Box, onSelect: () => setCreating('atomic') },
+                  {
+                    label: '新建复合指标',
+                    icon: FunctionSquare,
+                    onSelect: () => setCreating('composite'),
+                  },
+                ]}
               >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>新建复合指标</span>
-              </Button>
-            </div>
-          )
+                <Plus size={15} aria-hidden="true" />
+                新建指标
+                <ChevronDown size={14} aria-hidden="true" />
+              </ActionMenu>
+            )}
+            <ActionMenu
+              label="更多目录操作"
+              iconOnly
+              actions={[
+                { label: '通过 MCP 连接外部助手', icon: Plug, onSelect: () => setPanel('mcp') },
+              ]}
+            >
+              <Ellipsis size={17} aria-hidden="true" />
+            </ActionMenu>
+          </>
         }
       />
-
-      <div className="filters mb-4 flex flex-wrap items-center gap-2.5">
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+      <div className="filters bi-inline-row bi-catalog-tools">
+        <div className="bi-metric-search relative">
           <Search
             className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
             aria-hidden="true"
@@ -160,33 +210,94 @@ export function MetricsView({
             aria-label="搜索指标"
             placeholder="搜索指标名称、标识、同义词"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
-            className="bi-input w-full py-1.5 pr-3 pl-9"
+            onChange={(e) => {
+              setQ(e.target.value)
+              select(null)
+            }}
+            className="bi-input bi-input-sm w-full pr-3 pl-9"
           />
         </div>
         <Button
           size="sm"
           aria-pressed={semantic}
           variant={semantic ? 'primary' : 'secondary'}
-          onPress={() => setSemantic(!semantic)}
+          onPress={() => {
+            setSemantic(!semantic)
+            select(null)
+          }}
         >
           语义检索
         </Button>
-        <BiSelect aria-label="域" value={domain} onChange={(e) => setDomain(e.target.value)}>
-          <option value="">全部域</option>
+        <BiSelect
+          size="sm"
+          aria-label="域"
+          value={domain}
+          onChange={(e) => {
+            setDomain(e.target.value)
+            select(null)
+          }}
+        >
+          <option value="">全部业务域</option>
           {domainsOf(rows ?? []).map((d) => (
             <option key={d.key} value={d.key}>
               {d.name}
             </option>
           ))}
         </BiSelect>
-        <BiSelect aria-label="类型" value={type} onChange={(e) => setType(e.target.value)}>
+        <BiSelect
+          size="sm"
+          aria-label="类型"
+          value={type}
+          onChange={(e) => {
+            setType(e.target.value)
+            select(null)
+          }}
+        >
           <option value="">全部类型</option>
           <option value="atomic">原子</option>
           <option value="composite">复合</option>
         </BiSelect>
+        <BiSelect
+          size="sm"
+          aria-label="状态"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value)
+            select(null)
+          }}
+        >
+          <option value="">全部状态</option>
+          <option value="active">已生效</option>
+          <option value="review">待评审</option>
+          <option value="draft">有草稿</option>
+          <option value="offline">已下线</option>
+        </BiSelect>
+        {(q || domain || type || status || semantic) && (
+          <Button size="sm" variant="ghost" onPress={reset}>
+            重置
+          </Button>
+        )}
+        <div role="group" aria-label="目录视图" className="bi-metric-switch">
+          <button
+            type="button"
+            className="bi-view-button"
+            aria-pressed={split}
+            onClick={() => setSplit(true)}
+          >
+            <Columns2 size={15} aria-hidden="true" />
+            分栏查阅
+          </button>
+          <button
+            type="button"
+            className="bi-view-button"
+            aria-pressed={!split}
+            onClick={() => setSplit(false)}
+          >
+            <TableProperties size={15} aria-hidden="true" />
+            紧凑表格
+          </button>
+        </div>
       </div>
-
       {semantic && (
         <p role="status" className="mb-4 text-xs text-muted">
           {!ranked
@@ -212,7 +323,7 @@ export function MetricsView({
           <span>加载中…</span>
         </p>
       )}
-      {rows && shown.length === 0 && (
+      {rows && (!ranked || match?.result) && shown.length === 0 && (
         <EmptyState
           icon={<BookOpen className="h-5 w-5" aria-hidden="true" />}
           title="没有符合条件的指标。"
@@ -220,92 +331,47 @@ export function MetricsView({
       )}
 
       {shown.length > 0 && (
-        <div className="bi-table-wrap">
-          <table aria-label="指标" className="grid">
-            <thead>
-              <tr>
-                <th scope="col">指标</th>
-                <th scope="col">定义</th>
-                <th scope="col">类型</th>
-                <th scope="col">单位</th>
-                <th scope="col">当前口径</th>
-                <th scope="col">状态</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((m) => (
-                <tr key={m.key}>
-                  <td>
-                    <button
-                      type="button"
-                      className="link cursor-pointer border-0 bg-transparent p-0 text-left text-sm font-semibold text-foreground transition-colors hover:text-accent"
-                      onClick={() => setPage(m.key)}
-                    >
-                      {m.name}
-                    </button>
-                    <div className="muted mono mt-0.5 text-xs text-muted">{m.key}</div>
-                    {ranked && (
-                      <span className="text-xs text-[var(--bi-teal)]">
-                        {match?.result?.items.find((x) => x.key === m.key)?.reason}
-                      </span>
-                    )}
-                  </td>
-                  <td className="definition-cell max-w-md text-xs leading-relaxed text-foreground">
-                    {m.definition || m.description}
-                    {m.synonyms.length > 0 && (
-                      <div className="muted small mt-0.5 text-[11px] text-muted">
-                        同义词：{m.synonyms.join('、')}
-                      </div>
-                    )}
-                  </td>
-                  <td>
-                    <StatusChip color={m.type === 'composite' ? 'accent' : 'default'}>
-                      {TYPE_LABEL[m.type]}
-                    </StatusChip>
-                  </td>
-                  <td className="text-xs text-muted">{m.unit || '—'}</td>
-                  <td className="mono text-xs text-muted">{versionOf(m.currentCaliber)}</td>
-                  <td>
-                    {m.offline && <StatusChip>已下线</StatusChip>}
-                    {catalogStatus(m) && (
-                      <StatusChip
-                        color={m.pending === 'review' ? 'warning' : 'default'}
-                        className={m.pending === 'review' ? 'warn-badge' : ''}
-                      >
-                        {catalogStatus(m)}
-                      </StatusChip>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CatalogResults
+          rows={shown}
+          reasons={reasons}
+          split={split}
+          selected={selected}
+          select={select}
+          onOpen={setPage}
+          limit={limit}
+          setLimit={setLimit}
+          sort={sort}
+          onSort={() => setSort(sort === 0 ? 1 : sort === 1 ? -1 : 0)}
+          ranked={ranked}
+        />
       )}
-
-      {catalog && (
-        <section className="mt-8 rounded-2xl border border-border bg-surface p-5 shadow-xs">
-          <h2 className="m-0 mb-3 flex items-center gap-2 text-base font-semibold tracking-tight text-foreground">
-            <Tags className="h-4 w-4 text-accent" aria-hidden="true" />
-            <span>维度</span>
-          </h2>
-          <ul className="m-0 grid list-none gap-2 p-0 sm:grid-cols-2">
+      {panel === 'dimensions' && catalog && (
+        <BiDialog title="维度目录" onClose={() => setPanel(null)}>
+          {!catalog.dimensions.length && <p>暂无可用维度。</p>}
+          <dl className="bi-metric-props">
             {catalog.dimensions.map((d) => (
-              <li
-                key={d.key}
-                className="rounded-xl border border-separator/80 bg-surface-secondary/50 px-3.5 py-2.5 text-xs leading-relaxed text-foreground"
-              >
-                <span className="font-semibold text-foreground">{d.name}：</span>
-                <span className="text-muted">{d.values.slice(0, 12).join('、')}</span>
-              </li>
+              <div key={d.key}>
+                <dt>{d.name}</dt>
+                <dd>
+                  {d.values.slice(0, 12).join('、') || '—'}
+                  {d.values.length > 12 ? ' 等' : ''}
+                </dd>
+              </div>
             ))}
-          </ul>
-        </section>
+          </dl>
+        </BiDialog>
+      )}
+      {panel === 'mcp' && (
+        <BiDialog title="通过 MCP 连接外部助手" onClose={() => setPanel(null)}>
+          <McpAccess />
+        </BiDialog>
       )}
 
       {creating === 'atomic' && (
         <AtomicDialog
           onCreated={(key) => {
+            setCreating(null)
+            select(key)
             setRevision((r) => r + 1)
             setPage(key)
           }}
@@ -320,13 +386,14 @@ export function MetricsView({
             .map((m) => ({ key: m.key, name: m.name }))}
           dimensions={(catalog?.dimensions ?? []).map((d) => ({ key: d.key, name: d.name }))}
           onCreated={(key) => {
+            setCreating(null)
+            select(key)
             setRevision((r) => r + 1)
             setPage(key)
           }}
           onClose={() => setCreating(null)}
         />
       )}
-      <McpAccess />
     </PageShell>
   )
 }

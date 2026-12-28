@@ -1,6 +1,7 @@
 import { Then, When } from '@cucumber/cucumber'
 import { expect, type Locator } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { openTab, useTheme } from './session.steps.ts'
 
 const DATA_TIMEOUT = 20_000
 
@@ -9,13 +10,28 @@ const editor = (w: BiWorld): Locator => w.page.getByRole('region', { name: /^修
 const definition = (w: BiWorld): Locator =>
   w.page.getByRole('tabpanel').locator('.definition-text').first()
 
+const catalog = (w: BiWorld) => w.page.getByRole('table', { name: '指标', exact: true })
+const preview = (w: BiWorld) => w.page.getByRole('region', { name: '指标预览' })
+
+export async function openMetricPreview(w: BiWorld, name: string) {
+  await catalog(w).getByRole('button', { name, exact: true }).click()
+  await expect(preview(w)).toContainText(name)
+  await preview(w).getByRole('button', { name: '完整详情' }).click()
+  await expect(w.page.getByRole('tablist', { name: '指标详情' })).toBeVisible()
+}
+
 When('I open the metric {string}', async function (this: BiWorld, name: string) {
-  await this.page
-    .getByRole('table', { name: '指标' })
-    .getByRole('button', { name, exact: true })
-    .click()
-  await expect(this.page.getByRole('tablist', { name: '指标详情' })).toBeVisible()
+  await this.page.getByLabel('搜索指标').fill(name)
+  await openMetricPreview(this, name)
 })
+
+async function newComposite(w: BiWorld) {
+  await w.page.getByRole('button', { name: '新建指标', exact: true }).click()
+  await w.page.getByRole('menuitem', { name: '新建复合指标' }).click()
+  const dialog = w.page.getByRole('dialog', { name: '新建复合指标' })
+  await expect(dialog).toBeVisible()
+  return dialog
+}
 
 When('I open the metric tab {string}', async function (this: BiWorld, tab: string) {
   await this.page
@@ -141,8 +157,7 @@ When(
 When(
   'I create the composite metric {string} with key {string} as {string} because {string}',
   async function (this: BiWorld, name: string, key: string, expr: string, reason: string) {
-    await this.page.getByRole('button', { name: '+ 新建复合指标' }).click()
-    const dialog = this.page.getByRole('dialog', { name: '新建复合指标' })
+    const dialog = await newComposite(this)
     await dialog.getByLabel('名称').fill(name)
     await dialog.getByLabel('标识').fill(key)
     await dialog.getByLabel('表达式').fill(expr)
@@ -169,6 +184,149 @@ Then(
 )
 
 When('I start creating a composite metric', async function (this: BiWorld) {
-  await this.page.getByRole('button', { name: '+ 新建复合指标' }).click()
-  await expect(this.page.getByRole('dialog', { name: '新建复合指标' })).toBeVisible()
+  await newComposite(this)
 })
+
+When('I switch the metric catalog to the compact table', async function (this: BiWorld) {
+  await expect(preview(this)).toContainText('适用日期')
+  await this.page.getByRole('button', { name: '紧凑表格' }).click()
+  await expect(catalog(this).getByRole('columnheader', { name: '口径摘要' })).toBeVisible()
+})
+
+Then('I can preview a metric in the default split catalog', async function (this: BiWorld) {
+  const page = this.page
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.getByRole('button', { name: '分栏查阅' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  const grid = catalog(this)
+  await grid.getByRole('button', { name: '支付转化率', exact: true }).click()
+  await expect(preview(this)).toContainText('pay_cvr')
+  await expect(preview(this)).toContainText('支付用户数')
+  await expect(preview(this)).toContainText('访问用户数')
+  await expect(preview(this)).toContainText('是否测试账号')
+  await page.screenshot({ path: 'cucumber-report/catalog-split.png' })
+  await preview(this)
+    .getByRole('button', { name: /版本记录/ })
+    .click()
+  await expect(preview(this).getByRole('listitem').first()).toContainText('v2')
+  await expect(preview(this).getByRole('listitem').last()).toContainText('v1')
+})
+
+Then('I can switch to the compact catalog without losing filters', async function (this: BiWorld) {
+  const page = this.page
+  const grid = catalog(this)
+  const search = page.getByLabel('搜索指标')
+  const domain = page.getByRole('combobox', { name: '域', exact: true })
+  const compact = page.getByRole('button', { name: '紧凑表格' })
+  await domain.selectOption('trade')
+  await search.fill('GMV')
+  await expect(preview(this)).toContainText('GMV')
+  await compact.click()
+  await expect(compact).toHaveAttribute('aria-pressed', 'true')
+  await expect(preview(this)).toBeHidden()
+  await expect(search).toHaveValue('GMV')
+  await expect(domain).toHaveValue('trade')
+  await grid.getByRole('button', { name: 'GMV', exact: true }).click()
+  await expect(definition(this)).toContainText('是否测试账号')
+  await page.getByRole('button', { name: '← 指标目录' }).click()
+  await expect(compact).toHaveAttribute('aria-pressed', 'true')
+  await expect(search).toHaveValue('GMV')
+  await expect(domain).toHaveValue('trade')
+  await search.clear()
+  await domain.selectOption('')
+  await expect(grid.getByRole('button', { name: '订单数', exact: true })).toBeVisible()
+  await page.screenshot({ path: 'cucumber-report/catalog-compact.png' })
+  await page.getByRole('button', { name: '分栏查阅' }).click()
+  await expect(preview(this)).toContainText('GMV')
+})
+
+Then('I can inspect dimensions and preview a metric on a phone', async function (this: BiWorld) {
+  const page = this.page
+  await page.getByRole('button', { name: '维度目录' }).click()
+  const dimensions = page.getByRole('dialog', { name: '维度目录' })
+  await expect(dimensions).toContainText('大区')
+  await dimensions.getByRole('button', { name: '关闭弹窗' }).click()
+  await expect(dimensions).toBeHidden()
+  await useTheme(page, 'dark')
+  await page.screenshot({ path: 'cucumber-report/catalog-dark.png', animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(preview(this)).toBeHidden()
+  const list = page.locator('.catalog')
+  expect(await list.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: 'cucumber-report/catalog-narrow.png' })
+  await catalog(this).getByRole('button', { name: '订单数', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '指标预览' })
+  await expect(dialog).toContainText('order_cnt')
+  await expect(dialog).toContainText('是否测试账号')
+  await page.screenshot({
+    path: 'cucumber-report/catalog-narrow-preview.png',
+    animations: 'disabled',
+  })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(catalog(this)).toBeVisible()
+})
+
+When(
+  'I browse a simulated catalog of {int} metrics',
+  async function (this: BiWorld, count: number) {
+    const page = this.page
+    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.route('**/api/v1/metrics', async (route) => {
+      const response = await route.fetch()
+      const entries = (await response.json()) as Record<string, unknown>[]
+      const rows = Array.from({ length: count }, (_, i) => ({
+        ...entries[0],
+        key: 'sample_' + i,
+        name: '测试指标 ' + i,
+        synonyms: ['别名' + i],
+        currentCaliber: 'sample_' + i + '@v1',
+        pending: null,
+      }))
+      await route.fulfill({ response, json: rows })
+    })
+    await page.route('**/api/v1/metrics/sample_*', async (route) => {
+      const key = route.request().url().split('/').pop()
+      await route.fulfill({ json: { key, versions: [], current: null, editor: null } })
+    })
+    await openTab(this, '指标目录')
+  },
+)
+
+Then(
+  'I can page through metrics and keep the selection across layouts',
+  async function (this: BiWorld) {
+    const page = this.page
+    const grid = catalog(this)
+    const rows = grid.locator('tbody tr')
+    const pager = page.locator('.bi-metric-pager')
+    await expect(pager).toContainText('144 项')
+    const count = await rows.count()
+    expect(count).toBeGreaterThan(1)
+    expect(count).toBeLessThan(20)
+    await rows.last().getByRole('button').press('ArrowDown')
+    await expect(preview(this)).toContainText('sample_' + count)
+    await expect(rows.first().getByRole('button')).toBeFocused()
+    await page.getByRole('button', { name: '紧凑表格' }).click()
+    await page.getByLabel('每页条数').selectOption('50')
+    await expect(rows).toHaveCount(50)
+    await expect(
+      grid.getByRole('button', { name: '测试指标 ' + count, exact: true }),
+    ).toHaveAttribute('aria-current', 'true')
+    await page.getByRole('button', { name: '下一页' }).click()
+    await expect(pager).toContainText('51–100 / 144')
+    await page.getByRole('button', { name: '下一页' }).click()
+    await expect(rows).toHaveCount(44)
+    await expect(page.getByRole('button', { name: '下一页' })).toBeDisabled()
+    expect(
+      await page.locator('.mine-main').evaluate((e) => e.scrollHeight <= e.clientHeight + 1),
+    ).toBe(true)
+    await page.getByLabel('搜索指标').fill('别名143')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('测试指标 143')
+    await page.getByRole('button', { name: '分栏查阅' }).click()
+    await expect(preview(this)).toContainText('sample_143')
+  },
+)
