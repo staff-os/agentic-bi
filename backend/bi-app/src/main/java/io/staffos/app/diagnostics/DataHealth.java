@@ -6,14 +6,17 @@ import io.staffos.app.intelligence.ReconciliationTasks;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.dashboard.DashboardSpec;
 import io.staffos.datasource.SyncSummary;
 import io.staffos.freshness.FreshnessService;
 import io.staffos.quality.QualityAssessment;
 import io.staffos.query.result.QualityLookup;
 import io.staffos.query.result.QueryQuality;
 import io.staffos.query.time.ResolvedTime.Period;
+import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
+import io.staffos.semantic.service.SemanticSearch;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,6 +25,8 @@ import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -147,8 +152,13 @@ public class DataHealth {
         }
         Instant until = Instant.now();
         Instant since = until.minus(hours, ChronoUnit.HOURS);
-        var catalog = lineage.catalog(scope);
         var model = semantics.current(scope);
+        var datasetNames = new HashMap<String, String>();
+        for (var ds : model.datasets()) {
+            if (SemanticSearch.visible(model, ds.domain(), scope)) {
+                datasetNames.put(ds.key(), ds.name());
+            }
+        }
         var day = clock.instant().atZone(zone).toLocalDate();
         var records =
                 checks.mine(scope).stream()
@@ -171,10 +181,10 @@ public class DataHealth {
                 since,
                 until,
                 day,
-                datasets(scope, model, labels(catalog, "dataset"), day, hours / 24),
-                changes(scope, model, labels(catalog, "metric"), since, until),
+                datasets(scope, model, datasetNames, day, hours / 24),
+                changes(scope, model, since, until),
                 records,
-                boards(scope, labels(catalog, "dashboard"), since, until));
+                boards(scope, since, until));
     }
 
     private static Map<String, String> labels(List<LineageEntry> catalog, String kind) {
@@ -254,16 +264,20 @@ public class DataHealth {
         var rules = status(scope.tenant());
         var sources = syncs(scope.tenant());
         var policies = policies(scope.tenant());
-        var rows = new ArrayList<DataHealthRow>();
+        record Candidate(
+                FreshnessService.DatasetFreshness entry,
+                Dataset ds,
+                LocalDate from,
+                LocalDate end,
+                QualityLookup.Target target) {}
+        var candidates = new ArrayList<Candidate>();
+        var targetsBySource = new LinkedHashMap<String, List<QualityLookup.Target>>();
         for (var entry : freshness.list(scope.tenant())) {
             var key = entry.dataset();
             var ds = model.dataset(key).orElse(null);
             if (ds == null || !names.containsKey(key)) {
                 continue;
             }
-            var rule = rules.get(key);
-            var sync = sources.get(ds.dataSource());
-            var policy = policies.get(key);
             // 时效有声明时以应到日期为准，避免数据迟到时把旧日期的通过当作本轮覆盖。
             var expected = entry.expected();
             var latest = entry.latest();
@@ -277,33 +291,27 @@ public class DataHealth {
                             true,
                             zone.getId(),
                             List.of(new Period(from, end)));
-            QueryQuality result =
-                    quality.assess(scope, List.of(target), freshness.version(ds.dataSource()));
-            boolean pending = rule != null && rule.incomplete();
-            QueryQuality checked = pending ? null : result;
+            candidates.add(new Candidate(entry, ds, from, end, target));
+            targetsBySource.computeIfAbsent(ds.dataSource(), k -> new ArrayList<>()).add(target);
+        }
+        var qualityByDataset = new HashMap<String, QueryQuality>();
+        for (var group : targetsBySource.entrySet()) {
+            String version = freshness.version(group.getKey());
+            qualityByDataset.putAll(quality.assessEach(scope, group.getValue(), version));
+        }
+        var rows = new ArrayList<DataHealthRow>(candidates.size());
+        for (var c : candidates) {
+            var key = c.entry().dataset();
             rows.add(
-                    new DataHealthRow(
-                            key,
+                    toHealthRow(
+                            c.entry(),
                             names.get(key),
-                            entry.status().name(),
-                            asText(entry.latestAt(), latest),
-                            asText(entry.expectedAt(), expected),
-                            entry.checkedAt(),
-                            sync == null ? null : sync.sync(),
-                            sync == null ? null : sync.syncState(),
-                            entry.notifiedAt(),
-                            policy == null ? 0 : policy.policyVersion(),
-                            policy == null ? null : policy.policyAt(),
-                            rule == null ? 0 : rule.ruleVersion(),
-                            rule == null ? null : rule.checkedAt(),
-                            from,
-                            end,
-                            checked == null ? "UNKNOWN" : checked.outcome().name(),
-                            checked == null ? "UNKNOWN" : checked.coverage().name(),
-                            checked == null ? null : checked.checkedDays(),
-                            checked == null ? null : checked.requestedDays(),
-                            result != null && result.held(),
-                            pending));
+                            c.from(),
+                            c.end(),
+                            rules.get(key),
+                            sources.get(c.ds().dataSource()),
+                            policies.get(key),
+                            qualityByDataset.get(key)));
         }
         rows.sort(
                 Comparator.comparing((DataHealthRow r) -> !"LATE".equals(r.freshness()))
@@ -312,93 +320,165 @@ public class DataHealth {
         return List.copyOf(rows);
     }
 
+    private static DataHealthRow toHealthRow(
+            FreshnessService.DatasetFreshness entry,
+            String name,
+            LocalDate from,
+            LocalDate end,
+            @Nullable RuleStatus rule,
+            @Nullable SyncStatus sync,
+            @Nullable PolicyStatus policy,
+            @Nullable QueryQuality result) {
+        boolean pending = rule != null && rule.incomplete();
+        QueryQuality checked = pending ? null : result;
+        return new DataHealthRow(
+                entry.dataset(),
+                name,
+                entry.status().name(),
+                asText(entry.latestAt(), entry.latest()),
+                asText(entry.expectedAt(), entry.expected()),
+                entry.checkedAt(),
+                sync == null ? null : sync.sync(),
+                sync == null ? null : sync.syncState(),
+                entry.notifiedAt(),
+                policy == null ? 0 : policy.policyVersion(),
+                policy == null ? null : policy.policyAt(),
+                rule == null ? 0 : rule.ruleVersion(),
+                rule == null ? null : rule.checkedAt(),
+                from,
+                end,
+                checked == null ? "UNKNOWN" : checked.outcome().name(),
+                checked == null ? "UNKNOWN" : checked.coverage().name(),
+                checked == null ? null : checked.checkedDays(),
+                checked == null ? null : checked.requestedDays(),
+                result != null && result.held(),
+                pending);
+    }
+
     private static @Nullable String asText(
             java.time.@Nullable LocalDateTime time, @Nullable LocalDate day) {
         return time != null ? time.toString() : day != null ? day.toString() : null;
     }
 
     private List<CaliberTransition> changes(
-            Scope scope,
-            SemanticModel model,
-            Map<String, String> names,
-            Instant since,
-            Instant until) {
-        return db
-                .sql(
-                        """
-                        SELECT metric_key,from_version,to_version,rolled_back,switched_at
-                        FROM diagnostic_caliber WHERE tenant=? AND switched_at>=? AND switched_at<? ORDER BY switched_at DESC
-                        """)
-                .params(scope.tenant(), Timestamp.from(since), Timestamp.from(until))
-                .query((r, i) -> {
-                    String key = r.getString(1);
-                    var current =
-                            model.metric(key).map(x -> x.defaultCaliber()).flatMap(model::caliber);
-                    return new CaliberTransition(
-                            key,
-                            names.getOrDefault(key, ""),
-                            r.getObject(2, Integer.class),
-                            r.getInt(3),
-                            current.map(c -> c.version()).orElse(0),
-                            r.getBoolean(4),
-                            r.getTimestamp(5).toInstant());
-                })
-                .list()
-                .stream()
-                .filter(r -> names.containsKey(r.key()) && r.current() > 0)
-                .toList();
+            Scope scope, SemanticModel model, Instant since, Instant until) {
+        record RawTransition(
+                String key,
+                @Nullable Integer previous,
+                int next,
+                boolean rollback,
+                Instant changedAt) {}
+        var raw =
+                db.sql(
+                                """
+                                SELECT metric_key,from_version,to_version,rolled_back,switched_at
+                                FROM diagnostic_caliber WHERE tenant=? AND switched_at>=? AND switched_at<? ORDER BY switched_at DESC
+                                """)
+                        .params(scope.tenant(), Timestamp.from(since), Timestamp.from(until))
+                        .query((r, i) ->
+                                new RawTransition(
+                                        r.getString(1),
+                                        r.getObject(2, Integer.class),
+                                        r.getInt(3),
+                                        r.getBoolean(4),
+                                        r.getTimestamp(5).toInstant()))
+                        .list();
+        if (raw.isEmpty()) {
+            return List.of();
+        }
+        var names = labels(lineage.catalog(scope), "metric");
+        var out = new ArrayList<CaliberTransition>(raw.size());
+        for (var r : raw) {
+            if (!names.containsKey(r.key())) {
+                continue;
+            }
+            int current =
+                    model.metric(r.key())
+                            .map(x -> x.defaultCaliber())
+                            .flatMap(model::caliber)
+                            .map(c -> c.version())
+                            .orElse(0);
+            if (current > 0) {
+                out.add(
+                        new CaliberTransition(
+                                r.key(),
+                                names.get(r.key()),
+                                r.previous(),
+                                r.next(),
+                                current,
+                                r.rollback(),
+                                r.changedAt()));
+            }
+        }
+        return out;
     }
 
-    private List<BoardHealth> boards(
-            Scope scope, Map<String, String> names, Instant since, Instant until) {
-        return db
-                .sql(
+    private String boardTitle(@Nullable String published, String fallback) {
+        if (published != null && !published.isBlank()) {
+            try {
+                String parsed = json.readValue(published, DashboardSpec.class).title();
+                if (parsed != null && !parsed.isBlank()) {
+                    return parsed;
+                }
+            } catch (RuntimeException ignored) {
+                /* 损坏的发布快照退回看板标题字段。 */
+            }
+        }
+        return fallback;
+    }
+
+    private List<BoardHealth> boards(Scope scope, Instant since, Instant until) {
+        return db.sql(
                         """
-                        SELECT dashboard_id,revision,kind,COUNT(*),SUM(requests),
-                          SUM(CASE WHEN successes>0 AND successes<requests OR mixed>0 THEN 1 ELSE 0 END),
-                          SUM(CASE WHEN successes=0 AND mixed=0 THEN 1 ELSE 0 END),
-                          SUM(requests-successes),SUM(cancelled),SUM(timeouts),SUM(denied),
-                          MAX(first_at-first_start),MAX(last_at-first_start),MAX(slowest),MAX(last_at)
+                        SELECT b.dashboard_id,d.title,d.published,b.revision,b.kind,b.batch_count,b.total_requests,
+                          b.partial_count,b.unsuccessful_count,b.error_count,b.cancelled_count,b.timeout_count,
+                          b.denied_count,b.first_ms,b.last_ms,b.slowest_ms,b.latest_at
                         FROM (
-                          SELECT dashboard_id,revision,kind,batch_key,COUNT(*) AS requests,
-                            SUM(CASE WHEN outcome='OK' THEN 1 ELSE 0 END) AS successes,
-                            SUM(CASE WHEN outcome='PARTIAL' THEN 1 ELSE 0 END) AS mixed,
-                            SUM(CASE WHEN outcome='CANCELLED' THEN 1 ELSE 0 END) AS cancelled,
-                            SUM(CASE WHEN outcome='TIMEOUT' THEN 1 ELSE 0 END) AS timeouts,
-                            SUM(CASE WHEN outcome='DENIED' THEN 1 ELSE 0 END) AS denied,
-                            MIN(started_at) AS first_start,
-                            MIN(CASE WHEN outcome='OK' THEN ended_at END) AS first_at,
-                            MAX(ended_at) AS last_at,MAX(elapsed_ms) AS slowest
-                          FROM diagnostic_widget
-                          WHERE tenant=? AND started_at>=? AND started_at<?
-                          GROUP BY dashboard_id,revision,kind,batch_key
-                        ) batches
-                        GROUP BY dashboard_id,revision,kind ORDER BY MAX(last_at) DESC
+                          SELECT dashboard_id,revision,kind,COUNT(*) AS batch_count,SUM(requests) AS total_requests,
+                            SUM(CASE WHEN successes>0 AND successes<requests OR mixed>0 THEN 1 ELSE 0 END) AS partial_count,
+                            SUM(CASE WHEN successes=0 AND mixed=0 THEN 1 ELSE 0 END) AS unsuccessful_count,
+                            SUM(requests-successes) AS error_count,SUM(cancelled) AS cancelled_count,
+                            SUM(timeouts) AS timeout_count,SUM(denied) AS denied_count,
+                            MAX(first_at-first_start) AS first_ms,MAX(last_at-first_start) AS last_ms,
+                            MAX(slowest) AS slowest_ms,MAX(last_at) AS latest_at
+                          FROM (
+                            SELECT dashboard_id,revision,kind,batch_key,COUNT(*) AS requests,
+                              SUM(CASE WHEN outcome='OK' THEN 1 ELSE 0 END) AS successes,
+                              SUM(CASE WHEN outcome='PARTIAL' THEN 1 ELSE 0 END) AS mixed,
+                              SUM(CASE WHEN outcome='CANCELLED' THEN 1 ELSE 0 END) AS cancelled,
+                              SUM(CASE WHEN outcome='TIMEOUT' THEN 1 ELSE 0 END) AS timeouts,
+                              SUM(CASE WHEN outcome='DENIED' THEN 1 ELSE 0 END) AS denied,
+                              MIN(started_at) AS first_start,
+                              MIN(CASE WHEN outcome='OK' THEN ended_at END) AS first_at,
+                              MAX(ended_at) AS last_at,MAX(elapsed_ms) AS slowest
+                            FROM diagnostic_widget
+                            WHERE tenant=? AND started_at>=? AND started_at<?
+                            GROUP BY dashboard_id,revision,kind,batch_key
+                          ) batches
+                          GROUP BY dashboard_id,revision,kind
+                        ) b
+                        JOIN dashboard d ON d.id=b.dashboard_id AND d.tenant=? AND d.published IS NOT NULL
+                        ORDER BY b.latest_at DESC
                         """)
-                .params(scope.tenant(), since.toEpochMilli(), until.toEpochMilli())
-                .query((r, i) -> {
-                    String id = r.getString(1);
-                    return new BoardHealth(
-                            id,
-                            names.getOrDefault(id, ""),
-                            r.getInt(2),
-                            r.getString(3),
-                            r.getLong(4),
-                            r.getLong(5),
-                            r.getLong(6),
-                            r.getLong(7),
-                            r.getLong(8),
-                            r.getLong(9),
-                            r.getLong(10),
-                            r.getLong(11),
-                            r.getObject(12, Long.class),
-                            r.getLong(13),
-                            r.getLong(14),
-                            Instant.ofEpochMilli(r.getLong(15)));
-                })
-                .list()
-                .stream()
-                .filter(r -> names.containsKey(r.key()))
-                .toList();
+                .params(scope.tenant(), since.toEpochMilli(), until.toEpochMilli(), scope.tenant())
+                .query((r, i) ->
+                        new BoardHealth(
+                                r.getString(1),
+                                boardTitle(r.getString(3), r.getString(2)),
+                                r.getInt(4),
+                                r.getString(5),
+                                r.getLong(6),
+                                r.getLong(7),
+                                r.getLong(8),
+                                r.getLong(9),
+                                r.getLong(10),
+                                r.getLong(11),
+                                r.getLong(12),
+                                r.getLong(13),
+                                r.getObject(14, Long.class),
+                                r.getLong(15),
+                                r.getLong(16),
+                                Instant.ofEpochMilli(r.getLong(17))))
+                .list();
     }
 }

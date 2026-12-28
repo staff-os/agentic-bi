@@ -23,14 +23,14 @@ public class OperationDeskController {
         this.desk = desk;
     }
 
-    @Audited("diagnostics.releases")
+    @Audited(value = "diagnostics.releases", async = true)
     @GetMapping("/releases")
     public io.staffos.app.diagnostics.ReleaseComparison.ReleaseReport releaseComparison(
             @RequestParam(defaultValue = "24") int hours) {
         return desk.releases(CurrentScope.get(), hours);
     }
 
-    @Audited("diagnostics.overview")
+    @Audited(value = "diagnostics.overview", async = true)
     @GetMapping("/overview")
     public OperationAnalytics.OperationOverview operationOverview(
             @RequestParam(defaultValue = "24") int hours,

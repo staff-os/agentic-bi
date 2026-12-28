@@ -20,7 +20,7 @@ public class BudgetController {
     }
 
     @GetMapping
-    @Audited("budget.read")
+    @Audited(value = "budget.read", async = true)
     public ModelBudget.BudgetSummary modelBudget() {
         return budget.current(CurrentScope.get());
     }

@@ -16,7 +16,7 @@ public class TaskDeliveryController {
     }
 
     @GetMapping("/api/v1/diagnostics/delivery")
-    @Audited("diagnostics.delivery")
+    @Audited(value = "diagnostics.delivery", async = true)
     public TaskDelivery.DeliverySummary deliveryStatus(
             @RequestParam(defaultValue = "24") int hours) {
         return delivery.read(CurrentScope.get(), hours);

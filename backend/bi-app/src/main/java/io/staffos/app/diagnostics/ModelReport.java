@@ -42,7 +42,7 @@ public class ModelReport {
             ModelMeter meter,
             JsonMapper json) {
         var reader = new org.springframework.jdbc.core.JdbcTemplate(db);
-        reader.setFetchSize(256);
+        reader.setFetchSize(1000);
         this.db = JdbcClient.create(reader);
         this.catalog = catalog;
         this.vectors = vectors;

@@ -31,6 +31,7 @@ import {
   type SavedQuestion,
 } from './conversation'
 import type { OperationSummary, Receipt } from './diagnostics'
+import { setDiagnosticsCacheScope } from './diagnosticsCache'
 import { apiUrl, isPortalContext, postSessionExpired } from './portal'
 import { SseParser } from './sse'
 import type { SsoStart } from './sso'
@@ -160,8 +161,14 @@ let onEnded: (() => void) | null = null
 
 export const auth = {
   token: (): string | null => sessionStorage.getItem(TOKEN_KEY),
-  set: (token: string) => sessionStorage.setItem(TOKEN_KEY, token),
-  clear: () => sessionStorage.removeItem(TOKEN_KEY),
+  set: (token: string) => {
+    sessionStorage.setItem(TOKEN_KEY, token)
+    setDiagnosticsCacheScope(token)
+  },
+  clear: () => {
+    sessionStorage.removeItem(TOKEN_KEY)
+    setDiagnosticsCacheScope(null)
+  },
   /** Calls back when the server no longer accepts the session; returns how to stop listening. */
   whenEnded: (listener: () => void): (() => void) => {
     onEnded = listener

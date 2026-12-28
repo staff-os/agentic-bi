@@ -3,6 +3,12 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  invalidateDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
+import {
   comparison,
   deskApi,
   filters,
@@ -520,11 +526,17 @@ export function OperationOverview({
   const [selected, inspect] = useState('')
   const [active, act] = useState<DeskRow>()
   const key = [hours, revision, filter, page, refresh].join('-')
+  const cacheKey = `overview:${hours}:${filter}:${page}`
+  const cached = getDiagnosticsCache<DeskOverview>(cacheKey)
   useEffect(() => {
     const abort = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void deskApi.load(hours, filter, page, abort.signal).then(
       (data) => {
-        if (!abort.signal.aborted) receive({ key, data })
+        if (!abort.signal.aborted) {
+          setDiagnosticsCache(cacheKey, data, epoch)
+          receive({ key, data })
+        }
       },
       (err) => {
         if (!abort.signal.aborted)
@@ -532,15 +544,16 @@ export function OperationOverview({
       },
     )
     return () => abort.abort()
-  }, [hours, filter, page, key])
-  if (result?.key !== key) return <p role="status">正在汇总记录…</p>
-  if (!result.data)
+  }, [hours, filter, page, key, cacheKey])
+  const current = result?.key === key ? result : cached ? { key, data: cached } : undefined
+  if (!current) return <p role="status">正在汇总记录…</p>
+  if (!current.data)
     return (
       <p role="alert" className="text-danger">
-        {result.error}
+        {current.error}
       </p>
     )
-  const data = result.data,
+  const data = current.data,
     c = data.current
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -581,6 +594,7 @@ export function OperationOverview({
           item={active}
           onClose={() => act(undefined)}
           onSaved={() => {
+            invalidateDiagnosticsCache('overview:')
             act(undefined)
             onPage(0)
             update((v) => v + 1)

@@ -27,6 +27,7 @@ import { BrandMark } from './components/workspace/BrandMark'
 import { Sidebar, type MinePage, type OrgPage } from './components/workspace/Sidebar'
 import { roleSummary } from './lib/accounts'
 import { api, auth, type LoginResult, type SignInOptions } from './lib/api'
+import { setDiagnosticsCacheScope } from './lib/diagnosticsCache'
 import { currentTheme } from './lib/chartTheme'
 import type { SemanticQuery } from './lib/dashboard'
 import { linkTarget } from './lib/dashboardView'
@@ -484,6 +485,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
         setAuthMode(me.authMode)
         // 门户由网关会话认证，不会触发本地令牌分支的角色加载。
         setRoles(me.roles)
+        setDiagnosticsCacheScope(`${me.tenant}:${me.userId}`)
         setPortalError(null)
         setBooting(false)
       })
@@ -499,6 +501,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
 
   const clearSession = () => {
     auth.clear()
+    setDiagnosticsCacheScope(null)
     for (const key of ['bi.user', 'bi.displayName', 'bi.mustChange']) sessionStorage.removeItem(key)
     setUser(null)
     setDisplayName(null)
@@ -513,6 +516,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
 
   const openSession = (session: LoginResult) => {
     const name = session.displayName || session.userId
+    setDiagnosticsCacheScope(auth.token() ?? session.userId)
     sessionStorage.setItem('bi.user', session.userId)
     sessionStorage.setItem('bi.displayName', name)
     if (session.mustChangePassword) sessionStorage.setItem('bi.mustChange', '1')
@@ -537,6 +541,7 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
       (me) => {
         setAuthMode(me.authMode)
         setRoles(me.roles)
+        setDiagnosticsCacheScope(`${me.tenant}:${me.userId}`)
       },
       () => undefined,
     )
@@ -711,6 +716,8 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
                       setUser(me.userId)
                       setDisplayName(me.displayName || me.userId)
                       setAuthMode(me.authMode)
+                      setRoles(me.roles)
+                      setDiagnosticsCacheScope(`${me.tenant}:${me.userId}`)
                       setBooting(false)
                     })
                     .catch((e: Error) => {

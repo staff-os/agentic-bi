@@ -28,7 +28,7 @@ public class ModelOperationsController {
     }
 
     @GetMapping
-    @Audited("model.operations.read")
+    @Audited(value = "model.operations.read", async = true)
     public ModelReport.ModelOperationsReport modelOperations(
             @RequestParam(defaultValue = "24") int hours) {
         return report.overview(CurrentScope.get(), hours);

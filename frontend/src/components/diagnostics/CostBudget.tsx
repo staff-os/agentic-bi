@@ -9,6 +9,11 @@ import {
   type BudgetSummary,
   type BudgetPolicy,
 } from '../../lib/costBudget'
+import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import { Field } from '../Field'
 import { BiDialog } from '../ui'
 
@@ -201,13 +206,20 @@ function Summary({ data, save }: { data: BudgetSummary; save: (s: BudgetSummary)
 }
 
 function BudgetPanel() {
-  const [data, set] = useState<BudgetSummary>()
+  const cacheKey = 'budget'
+  const [data, set] = useState<BudgetSummary | undefined>(() =>
+    getDiagnosticsCache<BudgetSummary>(cacheKey),
+  )
   const [error, failed] = useState(false)
   useEffect(() => {
     const request = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void readBudget(request.signal).then(
       (s) => {
-        if (!request.signal.aborted) set(s)
+        if (!request.signal.aborted) {
+          setDiagnosticsCache(cacheKey, s, epoch)
+          set(s)
+        }
       },
       () => {
         if (!request.signal.aborted) failed(true)
@@ -227,7 +239,15 @@ function BudgetPanel() {
         正在核对预算…
       </span>
     )
-  return <Summary data={data} save={set} />
+  return (
+    <Summary
+      data={data}
+      save={(next) => {
+        setDiagnosticsCache(cacheKey, next)
+        set(next)
+      }}
+    />
+  )
 }
 
 export function CostBudget({ revision }: { revision: number }) {

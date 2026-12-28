@@ -1,5 +1,11 @@
 import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
+import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  invalidateDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import {
   capacityApi,
@@ -22,16 +28,23 @@ export function ResourceFairness({ revision }: { revision: number }) {
   return <Current key={revision + '-' + update} refresh={() => reload((n) => n + 1)} />
 }
 function Current({ refresh }: { refresh: () => void }) {
-  const [data, setData] = useState<QueryCapacity>()
+  const cacheKey = 'resources'
+  const [data, setData] = useState<QueryCapacity | undefined>(() =>
+    getDiagnosticsCache<QueryCapacity>(cacheKey),
+  )
   const [failure, fail] = useState(false)
   const [pending, select] = useState<Ticket>()
   const [busy, save] = useState(false)
   const [error, warn] = useState('')
   useEffect(() => {
     const controller = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void capacityApi.read(controller.signal).then(
       (value) => {
-        if (!controller.signal.aborted) setData(value)
+        if (!controller.signal.aborted) {
+          setDiagnosticsCache(cacheKey, value, epoch)
+          setData(value)
+        }
       },
       () => {
         if (!controller.signal.aborted) fail(true)
@@ -51,6 +64,7 @@ function Current({ refresh }: { refresh: () => void }) {
     save(true)
     try {
       await capacityApi.cancel(pending.ticket)
+      invalidateDiagnosticsCache('resources')
       refresh()
     } catch {
       warn('任务可能已结束或无法取消，请刷新后核实。')
