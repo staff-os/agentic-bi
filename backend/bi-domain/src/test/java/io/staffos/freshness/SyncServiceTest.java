@@ -9,6 +9,7 @@ import io.staffos.datasource.DataSourceService;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableChange;
 import io.staffos.freshness.SyncService.SyncScheduleView;
+import io.staffos.freshness.SyncService.SyncState;
 import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dataset.DatasetField;
 import io.staffos.semantic.model.Enums.DatasetType;
@@ -176,6 +177,7 @@ class SyncServiceTest {
     @Test
     void aSyncStartedByHandReportsWhatItBreaks() throws Exception {
         assertThat(f.sync.latest(T, "sales").state()).isEqualTo("IDLE");
+        assertThat(f.sync.latestStates(T, null)).isEmpty();
         f.sql("ALTER TABLE dim DROP COLUMN area");
         var run = f.sync.start(T, "sam", "sales");
         assertThat(run.state()).isEqualTo("OK");
@@ -197,6 +199,8 @@ class SyncServiceTest {
         f.background = waiting::add;
         assertThat(f.sync.start(T, "sam", "sales").state()).isEqualTo("RUNNING");
         assertThat(f.sync.start(T, "ada", "sales").startedBy()).isEqualTo("sam");
+        assertThat(f.sync.latestStates("other", null)).isEmpty();
+        assertThat(f.sync.latestStates(T, "another")).isEmpty();
         assertThat(waiting).hasSize(1);
         f.sync.save(T, "sam", "sales", true, "10:05", SyncFrequency.DAILY);
         f.clock.at(FreshnessFixture.ANCHOR, 10, 6);
@@ -204,13 +208,18 @@ class SyncServiceTest {
         assertThat(f.sync.tick()).isZero();
         assertThat(f.sync.schedule(T, "sales").lastRun()).isNull();
 
+        f.clock.at(FreshnessFixture.ANCHOR, 10, 30);
+        assertThat(f.sync.latestStates(T, null)).containsEntry("sales", SyncState.RUNNING);
         f.clock.at(FreshnessFixture.ANCHOR, 10, 31);
+        assertThat(f.sync.latestStates(T, null)).containsEntry("sales", SyncState.FAILED);
+        assertThat(f.store.syncRun("sales").orElseThrow().state()).isEqualTo(SyncRun.State.RUNNING);
         assertThat(f.sync.latest(T, "sales"))
                 .returns("FAILED", SyncService.SyncRunView::state)
                 .returns("同步中断，请重新同步", SyncService.SyncRunView::message);
         assertThat(f.sync.tick()).isEqualTo(1);
         // The lost run comes back late and must not overwrite the newer outcome.
         waiting.getFirst().run();
+        assertThat(f.sync.latestStates(T, "sales")).containsEntry("sales", SyncState.OK);
         assertThat(f.sync.latest(T, "sales"))
                 .returns("OK", SyncService.SyncRunView::state)
                 .returns(true, SyncService.SyncRunView::automatic);

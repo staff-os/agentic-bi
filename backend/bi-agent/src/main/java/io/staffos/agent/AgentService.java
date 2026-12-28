@@ -33,7 +33,6 @@ import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.QueryResult;
 import io.staffos.review.ReviewAgent;
-import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.skill.Skill;
@@ -262,12 +261,15 @@ public final class AgentService {
             how = new Ask(true, null, how.datasets(), how.modelId());
         }
         SessionEvent user =
-                dialogue.userMessage(sessionId, message, how, limitedTo(how.datasets(), scope));
+                dialogue.userMessage(
+                        sessionId, message, how, limitedTo(how.datasets(), scope), scope);
         try {
-            String text = ChoiceReplay.resolve(user, message, scope, how, dialogue);
-            if (text == null) {
+            var replay = ChoiceReplay.resolve(user, message, scope, how, dialogue);
+            if (replay == null) {
                 return;
             }
+            String text = replay.text();
+            choice = replay.choice();
             if (!preview
                     && choice == null
                     && goals.answer(sessionId, text, scope, how.datasets(), events)) {
@@ -341,7 +343,7 @@ public final class AgentService {
         var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
         ParseOutcome.Clarify which = entities.clarify();
         if (which != null) {
-            dialogue.clarify(sessionId, message, which);
+            dialogue.clarify(sessionId, message, which, Turn.NEW, scope);
             return;
         }
         SemanticModel model = entities.model();
@@ -382,15 +384,10 @@ public final class AgentService {
                 return;
             }
         }
-        ParseOutcome outcome =
-                picker.pinned(
-                        message,
-                        TableIntent.parse(
-                                parser, message, limited, scope, turn, datasets, modelId, local),
-                        model,
-                        scope,
-                        turn,
-                        datasets);
+        var outcome =
+                TableIntent.parse(
+                        parser, rules, message, limited, scope, turn, datasets, modelId, local);
+        outcome = picker.pinned(message, outcome, model, scope, turn, datasets);
         outcome = picker.ambiguousMeasure(outcome, datasets, turn, message, limited);
         DatasetChoices.Reply picked =
                 choices == null
@@ -420,7 +417,12 @@ public final class AgentService {
                 unclear.accept(c.reason());
             }
             var asked =
-                    dialogue.clarify(sessionId, message, relations.added(c, message, model, scope));
+                    dialogue.clarify(
+                            sessionId,
+                            message,
+                            relations.added(c, message, model, scope),
+                            turn,
+                            scope);
             if (picked != null) {
                 choices.observe(asked, picked);
             }
@@ -431,7 +433,8 @@ public final class AgentService {
         long parent = 0;
         if (turn.previous() != null && u.followUp() != null) {
             var history = EditHistory.before(events, user);
-            if (history.pending() != null || !history.reusable(queries, scope, List.of())) {
+            if (!dialogue.canContinue(history, user, scope)
+                    || !history.reusable(queries, scope, List.of())) {
                 dialogue.clarify(
                         sessionId,
                         message,
@@ -485,20 +488,17 @@ public final class AgentService {
             SemanticModel model,
             SemanticModel limited,
             Scope scope) {
-        dialogue.clarify(
-                sessionId,
-                message,
-                relations.added(
-                        alternatives.clarify(
-                                message,
-                                u,
-                                model,
-                                limited,
-                                scope,
-                                f -> planning.answerable(f, model, scope)),
+        var c =
+                alternatives.clarify(
                         message,
+                        u,
                         model,
-                        scope));
+                        limited,
+                        scope,
+                        f -> planning.answerable(f, model, scope));
+        c = ClarificationOptions.allowed(message, c, limited, scope, queries);
+        dialogue.clarify(
+                sessionId, message, relations.added(c, message, model, scope), Turn.NEW, scope);
     }
 
     /** 接入建模模块的关联建议。 */
@@ -518,40 +518,15 @@ public final class AgentService {
         var entities = lookup.within(message, semantics.current(scope), datasets, scope, Turn.NEW);
         ParseOutcome.Clarify which = entities.clarify();
         if (which != null) {
-            dialogue.clarify(sessionId, message, which);
+            dialogue.clarify(sessionId, message, which, Turn.NEW, scope);
             return;
         }
         SemanticModel full = entities.model();
-        ParseOutcome.Understood local =
-                datasets.isEmpty()
-                        ? null
-                        : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
-        if (local != null) {
-            var outside = DatasetLimits.outsideMetrics(local, full, datasets);
-            if (!outside.isEmpty()) {
-                events.append(
-                        sessionId,
-                        EventType.OUT_OF_SCOPE,
-                        Map.of(
-                                "text",
-                                "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。",
-                                "question",
-                                message,
-                                "metrics",
-                                outside));
-                events.append(sessionId, EventType.TURN_DONE, Map.of());
-                return;
-            }
-            String unbound = DatasetLimits.unboundDimension(local, full, datasets);
-            if (unbound != null) {
-                throw new BiException(
-                        ErrorCode.INVALID_QUERY,
-                        "所选数据集没有「"
-                                + full.dimension(unbound).map(Dimension::name).orElse("请求的分组")
-                                + "」维度，请切换数据集或调整条件");
-            }
+        SemanticModel model =
+                DatasetLimits.forPlan(sessionId, message, scope, datasets, full, rules, events);
+        if (model == null) {
+            return;
         }
-        SemanticModel model = DatasetLimits.limitTo(full, datasets);
         List<Skill> matched = skills.match(message, SkillTier.SCENARIO);
         String fallback =
                 intent == Intent.REPORT ? "weekly-business-report" : "anomaly-attribution";
@@ -571,7 +546,16 @@ public final class AgentService {
             }
         } else if (intent == Intent.ANALYSIS
                 || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
-            dialogue.clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
+            var suggestion =
+                    ClarificationOptions.prepare(
+                            message,
+                            (ParseOutcome.Clarify) outcome,
+                            model,
+                            scope,
+                            Turn.NEW,
+                            rules,
+                            queries);
+            dialogue.clarify(sessionId, message, suggestion, Turn.NEW, scope);
             return;
         }
         Map<String, Object> vars =

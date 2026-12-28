@@ -148,6 +148,7 @@ export interface DataSourceView {
   settings: ConnectionSettings
   hasPassword: boolean
   status: SourceStatus
+  syncState: SyncRunView['state']
   lastTest?: TestResult | null
   lastSync?: SyncSummary | null
   refresh?: SnapshotRefreshView | null

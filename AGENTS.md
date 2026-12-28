@@ -28,7 +28,7 @@
 
 修改问数派发和会话并发时，联跑 QuestionGateTest、AgentApiTest 和 @question-conflict。请求冲突需在接口确认接收前返回，派发失败要释放占位。重试时保留原草稿和数据范围。
 
-更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest 和 @clarification-edit。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。完整指标改问须验证确认前不取数，点选一次后保留时间、分组和筛选。失效选项不得进入取数、缓存或分析。
+更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、MultiChoiceReplayTest、ClarificationOptionsTest、MetricChoicesTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest、DashboardApiTest 和 @clarification-edit。每个可提交按钮在独立会话内先出卡再点击，检查连续消歧不回到旧卡，归因、看板和单表限定也要覆盖。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。完整指标改问须验证确认前不取数，点选一次后保留时间、分组和筛选。失效选项不得进入取数、缓存或分析。
 
 涉及条件保留、澄清修订、连续编辑或数量与价格的换算时，联跑 QueryRequirementsTest、CatalogRequestTest、MemberProbeTest、EditRecoveryTest、RowCostTest、AutoModelApiTest、QuestionEvaluationTest、queryReuse.test.ts、@clarification-edit、@query-reuse 和 @field-lineage。取消排名限制后仍要核对排序方向，按变化排名与普通排名分开验证。编辑原问题不得发送查询或覆盖草稿。未发布的价格分母、未经核实的去重键和失败的编辑不得参与自动取数。补充工程回归、封存首测与人工修订分开报告，见[第六轮](docs/design/generalization-round-six.md)。
 
@@ -70,6 +70,10 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 修改[持续运营](docs/design/observability-p2.md)时回归 QuestionTraceTest、OperationContextTest、ModelUsageFailureTest、BudgetApiTest、FairQueriesTest、ResourceApiTest、OperationDeskTest、ApiContractTest、@observability-p2 与 P0/P1 诊断场景。断开追踪接收器时仍应完成问数并显示观测损失。预算按每次真实尝试独立预留，未经授权不得自动回退。按元库共享调度上限，不能在仓库查询返回前提前归还名额。发布配对运行 python -B -m unittest discover -s scripts/observability，材料、实测结果和密钥放在仓库外，不得把演练登记为正式准入。
 
 ## 数据源连接
+
+修改数据源目录时回归 sourceCatalog.test.ts、datasource.test.ts、DataSourceApiTest、SyncServiceTest、@source-catalog、@datasource-detail、@datasource-upkeep、@snapshot-refresh 及数据源无障碍场景。跨页和切换布局按数据源标识定位。外部快照按连接器分组，异常按数据源去重，未测试不计入失败。同步状态只读已记录的元数据，不能在浏览列表时发起连接测试、同步或业务行预览。
+
+修改数据集目录时回归 datasetCatalog.test.ts、@dataset-catalog、@freshness、@business-object 和数据集建模场景。与指标目录共用的分页或切换组件另跑 @metric-catalog 和两个目录的无障碍场景。先按来源标识及其他条件筛选，再分页。选中数据集只读取模型与已有检查结果，不自动预览业务行。未发布的草稿、加载失败的模型不得沿用同名模型的时效或质量结果。
 
 修改数据源删除确认时回归 `@datasource-connection`、`@datasource-upkeep` 和 `@snapshot-refresh`，核对引用提示和确认删除后的列表。
 

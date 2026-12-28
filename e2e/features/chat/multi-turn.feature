@@ -161,12 +161,44 @@ Feature: Multi-turn question answering
     Then the answer should be understood as "按渠道拆分"
 
   @dialogue @clarification-edit
-  Scenario: Confirm the full alternative once when a measure is unknown
+  Scenario Outline: Confirm the full alternative once when a measure is unknown
     Given I am signed in as "sam"
-    When I ask "上周各品类验收压仓量"
+    When I ask "<question>"
     Then I should be told "没有识别到「验收压仓量」" and offered:
       | 上周各品类的期末库存 |
     When I pick "上周各品类的期末库存"
+    Then I should get an answer table with the column "期末库存"
+    And the answer should be understood as "按品类拆分"
+    And the answer should be understood as "上周"
+
+    Examples:
+      | question         |
+      | 上周各品类验收压仓量     |
+      | 上周各品类验收压仓量是多少  |
+      | 上周各品类验收压仓量！    |
+
+  @clarification-edit
+  Scenario: Do not offer the original unsupported comparison or a ranking without its limit
+    Given I am signed in as "sam"
+    When I ask "上周GMV超过订单数3倍的省份"
+    Then I should be told "比较条件" and offered:
+      | 编辑原问题 |
+    When I start a new conversation
+    And I ask "上周各渠道期末库存前3名"
+    Then I should be told "没有「渠道」维度" and offered:
+      | 上周按大区的期末库存前3名 |
+      | 上周按品类的期末库存前3名 |
+    When I pick "上周按品类的期末库存前3名"
+    Then I should get an answer table with the column "期末库存"
+    And the answer should have 3 rows
+
+  @clarification-edit
+  Scenario: Switching to an incompatible metric keeps the period and the selected replacement group
+    Given I am signed in as "sam"
+    When I ask "上周各渠道订单数"
+    Then I should get an answer table with the column "订单数"
+    When I ask "换成库存"
+    And I pick "上周按品类的期末库存"
     Then I should get an answer table with the column "期末库存"
     And the answer should be understood as "按品类拆分"
     And the answer should be understood as "上周"

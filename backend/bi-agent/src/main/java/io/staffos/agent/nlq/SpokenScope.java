@@ -6,6 +6,11 @@ import java.util.regex.Pattern;
 public final class SpokenScope {
     private static final String ASK_METRIC = "没有识别到要看的指标，你想看哪个指标？";
 
+    private static final Pattern MEASURED_ACTION =
+            Pattern.compile("([\\p{IsHan}]{1,16}?了?)(?=(?:多少|几)(?:单|钱|笔|件|元))");
+    private static final Pattern CONVERSION =
+            Pattern.compile("[\\p{IsHan}]{1,12}有?(?:多少|几成)(?:变成|转成|转化为|成为)了?[\\p{IsHan}]{1,12}");
+
     private SpokenScope() {}
 
     /** 成对条件不允许退化成各字段各自多选，否则会查询未指定的组合。 */
@@ -43,8 +48,7 @@ public final class SpokenScope {
 
     static @org.jspecify.annotations.Nullable String unknownMeasure(
             String question, RuleBasedQuestionParser.Mentions m) {
-        if (!ASK_METRIC.equals(missingMeasure(question))
-                || !m.metrics().isEmpty()
+        if (!m.metrics().isEmpty()
                 || m.range() == null && m.dims().isEmpty() && m.filters().isEmpty()
                 || m.said().calc().calc() != null
                 || m.said().conditions().unclear() != null
@@ -52,16 +56,52 @@ public final class SpokenScope {
                 || Leftover.computed(m.said().unread(), m.said().compare() != null) != null) {
             return null;
         }
-        var words = Leftover.words(m.said().unread());
-        if (words.size() != 1) {
+        String hint = missingMeasure(question);
+        // “按品类拆开”已有唯一分组时，可以改选指标；不能让指标选择覆盖其他专门的澄清。
+        if (!ASK_METRIC.equals(hint)
+                && !(hint.contains("分组") && !m.dims().isEmpty())
+                && !hint.contains("分子、分母和统计范围")) {
+            return null;
+        }
+        return measureWord(question, m.said().unread());
+    }
+
+    private static @org.jspecify.annotations.Nullable String measureWord(
+            String question, String unread) {
+        var words = Leftover.words(unread);
+        if (words.isEmpty()) {
             return null;
         }
         String word = words.getFirst().text();
-        return question.replaceFirst("[？?。]$", "").endsWith(word)
-                        && question.indexOf(word) == words.getFirst().at()
-                        && question.indexOf(word) == question.lastIndexOf(word)
-                        && word.matches("[\\p{IsHan}]{1,31}[量数额值]")
-                        && !word.matches(".*[和与及或且不未非无仅只].*")
+        // 动作与量词相连时仅改动作，保留“几单”“多少钱”等，交给计量校验再次核对。
+        int at = words.getFirst().at();
+        var action = MEASURED_ACTION.matcher(unread).region(at, unread.length());
+        boolean measured = words.size() == 1 && action.lookingAt();
+        boolean conversion = false;
+        if (measured) {
+            word = action.group();
+        } else if (words.size() == 2) {
+            int end = words.getLast().at() + words.getLast().text().length();
+            word = unread.substring(at, end);
+            conversion = CONVERSION.matcher(word).matches();
+            if (!conversion) {
+                return null;
+            }
+        } else if (words.size() != 1) {
+            return null;
+        }
+        if (question.indexOf(word) != words.getFirst().at()
+                || question.indexOf(word) != question.lastIndexOf(word)
+                || !word.matches("[\\p{IsHan}]{1,32}")
+                || word.matches(".*(?:[的和与及或且不未非无仅只没]|之后|之前|手机|身份证|邮箱|电话|账号|地址|姓名|密码).*")
+                || QueryRequirements.wouldDrop(word, "")) {
+            return null;
+        }
+        // 保留原句中位于指标前后的所有实词。仅当剩余片段像一个独立指标时才允许改问。
+        return measured
+                        || conversion
+                        || word.matches("(?:.+[量数额值款货费率]|.*(?:收入|支出|利润|毛利|成本|收益|产出|费用))")
+                        || word.matches("[卖买退]|.+(?:卖出|售出)")
                 ? word
                 : null;
     }

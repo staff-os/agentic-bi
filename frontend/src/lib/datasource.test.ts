@@ -204,6 +204,7 @@ describe('datasource forms', () => {
       },
       hasPassword: true,
       status: 'OK',
+      syncState: 'IDLE',
       usageCount: 0,
       createdBy: 'sam',
       createdAt: '',

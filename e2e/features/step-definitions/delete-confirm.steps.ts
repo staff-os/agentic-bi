@@ -60,7 +60,10 @@ Then(
 Then('I can delete the draft dataset {string}', async function (this: BiWorld, name: string) {
   const trigger = this.page.locator('.page-head').getByRole('button', { name: '删除', exact: true })
   await confirmRemoval(this.page, trigger, '删除数据集', name, '不可撤销')
-  await expect(this.page.getByRole('table', { name: '数据集' })).toBeVisible()
+  await expect(this.page.getByRole('table', { name: '数据集', exact: true })).toBeVisible()
+  // 已删除的草稿也不能通过分页之外的名称检索找到。
+  await this.page.getByLabel('搜索数据集', { exact: true }).fill(name)
+  await expect(this.page.getByText(/没有符合条件的数据集/)).toBeVisible()
   await expect(this.page.getByRole('button', { name, exact: true })).toHaveCount(0)
 })
 

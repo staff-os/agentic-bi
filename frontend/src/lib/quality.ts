@@ -53,6 +53,7 @@ export interface QueryQuality {
 
 export interface QualitySummary {
   dataset: string
+  outcome: QualityFinding['outcome']
   failing: number
   checkedAt: string
 }

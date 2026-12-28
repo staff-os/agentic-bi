@@ -156,6 +156,10 @@ class SnapshotRefreshApiTest extends IsolatedApiTestSupport {
         respond("stock", 38);
         respond("manual", 38);
         CALLS.clear();
+        String catalog = body(as(get("/api/v1/datasources?type=API"), sam));
+        assertThat(JsonPath.<List<String>>read(catalog, "$[*].syncState"))
+                .containsExactly("IDLE", "IDLE");
+        assertThat(CALLS).isEmpty();
 
         job.tick();
         assertThat(CALLS).isEmpty();

@@ -131,6 +131,7 @@ class DataSourceApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.status").value("OK"))
                 .andExpect(jsonPath("$.hasPassword").value(true))
                 .andExpect(jsonPath("$.settings.password").doesNotExist())
+                .andExpect(jsonPath("$.syncState").value("IDLE"))
                 .andExpect(jsonPath("$.lastSync.tables").isNumber());
         mvc.perform(json(post("/api/v1/datasources"), sam, h2("copy", "warehouse", "")))
                 .andExpect(status().isConflict());
@@ -194,6 +195,11 @@ class DataSourceApiTest extends ApiTestSupport {
             Thread.sleep(50);
         }
         assertThat(syncing(sam)).isFalse();
+        mvc.perform(as(get("/api/v1/datasources/copy"), sam))
+                .andExpect(jsonPath("$.syncState").value("OK"));
+        mvc.perform(as(get("/api/v1/datasources?q=copy&type=H2&status=OK"), sam))
+                .andExpect(jsonPath("$[0].syncState").value("OK"))
+                .andExpect(jsonPath("$[0].affected").doesNotExist());
 
         String activity = body(as(get("/api/v1/datasources/copy/activity"), sam));
         List<String> actions = JsonPath.read(activity, "$[*].action");

@@ -1,5 +1,6 @@
 package io.staffos.app.web;
 
+import io.staffos.agent.ClarificationOptions;
 import io.staffos.agent.nlq.Alternatives;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
@@ -341,7 +342,8 @@ public class DashboardController {
         SemanticModel model = semantics.current(scope);
         ParseOutcome outcome = parser.parse(question, model, scope);
         if (outcome instanceof ParseOutcome.Clarify c) {
-            return new QuestionWidget(null, c.question(), c.questions(question));
+            var checked = ClarificationOptions.widget(question, c, model, scope, queries);
+            return new QuestionWidget(null, checked.question(), checked.questions(question));
         }
         ParseOutcome.Understood understood = (ParseOutcome.Understood) outcome;
         SemanticQuery q = understood.query();
@@ -355,7 +357,8 @@ public class DashboardController {
                             model,
                             scope,
                             f -> answerable(f, model, scope));
-            return new QuestionWidget(null, c.question(), c.questions(question));
+            var checked = ClarificationOptions.allowed(question, c, model, scope, queries);
+            return new QuestionWidget(null, checked.question(), checked.questions(question));
         }
         String kind = DashboardRules.kindFor(q);
         Widget w =

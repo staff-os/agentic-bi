@@ -159,6 +159,9 @@ class DatasetChoiceApiTest extends IsolatedApiTestSupport {
         var picked = ask(sid, sam, "上周线上租赁的押金金额", "");
         assertThat(picked.get("type")).as(picked.toString()).isEqualTo("answer");
         assertThat(picked.toString()).contains("name=线上租赁", "500");
+        // 已明确说出来源时，不能把无法按原句查询的另一份数据列作可切换项。
+        assertThat(mapper.valueToTree(picked).path("payload").path("dataset").path("others").size())
+                .isZero();
         var switched = ask(sid, sam, "上周押金金额", "rent_a_model");
         assertThat(switched.get("type")).isEqualTo("answer");
         assertThat(switched.toString()).contains("key=rent_a_model", "42");
