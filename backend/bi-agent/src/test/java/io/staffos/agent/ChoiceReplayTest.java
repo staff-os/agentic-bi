@@ -29,6 +29,85 @@ class ChoiceReplayTest {
     private final io.staffos.common.Scope user = DemoModel.steward("reviewer");
 
     @Test
+    void confirmUnknownMeasureOnceWithTheWholeQuestion() {
+        // 测试夹具没有线上目录召回，留一个位置让库存进入四个默认候选。
+        f.semantics.update(b -> b.removeMetric("pay_cvr"));
+        String original = "上周各品类验收压仓量";
+        String replacement = "上周各品类的期末库存";
+        var id = f.agent.createSession(user, "确认指标").id();
+        f.agent.ask(id, original, user, new AgentService.Ask(false, null));
+        var first = f.events.after(id, 0);
+        assertThat(executions.get()).isZero();
+        var prompt = first.get(2).payload();
+        assertThat(prompt).containsEntry("kind", "replace").containsEntry("text", original);
+        assertThat(prompt.get("question").toString()).contains("验收压仓量");
+        assertThat(prompt.get("options"))
+                .isEqualTo(List.of(new ParseOutcome.Clarify.Option(replacement, replacement)));
+        var choice = new Turn.Choice("replace", original, replacement, replacement);
+        f.agent.ask(id, original, user, new AgentService.Ask(false, choice));
+        var next = f.events.after(id, first.getLast().seq());
+        assertThat(next)
+                .extracting(SessionEvent::type)
+                .contains(EventType.ANSWER)
+                .doesNotContain(EventType.CLARIFICATION);
+        var query = (SemanticQuery) next.get(2).payload().get("query");
+        assertThat(query.metrics()).extracting("metric").containsExactly("stock_qty");
+        assertThat(query.dimensions()).extracting("dimension").containsExactly("category");
+        assertThat(query.time().range().relative()).isEqualTo("last_week");
+        assertThat(executions.get()).isOne();
+    }
+
+    @Test
+    void changingTheMeasureKeepsTheSelectedRegionAndChannelGrouping() {
+        String original = "上月华南各渠道的核销额？";
+        String replacement = "上月华南各渠道的GMV";
+        var id = f.agent.createSession(user, "确认金额").id();
+        f.agent.ask(id, original, user, new AgentService.Ask(false, null));
+        var first = f.events.after(id, 0);
+        var prompt = first.get(2).payload();
+        assertThat(prompt).containsEntry("kind", "replace").containsEntry("text", original);
+        assertThat((List<?>) prompt.get("options"))
+                .anyMatch(o -> o.equals(new ParseOutcome.Clarify.Option(replacement, replacement)));
+        assertThat(executions.get()).isZero();
+        var choice = new Turn.Choice("replace", original, replacement, replacement);
+        f.agent.ask(id, original, user, new AgentService.Ask(false, choice));
+        var next = f.events.after(id, first.getLast().seq());
+        assertThat(next).extracting(SessionEvent::type).contains(EventType.ANSWER);
+        var query = (SemanticQuery) next.get(2).payload().get("query");
+        assertThat(query.dimensions()).extracting("dimension").containsExactly("channel");
+        assertThat(query.filters().leaves()).extracting("value").containsExactly("华南");
+        assertThat(query.time().range().relative()).isEqualTo("last_month");
+        assertThat(executions.get()).isOne();
+    }
+
+    @Test
+    void timeOnlyChoicesKeepTheMetricLabelButReplayTheCompleteQuestion() {
+        String original = "昨天核销额";
+        var id = f.agent.createSession(user, "核对时间").id();
+        f.agent.ask(id, original, user, new AgentService.Ask(false, null));
+        var first = f.events.after(id, 0);
+        var option = new ParseOutcome.Clarify.Option("GMV", "昨天的GMV");
+        assertThat((List<?>) first.get(2).payload().get("options")).anyMatch(option::equals);
+        var choice = new Turn.Choice("replace", original, option.value(), option.label());
+        f.agent.ask(id, original, user, new AgentService.Ask(false, choice));
+        var next = f.events.after(id, first.getLast().seq());
+        assertThat(next).extracting(SessionEvent::type).contains(EventType.ANSWER);
+        var query = (SemanticQuery) next.get(2).payload().get("query");
+        assertThat(query.time().range().relative()).isEqualTo("yesterday");
+        assertThat(executions.get()).isOne();
+    }
+
+    @Test
+    void conditionsAndMissingMetricsAreNotUnknownMeasureNames() {
+        for (String original :
+                List.of("上周各品类", "上周各品类不含退货的压仓量", "昨天只看合格且已确认的核销额", "上周各渠道赠品数量", "上周各大区新客")) {
+            assertThat(f.rules.unknownMeasure(original, f.semantics.current(user), user))
+                    .as(original)
+                    .isNull();
+        }
+    }
+
+    @Test
     void choosingAnotherVisibleDatasetMustRespectTheCurrentPinnedScope() {
         String question = "上周的成交额";
         var choice = new Turn.Choice("dataset", question, "ds_trade", "交易渠道日汇总");

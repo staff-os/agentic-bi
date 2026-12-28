@@ -161,6 +161,17 @@ Feature: Multi-turn question answering
     Then the answer should be understood as "按渠道拆分"
 
   @dialogue @clarification-edit
+  Scenario: Confirm the full alternative once when a measure is unknown
+    Given I am signed in as "sam"
+    When I ask "上周各品类验收压仓量"
+    Then I should be told "没有识别到「验收压仓量」" and offered:
+      | 上周各品类的期末库存 |
+    When I pick "上周各品类的期末库存"
+    Then I should get an answer table with the column "期末库存"
+    And the answer should be understood as "按品类拆分"
+    And the answer should be understood as "上周"
+
+  @dialogue @clarification-edit
   Scenario: A unit conflict can be edited without dropping a requirement or submitting a query
     Given I am signed in as "sam"
     When I ask "昨天订单数一共多少美元"
