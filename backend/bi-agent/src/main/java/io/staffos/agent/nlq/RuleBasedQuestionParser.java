@@ -262,6 +262,13 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
     private static final Pattern VECTOR_WORDS = Pattern.compile("[\\p{IsHan}]{3,}");
 
+    /** 只允许把句尾唯一未识别的指标词交给用户改选，时间、分组和筛选留在原处。 */
+    public @Nullable String unknownMeasure(String question, SemanticModel model, Scope scope) {
+        return recognize(question, model, scope, Turn.NEW) instanceof Mentions m
+                ? SpokenScope.unknownMeasure(question, m)
+                : null;
+    }
+
     /** 业务词仅可替换尚未识别的片段，不能覆盖时间、维度或筛选，也不能丢掉词后的限制。 */
     boolean canReplaceHint(
             String question, String span, SemanticModel model, Scope scope, boolean conversion) {

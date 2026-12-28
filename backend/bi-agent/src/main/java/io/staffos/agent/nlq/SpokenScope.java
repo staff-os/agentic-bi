@@ -4,6 +4,8 @@ import java.util.regex.Pattern;
 
 /** 所有解析路径在执行前共享的范围校验。 */
 public final class SpokenScope {
+    private static final String ASK_METRIC = "没有识别到要看的指标，你想看哪个指标？";
+
     private SpokenScope() {}
 
     /** 成对条件不允许退化成各字段各自多选，否则会查询未指定的组合。 */
@@ -37,6 +39,31 @@ public final class SpokenScope {
     public static boolean withinEachGroup(String question) {
         return question.matches(
                 ".*(?:每|各|按)[^，,。？?]{1,20}(?:各自|自己)的?[^，,。？?]{1,24}(?:里|中)[，,]?.{1,24}占.*");
+    }
+
+    static @org.jspecify.annotations.Nullable String unknownMeasure(
+            String question, RuleBasedQuestionParser.Mentions m) {
+        if (!ASK_METRIC.equals(missingMeasure(question))
+                || !m.metrics().isEmpty()
+                || m.range() == null && m.dims().isEmpty() && m.filters().isEmpty()
+                || m.said().calc().calc() != null
+                || m.said().conditions().unclear() != null
+                || Leftover.leftOut(question, m.said().unread()) != null
+                || Leftover.computed(m.said().unread(), m.said().compare() != null) != null) {
+            return null;
+        }
+        var words = Leftover.words(m.said().unread());
+        if (words.size() != 1) {
+            return null;
+        }
+        String word = words.getFirst().text();
+        return question.replaceFirst("[？?。]$", "").endsWith(word)
+                        && question.indexOf(word) == words.getFirst().at()
+                        && question.indexOf(word) == question.lastIndexOf(word)
+                        && word.matches("[\\p{IsHan}]{1,31}[量数额值]")
+                        && !word.matches(".*[和与及或且不未非无仅只].*")
+                ? word
+                : null;
     }
 
     /** 只引用提问里的未决词段。没有匹配到指标并不能证明某个字段存在或不存在。 */
@@ -83,6 +110,6 @@ public final class SpokenScope {
         if (rate.find()) {
             return lead + "请说明「" + rate.group(1) + "」的分子、分母和统计范围，或选择已发布的指标。";
         }
-        return "没有识别到要看的指标，你想看哪个指标？";
+        return ASK_METRIC;
     }
 }

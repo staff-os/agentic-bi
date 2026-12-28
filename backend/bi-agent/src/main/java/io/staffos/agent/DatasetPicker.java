@@ -415,6 +415,10 @@ public final class DatasetPicker {
         }
         if (outcome instanceof ParseOutcome.Understood parsed) {
             outcome = checkedScope(message, parsed, limited, scope, turn);
+        } else if (outcome instanceof ParseOutcome.Clarify c
+                && turn.previous() == null
+                && turn.choice() == null) {
+            outcome = OutputRequirements.metricChoices(message, c, limited, scope, rules, queries);
         }
         return OutputRequirements.check(
                 message, confirmGrain(message, outcome), limited, queries.today());
