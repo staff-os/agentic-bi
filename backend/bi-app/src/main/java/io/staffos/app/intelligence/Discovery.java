@@ -59,6 +59,12 @@ public class Discovery {
                         if (recall != null) {
                             decision = resolver.vectorFallback(decision, q, model, scope, recall);
                         }
+                    } catch (io.staffos.agent.nlq.ModelCallTrace.Blocked denied) {
+                        if (!denied.allowRules()) {
+                            throw denied;
+                        }
+                        io.staffos.common.OperationContext.outcome(
+                                io.staffos.common.OperationContext.Outcome.MODEL_FALLBACK);
                     } catch (RuntimeException ex) {
                         meters.counter("bi.hints.vector.failures", "mode", mode.name()).increment();
                     }
@@ -81,6 +87,8 @@ public class Discovery {
                                         decision.status(),
                                         !baseline.options().equals(decision.reply().options())))
                         : shown;
+            } catch (io.staffos.agent.nlq.ModelCallTrace.Blocked denied) {
+                throw denied;
             } catch (RuntimeException ex) {
                 meters.counter("bi.hints.failures", "mode", mode.name()).increment();
                 return baseline;
@@ -347,6 +355,8 @@ public class Discovery {
                             allowRemote && !matches.degraded(),
                             graph,
                             runtime != null);
+        } catch (io.staffos.agent.nlq.ModelCallTrace.Blocked denied) {
+            throw denied;
         } catch (RuntimeException ex) {
             hints.meters().counter("bi.hints.read.failures").increment();
             return baseline;

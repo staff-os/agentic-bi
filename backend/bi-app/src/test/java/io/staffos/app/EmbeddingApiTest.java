@@ -120,6 +120,24 @@ class EmbeddingApiTest extends IsolatedApiTestSupport {
             int second = calls.get();
             assertThat(body(as(get(search), analyst))).contains("embedding-b");
             assertThat(calls.get()).isGreaterThan(second + 1);
+            // 缺价时必须尊重管理员的回退授权，不能把预算拒绝当作普通网络异常。
+            int beforeBudget = calls.get();
+            var policy =
+                    q(
+                            "{'revision':0,'enabled':true,'monthlyLimit':10,'warnPercent':80,'inputLimit':65536,'outputLimit':500,'allowRules':false}");
+            var budget = "/api/v1/diagnostics/budget";
+            mvc.perform(json(put(budget), admin, policy)).andExpect(status().isOk());
+            mvc.perform(as(get(search), analyst))
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.code").value("RATE_LIMITED"));
+            var fallback = policy.replace("false", "true").replace("revision\":0", "revision\":1");
+            mvc.perform(json(put(budget), admin, fallback)).andExpect(status().isOk());
+            mvc.perform(as(get(search), analyst))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.degraded").value(true));
+            assertThat(calls.get()).isEqualTo(beforeBudget);
+            var off = policy.replace("true", "false").replace("revision\":0", "revision\":2");
+            mvc.perform(json(put(budget), admin, off)).andExpect(status().isOk());
             server.stop(0);
             mvc.perform(as(get(search), analyst)).andExpect(jsonPath("$.degraded").value(true));
             var disabled = new EmbeddingDraft(url, "embedding-b", 5, false, "", true);
