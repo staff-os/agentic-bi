@@ -197,6 +197,37 @@ public class Diagnostics {
         });
     }
 
+    void projectInitial(
+            String tenant, String owner, @Nullable String session, Operation.Snapshot s) {
+        safely(() -> {
+            if (writer.isShutdown()) {
+                meters.counter("bi.telemetry.dropped").increment();
+                return;
+            }
+            String body = json.writeValueAsString(s);
+            var due = Timestamp.from(s.startedAt().plusMillis(s.timeoutMs()));
+            try {
+                db.sql(
+                                """
+                                INSERT INTO operation_diagnostic(tenant,id,owner,session_id,started_at,deadline,state,summary)
+                                VALUES (?,?,?,?,?,?,?,?)
+                                """)
+                        .params(
+                                tenant,
+                                s.operationId(),
+                                owner,
+                                session,
+                                Timestamp.from(s.startedAt()),
+                                due,
+                                s.status(),
+                                body)
+                        .update();
+            } catch (DuplicateKeyException ignored) {
+                /* 终态投影已先落库时保留已有终态，不覆盖也不计为重复终态。 */
+            }
+        });
+    }
+
     void project(String tenant, String owner, @Nullable String session, Operation.Snapshot s) {
         async(() -> {
             String body = json.writeValueAsString(s);

@@ -60,7 +60,11 @@ public class SecurityConfig {
         http.csrf(c -> c.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a ->
-                        a.requestMatchers(
+                        a.requestMatchers("/actuator/**")
+                                .denyAll()
+                                .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR)
+                                .permitAll()
+                                .requestMatchers(
                                         HttpMethod.POST,
                                         "/api/v1/auth/login",
                                         "/api/v1/auth/sso/start",
@@ -77,8 +81,6 @@ public class SecurityConfig {
                                         "/favicon.ico",
                                         "/assets/**")
                                 .permitAll()
-                                .requestMatchers("/actuator/**")
-                                .denyAll()
                                 .requestMatchers("/api/**")
                                 .authenticated()
                                 .anyRequest()

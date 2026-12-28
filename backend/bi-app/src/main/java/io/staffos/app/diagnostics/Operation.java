@@ -36,6 +36,7 @@ final class Operation implements OperationContext.Listener {
     private boolean reported;
     private boolean analysis;
     private boolean accepted;
+    private boolean responded;
     private final OperationSignals signals = new OperationSignals();
 
     synchronized void parent(@Nullable String id) {
@@ -209,32 +210,52 @@ final class Operation implements OperationContext.Listener {
         service.project(tenant, owner, session, terminal == null ? snapshot(status) : terminal);
     }
 
-    synchronized void response(int code, @Nullable String askSession) {
+    void response(int code, @Nullable String askSession) {
+        Snapshot initial;
+        String resolvedSession;
         boolean ok = code >= 200 && code < 300;
-        service.acceptance(entry, code);
-        if (terminal != null) {
-            return;
+        synchronized (this) {
+            if (responded) {
+                return;
+            }
+            responded = true;
+            service.acceptance(entry, code);
+            if (terminal != null) {
+                return;
+            }
+            finishDispatch(ok);
+            if (ok) {
+                if (session == null) {
+                    session = askSession;
+                }
+                initial = snapshot(status);
+            } else {
+                status = "REJECTED";
+                reason =
+                        switch (code) {
+                            case 429 -> "RATE_LIMITED";
+                            case 409 -> "CONFLICT";
+                            case 403 -> "PERMISSION_DENIED";
+                            case 404 -> "NOT_FOUND";
+                            default -> code >= 500 ? "INTERNAL" : "INVALID_REQUEST";
+                        };
+                terminal = snapshot(status);
+                initial = terminal;
+            }
+            resolvedSession = session;
+            published = System.nanoTime();
         }
-        finishDispatch(ok);
+        service.projectInitial(tenant, owner, resolvedSession, initial);
         if (ok) {
-            accepted = true;
-            if (session == null) {
-                session = askSession;
+            synchronized (this) {
+                if (terminal == null) {
+                    accepted = true;
+                    published = System.nanoTime();
+                }
             }
         } else {
-            status = "REJECTED";
-            reason =
-                    switch (code) {
-                        case 429 -> "RATE_LIMITED";
-                        case 409 -> "CONFLICT";
-                        case 403 -> "PERMISSION_DENIED";
-                        case 404 -> "NOT_FOUND";
-                        default -> code >= 500 ? "INTERNAL" : "INVALID_REQUEST";
-                    };
-            terminal = snapshot(status);
-            export(terminal);
+            export(initial);
         }
-        publish();
     }
 
     private void finishDispatch(boolean ok) {

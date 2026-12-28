@@ -123,6 +123,31 @@ class OperationTest {
     }
 
     @Test
+    void initialProjectionIsSynchronousAndIdempotent() throws Exception {
+        schema();
+        var op = new Operation(user, "ASK", service);
+        op.response(202, "s1");
+        op.response(202, "s1");
+        var immediate = service.read(user, op.id());
+        assertThat(immediate.status()).isEqualTo("RUNNING");
+        assertThat(
+                        meters.counter(
+                                        "bi.operation.acceptance",
+                                        "entry",
+                                        "ASK",
+                                        "result",
+                                        "accepted")
+                                .count())
+                .isOne();
+        var terminal = op.prepare("s1", EventType.TURN_DONE, Map.of());
+        assertThat(terminal).isNotNull();
+        op.committed(terminal);
+        await(() -> service.read(user, op.id()).status().equals("COMPLETED"));
+        service.projectInitial(user.tenant(), user.userId(), "s1", terminal);
+        assertThat(meters.counter("bi.operation.duplicate").count()).isZero();
+    }
+
+    @Test
     void collectorUnavailableDoesNotBreakTurnOrRetainContext() {
         service.close();
         try (var binding = OperationContext.bind(new Operation(user, "ASK", service))) {

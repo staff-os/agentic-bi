@@ -106,16 +106,21 @@ class DiagnosticApiTest extends ApiTestSupport {
         String id = r.getHeader("X-Operation-Id");
         assertThat(id).isNotBlank();
         var scope = new Scope("t1", "w1", "alice", Set.of("analyst"), Map.of(), 1);
-        for (int i = 0; i < 60; i++) {
-            try {
-                var diag = diagnostics.read(scope, id);
-                assertThat(diag.status()).isEqualTo("REJECTED");
-                assertThat(diag.reason()).isEqualTo("INVALID_REQUEST");
-                return;
-            } catch (BiException pending) {
-                Thread.sleep(50);
-            }
-        }
-        throw new AssertionError("未记录拒绝状态");
+        var diag = diagnostics.read(scope, id);
+        assertThat(diag.status()).isEqualTo("REJECTED");
+        assertThat(diag.reason()).isEqualTo("INVALID_REQUEST");
+        assertThat(body(as(get(ROOT + id), user))).contains("REJECTED", "INVALID_REQUEST");
+    }
+
+    @Test
+    void acceptedOperationIsImmediatelyReadableBeforeTurnCompletes() throws Exception {
+        var alice = token("alice");
+        String sid = JsonPath.read(body(json(post("/api/v1/sessions"), alice, "{}")), "$.id");
+        String url = "/api/v1/sessions/" + sid;
+        String id = ask(url, alice, "上周各大区GMV");
+        String immediate = body(as(get(ROOT + id), alice));
+        assertThat(immediate).contains(id);
+        assertThat((String) JsonPath.read(immediate, "$.status")).isIn("RUNNING", "COMPLETED");
+        done(url, alice, id);
     }
 }
