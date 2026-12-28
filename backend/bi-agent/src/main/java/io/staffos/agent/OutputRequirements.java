@@ -6,13 +6,12 @@ import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QueryRequirements;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SpokenOrder;
-import io.staffos.common.BiException;
+import io.staffos.agent.nlq.TimeChoice;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +30,33 @@ final class OutputRequirements {
 
     static ParseOutcome check(
             String message, ParseOutcome outcome, SemanticModel model, @Nullable LocalDate today) {
+        return check(message, outcome, model, today, null);
+    }
+
+    static ParseOutcome check(
+            String message,
+            ParseOutcome outcome,
+            SemanticModel model,
+            Scope scope,
+            QueryService queries) {
+        var choices =
+                outcome instanceof ParseOutcome.Clarify
+                        ? new MetricChoices(
+                                message,
+                                model,
+                                scope,
+                                new RuleBasedQuestionParser(queries),
+                                queries)
+                        : null;
+        return check(message, outcome, model, queries.today(), choices);
+    }
+
+    private static ParseOutcome check(
+            String message,
+            ParseOutcome outcome,
+            SemanticModel model,
+            @Nullable LocalDate today,
+            @Nullable MetricChoices choices) {
         if (outcome instanceof ParseOutcome.Clarify clarification) {
             var missing = ClarificationDetails.calculation(message);
             if (missing != null
@@ -45,7 +71,7 @@ final class OutputRequirements {
                         null,
                         clarification.reason());
             }
-            return checkedOptions(message, clarification, model);
+            return checkedOptions(message, clarification, model, choices);
         }
         var parsed = (ParseOutcome.Understood) outcome;
         var sorted = DatasetPicker.ordered(message, parsed);
@@ -92,67 +118,33 @@ final class OutputRequirements {
             Scope scope,
             RuleBasedQuestionParser rules,
             QueryService queries) {
-        if (!"append".equals(c.kind())
-                || c.modelMayAnswer()
-                || c.options().isEmpty()
-                || !message.equals(c.text())
-                || message.length() > 300) {
-            return c;
-        }
-        String word = rules.unknownMeasure(message, model, scope);
-        if (word == null) {
-            return c;
-        }
-        String prefix = message.substring(0, message.indexOf(word));
-        if (!prefix.endsWith("的")) {
-            prefix += "的";
-        }
-        var options = new ArrayList<ParseOutcome.Clarify.Option>();
-        for (var option : c.options()) {
-            String text = prefix + option.value();
-            if (text.length() > 200 || QueryRequirements.wouldDrop(message, text)) {
-                continue;
-            }
-            try {
-                var parsed = rules.frame(text, model, scope);
-                if (!(check(text, DatasetPicker.confirmGrain(text, parsed), model, queries.today())
-                                instanceof ParseOutcome.Understood u)
-                        || u.frame().metrics().size() != 1
-                        || model.metric(u.frame().metrics().getFirst())
-                                .filter(m -> m.name().equals(option.value()))
-                                .isEmpty()) {
-                    continue;
-                }
-                queries.compile(u.query(), model, scope);
-                // 有分组或筛选时把范围写进按钮。仅有时间时沿用指标名，回放仍校验整句。
-                boolean scoped = !u.query().dimensions().isEmpty() || u.query().filters() != null;
-                options.add(new ParseOutcome.Clarify.Option(scoped ? text : option.label(), text));
-            } catch (BiException ignored) {
-                // 不能按当前权限和分组查询的指标，不提供为可直接确认的问法。
-            }
-        }
-        return options.isEmpty()
-                ? c
-                : new ParseOutcome.Clarify(
-                        "没有识别到「" + word + "」。",
-                        "replace",
-                        message,
-                        options,
-                        false,
-                        c.recall(),
-                        c.reason());
+        return new MetricChoices(message, model, scope, rules, queries).offer(c);
     }
 
     /** 不能让忽略了条件的改问成为可直接提交的等价选项。 */
     private static ParseOutcome.Clarify checkedOptions(
-            String message, ParseOutcome.Clarify c, SemanticModel model) {
+            String message,
+            ParseOutcome.Clarify c,
+            SemanticModel model,
+            @Nullable MetricChoices choices) {
         if (!"replace".equals(c.kind())
                 || c.options().isEmpty()
                 || c.text().isBlank()
                 || !message.contains(c.text())) {
             return c;
         }
-        if (currencyChoice(message, c, model)) {
+        // 替换片段若同时出现在分组和已选指标名中，整句替换会连同刚确认的指标一起改掉。
+        if (message.indexOf(c.text()) != message.lastIndexOf(c.text())) {
+            return new ParseOutcome.Clarify(
+                    "待修改的名称在问题中出现多次。请编辑原问题，分别写明要使用的指标和条件。",
+                    "revise",
+                    message,
+                    List.of(),
+                    false,
+                    c.recall(),
+                    c.reason());
+        }
+        if (unitChoice(message, c, model)) {
             return c;
         }
         var safe =
@@ -160,7 +152,13 @@ final class OutputRequirements {
                         .filter(o ->
                                 operands(message, c, o.value(), model)
                                         || !QueryRequirements.wouldDrop(
-                                                message, message.replace(c.text(), o.value())))
+                                                message, message.replace(c.text(), o.value()))
+                                        || TimeChoice.permitted(message, c.text(), o.value())
+                                        || ClarificationOptions.alternative(
+                                                message, c.text(), o.value(), model)
+                                        || choices != null
+                                                && message.equals(c.text())
+                                                && choices.replays(o.value()))
                         .toList();
         if (safe.size() == c.options().size()) {
             if (!message.equals(c.text())
@@ -221,15 +219,19 @@ final class OutputRequirements {
                         + "(?:是多少|多少)?[？?。]?");
     }
 
-    /** “多少钱”可以由用户明确选定的同币种金额指标承接。除金额量词外的限制仍须保留。 */
-    private static boolean currencyChoice(
-            String message, ParseOutcome.Clarify c, SemanticModel model) {
+    /** 词义映射可用同单位的正式指标承接量词，不能把件数改成金额或抹去其他限制。 */
+    private static boolean unitChoice(String message, ParseOutcome.Clarify c, SemanticModel model) {
+        var measured =
+                Pattern.compile("(.{1,28}?)(?:多少|几)(元|钱|人民币|件(?:商品|货品|货)?|单|笔)[？?]?$")
+                        .matcher(c.text());
         if (c.modelMayAnswer()
-                || !c.text().matches(".{1,28}(?:多少|几)(?:元|钱|人民币)[？?]?$")
+                || !measured.matches()
                 || message.indexOf(c.text()) != message.lastIndexOf(c.text())) {
             return false;
         }
-        String core = c.text().replaceFirst("(?:多少|几)(?:元|钱|人民币)[？?]?$", "");
+        String core = measured.group(1);
+        String amount = measured.group(2);
+        String unit = amount.startsWith("件") ? "件" : "钱".equals(amount) ? "人民币" : canonical(amount);
         if (QueryRequirements.wouldDrop(core, "")
                 || core.matches(".*(?:和|与|且|但|只|未|不|[，,、0-9]).*")) {
             return false;
@@ -239,7 +241,7 @@ final class OutputRequirements {
                         model.metrics().stream()
                                 .anyMatch(m ->
                                         m.name().equals(o.value())
-                                                && "人民币".equals(canonical(m.unit()))));
+                                                && unit.equals(canonical(m.unit()))));
     }
 
     private static ParseOutcome checkUnit(

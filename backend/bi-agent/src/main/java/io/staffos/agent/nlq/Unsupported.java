@@ -213,7 +213,7 @@ final class Unsupported {
             // 「上周工作日」去掉后半句仍是完整的时间。
             return a.range() != null && !a.followUp()
                     ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))
-                    : times(ask + "请改选时间范围：", phrase);
+                    : times(a, ask, phrase);
         }
         String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
         if (compare != null) {
@@ -223,6 +223,9 @@ final class Unsupported {
                     List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
         }
         List<String> single = TimePhrases.oneRangeEach(a.plain(), a.question(), a.today());
+        if (!single.isEmpty() && TimePhrases.dayInsideName(a.plain(), a.today())) {
+            return revise(a, "日期和业务名称可能重叠，请编辑原问题，分别说明日期范围和完整名称。");
+        }
         return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
     }
 
@@ -277,13 +280,24 @@ final class Unsupported {
                                         || x.fn() == AggFunction.COUNT_DISTINCT);
     }
 
-    private static ParseOutcome.Clarify times(String ask, String phrase) {
-        return replace(
+    private static ParseOutcome.Clarify times(Asked a, String ask, String phrase) {
+        boolean explicit = TimeChoice.explicit(phrase);
+        if (explicit) {
+            if (!TimeChoice.complete(a.question(), phrase)) {
+                return revise(a, ask + "请说明完整的起止日期和统计范围。");
+            }
+            ask += "选择下方时间将替换整个时间条件，请确认范围后再选。";
+        } else {
+            ask += "请改选时间范围：";
+        }
+        return new ParseOutcome.Clarify(
                 ask,
+                "replace",
                 phrase,
                 TimePhrases.instead(phrase).stream()
                         .map(x -> new ParseOutcome.Clarify.Option(x, x))
-                        .toList());
+                        .toList(),
+                !explicit);
     }
 
     // ------------------------------------------------------------------ limits
@@ -293,6 +307,11 @@ final class Unsupported {
         if (words == null) {
             return null;
         }
+        // 比较两端的指标可能在条件解析中被空格遮住，不能用掩码片段改写原句。
+        String unclear = a.conditions().unclear();
+        if (unclear != null && !a.question().contains(unclear)) {
+            return revise(a, "无法完整保留比较条件，请编辑原问题，明确要比较的指标、计算方式和筛选条件。");
+        }
         if (!a.lists()) {
             return YES_NO.matcher(a.question()).find()
                     ? null
@@ -301,7 +320,6 @@ final class Unsupported {
                             a,
                             List.of(a.question().replace(words, "")));
         }
-        String unclear = a.conditions().unclear();
         if (unclear != null) {
             String instead = a.conditions().instead();
             return instead != null
@@ -358,12 +376,12 @@ final class Unsupported {
             return null;
         }
         if (Leftover.rate(word)) {
-            return replace(
-                    "「" + word + "」要和哪一期比较？",
-                    word,
-                    List.of(
-                            new ParseOutcome.Clarify.Option("环比", "环比"),
-                            new ParseOutcome.Clarify.Option("同比", "同比")));
+            var options = new ArrayList<ParseOutcome.Clarify.Option>();
+            if (TimePhrases.previous(a.range(), a.today()) != null) {
+                options.add(new ParseOutcome.Clarify.Option("环比", "环比"));
+            }
+            options.add(new ParseOutcome.Clarify.Option("同比", "同比"));
+            return replace("「" + word + "」要和哪一期比较？", word, options);
         }
         return questions(
                 "还不能直接计算「" + word + "」，可以先看原始数值：", a, List.of(a.question().replace(word, "")));
@@ -382,6 +400,12 @@ final class Unsupported {
                         .collect(Collectors.joining());
         String problem = MetricRequirements.explain(words, names, model, scope);
         if (a.followUp()) {
+            // 此轮单独指定了时间和业务词，不能把上轮的指标或日期当成改问选项。
+            if (TimePhrases.range(a.plain(), a.today()) != null
+                    && !RuleBasedQuestionParser.wordedAsFollowUp(a.question())
+                    && a.hits().stream().noneMatch(h -> h.kind() == SemanticSearch.Kind.METRIC)) {
+                return RuleBasedQuestionParser.clarifyNoMetric(a.question(), model, scope);
+            }
             List<ParseOutcome.Clarify.Option> splits =
                     splits(a.metrics(), model, scope).stream()
                             .map(x ->
@@ -399,14 +423,20 @@ final class Unsupported {
         return questions(problem + "。可以改问：", a, List.of(rest));
     }
 
+    private static ParseOutcome.Clarify revise(Asked a, String reason) {
+        return new ParseOutcome.Clarify(reason, "revise", a.question(), List.of());
+    }
+
     private static ParseOutcome.Clarify questions(String ask, Asked a, List<String> questions) {
-        return replace(
-                ask,
-                a.question(),
+        var options =
                 questions.stream()
                         .map(x -> x.strip().replaceAll(DANGLING, ""))
+                        .filter(x -> !x.isEmpty() && !x.equals(a.question().strip()))
                         .map(x -> new ParseOutcome.Clarify.Option(x, x))
-                        .toList());
+                        .toList();
+        return options.isEmpty()
+                ? revise(a, "没有能保留原有条件的改问，请编辑原问题并确认范围和口径。")
+                : replace(ask, a.question(), options);
     }
 
     // ------------------------------------------------------------------ groupings

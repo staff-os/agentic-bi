@@ -262,7 +262,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
     private static final Pattern VECTOR_WORDS = Pattern.compile("[\\p{IsHan}]{3,}");
 
-    /** 只允许把句尾唯一未识别的指标词交给用户改选，时间、分组和筛选留在原处。 */
+    /** 只允许把唯一未识别的指标词交给用户改选，时间、分组和筛选留在原处。 */
     public @Nullable String unknownMeasure(String question, SemanticModel model, Scope scope) {
         return recognize(question, model, scope, Turn.NEW) instanceof Mentions m
                 ? SpokenScope.unknownMeasure(question, m)
@@ -365,25 +365,6 @@ public final class RuleBasedQuestionParser implements QuestionParser {
     }
 
     // ------------------------------------------------------------------ recognition
-
-    /** Asks which metric is meant when one word names several. */
-    private static ParseOutcome.@Nullable Clarify severalMetrics(
-            List<Hit> hits, SemanticModel model) {
-        Map<String, Set<String>> metricsByText = new LinkedHashMap<>();
-        for (Hit h : hits) {
-            if (h.kind() == SemanticSearch.Kind.METRIC) {
-                metricsByText
-                        .computeIfAbsent(h.matchedText(), k -> new LinkedHashSet<>())
-                        .add(h.key());
-            }
-        }
-        for (Map.Entry<String, Set<String>> e : metricsByText.entrySet()) {
-            if (e.getValue().size() > 1) {
-                return clarifyMetric(e.getKey(), e.getValue(), model);
-            }
-        }
-        return null;
-    }
 
     /** 先试「逐条列出」和「对单条记录的条件」两种理解，只有指标所在的表支持时才采用。不成立时按原文重新识别，这些词会作为未识别内容向用户确认。 */
     private Object recognize(String question, SemanticModel model, Scope scope, Turn turn) {
@@ -502,7 +483,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
         String question = reading.asked();
         List<Hit> found = found(reading, model, scope);
         found = MetricRequirements.expenses(question, found, model, scope, search);
-        ParseOutcome.Clarify several = severalMetrics(found, model);
+        found = MetricChoices.metrics(found, model, scope, turn);
+        ParseOutcome.Clarify several = MetricChoices.severalMetrics(question, found, model, scope);
         if (several != null) {
             return several;
         }
@@ -823,11 +805,11 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             Scope scope) {
         if (SpokenClauses.paired(question)) {
             return new ParseOutcome.Clarify(
-                    "请确认两组条件分别对应哪些字段，需要保留每组内的配对。", "append", question, List.of());
+                    "请确认两组条件分别对应哪些字段，需要保留每组内的配对。", "revise", question, List.of());
         }
         if (QuestionFrame.SHARE.equals(frame.calc()) && SpokenScope.withinEachGroup(question)) {
             return new ParseOutcome.Clarify(
-                    "请确认每组内部的分子和分母，不能用所有组的合计作分母。", "append", question, List.of());
+                    "请确认每组内部的分子和分母，不能用所有组的合计作分母。", "revise", question, List.of());
         }
         return said.conditions().measure() != null && frame.by() == null
                 ? ChangeRank.direction(question, frame, model)
@@ -836,18 +818,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
 
     // ------------------------------------------------------------------ clarifications
 
-    private static ParseOutcome.Clarify clarifyMetric(
-            String text, Set<String> keys, SemanticModel model) {
-        List<ParseOutcome.Clarify.Option> options = new ArrayList<>();
-        for (String k : keys) {
-            String name = FrameText.metricName(model, k);
-            options.add(new ParseOutcome.Clarify.Option(name, name));
-        }
-        return new ParseOutcome.Clarify("「" + text + "」可能指多个指标，你想看哪一个？", "replace", text, options);
-    }
-
-    private static ParseOutcome.Clarify clarifyNoMetric(
-            String question, SemanticModel model, Scope scope) {
+    static ParseOutcome.Clarify clarifyNoMetric(String question, SemanticModel model, Scope scope) {
         List<ParseOutcome.Clarify.Option> options =
                 model.metrics().stream()
                         .filter(m -> SemanticSearch.queryable(model, m, scope))

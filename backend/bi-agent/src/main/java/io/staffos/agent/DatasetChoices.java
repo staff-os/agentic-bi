@@ -173,7 +173,7 @@ public final class DatasetChoices {
     }
 
     private static List<Candidate> others(Decision d, String key) {
-        return d.candidates().stream().filter(c -> !c.key().equals(key)).toList();
+        return d.able().stream().filter(c -> !c.key().equals(key)).toList();
     }
 
     void observe(SessionEvent reply, Reply r) {

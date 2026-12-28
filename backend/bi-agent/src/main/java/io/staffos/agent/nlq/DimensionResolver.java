@@ -44,7 +44,14 @@ final class DimensionResolver {
         }
         Map<Term, String> selected = new LinkedHashMap<>();
         for (var entry : groups.entrySet()) {
-            if (entry.getValue().size() < 2) {
+            var choice =
+                    turn.selections()
+                            .filter(c -> "value".equals(c.kind()))
+                            .filter(c -> entry.getKey().text().equalsIgnoreCase(c.text()))
+                            .findFirst()
+                            .orElse(null);
+            // 业务取值可能已变化。即使现在只剩一个命中，也不能用它覆盖先前选定的维度。
+            if (choice == null && entry.getValue().size() < 2) {
                 continue;
             }
             var candidates =
@@ -57,19 +64,23 @@ final class DimensionResolver {
                                                                     d.fieldForDimension(h.key()))
                                                             .isPresent()))
                             .toList();
-            if (candidates.isEmpty()) {
+            if (choice != null) {
+                if (candidates.stream().noneMatch(h -> h.key().equals(choice.value()))) {
+                    return new Result(
+                            List.of(),
+                            new ParseOutcome.Clarify(
+                                    "已选维度不再适用于当前指标，请重新确认数据范围。",
+                                    "revise",
+                                    choice.text(),
+                                    List.of()));
+                }
+                selected.put(entry.getKey(), choice.value());
+            } else if (candidates.isEmpty()) {
                 throw new BiException(
                         ErrorCode.INVALID_QUERY,
                         "所选指标没有共同的「" + entry.getKey().text() + "」维度，请切换指标或数据集");
-            }
-            var choice = turn.choice();
-            if (candidates.size() == 1) {
+            } else if (candidates.size() == 1) {
                 selected.put(entry.getKey(), candidates.getFirst().key());
-            } else if (choice != null
-                    && "value".equals(choice.kind())
-                    && entry.getKey().text().equalsIgnoreCase(choice.text())
-                    && candidates.stream().anyMatch(h -> h.key().equals(choice.value()))) {
-                selected.put(entry.getKey(), choice.value());
             } else if (!metrics.isEmpty()) {
                 return new Result(List.of(), clarify(candidates, model, scope));
             }
