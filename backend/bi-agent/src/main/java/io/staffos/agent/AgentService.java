@@ -26,6 +26,7 @@ import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Ids;
+import io.staffos.common.OperationContext;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
@@ -568,13 +569,8 @@ public final class AgentService {
         boolean manual = preview || skill.requiresConfirmation();
         boolean controlled = !manual && skill.name().equals("anomaly-attribution");
         if (controlled) {
-            var analysis =
-                    new Analysis(
-                            sessionId,
-                            message,
-                            java.util.Objects.requireNonNull(frame),
-                            datasets,
-                            dimensions(graph));
+            var resolved = java.util.Objects.requireNonNull(frame);
+            var analysis = new Analysis(sessionId, message, resolved, datasets, dimensions(graph));
             sessions.startAnalysis(graph.id(), analysis);
         }
         publishPlan(
@@ -697,16 +693,19 @@ public final class AgentService {
                 planning.variables(skill, a.frame(), model, scope, Map.of("dimensions", selected));
         TaskGraph graph = planner.plan(skill, vars);
         String sid = a.sessionId();
-        worker.execute(() -> {
-            sessions.startAnalysis(
-                    graph.id(), new Analysis(sid, a.question(), a.frame(), a.datasets(), selected));
-            events.append(
-                    sid,
-                    EventType.USER_MESSAGE,
-                    Map.of("text", a.question(), "datasets", limited, "reanalysisOf", id));
-            events.append(sid, EventType.INTENT, Map.of("intent", Intent.ANALYSIS.name()));
-            publishPlan(sid, skill, graph, scope, a.datasets(), a.frame(), false, true, null);
-        });
+        OperationContext.propagate(worker)
+                .execute(() -> {
+                    sessions.startAnalysis(
+                            graph.id(),
+                            new Analysis(sid, a.question(), a.frame(), a.datasets(), selected));
+                    events.append(
+                            sid,
+                            EventType.USER_MESSAGE,
+                            Map.of("text", a.question(), "datasets", limited, "reanalysisOf", id));
+                    events.append(sid, EventType.INTENT, Map.of("intent", Intent.ANALYSIS.name()));
+                    publishPlan(
+                            sid, skill, graph, scope, a.datasets(), a.frame(), false, true, null);
+                });
         return graph.id();
     }
 
@@ -749,19 +748,20 @@ public final class AgentService {
         }
         plans.put(planId, accepted);
         try {
-            worker.execute(() -> {
-                try {
-                    events.append(
-                            st.sessionId(),
-                            EventType.PLAN_CONFIRMED,
-                            Map.of("planId", planId, "nodes", g.nodes()));
-                    runner.run(accepted, false);
-                } catch (BiException e) {
-                    dialogue.error(st.sessionId(), e);
-                } catch (RuntimeException e) {
-                    unexpected(st.sessionId(), "confirm", e);
-                }
-            });
+            OperationContext.propagate(worker)
+                    .execute(() -> {
+                        try {
+                            events.append(
+                                    st.sessionId(),
+                                    EventType.PLAN_CONFIRMED,
+                                    Map.of("planId", planId, "nodes", g.nodes()));
+                            runner.run(accepted, false);
+                        } catch (BiException e) {
+                            dialogue.error(st.sessionId(), e);
+                        } catch (RuntimeException e) {
+                            unexpected(st.sessionId(), "confirm", e);
+                        }
+                    });
         } catch (java.util.concurrent.RejectedExecutionException ex) {
             plans.remove(planId, accepted);
             sessions.release(planId);
@@ -857,7 +857,7 @@ public final class AgentService {
     }
 
     private void unexpected(String sessionId, String action, RuntimeException e) {
-        LOG.error("Unexpected failure during agent {} on session {}", action, sessionId, e);
+        LOG.error("问数任务失败，阶段 {}，错误类型 {}", action, e.getClass().getSimpleName());
         dialogue.error(sessionId, new BiException(ErrorCode.INTERNAL, "处理请求时发生内部错误，请稍后重试", e));
     }
 }

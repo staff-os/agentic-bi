@@ -68,10 +68,11 @@ public class OutboxMail implements MailOutbox {
             @Nullable String report) {}
 
     void enqueue(Entry e) {
+        var key = io.staffos.monitor.TaskCycle.current(e.item());
         jdbc.sql(
                         "INSERT INTO"
-                            + " report_outbox(schedule_id,title,body,recipients,created_at,channel,route_tenant,report_id)"
-                            + " VALUES(?,?,?,?,?,?,?,?)")
+                            + " report_outbox(schedule_id,title,body,recipients,created_at,channel,route_tenant,report_id,diagnostic_due,diagnostic_manual)"
+                            + " VALUES(?,?,?,?,?,?,?,?,?,?)")
                 .params(
                         e.item(),
                         e.title().substring(0, Math.min(e.title().length(), 200)),
@@ -80,7 +81,9 @@ public class OutboxMail implements MailOutbox {
                         Timestamp.from(clock.instant()),
                         e.channel().name(),
                         e.tenant(),
-                        e.report())
+                        e.report(),
+                        key == null ? null : Timestamp.from(key.due()),
+                        key == null ? null : key.manual())
                 .update();
     }
 }

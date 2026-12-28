@@ -11,6 +11,9 @@ import io.staffos.agent.plan.TaskNode;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.OperationContext;
+import io.staffos.common.OperationContext.Outcome;
+import io.staffos.common.OperationContext.Stage;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.protocol.FilterNode;
@@ -159,8 +162,20 @@ final class PlanRunner {
                     () -> controlled && sessions.runState(planId) != RunState.RUNNING);
             var checks = ToolOutput.checks(st.outputs());
             initial = queries.recheck(st.scope(), checks);
-            report = allowed(report(st.outputs()), initial);
-            review = reviews.review(Reviews.Entry.CHAT, report, st.outputs(), st.filters(), asked);
+            var candidate = allowed(report(st.outputs()), initial);
+            report = candidate;
+            review =
+                    candidate == null
+                            ? null
+                            : OperationContext.measure(
+                                    Stage.REVIEW,
+                                    () ->
+                                            reviews.review(
+                                                    Reviews.Entry.CHAT,
+                                                    candidate,
+                                                    st.outputs(),
+                                                    st.filters(),
+                                                    asked));
         } catch (RuntimeException ex) {
             if (!controlled) {
                 throw ex;
@@ -181,6 +196,7 @@ final class PlanRunner {
                         ? initial
                         : queries.recheck(st.scope(), ToolOutput.checks(st.outputs()));
         report = allowed(report, quality);
+        recordOutcome(quality, review);
         if (report != null && review != null) {
             Map<String, Object> reportPayload = new LinkedHashMap<>();
             reportPayload.put("planId", planId);
@@ -218,6 +234,15 @@ final class PlanRunner {
             events.append(sid, EventType.ANSWER, Map.of("text", why, "planId", planId));
         }
         events.append(sid, EventType.TURN_DONE, Map.of("planId", planId));
+    }
+
+    /** 最终交付时的质量决定优先于上一步报告的审查。 */
+    static void recordOutcome(@Nullable QueryQuality quality, @Nullable ReviewResult review) {
+        if (quality != null && quality.held()) {
+            OperationContext.outcome(Outcome.QUALITY_HELD);
+        } else if (review != null) {
+            OperationContext.outcome(review.passed() ? Outcome.REPORT : Outcome.REVIEW_BLOCKED);
+        }
     }
 
     private @Nullable Period asked(@Nullable TimeRange range) {

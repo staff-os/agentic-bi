@@ -657,6 +657,84 @@
         },
         "type" : "object"
       },
+      "AttemptStats" : {
+        "properties" : {
+          "averageMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "backups" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "calls" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cost" : {
+            "type" : "number"
+          },
+          "delivered" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failures" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "fallbacks" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "invalid" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "limited" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "operations" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "perDelivery" : {
+            "type" : "number"
+          },
+          "priced" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "purposes" : {
+            "additionalProperties" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "rejected" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reported" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "retries" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "timeouts" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Attestation" : {
         "properties" : {
           "attestation" : {
@@ -714,6 +792,34 @@
         },
         "type" : "object"
       },
+      "BalanceCheck" : {
+        "properties" : {
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "different" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missing" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "uncertain" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Basis" : {
         "properties" : {
           "cached" : {
@@ -767,6 +873,72 @@
         },
         "type" : "object"
       },
+      "BoardHealth" : {
+        "properties" : {
+          "batches" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cancelled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "denied" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "errors" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "firstMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "lastMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "latest" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "partial" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "requests" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "slowestMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "timeouts" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "unsuccessful" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "version" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Book" : {
         "properties" : {
           "concepts" : {
@@ -802,6 +974,101 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "BudgetPolicy" : {
+        "properties" : {
+          "allowRules" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "inputLimit" : {
+            "format" : "int32",
+            "maximum" : 2000000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "monthlyLimit" : {
+            "minimum" : 1.0E-6,
+            "type" : "number"
+          },
+          "outputLimit" : {
+            "format" : "int32",
+            "maximum" : 1000000,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "revision" : {
+            "format" : "int64",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "warnPercent" : {
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "allowRules", "enabled", "inputLimit", "monthlyLimit", "outputLimit", "revision", "warnPercent" ],
+        "type" : "object"
+      },
+      "BudgetSummary" : {
+        "properties" : {
+          "blocked" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "inFlight" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "lastBlock" : {
+            "type" : "string"
+          },
+          "period" : {
+            "type" : "string"
+          },
+          "policy" : {
+            "$ref" : "#/components/schemas/BudgetPolicy"
+          },
+          "remaining" : {
+            "type" : "number"
+          },
+          "reserved" : {
+            "type" : "number"
+          },
+          "settled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "spent" : {
+            "type" : "number"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "unknown" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "BuildRef" : {
+        "properties" : {
+          "digest" : {
+            "type" : "string"
+          },
+          "rollout" : {
+            "type" : "string"
+          },
+          "version" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1095,6 +1362,36 @@
           "version" : {
             "format" : "int32",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "CaliberTransition" : {
+        "properties" : {
+          "changedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "current" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "next" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "previous" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rollback" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2057,6 +2354,126 @@
         },
         "type" : "object"
       },
+      "DataHealthReport" : {
+        "properties" : {
+          "balances" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BalanceCheck"
+            },
+            "type" : "array"
+          },
+          "boards" : {
+            "items" : {
+              "$ref" : "#/components/schemas/BoardHealth"
+            },
+            "type" : "array"
+          },
+          "businessDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "datasets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DataHealthRow"
+            },
+            "type" : "array"
+          },
+          "since" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "transitions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CaliberTransition"
+            },
+            "type" : "array"
+          },
+          "until" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DataHealthRow" : {
+        "properties" : {
+          "checkedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "checkedDays" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "coverage" : {
+            "type" : "string"
+          },
+          "expected" : {
+            "type" : "string"
+          },
+          "freshness" : {
+            "type" : "string"
+          },
+          "fromDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "held" : {
+            "type" : "boolean"
+          },
+          "incomplete" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "latest" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "policyAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "policyVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "refreshedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "requestedDays" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ruleVersion" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "syncState" : {
+            "type" : "string"
+          },
+          "syncedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "throughDay" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "verifiedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DataSourceDraft" : {
         "properties" : {
           "description" : {
@@ -2581,6 +2998,292 @@
           },
           "status" : {
             "enum" : [ "RUNNING", "DELIVERED", "WITHHELD", "FAILED" ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "DeliveryBatch" : {
+        "properties" : {
+          "accepted" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "attempts" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "delivery" : {
+            "type" : "string"
+          },
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "firedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "manual" : {
+            "type" : "boolean"
+          },
+          "phase" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "requested" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DeliveryChannelRow" : {
+        "properties" : {
+          "accepted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "attempts" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "backlog" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "channel" : {
+            "type" : "string"
+          },
+          "failed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "items" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "oldestSeconds" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "recovered" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "retrying" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DeliveryKind" : {
+        "properties" : {
+          "due" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eligible" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "late" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "manual" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "onTime" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "partial" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "quiet" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "review" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "running" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "skipped" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unknown" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unstarted" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "waiting" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DeliverySummary" : {
+        "properties" : {
+          "backlog" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "channels" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DeliveryChannelRow"
+            },
+            "type" : "array"
+          },
+          "deliveryMinutes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "due" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eligible" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "manual" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "oldestSeconds" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "onTime" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recent" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DeliveryBatch"
+            },
+            "type" : "array"
+          },
+          "tasks" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DeliveryKind"
+            },
+            "type" : "array"
+          },
+          "through" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "unknown" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unstarted" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "waiting" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DiagnosticSummary" : {
+        "properties" : {
+          "cache" : {
+            "type" : "string"
+          },
+          "delivery" : {
+            "type" : "string"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "entry" : {
+            "type" : "string"
+          },
+          "fallback" : {
+            "type" : "boolean"
+          },
+          "firstMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "late" : {
+            "type" : "boolean"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "operationId" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "renderMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "sampled" : {
+            "type" : "boolean"
+          },
+          "stages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Step"
+            },
+            "type" : "array"
+          },
+          "startedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "traceId" : {
             "type" : "string"
           }
         },
@@ -5819,6 +6522,32 @@
         },
         "type" : "object"
       },
+      "ModelOperationsReport" : {
+        "properties" : {
+          "from" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "hours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/AttemptStats"
+          },
+          "until" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "versions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ModelVersionRow"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ModelOptions" : {
         "properties" : {
           "models" : {
@@ -5849,6 +6578,48 @@
             "type" : "integer"
           }
         },
+        "type" : "object"
+      },
+      "ModelPrice" : {
+        "properties" : {
+          "inputRate" : {
+            "type" : "number"
+          },
+          "outputRate" : {
+            "type" : "number"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startsAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelPriceInput" : {
+        "properties" : {
+          "inputRate" : {
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "outputRate" : {
+            "minimum" : 0,
+            "type" : "number"
+          },
+          "revision" : {
+            "format" : "int64",
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "versionKey" : {
+            "pattern" : "[a-f0-9]{64}",
+            "type" : "string"
+          }
+        },
+        "required" : [ "inputRate", "outputRate", "revision", "versionKey" ],
         "type" : "object"
       },
       "ModelRouting" : {
@@ -5886,6 +6657,30 @@
           "tokens" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelVersionRow" : {
+        "properties" : {
+          "current" : {
+            "type" : "boolean"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "origin" : {
+            "enum" : [ "TENANT", "DEPLOYMENT", "VECTOR", "VECTOR_DEFAULT", "CHAT_TEST", "VECTOR_TEST" ],
+            "type" : "string"
+          },
+          "price" : {
+            "$ref" : "#/components/schemas/ModelPrice"
+          },
+          "stats" : {
+            "$ref" : "#/components/schemas/AttemptStats"
+          },
+          "versionKey" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -6734,6 +7529,419 @@
           "updatedAt" : {
             "format" : "date-time",
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationAction" : {
+        "properties" : {
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "basis" : {
+            "type" : "string"
+          },
+          "decision" : {
+            "type" : "string"
+          },
+          "mine" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationCounts" : {
+        "properties" : {
+          "accepted" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "affected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "blocked" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "clarified" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "direct" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "dispatchFailures" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "displayFailed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "due" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "edited" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "eligible" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "fallback" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "insufficient" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "late" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "legacy" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missingProjection" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "missingTerminal" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "negative" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "onTime" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "open" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "p95Ms" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "pending" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "questions" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recovery" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "rendered" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "reviewed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "saved" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "stopped" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unknown" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unlinked" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "wrong" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationExample" : {
+        "properties" : {
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "delivery" : {
+            "type" : "string"
+          },
+          "edited" : {
+            "type" : "boolean"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "eligible" : {
+            "type" : "boolean"
+          },
+          "entry" : {
+            "type" : "string"
+          },
+          "fallback" : {
+            "type" : "boolean"
+          },
+          "handling" : {
+            "$ref" : "#/components/schemas/OperationAction"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "intent" : {
+            "type" : "string"
+          },
+          "issue" : {
+            "type" : "string"
+          },
+          "late" : {
+            "type" : "boolean"
+          },
+          "negative" : {
+            "type" : "boolean"
+          },
+          "outcome" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "review" : {
+            "$ref" : "#/components/schemas/OperationAction"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "truncated" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationFollowup" : {
+        "properties" : {
+          "basis" : {
+            "enum" : [ "OWNER_CHECK", "CONTROL_REPORT", "NO_EVIDENCE", "INVESTIGATING", "VERIFIED_RECOVERY", "RECHECK" ],
+            "type" : "string"
+          },
+          "decision" : {
+            "enum" : [ "CORRECT", "WRONG", "INSUFFICIENT", "CLAIM", "CLOSED", "REOPEN" ],
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationIncidentGroup" : {
+        "properties" : {
+          "affected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "cause" : {
+            "type" : "string"
+          },
+          "example" : {
+            "type" : "string"
+          },
+          "open" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "since" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationOverview" : {
+        "properties" : {
+          "clarifications" : {
+            "additionalProperties" : {
+              "format" : "int32",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "current" : {
+            "$ref" : "#/components/schemas/OperationCounts"
+          },
+          "from" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "hours" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "incidents" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationIncidentGroup"
+            },
+            "type" : "array"
+          },
+          "intents" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationSegment"
+            },
+            "type" : "array"
+          },
+          "invalid" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "items" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationExample"
+            },
+            "type" : "array"
+          },
+          "limited" : {
+            "type" : "boolean"
+          },
+          "matched" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "page" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "previous" : {
+            "$ref" : "#/components/schemas/OperationCounts"
+          },
+          "resolution" : {
+            "$ref" : "#/components/schemas/OperationResolution"
+          },
+          "routes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationSegment"
+            },
+            "type" : "array"
+          },
+          "trend" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationTrend"
+            },
+            "type" : "array"
+          },
+          "until" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "versions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/OperationSegment"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationResolution" : {
+        "properties" : {
+          "mature" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "other" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "solved" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unanswered" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unmapped" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "waiting" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationSegment" : {
+        "properties" : {
+          "counts" : {
+            "$ref" : "#/components/schemas/OperationCounts"
+          },
+          "key" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "OperationTrend" : {
+        "properties" : {
+          "affected" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "clarified" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "from" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "rendered" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -7953,6 +9161,39 @@
         },
         "type" : "object"
       },
+      "QueryTicket" : {
+        "properties" : {
+          "at" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "runMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "stopping" : {
+            "type" : "boolean"
+          },
+          "ticket" : {
+            "type" : "string"
+          },
+          "waitMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "QuestionRequest" : {
         "properties" : {
           "question" : {
@@ -8020,6 +9261,37 @@
             "type" : "array"
           }
         },
+        "type" : "object"
+      },
+      "Receipt" : {
+        "properties" : {
+          "firstMs" : {
+            "format" : "int64",
+            "maximum" : 3600000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "kind" : {
+            "pattern" : "received|rendered|failed",
+            "type" : "string"
+          },
+          "mode" : {
+            "pattern" : "live|recovery",
+            "type" : "string"
+          },
+          "renderMs" : {
+            "format" : "int64",
+            "maximum" : 3600000,
+            "minimum" : 0,
+            "type" : "integer"
+          },
+          "seq" : {
+            "format" : "int64",
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "kind", "mode" ],
         "type" : "object"
       },
       "Recent" : {
@@ -8544,6 +9816,88 @@
         },
         "type" : "object"
       },
+      "ReleaseMetrics" : {
+        "properties" : {
+          "completedSamples" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "counts" : {
+            "$ref" : "#/components/schemas/OperationCounts"
+          },
+          "missingSignals" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "serverP95ms" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReleaseReport" : {
+        "properties" : {
+          "current" : {
+            "$ref" : "#/components/schemas/BuildRef"
+          },
+          "from" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "invalid" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "limited" : {
+            "type" : "boolean"
+          },
+          "releases" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ReleaseSlice"
+            },
+            "type" : "array"
+          },
+          "unattributed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "until" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "versions" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ReleaseSlice" : {
+        "properties" : {
+          "analysis" : {
+            "$ref" : "#/components/schemas/ReleaseMetrics"
+          },
+          "build" : {
+            "$ref" : "#/components/schemas/BuildRef"
+          },
+          "first" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "last" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "overall" : {
+            "$ref" : "#/components/schemas/ReleaseMetrics"
+          },
+          "standard" : {
+            "$ref" : "#/components/schemas/ReleaseMetrics"
+          }
+        },
+        "type" : "object"
+      },
       "Replay" : {
         "properties" : {
           "at" : {
@@ -8716,6 +10070,91 @@
           },
           "timezone" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ResourceKind" : {
+        "properties" : {
+          "activeMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cancelled" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "completed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "rejected" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "rows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "timedOut" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "waitedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "ResourceSnapshot" : {
+        "properties" : {
+          "queueLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recent" : {
+            "items" : {
+              "$ref" : "#/components/schemas/QueryTicket"
+            },
+            "type" : "array"
+          },
+          "running" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "tenantLimit" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timeoutMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "until" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "usage" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ResourceKind"
+            },
+            "type" : "array"
+          },
+          "waiting" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -9336,6 +10775,9 @@
             "format" : "date-time",
             "type" : "string"
           },
+          "operationId" : {
+            "type" : "string"
+          },
           "payload" : {
             "additionalProperties" : { },
             "type" : "object"
@@ -9651,6 +11093,24 @@
             "type" : "string"
           },
           "state" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Step" : {
+        "properties" : {
+          "done" : {
+            "type" : "boolean"
+          },
+          "elapsedMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "failed" : {
+            "type" : "boolean"
+          },
+          "stage" : {
             "type" : "string"
           }
         },
@@ -12290,6 +13750,13 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "in" : "header",
+          "name" : "X-BI-Load",
+          "required" : false,
+          "schema" : {
+            "type" : [ "string", "null" ]
+          }
         } ],
         "requestBody" : {
           "content" : {
@@ -14048,6 +15515,361 @@
           }
         },
         "tags" : [ "dev-token-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/budget" : {
+      "get" : {
+        "operationId" : "modelBudget",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BudgetSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "budget-controller" ]
+      },
+      "put" : {
+        "operationId" : "changeModelBudget",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BudgetPolicy"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BudgetSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "budget-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/data-health" : {
+      "get" : {
+        "operationId" : "diagnosticDataHealth",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "hours",
+          "required" : false,
+          "schema" : {
+            "default" : 24,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DataHealthReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "data-health-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/delivery" : {
+      "get" : {
+        "operationId" : "deliveryStatus",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "hours",
+          "required" : false,
+          "schema" : {
+            "default" : 24,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeliverySummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "task-delivery-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/models" : {
+      "get" : {
+        "operationId" : "modelOperations",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "hours",
+          "required" : false,
+          "schema" : {
+            "default" : 24,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelOperationsReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-operations-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/models/prices" : {
+      "put" : {
+        "operationId" : "setModelPrice",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ModelPriceInput"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPrice"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "model-operations-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/operations/{id}" : {
+      "get" : {
+        "operationId" : "operation",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiagnosticSummary"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "diagnostic-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/operations/{id}/followup" : {
+      "post" : {
+        "operationId" : "recordOperationFollowup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OperationFollowup"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "operation-desk-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/operations/{id}/receipt" : {
+      "post" : {
+        "operationId" : "receipt",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Receipt"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "diagnostic-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/overview" : {
+      "get" : {
+        "operationId" : "operationOverview",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "hours",
+          "required" : false,
+          "schema" : {
+            "default" : 24,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "filter",
+          "required" : false,
+          "schema" : {
+            "default" : "ALL",
+            "enum" : [ "ALL", "IMPACTED", "OPEN", "FEEDBACK", "REVIEW", "WRONG", "CLARIFY", "PENDING", "LATE", "BLOCKED", "FALLBACK", "UNKNOWN", "FAILED" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OperationOverview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "operation-desk-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/releases" : {
+      "get" : {
+        "operationId" : "releaseComparison",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "hours",
+          "required" : false,
+          "schema" : {
+            "default" : 24,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ReleaseReport"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "operation-desk-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/resources" : {
+      "get" : {
+        "operationId" : "queryResourceSnapshot",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ResourceSnapshot"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "query-resource-controller" ]
+      }
+    },
+    "/api/v1/diagnostics/resources/{ticket}/cancel" : {
+      "post" : {
+        "operationId" : "cancelQueryTicket",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "ticket",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "query-resource-controller" ]
       }
     },
     "/api/v1/evidence/{id}" : {

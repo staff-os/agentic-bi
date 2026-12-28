@@ -6,6 +6,7 @@ import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
+import io.staffos.app.diagnostics.HealthObservations;
 import io.staffos.app.intelligence.AnswerReuse;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
@@ -57,6 +58,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/dashboards")
 public class DashboardController {
+    private final HealthObservations observations;
     private final AnswerReuse reuse;
     private static final String XLSX =
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -73,7 +75,9 @@ public class DashboardController {
             DashboardCodec codec,
             QuestionParser parser,
             SemanticRepository semantics,
-            QueryService queries) {
+            QueryService queries,
+            HealthObservations observations) {
+        this.observations = observations;
         this.reuse = reuse;
         this.service = service;
         this.codec = codec;
@@ -261,9 +265,25 @@ public class DashboardController {
 
     @PostMapping(path = "/{id}/widgets/{widget}/data", consumes = MediaType.APPLICATION_JSON_VALUE)
     public DataView widgetData(
-            @PathVariable String id, @PathVariable String widget, @RequestBody String state) {
+            @PathVariable String id,
+            @PathVariable String widget,
+            @RequestBody String state,
+            @RequestHeader(value = "X-BI-Load", required = false) @Nullable String batch) {
         Scope scope = CurrentScope.get();
-        return view(service.data(scope, id, widget, codec.state(codec.tree(state))), scope);
+        return observations.capture(
+                scope,
+                id,
+                batch,
+                "WIDGET",
+                observer ->
+                        view(
+                                service.data(
+                                        scope,
+                                        id,
+                                        widget,
+                                        codec.state(codec.tree(state)),
+                                        observer),
+                                scope));
     }
 
     /**
@@ -276,7 +296,16 @@ public class DashboardController {
             @PathVariable String id, @RequestBody(required = false) @Nullable String body) {
         DashboardCodec.ExportRequest request =
                 codec.exportRequest(body == null || body.isBlank() ? null : codec.tree(body));
-        ExportFile file = service.export(CurrentScope.get(), id, request.state(), request.drill());
+        Scope scope = CurrentScope.get();
+        ExportFile file =
+                observations.capture(
+                        scope,
+                        id,
+                        null,
+                        "EXPORT",
+                        observer ->
+                                service.export(
+                                        scope, id, request.state(), request.drill(), observer));
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(XLSX))
                 .header(

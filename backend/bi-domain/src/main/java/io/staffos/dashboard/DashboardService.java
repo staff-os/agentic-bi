@@ -569,8 +569,24 @@ public class DashboardService implements DependentAssetProvider {
 
     /** One widget's data with the caller's filter values, computed with the caller's permissions. */
     public WidgetData data(Scope s, String id, String widgetId, FilterState state) {
+        return data(s, id, widgetId, state, version -> {});
+    }
+
+    /** 只把通过访问检查的已发布版本交给诊断，忽略草稿与不存在的组件。 */
+    public WidgetData data(
+            Scope s,
+            String id,
+            String widgetId,
+            FilterState state,
+            java.util.function.IntConsumer observed) {
         DashboardRecord r = viewable(s, id);
-        return data(shown(r, s, state.draft()), widgetId, state, s);
+        var spec = shown(r, s, state.draft());
+        if (!state.draft()
+                && r.published() != null
+                && spec.widget(widgetId).filter(w -> w.query() != null).isPresent()) {
+            observed.accept(r.publishedVersion());
+        }
+        return data(spec, widgetId, state, s);
     }
 
     private WidgetData data(DashboardSpec spec, String widgetId, FilterState state, Scope s) {
@@ -642,7 +658,19 @@ public class DashboardService implements DependentAssetProvider {
      */
     public ExportFile export(
             Scope s, String id, FilterState state, Map<String, List<DrillStep>> drills) {
+        return export(s, id, state, drills, version -> {});
+    }
+
+    public ExportFile export(
+            Scope s,
+            String id,
+            FilterState state,
+            Map<String, List<DrillStep>> drills,
+            java.util.function.IntConsumer observed) {
         DashboardRecord r = viewable(s, id);
+        if (!state.draft() && r.published() != null) {
+            observed.accept(r.publishedVersion());
+        }
         exports.require(s);
         DashboardSpec spec = shown(r, s, state.draft());
         for (String widgetId : drills.keySet()) {

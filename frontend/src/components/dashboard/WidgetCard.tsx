@@ -14,7 +14,7 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { describeCalculation, PERIOD } from '../../lib/analysis'
 import { api } from '../../lib/api'
 import {
@@ -55,6 +55,7 @@ const NOTHING: Loaded = { key: '', data: null, error: null, at: null }
 /** Loads one widget's data with the current filters and draws it. Errors stay in the card. */
 export function WidgetCard({
   dashboardId,
+  batch,
   widget,
   state,
   refresh,
@@ -73,6 +74,7 @@ export function WidgetCard({
   toolbar,
 }: {
   dashboardId: string
+  batch?: () => string | undefined
   widget: Widget
   state: FilterState
   /** Bumped by the page's 刷新 button: reload, skipping the cache. */
@@ -103,6 +105,8 @@ export function WidgetCard({
   onFreshness?: (widget: string, list: DataFreshness[], risk: boolean) => void
   toolbar?: React.ReactNode
 }) {
+  // 在真实取数时读取批次，重新渲染或埋点变化不会额外派发。
+  const loadBatch = useEffectEvent(() => batch?.())
   const [loaded, setLoaded] = useState<Loaded>(NOTHING)
   const [csvError, setCsvError] = useState<string | null>(null)
   const [own, setOwn] = useState(0)
@@ -145,6 +149,7 @@ export function WidgetCard({
     if (widget.kind === 'text' || widget.kind === 'goalProgress') return
     let live = true
     const body = JSON.parse(request) as Record<string, unknown>
+    const retry = tokens.current.own !== own
     if (tokens.current.refresh !== refresh || tokens.current.own !== own) body.refresh = true
     const automatic =
       tokens.current.reload !== reload &&
@@ -152,11 +157,12 @@ export function WidgetCard({
       tokens.current.own === own
     tokens.current = { refresh, own, reload }
     const w = JSON.parse(widgetJson) as Widget
+    const group = retry ? undefined : loadBatch()
     const fetchData = () => {
       const load = unsaved
         ? api.dashboards.preview(w)
         : version === undefined
-          ? api.dashboards.data(dashboardId, w.id, body)
+          ? api.dashboards.data(dashboardId, w.id, body, group)
           : api.dashboards.versionData(dashboardId, version, w.id, body)
       load.then(
         (d) => {

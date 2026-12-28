@@ -4,11 +4,21 @@ import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jwt.JWTParser;
 import io.staffos.common.ScopeResolver;
 import io.staffos.governance.limits.ResourceLimits;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -26,6 +36,7 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.SupplierJwtDecoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 
 /**
  * Stateless JWT resource server with optional StaffOS gateway BFF session support. Health, API
@@ -39,6 +50,7 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain api(
             HttpSecurity http,
+            ApplicationAvailability availability,
             SecurityProperties props,
             ObjectProvider<ScopeResolver> resolver,
             ObjectProvider<LocalAccountStore> accounts,
@@ -57,8 +69,6 @@ public class SecurityConfig {
                                 .requestMatchers(HttpMethod.GET, "/api/v1/auth/options")
                                 .permitAll()
                                 .requestMatchers(
-                                        "/actuator/health/**",
-                                        "/actuator/health",
                                         "/v3/api-docs/**",
                                         "/.well-known/staffos-manifest.yaml",
                                         "/api/v1/dev/**",
@@ -68,7 +78,7 @@ public class SecurityConfig {
                                         "/assets/**")
                                 .permitAll()
                                 .requestMatchers("/actuator/**")
-                                .authenticated()
+                                .denyAll()
                                 .requestMatchers("/api/**")
                                 .authenticated()
                                 .anyRequest()
@@ -78,6 +88,8 @@ public class SecurityConfig {
                                 j.jwtAuthenticationConverter(
                                         new JwtScopeConverter(
                                                 grants, new SessionCheck(props, accounts)))))
+                .addFilterBefore(
+                        new ReadinessFilter(availability), SecurityContextHolderFilter.class)
                 .addFilterAfter(
                         new TemporaryPasswordFilter(), BearerTokenAuthenticationFilter.class);
         StaffosAuthenticationFilter filter = staffosFilter.getIfAvailable();
@@ -89,6 +101,21 @@ public class SecurityConfig {
             http.addFilterBefore(filter, BearerTokenAuthenticationFilter.class);
         }
         return http.build();
+    }
+
+    /** 拒绝新流量时不再派发业务请求，独立管理链仍可探测。使用固定类名避免指标混入匿名函数的运行时地址。 */
+    private record ReadinessFilter(ApplicationAvailability availability) implements Filter {
+        @Override
+        public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
+                throws IOException, ServletException {
+            if (request.getDispatcherType() == DispatcherType.REQUEST
+                    && availability.getReadinessState() != ReadinessState.ACCEPTING_TRAFFIC) {
+                ((HttpServletResponse) response)
+                        .setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+                return;
+            }
+            chain.doFilter(request, response);
+        }
     }
 
     @Bean

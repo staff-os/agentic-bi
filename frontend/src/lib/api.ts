@@ -30,6 +30,7 @@ import {
   type AskOptions,
   type SavedQuestion,
 } from './conversation'
+import type { OperationSummary, Receipt } from './diagnostics'
 import { apiUrl, isPortalContext, postSessionExpired } from './portal'
 import { SseParser } from './sse'
 import type { SsoStart } from './sso'
@@ -147,6 +148,7 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details: Record<string, unknown> = {},
+    readonly operationId?: string,
   ) {
     super(message)
   }
@@ -241,10 +243,30 @@ async function send<T>(path: string, init: RequestInit, token: string | null): P
       body.code ?? 'HTTP_' + res.status,
       body.message ?? res.statusText,
       body.details ?? {},
+      res.headers.get('X-Operation-Id') ?? undefined,
     )
   }
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
+}
+
+const diagnosticPath = (id: string) => '/api/v1/diagnostics/operations/' + encodeURIComponent(id)
+
+export function lookupDiagnostic(id: string, signal: AbortSignal) {
+  return call<OperationSummary>(diagnosticPath(id), { signal, cache: 'no-store' })
+}
+
+// 回执不参与会话鉴权的状态变更，采集失败不重发提问，也不打断阅读。
+export async function postReceipt(id: string, receipt: Receipt) {
+  const headers = new Headers({ 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' })
+  const token = auth.token()
+  if (token) headers.set('Authorization', 'Bearer ' + token)
+  await fetch(apiUrl(diagnosticPath(id) + '/receipt'), {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(receipt),
+    signal: AbortSignal.timeout(5000),
+  })
 }
 
 const modelPath = '/api/v1/models'
@@ -441,10 +463,13 @@ export const api = {
   deleteSession: (sessionId: string) =>
     call<undefined>(`/api/v1/sessions/${encodeURIComponent(sessionId)}`, { method: 'DELETE' }),
   send: (sessionId: string, text: string, opts: AskOptions = {}) =>
-    call<{ accepted: boolean; settlementCards: number }>(`/api/v1/sessions/${sessionId}/messages`, {
-      method: 'POST',
-      body: JSON.stringify(messageBody(text, opts)),
-    }),
+    call<{ accepted: boolean; settlementCards: number; operationId?: string }>(
+      `/api/v1/sessions/${sessionId}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify(messageBody(text, opts)),
+      },
+    ),
   questions: {
     saved: () => call<SavedQuestion[]>('/api/v1/questions/saved'),
     save: (body: { question: string } | { sessionId: string; seq: number }) =>
@@ -497,12 +522,15 @@ export const api = {
       `/api/v1/plans/${encodeURIComponent(id)}/options`,
     ),
   reanalyze: (id: string, dimensions?: string[]) =>
-    call<{ planId: string }>(`/api/v1/plans/${encodeURIComponent(id)}/reanalyze`, {
-      method: 'POST',
-      body: JSON.stringify({ dimensions }),
-    }),
+    call<{ planId: string; operationId?: string }>(
+      `/api/v1/plans/${encodeURIComponent(id)}/reanalyze`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ dimensions }),
+      },
+    ),
   confirmPlan: (planId: string, edits: PlanEdits) =>
-    call<{ accepted: boolean }>(`/api/v1/plans/${planId}/confirm`, {
+    call<{ accepted: boolean; operationId?: string }>(`/api/v1/plans/${planId}/confirm`, {
       method: 'POST',
       body: JSON.stringify(edits),
     }),
@@ -1053,6 +1081,7 @@ function datasetApi() {
 export function followSession(
   sessionId: string,
   onEvent: (e: SessionEvent) => void,
+  onDisconnect?: () => void,
 ): { close: () => void } {
   let closed = false
   let lastSeq = 0
@@ -1080,6 +1109,10 @@ export function followSession(
           if (done) break
           for (const m of parser.push(value)) {
             const event = JSON.parse(m.data) as SessionEvent
+            if (event.seq > lastSeq + 1) {
+              void reader.cancel().catch(() => {})
+              throw new Error('会话事件缺失，等待补读')
+            }
             if (event.seq > lastSeq) {
               lastSeq = event.seq
               onEvent(event)
@@ -1090,7 +1123,10 @@ export function followSession(
         if (closed) return
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) return
       }
-      if (!closed) await new Promise((r) => setTimeout(r, 1000))
+      if (!closed) {
+        onDisconnect?.()
+        await new Promise((r) => setTimeout(r, 1000))
+      }
     }
   }
   void connect()
@@ -1131,8 +1167,12 @@ function dashboardApi() {
         body: JSON.stringify(widget),
         headers: previewId ? { 'X-BI-Reuse-Preview': previewId } : undefined,
       }),
-    data: (id: string, widget: string, state: Record<string, unknown>) =>
-      post<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, state),
+    data: (id: string, widget: string, state: Record<string, unknown>, batch?: string) =>
+      call<DataView>(`${one(id)}/widgets/${encodeURIComponent(widget)}/data`, {
+        method: 'POST',
+        body: JSON.stringify(state),
+        headers: batch ? { 'X-BI-Load': batch } : undefined,
+      }),
     versions: (id: string) => call<VersionSummary[]>(`${one(id)}/versions`),
     version: (id: string, number: number) => call<VersionView>(`${one(id)}/versions/${number}`),
     versionData: (id: string, number: number, widget: string, state: Record<string, unknown>) =>

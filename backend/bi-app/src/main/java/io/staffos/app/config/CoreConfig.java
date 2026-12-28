@@ -158,8 +158,11 @@ public class CoreConfig {
     }
 
     @Bean
-    QueryExecutor queryExecutor(DataSourceService dataSources) {
-        return new JdbcQueryExecutor(dataSources::pool);
+    QueryExecutor queryExecutor(
+            DataSourceService dataSources,
+            ObservationRegistry observations,
+            io.staffos.query.exec.QueryScheduler scheduler) {
+        return new JdbcQueryExecutor(dataSources::pool, observations, scheduler);
     }
 
     @Bean

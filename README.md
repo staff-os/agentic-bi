@@ -230,6 +230,7 @@ Java 后端收拢在 `backend/` 目录下，划分为 6 个高内聚 Maven 模�
 <summary><strong>6. 订阅告警、经营周报、行列权限与数据新鲜度</strong>（见 <a href="docs/design/subscriptions-alerts.md">subscriptions-alerts.md</a>、<a href="docs/design/report-operations.md">report-operations.md</a>、<a href="docs/design/data-permissions.md">data-permissions.md</a>、<a href="docs/design/data-freshness.md">data-freshness.md</a>）</summary>
 
 - **按人算权订阅与组合告警**：看板订阅与指标告警一律按收件人权限分别计算；告警支持最多 5 个条件（阈值、同环比、基于 `SeriesAnalytics` 的异常波动）的「全部满足 / 任一满足」、试运行、数据未就绪等待及「分析原因」直达归因，触发后可自动附上审查通过的分析结论；异常从开始到恢复全程可跟踪处理；支持消息中心、邮件、企业微信、钉钉、飞书与 Webhook。
+- **问数诊断**：在回答旁点「查看处理过程」核对耗时、缓存和页面交付，支持复制诊断编号。管理员可在「企业 → 运行诊断」按编号查看本租户的脱敏摘要，核对[运行趋势、问数复核、模型估价、数据健康与任务投递](docs/design/observability-p1.md)。[持续运营](docs/design/observability-p2.md)支持受控追踪、租户预算、跨实例查询排队和发布对照。Prometheus 默认禁止读取，接入方法见[采集与探针](deploy/observability/README.md)。
 - **消息中心**：从侧栏底部的铃铛进入，按类型筛选消息，可勾选「只看未读」，直接查看订阅指标、告警条件和故障原因，按需展开表格和补充说明。
 - **经营报告**：支持定时生成日报、周报和月报（摘要或维度拆解），数据未更新时最多等 4 小时，默认按每位收件人自己的数据权限分别生成，经隔离审查通过后多渠道投递（企业消息仅发摘要与需登录查看的站内全文链接），未通过审查自动进入管理员「人工复核」队列。
 - **行列级权限与部门树**：支持部门层级树继承、批量添加成员、用户入组申请审批、同数据集行规则复用、列级 3 种脱敏模式与管理员身份模拟预览（多节点 5 秒同步）。
@@ -285,7 +286,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 | **数据源、建模与血缘** | [直连数据源（SQL Server / ClickHouse / Oracle）](docs/design/direct-sources.md) · [SQL 方言与 JDBC 适配](docs/design/dialect-refactoring.md) · [数据集建模](docs/design/dataset-modeling.md) · [计算字段与 SQL 数据集](docs/design/calculated-fields.md) · [自动建模](docs/design/auto-modeling.md) · [指标管理与分级会签](docs/design/metric-management.md) · [字段血缘图](docs/design/field-lineage.md) · [血缘和影响分析](docs/design/impact.md) |
 | **本体演进与持续进化** | [本体增强（按需召回 / 五层诊断 / SQL 规则 / 值域画像 / Diff 飞轮 / 口径时间线）](docs/design/ontology-enrichment.md) · [业务词义评测](docs/design/ontology-evaluation.md) · [向量与本体联合验证](docs/design/vector-hints.md) · [业务概念治理与在线召回](docs/design/hint-governance.md) · [持续进化](docs/design/continuous-learning.md) |
 | **评测与路线规划** | [统一问数评测集（428 题）](docs/design/question-evaluation.md) · [企业真实业务盲测](docs/design/business-blind-validation.md) · [产品路线图（W7–W11）](docs/design/product-roadmap.md) · [历史计划（W0–W6）](docs/design/development-plan.md) |
-| **企业运维与安全** | [租户归属](docs/design/tenant-ownership.md) · [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与数据质量](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
+| **企业运维与安全** | [问数运行诊断与采集](docs/design/observability-p0.md) · [租户归属](docs/design/tenant-ownership.md) · [账号管理与 OIDC 登录](docs/design/accounts-and-sign-in.md) · [订阅与告警](docs/design/subscriptions-alerts.md) · [文件建模、经营周报与多实例](docs/design/report-operations.md) · [数据权限](docs/design/data-permissions.md) · [数据新鲜度与数据质量](docs/design/data-freshness.md) · [企业集成与移动端（第四阶段）](docs/design/phase-four.md) · [GHCR 镜像发布与部署](docs/design/container-publishing.md) |
 | **前端设计系统** | [UI 设计系统与工程防线](docs/design/ui-design-system.md) · [根目录 DESIGN.md](DESIGN.md) |
 
 ---

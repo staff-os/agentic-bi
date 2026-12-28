@@ -73,7 +73,13 @@ public class AnswerEvidence {
             return event;
         }
         var data = Map.<String, Object>of("text", "权限或数据范围已变化，请重新提问。", "accessChanged", true);
-        return new SessionEvent(event.sessionId(), event.seq(), EventType.ANSWER, data, event.at());
+        return new SessionEvent(
+                event.sessionId(),
+                event.seq(),
+                EventType.ANSWER,
+                data,
+                event.at(),
+                event.operationId());
     }
 
     /** 会话回放、报告下载及复核共用权限判断。 */

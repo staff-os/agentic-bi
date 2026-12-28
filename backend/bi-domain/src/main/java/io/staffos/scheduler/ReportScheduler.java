@@ -2,6 +2,7 @@ package io.staffos.scheduler;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.monitor.TaskCycle;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -106,6 +107,26 @@ public final class ReportScheduler {
      * @param member the recipient
      */
     public record Todo(String plan, Instant firedAt, String member) {}
+
+    private volatile java.util.function.Consumer<TaskCycle.Event> cycleObserver = event -> {};
+
+    public void observeCycles(java.util.function.Consumer<TaskCycle.Event> observer) {
+        cycleObserver = observer;
+    }
+
+    private TaskCycle cycle(ReportSchedule s, Instant at, boolean manual, Instant first) {
+        return new TaskCycle(
+                new TaskCycle.Key(
+                        s.owner().tenant(),
+                        s.id(),
+                        "REPORT",
+                        at,
+                        manual,
+                        first,
+                        s.cron(),
+                        s.zone()),
+                cycleObserver);
+    }
 
     private final @Nullable Store store;
     private final Clock clock;
@@ -265,14 +286,17 @@ public final class ReportScheduler {
                 latest = n;
                 n = cron.next(latest);
             }
+            TaskCycle cycle = cycle(s, latest.toInstant(), false, due.toInstant());
             if (s.holds()
                     && now.isBefore(latest.toInstant().plus(HOLD))
                     && (late(s) != null || qualityHold.test(s))) {
+                cycle.record("WAITING");
                 continue;
             }
             if (s.perRecipient()) {
                 if (stored().begin(s, previous, latest.toInstant())) {
                     begun.put(s.id(), latest.toInstant());
+                    cycle.members(s.members().size() * s.channels().size());
                 }
                 continue;
             }
@@ -283,7 +307,7 @@ public final class ReportScheduler {
             } else {
                 lastFired.put(s.id(), latest.toInstant());
             }
-            ran.add(run(s, latest.toInstant()));
+            ran.add(observed(s, latest.toInstant(), cycle));
         }
         if (store != null) {
             work(store.todo(clock.instant().minus(ABANDONED)), null);
@@ -305,9 +329,11 @@ public final class ReportScheduler {
         // stored times keep microseconds; members are looked up by this one
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         if (!s.perRecipient()) {
-            return run(s, now);
+            return observed(s, now, cycle(s, now, true, now));
         }
         stored().begin(s, null, now);
+        TaskCycle cycle = cycle(s, now, true, now);
+        cycle.members(s.members().size() * s.channels().size());
         work(s.members().stream().map(m -> new Todo(s.id(), now, m)).toList(), now.plus(MANUAL));
         return summary(s.id(), now);
     }
@@ -379,6 +405,13 @@ public final class ReportScheduler {
                             new RecipientRun(
                                     member, RecipientRun.State.FAILED, "生成或投递失败，请稍后重新运行", null));
         }
+    }
+
+    private Delivery observed(ReportSchedule schedule, Instant firedAt, TaskCycle cycle) {
+        cycle.record("RUNNING");
+        var result = cycle.during(() -> run(schedule, firedAt));
+        cycle.record(result.status().name());
+        return result;
     }
 
     private Delivery run(ReportSchedule s, Instant firedAt) {

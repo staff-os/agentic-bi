@@ -42,12 +42,15 @@ public class JdbcReportStore implements ReportScheduler.Store {
 
     @Override
     public void create(ReportSchedule s) {
-        jdbc.sql("INSERT INTO report_plan(id,payload,enabled,cursor_at) VALUES(?,?,?,?)")
+        jdbc.sql(
+                        "INSERT INTO report_plan(id,payload,enabled,cursor_at,diagnostic_tenant)"
+                                + " VALUES(?,?,?,?,?)")
                 .params(
                         s.id(),
                         json.writeValueAsString(s),
                         s.enabled(),
-                        Timestamp.from(s.createdAt()))
+                        Timestamp.from(s.createdAt()),
+                        s.owner().tenant())
                 .update();
     }
 

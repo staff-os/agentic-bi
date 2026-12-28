@@ -107,6 +107,9 @@ final class TableReasoner {
                             .strip()
                             .toUpperCase(Locale.ROOT)
                             .replaceAll("[ ,，]+", " ");
+            if (!RESPONSE.matcher(reply).matches() && !"X".equals(reply)) {
+                ModelCallTrace.note(ModelCallTrace.Result.INVALID);
+            }
             var outcome = bind(input, reply);
             if (outcome instanceof ParseOutcome.Understood answer) {
                 return Optional.of(validate(q, dataset, answer, queries, model, scope));

@@ -257,6 +257,28 @@ class ReconciliationApiTest extends IsolatedApiTestSupport {
                 .andExpect(jsonPath("$.counts.different").value(2))
                 .andExpect(jsonPath("$.counts.totalMatches").value(true));
         mvc.perform(as(get(RUN + run), ada)).andExpect(status().isNotFound());
+        // 管理员不能看到发起人的核对差异，亲自核对相同冻结批次后只展示本人的计数。
+        String health = "/api/v1/diagnostics/data-health";
+        mvc.perform(as(get(health), ada)).andExpect(jsonPath("$.balances").isEmpty());
+        String own = queue(ada, path, "march-health");
+        worker.dispatch();
+        long limit = System.nanoTime() + Duration.ofSeconds(25).toNanos();
+        while (System.nanoTime() < limit) {
+            if (body(as(get(RUN + own), ada)).contains("MISMATCH")) {
+                break;
+            }
+            Thread.sleep(80);
+        }
+        var digest =
+                mvc.perform(as(get(health), ada))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.balances[0].state").value("MISMATCH"))
+                        .andExpect(jsonPath("$.balances[0].different").value(2))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        assertThat(digest)
+                .doesNotContain("march-closed", "separate-ledger-3", "__TOTAL__", own, run);
         mvc.perform(json(post(RUN + run + "/cancel"), sam, q("{'expectedAttempt':1}")))
                 .andExpect(status().isConflict());
     }

@@ -6,6 +6,8 @@ interface Props {
   title?: string
   compact?: boolean
   resetKey?: string | number
+  failureAction?: ReactNode
+  onFailure?: () => void
   children: ReactNode
 }
 
@@ -22,6 +24,10 @@ export class ErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     return { error }
+  }
+
+  override componentDidCatch() {
+    this.props.onFailure?.()
   }
 
   override componentDidUpdate(prevProps: Props) {
@@ -51,6 +57,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <span>{title}</span>
           </div>
           <p className="m-0 text-xs text-muted">{message}</p>
+          {this.props.failureAction}
           <Button type="button" variant="secondary" size="sm" onPress={this.reset}>
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span>重试</span>

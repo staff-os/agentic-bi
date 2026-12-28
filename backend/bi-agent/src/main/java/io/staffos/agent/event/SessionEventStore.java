@@ -15,6 +15,12 @@ public interface SessionEventStore {
     /** 仅对真实的会话澄清与选择后回答登记效果。 */
     default void recordRecall(SessionEvent event, ParseOutcome.Recall recall) {}
 
+    /** 只有通过既有回放检查的选项才登记来源。 */
+    default void selectionFrom(SessionEvent source) {}
+
+    /** 当前轮次路由所用语义版本，不额外读取模型。 */
+    default void routedVersion(long version) {}
+
     default void recordSelection(SessionEvent user, SessionEvent answer, Turn.Choice choice) {}
 
     /** Events with {@code seq > afterSeq}, in order. */

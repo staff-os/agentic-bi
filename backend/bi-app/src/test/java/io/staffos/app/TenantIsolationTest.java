@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.staffos.app.store.SharedSemantics;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.semantic.model.SemanticModel;
@@ -24,6 +25,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.availability.AvailabilityChangeEvent;
+import org.springframework.boot.availability.ReadinessState;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -37,8 +41,12 @@ import tools.jackson.databind.node.ObjectNode;
 
 /** 两个租户的同名角色。一方发布的数据集、维度和指标，另一方（含管理员）在任何入口都看不到、查不到、改不了。 */
 @TestPropertySource(
-        properties =
-                "spring.datasource.url=jdbc:h2:mem:tenantIsolation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+        properties = {
+            "spring.datasource.url=jdbc:h2:mem:tenantIsolation;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
+            "bi.monitoring.token=test-only-collector-never-used-outside-this-test",
+            "bi.monitoring.token-file=",
+            "bi.monitoring.source="
+        })
 class TenantIsolationTest extends IsolatedApiTestSupport {
     private static final String DATASET = "iso_visits";
     private static final String METRIC = "iso_views";
@@ -47,6 +55,11 @@ class TenantIsolationTest extends IsolatedApiTestSupport {
             "{'version':'semq/v1','metrics':['iso_views'],'time':{'range':{'relative':'last_week'}}}";
     private static final List<String> SECRETS = List.of(DATASET, METRIC, NAME, "隔离流量");
 
+    private static final String COLLECTOR = "test-only-collector-never-used-outside-this-test";
+    private static final String SCRAPE = "/actuator/prometheus";
+
+    @Autowired ApplicationContext context;
+    @Autowired MeterRegistry meters;
     @Autowired JsonMapper mapper;
     @Autowired SharedSemantics semantics;
     @Autowired JdbcClient jdbc;
@@ -126,6 +139,109 @@ class TenantIsolationTest extends IsolatedApiTestSupport {
         String draft = withMetric(create(owner(), DATASET, "隔离流量"), METRIC, NAME);
         mvc.perform(json(put(path + "?version=0"), owner(), draft)).andExpect(status().isOk());
         mvc.perform(as(post(path + "/publish?version=1"), owner())).andExpect(status().isOk());
+    }
+
+    @Test
+    void onlyInternalCollectorCanScrape() throws Exception {
+        mvc.perform(get(SCRAPE)).andExpect(status().isUnauthorized());
+        for (String invalid :
+                List.of(
+                        token("alice"),
+                        token("ada"),
+                        owner(),
+                        outsiders().get("admin"),
+                        COLLECTOR + "x")) {
+            mvc.perform(as(get(SCRAPE), invalid)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(
+                        as(get(SCRAPE), COLLECTOR)
+                                .with(request -> {
+                                    request.setRemoteAddr("192.0.2.3");
+                                    return request;
+                                })
+                                .header("X-Forwarded-For", "127.0.0.1"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(as(get(SCRAPE), COLLECTOR).header("Authorization", "Bearer " + COLLECTOR))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(as(get("/api/v1/semantic/catalog"), COLLECTOR))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(
+                        as(get(SCRAPE), COLLECTOR)
+                                .with(request -> {
+                                    request.setRemoteAddr("::1");
+                                    return request;
+                                }))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void scrapeOmitsBothTenantsContentAndPhysicalIdentifiers() throws Exception {
+        for (String tenant : List.of("t1", "t2")) {
+            var user = sign(tenant, "monitoring-canary-" + tenant, List.of("admin"), 3);
+            mvc.perform(
+                            json(
+                                    post("/api/v1/sessions"),
+                                    user,
+                                    q("{'title':'private-title-" + tenant + "'}")))
+                    .andExpect(status().isOk());
+            meters.counter(
+                            "bi.scrape.guard",
+                            "tenant",
+                            tenant,
+                            "question",
+                            "private-title-" + tenant,
+                            "result",
+                            "ok")
+                    .increment();
+            meters.counter("http.client.requests", "client.name", "private-host-" + tenant)
+                    .increment();
+        }
+        mvc.perform(json(post("/api/v1/query"), owner(), q(QUERY))).andExpect(status().isOk());
+        meters.counter("hikaricp.synthetic", "pool", "ds-private-pool").increment();
+        meters.counter("disk.synthetic", "path", "private-directory").increment();
+        String scrape = body(as(get(SCRAPE), COLLECTOR));
+        assertThat(scrape)
+                .contains("bi_scrape_guard_total", "bi_query_seconds_count", "result=\"ok\"")
+                .doesNotContain(SECRETS)
+                .doesNotContain(
+                        "monitoring-canary-",
+                        "private-title-",
+                        "private-host-",
+                        "private-directory",
+                        "private-pool",
+                        "SecurityConfig$$Lambda",
+                        "tenant=",
+                        "dataSource=",
+                        "datasets=",
+                        "warehouse",
+                        "fingerprint=",
+                        "fct_traffic_di",
+                        COLLECTOR,
+                        secret);
+    }
+
+    @Test
+    void readinessStopsNewRequestsWithoutFailingLivenessOrMonitoring() throws Exception {
+        var requestToken = token("sam");
+        try {
+            AvailabilityChangeEvent.publish(context, ReadinessState.REFUSING_TRAFFIC);
+            mvc.perform(get("/actuator/health/readiness"))
+                    .andExpect(status().isServiceUnavailable());
+            mvc.perform(as(get("/api/v1/semantic/catalog"), requestToken))
+                    .andExpect(status().isServiceUnavailable());
+            mvc.perform(as(get(SCRAPE), COLLECTOR)).andExpect(status().isOk());
+            assertThat(body(get("/actuator/health/liveness")))
+                    .contains("\"UP\"")
+                    .doesNotContain("components", "details");
+            mvc.perform(get("/actuator/health")).andExpect(status().isServiceUnavailable());
+        } finally {
+            AvailabilityChangeEvent.publish(context, ReadinessState.ACCEPTING_TRAFFIC);
+        }
+        assertThat(body(get("/actuator/health")))
+                .contains("\"UP\"")
+                .doesNotContain("components", "details");
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/semantic/catalog"), requestToken)).andExpect(status().isOk());
     }
 
     private void hides(String who, MockHttpServletRequestBuilder request) throws Exception {

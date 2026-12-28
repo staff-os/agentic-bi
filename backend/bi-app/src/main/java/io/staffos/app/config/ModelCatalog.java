@@ -1,6 +1,11 @@
 package io.staffos.app.config;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.staffos.agent.nlq.LlmClient;
+import io.staffos.app.diagnostics.ModelMeter;
+import io.staffos.app.diagnostics.ModelMeter.Origin;
+import io.staffos.app.diagnostics.ModelMeter.Target;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Ids;
@@ -33,19 +38,70 @@ public class ModelCatalog {
     private final HostPolicy hosts;
     private final boolean environment;
     private final boolean fastQwen;
+    private final Counter usageDropped;
+    private final PlatformProperties.Llm deployment;
+    private ModelMeter meter;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void observe(ModelMeter meter) {
+        this.meter = meter;
+    }
+
+    Target target(String tenant, Settings settings, String id) {
+        if (ENV.equals(id)) {
+            return Target.of(
+                    tenant, Origin.DEPLOYMENT, ENV, deployment.baseUrl(), deployment.model());
+        }
+        Entry model = find(settings, id);
+        return Target.of(
+                tenant, Origin.TENANT, id + "-" + model.provider(), model.url(), model.model());
+    }
+
+    public record DiagnosticTarget(String name, Origin origin) {}
+
+    public java.util.Map<String, DiagnosticTarget> diagnosticTargets(Scope scope) {
+        admin(scope);
+        var settings = read(scope.tenant()).settings();
+        var out = new java.util.LinkedHashMap<String, DiagnosticTarget>();
+        for (var entry : settings.models()) {
+            out.put(
+                    target(scope.tenant(), settings, entry.id()).key(),
+                    new DiagnosticTarget(entry.name(), Origin.TENANT));
+        }
+        if (environment) {
+            out.put(
+                    target(scope.tenant(), settings, ENV).key(),
+                    new DiagnosticTarget("部署模型", Origin.DEPLOYMENT));
+        }
+        return out;
+    }
+
+    <T> T observe(
+            Target target,
+            ModelMeter.Purpose purpose,
+            boolean backup,
+            java.util.function.Supplier<T> action,
+            java.util.function.Predicate<T> fallback) {
+        return meter == null
+                ? action.get()
+                : meter.observe(target, purpose, backup, action, fallback);
+    }
 
     public ModelCatalog(
             JdbcClient db,
             JsonMapper json,
             DataSourceProperties data,
             PlatformProperties platform,
+            MeterRegistry registry,
             @org.springframework.beans.factory.annotation.Value("${BI_LLM_QWEN3_FAST:false}")
                     boolean fastQwen) {
+        usageDropped = registry.counter("bi.model.usage.dropped");
         this.fastQwen = fastQwen;
         this.db = db;
         this.json = json;
         cipher = new SecretCipher(data.secretKey());
         hosts = new HostPolicy(data.blockedHosts(), true);
+        deployment = platform.llm();
         environment = platform.llm() != null && platform.llm().enabled();
     }
 
@@ -341,7 +397,15 @@ public class ModelCatalog {
         var entry = prepare(read(scope.tenant()).settings(), id, draft);
         long start = System.nanoTime();
         try {
-            client(entry).complete("连通性测试，只回答 OK。", "OK");
+            var connection = client(entry);
+            if (meter == null) {
+                connection.complete("连通性测试，只回答 OK。", "OK");
+            } else {
+                meter.direct(
+                        Target.probe(scope.tenant(), Origin.CHAT_TEST),
+                        ModelMeter.Purpose.TEST,
+                        () -> connection.complete("连通性测试，只回答 OK。", "OK"));
+            }
             return (System.nanoTime() - start) / 1000000;
         } catch (BiException ex) {
             throw ex;
@@ -354,24 +418,49 @@ public class ModelCatalog {
         return (system, user) -> {
             long start = System.nanoTime();
             CompatibleLlmClient.Reply reply = null;
+            boolean denied = false;
             try {
                 reply = client(model).chat(system, user);
                 return reply.content();
+            } catch (io.staffos.agent.nlq.ModelCallTrace.Blocked denial) {
+                denied = true;
+                throw denial;
             } finally {
-                long tokens = reply == null ? -1 : reply.tokens();
-                db.sql(
-                                "UPDATE llm_usage SET"
-                                    + " calls=calls+1,failures=failures+?,elapsed_ms=elapsed_ms+?,tokens=tokens+?,reported=reported+?"
-                                    + " WHERE tenant=? AND model_id=?")
-                        .params(
-                                reply == null ? 1 : 0,
-                                (System.nanoTime() - start) / 1000000,
-                                Math.max(0, tokens),
-                                tokens < 0 ? 0 : 1,
-                                tenant,
-                                model.id())
-                        .update();
+                if (!denied) {
+                    recordUsage(tenant, model, reply, (System.nanoTime() - start) / 1000000);
+                }
             }
         };
+    }
+
+    /** 调用统计只用于使用情况展示。故障时单独计数，不能伪装成模型失败而触发重复调用。 */
+    private void recordUsage(
+            String tenant, Entry model, CompatibleLlmClient.@Nullable Reply reply, long elapsed) {
+        long tokens = reply == null ? -1 : reply.tokens();
+        try {
+            int updated =
+                    db.sql(
+                                    "UPDATE llm_usage SET"
+                                        + " calls=calls+1,failures=failures+?,elapsed_ms=elapsed_ms+?,tokens=tokens+?,reported=reported+?"
+                                        + " WHERE tenant=? AND model_id=?")
+                            .params(
+                                    reply == null ? 1 : 0,
+                                    elapsed,
+                                    Math.max(0, tokens),
+                                    tokens < 0 ? 0 : 1,
+                                    tenant,
+                                    model.id())
+                            .update();
+            if (updated == 1) {
+                return;
+            }
+        } catch (org.springframework.dao.DataAccessException ignored) {
+            // 不记录数据库原错、模型地址或租户。
+        }
+        try {
+            usageDropped.increment();
+        } catch (RuntimeException ignored) {
+            // 用量和采集器同时失效时仍保留实际模型结果。
+        }
     }
 }

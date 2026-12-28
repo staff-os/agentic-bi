@@ -62,7 +62,9 @@ class OperationsTest {
                         new ClassPathResource(
                                 "db/migration/V27__account_admin_and_login_attempts.sql"),
                         new ClassPathResource("db/migration/V28__datasource_upkeep.sql"),
-                        new ClassPathResource("db/migration/V31__report_recipient.sql"))
+                        new ClassPathResource("db/migration/V31__report_recipient.sql"),
+                        new ClassPathResource("db/migration/V58__operation_diagnostics.sql"),
+                        new ClassPathResource("db/migration/V62__task_delivery.sql"))
                 .execute(db);
         return JdbcClient.create(db);
     }
