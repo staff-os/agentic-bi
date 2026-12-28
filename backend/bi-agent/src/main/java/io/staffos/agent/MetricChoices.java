@@ -76,7 +76,7 @@ record MetricChoices(
                     c.question(), c.kind(), c.text(), options, false, c.recall(), c.reason());
         }
         return new Clarify(
-                "没有识别到「" + word + "」。请选择要改查的指标或问法。",
+                "没有识别到「" + word + "」。请选择要看的指标，确认后将按新口径查询。",
                 "replace",
                 message,
                 options,
