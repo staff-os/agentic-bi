@@ -1,0 +1,576 @@
+zh	UNKNOWN	别去算每亩的收成了
+zh	UNKNOWN	暂时不要拉取任何航班记录
+zh	UNKNOWN	这个请求就放着，先别跑
+zh	UNKNOWN	我没让你查上月保费
+zh	UNKNOWN	今天的值班简报不用做了
+zh	UNKNOWN	现在不允许读取账单
+zh	UNKNOWN	别给我排出勤率的名次
+zh	UNKNOWN	我还没同意，不能开始分析
+zh	UNKNOWN	暂缓查询各校录取人数
+zh	UNKNOWN	不必展示本周剩余座位
+zh	UNKNOWN	港口拥堵的原因先不深究
+zh	UNKNOWN	切勿生成对账月报
+zh	UNKNOWN	不用帮我汇总，数字也别取
+zh	UNKNOWN	严禁访问任何业务表
+zh	UNKNOWN	别再把产能数据调出来了
+zh	UNKNOWN	上次的查询作废
+zh	UNKNOWN	说到那几家……
+zh	UNKNOWN	等我补齐条件再说
+zh	UNKNOWN	暂时没想好要看哪项
+zh	UNKNOWN	嗯，可能是另一边吧
+zh	UNKNOWN	去年的那个什么来着
+zh	UNKNOWN	剩下的先空着
+zh	UNKNOWN	问题还没写完
+zh	UNKNOWN	要不就按那个吧
+en	UNKNOWN	Leave the figures alone for now.
+en	UNKNOWN	Don't pull the fleet logs yet
+en	UNKNOWN	No need to check how many vouchers expired.
+en	UNKNOWN	Hold off on ranking the branches
+en	UNKNOWN	Please refrain from querying the warehouse.
+en	UNKNOWN	I don't want a breakdown of claims.
+en	UNKNOWN	Cancel that quarterly write-up
+en	UNKNOWN	Under no circumstances should you read the meter data
+en	UNKNOWN	Wait for my go-ahead before doing any analysis.
+en	UNKNOWN	Skip the search for lost shipments.
+en	UNKNOWN	Don't try to explain the dip in ratings.
+en	UNKNOWN	Keep the report from running
+en	UNKNOWN	The request for a head count is withdrawn.
+en	UNKNOWN	No calculations or data retrieval, please.
+en	UNKNOWN	Stop looking into the outage.
+en	UNKNOWN	Leave today's revenue unqueried.
+en	UNKNOWN	That other one, I guess
+en	UNKNOWN	Something from the previous cycle...
+en	UNKNOWN	Just a second, still typing
+en	UNKNOWN	Whichever it was
+en	UNKNOWN	I'm missing part of the question
+en	UNKNOWN	Could be either of those
+en	UNKNOWN	Not enough to go on yet
+en	UNKNOWN	Scratch that last bit
+mixed	UNKNOWN	本月的 refunds 先不算
+mixed	UNKNOWN	Please don't pull 工单明细
+mixed	UNKNOWN	还没定，hold off on the report
+mixed	UNKNOWN	No lookup，这轮别查
+mixed	UNKNOWN	别碰 production data
+mixed	UNKNOWN	不准再跑那条 query
+mixed	UNKNOWN	Don't count 本季退票
+mixed	UNKNOWN	先停止对 churn 的归因
+mixed	UNKNOWN	现在不要展示 daily numbers
+mixed	UNKNOWN	这份日报 skip 掉
+mixed	UNKNOWN	Leave 库存 alone for now
+mixed	UNKNOWN	严禁 export 任何记录
+mixed	UNKNOWN	Cancel the 调度分析
+mixed	UNKNOWN	净值先别算，no execution
+mixed	UNKNOWN	不用了，don't fetch the totals
+mixed	UNKNOWN	不要继续调查 latency spike
+mixed	UNKNOWN	待定，maybe later
+mixed	UNKNOWN	上一版那个 thing
+mixed	UNKNOWN	还差几个 details
+mixed	UNKNOWN	Maybe 是这边吧
+mixed	UNKNOWN	我说的是 the other one
+mixed	UNKNOWN	那个值，uh，忘了
+mixed	UNKNOWN	Not ready，还没写完
+mixed	UNKNOWN	就先这样，pause 一下
+zh	METADATA	完课率是按人还是按课次算的？
+zh	METADATA	预订取消后还计入入住率吗
+zh	METADATA	空驶里程从哪一刻开始累计
+zh	METADATA	请解释下回款周期，先不查值
+zh	METADATA	进站和换乘在客运量里怎么区分
+zh	METADATA	单吨能耗的分母取哪个量
+zh	METADATA	缺陷密度用的是什么公式
+zh	METADATA	接通率有没有剔除主动挂断
+zh	METADATA	别给报表，告诉我何谓有效保单
+zh	METADATA	在途件数按哪个时间点认定
+zh	METADATA	这个「实收」含押金不
+zh	METADATA	我只关心巡检达标的判定标准
+zh	METADATA	月报中的活跃客户是怎么去重的
+zh	METADATA	逾期天数遇到节假日算不算
+zh	METADATA	想知道复购率的分子包括谁
+zh	METADATA	解释一下设备负载率的业务含义
+zh	METADATA	单次停车时长取整规则
+zh	METADATA	哪张底表提供合同生效日
+zh	METADATA	净投放和总投放区别在哪儿
+zh	METADATA	不查明细，讲讲坏账率的定义
+zh	METADATA	用电量这里标的是度还是兆瓦时
+zh	METADATA	一条出库记录代表一件还是一箱
+zh	METADATA	什么样的线索才叫转化成功
+zh	METADATA	入账金额用的是哪天的汇率
+en	METADATA	What qualifies as a completed ride?
+en	METADATA	Does net yield account for spoilage?
+en	METADATA	Which clock starts the response timer?
+en	METADATA	Is the renewal figure per member or per plan?
+en	METADATA	What's in the denominator for readmission rate?
+en	METADATA	Walk me through the definition of a billable hour.
+en	METADATA	No figures, just the logic for seat utilization.
+en	METADATA	How do you treat duplicates in visitor counts?
+en	METADATA	Where does the dispatch timestamp originate?
+en	METADATA	Clarify what we mean by a warm lead
+en	METADATA	Are taxes already factored into landed cost?
+en	METADATA	What does MTTR expand to here?
+en	METADATA	What's the distinction between scheduled and staffed hours?
+en	METADATA	Spell out the rules behind the on-time flag
+en	METADATA	Is throughput measured in bytes or packets?
+en	METADATA	Which date determines the cohort month?
+en	METADATA	Do free trials count toward active subscriptions?
+en	METADATA	What's the expression for weighted average rent?
+en	METADATA	Without running a report, explain a qualified booking
+en	METADATA	When is a parcel classified as missing?
+en	METADATA	How is the idle interval rounded?
+en	METADATA	Describe the scope of donated goods in this measure
+en	METADATA	Which exchange rate feeds the margin calculation?
+en	METADATA	What exactly is a unique stop on this dashboard?
+mixed	METADATA	这里的 ARR 包不包含一次性服务费
+mixed	METADATA	What counts as 有效签到？
+mixed	METADATA	DPU 的分子取什么
+mixed	METADATA	不跑 query，只说结案率口径
+mixed	METADATA	How is 损耗率 defined in this report?
+mixed	METADATA	fill rate 到底按行还是按件算
+mixed	METADATA	解释 pickup time 这个字段
+mixed	METADATA	哪张表是 net weight 的来源
+mixed	METADATA	gross 和 net 运费差在哪
+mixed	METADATA	Is 床位周转率 based on discharges?
+mixed	METADATA	ETA 指预计到站还是预计送达
+mixed	METADATA	不需要实际值，just define 首次响应
+mixed	METADATA	What unit is 排放强度 in?
+mixed	METADATA	怎么算 blended cost，有公式吗
+mixed	METADATA	复诊人数的 dedup key 是什么
+mixed	METADATA	Does 客单价 include delivery fees?
+mixed	METADATA	说明一下 retention 的窗口期
+mixed	METADATA	rejected 这种状态算不算不合格品
+mixed	METADATA	Tell me the business meaning of 履约率
+mixed	METADATA	每个 active user 怎么认定
+mixed	METADATA	按什么规则标记 late arrival
+mixed	METADATA	No numbers，解释净增量怎么来的
+mixed	METADATA	转运时效的 start time 取哪列
+mixed	METADATA	想确认 DAU 的统计时区
+zh	DISCOVERY	有跟冷链温度有关的表吗
+zh	DISCOVERY	找个衡量员工流失的指标
+zh	DISCOVERY	我这个账号能访问哪些库
+zh	DISCOVERY	列一下停车场数据集里能选的列
+zh	DISCOVERY	哪份数据能看各校选课情况
+zh	DISCOVERY	想先逛逛目录，不用取数
+zh	DISCOVERY	给几个适合看交付质量的指标名
+zh	DISCOVERY	目前接进来哪些业务系统的数据了
+zh	DISCOVERY	是否已有现成的设备故障率
+zh	DISCOVERY	筛出名称包含「巡检」的表
+zh	DISCOVERY	能用来分组的字段都列出来
+zh	DISCOVERY	票务主题下有哪些数据
+zh	DISCOVERY	找找能按班组看的能耗指标
+zh	DISCOVERY	我能看的报表有哪些
+zh	DISCOVERY	有没有覆盖夜班的考勤数据源
+zh	DISCOVERY	要看复诊，应当选哪个数据集
+zh	DISCOVERY	可查的业务范围说一下
+zh	DISCOVERY	库里有商品保质期这个字段么
+zh	DISCOVERY	只看维度列表，别拉明细
+zh	DISCOVERY	关于租赁有哪些现成看板
+zh	DISCOVERY	推荐能反映客服效率的口径
+zh	DISCOVERY	我想找记录进出站时间的表
+zh	DISCOVERY	种植这块有数据可问吗
+zh	DISCOVERY	显示已发布的费用类指标目录
+en	DISCOVERY	Point me to a table with watering schedules
+en	DISCOVERY	Do we track damaged baggage anywhere?
+en	DISCOVERY	I need the names of all visible data sources
+en	DISCOVERY	Which measures can I use to study fleet reliability?
+en	DISCOVERY	Is there a dashboard for cafeteria waste?
+en	DISCOVERY	Find me a dataset covering auction lots
+en	DISCOVERY	What can I slice attendance by?
+en	DISCOVERY	Any field for inspection date in the catalog?
+en	DISCOVERY	Show the schema's available columns, no rows
+en	DISCOVERY	Are there metrics on youth enrollment?
+en	DISCOVERY	Pick a source for studying call queues
+en	DISCOVERY	What published reports do I have access to?
+en	DISCOVERY	Browse indicators under service quality
+en	DISCOVERY	Where should I look for grant disbursement data?
+en	DISCOVERY	Is anything about loan renewals available to my role?
+en	DISCOVERY	Can you locate tables related to maintenance?
+en	DISCOVERY	What kinds of billing data are here?
+en	DISCOVERY	Give me a shortlist of measures for vendor risk
+en	DISCOVERY	Does our inventory model have a size dimension?
+en	DISCOVERY	Show just the names of queryable views
+en	DISCOVERY	Which datasets support a breakdown by vehicle class?
+en	DISCOVERY	I'd like to explore the marketing catalog
+en	DISCOVERY	Got any data on rescues?
+en	DISCOVERY	Find the KPI for tool wear
+mixed	DISCOVERY	哪个 dataset 有装卸记录
+mixed	DISCOVERY	Any tables for 房屋租约?
+mixed	DISCOVERY	帮找几个反映留存的 metrics
+mixed	DISCOVERY	我有 access 的数据源列一下
+mixed	DISCOVERY	No rows，只看 fields 列表
+mixed	DISCOVERY	有现成的 energy dashboard 吗
+mixed	DISCOVERY	Find a source for 维修记录
+mixed	DISCOVERY	查一查 catalog 里有哪些成本指标
+mixed	DISCOVERY	Which dimensions go with 救援次数?
+mixed	DISCOVERY	会员到期日有对应的 field 吗
+mixed	DISCOVERY	采购域下可用的 KPIs
+mixed	DISCOVERY	哪些 views 带质检结果
+mixed	DISCOVERY	Is there data on 航线取消?
+mixed	DISCOVERY	推荐一个适合监控 SLA 的数据集
+mixed	DISCOVERY	能查到 clicks 相关的表吗
+mixed	DISCOVERY	List the reports 我有权看的
+mixed	DISCOVERY	有没有按工地分组的 safety metrics
+mixed	DISCOVERY	退费分析该选哪个 data source
+mixed	DISCOVERY	Show me the 供水主题目录
+mixed	DISCOVERY	I need a metric for 设备可靠性
+mixed	DISCOVERY	找名字带 sensor 的列
+mixed	DISCOVERY	本账号能看哪些业务 domains
+mixed	DISCOVERY	Which tables cover 周末排班?
+mixed	DISCOVERY	只想知道有没有 conversion rate 这个指标
+zh	HELP	能不能手把手教我做一次同比
+zh	HELP	提示词怎么写才容易识别
+zh	HELP	想把结果存成文件该点哪里
+zh	HELP	能用自然语言直接提问吗
+zh	HELP	教我从周报切到月报
+zh	HELP	这个工具适合做什么
+zh	HELP	想学如何分析延迟原因
+zh	HELP	零基础第一次进来，有操作演示吗
+zh	HELP	如何让以后每天都收到一份简报
+zh	HELP	给两个按城市分组的问法
+zh	HELP	图表颜色能改吗
+zh	HELP	别真的执行，示范一下怎样查保费
+zh	HELP	看板里怎么加筛选器
+zh	HELP	能介绍下主要功能和限制吗
+zh	HELP	我要去哪里设置日期范围
+zh	HELP	刚才的问题写错了，能改了再问吗
+zh	HELP	数据源连接不上该怎么排查
+zh	HELP	详细讲讲上传表格的步骤
+zh	HELP	你能处理英文提问么
+zh	HELP	新建指标的入口在哪
+zh	HELP	我不会看这类图，能教一下吗
+zh	HELP	这里支持多轮追问不
+zh	HELP	怎么操作才能按降序排
+zh	HELP	周报要怎样分享给同事
+en	HELP	Show me the ropes
+en	HELP	Can this tool handle follow-up questions?
+en	HELP	How would I ask for year-over-year growth?
+en	HELP	Teach me to create a calculated field
+en	HELP	Where do I click to save the results?
+en	HELP	Could you demonstrate a drill-down without using real data?
+en	HELP	What are the limits of this assistant?
+en	HELP	Guide me through importing a spreadsheet
+en	HELP	Is there a way to switch from a table to a chart?
+en	HELP	I need tips for phrasing a request
+en	HELP	Can the app schedule recurring reports?
+en	HELP	How do I get back to an earlier conversation?
+en	HELP	Offer a few examples of things I could ask
+en	HELP	I'm new here, what should I try first?
+en	HELP	Where are notification settings?
+en	HELP	Does this support multiple languages?
+en	HELP	What's the procedure for connecting a source?
+en	HELP	Explain the steps to run a variance analysis
+en	HELP	I'd like to learn how to filter out weekends
+en	HELP	How can I tell if my query finished?
+en	HELP	What sorts of tasks are you designed for?
+en	HELP	Could I share a dashboard with another team?
+en	HELP	How do I undo a selection?
+en	HELP	No execution, just show me how to request a count
+mixed	HELP	这个 app 具体能干啥
+mixed	HELP	How do I 修改上一次的提问？
+mixed	HELP	教教我 dashboard 怎么配色
+mixed	HELP	能给几个 prompt 示范吗
+mixed	HELP	哪里可以设置 weekly email
+mixed	HELP	Does it support 语音输入？
+mixed	HELP	新手想学做 cohort analysis
+mixed	HELP	如何把数据导成 CSV
+mixed	HELP	Show me how to 按月筛选
+mixed	HELP	我能在这用 English 提问吗
+mixed	HELP	报告生成失败怎么 debug
+mixed	HELP	Can you walk me through 创建数据集?
+mixed	HELP	介绍下 BI 的使用场景
+mixed	HELP	如何在 chart 和明细之间切换
+mixed	HELP	别真的查，give me a sample query
+mixed	HELP	能教一下怎么设 alert 吗
+mixed	HELP	What can this 助手 do for beginners?
+mixed	HELP	想问同比，how should I phrase it
+mixed	HELP	哪里打开 help center
+mixed	HELP	可以直接 import 表格吗
+mixed	HELP	按日期排序的操作步骤 please
+mixed	HELP	下载当前结果该点哪个 button？
+mixed	HELP	这边能 schedule 自动推送么
+mixed	HELP	演示一下如何分析 churn，不要取数
+zh	CHAT	早呀，今天也请多关照
+zh	CHAT	总算见到你啦
+zh	CHAT	有人在不
+zh	CHAT	辛苦辛苦，喝杯茶吧
+zh	CHAT	好哒，明白了
+zh	CHAT	你平常都几点睡
+zh	CHAT	周末愉快呀
+zh	CHAT	哇，这回答挺有意思
+zh	CHAT	给我猜个谜语玩
+zh	CHAT	来打个招呼
+zh	CHAT	你有昵称吗
+zh	CHAT	多亏有你，省了不少事
+zh	CHAT	我先走喽
+zh	CHAT	中午吃点啥好呢
+zh	CHAT	行，谢啦
+zh	CHAT	今天心情真不错
+zh	CHAT	最近忙不忙
+zh	CHAT	无聊了陪我说会儿话
+zh	CHAT	真没想到你还挺幽默
+zh	CHAT	回见，祝顺利
+zh	CHAT	你更喜欢海边还是山里
+zh	CHAT	来一段绕口令
+zh	CHAT	你好，交个朋友吧
+zh	CHAT	这个回答我很满意
+en	CHAT	Morning, sunshine!
+en	CHAT	Anyone home?
+en	CHAT	You're a lifesaver
+en	CHAT	Time for a coffee break
+en	CHAT	What should I call you?
+en	CHAT	That's exactly what I meant, thanks
+en	CHAT	Happy Friday!
+en	CHAT	How's everything on your end?
+en	CHAT	Fancy a quick chat?
+en	CHAT	Got a good riddle for me?
+en	CHAT	You have a way with words
+en	CHAT	Until next time
+en	CHAT	I appreciate the effort
+en	CHAT	Did you sleep well?
+en	CHAT	Tell me a two-line story
+en	CHAT	Just popping in to say hi
+en	CHAT	Well done on that last answer
+en	CHAT	Are you a person or a bot?
+en	CHAT	It's been a long day
+en	CHAT	So long, take care
+en	CHAT	That made me laugh
+en	CHAT	How about a fun fact?
+en	CHAT	I'm back from lunch
+en	CHAT	Nice to meet my new assistant
+mixed	CHAT	早啊，ready for another day?
+mixed	CHAT	这也太快了，thanks a ton
+mixed	CHAT	Hi，有人在嘛
+mixed	CHAT	又见面啦 my friend
+mixed	CHAT	Good night，早点休息
+mixed	CHAT	今天真是 a good day
+mixed	CHAT	先下线了，see you tomorrow
+mixed	CHAT	Well done，正是我想要的
+mixed	CHAT	小助手，how are things?
+mixed	CHAT	哈哈，nice one
+mixed	CHAT	你也喜欢 coffee 吗
+mixed	CHAT	Can we 随便聊聊？
+mixed	CHAT	真贴心，thank you
+mixed	CHAT	Guess what，我回来了
+mixed	CHAT	周五啦，happy weekend
+mixed	CHAT	有没有好玩的 joke
+mixed	CHAT	Hey，吃午饭了吗
+mixed	CHAT	懂啦，got it
+mixed	CHAT	你真是个 genius
+mixed	CHAT	Good morning，昨晚睡得好吗
+mixed	CHAT	Bye，辛苦了一天
+mixed	CHAT	要怎么称呼你呀 bot
+mixed	CHAT	Long time no see，最近咋样
+mixed	CHAT	完美，you made my day
+zh	QUERY	今天有几架飞机延误超过两小时
+zh	QUERY	昨天各班次分别装了几吨货
+zh	QUERY	把本季续保率和去年同期摆在一起
+zh	QUERY	别写总结，直接给上月实收总额
+zh	QUERY	求近七天每辆车的平均空驶里程
+zh	QUERY	先讲退货率口径，再给今年的值
+zh	QUERY	哪个车间本周不良品最多
+zh	QUERY	上个季度新增学员里有多少人已完课
+zh	QUERY	看下冰场预约量的日趋势
+zh	QUERY	有几个站点的能耗比上周低
+zh	QUERY	客诉处理时长中位数是多少
+zh	QUERY	给我排出利用率最低的五个车位
+zh	QUERY	查查本月尚未结案的工单
+zh	QUERY	按船舶类别统计进港艘次
+zh	QUERY	上周实际采收量占计划几成
+zh	QUERY	不问原因，只看客流跌了多少
+zh	QUERY	帮对比下南北两区今年租金
+zh	QUERY	去掉体验课之后还有多少报名
+zh	QUERY	月报一共发了几次
+zh	QUERY	巡检漏项按周画个图
+zh	QUERY	给出去年每所学校的图书借阅明细
+zh	QUERY	库存小于安全线的商品有哪些
+zh	QUERY	本周线上支付笔数环比
+zh	QUERY	统计每种票别的退票金额
+en	QUERY	How many classes ran below capacity in April?
+en	QUERY	Pull the last twelve weeks of generator output
+en	QUERY	Which three hubs processed the fewest returns?
+en	QUERY	What's our current backlog in hours?
+en	QUERY	Compare winter and summer cancellation rates
+en	QUERY	Show the median wait by service desk
+en	QUERY	No commentary, just the total fuel bill for May
+en	QUERY	Break out late arrivals by carrier
+en	QUERY	Did our renewal rate go up this week?
+en	QUERY	Rank the sites by average daily water use
+en	QUERY	Plot weekly admissions since January
+en	QUERY	Find all claims still open after thirty days
+en	QUERY	What fraction of visits were virtual yesterday?
+en	QUERY	Count unique devices, excluding test units
+en	QUERY	How far short of target were bookings last quarter?
+en	QUERY	Give me the actuals along with the definition of churn
+en	QUERY	I'd like a table of this month's repair costs
+en	QUERY	How often did the night shift miss a check?
+en	QUERY	List the dates when rainfall exceeded ten millimeters
+en	QUERY	I need totals for both grants and donations
+en	QUERY	Get average trip length on weekdays only
+en	QUERY	No report needed, how many spots are left?
+en	QUERY	Which branch had the biggest drop in footfall?
+en	QUERY	Yesterday's peak load, please
+mixed	QUERY	今天每个站点的 kWh 是多少
+mixed	QUERY	Count 一季度撤销的申请
+mixed	QUERY	上周新用户的 retention rate 有多高
+mixed	QUERY	Compare 周末和平日的开台数
+mixed	QUERY	按车型汇总 mileage，别写报告
+mixed	QUERY	把本季 net profit 画成周趋势
+mixed	QUERY	Which 仓库 had the most returns?
+mixed	QUERY	近三个月平均 lead time
+mixed	QUERY	给我看 top 10 票房最高的影院
+mixed	QUERY	Show 未付款的预约明细
+mixed	QUERY	多少辆车超过了 speed limit
+mixed	QUERY	别分析原因，just tell me the gap 本月差多少
+mixed	QUERY	排除 internal accounts 后有几人登录
+mixed	QUERY	先解释 GMV 再算六月总额
+mixed	QUERY	Average 等候时间 by clinic
+mixed	QUERY	今年成交里 online 占比多大
+mixed	QUERY	List 本周的 failed jobs
+mixed	QUERY	按年级算一下 attendance
+mixed	QUERY	七月和八月的 cost per seat 比一比
+mixed	QUERY	How many 退换货 last Friday?
+mixed	QUERY	各渠道的 CTR 环比涨幅
+mixed	QUERY	哪个 shift 产量垫底
+mixed	QUERY	Plot 近半年在岗人数
+mixed	QUERY	帮我查下今日 SLA 达标率
+zh	REPORT	给晨会准备一页昨晚的调度简报
+zh	REPORT	请把上季度的展馆运营情况写成总结
+zh	REPORT	生成本周交付报告，带上延期清单
+zh	REPORT	我想要这个月的能源消耗月报
+zh	REPORT	做份昨天的值班日报吧
+zh	REPORT	按项目出一套半年度进度报告
+zh	REPORT	给管理层写个年终回顾
+zh	REPORT	别发邮件，在这里生成质检周报就行
+zh	REPORT	麻烦整理下本期招生简讯
+zh	REPORT	帮我起草客服中心的月度汇报材料
+zh	REPORT	就库存周转写份专题报告
+zh	REPORT	请把刚才这些结果汇编成简报
+zh	REPORT	门诊量周报来一份
+zh	REPORT	需要一份适合例会用的采购月度小结
+zh	REPORT	写一篇本季航线经营分析报告
+zh	REPORT	出个上半年的巡检情况通报
+zh	REPORT	生成含各校出勤数据的周度简报
+zh	REPORT	把最近七天的故障做成报告
+zh	REPORT	帮忙总结一下全年的培训成果
+zh	REPORT	拟一份月末对账报告
+zh	REPORT	我要本周的运营摘要，控制在一页
+zh	REPORT	整理成本月董事会要看的业绩报告
+zh	REPORT	请给我写周五的收盘快报
+zh	REPORT	编一份上季度场地使用情况汇报
+en	REPORT	Put together a one-page recap of the night shift
+en	REPORT	Turn those findings into a report for the board
+en	REPORT	I'd like a weekly bulletin on route performance
+en	REPORT	Draft our end-of-year review of grant activity
+en	REPORT	Prepare a daily dispatch brief with outstanding issues
+en	REPORT	Write up this month's safety checks for management
+en	REPORT	Give me a printable report on loan defaults
+en	REPORT	Make a quarter-end summary for the trustees
+en	REPORT	Compile the weekly fleet digest but don't email it
+en	REPORT	Produce a staffing report covering the last six months
+en	REPORT	Let's have a short morning brief on yesterday's outages
+en	REPORT	Create this year's admissions report with charts
+en	REPORT	Summarize the past fortnight for the operations meeting
+en	REPORT	Can you put the inventory figures into a formal report?
+en	REPORT	Deliver a monthly scorecard on energy use
+en	REPORT	Draw up a midseason performance review
+en	REPORT	I need a daily briefing for the station leads
+en	REPORT	Write a short report comparing this quarter's suppliers
+en	REPORT	Please assemble a weekly round-up of support activity
+en	REPORT	Package the latest inspection results as a briefing note
+en	REPORT	Send over a summary report for the prior fiscal year
+en	REPORT	Make me an executive overview of June's collections
+en	REPORT	Prepare our regular Monday status update on projects
+en	REPORT	Draft a report documenting the decline in donations
+mixed	REPORT	出一份给 CEO 看的月度复盘报告
+mixed	REPORT	Prepare a briefing on 本周交货情况
+mixed	REPORT	把本季的 attendance 整理成汇报材料
+mixed	REPORT	给周会写个 executive summary
+mixed	REPORT	Create a daily digest of 设备告警
+mixed	REPORT	要上个月的运营 review 报告
+mixed	REPORT	本周 help desk 的服务简报来一个
+mixed	REPORT	生成一页 last quarter 的业绩总结
+mixed	REPORT	Write up 年度培训情况 as a report
+mixed	REPORT	做个 weekly recap，重点放在续费
+mixed	REPORT	整理一份半年度 risk report
+mixed	REPORT	请用英文写巡检日报，keep it short
+mixed	REPORT	Turn 这些数字 into a board report
+mixed	REPORT	每月物流成本的 summary 帮我写一下
+mixed	REPORT	帮写个工厂的 morning brief
+mixed	REPORT	请出 Q2 能效报告
+mixed	REPORT	Draft 本月招生成果简讯
+mixed	REPORT	我需要今天的 incident 通报稿
+mixed	REPORT	不用发邮件，生成 weekly review 就好
+mixed	REPORT	Compile a report on 各班组产量
+mixed	REPORT	把今年的会员增长写成 annual review
+mixed	REPORT	帮我做份 uptime 周度汇报
+mixed	REPORT	Give me a one-page digest of 采购进度
+mixed	REPORT	写一份分析报告解释 churn 的变化
+zh	ANALYSIS	是什么把每吨运输成本推高了
+zh	ANALYSIS	这两周退课的人怎么突然多起来了
+zh	ANALYSIS	拆解一下净利润下滑的主要来源
+zh	ANALYSIS	帮我追查周末耗电异常的缘由
+zh	ANALYSIS	本月没完成交付目标，问题出在哪
+zh	ANALYSIS	哪些渠道拖累了整体续费率
+zh	ANALYSIS	设备故障频发跟什么有关
+zh	ANALYSIS	看看到港量反弹主要靠哪几条航线
+zh	ANALYSIS	别只列数字，解释一下取消率为何上扬
+zh	ANALYSIS	周一排队这么久是怎么回事
+zh	ANALYSIS	究竟是什么在拉低客单价
+zh	ANALYSIS	本季收入增量里各片区贡献如何
+zh	ANALYSIS	帮忙排查夜间流量突增
+zh	ANALYSIS	空床率居高不下，分析下成因
+zh	ANALYSIS	今年比去年少产那么多，差在哪儿
+zh	ANALYSIS	最近读者流失能归因到闭馆吗
+zh	ANALYSIS	谁带动了这波预订增长
+zh	ANALYSIS	深入分析返修率波动的影响因素
+zh	ANALYSIS	投诉量猛增是新开的网点造成的吗
+zh	ANALYSIS	我想弄明白回款变慢的原因
+zh	ANALYSIS	为何西区出勤改善幅度更大
+zh	ANALYSIS	不出月报，先查清毛利下跌的根源
+zh	ANALYSIS	把能耗超预算的原因分项说说
+zh	ANALYSIS	诊断下过去三天的延迟高峰
+en	ANALYSIS	What's making patients wait longer?
+en	ANALYSIS	Trace the shortfall in deliveries back to its drivers
+en	ANALYSIS	Could the new schedule explain the drop in attendance?
+en	ANALYSIS	Which teams account for most of the productivity gain?
+en	ANALYSIS	How come so many guests canceled over the weekend?
+en	ANALYSIS	I want to understand the sudden dip in renewals
+en	ANALYSIS	Investigate what's pushing service costs above budget
+en	ANALYSIS	Why are pumps failing more often at night?
+en	ANALYSIS	Unpack the factors behind the harvest rebound
+en	ANALYSIS	Where is the deterioration in response time coming from?
+en	ANALYSIS	Help me pinpoint the source of this shipping delay
+en	ANALYSIS	Was lower output driven by staffing or downtime?
+en	ANALYSIS	What led to that unusual burst of registrations?
+en	ANALYSIS	Explain the widening gap between our two depots
+en	ANALYSIS	Figure out why the new sites are underperforming
+en	ANALYSIS	Don't just chart churn, tell me why it jumped
+en	ANALYSIS	How much of the sales lift came from new products?
+en	ANALYSIS	Look into the recurring spikes in power demand
+en	ANALYSIS	Break down the drivers of missed appointments
+en	ANALYSIS	What's holding back loan recovery?
+en	ANALYSIS	Account for this quarter's unexpected rent increase
+en	ANALYSIS	Why did repairs take twice as long on Fridays?
+en	ANALYSIS	Diagnose the recent slump in ticket sales
+en	ANALYSIS	Which routes contributed most to the fuel overrun?
+mixed	ANALYSIS	是什么导致 bounce rate 变高的
+mixed	ANALYSIS	Why are 退件量 and 投诉量 both rising?
+mixed	ANALYSIS	查一下本周 yield 下滑的根因
+mixed	ANALYSIS	Explain the surge in 夜间订单
+mixed	ANALYSIS	哪条航线拖累了 on-time performance
+mixed	ANALYSIS	这次 spike 跟促销有关吗，分析一下
+mixed	ANALYSIS	Find out why 结算速度变慢了
+mixed	ANALYSIS	把入住率下跌的 drivers 拆开讲
+mixed	ANALYSIS	What caused 设备停机时间 to double?
+mixed	ANALYSIS	诊断一下最近的 latency 异常
+mixed	ANALYSIS	不做 report，先看看为什么缺勤增加
+mixed	ANALYSIS	What's behind the drop in 招生人数?
+mixed	ANALYSIS	哪些因素推高了每单 cost
+mixed	ANALYSIS	Investigate the shortfall in 发电量
+mixed	ANALYSIS	为什么 active accounts 一直在流失
+mixed	ANALYSIS	找一下退款暴增的 root cause
+mixed	ANALYSIS	How come 周末排队特别久？
+mixed	ANALYSIS	做个 attribution，看下利润被谁拉低了
+mixed	ANALYSIS	Why did 维修费用 go over budget?
+mixed	ANALYSIS	分析这次 churn 反弹的来源
+mixed	ANALYSIS	Which teams contributed most to 产量提升?
+mixed	ANALYSIS	解释一下最近广告 CTR 怎么掉下来的
+mixed	ANALYSIS	这个季度回款 gap 是什么造成的
+mixed	ANALYSIS	Trace the causes of 物流延误

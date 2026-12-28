@@ -17,6 +17,12 @@
 | --- | --- |
 | [对话式问数工作台](conversation-workspace.md) | 双栏研报工作台、连续归因交互、逐层定位、报告下载与常用问题 |
 | [问数对话分流](dialogue-routing.md) | 寒暄/帮助/元数据咨询与取数意图分流、目录卡片、会话事件序号合并 |
+| [多语言意图识别、业务槽位抽取与统一语义 IR](multilingual-nlu-ir.md) | [阶段 0、1 规则对照](multilingual-nlu-baseline.md)与[阶段 2 意图分类](multilingual-intent.md)，覆盖原句证据、本地模型、影子比较及禁止取数检查 |
+| [阶段 2.1 多语言意图独立对照](multilingual-intent-21.md) | 原 Java 分类器、multilingual-e5-small 和 XLM-RoBERTa 的冻结、微调与对照训练，按语言核对 F1、拒判与回退 |
+| [阶段 2.2 E5 混合语言与意图歧义](multilingual-intent-22.md) | 两轮 GPU 训练、两套独立盲题和同题复验，单列高分误判、建议覆盖率及业务动作风险 |
+| [魔搭模型与跨行业问数](multilingual-modelscope.md) | E5-base 微调、Qwen3-Embedding 分类和 Gretel 训练样本对照，分开记录新盲题与历史复测 |
+| [E5-base 中文保持与跨行业验证](e5-base-transfer.md) | 六个保留行业首测、四批历史题复验、置信度校准及错误动作接纳 |
+| [E5-base 知识蒸馏与回退复核](e5-base-distillation.md) | 单模型蒸馏、两轮跨行业盲测、五批历史逐题对照、建议覆盖率与单条计时 |
 | [多轮问数](multi-turn-qa.md) | 追问上下文（`QuestionFrame`）、澄清选项、理解修正、两指标比例、按变化排序、收藏与反馈 |
 | [单表问数与实体消歧](single-table-qa.md) | 单表明细查询、列注释与计量词理解、实体名称查找与消歧、限定数据集评测 |
 | [陌生业务库问数](unfamiliar-business.md) | 零样本接入陌生库、自动选数据集（`DatasetPicker` / 影子模式）、关联推荐与冻结留出集 |

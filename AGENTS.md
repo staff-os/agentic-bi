@@ -103,6 +103,20 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 修改问数解析、澄清、候选召回或模型提示词时，运行 ConditionsTest、CalculationsTest、RatioTest、UnsupportedConditionsTest、TabularQuestionTest 和 QuestionEvaluationTest，对比 `backend/bi-app/target/question-eval/rules.md` 的正确率和错误执行率。统一回归集共 428 题。按变化排名、两个指标的变化条件和后 N% 另跑 ChangeRankTest 和 `@change-rank`。两个指标相除时另跑 `@question-ratio`，已发布的同公式指标优先于临时计算。修改计量词、指标绑定或模型补全时，核对 92 道专项题中 60 道澄清和 32 道正常问法，并回归 `@metric-requirements`。模型补全另用固定回复检查无关指标、分组与筛选。题集按业务含义标注，不得为了通过测试改动期望，规则见 [问数评测集](./docs/design/question-evaluation.md) 与 [单表问数](./docs/design/single-table-qa.md)。
 
+修改多语言规则证据或语义 IR 时，回归 QuestionRouteBaselineTest、PlanVerifierTest、QuestionEvaluationTest，分别检查默认路径和 `-Dbi.eval.nlu=true` 的离线报告。按[基线和规则 IR 对照](docs/design/multilingual-nlu-baseline.md)比较逐题摘要，禁止以候选查询反推原文要求。独立验收题和逐题成绩保留在仓库外。
+
+修改[多语言意图分流](docs/design/multilingual-intent.md)时另跑 IntentPilotTest、LocalIntentModelTest、NluConfigurationTest、DialogueTest、ProjectionTurnTest、ChoiceReplayTest、AgentApiTest、@dialogue、@models 与 @question-conflict。分别核对关闭、影子和隔离建议模式。不要用分类标签授权执行，影子任务不得读业务行或写会话。训练语料、开发校准和独立验收必须分开。不要提交权重、验收问句或逐题成绩。
+
+修改 [阶段 2.1 离线实验](docs/design/multilingual-intent-21.md)时执行 `python -B -m unittest discover -s scripts/nlu/experiments`。预先锁定候选，封存预测后再联表评分。拒判保留在宏 F1 分母，独立首测和去重后的历史复测分开报告。
+
+修改[阶段 2.2 E5 实验](docs/design/multilingual-intent-22.md)时另跑 `python -B -m unittest discover -s scripts/nlu/e5`。按[运行说明](scripts/nlu/e5/README.md)核对训练包摘要、跨设备开发集一致性、两次预测的共同分母、高分误判和固定覆盖率。拒判不算作正确，零接纳不能作为零风险的证明。
+
+修改[魔搭迁移实验](docs/design/multilingual-modelscope.md)时运行 `python -B -m unittest discover -s scripts/nlu/modelscope`，按[复现说明](scripts/nlu/modelscope/README.md)核对快照摘要和开发集表示。外部数据只读许可范围内的训练分片，禁止执行来源 SQL。按同一题号集合对照加入公开语料前后结果，开发集预选和事后分析分开记录。
+
+修改 [E5-base 中文保持与跨行业实验](docs/design/e5-base-transfer.md)时运行 `python -B -m unittest discover -s scripts/nlu/transfer`。按[实验说明](scripts/nlu/transfer/README.md)先封存所有批次预测，再关联金标。复核每批语言、行业、动作和非动作覆盖，防止重复归一化造成全部拒判。历史题不得用于蒸馏、采样或校准。
+
+修改 [E5-base 蒸馏](docs/design/e5-base-distillation.md)时另跑 `python -B -m unittest discover -s scripts/nlu/distill` 和 `python -B -m unittest discover -s scripts/nlu/distill/tools`。按[复验步骤](scripts/nlu/distill/README.md)分开记录预选首测、追加复核和独立新题。核对原始高分错误、接纳错误、覆盖率和历史逐题回退。复核不得改写首选或重新接纳拒判。计时须在相同输入上轮换顺序，核对单条与批量结果。
+
 修改临时计算（ProjectedMeasure、SpokenCalculations）时回归 ProjectedMeasureTest、SpokenQueryTest、QueryExecutionTest、TimeResolverTest 和 CompilerSnapshotTest，核实空值、有效分母、条件聚合、行权限和缓存隔离。
 
 修改口语首问（SpokenQuery、SpokenMetrics）时另跑 SpokenQueryTest、DatasetChoiceTest、DatasetChoiceApiTest、PinnedDatasetTest 与 @dataset-choice。核对未识别条件、并列要求、来源和分组歧义、空值以及用户可见取值。固定题集保持不变，分别记录开关两侧的错误执行和原正确题回退。

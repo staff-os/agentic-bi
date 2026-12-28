@@ -9,9 +9,12 @@ import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
+import io.staffos.agent.route.IntentPilot;
+import io.staffos.agent.route.IntentPolicy;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
+import io.staffos.semantic.model.Enums.VerifiedQueryStatus;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
@@ -189,6 +192,62 @@ record Dialogue(
             said.put("datasets", limited);
         }
         return events.append(sessionId, EventType.USER_MESSAGE, said);
+    }
+
+    /** 先验选项由调用方处理。明确拒绝取数的轮次必须在目标和投影入口前结束。 */
+    @Nullable Result dispatch(
+            SessionEvent user,
+            String text,
+            Scope scope,
+            Ask how,
+            boolean preview,
+            AgentService.GoalResponder goals,
+            Answers answers,
+            @Nullable IntentPilot pilot) {
+        String sid = user.sessionId();
+        boolean eligible = pilot != null && pilot.enabled(scope.tenant());
+        if (eligible) {
+            var reply =
+                    pilot.suggest(text, router, () -> verified(text, scope), how.choice() != null);
+            if (reply != null) {
+                localReply(sid, text, scope, how, reply);
+                return null;
+            }
+        }
+        if (!preview
+                && how.choice() == null
+                && goals.answer(sid, text, scope, how.datasets(), events)) {
+            return null;
+        }
+        if (!preview
+                && new ProjectionTurn(events, queries, semantics, answers)
+                        .handle(user, text, scope, how)) {
+            return null;
+        }
+        var result = handle(sid, text, scope, how);
+        if (eligible && !preview && how.choice() == null) {
+            pilot.shadow(text, result.intent());
+        }
+        return result;
+    }
+
+    private boolean verified(String text, Scope scope) {
+        return semantics.current(scope).verifiedQueries(scope.tenant()).stream()
+                .anyMatch(v ->
+                        v.status() == VerifiedQueryStatus.ACTIVE
+                                && v.question().equalsIgnoreCase(text.strip()));
+    }
+
+    private void localReply(
+            String sid, String text, Scope scope, Ask how, IntentPolicy.Reply response) {
+        var model = semantics.current(scope);
+        var limited = DatasetLimits.limitTo(model, how.datasets());
+        var reply = new ConversationCatalog(limited, scope).local(response, text);
+        reply.put("catalogVersion", String.valueOf(model.version()));
+        reply.put("visibility", scope.permissionFingerprint());
+        events.append(sid, EventType.INTENT, Map.of("intent", response.intent().name()));
+        events.append(sid, EventType.DIALOGUE, reply);
+        events.append(sid, EventType.TURN_DONE, Map.of());
     }
 
     Result handle(String sid, String text, Scope scope, Ask how) {

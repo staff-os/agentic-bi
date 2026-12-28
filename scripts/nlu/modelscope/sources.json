@@ -1,0 +1,83 @@
+{
+  "intfloat/multilingual-e5-base": {
+    "README.md": {
+      "sha256": "9d129cb0b912b55c7b5378f976a9c35ae4796c80466b659ad63930d8ca090fca",
+      "size": 179345,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "config.json": {
+      "sha256": "9dab198f24c8c0879e481cf7822005d5ecbceedbacb390ffafa594e28d31bac4",
+      "size": 694,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "model.safetensors": {
+      "sha256": "a18a44fad1d0b46ded15928144138cff1135d5cc8233bdd90be5f18822de09a7",
+      "size": 1112201288,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "sentencepiece.bpe.model": {
+      "sha256": "cfc8146abe2a0488e9e2a0c56de7952f7c11ab059eca145a0a727afce0db2865",
+      "size": 5069051,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "special_tokens_map.json": {
+      "sha256": "06e405a36dfe4b9604f484f6a1e619af1a7f7d09e34a8555eb0b77b66318067f",
+      "size": 280,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "tokenizer.json": {
+      "sha256": "62c24cdc13d4c9952d63718d6c9fa4c287974249e16b7ade6d5a85e7bbb75626",
+      "size": 17082660,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    },
+    "tokenizer_config.json": {
+      "sha256": "efb5c0d09722e5fe59a462cd2a9976ee216d55b037597d997cd3fe833216da15",
+      "size": 418,
+      "revision": "088d3774ae9b57546b720e2062eecbc85c84a02b"
+    }
+  },
+  "Qwen/Qwen3-Embedding-0.6B": {
+    "README.md": {
+      "sha256": "c34d9b7e5a267ad3fdd13227a253686bc90844ff4744a2a6a86c7c905e3d06f3",
+      "size": 17237,
+      "revision": "dd3e37eb506b3addbd930037796e25d349ae9010"
+    },
+    "config.json": {
+      "sha256": "b5bf1f51fc45be473a54718cef92448d90a1be001bf9b9a44b8c7f10a19feaa9",
+      "size": 727,
+      "revision": "b5afe39ac0d47717f5104238e7df93635f36adec"
+    },
+    "merges.txt": {
+      "sha256": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "size": 1671853,
+      "revision": "b5afe39ac0d47717f5104238e7df93635f36adec"
+    },
+    "model.safetensors": {
+      "sha256": "0437e45c94563b09e13cb7a64478fc406947a93cb34a7e05870fc8dcd48e23fd",
+      "size": 1191586416,
+      "revision": "5092237580d1545d466a2d454c09f18181c341ec"
+    },
+    "tokenizer.json": {
+      "sha256": "def76fb086971c7867b829c23a26261e38d9d74e02139253b38aeb9df8b4b50a",
+      "size": 11423705,
+      "revision": "c75dc100bea0a07420353465595ecfef791e7e83"
+    },
+    "tokenizer_config.json": {
+      "sha256": "253153d0738ceb4c668d2eff957714dd2bea0b56de772a9fdccd96cbf517e6a0",
+      "size": 9706,
+      "revision": "b5afe39ac0d47717f5104238e7df93635f36adec"
+    },
+    "vocab.json": {
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910",
+      "size": 2776833,
+      "revision": "b5afe39ac0d47717f5104238e7df93635f36adec"
+    }
+  },
+  "datasets/gretelai/synthetic_text_to_sql": {
+    "synthetic_text_to_sql_train.snappy.parquet": {
+      "sha256": "2bee9ac07cf5057d36b5ea30fb47d948697e882f42bd1cc661185396287c0180",
+      "size": 32363736,
+      "revision": "master"
+    }
+  }
+}

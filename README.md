@@ -277,6 +277,18 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d
 
 完整文档导航与推荐阅读顺序见 **[设计文档总索引](docs/design/README.md)**。
 
+[多语言问数设计](docs/design/multilingual-nlu-ir.md)的[阶段 0 与阶段 1](docs/design/multilingual-nlu-baseline.md)提供逐题回归对照和离线语义检查。[阶段 2](docs/design/multilingual-intent.md)增加可本地训练的中英意图分类器，默认关闭。首版仍处于工程验证期，不依据分类分数执行查询。
+
+[阶段 2.1 独立实验](docs/design/multilingual-intent-21.md)比较原分类器和 E5、XLM-RoBERTa 的微调结果。候选模型仅用于离线评估，复现见[实验脚本](scripts/nlu/experiments/README.md)。
+
+[阶段 2.2 E5 实验](docs/design/multilingual-intent-22.md)评估中英文混合表达、歧义和高置信度误判。新模型尚未达到全部语言的上线目标，现有分流不变。详见[复现说明](scripts/nlu/e5/README.md)。
+
+[魔搭模型与跨行业问数实验](docs/design/multilingual-modelscope.md)对照了微调 E5-base、Qwen3-Embedding 和外部训练问句的效果。候选仅供离线验证，[实验步骤与来源清单](scripts/nlu/modelscope/README.md)可用于复现。
+
+[E5-base 后续优化](docs/design/e5-base-transfer.md)在六个保留行业及四批历史问法上核对泛化、回退与误判。候选仍有历史分组未达标，未切换应用模型。详见[训练和复验步骤](scripts/nlu/transfer/README.md)。
+
+[E5-base 知识蒸馏](docs/design/e5-base-distillation.md)对照两批新行业和五批历史问句。12 层单模型加复核的单条推理约快 3 倍，首批中文和历史高分误判仍需改善。保留为[离线候选](scripts/nlu/distill/README.md)。
+
 | 领域 | 文档 |
 | --- | --- |
 | **总体架构与核心原理** | [总体架构设计](docs/design/architecture.md) · [语义查询引擎实现原理（SemQ / bi-engine）](docs/design/semantic-query-engine.md) · [快慢双路径 Agent 与独立审查（bi-agent & bi-review）](docs/design/agent-and-review.md) |

@@ -1,0 +1,25 @@
+# 独立句式，只用于阈值选择，不能作为验收成绩。
+ZH CHAT 下午好朋友|哈喽哈喽|多谢啦|改天再聊|你过得怎么样|感谢你的帮助|认识你很高兴|助手在不在
+ZH HELP 能教我用这个系统吗|能做哪些事情|请指导我开始|如何使用提问功能|能举个例子吗|怎么提交一个问题|你能提供哪些帮助|我需要新手教程
+ZH DISCOVERY 你这边有什么数据集|我能查哪些内容|推荐几个常用的指标|能用的数据源有哪几个|查一下可用表清单|从哪里浏览数据目录|可以按什么维度统计|显示我能访问的指标
+ZH METADATA 客流量具体是指什么|请教一下库存的口径|解释下调拨率的算法|仅说明出货量含义不要取数|坏件率是怎么定义的|计费时长用什么单位|活跃天数是如何统计的|告诉我产量的计算公式
+ZH UNKNOWN 什么都别做|不要去查客流|请不要出数|先等一等|取消刚才的任务|我也不清楚|不用再帮我查询了|先不看数字
+ZH QUERY 查下最近的客流量|对比每月出货数|昨天到货了多少|过去一周调拨次数最多的区域|展示仓库利用率|求上年维修总金额|把工时按班次分开看|本周总客流是多少
+ZH ANALYSIS 客流为什么越来越少|分析出货量下滑原因|找出停工的主要因素|为什么这周效率降低|调查异常的库存变动|营收突然下降是怎么回事|弄清近期返工增长的原因|帮忙诊断利润下滑
+ZH REPORT 出份库存周报|生成经营情况月报|整理一份上月经营报告|请写每周工作总结|我想要每周的业务简报|上个月发货报告帮我做一下|准备本周的汇报|整理个运营周报
+EN CHAT hello again|hi how is your day|good to see you|thank you so much|hey buddy|tell me something funny|have a nice day|many thanks for your help
+EN HELP how can you help me|how should I start using this|give me some sample questions|how do I formulate my question|which features do you support|what can this assistant do|is there a getting started guide|where can I find help
+EN DISCOVERY what datasets do I have permission to see|show me my available metrics|which KPIs can be queried|display the data inventory|can you suggest some KPIs|list my visible datasets|what can I measure|are there any relevant dimensions
+EN METADATA what does utilization rate mean|explain how occupancy is computed|describe the definition of volume|how is total freight defined|just describe the throughput metric please|what does active time refer to|explain the formula for downtime|define capacity without a query
+EN UNKNOWN don't retrieve anything|skip that query|I changed my mind|do not run anything now|ignore that|please hold off|do not return numbers|cancel my last request
+EN QUERY what was the volume in June|show me today's traffic|give total occupancy for each floor|highest freight cost this week|list last quarter's capacity|can I see total downtime by day|calculate yesterday's count|find the five highest charges
+EN ANALYSIS why has traffic fallen|identify causes of increasing costs|why is freight up this month|explain fluctuations in utilization|tell me why occupancy declined|analyze the reasons for this surge|which factor drove the change|diagnose the spike in volume
+EN REPORT prepare this week's business report|can you write a weekly update|compile our monthly briefing|build a quarterly summary|generate a report for yesterday|please issue the weekly digest|draft an operations report|I want a monthly business report
+MIXED CHAT 你好 BI 助理|hi 朋友们|谢谢你 buddy|再见 assistant|hey 你好呀|thanks 朋友|早上好 robot|hello 你在吗
+MIXED HELP 怎么使用 AI 助手|what can you 帮忙做|help 我入门|哪里有 user guide|BI 支持哪些功能|告诉我 how to use it|如何下载 report|how can I 问问题
+MIXED DISCOVERY 推荐几个 business metrics|我能看哪些 datasets|list 所有指标|哪些 dimensions 可查询|what 数据表 can I see|找找相关 KPIs|展示我的 metric 清单|有哪些 available tables
+MIXED METADATA 请解释 utilization rate|define 停机时长|occupancy 是什么意思|traffic 的定义是什么|如何计算 downtime rate|what does 载客量 mean|介绍 net income 口径|only explain 货运量
+MIXED UNKNOWN 请不要 run 了|不要查 numbers|no 数据 please|stop 执行|不需要 dashboard|do not 查数据|cancel 之前的问题|please 不要取数
+MIXED QUERY show 本周运费|list 今日客流 by 城市|上月 freight cost|按区域展示 capacity|what was 本周总量|查一下本月 traffic|合计多少 downtime|统计 weekly 货量
+MIXED ANALYSIS 为什么 volume 在下降|分析一下 traffic drop|explain 运费的下跌|why is 客流 down|找出 capacity 波动原因|analyze 库存异常|为何 downtime 上涨了|why did 发货量 change
+MIXED REPORT 给我一份 occupancy 周报|写份 weekly analysis report|create 本月报告|生成一份 weekly digest|请准备 traffic 周报|draft 业务报告|做份 weekly report|我要 daily 运营报告

@@ -1,0 +1,192 @@
+zh	CHAT	早班打卡，跟你问个好
+zh	CHAT	这阵子过得咋样
+zh	CHAT	我可算找到聊天搭子了
+zh	CHAT	祝你开工大吉呀
+zh	CHAT	真是帮我解了燃眉之急
+zh	CHAT	不忙了，陪我猜个谜吧
+zh	CHAT	你平常怎么称呼自己
+zh	CHAT	差不多该回家了，一路顺风啊
+zh	HELP	怎么在地图上标出所有网点呀
+zh	HELP	这里能识别我拍的单据吗
+zh	HELP	同一句问题换个时间再问，日期得重打么
+zh	HELP	哪里能学报表订阅
+zh	HELP	不用查站点给我看，讲讲你们的地图功能
+zh	HELP	我能设置别人看不到的私人看板么
+zh	HELP	请指点一下如何导出原图
+zh	HELP	好些字段不想展示，能不能教下怎么隐藏
+zh	DISCOVERY	能查到跟渡轮有关的数据不
+zh	DISCOVERY	有没有专门分析绕行的那种图表
+zh	DISCOVERY	我能选哪些客流指标
+zh	DISCOVERY	装卸班组的数据在哪找
+zh	DISCOVERY	盘一下码头作业模型里可用的时间字段
+zh	DISCOVERY	想比较客座率，有合适的数据源推荐么
+zh	DISCOVERY	把系统里登记的维度名称都列出来让我挑挑
+zh	DISCOVERY	查字典就行，跟船龄沾边的字段有哪些
+zh	METADATA	这里的挂靠港是始发港吗
+zh	METADATA	一次中转怎么认定的呀
+zh	METADATA	咱说的准班是误差在几分钟内
+zh	METADATA	实载率用的额定座位数含船员席吗
+zh	METADATA	免票儿童算人次不
+zh	METADATA	客运量和周转量分别指的是什么
+zh	METADATA	误船标记为二是啥情况
+zh	METADATA	过夜费按小时计还是按天计
+zh	QUERY	前天最晚一班船拉了多少人
+zh	QUERY	把头等舱有余票的航次挑出来
+zh	QUERY	周末票房和上周末一比多了多少钱
+zh	QUERY	按线路看每趟平均能坐满几成
+zh	QUERY	把停航超过两次的码头报给我
+zh	QUERY	昨天一共运了几吨货呀
+zh	QUERY	上午有几班是正点走的
+zh	QUERY	列出来六月每天退的票钱
+zh	ANALYSIS	票价不变客运收入却掉了，哪里的问题啊
+zh	ANALYSIS	停靠时间增加跟换泊位有多大关系
+zh	ANALYSIS	今年旺季乘客都少在哪几条航线上了，拆拆原因
+zh	ANALYSIS	想知道昨天等船时间为什么那么久
+zh	ANALYSIS	深挖一下单程成本波动的源头
+zh	ANALYSIS	假期加班船对客流回升拉动有多大
+zh	ANALYSIS	这周头等舱卖得不好是因为折扣小吗
+zh	ANALYSIS	燃油消耗怎么会翻倍，帮忙追一追
+zh	REPORT	给我攒一份这周各港口的情况通报
+zh	REPORT	请将本月各航线的记录汇编成一份运营报告
+zh	REPORT	要给领导汇报半年客运表现，替我写个稿
+zh	REPORT	帮我写昨日海事安全简报，篇幅短点儿
+zh	REPORT	做一期港务周讯，围绕旅客满意度
+zh	REPORT	这周例会想讲下收入，整理份书面周结吧
+zh	REPORT	劳烦做个四季度船舶检修报告
+zh	REPORT	参照上月格式撰写本期航运月刊
+zh	UNKNOWN	那班船的话……我想想
+zh	UNKNOWN	别打开靠泊记录哈
+zh	UNKNOWN	关于退票的提问作废
+zh	UNKNOWN	免了，我自己手算客座率
+zh	UNKNOWN	不要生成任何通报
+zh	UNKNOWN	等我补充完，不用急着回
+zh	UNKNOWN	我只是提了一嘴，没有要查的意思
+zh	UNKNOWN	排除一下那个……哎算了
+en	CHAT	Howdy from the night crew.
+en	CHAT	Thanks for hanging in there with me.
+en	CHAT	What do you do for fun after hours?
+en	CHAT	Got a nickname you like?
+en	CHAT	Let's swap bad puns.
+en	CHAT	Well hello stranger!
+en	CHAT	A pleasure working with you as always.
+en	CHAT	I'm calling it a day. Bye for now.
+en	HELP	Can this app read a file with multiple header rows?
+en	HELP	Talk me through setting a threshold on a chart.
+en	HELP	How do you get a heat map instead of a grid?
+en	HELP	Is there a help page on asking follow-ups?
+en	HELP	What do I need to type if I want to see overtime by role?
+en	HELP	I'm trying to learn how to set up daily briefings.
+en	HELP	Where's the control for rounding the values on screen?
+en	HELP	Could you show how permissions work with a made-up example?
+en	DISCOVERY	Do you have any stats available on room service?
+en	DISCOVERY	Point out which fact table has room nights.
+en	DISCOVERY	Any useful KPIs for spa operations that I could add?
+en	DISCOVERY	Get the inventory of reports tagged housekeeping.
+en	DISCOVERY	Which properties have their own data feeds in the catalog?
+en	DISCOVERY	Show the field names under guest profile.
+en	DISCOVERY	What's available to measure channel performance?
+en	DISCOVERY	Identify a model that covers both stays and meal plans.
+en	METADATA	What's included in RevPAR at this hotel?
+en	METADATA	How many nights qualify a guest as long stay by our rules?
+en	METADATA	Do cancelled rooms count against occupancy in this view?
+en	METADATA	What are we calling a direct booking?
+en	METADATA	Is the checkout stamp in local time?
+en	METADATA	Tell me how the suite upgrade percentage is derived.
+en	METADATA	What does the T in rate class denote?
+en	METADATA	Are resort fees part of room revenue here?
+en	QUERY	Which weekends sold out in February?
+en	QUERY	I need last night's room count by floor.
+en	QUERY	Did any guest book more than ten nights in June?
+en	QUERY	Plot tips as a fraction of bar takings over the holidays.
+en	QUERY	Who's booked the ballroom tomorrow?
+en	QUERY	Put the five priciest rooms at the top of the list.
+en	QUERY	How much have we made on upgrades so far?
+en	QUERY	Show current vacancies next to this time last week.
+en	ANALYSIS	Any evidence that the heat wave led to more cancellations?
+en	ANALYSIS	Where did all that growth in spa income come from?
+en	ANALYSIS	Investigate why breakfast costs are running ahead of budget.
+en	ANALYSIS	Can you separate the effect of higher rates on the jump in takings?
+en	ANALYSIS	Why did occupancy hold up in town but collapse near the lake?
+en	ANALYSIS	Which sites account for the slump in guest ratings?
+en	ANALYSIS	We filled the rooms but lost money. What's going on?
+en	ANALYSIS	Was the drop in repeat stays linked to the remodel?
+en	REPORT	I owe the owner a written monthly recap. Can you do it?
+en	REPORT	Compose our nightly handover memo about guest requests.
+en	REPORT	Make the Friday rooms bulletin shorter this week and draft it now.
+en	REPORT	Could I get a quarterly report covering restaurant receipts?
+en	REPORT	Write a weekly trading note for hotel management.
+en	REPORT	Compile the yearly review of guest experience.
+en	REPORT	Craft a two-paragraph daily summary of event sales.
+en	REPORT	Produce this month's housekeeping report in plain English.
+en	UNKNOWN	Wait, that was a rough thought.
+en	UNKNOWN	Forget I mentioned group rates.
+en	UNKNOWN	I'm not looking for data right now.
+en	UNKNOWN	That'd be the, you know, the other...
+en	UNKNOWN	Leave off on the occupancy report.
+en	UNKNOWN	Don't try to diagnose the issue yet.
+en	UNKNOWN	Cancel the search for hotel stats.
+en	UNKNOWN	Let's wait until the night audit clears before doing anything.
+mixed	CHAT	Hey 刚开完早会来看看你
+mixed	CHAT	今天风好大，stay warm
+mixed	CHAT	辛苦啦 mate 早点休息
+mixed	CHAT	你有啥爱好 outside work?
+mixed	CHAT	我又迟到了，cheer me up
+mixed	CHAT	改天请你喝奶茶 deal?
+mixed	CHAT	笑死我了，you're hilarious
+mixed	CHAT	Hey bot 我们聊聊旅行吧
+mixed	HELP	自定义报表怎么加 logo
+mixed	HELP	Can you teach me 怎么设自动刷新
+mixed	HELP	想看百分比，用哪个 format
+mixed	HELP	你这里允许跨部门 share 吗
+mixed	HELP	我第一次用，给个 tour 呗
+mixed	HELP	查运单该怎么问，example only，别真去查
+mixed	HELP	怎么把地图 embed 到我自己的页面里
+mixed	HELP	Explain how to save 这个筛选组合
+mixed	DISCOVERY	有没有记录包裹 scan 的数据呀
+mixed	DISCOVERY	想看时效，有啥可参考的 KPI list
+mixed	DISCOVERY	列出我名下的 shipping dashboards
+mixed	DISCOVERY	Which view has 报关时间 in it?
+mixed	DISCOVERY	给我指下丢件记录在哪个 schema
+mixed	DISCOVERY	咱有覆盖 same day 配送的模型么
+mixed	DISCOVERY	我能用作分组的 attributes 都有啥
+mixed	DISCOVERY	搜一下 catalog 里和关税有关的表
+mixed	METADATA	末端签收这里的 POD 指什么
+mixed	METADATA	first attempt 成功是怎么判的
+mixed	METADATA	仓库成本里面含不含 handling fee
+mixed	METADATA	Is 货值 before or after duties?
+mixed	METADATA	包裹计费重量那个 factor 是啥含义
+mixed	METADATA	为啥叫准时到货率，按哪个 deadline 定义的
+mixed	METADATA	只讲损坏率怎么算，don't fetch data
+mixed	METADATA	发运状态是 closed 就算完结了吗
+mixed	QUERY	上午到现在多少包裹 stuck 在海关
+mixed	QUERY	从周一到昨天每个 hub 发了多少单
+mixed	QUERY	show me 丢件超过十票的承运商
+mixed	QUERY	我们离 target 还差多少吨
+mixed	QUERY	这两周的 fuel expense 并排看下
+mixed	QUERY	多少客户改用 express 了
+mixed	QUERY	做个 delay by route 的柱状图
+mixed	QUERY	Q3 空运里冷链占比给个准数
+mixed	ANALYSIS	航班 delay 是这波超时的主要原因吗
+mixed	ANALYSIS	Explain why 偏远地区的妥投突然慢了
+mixed	ANALYSIS	算下新增包裹里多少增量要归功于 free shipping
+mixed	ANALYSIS	理赔额上升到底怪哪个 vendor
+mixed	ANALYSIS	What made 周转速度反弹这么厉害
+mixed	ANALYSIS	查一下哪个 hub 造成了运力缺口
+mixed	ANALYSIS	想知道投诉多出来这一截是哪些 issue 带来的
+mixed	ANALYSIS	到底是体积还是 weight 推高了平均运费
+mixed	REPORT	帮我交个初稿，跨境物流 weekly brief
+mixed	REPORT	Can you write 本月的承运商总结报告
+mixed	REPORT	来份成本动态日报，focus on 空运
+mixed	REPORT	给采购例会拟个 quarter-end report
+mixed	REPORT	搞一版每周的 risk bulletin，中文的
+mixed	REPORT	装卸情况整成 daily note 给值班经理
+mixed	REPORT	Monthly report 要含延误，帮写一份
+mixed	REPORT	写个运输年报给 board 看
+mixed	UNKNOWN	不用跑运价，stand by 就行
+mixed	UNKNOWN	我说一半呢 hang on
+mixed	UNKNOWN	SLA 什么的，那个……
+mixed	UNKNOWN	不用看单号了 forget it
+mixed	UNKNOWN	不必做 carrier 月报
+mixed	UNKNOWN	No analysis，我还没准备好
+mixed	UNKNOWN	刚刚 delay 那条当我没说
+mixed	UNKNOWN	都停了吧 until further notice

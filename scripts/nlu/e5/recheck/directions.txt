@@ -1,0 +1,42 @@
+# 正向诉求与被否定的动作交换，角色词重叠时按最终诉求表达。每行中文、英语、混合语言。
+QUERY {}下滑了多少，直接给数，先不用做归因|How far did {} fall? Just the amount, no diagnosis.|{} 跌了多少，只要 drop 的数值，别分析
+ANALYSIS {}下滑的数值我知道了，帮我看看是怎么造成的|I've already seen the numbers for {}, what caused that fall?|{} 降幅已经看到了，explain the drivers
+QUERY 哪个地区的{}降幅排第一|Which territory showed the steepest decline in {}?|{} 降得最多的 region，列第一名
+ANALYSIS 哪个地区是整体{}下滑的主要拖累|Which territory contributed most to the overall decline in {}?|整体 {} 下降，哪个 region 拖累最大
+QUERY 除去异常值后{}还剩多少|What's the value of {} after removing outliers?|{} 排除 outliers 后是多少
+ANALYSIS 帮忙排查{}为什么会出现异常值|Walk me through the likely causes of the outliers in {}.|Investigate {} 有异常值的原因
+QUERY 按已登记的原因分类数一下{}，不需要推测原因|Count {} by recorded reason, no speculation please.|按 reason code 汇总{}，给我数字即可
+ANALYSIS 给我解释{}差异背后的主要因素，先别写成文档|Explain the factors behind the gap in {} without preparing a document.|{} 的 gap 由哪些因素引起，先别写报告
+QUERY 上月{}比预算少了多少，告诉我差额|Tell me the size of the gap between {} and budget for last month.|上月 {} 与 budget 差多少
+ANALYSIS 上月{}为何和预算相差那么多|What led to last month's budget variance in {}?|上月 {} 为啥偏离 budget 那么多
+QUERY 看{}今年是涨是跌，按周拆开|Did {} go up or down this year? Show the weekly series.|Show the weekly trend of {}，看是涨还是跌
+ANALYSIS 帮我弄明白{}今年这波涨势是怎么形成的|Help me understand what's fueling this year's rise in {}.|{} 这波上升是怎么来的，why now?
+QUERY 最常见的三种登记原因分别对应多少{}|Give me {} totals for the three most frequent reason codes.|Top 3 reasons 分别对应的{}是多少
+ANALYSIS 帮我核实到底是提价还是旺季促成了{}增长|Did the price increase or seasonal demand drive the growth in {}?|验证 {} 的增长是不是因为 peak season
+DISCOVERY 只想先找一下能研究{}的资料，晚点再看数|Where can I find data on {}? I don't need any figures yet.|{} 有什么 source 可用，先不看数
+METADATA {}在当前报表里用的是哪个来源，口径如何定义|Which source feeds the published {} measure and how is it defined?|当前报表里{}的 source 和定义是什么
+DISCOVERY 现有指标中有哪些可以量化{}这一块的表现|What metrics can I use to measure performance in the area of {}?|{} 这个方向有哪些可选 KPI
+METADATA 现有的{}指标具体量的是什么|What exactly does the existing {} metric measure?|{} 这个 KPI 衡量的是啥
+DISCOVERY 我可以拿哪些字段来拆分{}|What fields can I choose from to slice {}?|{} 支持哪些可选 breakdown
+METADATA 计算{}的时候具体用了哪几个字段|Which fields does the formula for {} use?|算 {} 的 formula 引用了哪些字段
+DISCOVERY 先帮我搜一下有没有含{}的表|Search for existing tables containing {}.|Search 一下有没有存{}的数据表
+QUERY 查一下表里这周{}有多少|Look up this week's {} value in the table.|Look up 表里本周的{}数值
+METADATA 看板里{}是指什么，举个例子解释定义就行|Explain the dashboard label {} with an example of what it counts.|Dashboard 的{}标签是指什么，解释一下就好
+HELP 看板里怎样把{}作为筛选项，举个操作例子|Give an example of using {} as a dashboard filter.|举例说明怎么在 dashboard 里用{}做筛选
+HELP 如果我想导出{}的汇总文档，菜单在哪儿|Where's the menu for exporting a summary document on {}?|导出{}报告的 menu 在哪
+REPORT 麻烦直接帮我导出一份{}汇总文档|Please produce a summary document on {} for me.|直接做个{}的 summary document 吧
+HELP 能不能示范一下怎么请你写{}简报，先别生成|Teach me to request a {} brief without creating one.|给个{}简报的 sample request，先别生成
+REPORT 我知道怎么操作，麻烦现在出一份{}简报|I know the steps. Please create a {} brief now.|流程我知道了，please prepare {} 简报
+HELP {}的统计周期想换成按季度，我该怎么操作|How can I set the interval for {} to quarterly in the interface?|怎样把 {} 的 interval 切成季度，教我下
+QUERY 把{}按季度给我列出来|Show the actual {} by quarter.|给出 {} by quarter 的实际数字
+UNKNOWN 稍后再说吧，{}的分析和查询都不要做|Hold off on both the analysis and the lookup for {}.|Pause the {} analysis，什么都别做
+CHAT 不谈{}了，周末你准备干啥|Enough about {}, got any plans for the weekend?|先不谈{}，聊点 weekend 计划吧
+UNKNOWN {}的情况嘛，那个…我还没想好要干什么|As for {}... well... I'm not quite sure what I want.|关于{}嘛，well，先让我想想
+CHAT 谢谢你帮我弄清楚了{}，下回再聊|Thanks for the help with {}, see you next time!|{} 的问题搞定了，thanks a lot
+UNKNOWN 不是让你找{}的原因，现在也别再继续|I didn't ask you to investigate {}. Leave it alone.|现在不需要 {} 的 root cause 了，不必继续
+UNKNOWN 先放下{}，我还差点信息没给你|Set {} aside for now. I haven't finished my instructions.|{} 那件事先放一放，I need to check something
+UNKNOWN 先别照着刚才说的去做{}周报|Please don't go ahead with that {} weekly report.|Don't generate {} 的周报，等我确认
+CHAT 你对{}以外的事情也感兴趣吗，比如音乐|Do you have hobbies outside of discussing {}?|除了聊{}，你喜欢 music 吗
+CHAT 干得好，{}这块可算弄完了|Great job helping me with {} today!|{} 终于搞定了，nice work
+UNKNOWN 就那个{}，换个……|It's about {}. Could you, um...|{} 那个，can you……算了
+UNKNOWN 现在不授权处理{}，等下一条通知|No permission to act on {} yet. Wait for the next message.|{} 任务尚未批准，wait for approval

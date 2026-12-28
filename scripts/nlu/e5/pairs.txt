@@ -1,0 +1,59 @@
+# 同一主题的最小意图对照。每行中文|英文|混合各一句，{} 由独立主题词替换。
+METADATA 你们报的{}是怎么来的，具体指什么|What's behind the definition of {} here?|{} 在系统里的 definition 有哪些条件？
+DISCOVERY 有没有关于{}的明细表可以选|Which sources would help me study {}?|做{}分析的话 available datasets 有哪些
+QUERY 我想直接知道各店的{}，按高低排一下|Could I get the actual {} for every site in descending order?|请把{}按站点排序，highest first
+ANALYSIS 同样的流程为什么{}在几个站差别这么明显|Any idea why {} differs so much by location?|{} 在各点差异很大，any explanation?
+HELP 教我怎么在工作台给{}配个预警|How would I set up an alert for {} myself?|想给{}配个 alert，能教我吗
+REPORT 我要拿{}去做汇报，整理成一页纸给领导|Could you put {} into a one-page brief for management?|关于{}，做一页 executive briefing
+UNKNOWN 关于{}先不处理，等我发指令|Please leave {} alone until you hear from me.|关于{}，hold off，别做任何事
+CHAT 今儿不聊{}了，说说你最近怎么样吧|Enough talk about {}, how are you today?|先不谈{}，how was your day?
+METADATA 核算{}的时候分母是所有记录还是只算有效的|When working out {}, what goes in the denominator?|{} 的 denominator 取的是哪一批记录
+DISCOVERY 需要评估{}，你能帮我挑几项相关的度量吗|Can you suggest measures related to {} that we track?|想研究{}，有哪些 relevant metrics
+QUERY 列一下{}最高的三家，直接给结果|Which three teams had the highest {} in October?|{} 在 October 排前三的是哪几家
+ANALYSIS {}没到预期，问题集中在哪些环节|What accounts for the shortfall in {} against our plan?|{} 和 plan 有落差，请找出主要影响因素
+HELP 怎么提问才能按周拿到{}呢，举个例句|What's a good way to phrase a question about {} by week?|给个 sample prompt 教我按周查{}
+REPORT {}的情况写成每周给老板看的那种简讯|Write this week's {} newsletter for our directors.|麻烦做个{} weekly digest 发给负责人
+UNKNOWN 我刚才提了{}，但现在先什么都别做|I mentioned {} earlier but that request is cancelled.|{} 的任务 cancel 掉，不用跑了
+CHAT 看了一上午{}我快睡着了，讲个趣事吧|I'm tired of staring at {}, can you tell me a joke?|{} 看得头晕，tell me something funny
+METADATA {}是按提交那一天还是结单那一天归属|Which date do we use to attribute {} to a month?|{} 的 time field 什么含义，按什么日期记
+DISCOVERY 给我看看跟{}相关的字段都有啥|Which fields in the catalog cover {}?|帮我找跟{}有关的 columns list
+QUERY 同比涨幅最大的五个单位的{}是多少|List {} for the five sites with the biggest annual increase.|列出{}同比涨最多的 top five
+ANALYSIS {}的变化主要是结构变了还是业务量变了|Was the recent change in {} driven more by mix or volume?|{} 的异常和业务结构有关吗，帮我做 attribution
+HELP 哪里能把{}的曲线存起来，下次打开还在|Where do I click to save a chart of {}?|How do I save {} 这张图
+REPORT 汇总{}做成晨会使用的书面材料|Turn the latest {} numbers into meeting notes.|明天 standup 要用，把{}写成摘要材料
+UNKNOWN 前面让我算{}的要求撤回，别查|Scratch my earlier request to look up {}.|Please ignore 刚才那条{}查询
+METADATA 别给我实际数值，只想弄明白{}怎么算|Explain how {} is measured without pulling any figures.|No figures please，只解释{}的计算口径
+DISCOVERY 想知道有哪些表能看{}，先不用跑查询|Just show me the available datasets for {}, no actual numbers.|只列能查{}的表，no data please
+QUERY 不用解释原因，直接给出{}过去半年的变化|Just the monthly {} figures since June, no explanation needed.|别分析原因，show me {} 的月度数值
+ANALYSIS 先不用写报告，查清{}突然跳水到底是怎么回事|Don't write a report, just diagnose the abrupt fall in {}.|先别出 report，解释一下{}为什么跌了
+HELP 不用真生成，告诉我{}周报如何订阅|Don't actually run anything, walk me through scheduling a {} report.|No need to run it，怎么订阅{}的日报
+REPORT 不需要另做归因，直接写一份{}的季度报告|Skip the investigation and produce the quarterly {} report.|不用再查原因，给我{}的 quarterly report
+UNKNOWN 不要生成{}的周报，也别取数|Don't fetch {} or create any reports.|不要再跑{}，no analysis or reports
+METADATA {}统计时包不包括已取消的那部分|Are cancelled items included in {} by definition?|{} 的规则 include cancelled items 吗
+DISCOVERY 想先挑数据源。我们这里有记录{}的吗|Can you point me to a feed that records {}?|哪张表有{}，which source should I choose?
+QUERY {}排除无效记录后还剩多少|After excluding invalid records, what is {}?|{} 去掉 invalid records 还有多少
+ANALYSIS 哪个渠道对这波{}的反弹贡献最大|Which channel contributed most to the rebound in {}?|哪个 channel 是{}上涨的主因
+HELP 如果要看{}的对比图，我应该怎样一步一步操作|If I wanted to see {} as a comparison chart, how would I do that?|我想学怎么用 chart 对比{}，教我步骤
+REPORT 请针对{}写个年度回顾，把关键图也附上|Put together an annual review of {} with supporting charts.|写一份{}年终 recap，附趋势图
+UNKNOWN {}的报告和数据都不需要了|No report and no data for {} after all.|关于{}的 report 不用了，也不取数
+METADATA 周报里的{}到底代表什么意思|What exactly does {} mean on this dashboard?|这个 dashboard 上的{}如何理解
+DISCOVERY 给我推荐几个能展示{}的现成看板|Do we already have dashboards for {}?|有没有现成的{} dashboard 能用
+QUERY 看板上{}本期实际值给我列出来|Show me this period's {} as recorded on the dashboard.|给我看{}这个 period 的 actuals
+ANALYSIS 为什么这份周报里的{}掉得这么厉害|What caused {} to fall so sharply in this week's dashboard?|这周{}比上周差的 root cause 是什么
+HELP 可以指导我自己生成{}的汇报材料吗|Could you teach me to generate a brief about {}?|Teach me 怎么自己做{}的简报
+REPORT 把{}整理成周报，我需要能直接发出去的版本|Deliver a ready-to-send weekly report on {}.|写一份 ready to share 的{}周报
+UNKNOWN 关于{}的……没想好等一下|The thing about {} ... actually, wait.|{} 那个，hold on 我还没说完
+METADATA 这里的{}跟另一个报表中的算法一样吗|Is the formula for {} the same across both reports?|这两个 report 里的{}口径一致吗
+DISCOVERY 哪几个业务主题下可以找到{}的资料|Where in the data catalog can I find {}?|去哪个 data domain 能找到{}的资料
+QUERY {}现在跟上月差了多少|By how much has {} changed since last month?|这期{}和上期的 delta 给个数
+ANALYSIS {}月度差距变大，帮我定位一下主要驱动项|Trace the widening monthly gap in {} back to its drivers.|{} 这个月 gap 拉大了，帮我找 driver
+HELP 你支持把{}导出到表格这种用法吗|Does this tool support exporting {} to a spreadsheet?|系统支持 export {} 到表格吗
+REPORT 帮我起草汇报{}的邮件正文|Draft a status email on {} for the team.|帮我 draft 一封关于{}的经营简报邮件
+UNKNOWN 刚才我没说要查{}，先别执行|I wasn't asking for {} to be queried. Please stop.|不是让你 run {}，暂停
+METADATA 我说的{}按单位数还是按事件次数计|How do we distinguish unique entities from events in the definition of {}?|请说明{}是 event count 还是去重对象数
+DISCOVERY 我们能从哪些维度拆解{}呢，先看可选项|What are the available breakdown dimensions for {}?|{} 能按哪些 dimensions 拆分
+QUERY {}按区域和月份交叉统计|Give me a cross-tab of {} by territory and month.|按区域和月份给我{}的 pivot table
+ANALYSIS 想弄清{}在某些月份偏高的原因|Can you explain why {} is unusually high in certain months?|{} 那些异常高的月份，what caused it?
+HELP 帮我熟悉下怎么给{}加个筛选条件|How can I add a filter when asking about {}?|怎么给{}加个 filter，能示范一下吗
+REPORT 按公司模板做一份{}的月度分析报告|Prepare the monthly analytical report on {} using our standard template.|请套用 template 出一份{}月报
+UNKNOWN 别再尝试分析{}，不需要了|Cancel any further attempts to analyze {}.|关于{}的 analysis 就不要继续了
