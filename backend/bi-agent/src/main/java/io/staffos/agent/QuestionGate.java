@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
+import io.staffos.common.OperationContext;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,7 +40,7 @@ public final class QuestionGate {
             }
             boolean handedOff = false;
             try {
-                worker.execute(this::execute);
+                worker.execute(OperationContext.wrap(this::execute));
                 handedOff = true;
             } finally {
                 if (!handedOff) {

@@ -3,6 +3,7 @@ package io.staffos.app.store;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.monitor.Channel;
+import io.staffos.monitor.TaskCycle;
 import io.staffos.scheduler.DeliveryChannel;
 import io.staffos.scheduler.RecipientRun;
 import io.staffos.scheduler.ReportOutcome;
@@ -63,6 +64,7 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
                 }
                 continue;
             }
+            TaskCycle.expect(1);
             outbox.enqueue(
                     new OutboxMail.Entry(
                             schedule.id(),
@@ -141,6 +143,7 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
         for (String user : schedule.members()) {
             String why = recipients.problem(tenant, user, channel);
             if (why != null) {
+                TaskCycle.expect(1);
                 notes.add(user + " " + why + "，未投递" + channel.label());
                 continue;
             }
@@ -149,6 +152,7 @@ public class OutboxDeliveryChannel implements DeliveryChannel {
                 notes.add(user + " 与 " + first + " 共用" + channel.label() + "机器人，已合并");
                 continue;
             }
+            TaskCycle.expect(1);
             outbox.enqueue(
                     new OutboxMail.Entry(
                             schedule.id(),

@@ -8,6 +8,8 @@ import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.Suggestions;
 import io.staffos.agent.nlq.TableFollowUp;
 import io.staffos.agent.tool.Baseline;
+import io.staffos.common.OperationContext;
+import io.staffos.common.OperationContext.Outcome;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.query.result.QueryResult;
@@ -38,6 +40,8 @@ final class Answers {
             SemanticModel model,
             Scope scope,
             DatasetChoices.@Nullable Reply picked) {
+        // 普通问数在质量异常时仍交付受权数值，仅自动结论需要暂停。
+        OperationContext.outcome(r.rowCount() == 0 ? Outcome.EMPTY : Outcome.DATA);
         Map<String, Object> payload = new LinkedHashMap<>();
         boolean table = "table".equals(u.source()) || "table-model".equals(u.source());
         payload.put(

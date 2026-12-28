@@ -72,7 +72,7 @@ final class ChoiceReplay {
         if (replacement && (choice.text().isBlank() || !original.contains(choice.text()))) {
             return false;
         }
-        boolean offered = false;
+        SessionEvent offered = null;
         var history = events.after(user.sessionId(), 0);
         for (int i = history.size() - 1; i >= 0; i--) {
             var prior = history.get(i);
@@ -85,14 +85,24 @@ final class ChoiceReplay {
             if (!matches(body, choice) || !sameScope(user, history, i)) {
                 return false;
             }
-            offered = true;
+            offered = prior;
             break;
         }
-        if (!replacement) {
-            return true;
+        boolean allowed = !replacement || validReplacement(offered, original, choice, model, scope);
+        if (allowed && offered != null) {
+            events.selectionFrom(offered);
         }
+        return allowed;
+    }
+
+    private static boolean validReplacement(
+            @org.jspecify.annotations.Nullable SessionEvent offered,
+            String original,
+            Turn.Choice choice,
+            SemanticModel model,
+            Scope scope) {
         // 客户端可直接带已选择的局部指标。整句改写必须有当前会话中对应的服务端选项。
-        if (!offered && !metricSlot(original, choice, model, scope)) {
+        if (offered == null && !metricSlot(original, choice, model, scope)) {
             return false;
         }
         var proposed =

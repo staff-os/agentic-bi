@@ -17,7 +17,7 @@ routing:
     mountPath: /api/bi
     uri: http://bi-api:8080
     stripPrefix: 2
-    healthCheck: /actuator/health
+    healthCheck: /actuator/health/readiness
     responseTimeoutMs: 300000
     ssePaths:
       - /api/v1/sessions/*/events

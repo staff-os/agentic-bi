@@ -4,7 +4,10 @@ import { Alert, Button } from '@heroui/react'
 import { ArrowDown, Bookmark, Database, PanelRight, Sparkles, Trash2 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNarrow } from '../../lib/useNarrow'
-import { api, followSession } from '../../lib/api'
+import { DeliveryTracker } from '../../lib/diagnostics'
+import { DeliveryMarker, operationOf } from './DeliveryMarker'
+import { OperationButton } from './Diagnostics'
+import { ApiError, api, followSession } from '../../lib/api'
 import type { AskOptions, SavedQuestion } from '../../lib/conversation'
 import type { SemanticQuery } from '../../lib/dashboard'
 import type { SessionEvent, SessionInfo } from '../../lib/types'
@@ -137,6 +140,8 @@ export function ChatView({
   }, [])
   useEffect(loadSaved, [loadSaved])
 
+  const [delivery] = useState(() => new DeliveryTracker())
+  const [submission, setSubmission] = useState<{ sid: string; id: string }>()
   const [sending, setSending] = useState(false)
   const pending = useRef<{ text: string; timer?: number } | null>(null)
   const active = useRef(true)
@@ -150,21 +155,30 @@ export function ChatView({
 
   useEffect(() => {
     if (!current) return
-    const sub = followSession(current, (e) => {
-      // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
-      if (e.type === 'user_message' && pending.current && e.payload.text === pending.current.text) {
-        window.clearTimeout(pending.current.timer)
-        pending.current = null
-        setSending(false)
-      }
-      setStream((s) =>
-        s.sid === current
-          ? { sid: current, events: [...s.events, e] }
-          : { sid: current, events: [e] },
-      )
-    })
+    const sub = followSession(
+      current,
+      (e) => {
+        delivery.received(e)
+        // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
+        if (
+          e.type === 'user_message' &&
+          pending.current &&
+          e.payload.text === pending.current.text
+        ) {
+          window.clearTimeout(pending.current.timer)
+          pending.current = null
+          setSending(false)
+        }
+        setStream((s) =>
+          s.sid === current
+            ? { sid: current, events: [...s.events, e] }
+            : { sid: current, events: [e] },
+        )
+      },
+      () => delivery.disconnected(),
+    )
     return () => sub.close()
-  }, [current])
+  }, [current, delivery])
 
   // Follow new content while the reader is at the end.
   useEffect(() => {
@@ -221,11 +235,13 @@ export function ChatView({
         setError('请先移除没有可用指标的限定数据，再选择其他数据集')
         return
       }
+      const finish = delivery.start()
+      setSubmission(undefined)
       const request = { text: value }
       pending.current = request
       setSending(true)
+      let sid = current
       try {
-        let sid = current
         if (!sid) {
           const s = await api.newSession(value.slice(0, 40))
           if (!active.current) return
@@ -235,8 +251,10 @@ export function ChatView({
         if (opts.datasets) setPicked({ sid, list: [] })
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
         setSelection({ sid, id: modelId })
-        await api.send(sid, value, { ...opts, datasets: limit, modelId })
+        const accepted = await api.send(sid, value, { ...opts, datasets: limit, modelId })
         if (!active.current) return
+        finish(accepted.operationId)
+        if (accepted.operationId) setSubmission({ sid, id: accepted.operationId })
         if (pending.current === request) {
           pending.current.timer = window.setTimeout(() => {
             if (pending.current !== request) return
@@ -249,14 +267,16 @@ export function ChatView({
         setAtBottom(true)
         setFocusedTurnPref({ sid, index: null })
       } catch (e) {
+        finish()
         if (pending.current !== request) return
+        if (e instanceof ApiError && e.operationId && sid) setSubmission({ sid, id: e.operationId })
         pending.current = null
         setSending(false)
         loadModels()
         setError((e as Error).message)
       }
     },
-    [busy, current, onCreated, picked, pinned, unavailable, modelId, loadModels],
+    [busy, current, onCreated, picked, pinned, unavailable, modelId, loadModels, delivery],
   )
 
   // Ask once, even when effects run twice in development.
@@ -303,6 +323,7 @@ export function ChatView({
     planNodes: allPlanNodes,
     planActions: {
       busy,
+      startDelivery: () => delivery.start(),
       onRestart: () => {
         setAtBottom(true)
         setFocusedTurnPref({ sid: current, index: null })
@@ -581,7 +602,19 @@ export function ChatView({
                 return (
                   <div className="turn flex flex-col gap-4" key={t.user?.seq ?? `t${i}`}>
                     <UserMessage turn={t} />
-                    <AssistantTurn turn={t} ctx={turnCtx} />
+                    <ErrorBoundary
+                      compact
+                      title="回复渲染异常"
+                      failureAction={<OperationButton id={operationOf(t)} />}
+                      resetKey={operationOf(t)}
+                      onFailure={() => {
+                        const id = operationOf(t)
+                        if (id) delivery.failed(id)
+                      }}
+                    >
+                      <AssistantTurn turn={t} ctx={turnCtx} />
+                      <DeliveryMarker tracker={delivery} turn={t} />
+                    </ErrorBoundary>
                   </div>
                 )
               })}
@@ -614,6 +647,10 @@ export function ChatView({
               }`}
             >
               {composer(false)}
+              {submission?.sid === current &&
+                !events.some(
+                  (e) => e.operationId === submission.id && e.type !== 'settlement_proposed',
+                ) && <OperationButton id={submission.id} />}
               {error && (
                 <p className="error mt-2 mb-0" role="alert">
                   {error}
@@ -626,6 +663,11 @@ export function ChatView({
         {artifactVisible && activeArtifact && (
           <ErrorBoundary
             title="研报面板渲染异常"
+            onFailure={() => {
+              const turn = turns[activeArtifact.turnIndex]
+              const id = turn && operationOf(turn)
+              if (id) delivery.failed(id)
+            }}
             compact
             resetKey={`${current ?? 'new'}-${activeArtifact.turnIndex}`}
           >

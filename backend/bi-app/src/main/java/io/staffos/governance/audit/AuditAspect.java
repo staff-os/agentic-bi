@@ -26,6 +26,10 @@ public class AuditAspect {
         long start = System.nanoTime();
         String target = "";
         for (Object arg : pjp.getArgs()) {
+            if (arg instanceof java.util.UUID id) {
+                target = id.toString();
+                break;
+            }
             if (arg instanceof String s) {
                 target = s;
                 break;

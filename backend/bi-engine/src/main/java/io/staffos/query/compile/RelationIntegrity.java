@@ -54,7 +54,7 @@ public final class RelationIntegrity {
                 }
                 invalid.param(profile.allowedCodes().get(i));
             }
-            if (count(ds, invalid.add(")")) != 0) {
+            if (count(scope, ds, invalid.add(")")) != 0) {
                 throw refused("STATE_UNKNOWN", "存在未声明的状态");
             }
         }
@@ -108,7 +108,7 @@ public final class RelationIntegrity {
                                         + " HAVING COUNT("
                                         + matched
                                         + ") <> 1) unmatched");
-        if (count(fact, invalid) > 0) {
+        if (count(scope, fact, invalid) > 0) {
             throw refused("UNMATCHED_FACT", "存在未匹配或重复匹配的事实，已停止关联");
         }
     }
@@ -125,7 +125,7 @@ public final class RelationIntegrity {
 
     private void unique(Dataset ds, List<String> fields, Scope scope) {
         List<String> cols = fields.stream().map(k -> field(ds, k, permissions, scope)).toList();
-        var total = count(ds, new Sql().add("SELECT COUNT(*) FROM " + table(ds)));
+        var total = count(scope, ds, new Sql().add("SELECT COUNT(*) FROM " + table(ds)));
         if (total == 0) {
             throw refused("NO_ROWS", "空表无法证明身份唯一");
         }
@@ -141,7 +141,7 @@ public final class RelationIntegrity {
                                         + " GROUP BY ")
                         .add(String.join(", ", cols))
                         .add(" HAVING COUNT(*) <> 1 OR " + missing + ") invalid_key");
-        if (count(ds, sql) > 0) {
+        if (count(scope, ds, sql) > 0) {
             throw refused("DUPLICATE_KEY", "身份字段有重复或缺失");
         }
     }
@@ -152,6 +152,7 @@ public final class RelationIntegrity {
         List<String> cols = keys.stream().map(k -> field(ds, k, permissions, scope)).toList();
         String empty = cols.stream().map(k -> k + " IS NULL").collect(Collectors.joining(" OR "));
         if (count(
+                        scope,
                         ds,
                         new Sql()
                                 .add(
@@ -189,6 +190,7 @@ public final class RelationIntegrity {
                         + " AS had_open FROM "
                         + table(ds);
         if (count(
+                        scope,
                         ds,
                         new Sql()
                                 .add(
@@ -200,6 +202,7 @@ public final class RelationIntegrity {
             throw refused("INTERVAL_OVERLAP", "同一自然键的历史区间重叠或有多条开放区间");
         }
         if (count(
+                        scope,
                         ds,
                         new Sql()
                                 .add(
@@ -211,13 +214,20 @@ public final class RelationIntegrity {
         }
     }
 
-    private long count(Dataset ds, Sql sql) {
+    private long count(Scope scope, Dataset ds, Sql sql) {
         if (Thread.currentThread().isInterrupted()) {
             throw refused("CANCELLED", "校验已取消");
         }
         var rows =
-                executor.execute(
-                        ds.dataSource(), sql.text(), sql.params(), Duration.ofSeconds(15), 1);
+                executor.scoped(
+                        scope.tenant(),
+                        io.staffos.query.exec.QueryScheduler.Kind.RELATION,
+                        ds.dataSource(),
+                        sql.text(),
+                        sql.params(),
+                        Duration.ofSeconds(15),
+                        1,
+                        false);
         if (rows.rows().size() != 1
                 || rows.rows().getFirst().size() != 1
                 || !(rows.rows().getFirst().values().iterator().next() instanceof Number value)) {

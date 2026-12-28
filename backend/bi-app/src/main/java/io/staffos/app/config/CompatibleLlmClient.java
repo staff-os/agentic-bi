@@ -1,6 +1,8 @@
 package io.staffos.app.config;
 
 import io.staffos.agent.nlq.LlmClient;
+import io.staffos.agent.nlq.ModelCallTrace;
+import io.staffos.agent.nlq.ModelCallTrace.Result;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -72,10 +74,14 @@ final class CompatibleLlmClient implements LlmClient {
                                         Map.of("role", "system", "content", system),
                                         Map.of("role", "user", "content", user))));
         // 仅在已确认支持模板参数的 Qwen3 服务上启用，避免影响其他兼容接口。
+        int maximum = ModelCallTrace.authorize(json.writeValueAsBytes(body).length);
+        if (maximum > 0) {
+            body.put("max_tokens", maximum);
+        }
         if (fastQwen) {
             body.put("chat_template_kwargs", Map.of("enable_thinking", false));
             body.put("temperature", 0);
-            body.put("max_tokens", 1024);
+            body.put("max_tokens", maximum > 0 ? Math.min(maximum, 1024) : 1024);
         }
         var req =
                 HttpRequest.newBuilder(endpoint)
@@ -85,6 +91,7 @@ final class CompatibleLlmClient implements LlmClient {
         if (!key.isBlank()) {
             req.header("Authorization", "Bearer " + key);
         }
+        io.staffos.common.OperationContext.inject(req);
         try {
             var res =
                     CLIENT.send(
@@ -92,11 +99,22 @@ final class CompatibleLlmClient implements LlmClient {
                             HttpResponse.BodyHandlers.ofString(
                                     java.nio.charset.StandardCharsets.UTF_8));
             if (res.statusCode() != 200) {
+                if (res.statusCode() == 429) {
+                    ModelCallTrace.note(Result.LIMITED);
+                }
                 throw new IllegalStateException("模型请求失败 " + res.statusCode());
             }
-            var root = json.readTree(res.body());
+            tools.jackson.databind.JsonNode root;
+            try {
+                root = json.readTree(res.body());
+            } catch (RuntimeException ex) {
+                ModelCallTrace.note(Result.INVALID);
+                throw ex;
+            }
+            io.staffos.app.diagnostics.ModelMeter.tokens(root, false);
             String content = root.at("/choices/0/message/content").asString("");
-            if (content.isBlank()) {
+            if (content.isBlank() || !root.at("/choices/0/message/content").isString()) {
+                ModelCallTrace.note(Result.INVALID);
                 throw new IllegalStateException("模型未返回有效内容");
             }
             return new Reply(content, root.at("/usage/total_tokens").asLong(-1));

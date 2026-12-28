@@ -35,12 +35,23 @@ final class JsonPost {
         if (!authorization.isBlank()) {
             req.header("Authorization", authorization);
         }
+        io.staffos.common.OperationContext.inject(req);
         try {
             var res = CLIENT.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
             if (res.statusCode() / 100 != 2 || res.body().length > 16777216) {
+                if (res.statusCode() == 429) {
+                    io.staffos.agent.nlq.ModelCallTrace.note(
+                            io.staffos.agent.nlq.ModelCallTrace.Result.LIMITED);
+                }
                 throw new IllegalStateException("下游接口响应异常");
             }
-            return JSON.readTree(res.body());
+            try {
+                return JSON.readTree(res.body());
+            } catch (RuntimeException invalid) {
+                io.staffos.agent.nlq.ModelCallTrace.note(
+                        io.staffos.agent.nlq.ModelCallTrace.Result.INVALID);
+                throw invalid;
+            }
         } catch (IOException ex) {
             throw new IllegalStateException("下游连接失败", ex);
         } catch (InterruptedException ex) {

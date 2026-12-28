@@ -5,9 +5,11 @@ import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.app.diagnostics.Diagnostics;
 import io.staffos.app.intelligence.GapLedger;
 import io.staffos.app.intelligence.HintRuntime;
 import io.staffos.common.Ids;
+import io.staffos.common.OperationContext;
 import io.staffos.query.result.QueryResult;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -30,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class JdbcSessionEventStore implements SessionEventStore {
     private static final TypeReference<Map<String, Object>> MAP = new TypeReference<>() {};
     private final JdbcClient jdbc;
+    private final @Nullable Diagnostics diagnostics;
     private final JsonMapper json;
     private final Clock clock;
     private final @Nullable GapLedger gaps;
@@ -41,7 +44,7 @@ public class JdbcSessionEventStore implements SessionEventStore {
     private final ReentrantLock[] writeLocks = new ReentrantLock[LOCK_STRIPES];
 
     public JdbcSessionEventStore(JdbcClient jdbc, JsonMapper json, Clock clock) {
-        this(jdbc, json, clock, null, null);
+        this(jdbc, json, clock, null, null, null);
     }
 
     @Autowired
@@ -50,7 +53,9 @@ public class JdbcSessionEventStore implements SessionEventStore {
             JsonMapper json,
             Clock clock,
             @Nullable GapLedger gaps,
-            @Nullable HintRuntime runtime) {
+            @Nullable HintRuntime runtime,
+            @Nullable Diagnostics diagnostics) {
+        this.diagnostics = diagnostics;
         this.runtime = runtime;
         this.gaps = gaps;
         this.jdbc = jdbc;
@@ -75,7 +80,17 @@ public class JdbcSessionEventStore implements SessionEventStore {
         ReentrantLock lock = writeLocks[Math.floorMod(sessionId.hashCode(), LOCK_STRIPES)];
         lock.lock();
         try {
-            event = insert(sessionId, type, payload, body, 0);
+            var receipt =
+                    diagnostics == null ? null : diagnostics.prepare(sessionId, type, payload);
+            String summary = receipt == null ? null : receipt.encoded();
+            var content = payload;
+            event =
+                    OperationContext.measure(
+                            OperationContext.Stage.PERSIST,
+                            () -> insert(sessionId, type, content, body, summary, 0));
+            if (receipt != null && summary != null) {
+                receipt.commit().run();
+            }
             if (evidence) {
                 event = registerEvidence(event);
             }
@@ -127,7 +142,13 @@ public class JdbcSessionEventStore implements SessionEventStore {
         jdbc.sql("UPDATE session_event SET payload=? WHERE session_id=? AND seq=?")
                 .params(json.writeValueAsString(fallback), event.sessionId(), event.seq())
                 .update();
-        return new SessionEvent(event.sessionId(), event.seq(), event.type(), fallback, event.at());
+        return new SessionEvent(
+                event.sessionId(),
+                event.seq(),
+                event.type(),
+                fallback,
+                event.at(),
+                event.operationId());
     }
 
     @Override
@@ -142,6 +163,16 @@ public class JdbcSessionEventStore implements SessionEventStore {
     }
 
     @Override
+    public void routedVersion(long version) {
+        Diagnostics.version(version);
+    }
+
+    @Override
+    public void selectionFrom(SessionEvent source) {
+        Diagnostics.link(source.operationId());
+    }
+
+    @Override
     public void recordSelection(SessionEvent user, SessionEvent answer, Turn.Choice choice) {
         if (runtime != null) {
             try {
@@ -153,33 +184,49 @@ public class JdbcSessionEventStore implements SessionEventStore {
     }
 
     private SessionEvent insert(
-            String sessionId, String type, Map<String, Object> payload, String body, int attempt) {
+            String sessionId,
+            String type,
+            Map<String, Object> payload,
+            String body,
+            @Nullable String summary,
+            int attempt) {
         long seq =
                 jdbc.sql("SELECT COALESCE(MAX(seq), 0) + 1 FROM session_event WHERE session_id = ?")
                         .param(sessionId)
                         .query(Long.class)
                         .single();
         var at = clock.instant();
+        var listener = OperationContext.current();
+        String operationId = listener == null ? null : listener.id();
         try {
             jdbc.sql(
-                            "INSERT INTO session_event (session_id, seq, type, payload, created_at)"
-                                    + " VALUES (?, ?, ?, ?, ?)")
-                    .params(sessionId, seq, type, body, Timestamp.from(at))
+                            "INSERT INTO session_event (session_id, seq, type, payload,"
+                                + " created_at,operation_id,operation_terminal,diagnosed_at) VALUES"
+                                + " (?, ?, ?, ?, ?,?,?,?)")
+                    .params(
+                            sessionId,
+                            seq,
+                            type,
+                            body,
+                            Timestamp.from(at),
+                            operationId,
+                            summary,
+                            operationId == null ? null : Timestamp.from(java.time.Instant.now()))
                     .update();
         } catch (DuplicateKeyException e) {
             if (attempt >= 5) {
                 throw e;
             }
-            return insert(sessionId, type, payload, body, attempt + 1);
+            return insert(sessionId, type, payload, body, summary, attempt + 1);
         }
-        return new SessionEvent(sessionId, seq, type, payload, at);
+        return new SessionEvent(sessionId, seq, type, payload, at, operationId);
     }
 
     @Override
     public List<SessionEvent> after(String sessionId, long afterSeq) {
         return jdbc.sql(
-                        "SELECT session_id, seq, type, payload, created_at FROM session_event"
-                                + " WHERE session_id = ? AND seq > ? ORDER BY seq")
+                        "SELECT session_id, seq, type, payload, created_at,operation_id FROM"
+                                + " session_event WHERE session_id = ? AND seq > ? ORDER BY seq")
                 .params(sessionId, afterSeq)
                 .query((rs, n) ->
                         new SessionEvent(
@@ -187,7 +234,8 @@ public class JdbcSessionEventStore implements SessionEventStore {
                                 rs.getLong("seq"),
                                 rs.getString("type"),
                                 json.readValue(rs.getString("payload"), MAP),
-                                rs.getTimestamp("created_at").toInstant()))
+                                rs.getTimestamp("created_at").toInstant(),
+                                rs.getString("operation_id")))
                 .list();
     }
 

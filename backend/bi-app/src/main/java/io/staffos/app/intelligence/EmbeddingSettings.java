@@ -2,6 +2,9 @@ package io.staffos.app.intelligence;
 
 import io.staffos.app.config.DataSourceProperties;
 import io.staffos.app.config.ModelEndpoint;
+import io.staffos.app.diagnostics.ModelMeter;
+import io.staffos.app.diagnostics.ModelMeter.Origin;
+import io.staffos.app.diagnostics.ModelMeter.Target;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
@@ -23,6 +26,47 @@ public class EmbeddingSettings {
     private final SecretCipher cipher;
     private final HostPolicy hosts;
     private final EmbeddingClient deployment;
+    private ModelMeter meter;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void observe(ModelMeter meter) {
+        this.meter = meter;
+    }
+
+    private EmbeddingClient observe(String tenant, EmbeddingClient connection, Origin origin) {
+        if (meter == null) {
+            return connection;
+        }
+        var version =
+                origin == Origin.VECTOR_TEST
+                        ? Target.probe(tenant, origin)
+                        : Target.of(
+                                tenant,
+                                origin,
+                                Long.toString(connection.revision()),
+                                connection.url(),
+                                connection.model());
+        return connection.observed(meter, version);
+    }
+
+    public @Nullable Target diagnosticTarget(Scope scope) {
+        admin(scope);
+        // 读取计量时不需要解密或构建真实模型连接。
+        var c = read(scope.tenant());
+        if (CUSTOM.equals(c.source())) {
+            return Target.of(
+                    scope.tenant(), Origin.VECTOR, Long.toString(c.revision()), c.url(), c.model());
+        }
+        if (INHERIT.equals(c.source()) && !deployment.url().isBlank()) {
+            return Target.of(
+                    scope.tenant(),
+                    Origin.VECTOR_DEFAULT,
+                    Long.toString(deployment.revision()),
+                    deployment.url(),
+                    deployment.model());
+        }
+        return null;
+    }
 
     public EmbeddingSettings(
             JdbcTemplate db,
@@ -117,10 +161,10 @@ public class EmbeddingSettings {
     @Nullable EmbeddingClient current(String tenant) {
         Config c = read(tenant);
         if (CUSTOM.equals(c.source())) {
-            return client(c);
+            return observe(tenant, client(c), Origin.VECTOR);
         }
         if (INHERIT.equals(c.source()) && !deployment.url().isBlank()) {
-            return deployment;
+            return observe(tenant, deployment, Origin.VECTOR_DEFAULT);
         }
         return null;
     }
@@ -197,12 +241,20 @@ public class EmbeddingSettings {
     }
 
     public EmbeddingProbe test(Scope scope, long revision, EmbeddingDraft draft) {
-        return probe(client(prepare(scope, revision, draft)));
+        return probe(
+                observe(
+                        scope.tenant(),
+                        client(prepare(scope, revision, draft)),
+                        Origin.VECTOR_TEST));
     }
 
     public EmbeddingView save(Scope scope, long revision, EmbeddingDraft draft) {
         var next = prepare(scope, revision, draft);
-        int dim = draft.enabled() ? probe(client(next)).dimensions() : 0;
+        int dim =
+                draft.enabled()
+                        ? probe(observe(scope.tenant(), client(next), Origin.VECTOR_TEST))
+                                .dimensions()
+                        : 0;
         return store(
                 scope,
                 revision,

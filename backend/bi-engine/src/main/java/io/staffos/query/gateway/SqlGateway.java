@@ -165,8 +165,15 @@ public final class SqlGateway {
     public GatewayResult execute(String sql, String dataSource, Scope scope) {
         String rewritten = rewrite(sql, dataSource, scope);
         RowSet rs =
-                executor.execute(
-                        dataSource, rewritten, List.of(), limits.timeout(), limits.defaultLimit());
+                executor.scoped(
+                        scope.tenant(),
+                        io.staffos.query.exec.QueryScheduler.Kind.SQL,
+                        dataSource,
+                        rewritten,
+                        List.of(),
+                        limits.timeout(),
+                        limits.defaultLimit(),
+                        false);
         SemanticModel model = semantics.current(scope);
         Lineage lineage =
                 new Lineage(

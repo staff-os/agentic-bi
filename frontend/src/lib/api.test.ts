@@ -399,6 +399,32 @@ describe('followSession', () => {
     expect(second.get('Last-Event-ID')).toBe('2')
   })
 
+  it('先补齐跳号的事件，再向页面交付结束事件', async () => {
+    vi.useFakeTimers()
+    fetchMock
+      .mockResolvedValueOnce(
+        sse([
+          { seq: 1, type: 'user_message' },
+          { seq: 3, type: 'turn_done' },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sse([
+          { seq: 2, type: 'answer' },
+          { seq: 3, type: 'turn_done' },
+        ]),
+      )
+    const seen: number[] = []
+    const reconnect = vi.fn()
+    const sub = followSession('s1', (e) => seen.push(e.seq), reconnect)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(seen).toEqual([1])
+    expect(reconnect).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('Last-Event-ID')).toBe('1')
+    expect(seen).toEqual([1, 2, 3])
+    sub.close()
+  })
   it('关闭旧会话后忽略已在途的回复', async () => {
     vi.useFakeTimers()
     fetchMock.mockResolvedValueOnce(sse([{ seq: 1, type: 'user_message' }]))

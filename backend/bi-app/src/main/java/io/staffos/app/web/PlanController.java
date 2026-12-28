@@ -4,6 +4,7 @@ import io.staffos.agent.AgentService;
 import io.staffos.agent.PlanEdits;
 import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.plan.TaskNode;
+import io.staffos.app.diagnostics.Diagnostics;
 import io.staffos.common.Scope;
 import io.staffos.governance.audit.Audited;
 import io.staffos.governance.security.CurrentScope;
@@ -27,10 +28,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/plans")
 public class PlanController {
     private final AgentService agent;
+    private final Diagnostics diagnostics;
     private final ExecutorService executor;
 
-    public PlanController(AgentService agent, ExecutorService agentExecutor) {
+    public PlanController(
+            AgentService agent, ExecutorService agentExecutor, Diagnostics diagnostics) {
         this.agent = agent;
+        this.diagnostics = diagnostics;
         this.executor = agentExecutor;
     }
 
@@ -68,7 +72,8 @@ public class PlanController {
     public ResponseEntity<Map<String, String>> reanalyze(
             @PathVariable String id, @Valid @RequestBody Reanalysis request) {
         String next = agent.reanalyze(id, request.dimensions(), CurrentScope.get(), executor);
-        return ResponseEntity.accepted().body(Map.of("planId", next));
+        return ResponseEntity.accepted()
+                .body(Map.of("operationId", Diagnostics.currentId(), "planId", next));
     }
 
     @Audited("plan.confirm")
@@ -77,7 +82,8 @@ public class PlanController {
             @PathVariable String id, @RequestBody(required = false) PlanEdits edits) {
         Scope scope = CurrentScope.get();
         agent.confirm(id, edits == null ? PlanEdits.NONE : edits, scope, executor);
-        return ResponseEntity.accepted().body(Map.of("accepted", true));
+        return ResponseEntity.accepted()
+                .body(Map.of("operationId", Diagnostics.currentId(), "accepted", true));
     }
 
     @Audited("plan.edit")
@@ -88,14 +94,17 @@ public class PlanController {
             @RequestBody Map<String, Object> params) {
         Scope scope = CurrentScope.get();
         agent.plan(id, scope).node(nodeId);
-        executor.submit(() -> {
-            try {
-                agent.edit(id, nodeId, params, scope);
-            } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(PlanController.class)
-                        .error("Uncaught failure in async plan edit for plan {}", id, e);
-            }
-        });
-        return ResponseEntity.accepted().body(Map.of("accepted", true));
+        executor.submit(
+                io.staffos.common.OperationContext.wrap(() -> {
+                    try {
+                        agent.edit(id, nodeId, params, scope);
+                    } catch (RuntimeException e) {
+                        diagnostics.failure();
+                        org.slf4j.LoggerFactory.getLogger(PlanController.class)
+                                .error("计划编辑失败，诊断编号 {}", Diagnostics.currentId());
+                    }
+                }));
+        return ResponseEntity.accepted()
+                .body(Map.of("operationId", Diagnostics.currentId(), "accepted", true));
     }
 }

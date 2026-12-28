@@ -1,0 +1,39 @@
+# 与 deploy/docker-compose.yml 合并使用，所有相对路径相对于 deploy/。
+services:
+  bi-api:
+    environment:
+      BI_METRICS_TOKEN_FILE: /run/secrets/bi_metrics
+      BI_METRICS_SOURCE: ${BI_METRICS_SOURCE:-172.29.193.3}
+    secrets:
+      - bi_metrics
+    networks:
+      bi_metrics: {}
+
+  bi-prometheus:
+    image: prom/prometheus:v3.13.7
+    restart: unless-stopped
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - bi_prometheus:/prometheus
+    secrets:
+      - bi_metrics
+    networks:
+      bi_metrics:
+        ipv4_address: ${BI_METRICS_SOURCE:-172.29.193.3}
+    ports:
+      - "127.0.0.1:${BI_PROMETHEUS_PORT:-9090}:9090"
+
+secrets:
+  bi_metrics:
+    file: ${BI_METRICS_SECRET_PATH:?BI_METRICS_SECRET_PATH must point to a private token file}
+
+networks:
+  bi_metrics:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${BI_METRICS_SUBNET:-172.29.193.0/29}
+
+volumes:
+  bi_prometheus:

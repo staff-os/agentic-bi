@@ -1,4 +1,5 @@
 import {
+  Activity,
   Bell,
   BellRing,
   Building2,
@@ -43,6 +44,7 @@ export type OrgPage =
   | 'permission'
   | 'models'
   | 'accounts'
+  | 'diagnostics'
 
 const ENTRIES: [MinePage, string, LucideIcon][] = [
   ['analysis', '我的分析', LineChart],
@@ -61,6 +63,7 @@ const ORG_ICONS: Record<OrgPage, LucideIcon> = {
   permission: Lock,
   models: Cpu,
   accounts: Users,
+  diagnostics: Activity,
 }
 
 /** The two spaces, with the icons that stand for them in the collapsed rail. */

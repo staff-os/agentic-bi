@@ -1,17 +1,22 @@
 package io.staffos.query;
 
-import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Hashing;
 import io.staffos.common.Ids;
+import io.staffos.common.OperationContext.Stage;
 import io.staffos.common.Scope;
 import io.staffos.query.compile.CompiledQuery;
 import io.staffos.query.compile.SemanticCompiler;
 import io.staffos.query.compile.ValueQuery;
 import io.staffos.query.exec.DataVersions;
 import io.staffos.query.exec.QueryExecutor;
+import io.staffos.query.exec.QueryMeasurements;
+import io.staffos.query.exec.QueryMeasurements.Cache;
+import io.staffos.query.exec.QueryMeasurements.Lookup;
+import io.staffos.query.exec.QueryMeasurements.Path;
+import io.staffos.query.exec.QueryScheduler.Kind;
 import io.staffos.query.exec.RowSet;
 import io.staffos.query.protocol.QueryParser;
 import io.staffos.query.protocol.SemanticQuery;
@@ -36,10 +41,7 @@ import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 
-/**
- * Entry point for semantic queries: parse, compile, serve from cache or execute, store the full
- * result and return a preview with lineage. Every execution is observed (timer + trace span).
- */
+/** 语义查询入口。分别记录请求、查询阶段和缓存结果，不将查询内容或物理标识写入观测。 */
 public final class QueryService implements Today {
     /** 分析整页的行数上限。 */
     public static final int PAGE_ROWS = 1000;
@@ -50,7 +52,7 @@ public final class QueryService implements Today {
     private final ResultCache cache;
     private final ResultStore store;
     private final QueryLimits limits;
-    private final ObservationRegistry observations;
+    private final QueryMeasurements measurements;
     private final DataVersions versions;
     private final FreshnessLookup freshness;
     private final QualityLookup quality;
@@ -121,7 +123,7 @@ public final class QueryService implements Today {
         this.cache = cache;
         this.store = store;
         this.limits = limits;
-        this.observations = observations;
+        this.measurements = new QueryMeasurements(observations);
     }
 
     public QueryParser parser() {
@@ -163,22 +165,39 @@ public final class QueryService implements Today {
 
     private CompiledQuery compile(
             SemanticQuery query, SemanticModel model, Scope scope, int maxLimit) {
-        return compiler.compile(
-                query, model, scope, new SemanticCompiler.Limits(limits.defaultLimit(), maxLimit));
+        return measurements.stage(
+                Stage.COMPILE,
+                () ->
+                        compiler.compile(
+                                query,
+                                model,
+                                scope,
+                                new SemanticCompiler.Limits(limits.defaultLimit(), maxLimit)));
     }
 
     /** Parses, compiles and runs a query for a user. */
     public QueryResult execute(SemanticQuery query, Scope scope) {
-        return cached(
-                compile(query, scope), scope, new Rows(limits.previewRows(), Integer.MAX_VALUE));
+        return measurements.request(
+                Path.EXECUTE,
+                () -> {
+                    return cached(
+                            compile(query, scope),
+                            scope,
+                            new Rows(limits.previewRows(), Integer.MAX_VALUE));
+                });
     }
 
     /** 看板组件的整页数据：返回查询行数上限内的全部行，并使用结果缓存。为区分“正好达到上限”与“还有更多行”，执行时多取一行，多出的行不进入结果、下载和缓存。 */
     public QueryResult page(SemanticQuery query, Scope scope) {
-        int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
-        boolean probe = limit < limits.maxLimit();
-        CompiledQuery compiled = compile(probe ? query.withLimit(limit + 1) : query, scope);
-        return cached(compiled, scope, new Rows(limit, limit));
+        return measurements.request(
+                Path.PAGE,
+                () -> {
+                    int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
+                    boolean probe = limit < limits.maxLimit();
+                    CompiledQuery compiled =
+                            compile(probe ? query.withLimit(limit + 1) : query, scope);
+                    return cached(compiled, scope, new Rows(limit, limit, false, Kind.PAGE));
+                });
     }
 
     /**
@@ -187,9 +206,9 @@ public final class QueryService implements Today {
      * @param shown 随结果返回的行数
      * @param kept 暂存供下载的行数
      */
-    private record Rows(int shown, int kept, boolean exact) {
+    private record Rows(int shown, int kept, boolean exact, Kind kind) {
         Rows(int shown, int kept) {
-            this(shown, kept, false);
+            this(shown, kept, false, Kind.SEMANTIC);
         }
     }
 
@@ -213,26 +232,33 @@ public final class QueryService implements Today {
                                 + "|"
                                 + rows);
         String cacheMode = compiled.query().effectiveOptions().cache();
-        if (!"bypass".equals(cacheMode)) {
-            Optional<QueryResult> hit = cache.get(key);
-            // The caller downloads under their own id; without stored rows the entry counts as a
-            // miss.
-            Optional<String> own = hit.flatMap(r -> store.share(r.resultId(), scope));
-            if (own.isPresent()) {
-                return current(hit.get().asCached(own.get()), compiled, scope);
-            }
-            if ("only".equals(cacheMode)) {
-                throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
-            }
+        var hit = measurements.cache(() -> lookup(key, scope, cacheMode));
+        if (hit.isPresent()) {
+            return current(hit.get(), compiled, scope);
         }
-        QueryResult result =
-                Observation.createNotStarted("bi.query", observations)
-                        .lowCardinalityKeyValue("dataSource", compiled.dataSource())
-                        .lowCardinalityKeyValue("datasets", String.join(",", compiled.datasets()))
-                        .highCardinalityKeyValue("fingerprint", compiled.fingerprint())
-                        .observe(() -> run(compiled, scope, dataVersion, rows));
+        if ("only".equals(cacheMode)) {
+            throw new BiException(ErrorCode.NOT_FOUND, "No cached result for this query");
+        }
+        QueryResult result = measurements.execution(() -> run(compiled, scope, dataVersion, rows));
         cache.put(key, Objects.requireNonNull(result));
         return current(result, compiled, scope);
+    }
+
+    private Lookup<Optional<QueryResult>> lookup(String key, Scope scope, String mode) {
+        if ("bypass".equals(mode)) {
+            return new Lookup<>(Cache.BYPASS, Optional.empty());
+        }
+        var hit = measurements.stage(Stage.CACHE, () -> cache.get(key));
+        if (hit.isPresent()) {
+            // 只有为当前用户登记独立访问权后才算一次命中。
+            var ref =
+                    measurements.stage(Stage.SHARE, () -> store.share(hit.get().resultId(), scope));
+            if (ref.isPresent()) {
+                return new Lookup<>(Cache.HIT, Optional.of(hit.get().asCached(ref.get())));
+            }
+        }
+        Cache miss = hit.isPresent() ? Cache.UNAVAILABLE : Cache.MISS;
+        return new Lookup<>("only".equals(mode) ? Cache.ONLY_MISS : miss, Optional.empty());
     }
 
     /** The result with the datasets' freshness as of now (cached results included). */
@@ -251,13 +277,14 @@ public final class QueryService implements Today {
     }
 
     public @Nullable QueryQuality recheck(Scope scope, List<QueryChecks.Probe> probes) {
-        return QueryChecks.recheck(quality, scope, probes);
+        return measurements.stage(Stage.QUALITY, () -> QueryChecks.recheck(quality, scope, probes));
     }
 
     /** 只读检查记录，适用于定时任务等待判断，不查询业务库。 */
     public @Nullable QueryQuality qualityFor(CompiledQuery compiled, Scope scope, String version) {
         try {
-            return quality.assess(scope, compiled.qualityTargets(), version);
+            return measurements.stage(
+                    Stage.QUALITY, () -> quality.assess(scope, compiled.qualityTargets(), version));
         } catch (RuntimeException unavailable) {
             return QueryQuality.unavailable();
         }
@@ -272,12 +299,17 @@ public final class QueryService implements Today {
      * Runs a query against a given model snapshot, bypassing the cache. Returns the preview rows.
      */
     public QueryResult execute(SemanticQuery query, SemanticModel model, Scope scope) {
-        CompiledQuery compiled = compile(query, model, scope);
-        var rows = new Rows(limits.previewRows(), Integer.MAX_VALUE);
-        return assessed(
-                run(compiled, scope, versions.version(compiled.dataSource()), rows),
-                compiled,
-                scope);
+        return measurements.request(
+                Path.SNAPSHOT,
+                () -> {
+                    CompiledQuery compiled = compile(query, model, scope);
+                    var rows =
+                            new Rows(limits.previewRows(), Integer.MAX_VALUE, false, Kind.SNAPSHOT);
+                    return assessed(
+                            run(compiled, scope, versions.version(compiled.dataSource()), rows),
+                            compiled,
+                            scope);
+                });
     }
 
     /**
@@ -291,41 +323,54 @@ public final class QueryService implements Today {
     /** 受权财务核对使用精确十进制，不缓存也不开放下载地址。 */
     public QueryResult allRows(
             SemanticQuery query, SemanticModel model, Scope scope, boolean exact) {
-        if (exact
-                && (query.limit() != null
-                        || query.metrics().size() != 1
-                        || !query.derived().isEmpty())) {
-            throw new BiException(ErrorCode.INVALID_QUERY, "对账需要一项完整的原子度量");
-        }
-        boolean probe = query.limit() == null;
-        int limit = Objects.requireNonNullElse(query.limit(), limits.maxLimit());
-        CompiledQuery compiled =
-                probe
-                        ? compiler.compile(
-                                query.withLimit(limit + 1),
-                                model,
-                                scope,
-                                new SemanticCompiler.Limits(
-                                        limits.defaultLimit(), limit + 1, exact))
-                        : compile(query, model, scope);
-        return assessed(
-                run(
-                        compiled,
-                        scope,
-                        versions.version(compiled.dataSource()),
-                        new Rows(limit, limit, exact)),
-                compiled,
-                scope);
+        return measurements.request(
+                Path.ALL_ROWS,
+                () -> {
+                    if (exact
+                            && (query.limit() != null
+                                    || query.metrics().size() != 1
+                                    || !query.derived().isEmpty())) {
+                        throw new BiException(ErrorCode.INVALID_QUERY, "对账需要一项完整的原子度量");
+                    }
+                    boolean probe = query.limit() == null;
+                    int limit = Objects.requireNonNullElse(query.limit(), limits.maxLimit());
+                    CompiledQuery compiled =
+                            probe
+                                    ? measurements.stage(
+                                            Stage.COMPILE,
+                                            () ->
+                                                    compiler.compile(
+                                                            query.withLimit(limit + 1),
+                                                            model,
+                                                            scope,
+                                                            new SemanticCompiler.Limits(
+                                                                    limits.defaultLimit(),
+                                                                    limit + 1,
+                                                                    exact)))
+                                    : compile(query, model, scope);
+                    return assessed(
+                            run(
+                                    compiled,
+                                    scope,
+                                    versions.version(compiled.dataSource()),
+                                    new Rows(limit, limit, exact, Kind.ALL_ROWS)),
+                            compiled,
+                            scope);
+                });
     }
 
     /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
     public QueryResult analysisPage(SemanticQuery query, Scope scope) {
-        var compiled = compile(query, scope);
-        var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE);
-        return current(
-                run(compiled, scope, versions.version(compiled.dataSource()), rows),
-                compiled,
-                scope);
+        return measurements.request(
+                Path.ANALYSIS,
+                () -> {
+                    var compiled = compile(query, scope);
+                    var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE, false, Kind.ANALYSIS);
+                    return current(
+                            run(compiled, scope, versions.version(compiled.dataSource()), rows),
+                            compiled,
+                            scope);
+                });
     }
 
     /** 用追加计算列后的整页数据替换本次查询暂存的结果，使下载内容与页面一致。 */
@@ -337,25 +382,23 @@ public final class QueryService implements Today {
 
     private QueryResult run(CompiledQuery compiled, Scope scope, String dataVersion, Rows rows) {
         Integer askedMs = compiled.query().effectiveOptions().timeoutMs();
-        Duration timeout = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
-        if (timeout.compareTo(limits.maxTimeout()) > 0) {
-            timeout = limits.maxTimeout();
-        }
+        Duration requested = askedMs == null ? limits.timeout() : Duration.ofMillis(askedMs);
+        Duration timeout =
+                requested.compareTo(limits.maxTimeout()) > 0 ? limits.maxTimeout() : requested;
         int fetch = compiled.limit() + (compiled.hasTotalRow() ? 1 : 0);
         RowSet rs =
-                rows.exact()
-                        ? executor.exact(
-                                compiled.dataSource(),
-                                compiled.sql(),
-                                compiled.params(),
-                                timeout,
-                                fetch)
-                        : executor.execute(
-                                compiled.dataSource(),
-                                compiled.sql(),
-                                compiled.params(),
-                                timeout,
-                                fetch);
+                measurements.stage(
+                        Stage.EXECUTE,
+                        () ->
+                                executor.scoped(
+                                        scope.tenant(),
+                                        rows.kind(),
+                                        compiled.dataSource(),
+                                        compiled.sql(),
+                                        compiled.params(),
+                                        timeout,
+                                        fetch,
+                                        rows.exact()));
         List<Map<String, Object>> detail = new ArrayList<>();
         Map<String, Object> total = null;
         for (Map<String, Object> row : rs.rows()) {
@@ -399,9 +442,13 @@ public final class QueryService implements Today {
                         compiled.params().stream().map(String::valueOf).toList());
         String resultId = Ids.newId("res");
         if (!rows.exact()) {
-            store.put(
-                    resultId,
-                    new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage));
+            var stored = new ResultStore.Stored(scope.userId(), scope.tenant(), detail, lineage);
+            measurements.stage(
+                    Stage.STORE,
+                    () -> {
+                        store.put(resultId, stored);
+                        return null;
+                    });
         }
         List<Map<String, Object>> preview =
                 detail.subList(0, Math.min(rows.shown(), detail.size()));
@@ -451,24 +498,47 @@ public final class QueryService implements Today {
             SemanticModel model,
             Scope scope,
             List<String> only) {
-        return compiler.values(model, dataset, dimension, scope, only, MAX_VALUES + 1)
-                .flatMap(q ->
-                        valueCache.get(
-                                Hashing.shortSha256(
-                                        String.join(
-                                                "|",
-                                                q.dataSource(),
-                                                versions.version(q.dataSource()),
-                                                q.sql(),
-                                                q.params().toString())),
-                                () -> read(q)));
+        return measurements.request(
+                Path.VALUES,
+                () ->
+                        measurements
+                                .stage(
+                                        Stage.COMPILE,
+                                        () ->
+                                                compiler.values(
+                                                        model,
+                                                        dataset,
+                                                        dimension,
+                                                        scope,
+                                                        only,
+                                                        MAX_VALUES + 1))
+                                .flatMap(q ->
+                                        valueCache.get(
+                                                Hashing.shortSha256(
+                                                        String.join(
+                                                                "|",
+                                                                q.dataSource(),
+                                                                versions.version(q.dataSource()),
+                                                                q.sql(),
+                                                                q.params().toString())),
+                                                () -> read(q, scope))));
     }
 
-    private Optional<DimensionValues> read(ValueQuery q) {
+    private Optional<DimensionValues> read(ValueQuery q, Scope scope) {
         try {
             RowSet rows =
-                    executor.execute(
-                            q.dataSource(), q.sql(), q.params(), VALUES_TIMEOUT, MAX_VALUES + 1);
+                    measurements.stage(
+                            Stage.VALUES,
+                            () ->
+                                    executor.scoped(
+                                            scope.tenant(),
+                                            Kind.VALUES,
+                                            q.dataSource(),
+                                            q.sql(),
+                                            q.params(),
+                                            VALUES_TIMEOUT,
+                                            MAX_VALUES + 1,
+                                            false));
             List<String> values =
                     rows.rows().stream()
                             .flatMap(r -> r.values().stream())
