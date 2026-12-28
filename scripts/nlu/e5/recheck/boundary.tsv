@@ -1,0 +1,576 @@
+zh	UNKNOWN	在吗，先别动报表
+zh	CHAT	在吗，过来打个招呼
+zh	UNKNOWN	哦，那就先……
+zh	CHAT	哦，那就明天见啦
+zh	UNKNOWN	谢谢，别再查了
+zh	CHAT	谢谢，你查得真快
+zh	UNKNOWN	你好，刚才的请求取消
+zh	CHAT	你好，很高兴又碰到你
+zh	UNKNOWN	晚点再说查什么
+zh	CHAT	晚上有空聊两句吗
+zh	UNKNOWN	呃，我想说的是……
+zh	CHAT	呃，我想说你挺幽默的
+zh	UNKNOWN	不必了，停止取数
+zh	CHAT	不聊工作了，陪我唠会儿
+zh	UNKNOWN	先不算，等我确认
+zh	CHAT	算了一上午累坏了吧，辛苦啦
+zh	UNKNOWN	助手，什么也不要做
+zh	CHAT	助手，你也会做梦吗
+zh	UNKNOWN	刚刚那条别发
+zh	CHAT	刚刚那段真好笑
+zh	UNKNOWN	哎，弄错了，先停
+zh	CHAT	哎，你今天心情如何
+zh	UNKNOWN	回款……嗯，等等
+zh	CHAT	回款的事忙完啦，来聊聊天
+zh	UNKNOWN	啊对，就那个……
+zh	CHAT	啊对，忘了跟你说声早
+zh	UNKNOWN	打住
+zh	CHAT	打个招呼呀
+zh	UNKNOWN	还没想好
+zh	CHAT	想听个冷笑话
+zh	UNKNOWN	拜托，别执行
+zh	CHAT	拜托，讲个故事解解闷
+zh	UNKNOWN	我回来了，先别继续跑数
+zh	CHAT	我回来了，想我没
+zh	UNKNOWN	麻烦你先别分析这次延误
+zh	CHAT	麻烦你一上午了，多谢啦
+zh	UNKNOWN	我说错了，上一条作废
+zh	CHAT	我叫错你名字了，你怎么称呼呀
+zh	UNKNOWN	先等会，我这句只写了一半
+zh	CHAT	等车好无聊，陪我说两句吧
+zh	UNKNOWN	这周……算了，不用管
+zh	CHAT	这周过得还好吗
+zh	UNKNOWN	早啊，昨天说的日报不用做了
+zh	CHAT	早啊，昨天的日报写得真棒
+zh	UNKNOWN	今天不查也不发，到此为止
+zh	CHAT	今天就聊到这儿，祝你好梦
+zh	UNKNOWN	嗯，没下文了，别操作
+zh	CHAT	嗯，没别的事，周末愉快
+zh	QUERY	复诊率降了多少
+zh	ANALYSIS	复诊率为何降了
+zh	QUERY	几号开始掉单的
+zh	ANALYSIS	怎么突然掉单了
+zh	QUERY	车流有变化吗
+zh	ANALYSIS	车流变化是怎么引起的
+zh	QUERY	只报票房跌幅
+zh	ANALYSIS	只找票房下跌的诱因
+zh	QUERY	按退货原因数一下件数
+zh	ANALYSIS	退货件数激增，查下原因
+zh	QUERY	故障原因排前三的是啥，按次数排
+zh	ANALYSIS	故障怎么变频繁了，帮忙追根溯源
+zh	QUERY	原因不明的废品有几件
+zh	ANALYSIS	废品一下多了这么多，哪个工序拖的后腿
+zh	QUERY	各站水位变化量列表
+zh	ANALYSIS	哪些因素影响了各站水位变化
+zh	QUERY	这几天活跃用户是涨是跌
+zh	ANALYSIS	这几天活跃用户下跌，跟改版有没有关系
+zh	QUERY	用一句话告诉我客单价变了多少
+zh	ANALYSIS	用一句话解释客单价怎么会变这么多
+zh	QUERY	我问的不是原因，是超时比例比之前高几个点
+zh	ANALYSIS	我问的不是高几个点，是超时比例为什么会上去
+zh	QUERY	流失多了几人？等等，只给本月流失人数
+zh	ANALYSIS	流失多了几人？等等，只要查明流失加剧的缘由
+zh	QUERY	新药销量和去年同期相比差多少
+zh	ANALYSIS	新药销量为啥赶不上去年同期
+zh	QUERY	开工率降得最多的是哪家厂
+zh	ANALYSIS	哪家厂对整体开工率下滑的影响最大
+zh	QUERY	运费有没涨，别做归因
+zh	ANALYSIS	运费涨了，不用报数，帮我查查是油价带动的吗
+zh	QUERY	订单取消原因里选了缺货的有几单
+zh	ANALYSIS	订单取消率冲高，缺货是不是主因
+zh	QUERY	最近一周退订量每天的变化给我看看
+zh	ANALYSIS	最近一周退订量天天涨，帮我排查
+zh	QUERY	不同年级的到课率差距有多大
+zh	ANALYSIS	不同年级的到课率差距为啥这么大
+zh	QUERY	给我看故障码为电压异常的工单总量
+zh	ANALYSIS	电压异常工单暴增，从设备和环境两方面找原因
+zh	QUERY	昨天的价格变动次数
+zh	ANALYSIS	昨天价格频繁变动，谁在推动
+zh	QUERY	每个仓的损耗率比目标高多少
+zh	ANALYSIS	哪个环节导致仓库损耗率超标
+zh	QUERY	说说这个月房租涨了几个百分点就行
+zh	ANALYSIS	说说这个月房租上涨背后的推手
+zh	QUERY	我们要调查缺勤，先只统计各班缺勤人次
+zh	ANALYSIS	别光数缺勤人次，帮我诊断缺勤高发的根源
+zh	QUERY	按天画一下退票趋势，不必解释
+zh	ANALYSIS	退票曲线拐了个弯，背后发生啥了
+zh	DISCOVERY	有复购率吗
+zh	METADATA	复购率怎么算的呀
+zh	DISCOVERY	哪张表能查物流时效
+zh	METADATA	物流时效从哪天算起
+zh	DISCOVERY	找找流失原因字段
+zh	METADATA	流失原因字段的空白代表啥
+zh	DISCOVERY	我能选的招生指标
+zh	METADATA	招生人数按人头去重吗
+zh	DISCOVERY	只要能看发电量的表名
+zh	METADATA	只要发电量的计量单位
+zh	DISCOVERY	推荐几个反映备货效率的指标
+zh	METADATA	备货效率这个指标具体表示啥
+zh	DISCOVERY	哪里有退件记录
+zh	METADATA	退件量包括拒收件吗
+zh	DISCOVERY	查航班变更可以选哪些维度
+zh	METADATA	航班变更次数包含临时改签吗
+zh	DISCOVERY	目录里搜一下跌幅
+zh	METADATA	跌幅在这里用哪个数做基准
+zh	DISCOVERY	门店坪效有没有对应的度量
+zh	METADATA	门店坪效用营业面积还是建筑面积
+zh	DISCOVERY	哪些现成报表能查缺陷率
+zh	METADATA	周报里的缺陷率怎么算的
+zh	DISCOVERY	有按品类拆损耗的字段吗
+zh	METADATA	损耗率的分子含过期报废吗
+zh	DISCOVERY	想查外卖，有什么数据可用
+zh	METADATA	外卖单量里的单指配送单还是交易单
+zh	DISCOVERY	别讲定义，只列出可用的能耗指标
+zh	METADATA	别列清单，只讲综合能耗的定义
+zh	DISCOVERY	本来想看折扣率怎么算，改成找找有哪些折扣指标
+zh	METADATA	本来想找折扣指标，改成解释下实付折扣率
+zh	DISCOVERY	盘点差异相关表有哪些
+zh	METADATA	盘点差异金额取绝对值吗
+zh	DISCOVERY	我要找能看人效的看板
+zh	METADATA	人效是用全职员工数算的吗
+zh	DISCOVERY	能分析响应速度的列有哪些
+zh	METADATA	首次响应时长计不计非工作时间
+zh	DISCOVERY	找个跟车位利用有关的数据源
+zh	METADATA	车位利用率用的是哪个来源表的数据
+zh	DISCOVERY	周转天数能选哪些分组项
+zh	METADATA	周转天数的天是自然日吗
+zh	DISCOVERY	列下报表库里已有的质检日报
+zh	METADATA	质检日报上一次通过率里的“一次”怎么界定
+zh	DISCOVERY	有没有能记退款原因的列
+zh	METADATA	退款原因代码各指什么
+zh	DISCOVERY	帮我挑几个度量看获客贵不贵
+zh	METADATA	这里的获客成本摊了人工费没有
+zh	DISCOVERY	先不取数，搜一下收件量能在哪些表里查到
+zh	METADATA	先不取数，讲清楚收件量这个指标是从哪张表算出来的
+zh	HELP	周报咋做
+zh	REPORT	周报做一份
+zh	HELP	日报怎么发
+zh	REPORT	日报发我下
+zh	HELP	能教我写简报吗
+zh	REPORT	能替我写简报吗
+zh	HELP	教我订阅晨报
+zh	REPORT	给我订阅晨报
+zh	HELP	讲下月报导出步骤
+zh	REPORT	把月报导出来
+zh	HELP	有年报制作教程吗
+zh	REPORT	要份年报初稿
+zh	HELP	季度复盘怎么生成
+zh	REPORT	生成季度复盘报告
+zh	HELP	哪里设置周报收件人
+zh	REPORT	把周报发给店长
+zh	HELP	能自动发客诉周报吗，问下功能
+zh	REPORT	请自动发客诉周报给我
+zh	HELP	我自己做库存简讯，点哪儿开始
+zh	REPORT	库存简讯你来做，明早开会用
+zh	HELP	不要真发，只教我如何投递值班报告
+zh	REPORT	只投递值班报告，不用教我
+zh	HELP	我想学怎么把趋势图插入周报
+zh	REPORT	写周报时把趋势图插进去，帮我出一版
+zh	HELP	仓储日报，呃，先给个操作指南
+zh	REPORT	仓储日报，呃，先出一份草稿
+zh	HELP	给个例句让我学会向你要经营简报
+zh	REPORT	给份经营简报让我直接拿去汇报
+zh	HELP	这个工具能把巡检报告存成文档吗
+zh	REPORT	生成巡检报告，给我文档版
+zh	HELP	我不会生成门诊月报，能演示步骤吗
+zh	REPORT	我没空做门诊月报，能代写一份吗
+zh	HELP	我该怎么让系统每周汇总出勤发给我
+zh	REPORT	请每周把出勤汇总成简报发给我
+zh	HELP	只讲报告怎么做，不用查入住率
+zh	REPORT	只做入住率报告，不用讲过程
+zh	HELP	请说明在哪切换月报的版式
+zh	REPORT	请按新版式出本月服务质量报告
+zh	HELP	告诉我怎么打开简报预览
+zh	REPORT	给我生成一份简报预览稿
+zh	HELP	周报能不能设成每周五发送，入口在哪
+zh	REPORT	周报改成每周五发送，现在就帮我安排
+zh	HELP	财务报告支持双语排版吗
+zh	REPORT	给我出个双语版财务报告
+zh	HELP	月末要交采购总结，这里怎么操作
+zh	REPORT	月末要交采购总结，帮我起草一下
+zh	HELP	先别生成，告诉我怎样重做上期报告
+zh	REPORT	上期报告不用讲解，直接重做一份
+en	UNKNOWN	Hey, leave that query on hold.
+en	CHAT	Hey, how's life treating you?
+en	UNKNOWN	Thanks but don't run those totals.
+en	CHAT	Thanks for running those totals!
+en	UNKNOWN	Good morning, no report today please.
+en	CHAT	Good morning, loved today's report!
+en	UNKNOWN	Uh, what I meant was...
+en	CHAT	Uh, just wanted to say hi.
+en	UNKNOWN	Not yet, I'm still deciding.
+en	CHAT	Long time no see, how've you been?
+en	UNKNOWN	Don't do a thing till I'm back.
+en	CHAT	I'm back! Miss me?
+en	UNKNOWN	About the fares, I...
+en	CHAT	Enough about fares, got any good jokes?
+en	UNKNOWN	Wait, wrong chat. Disregard that.
+en	CHAT	Fancy a chat while I wait?
+en	UNKNOWN	Yeah, the one with the...
+en	CHAT	Yeah, that one made me laugh!
+en	UNKNOWN	Later. Don't pull it now.
+en	CHAT	Catch you later, pal.
+en	UNKNOWN	No, scratch the whole thing.
+en	CHAT	No kidding, you nailed it!
+en	UNKNOWN	Something about last fall, hang on.
+en	CHAT	What's your favorite thing about fall?
+en	UNKNOWN	Hi, cancel my stats request.
+en	CHAT	Hi, what's your nickname?
+en	UNKNOWN	The night shift and maybe...
+en	CHAT	How's the night shift going for you?
+en	UNKNOWN	That's half my question, don't start.
+en	CHAT	That's all, have a lovely evening.
+en	UNKNOWN	Hold up on the invoices.
+en	CHAT	What's up, my friend?
+en	UNKNOWN	Stop there, no more calculations.
+en	CHAT	That was quick math, cheers!
+en	UNKNOWN	Actually, neither. Don't proceed.
+en	CHAT	Actually, I just came by to say hello.
+en	UNKNOWN	Just thinking aloud. No action.
+en	CHAT	Just here to chat for a bit.
+en	UNKNOWN	Maybe by district or...
+en	CHAT	Do you ever get bored?
+en	UNKNOWN	I haven't finished my sentence yet.
+en	CHAT	I haven't thanked you yet. Much appreciated!
+en	UNKNOWN	Well, er, give me a second.
+en	CHAT	Well hello, look who's here!
+en	UNKNOWN	I changed my mind, skip the investigation.
+en	CHAT	I needed that laugh, thank you.
+en	UNKNOWN	Morning! Put all requests on ice.
+en	CHAT	Morning! Hope you slept well.
+en	QUERY	How far did yields fall?
+en	ANALYSIS	Why did yields fall?
+en	QUERY	Sales up or down?
+en	ANALYSIS	Sales down, any clues why?
+en	QUERY	What's the change in miles flown?
+en	ANALYSIS	What's behind the change in miles flown?
+en	QUERY	Which week did our wait times spike?
+en	ANALYSIS	What made our wait times spike that week?
+en	QUERY	List return reasons by frequency.
+en	ANALYSIS	Figure out why returns became so frequent.
+en	QUERY	Count claims with an unknown cause.
+en	ANALYSIS	What's causing claims to pile up?
+en	QUERY	Give me the top five cancellation codes by volume.
+en	ANALYSIS	Which factors led to the wave of cancellations?
+en	QUERY	Did net bookings change at all?
+en	ANALYSIS	How do you account for the shift in net bookings?
+en	QUERY	By how much are costs over budget?
+en	ANALYSIS	How come costs are over budget?
+en	QUERY	How has enrollment changed since May? Figures only.
+en	ANALYSIS	Help me understand what drove enrollment down after May.
+en	QUERY	Lost seats vs last quarter, just the delta.
+en	ANALYSIS	We lost seats vs last quarter, find the culprit.
+en	QUERY	No deep dive, just plot the dip in ridership.
+en	ANALYSIS	No chart, just get to the bottom of that dip in ridership.
+en	QUERY	Can you tell me if renewals rose?
+en	ANALYSIS	Can you tell me why renewals rose?
+en	QUERY	Compare chargebacks before and after launch.
+en	ANALYSIS	Could the launch explain the jump in chargebacks?
+en	QUERY	How far apart are the two clinics on readmission rates?
+en	ANALYSIS	What explains the gap between our clinics in readmission rates?
+en	QUERY	Rank routes by growth in cargo volume.
+en	ANALYSIS	Which routes are driving overall cargo growth?
+en	QUERY	Show price changes per SKU.
+en	ANALYSIS	Trace the price swings back to their causes.
+en	QUERY	Count incidents tagged as power failures.
+en	ANALYSIS	Investigate the surge in power failures.
+en	QUERY	I need the drop in fill rate as a percentage, no theories.
+en	ANALYSIS	I need an explanation for the drop in fill rate, not another percentage.
+en	QUERY	How many late shipments were blamed on weather?
+en	ANALYSIS	Was bad weather behind the rise in late shipments?
+en	QUERY	Why did views drop? Actually, just tell me by how many.
+en	ANALYSIS	How many views did we lose? Actually, just tell me why.
+en	QUERY	Give me daily counts of change requests.
+en	ANALYSIS	What sparked the flood of change requests?
+en	QUERY	Tell me whether conversion moved last night.
+en	ANALYSIS	Tell me what made conversion slip last night.
+en	QUERY	We know the cause, what was the actual loss in output?
+en	ANALYSIS	We know the loss in output, what caused it?
+en	DISCOVERY	Do we track churn by cohort?
+en	METADATA	What's our definition of cohort churn?
+en	DISCOVERY	Any freight KPIs?
+en	METADATA	Freight spend, tax included?
+en	DISCOVERY	Point me to a table with overtime hours.
+en	METADATA	Which table feeds our overtime hours metric?
+en	DISCOVERY	Find fields for denial reasons.
+en	METADATA	What counts as a denial under denial rate?
+en	DISCOVERY	Which dashboards cover net retention?
+en	METADATA	Does net retention include expansion?
+en	DISCOVERY	Is there a measure for lost time?
+en	METADATA	What's considered lost time here?
+en	DISCOVERY	Name some metrics for loan performance.
+en	METADATA	How many days past due make a loan nonperforming here?
+en	DISCOVERY	Where can I look up seat upgrades?
+en	METADATA	Do paid upgrades count toward upgrade rate?
+en	DISCOVERY	Anything on patient flow in our catalog?
+en	METADATA	What's the unit for patient throughput?
+en	DISCOVERY	Pick a dataset I can use to study water loss.
+en	METADATA	How is water loss measured in the utility dashboard?
+en	DISCOVERY	Got a field for tax year?
+en	METADATA	When does tax year start in this dataset?
+en	DISCOVERY	Just the available margin KPIs, skip definitions.
+en	METADATA	Just the gross margin formula, skip the list.
+en	DISCOVERY	Show me my options for slicing rent data.
+en	METADATA	Does monthly rent include utilities in this report?
+en	DISCOVERY	Do we store change of address history?
+en	METADATA	What qualifies as a change of address in our change count?
+en	DISCOVERY	What measures can I choose for inventory health?
+en	METADATA	Is average stock based on daily or weekly snapshots?
+en	DISCOVERY	Help me locate a feed with late fees.
+en	METADATA	Where does the late fee total get its inputs?
+en	DISCOVERY	Catalog search for repeat purchases, please.
+en	METADATA	What's the time window for a repeat purchase?
+en	DISCOVERY	List reports we already have on ad spend.
+en	METADATA	In the ad spend report what does effective reach mean?
+en	DISCOVERY	Is refund latency in our metric library?
+en	METADATA	When does the clock start for refund latency?
+en	DISCOVERY	Find me a source on lab turnaround.
+en	METADATA	For lab turnaround, are weekends on the clock?
+en	DISCOVERY	Which attendance columns can I see?
+en	METADATA	What does present mean in the attendance column?
+en	DISCOVERY	I was going to ask for the formula, but just find the available profit metrics.
+en	METADATA	I don't need the whole catalog, just the definition of operating profit.
+en	DISCOVERY	Before we pull numbers, what datasets cover pending orders?
+en	METADATA	Before we pull numbers, what makes an order pending?
+en	DISCOVERY	Can you suggest a KPI to track waste?
+en	METADATA	Does waste tonnage include recycled material?
+en	HELP	How do I send the roundup?
+en	REPORT	Send the roundup.
+en	HELP	Weekly brief instructions?
+en	REPORT	Weekly brief for the board, please.
+en	HELP	Teach me to build a sales digest.
+en	REPORT	Build me a sales digest.
+en	HELP	Can this app schedule reports?
+en	REPORT	Schedule the reports for me.
+en	HELP	Which button exports the recap?
+en	REPORT	Export the recap for me.
+en	HELP	Steps to set up a daily bulletin?
+en	REPORT	Set up a daily bulletin.
+en	HELP	How would I ask for an end of month review?
+en	REPORT	Write my end of month review for operations.
+en	HELP	Does the reporting tool let me attach charts?
+en	REPORT	Make the report and attach charts.
+en	HELP	I want to learn how to draft a harvest summary.
+en	REPORT	I want a draft of the harvest summary.
+en	HELP	Show me how I can email the finance brief myself.
+en	REPORT	Email me the finance brief yourself.
+en	HELP	No delivery, just walk me through the send settings.
+en	REPORT	No walkthrough, just deliver the weekly memo.
+en	HELP	Are PDF briefs supported here?
+en	REPORT	Put today's dispatch brief in a PDF.
+en	HELP	Make a report... wait, just show me how.
+en	REPORT	Show me how... wait, just make the report.
+en	HELP	Where can I turn on recurring summaries?
+en	REPORT	Get a summary out to me every Friday.
+en	HELP	Can I use a template for a safety bulletin here?
+en	REPORT	Use our template to prepare a safety bulletin.
+en	HELP	Need help learning the report builder.
+en	REPORT	Need a report ready for the morning call.
+en	HELP	What's the easiest way for me to publish a team digest?
+en	REPORT	Publish the team digest this afternoon.
+en	HELP	Give me a sample prompt to request a quarterly review.
+en	REPORT	Write the quarterly review for the partners.
+en	HELP	Is there a guide to generating shift handoffs?
+en	REPORT	Write up a shift handoff summary for tonight.
+en	HELP	I have to brief the CEO. How does the summary feature work?
+en	REPORT	I have to brief the CEO. Give me a one-page summary of this quarter.
+en	HELP	Is automatic distribution an option for the revenue report?
+en	REPORT	Distribute the revenue report automatically each Monday.
+en	HELP	How can I change the language on my monthly recap?
+en	REPORT	Prepare my monthly recap in French.
+en	HELP	I'd like a demo of the reporting feature, no actual report.
+en	REPORT	I'd like a finished report on campaign results, skip the demo.
+en	HELP	What's the process to regenerate yesterday's digest?
+en	REPORT	Regenerate yesterday's digest and send it over.
+mixed	UNKNOWN	Hi，先别跑数
+mixed	CHAT	Hi，早呀小伙伴
+mixed	UNKNOWN	Thanks，查询先撤了
+mixed	CHAT	Thanks，这次查得真及时
+mixed	UNKNOWN	等会儿，not yet
+mixed	CHAT	好久不见，how are things?
+mixed	UNKNOWN	Hey，那个……
+mixed	CHAT	Hey，陪我唠嗑呗
+mixed	UNKNOWN	就上次那个，um...
+mixed	CHAT	上次那个笑话好好笑，one more please
+mixed	UNKNOWN	FYI，先不用处理
+mixed	CHAT	BTW，今天过得咋样
+mixed	UNKNOWN	日报先 hold 住
+mixed	CHAT	日报收到了，nice work
+mixed	UNKNOWN	Well，我还没说完
+mixed	CHAT	Well，跟你打个招呼
+mixed	UNKNOWN	等我确认再 run
+mixed	CHAT	今天效率真高，well done
+mixed	UNKNOWN	Stop，到此为止，别执行
+mixed	CHAT	下班咯，see you tomorrow
+mixed	UNKNOWN	说到 checkout，呃……
+mixed	CHAT	不聊 checkout 了，说个段子吧
+mixed	UNKNOWN	No action，只是在想
+mixed	CHAT	Just chatting，最近忙吗
+mixed	UNKNOWN	Hi，不准打开那份表
+mixed	CHAT	Hi，能认识一下吗
+mixed	UNKNOWN	先等等，wrong request
+mixed	CHAT	等车中，tell me a story
+mixed	UNKNOWN	数据先别动，thanks
+mixed	CHAT	数据很清楚，thanks a bunch
+mixed	UNKNOWN	Never mind，不查了哈
+mixed	CHAT	早上好，have a nice day
+mixed	UNKNOWN	不看 sales 了，别取
+mixed	CHAT	不聊 sales 啦，聊聊你的爱好
+mixed	UNKNOWN	啊，typo，整条作废
+mixed	CHAT	啊，my friend，你来啦
+mixed	UNKNOWN	那个 number，我再想想
+mixed	CHAT	刚刚帮上大忙了，thank you so much
+mixed	UNKNOWN	Sorry，先别发那个总结
+mixed	CHAT	Sorry，忘说谢谢了，辛苦你啦
+mixed	UNKNOWN	Good evening，先暂停统计
+mixed	CHAT	Good evening，晚饭吃了吗
+mixed	UNKNOWN	先不做 root cause 排查
+mixed	CHAT	这回排查太给力了，great job
+mixed	UNKNOWN	没决定好，maybe 等明天
+mixed	CHAT	明天见啦，sleep tight
+mixed	UNKNOWN	我回来了，don't resume
+mixed	CHAT	I'm back，想我了吗
+mixed	QUERY	DAU 跌多少
+mixed	ANALYSIS	DAU 为啥跌
+mixed	QUERY	GMV 有变化没
+mixed	ANALYSIS	GMV 变化咋回事
+mixed	QUERY	退款量 WoW 几个点
+mixed	ANALYSIS	退款量飙升，why?
+mixed	QUERY	给个 CTR 的 delta
+mixed	ANALYSIS	找找 CTR 下滑的 driver
+mixed	QUERY	这个月的 churn 是升是降
+mixed	ANALYSIS	这个月的 churn 升高跟什么有关
+mixed	QUERY	按 reason code 数一下退单
+mixed	ANALYSIS	退单量涨了，查下 root cause
+mixed	QUERY	查下故障原因为 timeout 的记录有几条
+mixed	ANALYSIS	timeout 变多是哪个环节出了问题
+mixed	QUERY	How much did 客流 drop?
+mixed	ANALYSIS	Why did 客流 drop?
+mixed	QUERY	哪个 SKU 涨价最多
+mixed	ANALYSIS	这轮涨价是谁带动的，按 SKU 归因
+mixed	QUERY	看下按天的 signup 变化
+mixed	ANALYSIS	signup 这几天忽高忽低，帮我诊断
+mixed	QUERY	不用分析，只看 retention 降了几个点
+mixed	ANALYSIS	不用报数，只想搞明白 retention 为什么降
+mixed	QUERY	上周有多少 change requests
+mixed	ANALYSIS	上周 change requests 猛增，查查缘由
+mixed	QUERY	订单量 YoY 增幅给我
+mixed	ANALYSIS	订单量 YoY 反弹，靠的是什么
+mixed	QUERY	How big is the gap in 发货时长 between sites?
+mixed	ANALYSIS	What explains the gap in 发货时长 between sites?
+mixed	QUERY	延误原因填 weather 的有多少班
+mixed	ANALYSIS	weather 是最近延误增加的主因吗
+mixed	QUERY	KPI 离目标还差几个点
+mixed	ANALYSIS	KPI 不达标卡在哪儿
+mixed	QUERY	按渠道列出流失人数，numbers only
+mixed	ANALYSIS	哪个渠道拖累了留存，find out why
+mixed	QUERY	别管 why，告诉我运费涨了多少
+mixed	ANALYSIS	别管 how much，告诉我运费涨的原因
+mixed	QUERY	查下 app 更新前后的支付成功率
+mixed	ANALYSIS	支付成功率下降会不会是 app 更新引起的
+mixed	QUERY	Show the trend in 退换货率
+mixed	ANALYSIS	Explain the dip in 退换货率
+mixed	QUERY	帮我分析，等等，先只看 CPC 数字
+mixed	ANALYSIS	看 CPC 数字，等等，还是只查涨价原因
+mixed	QUERY	What's the change in 库存 this week?
+mixed	ANALYSIS	What's behind the change in 库存 this week?
+mixed	QUERY	只列各地区的 NPS 环比差值
+mixed	ANALYSIS	NPS 一直往下，问题主要出在哪
+mixed	QUERY	把异常订单量做个 daily 对比
+mixed	ANALYSIS	异常订单量翻倍了，帮我做个 deep dive
+mixed	DISCOVERY	有 ARPU 吗
+mixed	METADATA	ARPU 啥意思
+mixed	DISCOVERY	找个能看 GMV 的表
+mixed	METADATA	GMV 算不算运费
+mixed	DISCOVERY	哪些 dashboard 有库存周转
+mixed	METADATA	库存周转这个 KPI 的公式是啥
+mixed	DISCOVERY	有没有 delay reason 这列
+mixed	METADATA	delay reason 里空值是啥意思
+mixed	DISCOVERY	去哪找用户留存的 dataset
+mixed	METADATA	用户留存的 cohort 怎么划的
+mixed	DISCOVERY	关于投放能看哪些 metrics
+mixed	METADATA	投放 ROI 的分子是收入还是利润
+mixed	DISCOVERY	Do we track 复诊率 here?
+mixed	METADATA	How do we define 复诊率 here?
+mixed	DISCOVERY	我想找个衡量客服质量的 KPI
+mixed	METADATA	客服的 SLA 达标率按什么规则算
+mixed	DISCOVERY	哪些表里能查 UV
+mixed	METADATA	UV 是按账号还是设备去重
+mixed	DISCOVERY	列一下 churn 能按啥维度拆
+mixed	METADATA	churn 的时间窗口是几天
+mixed	DISCOVERY	Any data on 航班变更?
+mixed	METADATA	What counts as a 航班变更 in this metric?
+mixed	DISCOVERY	只列 margin 相关指标，不用解释
+mixed	METADATA	只解释 net margin，不用列其他指标
+mixed	DISCOVERY	可用的履约 data sources 有哪些
+mixed	METADATA	履约率这个指标实际用的是哪个 source
+mixed	DISCOVERY	哪个 dataset 包含退货原因
+mixed	METADATA	退货原因 code 每个值代表啥
+mixed	DISCOVERY	想看 LTV，目录里有这项吗
+mixed	METADATA	这里 LTV 预测的是几年的价值
+mixed	DISCOVERY	搜一下 energy usage 相关报表
+mixed	METADATA	厂区 energy usage 的单位是千瓦时还是兆瓦时
+mixed	DISCOVERY	Find a table with 门店客流
+mixed	METADATA	Which table feeds the 门店客流 metric?
+mixed	DISCOVERY	有没有拆分到 SKU 的损耗表
+mixed	METADATA	SKU 损耗率的 denominator 取啥
+mixed	DISCOVERY	先不取数，看看能选哪些 payment metrics
+mixed	METADATA	先不取数，确认下 payment success rate 的统计范围
+mixed	DISCOVERY	我想选个指标看获客，any suggestions?
+mixed	METADATA	获客成本含渠道返点吗，definition only
+mixed	DISCOVERY	先别讲定义，帮我找找 MAU 在哪些看板上
+mixed	METADATA	先别找看板，给我 MAU 定义就好
+mixed	DISCOVERY	查一下 catalog 里有无异常原因字段
+mixed	METADATA	异常原因字段的 unknown 是没填还是没查出来
+mixed	DISCOVERY	Which KPIs cover 配送效率?
+mixed	METADATA	Does 配送时效 include packing time?
+mixed	DISCOVERY	列几个现有的质量 reports
+mixed	METADATA	质量 report 里的 defect rate 怎么算
+mixed	HELP	周报怎么 export
+mixed	REPORT	周报帮我 export 一下
+mixed	HELP	日报怎么发 email
+mixed	REPORT	日报发我 email
+mixed	HELP	教我生成 weekly brief
+mixed	REPORT	帮我生成 weekly brief
+mixed	HELP	想订阅质检月报，how do I do that?
+mixed	REPORT	替我订阅质检月报，monthly please
+mixed	HELP	支持自动发 digest 吗
+mixed	REPORT	自动发 digest 给部门经理
+mixed	HELP	周报可以用 PDF 吗，问下功能
+mixed	REPORT	做一版 PDF 周报
+mixed	HELP	哪里能学做 sales recap
+mixed	REPORT	代我写份 sales recap
+mixed	HELP	教我怎么用 report builder
+mixed	REPORT	用 report builder 做份月报
+mixed	HELP	Can you show me how to create 经营简报?
+mixed	REPORT	Can you draft 经营简报 for Monday?
+mixed	HELP	要个教程，怎么把 NPS 放进周报
+mixed	REPORT	写份周报，带上 NPS
+mixed	HELP	我想自己做季度 review，按钮在哪
+mixed	REPORT	替我写季度 review，会上要用
+mixed	HELP	年度报告能加 chart 吗，教下操作
+mixed	REPORT	给年度报告加上 chart，出个终稿
+mixed	HELP	先别发，讲下 schedule 在哪设
+mixed	REPORT	别讲设置了，帮我 schedule 每周投递简报
+mixed	HELP	用英文问你要简报该怎么说，给个 example
+mixed	REPORT	要一份英文简报，给客户看的 final version
+mixed	HELP	报告生成，呃，先给个 tutorial
+mixed	REPORT	报告生成，呃，先给个 draft
+mixed	HELP	How do I get a daily summary of 保单续费?
+mixed	REPORT	Send me a daily summary of 保单续费
+mixed	HELP	这里的订阅功能支持 weekly 吗
+mixed	REPORT	把客诉简报的发送频率设为 weekly
+mixed	HELP	出交班报告的 steps 是啥
+mixed	REPORT	替我准备今天的 shift 交班报告
+mixed	HELP	我只想学怎么导出财务 report，不用真做
+mixed	REPORT	我要导出的财务 report 成品，跳过教程
+mixed	HELP	有月度简报的 video guide 吗
+mixed	REPORT	出一份月度简报给 management
+mixed	HELP	How can I send 周报 to the team?
+mixed	REPORT	Send 周报 to the team
+mixed	HELP	每周想收一份 revenue recap，该点啥
+mixed	REPORT	每周把 revenue recap 推送给我
+mixed	HELP	教我把周报切成双语版，step by step
+mixed	REPORT	请把周报做成 bilingual 版本
+mixed	HELP	想重新生成仓库日报，在哪点 regenerate
+mixed	REPORT	仓库日报请重新生成，send it again

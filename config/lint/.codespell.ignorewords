@@ -28,3 +28,5 @@ hasTable
 hasTables
 lits
 conditionsOf
+# Mixed-language intent training example referring to the meal.
+brunch

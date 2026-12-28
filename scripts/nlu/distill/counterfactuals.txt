@@ -1,0 +1,71 @@
+# 业务对象相同但请求动作不同。每种语言独立表达，正文中的 [] 是主题词位置。
+zh DISCOVERY 先给我几个能观察[]的报表名字，不用打开
+zh REPORT 不用给我现有报表清单，出一版[]的半年回顾
+zh QUERY 报表先别做，我只要上半年的[]明细
+zh ANALYSIS []的数已经有了，请进一步看看拉低它的因素
+zh METADATA []的口径是谁定的，适用的时间范围呢
+zh HELP 如何把[]列拖到图上，告诉我按钮的位置
+zh UNKNOWN []的明细和总结暂时都别动
+zh DISCOVERY 哪儿有[]这一块的数据能让我选
+zh METADATA []这一项具体取的是哪份数据的哪个字段
+zh QUERY 从[]那张表拿今天的数，不用发文件
+zh REPORT 用[]那张表做一份简讯，按上次的格式
+zh HELP 你能不能教我如何请系统调查[]异常
+zh ANALYSIS 能不能直接帮我定位一下[]异常
+zh UNKNOWN 关于[]，我说的是那个……先等一下
+zh DISCOVERY 做[]分析之前先告诉我都有什么指标能选
+zh METADATA []是怎么算的，别去算今天的具体结果
+zh QUERY 不用说[]怎么算，算下今天和昨天差了多少
+zh ANALYSIS 不用列差额，[]今天为什么跟昨天差这么多
+zh REPORT []下降这件事帮我整理成一份原因分析报告
+zh HELP 我可以在哪里修改[]的图例颜色
+zh UNKNOWN 那个[]，算了，刚刚的话都撤回
+zh QUERY 按记录里的故障原因展开[]的数值，别再分析原因
+zh ANALYSIS 不是按故障原因列数，我想知道[]为何大起大落
+zh DISCOVERY 包含[]的表有吗，给我表名就行
+zh METADATA []的统计规则有没有排除没结算的这一块
+zh HELP 想学学[]的分类汇总功能怎么使
+zh REPORT 按分类给我准备一份[]的月度书面通报
+zh UNKNOWN 我还没同意执行[]这个查询
+en DISCOVERY Before looking at figures, help me find a dataset that captures [].
+en METADATA For [], which data source does the official definition actually use?
+en QUERY Give me the values for [] on each of the past seven dates.
+en ANALYSIS Pin down the main driver behind that seven-day change in [].
+en REPORT A written account of this week's [] is due shortly. Please draft it.
+en HELP Can I get a walkthrough on setting up a [] review?
+en UNKNOWN No need to do anything with [] right now, including running the numbers.
+en DISCOVERY Are there existing scorecards for []? Their titles are enough.
+en REPORT Don't retrieve an existing scorecard. Make a new wrap-up of [] for the team.
+en QUERY What was [] in the last reporting period? I don't need a new report.
+en METADATA Tell me what [] stands for under the reporting rules.
+en ANALYSIS Could you account for the widening spread in [] across offices?
+en HELP Is filtering [] by office supported? How would I set that up?
+en UNKNOWN That [] request is now off the table.
+en QUERY Which values of [] are outliers? Only list the values.
+en ANALYSIS The outliers are marked already. Why is [] so unusual for those dates?
+en HELP I'm curious about how to phrase an anomaly question about [].
+en METADATA What's the inclusion criterion for [] in the glossary?
+en DISCOVERY What could I use as a proxy for [] in the data library?
+en REPORT Arrange for a digest of [] to go out every fortnight.
+en UNKNOWN Don't send out the [] digest or start any other task.
+mixed DISCOVERY 找到包含[]的 dashboard 就行，no need to run it
+mixed REPORT An existing chart won't do，得给我写份[]动态简报
+mixed QUERY 直接给 actuals，我想看昨天各组的[]
+mixed ANALYSIS 帮我分析[]这次高于 baseline 的原因
+mixed HELP 我自己想给[]建个 alert，step by step 教一下
+mixed METADATA What's the logic behind []，分子分母分别指什么
+mixed UNKNOWN Cancel everything for []，不用做操作
+mixed METADATA []这个 label 在数据字典里指什么
+mixed DISCOVERY Which data feeds 里有[]相关指标
+mixed QUERY Show me the numbers for []，按出错类型拆开
+mixed ANALYSIS []下降跟 error type 的变化有关吗，请核实
+mixed REPORT Write the monthly update on []，附上问题分析
+mixed HELP 如何设置[]自动发送，please show me the steps only
+mixed UNKNOWN 不是在让你执行[]的分析，please wait
+mixed QUERY By week 给[]排个趋势，先不要解释
+mixed ANALYSIS Why did [] 这一周突然转差
+mixed METADATA []按哪个 timezone 记，规则是什么
+mixed DISCOVERY I need a list of metrics 能用来评估[]的
+mixed REPORT 给主管写一封概述[]走势的 email
+mixed HELP Where is the setting 可以把[]导成表格
+mixed UNKNOWN Wait，[]相关的操作都先不要进行

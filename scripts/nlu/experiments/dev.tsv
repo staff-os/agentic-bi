@@ -1,0 +1,144 @@
+zh	UNKNOWN	除非我点头，否则别查藏品估价
+zh	UNKNOWN	先把那份季度核查报告停掉
+zh	UNKNOWN	这次不需要追究耗材超支的原因
+zh	UNKNOWN	不要读取捐书台账，连总数也别算
+zh	UNKNOWN	嗯……还得再琢磨下
+zh	UNKNOWN	我刚想问的那个，叫什么来着
+en	UNKNOWN	Don't go ahead with the turbine analysis.
+en	UNKNOWN	No peeking at the bid records, even for totals.
+en	UNKNOWN	Put the end-of-term briefing on ice
+en	UNKNOWN	I wasn't asking you to calculate the tolls.
+en	UNKNOWN	Something about, well, you know
+en	UNKNOWN	Haven't decided which way to go
+mixed	UNKNOWN	Please leave the 退押金查询 on hold
+mixed	UNKNOWN	不要碰 audition scores，先等等
+mixed	UNKNOWN	Hold it，别再算上座率了
+mixed	UNKNOWN	售后报告不用出了，cancel that
+mixed	UNKNOWN	Could be 其中一个吧
+mixed	UNKNOWN	想说的是那个，give me a minute
+zh	METADATA	弃标率有没有算进超时未报价的
+zh	METADATA	想了解藏品完好度的评级标准
+zh	METADATA	逾期归还从借阅当天起算吗
+zh	METADATA	不需要数值，解释一下可用机位
+zh	METADATA	一艘船多次靠泊算几艘次，口径怎么定
+zh	METADATA	印刷损耗记录用张还是令
+en	METADATA	Does the talent pool include alumni?
+en	METADATA	How do we decide whether a crossing was safe?
+en	METADATA	Explain the basis for net ad spend, no lookup
+en	METADATA	What distinguishes a hold from a reservation here?
+en	METADATA	At what point is a work classified as restored?
+en	METADATA	Is the dividend yield quoted as an annual rate?
+mixed	METADATA	这里的有效观看设了几秒 threshold
+mixed	METADATA	Does 到场率 exclude walk-ins?
+mixed	METADATA	不用算具体数，讲下 WIP 的含义
+mixed	METADATA	能解释一下清算日和 trade date 的差别吗
+mixed	METADATA	What is the rule for 低温预警次数?
+mixed	METADATA	返还金额是 before tax 还是税后
+zh	DISCOVERY	有没有和文物修复有关的数据可查
+zh	DISCOVERY	想知道阅览室的表支持哪几类筛选字段
+zh	DISCOVERY	找几个能评估乐团演出效果的指标
+zh	DISCOVERY	列列我有权限看的招标类数据集
+zh	DISCOVERY	哪里能找到地震监测历史数据源
+zh	DISCOVERY	想做气象分析，目录里都有什么
+en	DISCOVERY	Does our catalog cover wildlife sightings?
+en	DISCOVERY	Locate a measure of casting quality
+en	DISCOVERY	What fields are exposed for the snack bar?
+en	DISCOVERY	Show datasets that record volunteer assignments
+en	DISCOVERY	Any source for viewing sail schedules?
+en	DISCOVERY	Which charts on water purity are already available?
+mixed	DISCOVERY	有记录 samples 入库的表么
+mixed	DISCOVERY	哪个 dashboard 能看到投标概况
+mixed	DISCOVERY	可用于统计拍摄进度的 measures 有哪些
+mixed	DISCOVERY	Find me a dataset 跟豆类期货有关的
+mixed	DISCOVERY	想查赛事，手头有比赛 data 吗
+mixed	DISCOVERY	What is in the 景区客流 catalog?
+zh	HELP	查询结果能不能一键复制，怎么操作
+zh	HELP	我说的话总被误解，有提问诀窍吗
+zh	HELP	演示一遍设置告警的流程
+zh	HELP	能给我介绍一下你擅长处理哪类任务么
+zh	HELP	不实际运行，教我怎么提问能看到趋势
+zh	HELP	从哪儿修改默认的时间范围
+en	HELP	What's the best way to learn this interface?
+en	HELP	Can I include a filter in my first question?
+en	HELP	Talk me through making a private workspace
+en	HELP	Is there a shortcut to rerun a saved chart?
+en	HELP	How would I go about requesting a briefing?
+en	HELP	Teach me to search for an older message
+mixed	HELP	两张表怎么 join，举例说明
+mixed	HELP	Could I change 图表标题 myself?
+mixed	HELP	我是第一次来，any quick tips?
+mixed	HELP	怎么用这个工具做 forecasting 呢
+mixed	HELP	Where can I edit 通知偏好?
+mixed	HELP	支持哪些文件格式的 upload
+zh	CHAT	今天见到你真高兴
+zh	CHAT	问你个闲话，你喜欢下雨天么
+zh	CHAT	先去忙了，改天见哈
+zh	CHAT	我来冒个泡
+zh	CHAT	这个解释挺清楚的，多谢
+zh	CHAT	陪我玩会儿成语接龙
+en	CHAT	How's life treating you?
+en	CHAT	I'll catch up with you tomorrow
+en	CHAT	What a pleasant surprise
+en	CHAT	I owe you one!
+en	CHAT	Just checking if you're around
+en	CHAT	Do you believe in lucky numbers?
+mixed	CHAT	太好了，that's a relief
+mixed	CHAT	Hello，今天过得愉快吗
+mixed	CHAT	忙完啦，coffee time
+mixed	CHAT	这次真得给你个 thumbs up
+mixed	CHAT	Sleep well，明早见
+mixed	CHAT	AI 也会做梦吗
+zh	QUERY	上个月全市借出的书里绘本占几成
+zh	QUERY	看看梅雨季逐日降水量
+zh	QUERY	不看口径了，给我昨天的票房
+zh	QUERY	按展厅分列本周的参观人次
+zh	QUERY	有多少只幼鸟成功放归了
+zh	QUERY	捐款同比少了多少钱
+en	QUERY	Were any manuscripts checked out overnight?
+en	QUERY	Get the longest queue length for each ride
+en	QUERY	Sort this year's wind farms by megawatt hours
+en	QUERY	I just need the number of paid rehearsals
+en	QUERY	What were our five busiest ferry crossings last Sunday?
+en	QUERY	Explain a filled slot and give the April count
+mixed	QUERY	帮算下志愿者本月服务的 total hours
+mixed	QUERY	各期刊的 impact factor 列给我
+mixed	QUERY	Which 路口 had the highest noise level?
+mixed	QUERY	昨天的 vote count 超过一千了吗
+mixed	QUERY	不要写 recap，只给本场上座人数
+mixed	QUERY	Break down 上周借阅量 by age
+zh	ANALYSIS	剧场退票猛增是受天气影响吗
+zh	ANALYSIS	分析下哪项开支造成拍摄超预算
+zh	ANALYSIS	这次参赛人数不及往年，咋回事
+zh	ANALYSIS	追一追是哪个环节拖慢了印刷
+zh	ANALYSIS	查查节目录制成本怎么突然翻倍
+zh	ANALYSIS	发电效率下滑主要怪哪类设备
+en	ANALYSIS	Can you isolate the reasons for declining seed viability?
+en	ANALYSIS	What's eating into the museum's surplus?
+en	ANALYSIS	Trace the recent increase in calls to its main contributors
+en	ANALYSIS	Why do we keep exceeding the water allowance?
+en	ANALYSIS	Any insight into what's driving the slump in bids?
+en	ANALYSIS	Find out what's behind Friday's abnormal reading
+mixed	ANALYSIS	Why is 故障恢复 getting slower?
+mixed	ANALYSIS	是什么因素让参展商的 renewal rate 下滑了
+mixed	ANALYSIS	除了看数字，我想知道 screening backlog 怎么来的
+mixed	ANALYSIS	Track down the source of 等位时间飙升
+mixed	ANALYSIS	这次产量回升有多少归功于新买的 machines
+mixed	ANALYSIS	解释下为何 weekend 采样量偏低
+zh	REPORT	把海域监测数据写成本周简讯
+zh	REPORT	给校务会起草本学期的教学回顾
+zh	REPORT	本月放映工作麻烦做成一份汇报
+zh	REPORT	整理下今天的救助情况，出个快报
+zh	REPORT	写份上季度修复进展的书面总结
+zh	REPORT	准备明早用的捐款募集专题报告
+en	REPORT	Put the harvest results into a memo for the annual meeting
+en	REPORT	Write a daily rundown of the audition process
+en	REPORT	Build an end-of-term report for the music department
+en	REPORT	I need a weekly summary of exhibit maintenance
+en	REPORT	Prepare an illustrated digest of the year's fieldwork
+en	REPORT	Give the committee a written recap of this month's awards
+mixed	REPORT	帮起草本期的 festival performance report
+mixed	REPORT	请将巡展情况写成 monthly bulletin
+mixed	REPORT	Make a briefing note for 明天的校董会
+mixed	REPORT	整理一下全年演出业绩，要一份 PDF 年报
+mixed	REPORT	Summarize 本季放映数据 for the staff newsletter
+mixed	REPORT	写一份 donation drive 周报，附趋势图

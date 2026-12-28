@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.route.Intent;
+import io.staffos.agent.route.IntentPolicy;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.Aggregation;
 import io.staffos.semantic.model.Dataset;
@@ -77,12 +78,15 @@ final class ConversationCatalog {
                 members.stream().anyMatch(m -> model.datasetsOf(m.key()).size() == 1));
     }
 
-    private String aggregate(Dataset ds, Aggregation agg) {
+    private String aggregate(Dataset ds, Aggregation agg, boolean english) {
         String field =
                 ds.field(agg.field())
                         .map(Dataset.DatasetField::description)
                         .filter(d -> !d.isBlank())
-                        .orElse("该字段");
+                        .orElse(english ? "field" : "该字段");
+        if (english) {
+            return agg.fn().name() + "(" + field + ")";
+        }
         return switch (agg.fn()) {
             case SUM -> field + "求和";
             case AVG -> field + "取平均值";
@@ -94,6 +98,10 @@ final class ConversationCatalog {
     }
 
     private String definition(Metric m) {
+        return definition(m, false);
+    }
+
+    private String definition(Metric m, boolean english) {
         var c = model.caliber(Objects.requireNonNull(m.defaultCaliber())).orElseThrow();
         String calculation;
         if (c.isComposite()) {
@@ -106,25 +114,40 @@ final class ConversationCatalog {
                                                     .filter(x -> x.key().equals(token.group()))
                                                     .map(Metric::name)
                                                     .findFirst()
-                                                    .orElse("关联指标")));
+                                                    .orElse(english ? "related metric" : "关联指标")));
         } else {
             var ds = model.dataset(c.dataset()).orElseThrow();
             calculation =
                     c.isRatio()
-                            ? aggregate(ds, Objects.requireNonNull(c.numerator()))
+                            ? aggregate(ds, Objects.requireNonNull(c.numerator()), english)
                                     + " ÷ "
-                                    + aggregate(ds, Objects.requireNonNull(c.denominator()))
-                            : aggregate(ds, Objects.requireNonNull(c.aggregation()));
+                                    + aggregate(
+                                            ds, Objects.requireNonNull(c.denominator()), english)
+                            : aggregate(ds, Objects.requireNonNull(c.aggregation()), english);
         }
         if (c.additivity() == io.staffos.semantic.model.Enums.Additivity.SEMI_ADDITIVE) {
-            calculation += "，跨时间取期末值";
+            calculation += english ? " (last value across periods)" : "，跨时间取期末值";
         }
         String unit = Objects.toString(m.unit(), "");
         String sources =
                 datasets.stream()
                         .filter(ds -> model.datasetsOf(m.key()).contains(ds.key()))
                         .map(Dataset::name)
-                        .collect(Collectors.joining("、"));
+                        .collect(Collectors.joining(english ? ", " : "、"));
+        if (english) {
+            return m.name()
+                    + " · Default definition v"
+                    + c.version()
+                    + (unit.isBlank() ? "" : " · " + unit)
+                    + "\n"
+                    + Objects.toString(m.description(), "")
+                    + "\nCalculation: "
+                    + calculation
+                    + "\n"
+                    + Objects.toString(c.scenario(), "")
+                    + "\nSource: "
+                    + sources;
+        }
         return m.name()
                 + " · 默认口径 v"
                 + c.version()
@@ -142,6 +165,75 @@ final class ConversationCatalog {
 
     private static String names(List<String> items) {
         return items.isEmpty() ? "暂无" : String.join("、", items);
+    }
+
+    /** 试点答复只读取授权目录。定义内容沿用已发布原文，不翻译业务名称或发起推荐。 */
+    Map<String, Object> local(IntentPolicy.Reply reply, String question) {
+        var out = new LinkedHashMap<String, Object>();
+        boolean en = reply.english();
+        switch (reply.intent()) {
+            case CHAT ->
+                    out.put(
+                            "text",
+                            en
+                                    ? "Hello! I can help you explore datasets and understand"
+                                            + " metrics."
+                                    : "你好！我可以帮你查找数据集、了解指标口径。");
+            case HELP ->
+                    out.put(
+                            "text",
+                            en
+                                    ? "Use @ to select a dataset. Ask which metrics are available"
+                                            + " or ask for a metric definition."
+                                    : "输入 @ 限定数据集，可以先询问有哪些指标，或者查看某个指标的定义。");
+            case DISCOVERY ->
+                    list(
+                            out,
+                            datasets,
+                            datasets.isEmpty()
+                                    ? (en
+                                            ? "No datasets are available in this scope."
+                                            : "当前范围没有可用数据集。")
+                                    : (en ? "Available datasets and metrics" : "当前可用数据集与指标"));
+            case METADATA -> localDefinition(out, question, en);
+            default ->
+                    out.put(
+                            "text",
+                            en
+                                    ? "No query was run. Ask for a metric definition or choose a"
+                                            + " dataset to explore."
+                                    : "本次未取数。可以询问指标定义，或指定数据集查看可用指标。");
+        }
+        return out;
+    }
+
+    private void localDefinition(Map<String, Object> out, String question, boolean english) {
+        var hits = new SemanticSearch().mentions(model, question, scope);
+        var choices =
+                metrics.stream()
+                        .filter(m ->
+                                hits.stream()
+                                        .anyMatch(h ->
+                                                h.kind() == SemanticSearch.Kind.METRIC
+                                                        && h.key().equals(m.key())))
+                        .toList();
+        if (choices.size() != 1) {
+            out.put(
+                    "text",
+                    english
+                            ? "Please specify one available metric to see its definition."
+                            : "请指定一个当前可用的指标查看口径。");
+            return;
+        }
+        var metric = choices.getFirst();
+        var by = dimensions(model.datasetsOf(metric.key()));
+        out.put("metric", metric.key());
+        out.put(
+                "text",
+                definition(metric, english)
+                        + (english
+                                ? "\nDimensions: " + (by.isEmpty() ? "None" : String.join(", ", by))
+                                : "\n可用维度为" + names(by) + "。"));
     }
 
     private List<String> prompts(List<Metric> options) {

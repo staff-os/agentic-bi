@@ -45,7 +45,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.concurrent.Executors;
 import org.h2.jdbcx.JdbcDataSource;
@@ -87,6 +87,15 @@ final class AgentFixture {
 
     /** 完整取数和缓存命中均核对质量，测试可在不改变查询路径的情况下统计已交付结果。 */
     AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays, QualityLookup quality) {
+        this(parser, holidays, quality, () -> {});
+    }
+
+    /** 在真实执行器申请数据源时计数，覆盖结果取数和维度成员探测。 */
+    AgentFixture(
+            @Nullable QuestionParser parser,
+            HolidayCalendar holidays,
+            QualityLookup quality,
+            Runnable beforeSql) {
         time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1, tenant -> holidays);
         JdbcDataSource ds = warehouse;
         ds.setURL(
@@ -94,7 +103,11 @@ final class AgentFixture {
                         + System.identityHashCode(this)
                         + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
         DemoWarehouse.load(ds, ANCHOR);
-        JdbcQueryExecutor executor = new JdbcQueryExecutor(Map.of("warehouse", ds));
+        JdbcQueryExecutor executor =
+                new JdbcQueryExecutor(source -> {
+                    beforeSql.run();
+                    return "warehouse".equals(source) ? Optional.of(ds) : Optional.empty();
+                });
         ResultStore store = new ResultStore(500);
         queries =
                 new QueryService(
