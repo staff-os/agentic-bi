@@ -21,6 +21,7 @@ import { useContext, useCallback, useEffect, useState } from 'react'
 import { ApiError, api } from '../../lib/api'
 import {
   SSL_LABEL,
+  STATUS_LABEL,
   actionLabel,
   formatTime,
   mergeText,
@@ -31,6 +32,7 @@ import {
   type DataSourceView,
   type FileView,
   type SnapshotRefreshView,
+  type SourceStatus,
   type SyncRunView,
   type TableSummary,
   type TestResult,
@@ -38,9 +40,8 @@ import {
 } from '../../lib/datasource'
 import { TablesTab } from './TablesTab'
 import { ColumnFinder, type TableFocus } from './ColumnFinder'
-import { StatusBadge } from './DataSourcesView'
 import { Field } from '../Field'
-import { ActionMenu, DeleteDialog, BiSelect, type MenuAction } from '../ui'
+import { ActionMenu, DeleteDialog, BiSelect, StatusChip, type MenuAction } from '../ui'
 import { LineageAccess } from '../../lib/lineageAccess'
 import { FileHistory } from './FileHistory'
 import { FileInput } from './FileInput'
@@ -48,6 +49,15 @@ import { SyncResult } from './SyncResult'
 import { SyncSchedule } from './SyncSchedule'
 
 const SYNC_POLL_MS = 1500
+
+function StatusBadge({ status }: { status: SourceStatus }) {
+  const color = status === 'OK' ? 'success' : status === 'FAILED' ? 'danger' : 'warning'
+  return (
+    <StatusChip color={color} className={`status-${status.toLowerCase()}`}>
+      {STATUS_LABEL[status]}
+    </StatusChip>
+  )
+}
 
 type Tab = 'overview' | 'tables' | 'connection' | 'files' | 'usage' | 'activity'
 const TABS: [Tab, string][] = [
@@ -61,6 +71,7 @@ const TABS: [Tab, string][] = [
 
 interface Props {
   sourceKey: string
+  initialPanel?: 'tables' | 'connection' | 'update'
   onBack: () => void
   onEdit: (s: DataSourceView) => void
   onDeleted: () => void
@@ -69,7 +80,14 @@ interface Props {
 }
 
 /** One data source: status and actions, with tables, connection, usage and activity tabs. */
-export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel }: Props) {
+export function DataSourceDetail({
+  sourceKey,
+  initialPanel,
+  onBack,
+  onEdit,
+  onDeleted,
+  onModel,
+}: Props) {
   const allowed = useContext(LineageAccess)
   const [activityRevision, setActivityRevision] = useState(0)
   const [lineage, setLineage] = useState(false)
@@ -79,10 +97,10 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
   const [tables, setTables] = useState<TableSummary[] | null>(null)
   const [tableError, setTableError] = useState('')
   const [source, setSource] = useState<DataSourceView | null>(null)
-  const [tab, setTab] = useState<Tab>('tables')
+  const [tab, setTab] = useState<Tab>(initialPanel === 'connection' ? 'connection' : 'tables')
   const [busy, setBusy] = useState<'test' | 'sync' | 'delete' | 'file' | 'full' | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string; hint?: string } | null>(null)
-  const [updateOpen, setUpdateOpen] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(initialPanel === 'update')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [revision, setRevision] = useState(0)
   const [sync, setSync] = useState<SyncRunView | null>(null)
@@ -361,7 +379,7 @@ export function DataSourceDetail({ sourceKey, onBack, onEdit, onDeleted, onModel
           {source.refresh && (
             <SnapshotRefresh refresh={source.refresh} busy={busy} onRefresh={run} />
           )}
-          {source.type === 'FILE' && updateOpen && (
+          {uploaded && updateOpen && (
             <FileUpdate
               busy={busy !== null}
               sheet={file?.sheet}
@@ -678,7 +696,7 @@ function ConnectionTab({ source, file }: { source: DataSourceView; file: FileVie
   )
 }
 
-function UsageTab({ sourceKey }: { sourceKey: string }) {
+export function UsageTab({ sourceKey }: { sourceKey: string }) {
   const [usage, setUsage] = useState<Usage[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -698,7 +716,7 @@ function UsageTab({ sourceKey }: { sourceKey: string }) {
   )
 }
 
-function ActivityTab({
+export function ActivityTab({
   sourceKey,
   revision,
   recent = false,

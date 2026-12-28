@@ -1,4 +1,4 @@
-import { sourceAction } from './datasource.steps.ts'
+import { expectSourceDeleted, sourceAction } from './datasource.steps.ts'
 import { createServer, type Server } from 'node:http'
 import { After, Given, When, Then, type DataTable } from '@cucumber/cucumber'
 import { expect, type Page } from '@playwright/test'
@@ -130,6 +130,7 @@ Then('I can preview an uploaded CSV in {string}', async function (this: BiWorld,
   await sourceAction(this, '删除')
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByRole('button', { name: '新建数据源' })).toBeVisible()
+  await expectSourceDeleted(page, 'traffic_' + theme)
   expect(errors).toEqual([])
 })
 

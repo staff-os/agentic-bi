@@ -28,7 +28,7 @@ export function SyncSchedule({
 }: {
   sourceKey: string
   revision: number
-  onSaved: () => void
+  onSaved?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<SyncScheduleView | null>(null)
@@ -64,7 +64,7 @@ export function SyncSchedule({
       const v = await api.dataSources.saveSyncSchedule(sourceKey, form)
       setView(v)
       setForm(timingOf(v))
-      onSaved()
+      onSaved?.()
       setMessage({
         ok: true,
         text: v.enabled ? `已开启，${timingText(v)}同步。` : '已关闭定时同步。',

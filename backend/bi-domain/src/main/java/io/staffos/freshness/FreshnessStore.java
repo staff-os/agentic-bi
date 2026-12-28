@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Storage of probe results, data versions, sync schedules and sent notices. */
 public interface FreshnessStore {
@@ -25,6 +26,12 @@ public interface FreshnessStore {
     List<SyncSchedule> schedules();
 
     void saveSchedule(SyncSchedule schedule);
+
+    /** Minimal metadata for the source catalog, without messages or impact details. */
+    record SyncProgress(String key, SyncRun.State state, Instant startedAt) {}
+
+    /** Latest runs visible to this tenant, optionally restricted to a single source. */
+    List<SyncProgress> syncProgress(String tenant, @Nullable String key);
 
     /** The latest metadata sync of a data source, running or finished. */
     Optional<SyncRun> syncRun(String dataSource);

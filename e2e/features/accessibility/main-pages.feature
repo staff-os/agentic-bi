@@ -67,6 +67,8 @@ Feature: Automated WCAG AA scan of the main pages
     Given I am signed in as "sam"
     When I open the "数据源" tab
     Then the page should have no "AA" accessibility violations
+    When I switch to the compact source catalog
+    Then the page should have no "AA" accessibility violations
     When I open the data source "演示数仓"
     Then the page should have no "AA" accessibility violations
 

@@ -139,23 +139,48 @@ public final class SyncService {
         return latest(tenant, key);
     }
 
+    /** The state shown in both the catalog and the latest sync. */
+    public enum SyncState {
+        IDLE,
+        RUNNING,
+        OK,
+        FAILED
+    }
+
+    private static SyncState state(SyncRun.State state, Instant startedAt, Instant staleBefore) {
+        return switch (state) {
+            case RUNNING -> startedAt.isBefore(staleBefore) ? SyncState.FAILED : SyncState.RUNNING;
+            case FAILED -> SyncState.FAILED;
+            case OK -> SyncState.OK;
+        };
+    }
+
+    /** One read of the latest runs. Sources with no background sync are idle. */
+    public Map<String, SyncState> latestStates(String tenant, @Nullable String key) {
+        Instant staleBefore = now().minus(STALE);
+        Map<String, SyncState> states = new LinkedHashMap<>();
+        for (var run : store.syncProgress(tenant, key)) {
+            states.put(run.key(), state(run.state(), run.startedAt(), staleBefore));
+        }
+        return states;
+    }
+
     /** The latest sync, for a page waiting for it to end. */
     public SyncRunView latest(String tenant, String key) {
         sources.get(tenant, key);
         SyncRun run = store.syncRun(key).orElse(null);
         if (run == null) {
-            return new SyncRunView("IDLE", false, null, null, null, null, List.of());
+            return new SyncRunView(SyncState.IDLE.name(), false, null, null, null, null, List.of());
         }
-        boolean lost =
-                run.state() == SyncRun.State.RUNNING
-                        && run.startedAt().isBefore(now().minus(STALE));
+        SyncState current = state(run.state(), run.startedAt(), now().minus(STALE));
+        boolean lost = current == SyncState.FAILED && run.state() == SyncRun.State.RUNNING;
         List<Affected> visible =
                 run.affected().stream()
                         .filter(a -> semantics.forTenant(tenant).dataset(a.dataset()).isPresent())
                         .toList();
         int others = run.affected().size() - visible.size();
         return new SyncRunView(
-                lost ? SyncRun.State.FAILED.name() : run.state().name(),
+                current.name(),
                 run.automatic(),
                 run.startedBy(),
                 run.startedAt(),

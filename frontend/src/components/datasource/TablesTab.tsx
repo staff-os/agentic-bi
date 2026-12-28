@@ -248,7 +248,7 @@ export function TablesTab({
   )
 }
 
-function TableDetail({
+export function TableDetail({
   sourceKey,
   table,
   column,

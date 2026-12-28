@@ -73,7 +73,7 @@ final class FreshnessFixture implements AutoCloseable {
     final Connection keepAlive;
     final DataSourceService dataSources;
     final InMemorySemanticRepository semantics;
-    final MemoryFreshnessStore store = new MemoryFreshnessStore();
+    final MemoryFreshnessStore store;
     final FreshnessService service;
     final List<String> notices = new ArrayList<>();
     final List<String> notified = new ArrayList<>();
@@ -96,9 +96,11 @@ final class FreshnessFixture implements AutoCloseable {
                 "CREATE TABLE dim (region_code VARCHAR(8), area VARCHAR(8))",
                 "INSERT INTO dim VALUES ('e', '华东')",
                 "INSERT INTO fct VALUES (DATE '2026-12-13', 'e', 1), (DATE '2026-12-14', 'e', 2)");
+        var sources = new MemoryDataSourceStore();
+        store = new MemoryFreshnessStore(sources);
         dataSources =
                 new DataSourceService(
-                        new MemoryDataSourceStore(),
+                        sources,
                         new SecretCipher(Base64.getEncoder().encodeToString(new byte[32])),
                         new ConnectionTester(new HostPolicy(List.of(), true), clock),
                         new ConnectionPools(),
