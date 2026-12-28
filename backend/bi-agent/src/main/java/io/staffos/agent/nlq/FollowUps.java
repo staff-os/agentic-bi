@@ -166,7 +166,7 @@ final class FollowUps {
 
     private static @Nullable String grain(
             Mentions m, QuestionFrame prev, TimePhrases.@Nullable Range range, Extra extra) {
-        String said = TimePhrases.grain(m.said().plain(), range);
+        String said = TimePhrases.grain(m.said().plain(), range, m.said().hits());
         if (prev.extra().streak() != null && extra.streak() == null) {
             return said;
         }

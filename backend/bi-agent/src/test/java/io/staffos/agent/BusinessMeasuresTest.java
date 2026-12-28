@@ -39,7 +39,7 @@ class BusinessMeasuresTest {
                 return b;
             });
 
-    private static void add(
+    static void add(
             SemanticModel.Builder b,
             String key,
             String name,

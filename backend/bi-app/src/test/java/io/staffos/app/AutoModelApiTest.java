@@ -40,6 +40,7 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
     @Autowired JsonMapper mapper;
     @Autowired QueryService queries;
     @Autowired FileSources files;
+    @Autowired io.staffos.semantic.service.SemanticRepository catalog;
 
     private static MockMultipartFile sheet(String csv) {
         return new MockMultipartFile(
@@ -196,6 +197,851 @@ class AutoModelApiTest extends IsolatedApiTestSupport {
         assertThat(repeated.fields().getFirst().role()).isEqualTo(SemanticType.DIMENSION);
         assertThat(repeated.grain()).isBlank();
         assertThat(repeated.metrics()).isEmpty();
+    }
+
+    @Test
+    void sourceDictionaryBindsCodeUnitsAndCountingObjectOnlyToThisBatch() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "paper_work",
+                        "分发记录",
+                        "event_id,发生日期,qx_17,j9,设备组\n"
+                                + "W1,2026-02-01,4,80,X\nW2,2026-02-02,6,42,Y\n");
+        var base = service.automatic(scope, draft.key(), draft, 0).preview(scope, 0);
+        assertThat(base.metrics()).noneMatch(m -> m.name().contains("重量"));
+        var defined = dictionary(draft, 0, "记录对象=分发任务；计数单位=次");
+        defined = dictionary(defined, 2, "名称=净重量；单位=公斤；倍率=1000");
+        defined = dictionary(defined, 3, "名称=结算金额；单位=元；计价基准=公斤");
+        var auto = service.automatic(scope, draft.key(), defined, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics())
+                .extracting(DatasetSpec.MetricSpec::name)
+                .containsExactlyInAnyOrder("分发任务数", "净重量", "平均净重量");
+        assertThat(plan.metrics()).anyMatch(m -> m.unit().equals("次"));
+        assertThat(plan.fields().get(2).reason()).contains("字典", "1000", "克");
+        assertThat(plan.warnings()).anyMatch(w -> w.contains("元/公斤"));
+        var sum =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("净重量"))
+                        .findFirst()
+                        .orElseThrow();
+        var applied =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                defined,
+                                plan.signature(),
+                                plan.metrics().stream().map(m -> "metric:" + m.key()).toList()));
+        assertThat(service.get("t1", draft.key()).draft().metrics()).isEmpty();
+        var changed = dictionary(applied, 2, "名称=净重量；单位=克；倍率=1");
+        assertThat(service.validate("t1", draft.key(), changed).publishable()).isFalse();
+        assertThat(service.validate("t1", draft.key(), annotate(applied, 2, "")).publishable())
+                .isFalse();
+        service.save("t1", "ada", draft.key(), applied, 0);
+        service.publish("t1", "ada", draft.key(), 1);
+        assertThat(value(scope, sum.key())).isEqualTo(10);
+    }
+
+    private DatasetSpec dictionary(DatasetSpec draft, int column, String note) {
+        long version = sources.get("t1", draft.dataSource()).version();
+        return annotate(
+                draft,
+                column,
+                "字典：来源="
+                        + draft.dataSource()
+                        + "；版本="
+                        + version
+                        + "；列="
+                        + draft.fields().get(column).key()
+                        + "；"
+                        + note);
+    }
+
+    @Test
+    void conflictingHeadersDuplicateNamesAndStaleDictionaryEntriesAreNotSelectable() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "raw_runtime",
+                        "运维工单",
+                        "工单编号,完成日期,预计金额（万元）,cmd_05,cmd_06,cmd_07,cmd_08,cmd_09\n"
+                                + "X1,2026-02-01,15,4,1,8,12,10\nX2,2026-02-02,18,2,5,9,11,12\n");
+        var d = dictionary(draft, 2, "名称=预计金额；单位=元；倍率=1");
+        d = dictionary(d, 3, "名称=工时；单位=分钟；倍率=60");
+        d = dictionary(d, 4, "名称=工时；单位=小时；倍率=3600");
+        d = dictionary(d, 5, "名称=处理时长；单位=秒；倍率=1000");
+        d = annotate(d, 6, d.fields().get(3).description());
+        d = dictionary(d, 7, "名称=结算金额；单位=元；单位=万元");
+        var plan = service.automatic(scope, d.key(), d, 0).preview(scope, 0);
+        assertThat(plan.metrics()).extracting(DatasetSpec.MetricSpec::name).containsExactly("工单数");
+        assertThat(plan.warnings())
+                .anyMatch(w -> w.contains("对应多列"))
+                .anyMatch(w -> w.contains("倍率"))
+                .anyMatch(w -> w.contains("列键"))
+                .anyMatch(w -> w.contains("重复"));
+        var other =
+                annotate(
+                        draft,
+                        3,
+                        d.fields()
+                                .get(3)
+                                .description()
+                                .replace(draft.dataSource(), "another_source"));
+        var stale =
+                annotate(
+                        other,
+                        4,
+                        d.fields().get(4).description().replaceFirst("版本=[0-9]+", "版本=0"));
+        var rejected = service.automatic(scope, draft.key(), stale, 0).preview(scope, 0);
+        assertThat(rejected.warnings()).filteredOn(w -> w.contains("列键")).hasSize(2);
+    }
+
+    @Test
+    void snapshotDatesAndHeadcountClaimsCannotBeChangedIntoEventSums() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "period_balance",
+                        "账户余额表",
+                        "记录编号,快照日期,开户日期,持有金额（元）\n"
+                                + "P1,2026-02-01,2026-01-01,90\nP2,2026-02-02,2026-01-01,95\n");
+        var plan = service.automatic(scope, draft.key(), draft, 0).preview(scope, 0);
+        assertThat(plan.timeField()).isNull();
+        assertThat(plan.kind()).isEqualTo("快照表");
+        assertThat(plan.metrics()).isEmpty();
+        assertThat(plan.warnings())
+                .anyMatch(w -> w.contains("多个日期"))
+                .anyMatch(w -> w.contains("快照日期"));
+        var events =
+                uploaded(
+                        "active_files",
+                        "受理记录",
+                        "entry_id,受理日期,净重量（升）,人数（人）,服务人次（人次）\n"
+                                + "P1,2026-02-01,1,1,5\nP2,2026-02-02,2,1,7\n");
+        var claimed = dictionary(events, 0, "记录对象=会员；计数单位=个");
+        var results = service.automatic(scope, events.key(), claimed, 0).preview(scope, 0);
+        assertThat(results.metrics())
+                .extracting(DatasetSpec.MetricSpec::name)
+                .containsExactlyInAnyOrder("服务人次", "平均服务人次");
+        assertThat(results.warnings())
+                .anyMatch(w -> w.contains("记录对象"))
+                .anyMatch(w -> w.contains("净重量"))
+                .anyMatch(w -> w.contains("人数"));
+    }
+
+    @Test
+    void unitClaimsAreCheckedAtPreviewApplyAndPublish() {
+        var scope = DemoModel.admin("ada");
+        var d =
+                uploaded(
+                        "r6_ledger",
+                        "结算流水",
+                        "作业单号,作业日,入账金额（元）,支出金额_USD,核算费用（万元）\n"
+                                + "A1,2026-02-01,5,1,7\nA2,2026-02-02,3,2,6\n");
+        var auto = service.automatic(scope, d.key(), d, 0);
+        var original = auto.preview(scope, 0);
+        var amount =
+                original.metrics().stream()
+                        .filter(m -> m.name().equals("入账金额"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(original.metrics())
+                .anyMatch(m -> m.name().equals("支出金额") && m.unit().equals("美元"));
+        var choices = List.of("metric:" + amount.key());
+        var applied = auto.apply(scope, new Adoption(0, d, original.signature(), choices));
+        var conflict = annotate(annotate(annotate(d, 2, "入账金额（美元）"), 3, "币种：人民币"), 4, "单位=元");
+        var changed = service.automatic(scope, d.key(), conflict, 0);
+        var blocked = changed.preview(scope, 0);
+        assertThat(blocked.metrics())
+                .allMatch(m -> m.aggregation().function() == AggFunction.COUNT);
+        assertThatThrownBy(() ->
+                        changed.apply(
+                                scope, new Adoption(0, conflict, original.signature(), choices)))
+                .isInstanceOf(BiException.class);
+        assertThatThrownBy(() ->
+                        changed.apply(
+                                scope, new Adoption(0, conflict, blocked.signature(), choices)))
+                .isInstanceOf(BiException.class);
+        var bad = annotate(applied, 2, "结算币种：EUR");
+        assertThat(service.validate("t1", d.key(), bad).publishable()).isFalse();
+        var saved = service.save("t1", "ada", d.key(), bad, 0);
+        assertThatThrownBy(() -> service.publish("t1", "ada", d.key(), saved.version()))
+                .isInstanceOf(BiException.class);
+        var corrected =
+                service.save("t1", "ada", d.key(), annotate(applied, 2, "币种：CNY"), saved.version());
+        service.publish("t1", "ada", d.key(), corrected.version());
+        assertThat(value(scope, amount.key())).isEqualTo(8);
+    }
+
+    @Test
+    void unlabelledAndPerObservationValuesAreNotAssumedAdditive() {
+        var scope = DemoModel.admin("ada");
+        var d =
+                uploaded(
+                        "raw_dimensions",
+                        "测量明细",
+                        "记录编号,作业日期,货物净重_kg,包装外径（厘米）,z7（公斤）,箱数（瓶）,打包袋数,单位成本（元）\n"
+                                + "J1,2026-02-01,8,24,6,8,2,18\nJ2,2026-02-02,11,20,5,9,7,34\n");
+        var auto = service.automatic(scope, d.key(), d, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics())
+                .noneMatch(m ->
+                        m.name().contains("z7")
+                                || m.name().contains("箱数")
+                                || m.name().contains("单位成本"))
+                .anyMatch(m -> m.name().equals("货物净重") && m.unit().equals("千克"))
+                .anyMatch(m -> m.name().equals("打包袋数") && m.unit().equals("袋"))
+                .noneMatch(m ->
+                        m.aggregation().function() == AggFunction.SUM && m.name().contains("外径"))
+                .anyMatch(m -> m.name().equals("平均包装外径"));
+        var total =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("货物净重"))
+                        .findFirst()
+                        .orElseThrow();
+        var adopted =
+                auto.apply(
+                        scope,
+                        new Adoption(0, d, plan.signature(), List.of("metric:" + total.key())));
+        service.save("t1", "ada", d.key(), adopted, 0);
+        service.publish("t1", "ada", d.key(), 1);
+        assertThat(value(scope, total.key())).isEqualTo(19);
+    }
+
+    @Test
+    void editingAnAverageUnitAloneDoesNotCreatePriceEvidence() {
+        var scope = DemoModel.admin("ada");
+        var raw = uploaded("rate_change", "交接记录", "交接单号,交接日期,领取件数（件）,代办费用（元）\nA,2026-02-01,3,10\n");
+        var auto = service.automatic(scope, raw.key(), raw, 0);
+        var plan = auto.preview(scope, 0);
+        var amount = metric(plan, "field_3", AggFunction.SUM);
+        var avg = metric(plan, "field_4", AggFunction.AVG);
+        var draft =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                raw,
+                                plan.signature(),
+                                List.of("metric:" + amount.key(), "metric:" + avg.key())));
+        var relabelled =
+                new DatasetSpec.MetricSpec(
+                        avg.key(),
+                        avg.name(),
+                        avg.synonyms(),
+                        avg.description(),
+                        avg.aggregation(),
+                        null,
+                        null,
+                        avg.filters(),
+                        avg.additivity(),
+                        "元/件",
+                        avg.format(),
+                        avg.polarity(),
+                        avg.fileEvidence());
+        var changed = draft.withMetrics(List.of(amount, relabelled));
+        service.save("t1", "ada", raw.key(), changed, 0);
+        if (service.validate("t1", raw.key(), null).publishable()) {
+            service.publish("t1", "ada", raw.key(), 1);
+            throw new AssertionError(
+                    "金额被误用为单价，实际出数 " + priceValue(raw.key(), amount, avg, "row_cost"));
+        }
+        assertThatThrownBy(() -> service.publish("t1", "ada", raw.key(), 1))
+                .isInstanceOf(BiException.class);
+    }
+
+    @Test
+    void onlyTheSelectedQuantityCanAuthorizePricing() {
+        var scope = DemoModel.admin("ada");
+        var raw =
+                uploaded(
+                        "rate_pair",
+                        "分拨记录",
+                        "分拨单号,分拨日期,实发件数（件）,复核数量,操作单价（元/件）\nA,2026-02-01,3,20,4\n");
+        var annotated = annotate(raw, 3, "单位：件");
+        var auto = service.automatic(scope, raw.key(), annotated, 0);
+        var plan = auto.preview(scope, 0);
+        var actual = metric(plan, "field_3", AggFunction.SUM);
+        var unconfirmed = metric(plan, "field_4", AggFunction.SUM);
+        var price = metric(plan, "field_5", AggFunction.AVG);
+        var chosen =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                annotated,
+                                plan.signature(),
+                                List.of(
+                                        "metric:" + actual.key(),
+                                        "metric:" + unconfirmed.key(),
+                                        "metric:" + price.key())));
+        service.save("t1", "ada", raw.key(), chosen, 0);
+        service.publish("t1", "ada", raw.key(), 1);
+        assertThat(value(scope, unconfirmed.key())).isEqualTo(20);
+        assertThat(priceValue(raw.key(), actual, price, "row_cost")).isEqualTo(12);
+        var published = catalog.current(scope).dataset(raw.key()).orElseThrow();
+        var restored =
+                mapper.readValue(
+                        mapper.writeValueAsString(published),
+                        io.staffos.semantic.model.Dataset.class);
+        assertThat(restored.field("field_3").orElseThrow().pricingUnits()).containsExactly("件");
+        assertThat(restored.field("field_4").orElseThrow().pricingUnits()).isEmpty();
+        for (String op : List.of("row_cost", "weighted_price")) {
+            try {
+                double result = priceValue(raw.key(), unconfirmed, price, op);
+                throw new AssertionError("未经核实的数量借用了其他列证据，实际出数 " + result);
+            } catch (BiException blocked) {
+                assertThat(blocked.code()).isEqualTo(io.staffos.common.ErrorCode.INVALID_QUERY);
+            }
+        }
+    }
+
+    @Test
+    void aManualRateStillWorksWithAnIndependentlyConfirmedQuantity() {
+        var raw = uploaded("manual_basis", "配发记录", "配发单号,配发日期,配发件数（件）,核准单价（元）\nA,2026-02-01,2,9\n");
+        var count = manualAggregate("issued_items", "配发件数", AggFunction.SUM, "field_3", "件");
+        var price =
+                new DatasetSpec.MetricSpec(
+                        "agreed_quote",
+                        "核准单价",
+                        List.of(),
+                        "按件计价",
+                        new DatasetSpec.AggSpec(AggFunction.AVG, "field_4"),
+                        null,
+                        null,
+                        List.of(),
+                        io.staffos.semantic.model.Enums.Additivity.NON_ADDITIVE,
+                        "元/件",
+                        "number",
+                        io.staffos.semantic.model.Enums.Polarity.NEUTRAL,
+                        null);
+        service.save("t1", "ada", raw.key(), raw.withMetrics(List.of(count, price)), 0);
+        service.publish("t1", "ada", raw.key(), 1);
+        assertThat(priceValue(raw.key(), count, price, "row_cost")).isEqualTo(18);
+        assertThat(priceValue(raw.key(), count, price, "weighted_price")).isEqualTo(9);
+    }
+
+    private static DatasetSpec.MetricSpec metric(
+            AutoModeler.Advice plan, String key, AggFunction fn) {
+        return plan.metrics().stream()
+                .filter(m ->
+                        m.aggregation().field().equals(key) && m.aggregation().function() == fn)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private double priceValue(
+            String dataset,
+            DatasetSpec.MetricSpec amount,
+            DatasetSpec.MetricSpec price,
+            String op) {
+        var request =
+                new SemanticQuery(
+                        "semq/v1",
+                        dataset,
+                        List.of(
+                                new SemanticQuery.MetricRef(
+                                        amount.key(),
+                                        null,
+                                        null,
+                                        new SemanticQuery.Projection(
+                                                op, price.aggregation().field(), price.key()))),
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        new TimeSpec(
+                                null,
+                                null,
+                                TimeSpec.TimeRange.absolute(
+                                        LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                                List.of(),
+                                null,
+                                null),
+                        List.of(),
+                        100,
+                        null);
+        var answer = queries.execute(request, DemoModel.admin("ada"));
+        return ((Number) answer.rows().getFirst().get("projected_measure")).doubleValue();
+    }
+
+    @Test
+    void approvedPriceUsesRawRowsAndItsDeclaredDenominator() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "r6_weigh",
+                        "计重明细",
+                        "作业单号,发生日期,实收净重（克）,材料单价（元/公斤）,定额单价（元）,分摊单价（元/件）\n"
+                                + "A1,2026-02-01,500,4,7,1\n"
+                                + "A2,2026-02-02,1500,8,3,9\n"
+                                + "A3,2026-02-03,1000,,2,6\n");
+        var auto = service.automatic(scope, draft.key(), draft, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics())
+                .noneMatch(m -> m.name().contains("定额") || m.name().contains("分摊"));
+        var price =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("材料单价"))
+                        .findFirst()
+                        .orElseThrow();
+        var quantity =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("实收净重"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(price.aggregation().function()).isEqualTo(AggFunction.AVG);
+        assertThat(price.unit()).isEqualTo("元/公斤");
+        assertThatThrownBy(() ->
+                        auto.apply(
+                                scope,
+                                new Adoption(
+                                        0,
+                                        draft,
+                                        plan.signature(),
+                                        List.of("metric:" + price.key()))))
+                .isInstanceOf(BiException.class);
+        var approved =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                draft,
+                                plan.signature(),
+                                List.of("metric:" + price.key(), "metric:" + quantity.key())));
+        assertThat(
+                        service.validate("t1", draft.key(), approved.withMetrics(List.of(price)))
+                                .publishable())
+                .isFalse();
+        service.save("t1", "ada", draft.key(), approved, 0);
+        service.publish("t1", "ada", draft.key(), 1);
+        var cost =
+                new SemanticQuery.MetricRef(
+                        quantity.key(),
+                        null,
+                        null,
+                        new SemanticQuery.Projection(
+                                "row_cost", price.aggregation().field(), price.key()));
+        var request =
+                new SemanticQuery(
+                        "semq/v1",
+                        draft.key(),
+                        List.of(cost),
+                        List.of(),
+                        List.of(),
+                        null,
+                        null,
+                        new TimeSpec(
+                                null,
+                                null,
+                                TimeSpec.TimeRange.absolute(
+                                        LocalDate.of(2026, 2, 1), LocalDate.of(2026, 2, 28)),
+                                List.of(),
+                                null,
+                                null),
+                        List.of(),
+                        100,
+                        null);
+        var answer = queries.execute(request, scope);
+        assertThat(((Number) answer.rows().getFirst().get("projected_measure")).doubleValue())
+                .isEqualTo(14.0);
+        assertThat(answer.columns().getFirst().unit()).isEqualTo("元");
+    }
+
+    @Test
+    void anExplicitObjectIdDoesNotBecomeAnEventWhenTheBatchHappensToBeUnique() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "r6_visitor",
+                        "接待流水",
+                        "地点编号,接待日期,用时（分钟）\nU1,2026-02-03,4\nU2,2026-02-04,8\n");
+        var f = draft.fields().getFirst();
+        var declared =
+                draft.withField(
+                        new DatasetSpec.FieldSpec(
+                                f.key(),
+                                f.alias(),
+                                f.column(),
+                                f.dataType(),
+                                SemanticType.IDENTIFIER,
+                                f.name(),
+                                f.description(),
+                                f.sensitivity(),
+                                false,
+                                f.dimension(),
+                                false,
+                                null));
+        var plan = service.automatic(scope, draft.key(), declared, 0).preview(scope, 0);
+        assertThat(plan.grain()).isBlank();
+        assertThat(plan.metrics())
+                .singleElement()
+                .satisfies(m ->
+                        assertThat(m.aggregation().function())
+                                .isEqualTo(AggFunction.COUNT_DISTINCT));
+    }
+
+    @Test
+    void repeatedPriceClaimsMustAgreeOnCurrencyAndTheExactDenominator() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "r6_tariff",
+                        "发运流水",
+                        "发运单号,出库日期,发运重量（公斤）,运输单价（USD/kg）\n"
+                                + "Q1,2026-02-01,5,3\nQ2,2026-02-02,7,6\n");
+        var consistent = dictionary(draft, 3, "名称=运输单价；单位=美元；计价基准=千克");
+        var approved = service.automatic(scope, draft.key(), consistent, 0).preview(scope, 0);
+        assertThat(approved.metrics())
+                .anyMatch(m -> m.name().equals("运输单价") && m.unit().equals("美元/公斤"));
+        for (String conflict : List.of("名称=运输单价；单位=元；计价基准=千克", "名称=运输单价；单位=美元；计价基准=克")) {
+            var changed = dictionary(draft, 3, conflict);
+            var plan = service.automatic(scope, draft.key(), changed, 0).preview(scope, 0);
+            assertThat(plan.metrics()).noneMatch(m -> m.name().contains("运输单价"));
+            assertThat(plan.warnings()).anyMatch(w -> w.contains("计价基准"));
+        }
+    }
+
+    @Test
+    void onlyBoundDeclarationsCanSupplyBothSidesOfPricing() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "pricing_inputs",
+                        "分送明细",
+                        "分送单号,分送日期,q_val,装载单价（元）\n" + "K1,2026-02-03,640,3\nK2,2026-02-04,360,7\n");
+        var quantity = dictionary(draft, 2, "名称=装载重量；单位=克；倍率=1");
+        var rate = dictionary(draft, 3, "名称=装载单价；单位=元；计价基准=公斤");
+        var both = dictionary(quantity, 3, "名称=装载单价；单位=元；计价基准=公斤");
+        for (var incomplete :
+                List.of(
+                        draft,
+                        quantity,
+                        rate,
+                        annotate(quantity, 3, "装载单价（元/公斤）"),
+                        annotate(quantity, 3, "单位：元/公斤"),
+                        annotate(rate, 2, "装载重量（克）"),
+                        dictionary(quantity, 3, "名称=装载单价；单位=元；计价基准=件"))) {
+            var plan = service.automatic(scope, draft.key(), incomplete, 0).preview(scope, 0);
+            assertThat(plan.metrics()).noneMatch(m -> m.unit().contains("/"));
+        }
+        var auto = service.automatic(scope, draft.key(), both, 0);
+        var plan = auto.preview(scope, 0);
+        var sum =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("装载重量"))
+                        .findFirst()
+                        .orElseThrow();
+        var price =
+                plan.metrics().stream()
+                        .filter(m -> m.unit().equals("元/公斤"))
+                        .findFirst()
+                        .orElseThrow();
+        var chosen =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                both,
+                                plan.signature(),
+                                List.of("metric:" + sum.key(), "metric:" + price.key())));
+        var missing = dictionary(chosen, 2, "名称=装载重量；单位=克；倍率=1000");
+        assertThat(service.validate("t1", draft.key(), missing).publishable()).isFalse();
+        service.save("t1", "ada", draft.key(), chosen, 0);
+        service.publish("t1", "ada", draft.key(), 1);
+        assertThat(value(scope, sum.key())).isEqualTo(1000.0);
+    }
+
+    @Test
+    void quantityGuessAndUnitOnlyNotesCannotBecomePriceEvidence() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "pricing_pack",
+                        "分装流水",
+                        "分装单号,作业日期,分装数量,分装单价（元/册）\n" + "J1,2026-02-01,3,4\nJ2,2026-02-02,7,5\n");
+        var noted = annotate(draft, 2, "单位：册");
+        var plan = service.automatic(scope, draft.key(), noted, 0).preview(scope, 0);
+        assertThat(plan.metrics())
+                .anyMatch(m -> m.name().equals("分装数量") && m.unit().equals("册"))
+                .noneMatch(m -> m.unit().contains("/"));
+        var confirmed = dictionary(draft, 2, "名称=分装数量；单位=册");
+        var approved = service.automatic(scope, draft.key(), confirmed, 0).preview(scope, 0);
+        assertThat(approved.metrics()).anyMatch(m -> m.unit().equals("元/册"));
+    }
+
+    @Test
+    void genericCountAliasCannotDisplaceARecordNameAcrossPublishedDatasets() {
+        var scope = DemoModel.admin("ada");
+        var first =
+                uploaded(
+                        "journal_key",
+                        "收件台账",
+                        "收件记录编号,收件日期,寄件数（件）\nA01,2026-02-01,1\nA02,2026-02-02,2\n");
+        var auto = service.automatic(scope, first.key(), first, 0);
+        var plan = auto.preview(scope, 0);
+        var count =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("收件记录数"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(count.synonyms()).doesNotContain("记录数", "记录量", "记录数量");
+        var selected =
+                auto.apply(
+                        scope,
+                        new Adoption(0, first, plan.signature(), List.of("metric:" + count.key())));
+        service.save("t1", "ada", first.key(), selected, 0);
+        service.publish("t1", "ada", first.key(), 1);
+        var next =
+                uploaded("receipt_code", "汇寄作业", "operation_id,受理日期,交接件数（件）\nT01,2026-02-04,4\n");
+        var after = service.automatic(scope, next.key(), next, 0).preview(scope, 0);
+        assertThat(after.metrics()).anyMatch(m -> m.name().equals("记录数"));
+        assertThat(value(scope, count.key())).isEqualTo(2.0);
+    }
+
+    @Test
+    void piecePriceNeedsExplicitUnitAndMatchingQuantity() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "r6_supply",
+                        "领用记录",
+                        "领用单号,领用日期,领用包数（包）,v4,核定单价（元/箱）,申请金额（元/包）\n"
+                                + "B1,2026-02-01,2,7,3,1\nB2,2026-02-02,7,4,6,2\n");
+        var described = dictionary(draft, 3, "名称=耗材单价；单位=元；计价基准=包");
+        var auto = service.automatic(scope, draft.key(), described, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics())
+                .noneMatch(m -> m.name().contains("核定单价") || m.name().contains("申请金额"));
+        var price =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("耗材单价"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(price.unit()).isEqualTo("元/包");
+        var applied =
+                auto.apply(
+                        scope,
+                        new Adoption(
+                                0,
+                                described,
+                                plan.signature(),
+                                plan.metrics().stream().map(m -> "metric:" + m.key()).toList()));
+        var changed = dictionary(applied, 3, "名称=耗材单价；单位=元；计价基准=箱");
+        assertThat(service.validate("t1", draft.key(), changed).publishable()).isFalse();
+        service.save("t1", "ada", draft.key(), applied, 0);
+        service.publish("t1", "ada", draft.key(), 1);
+        assertThat(value(scope, price.key())).isEqualTo(5.5);
+    }
+
+    @Test
+    void personVisitsRequireAnExplicitEventSumAndFullRecordProof() {
+        var raw =
+                uploaded(
+                        "visit_checked",
+                        "入场流水",
+                        "登记单编号,入场日期,入场人数（人）\nA1,2026-02-03,2\nA2,2026-02-04,0\nA3,2026-02-04,5\n");
+        var scope = DemoModel.admin("ada");
+        var proposals = service.automatic(scope, raw.key(), raw, 0).preview(scope, 0);
+        assertThat(proposals.metrics())
+                .noneMatch(m -> m.name().contains("人数") || m.name().contains("人次"));
+        var complete = eventDefinition(raw, "每行代表一次入场", "入场人次");
+        assertThat(
+                        service.validate("t1", raw.key(), eventDefinition(raw, "按日期", "入场人次"))
+                                .publishable())
+                .isFalse();
+        assertThat(
+                        service.validate("t1", raw.key(), eventDefinition(raw, "每行代表一次入场", "人次总额"))
+                                .publishable())
+                .isFalse();
+        assertThat(
+                        service.validate(
+                                        "t1",
+                                        raw.key(),
+                                        complete.withMetrics(List.of(complete.metrics().getLast())))
+                                .publishable())
+                .isFalse();
+        assertThat(service.validate("t1", raw.key(), annotate(complete, 2, "单位：元")).publishable())
+                .isFalse();
+        service.save("t1", "ada", raw.key(), complete, 0);
+        service.publish("t1", "ada", raw.key(), 1);
+        assertThat(value(scope, complete.metrics().getLast().key())).isEqualTo(7);
+    }
+
+    @Test
+    void headcountStockDeduplicationOrBadRecordsCannotBeReinterpretedAsVisits() {
+        int i = 0;
+        for (String[] example :
+                List.of(
+                        new String[] {"累计接待人数", "A2,2026-02-04,3"},
+                        new String[] {"独立访客人数", "A2,2026-02-04,3"},
+                        new String[] {"在册人数", "A2,2026-02-04,3"},
+                        new String[] {"接待人数", "A1,2026-02-04,3"},
+                        new String[] {"接待人数", "A2,2026-02-04,-1"},
+                        new String[] {"接待人数", "A2,2026-02-04,1.5"},
+                        new String[] {"接待人数", "A2,2026-02-04,"},
+                        new String[] {"接待人数", "A2,,3"})) {
+            String label = example[0];
+            var raw =
+                    uploaded(
+                            "visit_risk_" + i++,
+                            "接待记录",
+                            "登记单编号,登记日期," + label + "（人）\nA1,2026-02-03,5\n" + example[1] + "\n");
+            var claimed = eventDefinition(raw, "每条登记对应一场活动", label.replaceFirst("人数$", "人次"));
+            assertThat(service.validate("t1", raw.key(), claimed).publishable())
+                    .as(raw.key())
+                    .isFalse();
+        }
+    }
+
+    private static DatasetSpec eventDefinition(DatasetSpec raw, String grain, String name) {
+        var metrics =
+                List.of(
+                        manualAggregate(
+                                "events_" + raw.key(), "登记单数", AggFunction.COUNT, "field_1", "单"),
+                        manualAggregate(
+                                "visits_" + raw.key(), name, AggFunction.SUM, "field_3", "人次"));
+        return new DatasetSpec(
+                raw.key(),
+                raw.name(),
+                raw.description(),
+                raw.domain(),
+                raw.dataSource(),
+                grain,
+                raw.freshnessSla(),
+                raw.base(),
+                raw.joins(),
+                raw.timeField(),
+                raw.fields(),
+                raw.dimensions(),
+                metrics,
+                raw.segments());
+    }
+
+    private static DatasetSpec.MetricSpec manualAggregate(
+            String key, String name, AggFunction fn, String column, String unit) {
+        return new DatasetSpec.MetricSpec(
+                key,
+                name,
+                List.of(),
+                "",
+                new DatasetSpec.AggSpec(fn, column),
+                null,
+                null,
+                List.of(),
+                io.staffos.semantic.model.Enums.Additivity.ADDITIVE,
+                unit,
+                "number",
+                io.staffos.semantic.model.Enums.Polarity.NEUTRAL,
+                null);
+    }
+
+    @Test
+    void draftRateCannotStandInForMeasuredConsumption() {
+        var scope = DemoModel.admin("ada");
+        var raw =
+                uploaded(
+                        "rate_as_weight",
+                        "计时流水",
+                        "计时单编号,作业日期,单次用时（秒）,计时单价（元/秒）\n"
+                                + "J1,2026-02-01,4,2\nJ2,2026-02-02,6,2\n");
+        var invalid =
+                raw.withMetrics(
+                        List.of(
+                                manualAggregate(
+                                        "bad_weight", "总用时", AggFunction.SUM, "field_3", "秒")));
+        var auto = service.automatic(scope, raw.key(), invalid, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics()).noneMatch(m -> m.unit().contains("/"));
+        assertThatThrownBy(() ->
+                        auto.apply(
+                                scope,
+                                new Adoption(
+                                        0,
+                                        invalid,
+                                        plan.signature(),
+                                        List.of("metric:" + raw.key() + "_field_4_price"))))
+                .isInstanceOf(BiException.class);
+        assertThat(service.validate("t1", raw.key(), invalid).publishable()).isFalse();
+    }
+
+    @Test
+    void elapsedTimeCannotReplaceAUnitRateAndTheInverseAlsoHolds() {
+        var scope = DemoModel.admin("ada");
+        var draft =
+                uploaded(
+                        "durations_test",
+                        "封装流水",
+                        "封装单号,封装日期,单件处理时长（秒）,封装总时长（秒）,工作节拍（秒）,单件用量（毫升）\n"
+                                + "X1,2026-02-01,2,20,5,6\nX2,2026-02-02,3,42,4,7\n");
+        var auto = service.automatic(scope, draft.key(), draft, 0);
+        var plan = auto.preview(scope, 0);
+        assertThat(plan.metrics())
+                .noneMatch(m ->
+                        List.of("field_3", "field_5", "field_6").contains(m.aggregation().field()));
+        var total =
+                plan.metrics().stream()
+                        .filter(m -> m.name().equals("封装总时长"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThatThrownBy(() ->
+                        auto.apply(
+                                scope,
+                                new Adoption(
+                                        0,
+                                        draft,
+                                        plan.signature(),
+                                        List.of("metric:" + draft.key() + "_field_3"))))
+                .isInstanceOf(BiException.class);
+        var forged =
+                draft.withMetrics(
+                        List.of(
+                                manualAggregate(
+                                        "invalid_duration",
+                                        "处理总时长",
+                                        AggFunction.SUM,
+                                        "field_3",
+                                        "秒")));
+        assertThat(service.validate("t1", draft.key(), forged).issues())
+                .anyMatch(i -> i.blocking() && i.target().equals("metric:invalid_duration"));
+        service.save("t1", "ada", draft.key(), forged, 0);
+        assertThatThrownBy(() -> service.publish("t1", "ada", draft.key(), 1))
+                .isInstanceOf(BiException.class);
+        var revised = annotate(draft, 3, "记录的是平均每件用时");
+        var recheck = service.automatic(scope, draft.key(), revised, 1);
+        assertThat(recheck.preview(scope, 1).metrics())
+                .noneMatch(m -> m.name().equals(total.name()));
+        assertThatThrownBy(() ->
+                        recheck.apply(
+                                scope,
+                                new Adoption(
+                                        1,
+                                        revised,
+                                        plan.signature(),
+                                        List.of("metric:" + total.key()))))
+                .isInstanceOf(BiException.class);
+        var explicitAverage =
+                new DatasetSpec.MetricSpec(
+                        "agreed_average",
+                        "逐行等权平均处理时长",
+                        List.of(),
+                        "人工确认仅统计记录均值",
+                        new DatasetSpec.AggSpec(AggFunction.AVG, "field_3"),
+                        null,
+                        null,
+                        List.of(),
+                        io.staffos.semantic.model.Enums.Additivity.NON_ADDITIVE,
+                        "秒",
+                        "number",
+                        io.staffos.semantic.model.Enums.Polarity.NEUTRAL,
+                        null);
+        var good = draft.withMetrics(List.of(total, explicitAverage));
+        service.save("t1", "ada", draft.key(), good, 1);
+        service.publish("t1", "ada", draft.key(), 2);
+        assertThat(value(scope, total.key())).isEqualTo(62);
+        assertThat(value(scope, explicitAverage.key())).isEqualTo(2.5);
     }
 
     @Test

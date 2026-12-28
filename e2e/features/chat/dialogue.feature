@@ -33,6 +33,15 @@ Feature: Discover data and understand a metric in the same conversation
     Then repeated Enter during submission sends one pinned question
     And the assistant should reply without querying "渠道"
 
+  @question-conflict
+  Scenario: A concurrent request leaves the question and its scope ready for a manual retry
+    Given I am signed in as "sam"
+    When I ask "有哪些可用的数据集"
+    Then the assistant should reply without querying "交易渠道日汇总"
+    When I pin "交易渠道日汇总" from the assistant
+    Then a busy session should keep the pinned draft until I resend it
+    And the answer should be understood as "按渠道拆分"
+
   Scenario: Discovery waits for the question event and exposes both contract metrics
     Given I am signed in as "sam"
     Then a delayed discovery stream should show one question and two contract metric buttons

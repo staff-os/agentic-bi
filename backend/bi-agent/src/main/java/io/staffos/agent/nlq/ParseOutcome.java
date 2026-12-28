@@ -109,6 +109,11 @@ public sealed interface ParseOutcome {
          */
         public record Option(String label, String value) {}
 
+        /** 修订只将原句送回本地草稿。它不是能直接重放的问数选项。 */
+        public List<Option> actions(String original) {
+            return "revise".equals(kind) ? List.of(new Option("编辑原问题", original)) : options;
+        }
+
         /** Each choice written out as a full question, for clients that only send text. */
         public List<String> questions(String original) {
             return options.stream()

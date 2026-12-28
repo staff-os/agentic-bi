@@ -124,42 +124,23 @@ record MeasureRequest(
 
     /** 按原字段的空值状态过滤后计数，零属于有效观测。 */
     private ParseOutcome.@Nullable Understood completeness(String text, Metric count, Dates dates) {
-        var matched =
-                Pattern.compile(
-                                "^(.{2,24}?)(为空|空白|没填|未填|缺失|有值|非空|(?:留下了|有)有效数值)的(.{1,18}?)有?(?:几|多少)(.{1,4}?)([，,]零也(?:要)?算)?$")
-                        .matcher(text);
-        if (!matched.matches()) {
-            return null;
-        }
-        boolean missing = matched.group(2).matches("为空|空白|没填|未填|缺失");
-        if (missing && matched.group(5) != null) {
-            return null;
-        }
         var limits = new SpokenRowLimits(ds, scope, model, metrics);
-        if (!limits.recordKey(count)
-                || !limits.matchesObject(count, matched.group(3), matched.group(4))) {
+        var condition = SpokenObservation.parse(text, count, limits);
+        if (condition == null) {
             return null;
         }
-        var fields =
-                ds.fields().stream()
-                        .filter(f ->
-                                !f.calculated()
-                                        && f.sensitivity() <= scope.clearance()
-                                        && f.semanticType()
-                                                == io.staffos.semantic.model.Enums.SemanticType
-                                                        .MEASURE
-                                        && matched.group(1).equals(f.description()))
-                        .toList();
-        if (fields.size() != 1) {
+        var binding =
+                SpokenField.resolve(condition.field(), condition.unit(), ds, model, scope, metrics);
+        if (binding == null) {
             return null;
         }
-        var field = fields.getFirst();
+        var field = binding.field();
         return answer(
                 dates,
                 List.of(MetricRef.of(count.key())),
                 List.of(),
-                FilterNode.leaf(field.key(), "is_null", missing),
-                field.description() + (missing ? "为空" : "非空（含零）") + "的" + count.name());
+                condition.predicate(field.key()),
+                field.description() + condition.label() + "的" + count.name());
     }
 
     /** 记录对象可放在比较之前，必须和可见计数对象一致。 */

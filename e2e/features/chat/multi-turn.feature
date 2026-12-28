@@ -160,6 +160,14 @@ Feature: Multi-turn question answering
     When I pick "上周各渠道的GMV"
     Then the answer should be understood as "按渠道拆分"
 
+  @dialogue @clarification-edit
+  Scenario: A unit conflict can be edited without dropping a requirement or submitting a query
+    Given I am signed in as "sam"
+    When I ask "昨天订单数一共多少美元"
+    Then I can revise "昨天订单数一共多少美元" without overwriting my draft or requesting numbers
+    When I ask "昨天按渠道统计订单数"
+    Then I should get an answer table with the column "订单数"
+
   @metric-requirements
   Scenario Outline: A different measure requires a choice before showing figures
     Given I am signed in as "sam"

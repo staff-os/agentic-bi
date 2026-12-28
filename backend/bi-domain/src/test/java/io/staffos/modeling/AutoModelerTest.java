@@ -383,6 +383,184 @@ class AutoModelerTest {
     }
 
     @Test
+    void unitsKeepTheirScaleAndPhysicalDimension() {
+        assertThat(UnitEvidence.same("公斤", "kg")).isTrue();
+        assertThat(UnitEvidence.same("千克", "克")).isFalse();
+        assertThat(UnitEvidence.same("元", "万元")).isFalse();
+        assertThat(UnitEvidence.same("秒", "毫秒")).isFalse();
+        assertThat(UnitEvidence.of("万元").matches("10000")).isTrue();
+        assertThat(UnitEvidence.of("万元").matches("100")).isFalse();
+        assertThat(UnitEvidence.conflicts("投入重量", "升")).isTrue();
+        assertThat(UnitEvidence.conflicts("所占体积", "m³")).isFalse();
+        assertThat(UnitEvidence.conflicts("实际里程", "千克")).isTrue();
+        assertThat(UnitEvidence.conflicts("实际里程", "公里")).isFalse();
+    }
+
+    @Test
+    void identicalPrimaryTermsRemainCandidatesOnIndependentSources() {
+        for (String table : List.of("flow_left", "flow_right")) {
+            db.execute("CREATE TABLE " + table + "(dt DATE, measured_value DECIMAL)");
+            db.execute("COMMENT ON COLUMN " + table + ".measured_value IS '基准量（千克）'");
+        }
+        var first = create("flow_left");
+        var original = plan(first);
+        var primary = original.metrics().getFirst();
+        var saved =
+                fx.service.save(
+                        "acme",
+                        "sam",
+                        first.key(),
+                        apply(first, original, "metric:" + primary.key()),
+                        0);
+        fx.service.publish("acme", "sam", first.key(), saved.version());
+        var second = create("flow_right");
+        var qualified = plan(second).metrics().getFirst();
+        assertThat(qualified.name()).isEqualTo(second.draft().name() + "·" + primary.name());
+        assertThat(qualified.synonyms()).contains(primary.name());
+        assertThat(qualified.key()).isNotEqualTo(primary.key());
+    }
+
+    @Test
+    void commentsAndEditedUnitsMustAgreeBeforeAdoption() {
+        db.execute(
+                "CREATE TABLE receipt_journal(id INT PRIMARY KEY, entry_date DATE, net_value"
+                        + " DECIMAL, gross_amount DECIMAL, corrected_amount DECIMAL)");
+        db.execute("COMMENT ON COLUMN receipt_journal.net_value IS '结算收入（欧元）'");
+        db.execute("COMMENT ON COLUMN receipt_journal.gross_amount IS '支付金额（万元）'");
+        db.execute("COMMENT ON COLUMN receipt_journal.corrected_amount IS '调账支出（万元）'");
+        var r = create("receipt_journal");
+        var f = r.draft().field("net_value").orElseThrow();
+        var inconsistent =
+                r.draft()
+                        .withField(
+                                new DatasetSpec.FieldSpec(
+                                        f.key(),
+                                        f.alias(),
+                                        f.column(),
+                                        f.dataType(),
+                                        f.role(),
+                                        f.name(),
+                                        "单位：元",
+                                        f.sensitivity(),
+                                        f.hidden(),
+                                        f.dimension(),
+                                        false,
+                                        null));
+        var advice =
+                fx.service
+                        .automatic(ModelingFixture.SAM, r.key(), inconsistent, 0)
+                        .preview(ModelingFixture.SAM, 0);
+        assertThat(advice.metrics()).noneMatch(m -> m.name().contains("结算收入"));
+        // 已发布的成交指标将“支付金额”作为别名，新指标不得抢占。
+        assertThat(advice.metrics()).noneMatch(m -> m.name().equals("支付金额"));
+        assertThat(advice.metrics())
+                .anyMatch(m -> m.name().equals("调账支出") && m.unit().equals("万元"));
+        assertThat(advice.warnings()).anyMatch(s -> s.contains("已有名称或别名"));
+        assertThat(advice.warnings()).anyMatch(s -> s.contains("结算收入"));
+    }
+
+    @Test
+    void temporalTargetCannotBeAdoptedAsCurrentEvenWithUniqueObservedKeys() {
+        db.execute(
+                "CREATE TABLE dim_station(id INT PRIMARY KEY,label VARCHAR,effective_from DATE)");
+        db.execute(
+                "CREATE TABLE dispatch_item(id INT PRIMARY KEY,station_id INT REFERENCES"
+                        + " dim_station(id),dt DATE)");
+        db.execute("INSERT INTO dim_station VALUES(1,'北站',CURRENT_DATE)");
+        db.execute("INSERT INTO dispatch_item VALUES(1,1,CURRENT_DATE)");
+        var r = create("dispatch_item");
+        var a = plan(r);
+        var candidate = relation(a, "dim_station");
+        assertThat(candidate.status()).isNotEqualTo("READY");
+        assertThat(candidate.reason()).contains("有效期");
+        assertThatThrownBy(() -> apply(r, a, "join:" + candidate.id()))
+                .isInstanceOf(BiException.class);
+    }
+
+    @Test
+    void physicalMeasuresAndAliasesAreStableAcrossFieldOrder() {
+        db.execute(
+                "CREATE TABLE weighing_log(note_id VARCHAR PRIMARY KEY,created_on DATE, first_mass"
+                        + " DECIMAL, second_mass DECIMAL, measured DECIMAL, opaque DECIMAL)");
+        db.execute("COMMENT ON COLUMN weighing_log.note_id IS '称重单编号'");
+        db.execute("COMMENT ON COLUMN weighing_log.first_mass IS '交付重量（公斤）'");
+        db.execute("COMMENT ON COLUMN weighing_log.second_mass IS '接收重量（公斤）'");
+        db.execute("COMMENT ON COLUMN weighing_log.measured IS '净重（公斤）'");
+        db.execute("COMMENT ON COLUMN weighing_log.opaque IS '无单位短名'");
+        var r = create("weighing_log");
+        var first = plan(r);
+        assertThat(first.metrics())
+                .noneMatch(m ->
+                        m.synonyms().contains("重量")
+                                || m.synonyms().stream().anyMatch(s -> s.startsWith("总")));
+        assertThat(first.metrics()).anyMatch(m -> m.name().equals("净重") && m.unit().equals("公斤"));
+        assertThat(first.metrics()).noneMatch(m -> m.name().contains("无单位短名"));
+        var reversed = r.draft().withFields(r.draft().fields().reversed());
+        var later =
+                fx.service
+                        .automatic(ModelingFixture.SAM, r.key(), reversed, r.version())
+                        .preview(ModelingFixture.SAM, r.version());
+        assertThat(later.metrics()).containsExactlyInAnyOrderElementsOf(first.metrics());
+    }
+
+    @Test
+    void compositeObjectCannotBeCountedByOneOfItsKeys() {
+        db.execute(
+                "CREATE TABLE dim_people(org INT, code INT,label VARCHAR,PRIMARY KEY(org,code))");
+        db.execute(
+                "CREATE TABLE visit_line(record_id INT PRIMARY KEY,company_id INT,person_id INT,dt"
+                        + " DATE, amount DECIMAL, FOREIGN KEY(company_id,person_id) REFERENCES"
+                        + " dim_people(org,code))");
+        db.execute("COMMENT ON COLUMN visit_line.person_id IS '会员编号'");
+        db.execute("INSERT INTO dim_people VALUES (1,1,'A'), (2,1,'B')");
+        db.execute("INSERT INTO visit_line VALUES (1,1,1,CURRENT_DATE,11),(2,2,1,CURRENT_DATE,7)");
+        var advice = plan(create("visit_line"));
+        assertThat(advice.metrics()).noneMatch(m -> m.name().equals("会员数"));
+        assertThat(advice.warnings()).anyMatch(w -> w.contains("复合关联键"));
+        assertThat(relation(advice, "dim_people").keys()).hasSize(2);
+    }
+
+    @Test
+    void unitAwareObservationsAndMonetaryFlowsAreIndependentOfConnector() {
+        db.execute(
+                "CREATE TABLE work_log(job_id VARCHAR PRIMARY KEY, dt DATE, diameter DECIMAL,"
+                        + " incoming DECIMAL, reserve DECIMAL)");
+        db.execute("COMMENT ON COLUMN work_log.job_id IS '办理单编号'");
+        db.execute("COMMENT ON COLUMN work_log.diameter IS '端口直径（mm）'");
+        db.execute("COMMENT ON COLUMN work_log.incoming IS '结算佣金（元）'");
+        db.execute("COMMENT ON COLUMN work_log.reserve IS '期末保证金（元）'");
+        var advice = plan(create("work_log"));
+        assertThat(advice.metrics())
+                .anyMatch(m -> m.name().equals("平均端口直径") && m.unit().equals("毫米"))
+                .noneMatch(m -> m.name().equals("端口直径") || m.name().contains("保证金"))
+                .anyMatch(m -> m.name().equals("结算佣金") && m.unit().equals("元"));
+        assertThat(UnitEvidence.same("毫米", "mm")).isTrue();
+        assertThat(UnitEvidence.same("毫米", "厘米")).isFalse();
+    }
+
+    @Test
+    void durationPerItemAndPerCycleAreNotElapsedTotals() {
+        db.execute(
+                "CREATE TABLE line_readings(entry_no VARCHAR PRIMARY KEY, dt DATE, time_per_unit"
+                        + " DECIMAL, cycle_time DECIMAL, measured_hours DECIMAL, interval_avg"
+                        + " DECIMAL)");
+        db.execute("COMMENT ON COLUMN line_readings.entry_no IS '作业单编号'");
+        db.execute("COMMENT ON COLUMN line_readings.time_per_unit IS '处理时长（分钟）'");
+        db.execute("COMMENT ON COLUMN line_readings.cycle_time IS '运行节拍（秒）'");
+        db.execute("COMMENT ON COLUMN line_readings.measured_hours IS '总运行时长（小时）'");
+        db.execute("COMMENT ON COLUMN line_readings.interval_avg IS '平均每次用时（分钟）'");
+        var r = create("line_readings");
+        var a = plan(r);
+        assertThat(a.metrics())
+                .noneMatch(x ->
+                        List.of("time_per_unit", "cycle_time", "interval_avg")
+                                .contains(x.aggregation().field()));
+        assertThat(a.metrics()).anyMatch(x -> x.name().equals("总运行时长") && x.unit().equals("小时"));
+        assertThatThrownBy(() -> apply(r, a, "metric:" + r.key() + "_time_per_unit"))
+                .isInstanceOf(BiException.class);
+    }
+
+    @Test
     void physicalPrimaryKeyAndDeclaredUnitsProvideReusableEvidence() {
         db.execute(
                 "CREATE TABLE dispatch_log(ticket_id VARCHAR PRIMARY KEY, happened_at DATE,"

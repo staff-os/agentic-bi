@@ -295,6 +295,23 @@ final class TimePhrases {
         return out;
     }
 
+    /** 已匹配的完整业务维度优先于其中的日历字。隐藏词段保持原位置，不影响后面的显式粒度。 */
+    static @Nullable String grain(
+            String text,
+            @Nullable Range range,
+            List<io.staffos.semantic.service.SemanticSearch.Hit> hits) {
+        String masked = text;
+        for (var hit : hits) {
+            String name = hit.matchedText();
+            if (hit.kind() == io.staffos.semantic.service.SemanticSearch.Kind.DIMENSION
+                    && name.length() > 1
+                    && name.matches("^(?:天|日|月|周|星期|季度|年).+")) {
+                masked = masked.replace(name, " ".repeat(name.length()));
+            }
+        }
+        return grain(masked, range);
+    }
+
     static @Nullable String grain(String q, @Nullable Range range) {
         if (q.matches(".*(每天|各天|按天|按日|每日|日趋势|逐日|哪一?天|哪几天).*")) {
             return "day";

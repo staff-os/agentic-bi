@@ -51,10 +51,26 @@ public final class IntentRouter {
     private static final Pattern ABOUT =
             Pattern.compile("(?:范围|逻辑|规则|标准|依据|意义|作用|用途|名称|全称|维度|字段|更新时间|更新频率)$");
 
+    private static final Pattern MEASURE_LIMIT =
+            Pattern.compile(
+                    "(?:总额|总量|汇总|合计|总计|求和|均值|平均值|金额|数量)?.{0,4}(?:高于|超过|低于|至少|不少于|不低于|不超过|大于|小于|>=|<=|>|<)[0-9]+(?:\\.[0-9]+)?(?:[万千亿百]|百万)?(?:[\\p{IsHan}]|[%％])");
+
+    /** 带明确期间、取数动作和数值范围的请求可能还会说明展示单位或指标口径。 */
+    private static boolean explicitValues(String text) {
+        if (NO_QUERY.matcher(text).find()
+                || text.matches(".*(?:如何|怎么|含义|定义|解释|介绍|支持哪些|单位是什么|口径是什么|什么是).*")) {
+            return false;
+        }
+        return (FIGURE.matcher(text).find() || text.matches(".*[一二三四五六七八九十]{1,3}月.*"))
+                && text.matches(".*(?:列出|显示|给出|返回|展示|查出|找出|筛选出|分别列|多少).*")
+                && (MEASURE_LIMIT.matcher(text).find()
+                        || text.matches(".*(?:各|每个|按|实际).{1,36}(?:数值|金额|数量|总额|合计|总量|单位[为是]?).*"));
+    }
+
     private static final Pattern DATA =
             Pattern.compile(
                     "上周|本周|这周|上个?月|本月|当日|今天|昨天|昨日|去年|今年|季度|近[0-9一二三四五六七八九十]+|[0-9]+[年月日周天]"
-                        + "|[一二三四五六七八九十]{1,3}月份?.{1,48}(?:几[一-龥]|比重|百分比)|多少|几单|合计|总计|平均|趋势|同比|环比|增长|排名|排行|前[0-9一二三四五六七八九十]|占比|对比|拆开|按.{1,10}(看|拆|分)"
+                        + "|[一二三四五六七八九十]{1,3}月份?.{1,48}(?:几[一-龥]|比重|百分比|按.{1,20}去重|去重计数|加权求和|逐行计算)|多少|几单|合计|总计|平均|趋势|同比|环比|增长|排名|排行|前[0-9一二三四五六七八九十]|占比|对比|拆开|按.{1,10}(看|拆|分)"
                         + "|^(?:顺序|排序)(?:反过来|倒过来|反转)[。？?]?$|不看|按变化[量率]|分别怎样|分别如何|查询|换成|去掉|不含|不包括|排除|剔除|不按|前者|后者|分别是|总额|统计一下|超过|低于|高于|只[看要]|明细|逐[条笔]|连续|^那.+呢|取消|前[几多少]|日均|售价|收入|销量|卖了|卖得");
     private static final Pattern SPLIT =
             Pattern.compile("[，,。；;？?]+\\s*|(?:然后|并且|同时|顺便|再帮我|并|再)(?=看|查|统计|分析|解释|说|给|帮|展示|告诉)");
@@ -103,6 +119,10 @@ public final class IntentRouter {
         if (NO_QUERY.matcher(message).find() || !DEFINITION.matcher(message).find()) {
             return Optional.empty();
         }
+        if (explicitValues(message)
+                && message.matches(".*(?:沿用|按|使用|采用|保留)(?:原有|原|现行|默认|之前的)口径.*")) {
+            return Optional.empty();
+        }
         var split = SPLIT.matcher(message);
         while (split.find()) {
             String left = message.substring(0, split.start()).strip();
@@ -142,6 +162,9 @@ public final class IntentRouter {
         }
         if (m.matches(".*(天气|讲个笑话|写首诗|聊聊天|陪我聊|你好吗|星期几|几点了|你多大|吃饭了吗|过得怎么样|最近好吗).*")) {
             return Intent.CHAT;
+        }
+        if (DEFINITION.matcher(m).find() && explicitValues(m)) {
+            return dataRoute(message);
         }
         if (m.matches(".*(推荐|相关|关联|用什么|用哪些|看哪些).*(指标|数据集|数据源).*")) {
             return Intent.DISCOVERY;

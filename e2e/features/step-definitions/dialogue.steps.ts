@@ -83,6 +83,48 @@ Then('repeated Enter during submission sends one pinned question', async functio
   expect(requests).toBe(1)
   await this.page.unroute(path)
 })
+
+Then(
+  'a busy session should keep the pinned draft until I resend it',
+  async function (this: BiWorld) {
+    const page = this.page
+    const input = page.getByRole('textbox', { name: '问题', exact: true })
+    const send = page.getByRole('button', { name: '发送', exact: true })
+    const question = '上周按渠道统计订单数'
+    const reason = '当前会话还在处理上一条请求，请稍后再试。'
+    const requests: { text: string; datasets: string[] }[] = []
+    const path = '**/sessions/*/messages'
+    await page.route(path, async (route) => {
+      requests.push(route.request().postDataJSON())
+      if (requests.length === 1) {
+        await route.fulfill({ status: 409, json: { code: 'CONFLICT', message: reason } })
+      } else {
+        await route.continue()
+      }
+    })
+    try {
+      await input.fill(question)
+      await send.click()
+      await expect(page.getByText(reason, { exact: true })).toBeVisible()
+      await expect(input).toHaveValue(question)
+      await expect(page.locator('.bubble.user')).toHaveCount(1)
+      await expect(send).toBeEnabled()
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.datasets).toHaveLength(1)
+      await send.click()
+      await expect(page.locator('.bubble.user')).toHaveCount(2)
+      await expect(turn(this)).toContainText('限定：交易渠道日汇总')
+      await expect(turn(this).getByRole('region', { name: '回答' })).toBeVisible({ timeout: 30000 })
+      await expect(input).toHaveValue('')
+      await expect(page.getByText(reason, { exact: true })).toHaveCount(0)
+      expect(requests).toHaveLength(2)
+      expect(requests[1]).toMatchObject({ text: question, datasets: requests[0]?.datasets })
+    } finally {
+      await page.unroute(path)
+    }
+  },
+)
+
 Then(
   'I can search a long discovery reply and change its selection without submitting',
   async function (this: BiWorld) {

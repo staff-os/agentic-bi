@@ -111,6 +111,25 @@ final class Predicates {
         return sql;
     }
 
+    /** 授权成员探测可同时包含名称和编号。数值列只探测可表示的数值，不能把非法文本转成零。 */
+    static Sql probe(DatasetField field, List<String> candidates, Dialect dialect) {
+        var type = field.dataType().strip().toUpperCase(java.util.Locale.ROOT);
+        if (!type.matches(
+                "(?:(?:TINY|SMALL|MEDIUM|BIG)?INT(?:EGER|[248])?|SERIAL|BIGSERIAL|NUMERIC|DECIMAL|NUMBER|FLOAT|REAL|DOUBLE(?:"
+                    + " PRECISION)?)(?:\\([0-9, ]+\\))?(?: UNSIGNED)?")) {
+            return inList(field.expr(), candidates, false, dialect);
+        }
+        var numbers =
+                candidates.stream()
+                        .filter(s -> s.matches("[+-]?[0-9]{1,38}(?:\\.[0-9]{1,38})?"))
+                        .map(s -> (Object) new java.math.BigDecimal(s))
+                        .distinct()
+                        .toList();
+        return numbers.isEmpty()
+                ? new Sql().add("1 = 0")
+                : predicate(field.expr(), "in", numbers, dialect);
+    }
+
     static Sql inList(String expr, List<String> values, boolean exclude, Dialect dialect) {
         if (values.isEmpty()) {
             return new Sql().add("1 = 0");

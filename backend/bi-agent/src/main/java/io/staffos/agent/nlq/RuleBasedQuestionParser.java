@@ -296,7 +296,8 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                 && actual.extra().equals(m.extra())
                 && actual.thresholds().equals(m.said().conditions().thresholds())
                 && java.util.Objects.equals(
-                        TimePhrases.grain(m.said().plain(), m.range()), actual.grain())
+                        TimePhrases.grain(m.said().plain(), m.range(), m.said().hits()),
+                        actual.grain())
                 && (top == null || top.equals(actual.top()) && m.ascending() == actual.ascending())
                 && java.util.Objects.equals(m.said().conditions().rankedBy(), actual.by())
                 && Unsupported.stated(m.said(), actual, model, scope);
@@ -565,7 +566,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
             calc = calc.dividing(ratio.ranked(ranking.at(), question, hits));
         }
         TimePhrases.Range range = TimePhrases.range(plain, day);
-        boolean trend = TimePhrases.grain(plain, null) != null;
+        boolean trend = TimePhrases.grain(plain, null, hits) != null;
         return new Mentions(
                 new Unsupported.Asked(
                         reading.question(),
@@ -777,7 +778,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         range == null ? null : range.dates(),
                         range == null ? null : range.relative(),
                         range == null ? null : range.n(),
-                        TimePhrases.grain(said.plain(), range),
+                        TimePhrases.grain(said.plain(), range, said.hits()),
                         m.noCompare() ? null : said.compare(),
                         said.calc().calc(),
                         top,

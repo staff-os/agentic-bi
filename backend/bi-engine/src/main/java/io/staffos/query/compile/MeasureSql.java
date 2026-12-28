@@ -14,18 +14,38 @@ final class MeasureSql {
 
     static Sql measure(Ctx ctx, Dataset ds, MetricCaliber c, Set<String> aliases) {
         if (c.isRatio()) {
-            return new Sql()
-                    .add("CAST(")
-                    .add(agg(ctx, ds, java.util.Objects.requireNonNull(c.numerator()), c, aliases))
-                    .add(" AS " + ctx.dialect().doubleType() + ") / NULLIF(CAST(")
-                    .add(
-                            agg(
-                                    ctx,
-                                    ds,
-                                    java.util.Objects.requireNonNull(c.denominator()),
-                                    c,
-                                    aliases))
-                    .add(" AS " + ctx.dialect().doubleType() + "), 0)");
+            var result =
+                    new Sql()
+                            .add("CAST(")
+                            .add(
+                                    agg(
+                                            ctx,
+                                            ds,
+                                            java.util.Objects.requireNonNull(c.numerator()),
+                                            c,
+                                            aliases))
+                            .add(" AS " + ctx.dialect().doubleType() + ") / NULLIF(CAST(")
+                            .add(
+                                    agg(
+                                            ctx,
+                                            ds,
+                                            java.util.Objects.requireNonNull(c.denominator()),
+                                            c,
+                                            aliases))
+                            .add(" AS " + ctx.dialect().doubleType() + "), 0)");
+            var metric = ctx.query().metrics().getFirst();
+            var projection = metric.projection();
+            if (projection != null && "weighted_price".equals(projection.operation())) {
+                var denominator = java.util.Objects.requireNonNull(c.denominator());
+                var weight = ds.field(denominator.field()).orElseThrow();
+                return new Sql()
+                        .add("CASE WHEN MIN(")
+                        .add(weight.expr())
+                        .add(") < 0 THEN NULL ELSE ")
+                        .add(result)
+                        .add(" END");
+            }
+            return result;
         }
         return agg(ctx, ds, java.util.Objects.requireNonNull(c.aggregation()), c, aliases);
     }

@@ -59,6 +59,7 @@ export interface TurnContext {
   planActions: { busy: boolean; onRestart: () => void }
   datasetNames: ReadonlyMap<string, string>
   onAsk: (text: string, opts?: AskOptions) => void
+  onRevise?: (text: string) => void
   onSaved: () => void
   savedQuestions: ReadonlySet<string>
   canBuildDashboards: boolean
@@ -224,6 +225,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
               datasetNames={ctx.datasetNames}
               turn={{ asked, fresh, status: turn.status }}
               onAsk={ctx.onAsk}
+              onRevise={ctx.busy ? undefined : ctx.onRevise}
               onSaved={ctx.onSaved}
               savedQuestions={ctx.savedQuestions}
               canBuildDashboards={ctx.canBuildDashboards}

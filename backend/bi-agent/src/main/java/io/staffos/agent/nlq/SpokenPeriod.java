@@ -1,6 +1,10 @@
 package io.staffos.agent.nlq;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -22,6 +26,55 @@ record SpokenPeriod(String remaining, @Nullable Dates dates) {
                             + ")天|这段时间|期间)?");
     private static final Pattern MONTH_TO_DATE =
             Pattern.compile("(?:从|自)?(?:本月|这个月)(?:的?第一天|一日|1日|月初|初)(?:到|至)(?:昨天|昨日)");
+    private static final Pattern SINGLE =
+            Pattern.compile(
+                    "(?<![0-9年一二三四五六七八九十])(?:在)?((?:(?:20[0-9]{2}|今|去)年)?"
+                            + N
+                            + "月(?:份)?"
+                            + N
+                            + "[日号])(?:当天|当日)?");
+
+    static @Nullable Dates relative(java.util.regex.Matcher time, LocalDate now) {
+        String phrase = time.group();
+        LocalDate monday =
+                now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);
+        if (phrase.startsWith("上周末")) {
+            return new Dates(monday.plusDays(5), monday.plusDays(6));
+        }
+        if ("上上周".equals(phrase)) {
+            monday = monday.minusWeeks(1);
+        }
+        if (phrase.endsWith("周")) {
+            return new Dates(monday, monday.plusDays(6));
+        }
+        if ("昨天".equals(phrase) || "昨日".equals(phrase)) {
+            return new Dates(now.minusDays(1), now.minusDays(1));
+        }
+        YearMonth month = YearMonth.from(now).minusMonths(1);
+        if (time.group(1) != null) {
+            int m = TimePhrases.number(time.group(1));
+            if (m < 1 || m > 12) {
+                return null;
+            }
+            month = YearMonth.of(now.getYear(), m);
+            if (month.isAfter(YearMonth.from(now))) {
+                return null;
+            }
+        }
+        int last =
+                time.group(3) == null ? month.lengthOfMonth() : TimePhrases.number(time.group(3));
+        if (last < 1 || last > month.lengthOfMonth()) {
+            return null;
+        }
+        if ("最后".equals(time.group(2)) || "末尾".equals(time.group(2))) {
+            return new Dates(month.atEndOfMonth().minusDays(last - 1L), month.atEndOfMonth());
+        }
+        return new Dates(month.atDay(1), month.atDay(last));
+    }
+
+    static boolean explicit(String text) {
+        return SINGLE.matcher(text).find() || INTERVAL.matcher(text).find();
+    }
 
     static @Nullable SpokenPeriod interval(String text, Day day) {
         var month = MONTH_TO_DATE.matcher(text);
@@ -35,7 +88,7 @@ record SpokenPeriod(String remaining, @Nullable Dates dates) {
         }
         var match = INTERVAL.matcher(text);
         if (!match.find()) {
-            return null;
+            return single(text, day);
         }
         String expression = match.group(1);
         var found = CalendarPhrases.find(expression, day);
@@ -52,5 +105,28 @@ record SpokenPeriod(String remaining, @Nullable Dates dates) {
             return new SpokenPeriod(text, null);
         }
         return new SpokenPeriod(match.replaceFirst(""), dates);
+    }
+
+    /** 先匹配完整单日，再交给月份语法。只取原句中的日期片段，不吞掉紧邻的取值和时间角色。 */
+    private static @Nullable SpokenPeriod single(String text, Day day) {
+        var match = SINGLE.matcher(text);
+        if (!match.find()) {
+            return null;
+        }
+        var expression = match.group(1);
+        var found = CalendarPhrases.find(expression, day);
+        if (found.size() != 1 || !found.getFirst().text().equals(expression)) {
+            return new SpokenPeriod(text, null);
+        }
+        var dates = found.getFirst().dates();
+        if (dates == null || !dates.start().equals(dates.end())) {
+            return new SpokenPeriod(text, null);
+        }
+        String remaining = match.replaceFirst("");
+        if (remaining.matches(".*(?:至今|到今天|到昨天|以前|以后|以来|之前|之后|最近).*")
+                || SINGLE.matcher(remaining).find()) {
+            return new SpokenPeriod(text, null);
+        }
+        return new SpokenPeriod(remaining, dates);
     }
 }

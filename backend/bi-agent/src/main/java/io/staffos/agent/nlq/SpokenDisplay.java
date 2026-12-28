@@ -153,14 +153,16 @@ record SpokenDisplay(SpokenColumns columns, List<Dimension> dimensions, SpokenVa
     private @Nullable QuestionFrame pooled(String text, Dates dates) {
         var match =
                 Pattern.compile(
-                                "^(?:把|将)?(.{1,64}?)(?:合并为|看成|算作|合为)一组[，,]("
-                                        + NUMBER
-                                        + ")(?:种|个|项)(?:合起来|合计|加起来)有?多少(.+)$")
+                                "^(?:把|将)?(.{1,64}?)(?:合并为|合并成|看成|算作|合为|合成)一组[，,](?:这)?("
+                                        + SpokenMembers.NUMBER
+                                        + ")"
+                                        + SpokenMembers.CLASSIFIER
+                                        + "(?:合起来|合计|加起来|一共|总共)有?多少(.+)$")
                         .matcher(text);
         if (!match.matches()) {
             return null;
         }
-        var terms = List.of(match.group(1).split("[、和与及]", -1));
+        var terms = List.of(match.group(1).split("(?:以及|[、和与及，,])", -1));
         if (terms.size() < 2
                 || terms.size() > 8
                 || terms.contains("")

@@ -1,5 +1,8 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.Day;
+import io.staffos.agent.nlq.EditPeriod;
+import io.staffos.agent.nlq.EditedDivision;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
@@ -15,7 +18,6 @@ import io.staffos.semantic.service.SemanticSearch;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -28,42 +30,25 @@ final class QueryEdits {
     private static final Pattern BOOLEAN =
             Pattern.compile(
                     "^(?:新增条件|限定|筛选|只看|同时满足)?(.+?(?:等于|为|是|=).+?)(或者|或|且)(.+?(?:等于|为|是|=).+)$");
-    private static final Pattern CHANGE = Pattern.compile("^(.{1,25}?)(?:改成|改为|换成)(.+)$");
-    private static final Pattern DATE =
-            Pattern.compile("^(?:时间|日期|统计时间|时间范围)(?:往前|向前)?(?:改为|换为|用|换成|改成|调整到)(.{1,6})$");
+    private static final Pattern CHANGE =
+            Pattern.compile("^(.{1,25}?)(?:改成|改为|换成|换为|替换为|替换成)(.+)$");
     private static final Pattern TOP =
             Pattern.compile("^只(?:看|保留|取)(?:第[一1]名|前([1-9][0-9]{0,2})名?)$");
     private static final Pattern VALUE = Pattern.compile("^(.{1,25}?)(?:等于|是|为|=)(.+)$");
     private static final Pattern REMOVE =
-            Pattern.compile("^(?:删除|去掉|取消|清除)(.{1,25}?)(?:的)?(?:筛选|限制|条件)$");
+            Pattern.compile("^(?:删除|去掉|取消|清除)(.{1,25}?)(?:的)?(?:筛选|限制|限定|条件)$");
     private static final Pattern GROUP =
-            Pattern.compile("^(再|增加|改为|改成)?按(.{1,25}?)(?:分组|拆分|看|统计|汇总)?$");
+            Pattern.compile("^(再|增加|改为|改成|只)?按(.{1,25}?)(?:分组|拆分|看|统计|汇总)?$");
     private static final Pattern ROW =
             Pattern.compile(
                     "^(?:只看|筛选|再加)?(?:单笔|每笔|单条|每条)(.{1,26}?)(不低于|不超过|大于|超过|小于|低于|>=|<=|>|<)([0-9]{1,12}(?:\\.[0-9]{1,6})?)([^0-9]{0,8}?)的?$");
-    private static final Map<String, String> PERIODS =
-            Map.of(
-                    "今天",
-                    "today",
-                    "昨天",
-                    "yesterday",
-                    "本周",
-                    "this_week",
-                    "上周",
-                    "last_week",
-                    "本月",
-                    "this_month",
-                    "上月",
-                    "last_month",
-                    "上个月",
-                    "last_month");
-
     private final Dataset ds;
     private final SemanticModel model;
     private final QueryService queries;
     private final Scope scope;
     private final SemanticQuery original;
     private final List<SemanticQuery.MetricRef> metrics;
+    private List<SemanticQuery.Derived> derived;
     private final List<FilterNode> clauses = new ArrayList<>();
     private final List<DimensionRef> groups;
     private final Set<String> touched = new java.util.HashSet<>();
@@ -75,6 +60,7 @@ final class QueryEdits {
             SemanticQuery q, Dataset ds, SemanticModel model, QueryService queries, Scope scope) {
         this.original = q;
         metrics = new ArrayList<>(q.metrics());
+        derived = q.derived();
         this.ds = ds;
         this.model = model;
         this.queries = queries;
@@ -92,15 +78,16 @@ final class QueryEdits {
 
     static boolean explicit(String text) {
         return EditLanguage.operation(clean(text))
+                || PresenceEdit.parse(clean(text).split("[，,；;]", 2)[0]) != null
                 || REMOVE.matcher(text).matches()
                 || CLEAR.matcher(clean(text)).matches()
                 || text.matches("^(?:新增条件|限定|筛选|只看).+(?:或|且).+(?:为|是|=).+")
-                || DATE.matcher(clean(text)).matches()
+                || EditLanguage.extended(clean(text))
                 || text.matches("^再限定.+(?:等于|为|是|=).+")
                 || (text.startsWith("再") && SpokenOrder.direction(text) != null)
                 || CHANGE.matcher(text).matches()
                 || ROW.matcher(text).matches()
-                || text.matches("^(?:只看|排除|去掉|不含|新增条件|再加上?|筛选).+(?:等于|为|是|=).+")
+                || text.matches("^(?:只看|排除|去掉|不含|新增条件|再加上?|筛选|限定).+(?:等于|为|是|=).+")
                 || text.matches("^再按.+(?:分组|拆分|统计|汇总)$");
     }
 
@@ -109,14 +96,31 @@ final class QueryEdits {
         return GROUP.matcher(first).matches()
                 || FILTER.matcher(first).matches()
                 || first.matches("同比|(?:和|与)?去年同期(?:比|对比|比较)?")
-                || PERIODS.containsKey(first.replaceFirst("^(?:改为|改成|换成|那)", ""));
+                || EditPeriod.command(first);
     }
 
     @Nullable SemanticQuery apply(String text) {
-        if (time == null || time.allRecords() || original.detailRows() || text.length() > 180) {
+        if (time == null
+                || time.allRecords()
+                || original.detailRows()
+                || text.length() > 180
+                || EditIntent.unsupported(text)) {
             return null;
         }
-        var words = clean(text).split("[，,；;]|并且|同时|并(?=按|只看|排除|改为|改成|去掉|再加)", -1);
+        if (EditRanking.remove(clean(text))) {
+            var keep = EditRanking.fullOrder(clean(text), order, limit);
+            if (keep == null) {
+                return null;
+            }
+            order = keep;
+            limit = null;
+            return build();
+        }
+        String expanded = EditClauses.expand(clean(text), original, members(), isAverage());
+        if (expanded == null) {
+            return null;
+        }
+        var words = expanded.split("[，,；;]|并且|同时|并(?=按|只看|排除|改为|改成|去掉|再加)", -1);
         if (words.length > 6) {
             return null;
         }
@@ -125,11 +129,15 @@ final class QueryEdits {
                 return null;
             }
         }
+        return build();
+    }
+
+    private SemanticQuery build() {
         return new SemanticQuery(
                 original.version(),
                 original.dataset(),
                 List.copyOf(metrics),
-                original.derived(),
+                derived,
                 List.copyOf(groups),
                 clauses.isEmpty()
                         ? null
@@ -146,7 +154,27 @@ final class QueryEdits {
     }
 
     private boolean one(String word) {
-        word = EditLanguage.normalize(word);
+        var presence = PresenceEdit.parse(word);
+        if (presence != null && !statusValue(presence)) {
+            return applyPresence(presence);
+        }
+        if (EditRanking.oneOfCurrent(word)) {
+            return !groups.isEmpty() && order.size() == 1 && takeTop(null);
+        }
+        return normalized(EditLanguage.normalize(word));
+    }
+
+    private boolean normalized(String word) {
+        if (EditRanking.durationOrder(word)) {
+            return rankDuration(word);
+        }
+        if (EditPeriod.command(word)) {
+            return applyClause(word);
+        }
+        if (word.matches(
+                "^(?:时间|日期|指标|分组|排序|筛选)(?:[和与、](?:时间|日期|指标|分组|排序|筛选))*(?:都|均)?(?:保持)?不变$")) {
+            return java.util.Arrays.stream(word.split("[和与、]")).allMatch(this::preserve);
+        }
         if (word.equals("反转排序")
                 || EditLanguage.EXTREME.matcher(word).matches() && !TOP.matcher(word).matches()
                 || EditLanguage.REPEAT.matcher(word).matches()) {
@@ -171,11 +199,177 @@ final class QueryEdits {
                     && groups.size() == 1
                     && groups.getFirst().dimension().equals(kept.key());
         }
+        return changeSlot(word);
+    }
+
+    private boolean rankDuration(String word) {
+        String normalized = EditRanking.duration(word, metrics, derived, time, model, ds);
+        return normalized != null && rank(normalized);
+    }
+
+    private boolean applyPresence(PresenceEdit edit) {
+        if (edit.field().isBlank()
+                && edit.prior() == null
+                && !edit.action().equals("取消")
+                && resolve(null, List.of(edit.state())) != null) {
+            // 既能表示改变判空方向，又可能是同名状态值，两种解释都不能替用户选。
+            return false;
+        }
+        return edit.apply(ds, model, scope, clauses, touched);
+    }
+
+    /** 已登记等词也可能是状态取值。显式点名维度时按成员核对，不得自动改成判空。 */
+    private boolean statusValue(PresenceEdit intent) {
+        if (intent.prior() != null || intent.action().equals("取消")) {
+            return false;
+        }
+        var field = intent.field();
+        if (field.isBlank()) {
+            return clauses.stream()
+                    .flatMap(c -> c.leaves().stream())
+                    .noneMatch(f -> "is_null".equals(f.op()));
+        }
+        String dimension = field.replaceFirst("(?:等于|是|为|=)$", "");
+        return !field.equals(dimension) && dimension(dimension) != null;
+    }
+
+    private boolean changeSlot(String word) {
+        if (word.endsWith("不变") && !word.matches("(分子|分母)(?:保持)?不变")) {
+            return unchangedDimension(word);
+        }
+        return changeTarget(word);
+    }
+
+    private boolean unchangedDimension(String word) {
+        if (touched.isEmpty()) {
+            return false;
+        }
+        var d = dimension(word.replaceFirst("(?:的)?(?:筛选|条件|限制|限定)?(?:保持)?不变$", ""));
+        if (d == null || touched.contains("dim:" + d.key())) {
+            return false;
+        }
+        return clauses.stream()
+                        .anyMatch(n -> n.leaves().stream().anyMatch(f -> d.key().equals(f.field())))
+                || !touched.contains("group")
+                        && groups.stream().anyMatch(g -> g.dimension().equals(d.key()));
+    }
+
+    private boolean changeTarget(String word) {
+        if (EditedDivision.command(word)) {
+            return replaceFormula(word);
+        }
+        var keep = Pattern.compile("^(?:只看|只取|只保留|仅看)(.+)$").matcher(word);
+        if (keep.matches() && matchesMetric(keep.group(1))) {
+            return keepMetric(keep.group(1));
+        }
+        var side = RatioEdit.parse(word);
+        if (side != null) {
+            if (!touched.add("metric")) {
+                return false;
+            }
+            var changed = side.apply(original, metrics, model, scope, ds.key());
+            if (changed == null) {
+                return false;
+            }
+            derived = List.of(changed);
+            return true;
+        }
+        if (word.matches("(?:分子|分母)(?:保持)?不变")) {
+            int index = word.startsWith("分子") ? 0 : 1;
+            return RatioEdit.simple(original)
+                    && !touched.isEmpty()
+                    && metrics.get(index).equals(original.metrics().get(index));
+        }
         var edit = EditLanguage.metric(word);
         if (edit != null) {
+            if (edit.name() != null
+                    && (edit.index() >= 0 || word.contains("指标"))
+                    && !matchesMetric(edit.name())) {
+                return false;
+            }
             return metric(edit);
         }
+        var direct = Pattern.compile("^(?:换成|换为|改为|改成)(?!按)(.+)$").matcher(word);
+        if (direct.matches() && matchesMetric(direct.group(1))) {
+            return metric(new EditLanguage.MetricEdit(-1, direct.group(1)));
+        }
+        if (word.startsWith("换成") || word.startsWith("换为")) {
+            word = "改为" + word.substring(2);
+        }
         return applyClause(word);
+    }
+
+    private boolean keepMetric(String name) {
+        if (metrics.size() == 1) {
+            return metric(new EditLanguage.MetricEdit(-1, name));
+        }
+        String key = matchingMetrics(name).getFirst().key();
+        var selected = metrics.stream().filter(m -> m.metric().equals(key)).toList();
+        return selected.size() == 1
+                && metric(new EditLanguage.MetricEdit(metrics.indexOf(selected.getFirst()), null));
+    }
+
+    private boolean replaceFormula(String word) {
+        if (!(EditLanguage.replaceable(original) || RatioEdit.replaceableFormula(original))
+                || !touched.add("metric")
+                || !order.isEmpty()
+                || limit != null
+                || metrics.size() > 2
+                || !time.compare().isEmpty()) {
+            return false;
+        }
+        var formula = EditedDivision.resolve(word, model, scope, ds.key());
+        if (formula == null) {
+            return false;
+        }
+        String timeRole =
+                model.caliber(
+                                model.metric(metrics.getFirst().metric())
+                                        .orElseThrow()
+                                        .defaultCaliber())
+                        .orElseThrow()
+                        .timeField();
+        for (var ref : formula.metrics()) {
+            var metric = model.metric(ref.metric()).orElseThrow();
+            if (!java.util.Objects.equals(
+                    timeRole, model.caliber(metric.defaultCaliber()).orElseThrow().timeField())) {
+                return false;
+            }
+        }
+        metrics.clear();
+        metrics.addAll(formula.metrics());
+        derived = formula.derived();
+        return true;
+    }
+
+    private boolean preserve(String text) {
+        if (touched.isEmpty()) {
+            return false;
+        }
+        return switch (text.substring(0, 2)) {
+            case "时间", "日期" -> java.util.Objects.equals(original.time(), time);
+            case "指标" -> original.metrics().equals(metrics);
+            case "分组" -> original.dimensions().equals(groups);
+            case "排序" ->
+                    original.orderBy().equals(order)
+                            && java.util.Objects.equals(original.limit(), limit);
+            default ->
+                    touched.stream().noneMatch(t -> t.startsWith("dim:") || t.startsWith("field:"));
+        };
+    }
+
+    private boolean matchesMetric(String name) {
+        return matchingMetrics(name).size() == 1;
+    }
+
+    private List<io.staffos.semantic.model.Metric> matchingMetrics(String name) {
+        var candidates =
+                model.metrics().stream()
+                        .filter(m ->
+                                SemanticSearch.queryable(model, m, scope)
+                                        && model.datasetsOf(m.key()).equals(List.of(ds.key())))
+                        .toList();
+        return EditClauses.named(name, candidates, model);
     }
 
     private boolean isAverage() {
@@ -254,22 +448,15 @@ final class QueryEdits {
         if (booleanGroup.matches()) {
             return combined(booleanGroup.group(1), booleanGroup.group(2), booleanGroup.group(3));
         }
-        var date = DATE.matcher(word);
-        if (date.matches()) {
-            word = date.group(1);
-        }
-        var month = EditLanguage.month(word.replaceFirst("^(?:改为|改成|换成|那)", ""), queries.today());
-        if (month != null) {
-            if (!touched.add("time")
-                    || time.days() != null
-                    || time.grain() != null
-                    || !time.compare().isEmpty()) {
+        if (EditPeriod.command(word)) {
+            var range = EditPeriod.read(word, Day.of(queries, scope));
+            var prior = time.range();
+            if (range == null
+                    || !touched.add("time")
+                    || prior != null && prior.lastYear() != null) {
                 return false;
             }
-            time =
-                    new TimeSpec(
-                            time.field(), null, month, List.of(), time.timezone(), time.calendar());
-            return true;
+            return changePeriod(range);
         }
         if (SpokenOrder.direction(word) != null || TOP.matcher(word).matches()) {
             return rank(word);
@@ -277,9 +464,28 @@ final class QueryEdits {
         return clause(word.replaceFirst("^再限定", "限定"));
     }
 
+    private boolean changePeriod(TimeSpec.TimeRange range) {
+        var comparisons = EditPeriod.comparisons(range, time.compare(), Day.of(queries, scope));
+        if (comparisons == null
+                || !comparisons.equals(time.compare())
+                        && (original.having() != null || !order.isEmpty())) {
+            return false;
+        }
+        time =
+                new TimeSpec(
+                        time.field(),
+                        time.grain(),
+                        range,
+                        comparisons,
+                        time.timezone(),
+                        time.calendar(),
+                        time.days());
+        return true;
+    }
+
     private boolean metric(EditLanguage.MetricEdit edit) {
         String term = edit.name();
-        if (term != null && EditLanguage.month(term, queries.today()) != null) {
+        if (term != null && EditPeriod.command(term)) {
             return applyClause(term);
         }
         if (term == null) {
@@ -295,15 +501,9 @@ final class QueryEdits {
             return true;
         }
         var value = term.replaceFirst("的$", "");
-        var matches =
-                model.metrics().stream()
-                        .filter(m -> m.name().equals(value) || m.synonyms().contains(value))
-                        .filter(m ->
-                                SemanticSearch.queryable(model, m, scope)
-                                        && model.datasetsOf(m.key()).equals(List.of(ds.key())))
-                        .toList();
+        var matches = matchingMetrics(value);
         if (matches.isEmpty() && edit.index() < 0) {
-            return filter("只看", null, value);
+            return !EditIntent.namesMetric("看" + value, model, scope) && filter("只看", null, value);
         }
         if (matches.size() != 1
                 || metrics.stream().anyMatch(m -> m.metric().equals(matches.getFirst().key()))) {
@@ -327,6 +527,21 @@ final class QueryEdits {
                 || before.isComposite()
                 || after.isComposite()) {
             return false;
+        }
+        if (!order.isEmpty()) {
+            var sorted = order.getFirst();
+            var first = before.aggregation();
+            var next = after.aggregation();
+            if (order.size() != 1
+                    || !old.key().equals(sorted.field())
+                    || old.unit().isBlank()
+                    || !old.unit().equals(replacement.unit())
+                    || first == null
+                    || next == null
+                    || first.fn() != next.fn()) {
+                return false;
+            }
+            order = List.of(new SemanticQuery.OrderBy(replacement.key(), sorted.desc()));
         }
         metrics.set(index, SemanticQuery.MetricRef.of(replacement.key()));
         return true;
@@ -373,7 +588,7 @@ final class QueryEdits {
                     || clauses.stream().anyMatch(n -> d.key().equals(n.field()))) {
                 return false;
             }
-            branches.add(FilterNode.leaf(d.key(), "eq", value));
+            branches.add(FilterNode.leaf(d.key(), "eq", d.normalize(value)));
         }
         if (join.equals("且")) {
             clauses.addAll(branches);
@@ -388,11 +603,12 @@ final class QueryEdits {
             if (groups.isEmpty()
                     || limit != null
                     || original.having() != null
-                    || !order.isEmpty()
+                    || !order.isEmpty() && (time.grain() != null || !touched.add("order"))
                     || !touched.add("group")) {
                 return false;
             }
             groups.clear();
+            order = List.of();
             return true;
         }
         if ("排名".equals(slot) || "排序".equals(slot)) {
@@ -423,24 +639,6 @@ final class QueryEdits {
     }
 
     private boolean clause(String word) {
-        String period = PERIODS.get(word.replaceFirst("^(?:改为|改成|换成|那)", ""));
-        if (period != null) {
-            if (!touched.add("time")
-                    || time.days() != null
-                    || time.grain() != null
-                    || !time.compare().isEmpty()) {
-                return false;
-            }
-            time =
-                    new TimeSpec(
-                            time.field(),
-                            null,
-                            TimeSpec.TimeRange.relative(period, null),
-                            List.of(),
-                            time.timezone(),
-                            time.calendar());
-            return true;
-        }
         if (word.matches("同比|(?:和|与)?去年同期(?:比|对比|比较)?")) {
             if (!touched.add("compare")
                     || !time.compare().isEmpty()
@@ -489,15 +687,13 @@ final class QueryEdits {
         var after = dimension(next);
         if (after == null) {
             if (before == null) {
-                var leaves =
-                        clauses.stream()
-                                .filter(c -> "eq".equals(c.op()) && previous.equals(c.value()))
-                                .toList();
-                if (leaves.size() != 1) {
-                    return false;
+                if (metrics.size() == 1
+                        && namesMetric(
+                                previous, model.metric(metrics.getFirst().metric()).orElseThrow())
+                        && matchesMetric(next)) {
+                    return metric(new EditLanguage.MetricEdit(-1, next));
                 }
-                var selected = model.dimension(leaves.getFirst().field()).orElse(null);
-                return selected != null && filter("替换", selected.name(), next);
+                return members().replaceOne(previous, next);
             }
             return filter("替换", previous, next);
         }
@@ -527,22 +723,18 @@ final class QueryEdits {
         }
         var top = TOP.matcher(word);
         if (top.matches()) {
-            if (order.size() != 1 || !touched.add("limit")) {
-                return false;
-            }
-            limit = top.group(1) == null ? 1 : Integer.parseInt(top.group(1));
-            return true;
+            return takeTop(top.group(1));
         }
-        if (!touched.add("order") || limit != null) {
+        if (!touched.add("order")) {
             return false;
         }
         var target = SpokenOrder.withoutDirection(word).replaceFirst("^(?:再)?(?:把|将|按)?", "");
         // 只有唯一计算列才能解释“按结果”，不能把分子或分母作为排序依据。
-        if (!original.derived().isEmpty()) {
-            if (original.derived().size() != 1 || !target.matches("计算结果|结果|比值")) {
+        if (!derived.isEmpty()) {
+            if (derived.size() != 1 || !target.matches("计算结果|结果|比值|")) {
                 return false;
             }
-            var result = original.derived().getFirst();
+            var result = derived.getFirst();
             if (!result.expr().startsWith("ratio(") && !target.endsWith("结果")) {
                 return false;
             }
@@ -571,6 +763,31 @@ final class QueryEdits {
         return true;
     }
 
+    private boolean takeTop(@Nullable String number) {
+        if (order.isEmpty() && !defaultRanking() || order.size() != 1 || !touched.add("limit")) {
+            return false;
+        }
+        limit = number == null ? 1 : Integer.parseInt(number);
+        return true;
+    }
+
+    private boolean defaultRanking() {
+        if (groups.size() != 1 || time.grain() != null || !touched.add("order")) {
+            return false;
+        }
+        String key;
+        if (derived.size() == 1) {
+            key = derived.getFirst().name();
+        } else if (metrics.size() == 1 && derived.isEmpty()) {
+            var ref = metrics.getFirst();
+            key = ref.projection() == null ? ref.metric() : SemanticQuery.Projection.COLUMN;
+        } else {
+            return false;
+        }
+        order = List.of(new SemanticQuery.OrderBy(key, true));
+        return true;
+    }
+
     private static boolean namesMetric(String target, io.staffos.semantic.model.Metric metric) {
         return target.equals(metric.name())
                 || metric.synonyms().contains(target)
@@ -578,11 +795,11 @@ final class QueryEdits {
     }
 
     private boolean group(java.util.regex.Matcher group) {
-        if (original.limit() != null || original.having() != null || !touched.add("group")) {
+        if (limit != null || original.having() != null || !touched.add("group")) {
             return false;
         }
         boolean append = "再".equals(group.group(1)) || "增加".equals(group.group(1));
-        if (!append && groups.size() > 1) {
+        if (!append && groups.size() > 1 && !"只".equals(group.group(1))) {
             return false;
         }
         if (!append) {
@@ -634,147 +851,23 @@ final class QueryEdits {
         return true;
     }
 
-    private boolean visible(Dimension d) {
-        return SemanticSearch.visible(model, d.domain(), scope)
-                && ds.fieldForDimension(d.key())
-                        .filter(f -> f.sensitivity() <= scope.clearance())
-                        .isPresent();
+    private EditMembers members() {
+        return new EditMembers(ds, model, queries, scope, clauses, touched);
     }
 
     private @Nullable Dimension dimension(String name) {
-        var dims =
-                model.dimensions().stream()
-                        .filter(d -> d.name().equals(name) || d.synonyms().contains(name))
-                        .filter(this::visible)
-                        .toList();
-        if (dims.isEmpty() && name.length() >= 2) {
-            dims =
-                    model.dimensions().stream()
-                            .filter(d -> d.name().endsWith(name))
-                            .filter(this::visible)
-                            .toList();
-        }
-        return dims.size() == 1 ? dims.getFirst() : null;
+        return members().dimension(name);
     }
 
-    /** 删除或替换操作只能作用在唯一的顶层条件，不能拆开原先的或条件。 */
     private boolean touch(String key) {
-        var existing =
-                clauses.stream()
-                        .filter(c -> c.leaves().stream().anyMatch(f -> key.equals(f.field())))
-                        .toList();
-        return touched.add("dim:" + key)
-                && (existing.isEmpty()
-                        || existing.size() == 1
-                                && existing.getFirst().isLeaf()
-                                && Set.of("eq", "in", "ne", "not_in")
-                                        .contains(existing.getFirst().op()));
-    }
-
-    private @Nullable Dimension resolve(@Nullable String label, List<String> values) {
-        var named = label == null ? null : dimension(label);
-        if (label != null && named == null) {
-            return null;
-        }
-        var options =
-                named == null
-                        ? model.dimensions().stream().filter(this::visible).toList()
-                        : List.of(named);
-        if (options.size() > 12) {
-            return null;
-        }
-        Dimension found = null;
-        for (var d : options) {
-            var choices = queries.values(d.key(), ds, model, scope, values);
-            if (choices.isEmpty() || !choices.get().complete()) {
-                return null;
-            }
-            if (choices.get().values().containsAll(values)) {
-                if (found != null) {
-                    return null;
-                }
-                found = d;
-            }
-        }
-        return found;
+        return members().touch(key);
     }
 
     private boolean filter(String action, @Nullable String label, String term) {
-        var values = List.of(term.split("或者|或|、|和|与", -1));
-        if (values.size() > 10
-                || values.stream().anyMatch(String::isBlank)
-                || values.stream().distinct().count() != values.size()) {
-            return false;
-        }
-        var d = resolve(label, values);
-        if (d == null) {
-            return false;
-        }
-        if (touched.contains("dim:" + d.key())) {
-            // 用户再次明确剩余集合时只允许核对相等，不能以第二句覆盖冲突的第一句。
-            return "只看".equals(action)
-                    && clauses.stream()
-                            .anyMatch(c ->
-                                    d.key().equals(c.field())
-                                            && ("eq".equals(c.op())
-                                                            && values.equals(List.of(c.value()))
-                                                    || "in".equals(c.op())
-                                                            && values.equals(c.value())));
-        }
-        if (!touch(d.key())) {
-            return false;
-        }
-        String key = d.key();
-        var old = clauses.stream().filter(c -> key.equals(c.field())).findFirst().orElse(null);
-        boolean exclude = Set.of("排除", "去掉", "不含").contains(action);
-        List<String> next = new ArrayList<>(values);
-        if (old != null) {
-            return update(old, action, next, exclude);
-        } else if (action.equals("替换")) {
-            return false;
-        }
-        return append(key, next, exclude);
+        return members().filter(action, label, term);
     }
 
-    private boolean update(FilterNode old, String action, List<String> values, boolean exclude) {
-        boolean negative = "ne".equals(old.op()) || "not_in".equals(old.op());
-        var prior =
-                old.value() instanceof List<?> vs
-                        ? vs.stream().map(Object::toString).toList()
-                        : List.of(String.valueOf(old.value()));
-        var next = new ArrayList<>(values);
-        if (exclude && !negative) {
-            if (!prior.containsAll(values)) {
-                return false;
-            }
-            next = new ArrayList<>(prior);
-            next.removeAll(values);
-            exclude = false;
-        } else if (exclude || action.startsWith("再加")) {
-            if (!exclude && negative) {
-                return false;
-            }
-            next = new ArrayList<>(prior);
-            for (String value : values) {
-                if (!next.contains(value)) {
-                    next.add(value);
-                }
-            }
-        } else if (!Set.of("替换", "只看", "只保留", "改为", "改成").contains(action)) {
-            return false;
-        }
-        clauses.remove(old);
-        return append(old.field(), next, exclude);
-    }
-
-    private boolean append(String key, List<String> next, boolean exclude) {
-        if (next.isEmpty()) {
-            return false;
-        }
-        clauses.add(
-                next.size() == 1
-                        ? FilterNode.leaf(key, exclude ? "ne" : "eq", next.getFirst())
-                        : FilterNode.leaf(key, exclude ? "not_in" : "in", List.copyOf(next)));
-        return true;
+    private @Nullable Dimension resolve(@Nullable String label, List<String> values) {
+        return members().resolve(label, values);
     }
 }

@@ -1,11 +1,16 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.ClarificationDetails;
 import io.staffos.agent.nlq.GroupingTerms;
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QueryRequirements;
 import io.staffos.agent.nlq.SpokenOrder;
+import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** 所有解析路径共享的执行前核对。明确要求的输出单位、排列方向不能在解析时消失。 */
 final class OutputRequirements {
@@ -16,15 +21,47 @@ final class OutputRequirements {
     private OutputRequirements() {}
 
     static ParseOutcome check(String message, ParseOutcome outcome, SemanticModel model) {
-        if (!(outcome instanceof ParseOutcome.Understood parsed)) {
-            return outcome;
+        return check(message, outcome, model, null);
+    }
+
+    static ParseOutcome check(
+            String message, ParseOutcome outcome, SemanticModel model, @Nullable LocalDate today) {
+        if (outcome instanceof ParseOutcome.Clarify clarification) {
+            var missing = ClarificationDetails.calculation(message);
+            if (missing != null
+                    && !"dataset".equals(clarification.kind())
+                    && clarification.recall() == null) {
+                return new ParseOutcome.Clarify(
+                        missing + "请编辑原问题后重试。",
+                        "revise",
+                        message,
+                        List.of(),
+                        false,
+                        null,
+                        clarification.reason());
+            }
+            return checkedOptions(message, clarification, model);
         }
+        var parsed = (ParseOutcome.Understood) outcome;
         var sorted = DatasetPicker.ordered(message, parsed);
         var q = sorted.query();
-        if (io.staffos.agent.nlq.SpokenScope.withinEachGroup(message)
-                && q.derived().stream()
-                        .anyMatch(d -> d.expr().stripLeading().matches("share\\s*[(].*"))) {
-            return clarify(message, "需要按各组内部的总量计算占比，请确认分子条件和每组的分母。");
+        if (message.matches(".*(?:逐行|每(?:一)?(?:条|行|笔)).*(?:乘以|乘上|×).*(?:汇总|合计|求和|加总).*")
+                && q.metrics().stream()
+                        .map(io.staffos.query.protocol.SemanticQuery.MetricRef::projection)
+                        .filter(java.util.Objects::nonNull)
+                        .noneMatch(p -> "row_cost".equals(p.operation()))) {
+            return clarify(message, "无法核实逐行计算的数量、单价或计价单位，请确认两个字段来自同一明细行。");
+        }
+        if (message.contains("加权")
+                && q.metrics().stream()
+                        .map(io.staffos.query.protocol.SemanticQuery.MetricRef::projection)
+                        .filter(java.util.Objects::nonNull)
+                        .noneMatch(p -> "weighted_price".equals(p.operation()))) {
+            return clarify(message, "请先确认需要加权的数值、权重字段、单位及有效记录范围，不能改用等权平均。");
+        }
+        var fault = QueryRequirements.problem(message, q, model, today);
+        if (fault != null) {
+            return clarify(message, fault);
         }
         if (io.staffos.agent.nlq.SpokenScope.lostPairs(message, q)) {
             return clarify(message, "无法保持两组条件的配对关系，请分别说明每组需要满足哪些条件。");
@@ -39,20 +76,151 @@ final class OutputRequirements {
                         || SpokenOrder.direction(SpokenOrder.withoutDirection(message)) != null)) {
             return clarify(message, "无法确认排序依据和方向，请说明按哪个结果升序或降序排列。");
         }
+        return checkUnit(message, sorted, model);
+    }
+
+    /** 不能让忽略了条件的改问成为可直接提交的等价选项。 */
+    private static ParseOutcome.Clarify checkedOptions(
+            String message, ParseOutcome.Clarify c, SemanticModel model) {
+        if (!"replace".equals(c.kind())
+                || c.options().isEmpty()
+                || c.text().isBlank()
+                || !message.contains(c.text())) {
+            return c;
+        }
+        if (currencyChoice(message, c, model)) {
+            return c;
+        }
+        var safe =
+                c.options().stream()
+                        .filter(o ->
+                                operands(message, c, o.value(), model)
+                                        || !QueryRequirements.wouldDrop(
+                                                message, message.replace(c.text(), o.value())))
+                        .toList();
+        if (safe.size() == c.options().size()) {
+            if (!message.equals(c.text())
+                    || !c.modelMayAnswer()
+                            && safe.stream()
+                                    .noneMatch(o -> operands(message, c, o.value(), model))) {
+                return c;
+            }
+            return new ParseOutcome.Clarify(
+                    c.question().replaceFirst("。可以改问：$", "。") + "选择下方问法会改变原有范围或口径，请确认后再选。",
+                    c.kind(),
+                    c.text(),
+                    safe,
+                    c.modelMayAnswer(),
+                    c.recall(),
+                    c.reason());
+        }
+        String reason =
+                c.question().replaceFirst("[，,]?(?:可以|可先)(?:先)?(?:改问|看|换成|改为).*?$", "").strip();
+        return new ParseOutcome.Clarify(
+                reason + "请确认原有条件和口径，不能省略未核实的要求。",
+                safe.isEmpty() ? "revise" : c.kind(),
+                safe.isEmpty() ? message : c.text(),
+                safe,
+                false,
+                c.recall(),
+                c.reason());
+    }
+
+    /** 可以明确建议分别查看两个原始指标，前提是时间、范围、操作数和顺序原样保留。 */
+    private static boolean operands(
+            String message, ParseOutcome.Clarify c, String suggestion, SemanticModel model) {
+        if (!message.equals(c.text()) || message.length() > 180) {
+            return false;
+        }
+        var arithmetic =
+                Pattern.compile(
+                                "^((?:昨[天日]|今[天日]|(?:上|本|这)个?(?:周|月|季度|年)|(?:[0-9]{4}年)?[0-9]{1,2}月)?)的?(.{1,36}?)(减去|加上|除以|占)(.{1,36}?)(?:的?比例|的?比值|是多少|多少)?[？?。]?$")
+                        .matcher(message);
+        if (!arithmetic.matches()) {
+            return false;
+        }
+        var left = arithmetic.group(2);
+        var right = arithmetic.group(4);
+        for (var name : List.of(left, right)) {
+            if (model.metrics().stream().filter(m -> m.name().equals(name)).count() != 1) {
+                return false;
+            }
+        }
+        String prefix = Pattern.quote(arithmetic.group(1));
+        String link = arithmetic.group(3).equals("占") ? "(?:和|与|除以)" : "(?:和|与)";
+        return suggestion.matches(
+                prefix
+                        + "的?"
+                        + Pattern.quote(left)
+                        + link
+                        + Pattern.quote(right)
+                        + "(?:是多少|多少)?[？?。]?");
+    }
+
+    /** “多少钱”可以由用户明确选定的同币种金额指标承接。除金额量词外的限制仍须保留。 */
+    private static boolean currencyChoice(
+            String message, ParseOutcome.Clarify c, SemanticModel model) {
+        if (c.modelMayAnswer()
+                || !c.text().matches(".{1,28}(?:多少|几)(?:元|钱|人民币)[？?]?$")
+                || message.indexOf(c.text()) != message.lastIndexOf(c.text())) {
+            return false;
+        }
+        String core = c.text().replaceFirst("(?:多少|几)(?:元|钱|人民币)[？?]?$", "");
+        if (QueryRequirements.wouldDrop(core, "")
+                || core.matches(".*(?:和|与|且|但|只|未|不|[，,、0-9]).*")) {
+            return false;
+        }
+        return c.options().stream()
+                .allMatch(o ->
+                        model.metrics().stream()
+                                .anyMatch(m ->
+                                        m.name().equals(o.value())
+                                                && "人民币".equals(canonical(m.unit()))));
+    }
+
+    private static ParseOutcome checkUnit(
+            String message, ParseOutcome.Understood sorted, SemanticModel model) {
+        var q = sorted.query();
         var wanted = UNIT.matcher(message);
-        if (wanted.find() && q.metrics().size() == 1 && q.derived().isEmpty() && !q.detailRows()) {
-            var ref = q.metrics().getFirst();
-            if (ref.projection() == null) {
+        if (wanted.find() && q.derived().isEmpty() && !q.detailRows()) {
+            if (separateUnits(message, q, model)) {
+                return sorted;
+            }
+            for (var ref : q.metrics()) {
+                if (ref.projection() != null) {
+                    continue;
+                }
                 var metric = model.metric(ref.metric()).orElseThrow();
                 var unit = metric.unit();
                 String asked = wanted.group(1);
-                if (!unit.isBlank() && !canonical(unit).equals(canonical(asked))) {
+                if (!canonical(unit).equals(canonical(asked))) {
                     return clarify(
                             message, "当前指标的单位为「" + unit + "」，不能直接按「" + asked + "」回答，请确认指标和计量单位。");
                 }
             }
         }
         return sorted;
+    }
+
+    /** 各分句分别点明量词时，各自绑定一个输出；没有逐项指定时整组按同一要求核对。 */
+    private static boolean separateUnits(String text, SemanticQuery query, SemanticModel model) {
+        String[] parts = text.split("[，,；;]", -1);
+        if (parts.length < 2 || parts.length != query.metrics().size()) {
+            return false;
+        }
+        for (int i = 0; i < parts.length; i++) {
+            var ref = query.metrics().get(i);
+            var metric = model.metric(ref.metric()).orElse(null);
+            if (metric == null || metric.unit().isBlank() || ref.projection() != null) {
+                return false;
+            }
+            String unit = canonical(metric.unit());
+            String names = unit.equals("人民币") ? "(?:元|人民币|块钱)" : Pattern.quote(unit);
+            if (!parts[i].matches(".*(?:多少|几)" + names + ".*")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 并列的普通指标按用户点名的顺序输出，后续“第二项”才与页面列顺序一致。 */

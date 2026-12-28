@@ -70,6 +70,7 @@ public final class AgentService {
     private final Answers answers;
     private final Alternatives alternatives;
     private final Map<String, PlanState> plans = new ConcurrentHashMap<>();
+    private final QuestionGate activeQuestions = new QuestionGate();
 
     public record Ask(
             boolean fresh, Turn.@Nullable Choice choice, List<String> datasets, String modelId) {
@@ -135,7 +136,7 @@ public final class AgentService {
         this.alternatives = new Alternatives(rules);
         this.parser = parser;
         this.router = new IntentRouter(skills);
-        this.dialogue = new Dialogue(semantics, parser, router, events);
+        this.dialogue = new Dialogue(semantics, parser, router, events, queries);
         this.skills = skills;
         this.executor = executor;
         this.reviews = new Reviews(reviewer);
@@ -224,12 +225,19 @@ public final class AgentService {
         ask(sessionId, message, scope, Ask.PLAIN);
     }
 
-    /**
-     * Handles one user message. A follow-up is understood against the session's latest answer unless
-     * it is asked fresh; a clarification choice settles what was ambiguous.
-     */
     public void ask(String sessionId, String message, Scope scope, Ask how) {
         ask(sessionId, message, scope, how, false);
+    }
+
+    /** 异步入口先核验会话归属并占位，实际执行时再次确认会话仍可用。 */
+    public QuestionGate.Pending reserveAsk(String id, String text, Scope scope, Ask how) {
+        session(id, scope);
+        return activeQuestions.reserve(
+                id,
+                () -> {
+                    session(id, scope);
+                    processQuestion(id, text, scope, how, false);
+                });
     }
 
     /** 供只生成计划的外部工具使用。 */
@@ -242,14 +250,23 @@ public final class AgentService {
 
     private void ask(String sessionId, String message, Scope scope, Ask how, boolean preview) {
         session(sessionId, scope);
+        activeQuestions.run(
+                sessionId, () -> processQuestion(sessionId, message, scope, how, preview));
+    }
+
+    private void processQuestion(
+            String sessionId, String message, Scope scope, Ask how, boolean preview) {
         Turn.Choice choice = how.choice();
+        if (choice == null && !EditIntent.question(message).equals(message)) {
+            how = new Ask(true, null, how.datasets(), how.modelId());
+        }
         SessionEvent user =
                 dialogue.userMessage(sessionId, message, how, limitedTo(how.datasets(), scope));
         try {
-            String text =
-                    choice != null && !"value".equals(choice.kind())
-                            ? Turn.rewrite(message, choice)
-                            : message;
+            String text = ChoiceReplay.resolve(user, message, scope, how, dialogue);
+            if (text == null) {
+                return;
+            }
             if (!preview
                     && choice == null
                     && goals.answer(sessionId, text, scope, how.datasets(), events)) {
@@ -281,7 +298,7 @@ public final class AgentService {
                         preview);
             }
         } catch (BiException e) {
-            error(sessionId, e);
+            dialogue.error(sessionId, e);
         } catch (RuntimeException e) {
             unexpected(sessionId, "ask", e);
         }
@@ -291,10 +308,7 @@ public final class AgentService {
         return dialogue.visibleEvent(event, scope);
     }
 
-    /**
-     * The datasets a question is limited to, as {@code key} and {@code name}; refuses ones that do
-     * not exist or that the user may not see.
-     */
+    /** 返回限定数据集的键和名称，拒绝不存在或不可见的数据集。 */
     public List<Map<String, String>> limitedTo(List<String> keys, Scope scope) {
         return DatasetLimits.named(keys, semantics.current(scope), scope);
     }
@@ -308,7 +322,7 @@ public final class AgentService {
             String modelId) {
         String sessionId = user.sessionId();
         if (turn.lost() && RuleBasedQuestionParser.incomplete(message, Day.of(queries, scope))) {
-            clarify(
+            dialogue.clarify(
                     sessionId,
                     message,
                     new ParseOutcome.Clarify(
@@ -326,7 +340,7 @@ public final class AgentService {
         var entities = lookup.within(message, semantics.current(scope), datasets, scope, turn);
         ParseOutcome.Clarify which = entities.clarify();
         if (which != null) {
-            clarify(sessionId, message, which);
+            dialogue.clarify(sessionId, message, which);
             return;
         }
         SemanticModel model = entities.model();
@@ -358,6 +372,11 @@ public final class AgentService {
             if (DatasetLimits.unboundDimension(local, model, datasets) != null
                     && !TableIntent.boundLocally(
                             message, model, limited, scope, turn, datasets, local)) {
+                var rebound = picker.localList(message, local, limited, scope, turn);
+                if (rebound != null) {
+                    respond(user, message, scope, turn, rebound, null, model, limited);
+                    return;
+                }
                 offerAlternatives(sessionId, message, local, model, limited, scope);
                 return;
             }
@@ -394,14 +413,13 @@ public final class AgentService {
             SemanticModel model,
             SemanticModel limited) {
         String sessionId = user.sessionId();
-        outcome =
-                OutputRequirements.check(
-                        message, DatasetPicker.confirmGrain(message, outcome), limited);
+        outcome = picker.checked(message, outcome, limited, scope, turn, picked == null);
         if (outcome instanceof ParseOutcome.Clarify c) {
             if (c.reason() != null) {
                 unclear.accept(c.reason());
             }
-            var asked = clarify(sessionId, message, relations.added(c, message, model, scope));
+            var asked =
+                    dialogue.clarify(sessionId, message, relations.added(c, message, model, scope));
             if (picked != null) {
                 choices.observe(asked, picked);
             }
@@ -409,12 +427,28 @@ public final class AgentService {
         }
         var requested = (ParseOutcome.Understood) outcome;
         var u = OutputRequirements.metricOrder(message, requested, limited);
+        long parent = 0;
+        if (turn.previous() != null && u.followUp() != null) {
+            var history = EditHistory.before(events, user);
+            if (history.pending() != null || !history.reusable(queries, scope, List.of())) {
+                dialogue.clarify(
+                        sessionId,
+                        message,
+                        new ParseOutcome.Clarify(
+                                "之前的口径或权限已变化，请重新说明指标、日期和条件。", "replace", message, List.of()));
+                return;
+            }
+            parent = history.source();
+        }
+        if (!EditHistory.current(events, user)) {
+            return;
+        }
         QueryResult r;
         try {
             r = queries.execute(u.query(), scope);
         } catch (BiException e) {
             if (e.code() == ErrorCode.AMBIGUOUS_FIELD) {
-                clarify(sessionId, message, DatasetLimits.ambiguous(e));
+                dialogue.clarify(sessionId, message, DatasetLimits.ambiguous(e));
                 return;
             }
             if (e.code() == ErrorCode.INCOMPATIBLE_GRAIN) {
@@ -424,11 +458,15 @@ public final class AgentService {
             }
             throw e;
         }
-        var answer =
-                events.append(
-                        sessionId,
-                        EventType.ANSWER,
-                        answers.answered(message, u, r, model, scope, picked));
+        if (!EditHistory.current(events, user)) {
+            return;
+        }
+        var payload = answers.answered(message, u, r, model, scope, picked);
+        payload.put("replyTo", user.seq());
+        if (parent > 0) {
+            payload.put("editedFrom", parent);
+        }
+        var answer = events.append(sessionId, EventType.ANSWER, payload);
         if (picked != null) {
             choices.observe(answer, picked);
         }
@@ -446,7 +484,7 @@ public final class AgentService {
             SemanticModel model,
             SemanticModel limited,
             Scope scope) {
-        clarify(
+        dialogue.clarify(
                 sessionId,
                 message,
                 relations.added(
@@ -467,21 +505,6 @@ public final class AgentService {
         this.relations = advice;
     }
 
-    private SessionEvent clarify(String sessionId, String original, ParseOutcome.Clarify c) {
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("question", c.question());
-        payload.put("kind", c.kind());
-        payload.put("text", c.text());
-        payload.put("original", original);
-        payload.put("options", c.options());
-        var event = events.append(sessionId, EventType.CLARIFICATION, payload);
-        if (c.recall() != null) {
-            events.recordRecall(event, c.recall());
-        }
-        events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
-        return event;
-    }
-
     private void propose(
             String sessionId,
             String message,
@@ -494,7 +517,7 @@ public final class AgentService {
         var entities = lookup.within(message, semantics.current(scope), datasets, scope, Turn.NEW);
         ParseOutcome.Clarify which = entities.clarify();
         if (which != null) {
-            clarify(sessionId, message, which);
+            dialogue.clarify(sessionId, message, which);
             return;
         }
         SemanticModel full = entities.model();
@@ -547,7 +570,7 @@ public final class AgentService {
             }
         } else if (intent == Intent.ANALYSIS
                 || outcome instanceof ParseOutcome.Clarify c && "value".equals(c.kind())) {
-            clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
+            dialogue.clarify(sessionId, message, (ParseOutcome.Clarify) outcome);
             return;
         }
         Map<String, Object> vars =
@@ -750,7 +773,7 @@ public final class AgentService {
                             Map.of("planId", planId, "nodes", g.nodes()));
                     runner.run(accepted, false);
                 } catch (BiException e) {
-                    error(st.sessionId(), e);
+                    dialogue.error(st.sessionId(), e);
                 } catch (RuntimeException e) {
                     unexpected(st.sessionId(), "confirm", e);
                 }
@@ -799,7 +822,7 @@ public final class AgentService {
         try {
             runner.run(st, false);
         } catch (BiException e) {
-            error(st.sessionId(), e);
+            dialogue.error(st.sessionId(), e);
         } catch (RuntimeException e) {
             unexpected(st.sessionId(), "edit", e);
         }
@@ -818,10 +841,7 @@ public final class AgentService {
         return st;
     }
 
-    /**
-     * Runs a scenario skill end to end without a conversation; used by the scheduler. The plan is not
-     * shown for confirmation, so only skills that do not require it may run this way.
-     */
+    /** 调度器无会话运行场景，只允许无需确认的计划。 */
     public SkillRun runSkill(String skillName, Map<String, Object> variables, Scope scope) {
         Skill skill =
                 skills.skill(skillName)
@@ -854,20 +874,6 @@ public final class AgentService {
 
     private void unexpected(String sessionId, String action, RuntimeException e) {
         LOG.error("Unexpected failure during agent {} on session {}", action, sessionId, e);
-        error(sessionId, new BiException(ErrorCode.INTERNAL, "处理请求时发生内部错误，请稍后重试", e));
-    }
-
-    private void error(String sessionId, BiException e) {
-        events.append(
-                sessionId,
-                EventType.ERROR,
-                Map.of(
-                        "code",
-                        e.code().name(),
-                        "message",
-                        String.valueOf(e.getMessage()),
-                        "details",
-                        e.details()));
-        events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
+        dialogue.error(sessionId, new BiException(ErrorCode.INTERNAL, "处理请求时发生内部错误，请稍后重试", e));
     }
 }

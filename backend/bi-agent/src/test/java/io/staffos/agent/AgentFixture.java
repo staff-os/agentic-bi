@@ -23,6 +23,8 @@ import io.staffos.query.demo.DemoModel;
 import io.staffos.query.demo.DemoWarehouse;
 import io.staffos.query.exec.JdbcQueryExecutor;
 import io.staffos.query.gateway.SqlGateway;
+import io.staffos.query.result.FreshnessLookup;
+import io.staffos.query.result.QualityLookup;
 import io.staffos.query.result.ResultCache;
 import io.staffos.query.result.ResultStore;
 import io.staffos.query.time.HolidayCalendar;
@@ -80,6 +82,11 @@ final class AgentFixture {
      * @param parser reads questions; null for the rules over this fixture's calendar
      */
     AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays) {
+        this(parser, holidays, QualityLookup.NONE);
+    }
+
+    /** 完整取数和缓存命中均核对质量，测试可在不改变查询路径的情况下统计已交付结果。 */
+    AgentFixture(@Nullable QuestionParser parser, HolidayCalendar holidays, QualityLookup quality) {
         time = new TimeResolver(clock, ZoneId.of("Asia/Shanghai"), 1, tenant -> holidays);
         JdbcDataSource ds = warehouse;
         ds.setURL(
@@ -97,7 +104,9 @@ final class AgentFixture {
                         new ResultCache(clock, Duration.ofMinutes(5), 500),
                         store,
                         QueryLimits.DEFAULTS,
-                        ObservationRegistry.NOOP);
+                        ObservationRegistry.NOOP,
+                        new QueryService.Metadata(
+                                executor::dataVersion, FreshnessLookup.NONE, quality));
         SqlGateway gateway =
                 new SqlGateway(semantics, permissions, executor, store, QueryLimits.DEFAULTS);
         ToolBox tools =

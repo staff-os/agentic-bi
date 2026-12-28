@@ -15,6 +15,12 @@ record SpokenArithmetic(SpokenCalculations source) {
                     "^(?:(?:过程中|期间)?(?:减少|相差|减少了|减轻|差)了?多少(.{1,6}?)[？?，,])?(?:比较|对比|计算)?的?总(.{2,24}?)[和与、]总(.{2,24}?)[，,](前者|后者)(?:减去?|扣减)(前者|后者)$");
     private static final Pattern DIFFERENCE =
             Pattern.compile("^(?:根据|用|按)?(.{2,24}?)(?:减去|扣减)(.{2,24}?)(?:计算|求|算)(?:两者的?)?差额$");
+    private static final Pattern TOTALS =
+            Pattern.compile(
+                    "^总(.{2,24}?)(?:减去?|扣减|减掉)总(.{2,24}?)(?:[，,](?:差|相差|剩|还剩|结果是)(?:多少|几)(.{1,8}))?$");
+    private static final Pattern DEFINITION =
+            Pattern.compile(
+                    "^(总额|总和|总收入|总支出|总成本|总费用|总开销|总金额|总数|总数量)(?:定义为|等于|是|按)(.{2,24}?)(加上|减去)(.{2,24}?)[，,](?:计算|算|求|帮我算)(?:一下|结果|总数)?$");
     private static final Pattern NET =
             Pattern.compile(
                     "^(?:(退|扣)完钱后)?(净[一-龥]{1,4})(?:了|是)?(?:多少|多少钱)[？?，,]\\2(?:按|等于|用)(.{2,24}?)(?:扣减|减去)(.{2,24})$");
@@ -24,6 +30,9 @@ record SpokenArithmetic(SpokenCalculations source) {
         String body =
                 text.replaceFirst("^" + Pattern.quote(source.ds().name()) + "[，,的]?", "")
                         .replaceFirst("[。]$", "");
+        if (TOTALS.matcher(body).matches() || DEFINITION.matcher(body).matches()) {
+            return expression(body, dates);
+        }
         var order = REFERENCED.matcher(body);
         if (order.matches()) {
             var first = total(order.group(2));
@@ -61,6 +70,38 @@ record SpokenArithmetic(SpokenCalculations source) {
                 : null;
     }
 
+    private ParseOutcome.@Nullable Understood expression(String body, Dates dates) {
+        var totals = TOTALS.matcher(body);
+        if (totals.matches()) {
+            var first = total(totals.group(1));
+            var second = total(totals.group(2));
+            return first != null
+                            && (totals.group(3) == null
+                                    || totals.group(3).equals(SpokenMetrics.unit(first)))
+                    ? difference(first, second, dates)
+                    : null;
+        }
+        var defined = DEFINITION.matcher(body);
+        if (defined.matches()) {
+            var left = source.measure(defined.group(2));
+            var right = source.measure(defined.group(4));
+            String name = defined.group(1);
+            if (left == null
+                    || right == null
+                    || left.unit().isBlank()
+                    || !source.plainSum(left)
+                    || !source.plainSum(right)
+                    || name.matches("总(?:额|收入|支出|成本|费用|开销|金额)")
+                            && !SpokenMetrics.unit(left).matches("元|美元|欧元|港元|日元")
+                    || source.metrics().stream()
+                            .anyMatch(m -> m.name().equals(name) || m.synonyms().contains(name))) {
+                return null;
+            }
+            return read(defined.group(2) + defined.group(3) + defined.group(4), dates, List.of());
+        }
+        return null;
+    }
+
     private @Nullable Metric total(String term) {
         var metric = source.measure(term);
         if (source.metrics().stream()
@@ -77,6 +118,7 @@ record SpokenArithmetic(SpokenCalculations source) {
         if (left == null
                 || right == null
                 || left.equals(right)
+                || left.unit().isBlank()
                 || !left.unit().equals(right.unit())
                 || !source.summable(left)
                 || !source.summable(right)
@@ -100,6 +142,7 @@ record SpokenArithmetic(SpokenCalculations source) {
 
     /** 只接受已绑定的原子合计。乘法必须明确两侧都先求和，不能代替逐行乘积。 */
     ParseOutcome.@Nullable Understood read(String body, Dates dates, List<String> groups) {
+        body = normalize(body);
         // 复述的名称须一致，除数必须是本次差额的一个操作数。
         var relative =
                 Pattern.compile(
@@ -153,6 +196,14 @@ record SpokenArithmetic(SpokenCalculations source) {
             label = "(" + label + ") ÷ " + divisor.name();
         }
         return answer(dates, groups, left, right, expr, label);
+    }
+
+    private static String normalize(String body) {
+        var sourceText = body.replaceFirst("^的", "").replaceFirst("[，,]?(?:是多少|的差额|的差|算一下)$", "");
+        if (sourceText.matches(".+(?:减去|加上|乘以).+")) {
+            body = sourceText;
+        }
+        return body;
     }
 
     private boolean compatible(

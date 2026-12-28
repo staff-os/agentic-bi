@@ -179,21 +179,7 @@ public class SessionController {
     public ResponseEntity<Map<String, Object>> message(
             @PathVariable String id, @RequestBody @Valid Message msg) {
         Scope scope = CurrentScope.get();
-        agent.session(id, scope);
         String modelId = java.util.Objects.requireNonNullElse(msg.modelId(), "");
-        models.validateSelection(scope, modelId);
-        if (msg.choice() == null
-                && explorer.explain(
-                        id,
-                        msg.text(),
-                        scope,
-                        msg.datasets() == null ? List.of() : msg.datasets())) {
-            return ResponseEntity.accepted().body(Map.of("accepted", true, "settlementCards", 0));
-        }
-        List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
-        for (SettlementCard c : cards) {
-            events.append(id, "settlement_proposed", Map.of("card", c));
-        }
         Choice c = msg.choice();
         AgentService.Ask how =
                 new AgentService.Ask(
@@ -203,19 +189,31 @@ public class SessionController {
                                 : new Turn.Choice(c.kind(), c.text(), c.value(), c.label()),
                         msg.datasets() == null ? List.of() : msg.datasets(),
                         modelId);
-        agent.limitedTo(how.datasets(), scope);
-        if (c != null && "dataset".equals(c.kind())) {
-            agent.limitedTo(List.of(c.value()), scope);
-        }
-        executor.submit(() -> {
-            try {
-                agent.ask(id, msg.text(), scope, how);
-            } catch (RuntimeException e) {
-                LOG.error("Uncaught failure in async session ask for session {}", id, e);
+        try (var pending = agent.reserveAsk(id, msg.text(), scope, how)) {
+            models.validateSelection(scope, modelId);
+            if (c == null && explorer.explain(id, msg.text(), scope, how.datasets())) {
+                return ResponseEntity.accepted()
+                        .body(Map.of("accepted", true, "settlementCards", 0));
             }
-        });
-        return ResponseEntity.accepted()
-                .body(Map.of("accepted", true, "settlementCards", cards.size()));
+            agent.limitedTo(how.datasets(), scope);
+            if (c != null && "dataset".equals(c.kind())) {
+                agent.limitedTo(List.of(c.value()), scope);
+            }
+            List<SettlementCard> cards = evolution.observe(id, msg.text(), scope);
+            for (SettlementCard card : cards) {
+                events.append(id, "settlement_proposed", Map.of("card", card));
+            }
+            pending.submit(task ->
+                    executor.execute(() -> {
+                        try {
+                            task.run();
+                        } catch (RuntimeException ex) {
+                            LOG.error("异步问数失败，会话 {}", id, ex);
+                        }
+                    }));
+            return ResponseEntity.accepted()
+                    .body(Map.of("accepted", true, "settlementCards", cards.size()));
+        }
     }
 
     @GetMapping("/{id}/history")

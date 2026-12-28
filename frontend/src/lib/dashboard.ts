@@ -34,7 +34,11 @@ export interface SemanticQuery {
     metric: string
     caliber?: string
     alias?: string
-    projection?: { operation: 'average' | 'subset'; field: string; value?: string }
+    projection?: {
+      operation: 'average' | 'subset' | 'row_cost' | 'weighted_price'
+      field: string
+      value?: string
+    }
   }[]
   dimensions: { dimension: string; level?: string; alias?: string }[]
   derived?: { name: string; expr?: string }[]
@@ -436,6 +440,8 @@ export function specialMeasure(q: SemanticQuery): string | null {
   if (q.derived?.some((d) => d.name === 'per_quantity')) return '按指定数量换算'
   if (q.derived?.some((d) => d.name === 'calculated_value')) return '合计间运算'
   const projected = q.metrics.find((m) => m.projection)?.projection
+  if (projected?.operation === 'weighted_price') return '加权均价'
+  if (projected?.operation === 'row_cost') return '逐行计价'
   if (projected)
     return projected.operation === 'average'
       ? '临时均值'

@@ -43,7 +43,49 @@ final class MetricBinding {
         for (MetricRef ref : q.metrics()) {
             Metric metric = binder.metric(model, ref.metric(), scope);
             var resolved = calibers.resolve(model, metric.key(), ref.caliber(), scope.userId());
-            if (ref.projection() != null) {
+            var projection = ref.projection();
+            if (projection != null) {
+                if (projection.pricing()) {
+                    if (q.metrics().size() != 1
+                            || projection.value() == null
+                            || q.detailRows()
+                            || !q.derived().isEmpty()
+                            || ref.alias() != null
+                            || ref.caliber() != null) {
+                        throw new BiException(ErrorCode.INVALID_QUERY, "逐行金额需要单独绑定两个原始字段");
+                    }
+                    permissions.requireDomain(model, metric.domain(), scope, "metric");
+                    var price = binder.metric(model, projection.value(), scope);
+                    permissions.requireDomain(model, price.domain(), scope, "metric");
+                    if (!price.key().equals(projection.value())
+                            || !metric.key().equals(ref.metric())) {
+                        throw new BiException(ErrorCode.INVALID_QUERY, "逐行计价必须使用已确认的指标标识");
+                    }
+                    var per = calibers.resolve(model, price.key(), null, scope.userId());
+                    if (!resolved.caliber().id().equals(metric.defaultCaliber())
+                            || !per.caliber().id().equals(price.defaultCaliber())) {
+                        throw new BiException(ErrorCode.INVALID_QUERY, "逐行计价需要核对两个指标的当前发布口径");
+                    }
+                    var projected =
+                            RowCost.bind(
+                                    model,
+                                    scope,
+                                    permissions,
+                                    metric,
+                                    resolved.caliber(),
+                                    resolved.source(),
+                                    price,
+                                    per.caliber(),
+                                    projection);
+                    warnings.add(
+                            "临时计算："
+                                    + projected.label()
+                                    + "，只累计数量和单价均有值的行"
+                                    + ("weighted_price".equals(projection.operation())
+                                            ? "；存在负权重或权重和为零时不返回均价"
+                                            : ""));
+                    return new Bound(List.of(projected), List.of(projected));
+                }
                 BoundMetric projected =
                         ProjectedMeasure.bind(
                                 q,

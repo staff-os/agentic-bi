@@ -311,6 +311,16 @@ export function ChatView({
     planConfirmed: allConfirmedPlans,
     datasetNames,
     onAsk: (t, opts) => void send(t, opts),
+    onRevise: (question) => {
+      if (busy) return
+      if (text && text !== question) {
+        setError('输入框里还有草稿，已保留原内容。清空草稿后可重新编辑该问题。')
+      } else {
+        setError(null)
+        setText(question)
+      }
+      box.current?.focus()
+    },
     onSaved: loadSaved,
     savedQuestions: savedSet,
     canBuildDashboards,

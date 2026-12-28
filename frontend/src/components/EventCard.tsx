@@ -731,6 +731,7 @@ export function EventCard({
   planActions,
   turn,
   onAsk,
+  onRevise,
   onSaved,
   savedQuestions,
   canBuildDashboards = false,
@@ -749,6 +750,7 @@ export function EventCard({
   /** The message this answer or clarification answers. */
   turn?: { asked: string; fresh: boolean; status: TurnStatus }
   onAsk: (text: string, opts?: AskOptions) => void
+  onRevise?: (text: string) => void
   onSaved?: () => void
   savedQuestions?: ReadonlySet<string>
   canBuildDashboards?: boolean
@@ -837,7 +839,13 @@ export function EventCard({
                   variant="secondary"
                   size="sm"
                   className="h-auto min-h-8 max-w-full py-1 text-left whitespace-normal"
+                  isDisabled={p.kind === 'revise' && !onRevise}
                   onPress={() => {
+                    if (p.kind === 'revise') {
+                      if (typeof p.original === 'string' && p.original.trim())
+                        onRevise?.(p.original)
+                      return
+                    }
                     const { text, choice } = choiceFor(p, o)
                     onAsk(text, { choice, fresh: turn?.fresh })
                   }}

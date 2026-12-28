@@ -98,7 +98,8 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
             case DIMENSION ->
                     id.sensitivity() == 0
                             && Objects.toString(id.description(), "")
-                                    .matches("(?i)(?:.+编号|.+单号|合同号|流水号|.*批号|.+_id)");
+                                    .split("：", 2)[0]
+                                    .matches("(?i)(?:.+编号|.+单号|合同号|流水号|.*[批轮场班]号|.+[_-]id)");
             default -> false;
         };
     }
@@ -114,11 +115,20 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
                 Objects.requireNonNull(
                         model.caliber(count.defaultCaliber()).orElseThrow().aggregation());
         var id = ds.field(agg.field()).orElseThrow();
-        return object.equals(count.name().replaceFirst("(?:数量|数)$", ""))
+        String noun = count.name().replaceFirst("(?:数量|数)$", "");
+        if (!unit.isBlank() && noun.endsWith(unit)) {
+            String action = noun.substring(0, noun.length() - unit.length());
+            if (action.length() >= 2
+                    && ds.name().contains(action)
+                    && object.matches(Pattern.quote(action) + "(?:业务|记录|明细)")) {
+                return true;
+            }
+        }
+        return object.equals(noun)
                 || object.equals("批次") && Objects.toString(id.description(), "").endsWith("批号");
     }
 
-    private Extra.@Nullable RowLimit limit(String term, String noun) {
+    Extra.@Nullable RowLimit limit(String term, String noun) {
         var matched = COMPARE.matcher(numeric(term));
         if (!matched.matches()) {
             return null;
@@ -142,6 +152,14 @@ record SpokenRowLimits(Dataset ds, Scope scope, SemanticModel model, List<Metric
                 metrics.stream()
                         .filter(m -> m.name().equals(name) || m.synonyms().contains(name))
                         .toList();
+        if (candidates.isEmpty()) {
+            var raw = SpokenField.resolve(name, unit, ds, model, scope, metrics);
+            if (raw == null || raw.unit().isBlank()) {
+                return null;
+            }
+            return new Extra.RowLimit(
+                    raw.field().key(), name, noun, fn, new BigDecimal(matched.group(3)), unit);
+        }
         if (candidates.size() != 1 || !unit.equals(SpokenMetrics.unit(candidates.getFirst()))) {
             return null;
         }

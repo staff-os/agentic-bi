@@ -607,12 +607,16 @@ public class ModelingService {
         issues.addAll(
                 SpecValidator.validate(
                         draft, r.published(), semantics.forTenant(tenant), type, tables, sqlBase));
+        MeasureChecks.validate(dataSources, source, draft, r.published(), tables, issues);
         for (var metric : draft.metrics()) {
-            if (metric.fileEvidence() != null
-                    && (r.published() == null
-                            || r.published().metric(metric.key()).filter(metric::equals).isEmpty())
+            var evidence = metric.fileEvidence();
+            var published = r.published();
+            if (evidence != null
+                    && (evidence.startsWith("v2:")
+                            || published == null
+                            || published.metric(metric.key()).filter(metric::equals).isEmpty())
                     && !FileGrain.current(source, draft, metric)) {
-                issues.add(Issue.error("metric:" + metric.key(), "文件批次或字段已变化，请移除该指标建议后重新分析。"));
+                issues.add(Issue.error("metric:" + metric.key(), "文件批次、字段或来源字典已变化，请重新分析并核实口径。"));
             }
         }
         Map<String, JoinCheck> checks = new LinkedHashMap<>();
@@ -671,19 +675,19 @@ public class ModelingService {
             throw issues("还有问题没有解决，不能发布", v.issues().stream().filter(Issue::blocking).toList());
         }
         DataSourceRecord source = dataSources.get(tenant, r.draft().dataSource());
-        DataSourceType type = SqlDatasets.modelable(source);
+        SqlDatasets.modelable(source);
         List<TableMeta> tables = dataSources.tables(tenant, source.key());
         LocalDate today = LocalDate.now(clock);
         SemanticModel published;
         try {
             published =
                     semantics.update(b ->
-                            SpecCompiler.apply(
+                            SpecCompiler.publish(
                                     b,
                                     semantics.current(),
                                     r.draft(),
                                     r.published(),
-                                    type,
+                                    source,
                                     tables,
                                     r.tenant(),
                                     user,
@@ -742,19 +746,19 @@ public class ModelingService {
             String error = null;
             try {
                 DataSourceRecord source = dataSources.get(r.tenant(), spec.dataSource());
-                DataSourceType type = SqlDatasets.modelable(source);
+                SqlDatasets.modelable(source);
                 List<TableMeta> tables = dataSources.tables(r.tenant(), source.key());
                 LocalDate day =
                         r.publishedAt() == null
                                 ? LocalDate.now(clock)
                                 : LocalDate.ofInstant(r.publishedAt(), clock.getZone());
                 semantics.update(b ->
-                        SpecCompiler.apply(
+                        SpecCompiler.publish(
                                 b,
                                 semantics.current(),
                                 spec,
                                 null,
-                                type,
+                                source,
                                 tables,
                                 r.tenant(),
                                 String.valueOf(r.publishedBy()),

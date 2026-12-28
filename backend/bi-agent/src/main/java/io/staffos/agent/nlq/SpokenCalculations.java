@@ -36,7 +36,11 @@ record SpokenCalculations(
             String label) {}
 
     ParseOutcome.@Nullable Understood read(String text, Dates dates) {
-        if (text.matches(".*(?:前者|后者|扣减|差额).*")) {
+        var pricing = new SpokenPricing(this).read(text, dates);
+        if (pricing != null) {
+            return pricing;
+        }
+        if (text.matches(".*(?:前者|后者|扣减|差额|总.+(?:加上|减去|减总|减掉)).*")) {
             var expression = new SpokenArithmetic(this).declared(text, dates);
             if (expression != null) {
                 return expression;
@@ -495,7 +499,7 @@ record SpokenCalculations(
         if (text.endsWith("率") && !text.contains("占")) {
             return rate(text.substring(0, text.length() - 1));
         }
-        return portion(proportion(text));
+        return portion(AggregateRequest.proportion(text));
     }
 
     private @Nullable Plan portion(String expression) {
@@ -526,7 +530,8 @@ record SpokenCalculations(
         if (denominator == null) {
             return scopedTotal(parts[0], right);
         }
-        String prefix = parts[0].replaceFirst("的?" + Pattern.quote(right) + "$", "");
+        // 同义别名无法决定分母范围。两侧都回到已绑定的指标身份再截取分子条件。
+        String prefix = AggregateRequest.numeratorPrefix(this, parts[0], right, denominator);
         if (prefix.equals(parts[0]) && !right.endsWith("总量")) {
             if (denominator != count
                     || right.length() < 2
@@ -537,16 +542,6 @@ record SpokenCalculations(
         }
         var select = qualified(prefix);
         return select == null ? null : subset(denominator, select);
-    }
-
-    /** 只改写语法标记，保留左右两侧的所有限定。 */
-    private static String proportion(String text) {
-        var inside = Pattern.compile("^(.+?)在(.+?)中(?:的)?(?:占比|比例|比重)$").matcher(text);
-        if (inside.matches()) {
-            return inside.group(1) + "占" + inside.group(2);
-        }
-        var compared = Pattern.compile("^(.+?)(?:和|与)(.+?)相比(?:占|是几成)$").matcher(text);
-        return compared.matches() ? compared.group(1) + "占" + compared.group(2) : text;
     }
 
     /** 全部某维度的某个量，省略的度量前缀必须可以从分子唯一还原。 */
@@ -630,7 +625,7 @@ record SpokenCalculations(
         return new Plan(above, null, below, filter, above.name() + " ÷ " + below.name());
     }
 
-    private static Plan subset(Metric base, Selection part) {
+    static Plan subset(Metric base, Selection part) {
         return new Plan(
                 base,
                 new Projection("subset", part.dimension().key(), part.value()),

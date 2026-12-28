@@ -20,6 +20,18 @@ const average: SemanticQuery = {
   ...plain,
   metrics: [{ metric: 'records', projection: { operation: 'average', field: 'duration' } }],
 }
+const priced: SemanticQuery = {
+  ...plain,
+  metrics: [
+    { metric: 'mass', projection: { operation: 'row_cost', field: 'fee', value: 'price' } },
+  ],
+}
+const weighted: SemanticQuery = {
+  ...plain,
+  metrics: [
+    { metric: 'mass', projection: { operation: 'weighted_price', field: 'fee', value: 'price' } },
+  ],
+}
 const subset: SemanticQuery = {
   ...plain,
   metrics: [
@@ -48,7 +60,7 @@ const scaled: SemanticQuery = {
 }
 describe('reuse of answers with non-editable definitions', () => {
   it('prevents KPI and goal shortcuts from reinterpreting restricted answers', () => {
-    for (const query of [average, all, fixed, subset]) {
+    for (const query of [average, all, fixed, subset, priced, weighted]) {
       const widget = widgetFromAnswer(query, undefined, '示例')
       expect(() => alertFromWidget({ ...widget, kind: 'kpi' }, 'alice')).toThrow(/告警/)
     }
@@ -57,7 +69,7 @@ describe('reuse of answers with non-editable definitions', () => {
       alertFromWidget({ ...base, kind: 'goalProgress', query: undefined }, 'alice'),
     ).toThrow(/告警/)
   })
-  it.each([average, subset, all, comparison, scaled])(
+  it.each([average, subset, all, comparison, scaled, priced, weighted])(
     'does not create a fallback alert for %#',
     (q) => {
       expect(canAlertOn(q)).toBe(false)
@@ -73,6 +85,8 @@ describe('reuse of answers with non-editable definitions', () => {
     fixed,
     comparison,
     scaled,
+    priced,
+    weighted,
     { ...plain, metrics: [{ metric: 'records', caliber: 'records@v1' }] },
   ])('keeps query and ordering when renaming %#', (q) => {
     const widget = widgetFromAnswer(q, undefined, '原题')

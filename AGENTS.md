@@ -26,6 +26,14 @@
 
 ## 3. 构建与验证门禁
 
+修改问数派发和会话并发时，联跑 QuestionGateTest、AgentApiTest 和 @question-conflict。请求冲突需在接口确认接收前返回，派发失败要释放占位。重试时保留原草稿和数据范围。
+
+更改澄清、选项回放或编辑器时，补跑 ChoiceReplayTest、AlternativesTest、EditRecoveryTest、HintRuntimeTest、LearningApiTest、QuestionEvaluationTest 和 @clarification-edit。检查过期、伪造、条件删减、历史点选以及合法局部指标选择。失效选项不得进入取数、缓存或分析。
+
+涉及条件保留、澄清修订、连续编辑或数量与价格的换算时，联跑 QueryRequirementsTest、CatalogRequestTest、MemberProbeTest、EditRecoveryTest、RowCostTest、AutoModelApiTest、QuestionEvaluationTest、queryReuse.test.ts、@clarification-edit、@query-reuse 和 @field-lineage。取消排名限制后仍要核对排序方向，按变化排名与普通排名分开验证。编辑原问题不得发送查询或覆盖草稿。未发布的价格分母、未经核实的去重键和失败的编辑不得参与自动取数。补充工程回归、封存首测与人工修订分开报告，见[第六轮](docs/design/generalization-round-six.md)。
+
+调整成员数量、原始字段判空或逐行计价时，联跑 MemberRequirementsTest、SpokenBindingTest、ObservationClarificationTest、RowCostTest、LineageTraceTest、ComposedQueryTest、queryReuse.test.ts、@query-reuse 和 @field-lineage。单价与数量各自检查授权和当前发布口径。计价的两个字段都需要保留血缘。来源字典要复核来源、版本、字段键及量纲。原表建议、补说明结果、人工修订后问数分开统计，参见[第五轮](docs/design/generalization-round-five.md)。
+
 按目标并行交付见 [bi-delivery](.agents/skills/bi-delivery/SKILL.md)。修改 PR 审查门禁时运行 `node --test scripts/codex-review.test.mjs`、actionlint 和 YAML 检查，按[交付说明](docs/design/codex-delivery.md)核对真实提交状态。审查工作流只读主线脚本，不得执行候选代码。
 
 改动问数连接词或费用简称时核对 BusinessMeasuresTest、QuestionParserTest 和 UnsupportedConditionsTest，覆盖缺少指标、否定和模型漏选条件。排名摘要与小比率显示回归 ChartAdvisorTest、sse.test.ts 和 @question-ratio。截断结果不得推断全部分组数。

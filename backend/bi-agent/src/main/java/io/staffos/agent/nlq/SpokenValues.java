@@ -21,7 +21,7 @@ record SpokenValues(
         Scope scope,
         QueryService queries,
         List<Dimension> dimensions) {
-    private static final String NUMBER = "(?:[0-9]{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])";
+    private static final String NUMBER = SpokenMembers.NUMBER;
     private static final Pattern EXCLUDE =
             Pattern.compile(
                     "^(?:除了?|不含|不包含|排除|去掉|剔除)(.+?)(?:以外|之外|外|以后|之后|后)?[，,]?(?:其他|其余|剩余|还?剩下?的?)(.*)$");
@@ -30,10 +30,10 @@ record SpokenValues(
                     "^(.*?)(?:之?中|里面|内)?[，,；;](?:请|再)?(?:扣除|去掉|剔除|排除|不计入|不包含?)(.+?)(?:的部分|部分|的记录)$");
     private static final Pattern CONTRIBUTOR =
             Pattern.compile("^(.*?)(?:之?中|里|内)?[，,；;]?(?:其中)?(?:有多少|多少)(?:是)?(?:来自|属于|出自)(.+)$");
-    private static final String CLASSIFIER = "(?:个|家|种|类|处|座|条|间|所)";
+    private static final String CLASSIFIER = SpokenMembers.CLASSIFIER;
     private static final Pattern ENUMERATED =
             Pattern.compile(
-                    "^([^，,、和及与]{1,16}(?:[，,、和及与][^，,、和及与]{1,16}){1,7}?)("
+                    "^(?:只看|只算|只统计|仅看|仅算|仅统计|请统计|将|把)?([^，,、和及与]{1,16}?(?:(?:以及|[，,、和及与])[^，,、和及与]{1,16}?){1,7}?)这?("
                             + NUMBER
                             + ")"
                             + CLASSIFIER);
@@ -42,7 +42,13 @@ record SpokenValues(
     @Nullable String numbered(String text, List<String> groups) {
         for (var d : dimensions) {
             var match =
-                    Pattern.compile("^(" + NUMBER + ")(?:个|家|种)" + Pattern.quote(d.name()) + "的?")
+                    Pattern.compile(
+                                    "^("
+                                            + NUMBER
+                                            + ")"
+                                            + CLASSIFIER
+                                            + Pattern.quote(d.name())
+                                            + "的?")
                             .matcher(text);
             if (!match.find()) {
                 continue;
@@ -234,7 +240,7 @@ record SpokenValues(
         if (!m.find()) {
             return text;
         }
-        var terms = List.of(m.group(1).split("[，,、和及与]"));
+        var terms = List.of(m.group(1).split("(?:以及|[，,、和及与])", -1));
         if (terms.size() != TimePhrases.number(m.group(2)) || !filters.isEmpty()) {
             return null;
         }
@@ -243,7 +249,24 @@ record SpokenValues(
             return null;
         }
         filters.put(dim.key(), new ArrayList<>(terms.stream().map(dim::normalize).toList()));
-        return text.substring(m.end()).replaceFirst("^" + Pattern.quote(dim.name()), "");
+        String rest = text.substring(m.end());
+        var labels = new ArrayList<>(dim.synonyms());
+        labels.add(dim.name());
+        labels.sort(Comparator.comparingInt(String::length).reversed());
+        for (String label : labels) {
+            if (!label.isBlank() && rest.startsWith(label)) {
+                return rest.substring(label.length());
+            }
+        }
+        if (dim.name().length() >= 2
+                && rest.length() >= 1
+                && dim.name().endsWith(rest.substring(0, 1))
+                && dimensions.stream().filter(d -> d.name().endsWith(rest.substring(0, 1))).count()
+                        == 1
+                && rest.substring(1).matches("^(?:的|总计|一共|共|合计|加起来|分别|[，,]|$).*")) {
+            return rest.substring(1);
+        }
+        return rest;
     }
 
     private boolean verified(String key, List<String> expected) {
@@ -410,7 +433,7 @@ record SpokenValues(
             }
             String label = model.dimension(e.getKey()).orElseThrow().name();
             var number =
-                    Pattern.compile("(" + NUMBER + ")(?:个|家|种|处)" + Pattern.quote(label))
+                    Pattern.compile("(" + NUMBER + ")" + CLASSIFIER + Pattern.quote(label))
                             .matcher(text);
             if (number.find()) {
                 if (TimePhrases.number(number.group(1))
