@@ -181,7 +181,7 @@ export function Composer({
         aria-autocomplete="list"
         aria-controls={picker ? listId : undefined}
         aria-activedescendant={picker && listed[active] ? `${listId}-${active}` : undefined}
-        className={`w-full resize-none border-0 bg-transparent text-foreground placeholder:text-muted focus:outline-none ${
+        className={`bi-composer-input w-full resize-none border-0 bg-transparent text-foreground placeholder:text-muted focus:outline-none ${
           large ? 'text-[15px] leading-relaxed' : 'text-sm leading-relaxed'
         }`}
         onChange={(e) => {
@@ -211,7 +211,7 @@ export function Composer({
                 placeholder="按数据集或指标名称搜索"
                 ref={search}
                 value={picker.query}
-                className="bi-input w-full py-1.5 pr-3 pl-8 text-xs"
+                className="bi-input bi-input-sm w-full pr-3 pl-8"
                 onChange={(e) => {
                   setPicker({ start: null, query: e.target.value })
                   setActive(0)

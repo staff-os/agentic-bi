@@ -45,7 +45,8 @@ export async function openAccountMenu(page: Page): Promise<Locator> {
 /** Picks the appearance in the account menu and leaves the page as it was. */
 export async function useTheme(page: Page, theme: string): Promise<void> {
   const menu = await openAccountMenu(page)
-  const choice = menu.getByRole('button', { name: theme === 'dark' ? '深色' : '浅色', exact: true })
+  const name = theme === 'blue-nssa' ? '企业蓝' : theme === 'dark' ? '深色' : '浅色'
+  const choice = menu.getByRole('button', { name, exact: true })
   await choice.click()
   await expect(choice).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')

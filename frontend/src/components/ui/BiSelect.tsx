@@ -1,4 +1,3 @@
-import { ChevronDown } from 'lucide-react'
 import type { SelectHTMLAttributes } from 'react'
 
 export interface BiSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
@@ -23,7 +22,6 @@ export function BiSelect({
       <select className={`bi-select ${sizeClass} ${className}`.trim()} {...rest}>
         {children}
       </select>
-      <ChevronDown aria-hidden="true" className="bi-select-icon" />
     </span>
   )
 }

@@ -336,12 +336,6 @@
     line-height: 1.45;
   }
 
-  .field.invalid input,
-  .field.invalid select,
-  .field.invalid textarea {
-    border-color: var(--danger);
-  }
-
   .field .error {
     font-size: 0.75rem;
     color: var(--danger);
@@ -396,16 +390,6 @@
     line-height: 1.4;
     cursor: pointer;
     color: var(--foreground);
-  }
-
-  label.check > input[type='checkbox'],
-  label.radio:not([data-slot='radio']) > input[type='radio'] {
-    width: 1rem;
-    height: 1rem;
-    margin: 0;
-    padding: 0;
-    flex-shrink: 0;
-    accent-color: var(--accent);
   }
 
   .kv {
@@ -924,19 +908,7 @@
   }
   .bi-ds-page .bi-ds-search input[type='search'] {
     width: 100%;
-    min-width: 0;
-    height: 2.25rem;
-    padding: 0 0.75rem 0 2rem;
-    background: var(--field-background);
-    border: 1px solid var(--field-border);
-    border-radius: 0.5rem;
-    color: var(--field-foreground);
-    font-size: 0.8125rem;
-    margin: 0;
-  }
-  .bi-ds-page .bi-ds-search input:focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px;
+    padding-left: 2rem;
   }
   .bi-ds-page .grid td,
   .bi-ds-page .grid th {
@@ -1332,20 +1304,8 @@
   .bi-sql-textarea {
     width: 100%;
     min-height: 7.5rem;
-    border: 1px solid var(--field-border);
-    border-radius: var(--field-radius);
-    background: var(--field-background);
-    color: var(--field-foreground);
-    padding: 0.5rem 0.75rem;
     font-size: 0.8125rem;
     line-height: 1.5;
-    resize: vertical;
-  }
-
-  .bi-sql-textarea:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
   }
 
   .bi-sql-actions {
@@ -1673,15 +1633,6 @@
     background: var(--accent-soft);
     border-color: var(--border);
     box-shadow: inset 3px 0 0 0 var(--accent);
-  }
-
-  .bi-tree-item input[type='radio'] {
-    width: 0.9375rem;
-    height: 0.9375rem;
-    margin: 0;
-    flex-shrink: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
   }
 
   .bi-tree-item-icon {
@@ -2927,31 +2878,9 @@
     white-space: nowrap;
   }
 
-  table.fields input[type='radio'],
-  table.fields input[type='checkbox'] {
-    width: 1rem;
-    height: 1rem;
-    flex-shrink: 0;
-    accent-color: var(--accent);
-    cursor: pointer;
-  }
-
   .table-list input[type='search'] {
     width: 100%;
     margin-bottom: 0.625rem;
-    border: 1px solid var(--field-border);
-    border-radius: var(--field-radius);
-    background: var(--field-background);
-    color: var(--field-foreground);
-    padding: 0.4375rem 0.75rem;
-    font-size: 0.8125rem;
-    box-shadow: var(--field-shadow);
-  }
-
-  .table-list input[type='search']:focus-visible {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent);
   }
 
   .table-list li button:not(.bi-tree-group-btn):not(.bi-ds-tree-item) {
