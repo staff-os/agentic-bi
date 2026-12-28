@@ -255,6 +255,33 @@ class AgentApiTest extends ApiTestSupport {
     }
 
     @Test
+    void sseAsyncDispatchCompletesWithoutAuthExceptionAndDirectRequestsStayProtected()
+            throws Exception {
+        String alice = token("alice");
+        String sid = newSession(alice);
+        mvc.perform(get("/api/v1/sessions/" + sid + "/events"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/error")).andExpect(status().isUnauthorized());
+        MvcResult r =
+                mvc.perform(as(get("/api/v1/sessions/" + sid + "/events"), alice))
+                        .andExpect(request().asyncStarted())
+                        .andReturn();
+        var ctx = (org.springframework.mock.web.MockAsyncContext) r.getRequest().getAsyncContext();
+        var event = new jakarta.servlet.AsyncEvent(ctx, new java.io.IOException("Broken pipe"));
+        for (var listener : ctx.getListeners()) {
+            listener.onError(event);
+        }
+        int status =
+                mvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .asyncDispatch(r))
+                        .andReturn()
+                        .getResponse()
+                        .getStatus();
+        assertThat(status).isNotIn(401, 403);
+    }
+
+    @Test
     void sessionsArePrivate() throws Exception {
         String alice = token("alice");
         String sid = newSession(alice);

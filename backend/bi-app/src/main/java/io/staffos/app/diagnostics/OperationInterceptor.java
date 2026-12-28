@@ -70,6 +70,12 @@ public class OperationInterceptor implements HandlerInterceptor, WebMvcConfigure
         return true;
     }
 
+    static void flush(HttpServletRequest req, int status) {
+        if (req.getAttribute(KEY) instanceof Request request) {
+            request.operation().response(status, request.session());
+        }
+    }
+
     @Override
     public void afterCompletion(
             HttpServletRequest req,
