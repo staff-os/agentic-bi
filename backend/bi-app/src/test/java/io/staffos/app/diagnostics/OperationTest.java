@@ -145,6 +145,20 @@ class OperationTest {
         await(() -> service.read(user, op.id()).status().equals("COMPLETED"));
         service.projectInitial(user.tenant(), user.userId(), "s1", terminal);
         assertThat(meters.counter("bi.operation.duplicate").count()).isZero();
+        service.project(user.tenant(), user.userId(), "s1", terminal);
+        await(() -> meters.counter("bi.operation.duplicate").count() == 1);
+    }
+
+    @Test
+    void failedProjectionOverridesRunningInitialRow() throws Exception {
+        schema();
+        var op = new Operation(user, "ASK", service);
+        op.response(202, "s1");
+        assertThat(service.read(user, op.id()).status()).isEqualTo("RUNNING");
+        op.failed();
+        await(() -> service.read(user, op.id()).status().equals("FAILED"));
+        assertThat(service.read(user, op.id()).reason()).isEqualTo("INTERNAL");
+        assertThat(meters.counter("bi.operation.duplicate").count()).isZero();
     }
 
     @Test

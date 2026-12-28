@@ -228,25 +228,26 @@ public class Diagnostics {
         });
     }
 
+    private int updateProjection(
+            String tenant,
+            @Nullable String session,
+            Operation.Snapshot s,
+            String body,
+            Timestamp due) {
+        return db.sql(
+                        """
+                        UPDATE operation_diagnostic SET session_id=COALESCE(session_id,?), deadline=?, state=?, summary=?
+                        WHERE tenant=? AND id=? AND (state='RUNNING' OR (state='TIMEOUT' AND ? <> 'RUNNING'))
+                        """)
+                .params(session, due, s.status(), body, tenant, s.operationId(), s.status())
+                .update();
+    }
+
     void project(String tenant, String owner, @Nullable String session, Operation.Snapshot s) {
         async(() -> {
             String body = json.writeValueAsString(s);
             var due = Timestamp.from(s.startedAt().plusMillis(s.timeoutMs()));
-            int changed =
-                    db.sql(
-                                    """
-                                    UPDATE operation_diagnostic SET session_id=COALESCE(session_id,?), deadline=?, state=?, summary=?
-                                    WHERE tenant=? AND id=? AND (state='RUNNING' OR (state='TIMEOUT' AND ? <> 'RUNNING'))
-                                    """)
-                            .params(
-                                    session,
-                                    due,
-                                    s.status(),
-                                    body,
-                                    tenant,
-                                    s.operationId(),
-                                    s.status())
-                            .update();
+            int changed = updateProjection(tenant, session, s, body, due);
             if (changed == 0) {
                 try {
                     db.sql(
@@ -265,7 +266,9 @@ public class Diagnostics {
                                     body)
                             .update();
                 } catch (DuplicateKeyException duplicate) {
-                    meters.counter("bi.operation.duplicate").increment();
+                    if (updateProjection(tenant, session, s, body, due) == 0) {
+                        meters.counter("bi.operation.duplicate").increment();
+                    }
                 }
             }
         });
