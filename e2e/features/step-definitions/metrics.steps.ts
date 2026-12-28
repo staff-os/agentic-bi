@@ -210,7 +210,11 @@ Then('I can preview a metric in the default split catalog', async function (this
   await preview(this)
     .getByRole('button', { name: /版本记录/ })
     .click()
-  await expect(preview(this).getByRole('listitem').first()).toContainText('v2')
+  // 治理场景回滚后，最新创建的 v3 仍在历史中，当前口径应为 v2。
+  const current = preview(this).locator('li[aria-current="true"]')
+  await expect(current).toHaveCount(1)
+  await expect(current.locator('strong')).toHaveText('v2')
+  await expect(current).toContainText('当前')
   await expect(preview(this).getByRole('listitem').last()).toContainText('v1')
 })
 
