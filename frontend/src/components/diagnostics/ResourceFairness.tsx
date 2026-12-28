@@ -1,6 +1,7 @@
 import { Button } from '@heroui/react'
 import { useEffect, useState } from 'react'
 import {
+  diagnosticsCacheSession,
   getDiagnosticsCache,
   invalidateDiagnosticsCache,
   setDiagnosticsCache,
@@ -37,10 +38,11 @@ function Current({ refresh }: { refresh: () => void }) {
   const [error, warn] = useState('')
   useEffect(() => {
     const controller = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void capacityApi.read(controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) {
-          setDiagnosticsCache(cacheKey, value)
+          setDiagnosticsCache(cacheKey, value, epoch)
           setData(value)
         }
       },

@@ -3,6 +3,7 @@ import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ApiError } from '../../lib/api'
 import {
+  diagnosticsCacheSession,
   getDiagnosticsCache,
   invalidateDiagnosticsCache,
   setDiagnosticsCache,
@@ -529,10 +530,11 @@ export function OperationOverview({
   const cached = getDiagnosticsCache<DeskOverview>(cacheKey)
   useEffect(() => {
     const abort = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void deskApi.load(hours, filter, page, abort.signal).then(
       (data) => {
         if (!abort.signal.aborted) {
-          setDiagnosticsCache(cacheKey, data)
+          setDiagnosticsCache(cacheKey, data, epoch)
           receive({ key, data })
         }
       },

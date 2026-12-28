@@ -11,6 +11,7 @@ import {
   transportFailures,
 } from '../../lib/modelOperations'
 import {
+  diagnosticsCacheSession,
   getDiagnosticsCache,
   invalidateDiagnosticsCache,
   setDiagnosticsCache,
@@ -313,10 +314,11 @@ function Load({ hours, onReload }: { hours: number; onReload: () => void }) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const ctrl = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void loadModelReport(hours, ctrl.signal).then(
       (report) => {
         if (!ctrl.signal.aborted) {
-          setDiagnosticsCache(cacheKey, report)
+          setDiagnosticsCache(cacheKey, report, epoch)
           setData(report)
         }
       },

@@ -9,7 +9,11 @@ import {
   type BudgetSummary,
   type BudgetPolicy,
 } from '../../lib/costBudget'
-import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
+import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import { Field } from '../Field'
 import { BiDialog } from '../ui'
 
@@ -209,10 +213,11 @@ function BudgetPanel() {
   const [error, failed] = useState(false)
   useEffect(() => {
     const request = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void readBudget(request.signal).then(
       (s) => {
         if (!request.signal.aborted) {
-          setDiagnosticsCache(cacheKey, s)
+          setDiagnosticsCache(cacheKey, s, epoch)
           set(s)
         }
       },

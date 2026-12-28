@@ -1,6 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { dataHealth, needsReview, qualityRange, type DataHealthReport } from '../../lib/dataHealth'
-import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
+import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import { ImpactPanel } from '../ImpactPanel'
 import { LineageButton } from '../LineageCenter'
 import { BiDialog } from '../ui'
@@ -319,10 +323,11 @@ function HealthWindow({ hours }: { hours: number }) {
   const [error, setError] = useState(false)
   useEffect(() => {
     const abort = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void dataHealth(hours, abort.signal).then(
       (data) => {
         if (!abort.signal.aborted) {
-          setDiagnosticsCache(cacheKey, data)
+          setDiagnosticsCache(cacheKey, data, epoch)
           setReport(data)
         }
       },

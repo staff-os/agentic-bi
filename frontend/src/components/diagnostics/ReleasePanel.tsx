@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { CAPABILITY, stateName, type AdmissionView } from '../../lib/automation'
-import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
+import {
+  diagnosticsCacheSession,
+  getDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import {
   assessment,
   buildName,
@@ -336,13 +340,14 @@ function Current({ hours }: { hours: number }) {
   const [error, fail] = useState(false)
   useEffect(() => {
     const ac = new AbortController()
+    const epoch = diagnosticsCacheSession()
     void Promise.all([
       loadReleases(hours, ac.signal),
       api.automation.get().catch(() => undefined),
     ]).then(
       ([r, a]) => {
         if (!ac.signal.aborted) {
-          setDiagnosticsCache(cacheKey, { report: r, admission: a })
+          setDiagnosticsCache(cacheKey, { report: r, admission: a }, epoch)
           load(r)
           set(a)
         }
