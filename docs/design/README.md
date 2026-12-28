@@ -70,6 +70,7 @@
 | [文件建模、经营周报与多实例](report-operations.md) | Excel/CSV 文件源导入、按收件人权限生成的日/周/月报、多实例快照同步与分布式锁 |
 | [第四阶段企业集成与移动端](phase-four.md) | 企业推送渠道（企微/钉钉/飞书）、外部接口分页与增量快照合并、移动端适配 |
 | [GHCR 镜像发布与部署](container-publishing.md) | Docker 多阶段构建、独立体验与平台部署镜像差异、Compose 部署与升级说明 |
+| [可观测性设计（P0）](observability.md) | 结构化 JSON 日志、MDC/TraceId 虚拟线程透传、语义查询/动态连接池/LLM/SSE/定时任务指标与管理端口隔离 |
 | [W7 与 W8 研究及实施顺序](w7-w8-design.md) | 现状核查、外部研究、设计取舍、可执行样例、里程碑 |
 | [W7 答案可信度与业务对账](w7-answer-trust.md) | 质量策略、历史核对、财务对账及练习评测 |
 | [W8 业务本体](w8-business-ontology.md) | 业务定义、元数据建议、受权查询、历史归属与发布评价 |
