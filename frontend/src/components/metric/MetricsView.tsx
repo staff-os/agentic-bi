@@ -3,13 +3,11 @@ import {
   BookOpen,
   Box,
   ChevronDown,
-  Columns2,
   Ellipsis,
   FunctionSquare,
   Plug,
   Plus,
   Search,
-  TableProperties,
   Tags,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -21,6 +19,7 @@ import { AtomicDialog } from './AtomicDialog'
 import { CompositeDialog } from './CompositeDialog'
 import { McpAccess } from './McpAccess'
 import type { Matches } from '../../lib/intelligence'
+import { CatalogSwitch } from '../ui/PagedCatalog'
 import { CatalogResults } from './CatalogResults'
 import { MetricDetailPage } from './MetricDetailPage'
 
@@ -277,26 +276,7 @@ export function MetricsView({
             重置
           </Button>
         )}
-        <div role="group" aria-label="目录视图" className="bi-metric-switch">
-          <button
-            type="button"
-            className="bi-view-button"
-            aria-pressed={split}
-            onClick={() => setSplit(true)}
-          >
-            <Columns2 size={15} aria-hidden="true" />
-            分栏查阅
-          </button>
-          <button
-            type="button"
-            className="bi-view-button"
-            aria-pressed={!split}
-            onClick={() => setSplit(false)}
-          >
-            <TableProperties size={15} aria-hidden="true" />
-            紧凑表格
-          </button>
-        </div>
+        <CatalogSwitch split={split} setSplit={setSplit} />
       </div>
       {semantic && (
         <p role="status" className="mb-4 text-xs text-muted">

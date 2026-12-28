@@ -65,6 +65,8 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 ## 数据源连接
 
+修改数据集目录时回归 datasetCatalog.test.ts、@dataset-catalog、@freshness、@business-object 和数据集建模场景。与指标目录共用的分页或切换组件另跑 @metric-catalog 和两个目录的无障碍场景。先按来源标识及其他条件筛选，再分页。选中数据集只读取模型与已有检查结果，不自动预览业务行。未发布的草稿、加载失败的模型不得沿用同名模型的时效或质量结果。
+
 修改数据源删除确认时回归 `@datasource-connection`、`@datasource-upkeep` 和 `@snapshot-refresh`，核对引用提示和确认删除后的列表。
 
 修改数据源详情、跨表搜索或同步入口时，回归 ColumnSearchTest、DataSourceApiTest、ApiContractTest、`@datasource-detail`、`@datasource-upkeep` 和 `@freshness`。检索只用当前租户已同步的元数据，先筛选后分页。选表和定位字段均不得自动预览，切表需隔离晚返回的字段与预览。

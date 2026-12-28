@@ -2,6 +2,7 @@ package io.staffos.freshness;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertAll;
 
 import io.staffos.common.BiException;
 import io.staffos.common.Scope;
@@ -11,6 +12,7 @@ import io.staffos.quality.QualityResult.Outcome;
 import io.staffos.quality.QualityRule;
 import io.staffos.quality.QualityRule.NullLimit;
 import io.staffos.quality.QualityService;
+import io.staffos.quality.QualityService.QualitySummary;
 import io.staffos.quality.QualityStore;
 import io.staffos.query.exec.JdbcQueryExecutor;
 import java.sql.SQLException;
@@ -101,6 +103,8 @@ class QualityServiceTest {
         assertThat(finding("rows").detail()).isEqualTo("10 行，前 7 天的中位数为 10 行，变化 +0.0%（上限 ±50%）");
         assertThat(finding("null:amount").detail()).isEqualTo("0.00%（0 / 10 行，上限 10%）");
         assertThat(told).isEmpty();
+        assertThat(service.list("t1"))
+                .containsExactly(new QualitySummary(KEY, 0, r.checkedAt(), Outcome.PASS));
     }
 
     @Test
@@ -120,7 +124,8 @@ class QualityServiceTest {
         assertThat(finding("rows").detail()).contains("3 行", "-70.0%");
         assertThat(finding("null:amount").detail()).startsWith("33.33%（1 / 3 行");
         assertThat(finding("keys").detail()).isEqualTo("1 组主键重复，涉及 2 行");
-        assertThat(service.list("t1")).singleElement().extracting("failing").isEqualTo(3);
+        assertThat(service.list("t1"))
+                .containsExactly(new QualitySummary(KEY, 3, result().checkedAt(), Outcome.FAIL));
 
         // 未恢复时每小时复查，不重复提醒
         f.clock.now = f.clock.now.plusSeconds(1800);
@@ -177,6 +182,8 @@ class QualityServiceTest {
         f.sql("DELETE FROM fct WHERE dt < DATE '2026-12-12'");
         service.save(SAM, KEY, ALL);
         assertThat(finding("rows").outcome()).isEqualTo(Outcome.UNKNOWN);
+        assertThat(service.list("t1"))
+                .containsExactly(new QualitySummary(KEY, 0, result().checkedAt(), Outcome.UNKNOWN));
         assertThat(finding("rows").detail()).contains("只有 2 天有数据");
         assertThat(result().failing()).isEmpty();
     }
@@ -191,9 +198,40 @@ class QualityServiceTest {
         service.check(SAM, KEY);
         assertThat(result().error()).isEqualTo("取数失败或超时，请确认检查的字段仍然存在");
         assertThat(result().failing()).containsExactly("null:amount");
+        assertThat(service.list("t1"))
+                .containsExactly(new QualitySummary(KEY, 0, result().checkedAt(), Outcome.UNKNOWN));
         f.sql("ALTER TABLE fct RENAME COLUMN amount2 TO amount");
         service.check(SAM, KEY);
         assertThat(result().error()).isNull();
+        assertThat(told).hasSize(1);
+    }
+
+    @Test
+    void aNewTableBindingHidesPreviousResultsUntilTheNextCheck() throws Exception {
+        f.sql("UPDATE fct SET amount = NULL WHERE dt = DATE '2026-12-14'");
+        var saved =
+                service.save(
+                        SAM,
+                        KEY,
+                        new QualityRule(true, List.of(new NullLimit("amount", 0)), null, null));
+        assertThat(saved.result().failing()).containsExactly("null:amount");
+        assertThat(told).hasSize(1);
+
+        f.publish(FreshnessFixture.segmented("fct_old"));
+        var pending = service.get(SAM, KEY);
+        assertAll(
+                () -> assertThat(service.list("t1")).isEmpty(),
+                () -> assertThat(pending.result()).isNull());
+        assertThat(pending.rule()).isEqualTo(saved.rule());
+        assertThat(pending.ruleRev()).isEqualTo(saved.ruleRev());
+        assertThat(pending.appliedSeq()).isEqualTo(saved.appliedSeq());
+
+        assertThat(service.tick()).isEqualTo(1);
+        var checked = service.get(SAM, KEY);
+        assertThat(checked.appliedSeq()).isGreaterThan(saved.appliedSeq());
+        assertThat(service.list("t1"))
+                .containsExactly(
+                        new QualitySummary(KEY, 1, checked.result().checkedAt(), Outcome.FAIL));
         assertThat(told).hasSize(1);
     }
 
