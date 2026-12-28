@@ -172,7 +172,7 @@ public class HealthObservations {
                 .record(s.elapsed(), TimeUnit.MILLISECONDS);
     }
 
-    @Scheduled(fixedDelayString = "PT1H")
+    @Scheduled(initialDelayString = "PT45S", fixedDelayString = "PT1H")
     void clean() {
         var cutoff = Timestamp.from(Instant.now().minus(Duration.ofDays(7)));
         enqueue(() ->

@@ -64,24 +64,31 @@ class FairQueriesTest {
 
     @Test
     void anUnconfirmedCompletionCannotReturnDataButMeterFailureIsOptional() {
-        var unavailable = new QueryTickets(db, new DataSourceTransactionManager(source)) {
-            @Override
-            boolean finish(Job job, String state, long waited, long run, long rows) {
-                throw new org.springframework.dao.DataAccessResourceFailureException("不可用");
-            }
-        };
+        var unavailable =
+                new QueryTickets(db, new DataSourceTransactionManager(source)) {
+                    @Override
+                    boolean finish(Job job, String state, long waited, long run, long rows) {
+                        throw new org.springframework.dao.DataAccessResourceFailureException("不可用");
+                    }
+                };
         var failed = new FairQueries(unavailable, meters, 3, 2, 10, 10, 5000);
         assertThatThrownBy(() -> failed.schedule("a", Kind.PAGE, BUDGET, (time, stop) -> RESULT))
-                .isInstanceOf(BiException.class).hasMessageContaining("无法分配查询资源");
-        try (var broken = new SimpleMeterRegistry() {
-            @Override
-            public io.micrometer.core.instrument.Timer timer(String name, String... tags) {
-                throw new IllegalStateException("采集失败");
-            }
-        }) {
+                .isInstanceOf(BiException.class)
+                .hasMessageContaining("无法分配查询资源");
+        var broken =
+                new SimpleMeterRegistry() {
+                    @Override
+                    public io.micrometer.core.instrument.Timer timer(String name, String... tags) {
+                        throw new IllegalStateException("采集失败");
+                    }
+                };
+        try {
             var safe = new FairQueries(tickets(), broken, 3, 2, 10, 10, 5000);
-            assertThat(safe.schedule("b", Kind.PAGE, BUDGET, (time, stop) -> RESULT)).isEqualTo(RESULT);
+            assertThat(safe.schedule("b", Kind.PAGE, BUDGET, (time, stop) -> RESULT))
+                    .isEqualTo(RESULT);
             assertThat(monitor(safe).read(b).running()).isZero();
+        } finally {
+            broken.close();
         }
     }
 

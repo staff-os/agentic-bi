@@ -265,10 +265,9 @@ public class DataHealth {
             var sync = sources.get(ds.dataSource());
             var policy = policies.get(key);
             // 时效有声明时以应到日期为准，避免数据迟到时把旧日期的通过当作本轮覆盖。
-            var end =
-                    entry.expected() != null
-                            ? entry.expected()
-                            : entry.latest() != null ? entry.latest() : today;
+            var expected = entry.expected();
+            var latest = entry.latest();
+            var end = expected != null ? expected : latest != null ? latest : today;
             var from = end.minusDays(days - 1L);
             var target =
                     new QualityLookup.Target(
@@ -281,13 +280,14 @@ public class DataHealth {
             QueryQuality result =
                     quality.assess(scope, List.of(target), freshness.version(ds.dataSource()));
             boolean pending = rule != null && rule.incomplete();
+            QueryQuality checked = pending ? null : result;
             rows.add(
                     new DataHealthRow(
                             key,
                             names.get(key),
                             entry.status().name(),
-                            asText(entry.latestAt(), entry.latest()),
-                            asText(entry.expectedAt(), entry.expected()),
+                            asText(entry.latestAt(), latest),
+                            asText(entry.expectedAt(), expected),
                             entry.checkedAt(),
                             sync == null ? null : sync.sync(),
                             sync == null ? null : sync.syncState(),
@@ -298,11 +298,11 @@ public class DataHealth {
                             rule == null ? null : rule.checkedAt(),
                             from,
                             end,
-                            pending ? "UNKNOWN" : result.outcome().name(),
-                            pending ? "UNKNOWN" : result.coverage().name(),
-                            pending ? null : result.checkedDays(),
-                            pending ? null : result.requestedDays(),
-                            result.held(),
+                            checked == null ? "UNKNOWN" : checked.outcome().name(),
+                            checked == null ? "UNKNOWN" : checked.coverage().name(),
+                            checked == null ? null : checked.checkedDays(),
+                            checked == null ? null : checked.requestedDays(),
+                            result != null && result.held(),
                             pending));
         }
         rows.sort(

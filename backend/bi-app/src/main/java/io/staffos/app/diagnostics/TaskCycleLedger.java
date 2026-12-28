@@ -117,7 +117,7 @@ public class TaskCycleLedger {
         }
     }
 
-    @Scheduled(fixedDelayString = "PT6H")
+    @Scheduled(initialDelayString = "PT90S", fixedDelayString = "PT6H")
     public void clean() {
         try {
             db.sql("DELETE FROM task_cycle WHERE fired_at<?")
