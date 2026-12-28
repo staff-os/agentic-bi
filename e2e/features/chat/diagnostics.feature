@@ -16,3 +16,14 @@ Feature: Diagnose a question without disclosing the conversation
       | theme | delivery |
       | light | live     |
       | dark  | recovery |
+
+  @portal-diagnostics
+  Scenario: StaffOS administrators can open diagnostics without a browser token
+    Given I enter through the test portal as "ada"
+    When I open the "运行诊断" tab
+    Then the portal shows the operations overview
+
+  @portal-diagnostics
+  Scenario: StaffOS analysts cannot open diagnostics
+    Given I enter through the test portal as "alice"
+    Then the operations desk is unavailable to this analyst

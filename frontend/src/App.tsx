@@ -482,6 +482,8 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
         setUser(me.userId)
         setDisplayName(me.displayName || me.userId)
         setAuthMode(me.authMode)
+        // 门户由网关会话认证，不会触发本地令牌分支的角色加载。
+        setRoles(me.roles)
         setPortalError(null)
         setBooting(false)
       })
