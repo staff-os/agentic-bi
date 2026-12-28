@@ -4,10 +4,15 @@ import io.staffos.agent.nlq.ClarificationDetails;
 import io.staffos.agent.nlq.GroupingTerms;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QueryRequirements;
+import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SpokenOrder;
+import io.staffos.common.BiException;
+import io.staffos.common.Scope;
+import io.staffos.query.QueryService;
 import io.staffos.query.protocol.SemanticQuery;
 import io.staffos.semantic.model.SemanticModel;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -77,6 +82,65 @@ final class OutputRequirements {
             return clarify(message, "无法确认排序依据和方向，请说明按哪个结果升序或降序排列。");
         }
         return checkUnit(message, sorted, model);
+    }
+
+    /** 把原本要在选指标后才展示的改问提前，让用户一次确认完整问法。只试编译原有候选。 */
+    static ParseOutcome.Clarify metricChoices(
+            String message,
+            ParseOutcome.Clarify c,
+            SemanticModel model,
+            Scope scope,
+            RuleBasedQuestionParser rules,
+            QueryService queries) {
+        if (!"append".equals(c.kind())
+                || c.modelMayAnswer()
+                || c.options().isEmpty()
+                || !message.equals(c.text())
+                || message.length() > 300) {
+            return c;
+        }
+        String word = rules.unknownMeasure(message, model, scope);
+        if (word == null) {
+            return c;
+        }
+        String prefix = message.substring(0, message.indexOf(word));
+        if (!prefix.endsWith("的")) {
+            prefix += "的";
+        }
+        var options = new ArrayList<ParseOutcome.Clarify.Option>();
+        for (var option : c.options()) {
+            String text = prefix + option.value();
+            if (text.length() > 200 || QueryRequirements.wouldDrop(message, text)) {
+                continue;
+            }
+            try {
+                var parsed = rules.frame(text, model, scope);
+                if (!(check(text, DatasetPicker.confirmGrain(text, parsed), model, queries.today())
+                                instanceof ParseOutcome.Understood u)
+                        || u.frame().metrics().size() != 1
+                        || model.metric(u.frame().metrics().getFirst())
+                                .filter(m -> m.name().equals(option.value()))
+                                .isEmpty()) {
+                    continue;
+                }
+                queries.compile(u.query(), model, scope);
+                // 有分组或筛选时把范围写进按钮。仅有时间时沿用指标名，回放仍校验整句。
+                boolean scoped = !u.query().dimensions().isEmpty() || u.query().filters() != null;
+                options.add(new ParseOutcome.Clarify.Option(scoped ? text : option.label(), text));
+            } catch (BiException ignored) {
+                // 不能按当前权限和分组查询的指标，不提供为可直接确认的问法。
+            }
+        }
+        return options.isEmpty()
+                ? c
+                : new ParseOutcome.Clarify(
+                        "没有识别到「" + word + "」。",
+                        "replace",
+                        message,
+                        options,
+                        false,
+                        c.recall(),
+                        c.reason());
     }
 
     /** 不能让忽略了条件的改问成为可直接提交的等价选项。 */
