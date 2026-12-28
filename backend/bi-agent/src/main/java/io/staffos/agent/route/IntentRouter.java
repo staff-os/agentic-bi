@@ -106,6 +106,10 @@ public final class IntentRouter {
         return DATA.matcher(text).find();
     }
 
+    boolean forbidsQuery(String text) {
+        return NO_QUERY.matcher(text.replaceAll("[\\s，,。！？!?~～]+", "")).find();
+    }
+
     /** 仅拆分明确的口径说明和取数请求，保留原始筛选、时间和排序条件。 */
     public record Parts(String metadata, String query) {}
 

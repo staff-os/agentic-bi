@@ -196,6 +196,7 @@ class QuestionEvaluationTest {
     /** One scored question. */
     private record Row(
             Question q,
+            Scope scope,
             String type,
             JsonNode payload,
             Scorer.Verdict verdict,
@@ -209,6 +210,29 @@ class QuestionEvaluationTest {
     @Test
     void rulesKeepWhatTheyGetRight() throws Exception {
         List<Row> rows = run("rules", "规则引擎");
+        // 在计时、评分与会话清理结束后记录逐题对照，不复制原问、取值和业务行。
+        var signatures = new StringBuilder();
+        for (var row : rows) {
+            signatures
+                    .append(row.q().id())
+                    .append('\t')
+                    .append(row.type())
+                    .append('\t')
+                    .append(row.verdict().outcome())
+                    .append('\t')
+                    .append(Hashing.sha256(row.payload().path("query").toString()))
+                    .append('\n');
+        }
+        Files.writeString(Path.of("target", "question-eval", "rules.tsv"), signatures);
+        if (Boolean.getBoolean("bi.eval.nlu")) {
+            var audit = new NluAudit();
+            for (var row : rows) {
+                var scope = row.scope();
+                audit.inspect(
+                        row.q(), row.type(), row.payload(), semantics.current(scope), scope, time);
+            }
+            audit.write();
+        }
         assertThat(rows).hasSizeGreaterThanOrEqualTo(100);
         assertThat(rows.stream().map(r -> r.q().id())).doesNotHaveDuplicates();
         assertThat(rows.stream().filter(r -> !r.correct() && r.q().known() == null))
@@ -352,6 +376,7 @@ class QuestionEvaluationTest {
         Question.Ask ask = q.ask();
         return new Row(
                 q,
+                scope,
                 last.type(),
                 payload,
                 scorer.score(q, last.type(), payload),

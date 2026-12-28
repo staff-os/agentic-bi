@@ -1,0 +1,384 @@
+zh	HELP	茶园日报怎么做
+zh	HELP	怎么查毛茶产量，教教我
+zh	HELP	想学着看索道载客图
+zh	HELP	如何提问能看到窑温
+zh	HELP	怎么操作才能导出碎瓷明细
+zh	HELP	能不能演示下怎么做茶价分析
+zh	HELP	索道周报怎么订阅
+zh	HELP	教我用工具定位废品率异常
+zh	HELP	怎么切换到制茶数据集
+zh	HELP	别跑，讲下查茶价的步骤
+zh	HELP	在哪儿修改窑炉看板
+zh	HELP	有按山头筛选的教程么
+zh	HELP	可以自动做缆车日报吗
+zh	HELP	帮我学会按茶种排序
+zh	HELP	教我找陶瓷类指标
+zh	HELP	能举个查窑温的例子吗
+en	HELP	How do I make a kiln report?
+en	HELP	Teach me to plot tea yields
+en	HELP	Where do I click to filter by estate?
+en	HELP	How can I query tram fares?
+en	HELP	Show me how to rank glazes
+en	HELP	Can this tool analyze tea prices?
+en	HELP	Guide me through a lift audit query
+en	HELP	How do I add a kiln dashboard?
+en	HELP	Explain how to request a tea digest
+en	HELP	Tips for asking about fired clay?
+en	HELP	How do I enable lift alerts?
+en	HELP	Can you teach me to compare batches?
+en	HELP	How to find tea data here?
+en	HELP	Show an example prompt about gondolas
+en	HELP	Help me learn to download a firing log
+en	HELP	What can this app do for tea growers?
+mixed	HELP	教我做 tea report
+mixed	HELP	How do I 查窑温
+mixed	HELP	缆车客流怎么 plot
+mixed	HELP	怎么用 filter 选茶区
+mixed	HELP	Tea dashboard 怎么建
+mixed	HELP	Can I schedule 索道日报?
+mixed	HELP	如何给 kiln 加监控
+mixed	HELP	Show me how to 比较茶价
+mixed	HELP	教一下 export 瓷器记录的流程
+mixed	HELP	分析茶价的 prompt 怎么写
+mixed	HELP	怎么操作能看到 lift usage
+mixed	HELP	给个查茶叶产量的 demo
+mixed	HELP	Where do I 修改窑炉图表
+mixed	HELP	我想学做 glaze 异常分析
+mixed	HELP	索道的 report 能自动更新吗
+mixed	HELP	Explain the steps to 查询茶价
+zh	QUERY	给我查毛茶产量
+zh	QUERY	今天窑温几度
+zh	QUERY	导出这批碎瓷明细
+zh	QUERY	索道载客量画张图
+zh	QUERY	上周各山头茶价
+zh	QUERY	哪口窑最费燃料
+zh	QUERY	算下今年春茶亩产
+zh	QUERY	缆车今天坐了多少人
+zh	QUERY	茶价上浮几个点
+zh	QUERY	来个各窑废品率排名
+zh	QUERY	茶价别分析，给我均值
+zh	QUERY	不看日报，只看索道趟数
+zh	QUERY	茶园采摘量有多少
+zh	QUERY	按釉色统计成品数量
+zh	QUERY	查茶价，排除花茶
+zh	QUERY	对比不同缆车的使用时长
+en	QUERY	Get the tram fares
+en	QUERY	Rank glazes by cost
+en	QUERY	Plot tea yields by estate
+en	QUERY	Show today's firing log
+en	QUERY	Which lifts were idle yesterday?
+en	QUERY	Peak kiln temperature this week
+en	QUERY	How many teapots cracked?
+en	QUERY	Average tea price for July?
+en	QUERY	Count gondola trips
+en	QUERY	Did tea yields grow last autumn?
+en	QUERY	Compare batches by weight
+en	QUERY	Give me lift usage, no diagnosis
+en	QUERY	Top tea estates by acreage
+en	QUERY	How hot is kiln two?
+en	QUERY	Show the latest gondola numbers
+en	QUERY	Fetch ceramic losses for March
+mixed	QUERY	查窑温 please
+mixed	QUERY	帮我 plot 缆车客流
+mixed	QUERY	比较茶价 by origin
+mixed	QUERY	List 昨天烧坏的瓷瓶
+mixed	QUERY	茶叶产量 top five
+mixed	QUERY	各炉的 kiln hours 多少
+mixed	QUERY	How many 人坐了索道
+mixed	QUERY	只要平均 tea price，不看定义
+mixed	QUERY	上周 lift usage 查一下
+mixed	QUERY	茶园每日 output
+mixed	QUERY	Calculate 本季碎瓷率
+mixed	QUERY	Glaze 成本有多高
+mixed	QUERY	按 tea grade 看库存
+mixed	QUERY	Show 上个月的窑炉耗电
+mixed	QUERY	多少 gondola trips 没坐满
+mixed	QUERY	本周 tea sales 同比多少
+zh	DISCOVERY	哪张表有窑温
+zh	DISCOVERY	毛茶产量能查吗
+zh	DISCOVERY	找茶价数据源
+zh	DISCOVERY	有无现成的索道日报
+zh	DISCOVERY	什么指标可以衡量窑炉效率
+zh	DISCOVERY	看下茶园可查范围
+zh	DISCOVERY	缆车能按哪些项统计
+zh	DISCOVERY	给我列些茶种相关的字段
+zh	DISCOVERY	找带釉色的表
+zh	DISCOVERY	可以查的制茶指标呢
+zh	DISCOVERY	有碎瓷明细表没有
+zh	DISCOVERY	有没有茶价看板
+zh	DISCOVERY	不取数，找个缆车数据集
+zh	DISCOVERY	哪些山头维度可选
+zh	DISCOVERY	陶瓷这块有哪些表
+zh	DISCOVERY	给我推荐几个索道指标
+en	DISCOVERY	Which tables log kiln temperature?
+en	DISCOVERY	Are there sources for tea prices?
+en	DISCOVERY	Find a gondola dashboard
+en	DISCOVERY	Do we record cracked pots?
+en	DISCOVERY	Available firing measures?
+en	DISCOVERY	Locate a dataset for lift usage
+en	DISCOVERY	Which columns describe tea estates?
+en	DISCOVERY	Name the ceramic data sources
+en	DISCOVERY	Any existing kiln reports?
+en	DISCOVERY	What tea data can I see?
+en	DISCOVERY	Is there a field for glaze?
+en	DISCOVERY	Suggest metrics for tram demand
+en	DISCOVERY	Browse the pottery catalog
+en	DISCOVERY	Can I query tea yields here?
+en	DISCOVERY	List dimensions for tea sales
+en	DISCOVERY	Find a measure of kiln efficiency
+mixed	DISCOVERY	窑温用哪个 table 查
+mixed	DISCOVERY	Available 茶价指标
+mixed	DISCOVERY	有缆车 usage 数据吗
+mixed	DISCOVERY	Find a dashboard for 茶园
+mixed	DISCOVERY	查碎瓷用哪个 dataset
+mixed	DISCOVERY	可查的 kiln metrics
+mixed	DISCOVERY	列出索道的 data sources
+mixed	DISCOVERY	哪张表里有 tea grade
+mixed	DISCOVERY	现有的 glaze 报表有哪些
+mixed	DISCOVERY	What fields cover 毛茶?
+mixed	DISCOVERY	推荐几个茶园 KPI
+mixed	DISCOVERY	有没有 pottery 相关的库
+mixed	DISCOVERY	Show catalog for 缆车
+mixed	DISCOVERY	能查到茶叶 export 数据么
+mixed	DISCOVERY	Is 窑炉效率 available?
+mixed	DISCOVERY	哪些 dimensions 能拆茶价
+zh	METADATA	窑温指炉内还是炉外
+zh	METADATA	毛茶产量算不算损耗
+zh	METADATA	茶价按斤还是公斤
+zh	METADATA	索道载客率怎么算
+zh	METADATA	釉色字段什么意思
+zh	METADATA	什么叫有效窑时
+zh	METADATA	缆车趟数单程算一次吗
+zh	METADATA	茶叶亩产取哪块面积
+zh	METADATA	碎瓷率的分母
+zh	METADATA	不看数字，解释茶价口径
+zh	METADATA	制茶成本含运费吗
+zh	METADATA	茶园面积按什么规则统计
+zh	METADATA	窑炉效率怎么算出来的
+zh	METADATA	索道停机时间的起止点
+zh	METADATA	成品瓷认定条件是什么
+zh	METADATA	一级茶的标准讲讲
+en	METADATA	Define tea yield
+en	METADATA	What counts as a cracked pot?
+en	METADATA	Is kiln temperature in Celsius?
+en	METADATA	What constitutes a tram ride?
+en	METADATA	Explain net tea sales
+en	METADATA	Which costs go into glaze expense?
+en	METADATA	Does lift usage include staff?
+en	METADATA	How is kiln efficiency measured?
+en	METADATA	What does firing time refer to?
+en	METADATA	Formula for gondola occupancy?
+en	METADATA	Where does the tea price come from?
+en	METADATA	What is a producing estate?
+en	METADATA	How do we classify ceramic waste?
+en	METADATA	Does drying reduce reported tea weight?
+en	METADATA	Meaning of the kiln status flag
+en	METADATA	Explain tea grade without looking up values
+mixed	METADATA	窑温用什么 unit
+mixed	METADATA	Define 毛茶产量
+mixed	METADATA	Tea price 含税吗
+mixed	METADATA	索道 usage 的含义
+mixed	METADATA	What's a 合格瓷瓶?
+mixed	METADATA	kiln 效率计算公式
+mixed	METADATA	解释一下 tea grade
+mixed	METADATA	How is 缆车满座率 computed?
+mixed	METADATA	陶瓷 scrap 包括碎片吗
+mixed	METADATA	茶园 yield 按亩算吗
+mixed	METADATA	What counts as 窑炉故障?
+mixed	METADATA	茶价的 source 是哪张表
+mixed	METADATA	Lift capacity 在这里指什么
+mixed	METADATA	给我 glossary 里碎瓷率的解释
+mixed	METADATA	不查数据，define 春茶
+mixed	METADATA	茶园面积的 measurement 规则
+zh	ANALYSIS	窑温怎么掉了
+zh	ANALYSIS	毛茶产量减半为啥
+zh	ANALYSIS	查查茶价波动的原因
+zh	ANALYSIS	索道空载多是怎么了
+zh	ANALYSIS	哪些茶园拉低了整体亩产
+zh	ANALYSIS	碎瓷率高在哪个环节
+zh	ANALYSIS	给茶价上涨做归因
+zh	ANALYSIS	缆车客流下滑谁拖的后腿
+zh	ANALYSIS	为何窑炉效率反常
+zh	ANALYSIS	分析本批釉色不均的原因
+zh	ANALYSIS	怎么最近制茶这么费电
+zh	ANALYSIS	索道停机时间为何变长
+zh	ANALYSIS	不看报表，找找茶叶滞销的根源
+zh	ANALYSIS	茶园利润为啥不及预期
+zh	ANALYSIS	陶瓷成本主要被什么推高了
+zh	ANALYSIS	帮我分析茶价
+en	ANALYSIS	Why did the kiln cool down?
+en	ANALYSIS	Explain shrinking tea yields
+en	ANALYSIS	What drove up tram fares?
+en	ANALYSIS	Investigate low lift usage
+en	ANALYSIS	What's behind those cracked pots?
+en	ANALYSIS	Analyze tea prices
+en	ANALYSIS	Diagnose glaze defects
+en	ANALYSIS	Why the jump in firing costs?
+en	ANALYSIS	What hurt tea sales?
+en	ANALYSIS	Trace the kiln outage
+en	ANALYSIS	Which estates drove tea growth?
+en	ANALYSIS	Gondola traffic fell, any idea why?
+en	ANALYSIS	Explain our tea budget overrun
+en	ANALYSIS	Why so many empty trams?
+en	ANALYSIS	Find the cause of ceramic losses
+en	ANALYSIS	What's pushing down kiln efficiency?
+mixed	ANALYSIS	为什么 kiln 温度不稳
+mixed	ANALYSIS	分析 tea price 上浮原因
+mixed	ANALYSIS	Why did 毛茶产量 fall?
+mixed	ANALYSIS	诊断缆车 usage 异常
+mixed	ANALYSIS	Explain 茶园亏损的原因
+mixed	ANALYSIS	这波 glaze 缺陷怎么来的
+mixed	ANALYSIS	What drove 本月碎瓷暴增?
+mixed	ANALYSIS	就索道停机做 root cause analysis
+mixed	ANALYSIS	哪种茶带动 sales 增长
+mixed	ANALYSIS	窑炉的 cost 怎么高了
+mixed	ANALYSIS	Investigate 茶园减产
+mixed	ANALYSIS	是什么影响了 lift 效率
+mixed	ANALYSIS	What explains 茶价下跌?
+mixed	ANALYSIS	陶瓷 returns 为啥增多
+mixed	ANALYSIS	分析一下 tea yield
+mixed	ANALYSIS	找出缆车客流 drop 的根源
+zh	REPORT	帮我做茶园日报
+zh	REPORT	茶价写成一份周报
+zh	REPORT	给窑炉班写个交接简报
+zh	REPORT	缆车运营月报来一个
+zh	REPORT	生成索道日报
+zh	REPORT	准备茶园年终总结
+zh	REPORT	把碎瓷情况汇报一下
+zh	REPORT	给我做份茶价分析报告
+zh	REPORT	汇编本周烧窑情况简报
+zh	REPORT	拟个缆车安全周报
+zh	REPORT	请做一份采茶季总结
+zh	REPORT	年中陶瓷业务报告
+zh	REPORT	整理成窑温日报，不用推送
+zh	REPORT	出个茶叶库存快报
+zh	REPORT	索道运营的季度小结
+zh	REPORT	撰写釉料支出报告
+en	REPORT	Make a kiln report
+en	REPORT	Write the tea digest
+en	REPORT	Prepare our tram briefing
+en	REPORT	Create a gondola usage report
+en	REPORT	Compile a weekly firing summary
+en	REPORT	Draft the tea estate newsletter
+en	REPORT	Report on this year's glaze costs in a memo
+en	REPORT	Monthly pottery report please
+en	REPORT	Give me a lift safety bulletin
+en	REPORT	Generate a tea price review for the board
+en	REPORT	Put those kiln readings in a report
+en	REPORT	Write up the tea harvest for our annual review
+en	REPORT	Create a daily recap of tram activity
+en	REPORT	Summarize this week's ceramic output
+en	REPORT	Draft a brief on tea exports
+en	REPORT	Prepare an end-of-season lift report
+mixed	REPORT	帮做 tea report
+mixed	REPORT	缆车日报 please
+mixed	REPORT	Write the 窑炉周报
+mixed	REPORT	帮我起草 tea price 简报
+mixed	REPORT	季度索道 review 写一份
+mixed	REPORT	Give me a digest of 茶园运营
+mixed	REPORT	生成窑温 daily report
+mixed	REPORT	做个 glaze 成本报告
+mixed	REPORT	Prepare 月度制茶总结
+mixed	REPORT	要个缆车 usage 快报
+mixed	REPORT	请写份 pottery 年报
+mixed	REPORT	茶叶产量编成 weekly bulletin
+mixed	REPORT	出一份 Q3 采茶报告
+mixed	REPORT	Draft 索道安全简讯
+mixed	REPORT	整理一份 weekly 碎瓷通报
+mixed	REPORT	不用发送，做个 tea sales 月报
+zh	UNKNOWN	茶园日报别做了
+zh	UNKNOWN	不要帮我查窑温
+zh	UNKNOWN	不需要你分析茶价
+zh	UNKNOWN	毛茶产量不查也不算
+zh	UNKNOWN	别生成索道周报
+zh	UNKNOWN	禁止拉取缆车客流
+zh	UNKNOWN	别列碎瓷明细
+zh	UNKNOWN	千万不要统计茶园亩产
+zh	UNKNOWN	陶瓷成本不用找原因了
+zh	UNKNOWN	不必解释什么是釉色
+zh	UNKNOWN	别跑那张窑炉表
+zh	UNKNOWN	茶价排名先不要
+zh	UNKNOWN	说的是茶园那个啥
+zh	UNKNOWN	索道那边吧，可能
+zh	UNKNOWN	暂时不看茶叶数据
+zh	UNKNOWN	作废刚才的缆车请求
+en	UNKNOWN	Don't make a kiln report
+en	UNKNOWN	No tea digest after all
+en	UNKNOWN	Stop analyzing tea prices
+en	UNKNOWN	Do not check tram fares
+en	UNKNOWN	Keep out of the firing logs
+en	UNKNOWN	Don't plot tea yields
+en	UNKNOWN	No need to count cracked pots
+en	UNKNOWN	Don't investigate lift usage
+en	UNKNOWN	Please skip the gondola summary
+en	UNKNOWN	Never pull those ceramic figures
+en	UNKNOWN	Hold off on the glaze ranking
+en	UNKNOWN	Don't tell me today's kiln temperature
+en	UNKNOWN	That tea thing, I forget
+en	UNKNOWN	Maybe the other estate
+en	UNKNOWN	Leave the tram query pending
+en	UNKNOWN	Cancel the harvest analysis
+mixed	UNKNOWN	先别做 tea report
+mixed	UNKNOWN	Don't 查窑温
+mixed	UNKNOWN	不要帮我 plot 茶价
+mixed	UNKNOWN	Skip 这次缆车统计
+mixed	UNKNOWN	别算 tea yield
+mixed	UNKNOWN	Stop the 碎瓷分析
+mixed	UNKNOWN	不要生成 kiln 日报
+mixed	UNKNOWN	缆车 usage 先别看
+mixed	UNKNOWN	No queries on 茶园
+mixed	UNKNOWN	不用解释 tea grade
+mixed	UNKNOWN	Cancel 本周索道汇报
+mixed	UNKNOWN	窑炉 records 不许读
+mixed	UNKNOWN	不要调查 tea price drop
+mixed	UNKNOWN	Tea 那个，等会再说
+mixed	UNKNOWN	先暂停 pottery 查询
+mixed	UNKNOWN	釉料成本不用算，no numbers
+zh	CHAT	想喝杯热茶了
+zh	CHAT	刚从茶园回来，嗨
+zh	CHAT	你喜欢陶瓷吗
+zh	CHAT	缆车好高，我有点怕
+zh	CHAT	讲个茶壶的笑话
+zh	CHAT	今天的茶真香
+zh	CHAT	茶歇时间到，聊聊吧
+zh	CHAT	谢谢你陪我聊茶
+zh	CHAT	我喜欢青花瓷
+zh	CHAT	来首关于茶园的小诗
+zh	CHAT	嗨，休息得咋样
+zh	CHAT	辛苦啦请你喝茶
+zh	CHAT	刚坐完索道真开心
+zh	CHAT	早，今天阳光真好
+zh	CHAT	你喝茶还是咖啡
+zh	CHAT	好啦，回头见
+en	CHAT	Tea break, anyone?
+en	CHAT	Do you like pottery?
+en	CHAT	That gondola ride was fun
+en	CHAT	Tell me a tea pun
+en	CHAT	I'm scared of heights
+en	CHAT	Thanks for the tea chat
+en	CHAT	Greetings from the hills
+en	CHAT	What a lovely teacup!
+en	CHAT	Ever been on a tram?
+en	CHAT	I could use a cup of tea
+en	CHAT	Blue glaze is my favorite
+en	CHAT	That was sweet of you
+en	CHAT	Write a haiku about clay
+en	CHAT	Glad you're here
+en	CHAT	Have a relaxing evening
+en	CHAT	Let's chat about tea
+mixed	CHAT	Tea time 休息一下吧
+mixed	CHAT	你喜欢 green tea 吗
+mixed	CHAT	Hi，刚从茶园回来
+mixed	CHAT	坐缆车好刺激 wow
+mixed	CHAT	Tell me a joke about 茶壶
+mixed	CHAT	Thanks 朋友，请你喝茶
+mixed	CHAT	早呀，coffee or tea?
+mixed	CHAT	好漂亮的 pottery
+mixed	CHAT	Hello 山里的朋友
+mixed	CHAT	今天的茶 tastes great
+mixed	CHAT	来段关于缆车的 rap
+mixed	CHAT	What a day，辛苦啦
+mixed	CHAT	午休啦，chat 一会儿
+mixed	CHAT	Goodbye 茶友
+mixed	CHAT	助手，你怕 heights 吗
+mixed	CHAT	干得漂亮，cheers

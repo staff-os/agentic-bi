@@ -1,0 +1,192 @@
+zh	CHAT	今天咱俩配合得太默契了
+zh	CHAT	上班第一杯茶，敬你
+zh	CHAT	谢谢，一下就说到点上了
+zh	CHAT	大家都在放假，只有咱们俩在线呀
+zh	CHAT	听说你很风趣，来段相声呗
+zh	CHAT	又是我，认出来没
+zh	CHAT	辛苦你陪我忙到打烊
+zh	CHAT	我走了啊，祝你做个好梦
+zh	HELP	把结果变成折线图有哪些步骤
+zh	HELP	这个助手能直接看附件么
+zh	HELP	你这儿会自动保存我问过的报表吗
+zh	HELP	给个操作提示，怎么加一条限制条件
+zh	HELP	我想学下怎么查以往的订单
+zh	HELP	系统里支持一键生成原因分析吗
+zh	HELP	从零开始做一张看板该咋办
+zh	HELP	报告寄错了，下次要怎么改地址
+zh	DISCOVERY	咱这边有没有可供查阅的授信台账
+zh	DISCOVERY	想看一下总务部门发过哪些月报
+zh	DISCOVERY	能作为分组依据的列名给我瞧瞧
+zh	DISCOVERY	关于临期库存有啥指标可选
+zh	DISCOVERY	机器保养记录在哪份数据里能找到
+zh	DISCOVERY	有记录外卖退款时间的字段没有
+zh	DISCOVERY	找一张能反映以往出租率的图表
+zh	DISCOVERY	旅游这块的专题报告目录给我
+zh	METADATA	年报上说保单有效，具体标准是哪条
+zh	METADATA	免单的客人还进人均消费的分母吗
+zh	METADATA	订单合并后笔数按哪边统计
+zh	METADATA	超时从计划到达那一刻就开始计了吗
+zh	METADATA	报告说的应收余额是扣完坏账的吗
+zh	METADATA	原料使用率怎么取数计算
+zh	METADATA	这儿的平均班次是按周算的吗
+zh	METADATA	看板里的回头客按手机号认的吗
+zh	QUERY	往年国庆每天的载客量能排一下吗
+zh	QUERY	扣掉退款，咱们上月实际还挣了多少
+zh	QUERY	昨天运到的货里有没有破损的
+zh	QUERY	看一下年报下载次数前三的部门
+zh	QUERY	请查今年实际发生的设备租金
+zh	QUERY	历年来有过整月零投诉吗
+zh	QUERY	那个叫改签的选项被勾了几回
+zh	QUERY	上季度每张桌子平均翻几轮
+zh	ANALYSIS	给我查明白，怎么一到周四就积单
+zh	ANALYSIS	急诊人少了费用反倒多了，怎么解释
+zh	ANALYSIS	揪出让保费收入回落的几个因素
+zh	ANALYSIS	请算清楚新品在这轮增收里起多大作用
+zh	ANALYSIS	今年的淡季提前是天气影响的吗
+zh	ANALYSIS	是哪道工序耽误了交货，帮我诊断下
+zh	ANALYSIS	历史上几次销量高峰背后的原因相同吗
+zh	ANALYSIS	报销金额蹿得厉害，查一下问题出在什么地方
+zh	REPORT	按月给我送一份仓位使用小报
+zh	REPORT	老版本的经营快报发一份到工作邮箱
+zh	REPORT	帮我把实际与计划的差别写成分析专报
+zh	REPORT	定好每周一给客服组推送上周点评摘要
+zh	REPORT	例会要用的项目费用报告替我起草好
+zh	REPORT	这次先出生产月报，发送的事往后排
+zh	REPORT	根据以往各年的投保情况写个回顾简报
+zh	REPORT	把订阅名单里的我也加到这次周刊投递里
+zh	UNKNOWN	输错地方了，别看也别做
+zh	UNKNOWN	先不用你判断是哪一类
+zh	UNKNOWN	不要复盘，也不必把结果告诉我
+zh	UNKNOWN	上年那个谁，等我确认
+zh	UNKNOWN	我说了不收简报，也不要草稿
+zh	UNKNOWN	不是请你教我，这事先缓缓
+zh	UNKNOWN	打住，先别去翻原始台账
+zh	UNKNOWN	找表和问数都先免了
+en	CHAT	You've earned yourself a coffee
+en	CHAT	Hello from a very sleepy accountant
+en	CHAT	I enjoyed that little exchange
+en	CHAT	We make quite a pair, don't we?
+en	CHAT	So glad to be back at my desk with you
+en	CHAT	Tell me a silly story about a chef
+en	CHAT	I'll catch you after the holidays
+en	CHAT	That made sense at last, much obliged
+en	HELP	Could you give me a tour of what this assistant does?
+en	HELP	Where's the option to narrow results to my district?
+en	HELP	I'm new to subscriptions, how do they work here?
+en	HELP	Would you be able to summarize a spreadsheet if I attached one?
+en	HELP	How can I phrase a comparison without specifying dates?
+en	HELP	Talk me through the process for creating a custom metric
+en	HELP	Can this platform send out alerts by email?
+en	HELP	What's the procedure for moving a tile on the board?
+en	DISCOVERY	Show me which resources cover business travel
+en	DISCOVERY	Is anyone tracking how many batches get recalled in a metric?
+en	DISCOVERY	Give me a directory of the briefings already published
+en	DISCOVERY	What could I group by in the rentals dataset?
+en	DISCOVERY	I need a source that has dates for both packing and shipping
+en	DISCOVERY	Find a saved view on overdue balances
+en	DISCOVERY	Is there a separate attribute for the booking method?
+en	DISCOVERY	Which measures are offered for tracking equipment use?
+en	METADATA	What is counted as a failed delivery attempt here?
+en	METADATA	What's the calculation we use for shrinkage in the deli?
+en	METADATA	If a customer has two cards, do they count twice in reach?
+en	METADATA	Tell me what they mean by cleared funds on this screen
+en	METADATA	What determines the start of a reporting week?
+en	METADATA	Is delivery revenue reported with surcharges factored in?
+en	METADATA	Where is the dispatch code on this record sourced from?
+en	METADATA	Does booked capacity use seats sold or seats reserved?
+en	QUERY	In which quarter did defaults hit their peak?
+en	QUERY	Have any of our vans done over a thousand miles since Friday?
+en	QUERY	What's the spread between the highest and lowest fares?
+en	QUERY	Put last year's final figures in order of branch size
+en	QUERY	Check the number of summary emails delivered today
+en	QUERY	Count the bookings that mention a food allergy
+en	QUERY	How are the last four weekends looking for sales in dollars?
+en	QUERY	I'd like a tally of failed transfers by failure type
+en	ANALYSIS	Was the surge in walk-ins responsible for the wait?
+en	ANALYSIS	Which customers account for most of the increase in deposits?
+en	ANALYSIS	What led to such a sharp reversal in productivity?
+en	ANALYSIS	Help me piece together why April missed its goal
+en	ANALYSIS	Tell me why operating costs aren't coming down with volume
+en	ANALYSIS	Can we pin the extra fuel use on the new route?
+en	ANALYSIS	Break out the effects of volume and price on the revenue dip
+en	ANALYSIS	What went wrong the week all those rooms stayed empty?
+en	REPORT	I'd like the incident roundup in my mailbox each night
+en	REPORT	Get a new year-end report ready using those totals
+en	REPORT	Summarize the missing inventory in a memo for our controller
+en	REPORT	Pass the last audit report along to the leads
+en	REPORT	Put me down for a copy of the weekly revenue brief
+en	REPORT	Write a special edition of the bulletin about slower checkouts
+en	REPORT	Prepare the department review for tomorrow and keep it private
+en	REPORT	Send the current edition to the rest of my team too
+en	UNKNOWN	Let's put off discussing the definition
+en	UNKNOWN	No need for either a lookup or instructions
+en	UNKNOWN	Don't go looking for a reason this time
+en	UNKNOWN	The whole request was a mistake, disregard it
+en	UNKNOWN	That other quarter, no, wait a moment
+en	UNKNOWN	There's no call to generate or forward a brief
+en	UNKNOWN	Don't fetch the roster, don't count it either
+en	UNKNOWN	Leave all of that until I've decided
+mixed	CHAT	I made it，终于赶上早班车了
+mixed	CHAT	查得挺快嘛，well done
+mixed	CHAT	新的一周，加油 team
+mixed	CHAT	Another late night，陪我扯会儿闲篇吧
+mixed	CHAT	迟来的问候，good afternoon
+mixed	CHAT	你是我的 lucky star 啊
+mixed	CHAT	身为一个助手，how's your day going
+mixed	CHAT	前面的讲解很棒，thank you so much
+mixed	HELP	请问能接外面的 data source 吗
+mixed	HELP	要用到之前的问题，how do I go back
+mixed	HELP	这个系统里怎么做 pivot table，教我一下
+mixed	HELP	能不能用中文下指令做 English report
+mixed	HELP	How do I add 第二个筛选条件啊
+mixed	HELP	有啥功能能帮我们 review 账单吗
+mixed	HELP	想学怎么自己改 schedule
+mixed	HELP	给我个提问范例，关于 monthly profit 的
+mixed	DISCOVERY	我能用哪些 operations reports
+mixed	DISCOVERY	有没一张表写了客户的 preferred language
+mixed	DISCOVERY	想找查上座率的 dashboard 名称
+mixed	DISCOVERY	Where's the dataset for 银行卡交易
+mixed	DISCOVERY	帮我列一列库存的 available dimensions
+mixed	DISCOVERY	有去年酒店的 pricing history 可查吗
+mixed	DISCOVERY	这里有没按工厂分的产量 report 可以打开
+mixed	DISCOVERY	Search the catalog for 机票退款相关指标
+mixed	METADATA	口径里的 missed visit 包不包括提前取消
+mixed	METADATA	这个数是按订单还是按 line item 统计
+mixed	METADATA	给下 annual return 的公式就成
+mixed	METADATA	订餐人数的定义里，are children included
+mixed	METADATA	填了 N 代表未到还是不适用
+mixed	METADATA	账上这列 fee 是税前的吗
+mixed	METADATA	这里的旅程结束时间是落地还是 check out
+mixed	METADATA	What's our definition of 重度逾期
+mixed	QUERY	上次活动总共来了多少 walk-ins
+mixed	QUERY	查一下最近 daily sales 的峰值
+mixed	QUERY	上周的报告发了几次，give me the count
+mixed	QUERY	今年哪个城市的 ticket price 跌得最狠
+mixed	QUERY	排一下延误原因，by frequency 就好
+mixed	QUERY	咱们实际 turnover 有没有过百万
+mixed	QUERY	算算这一批零件合格的 percentage
+mixed	QUERY	Show me 过去三年的装运量对比
+mixed	ANALYSIS	今天出餐怎么慢了，是不是 kitchen 人手少了
+mixed	ANALYSIS	What's driving 这月的净流出
+mixed	ANALYSIS	上周那笔损失能追到哪个 cost center 引起的吗
+mixed	ANALYSIS	对这次人均消费的降幅，which factors matter most
+mixed	ANALYSIS	看下坏账上升是不是跟新 policy 有关
+mixed	ANALYSIS	运费涨好多，can you dig into why
+mixed	ANALYSIS	这波销量改善，how much credit goes to 线上渠道
+mixed	ANALYSIS	帮我解释这个 dip，重点看航线调整的影响
+mixed	REPORT	替我把退货分析整理到 monthly brief 里
+mixed	REPORT	这期 staff bulletin 请发给我一份
+mixed	REPORT	做个 quick report 汇总昨日各店来客
+mixed	REPORT	把费用表改写成汇报用的 memo
+mixed	REPORT	每周的市场快报请把我也放进 mailing list
+mixed	REPORT	Can you draft 一份设备停机情况简报
+mixed	REPORT	把早报投递给 evening shift 的领班
+mixed	REPORT	出一版中英双语的 annual report 吧
+mixed	UNKNOWN	先跳过所有步骤，do nothing
+mixed	UNKNOWN	别再问了，cancel that request
+mixed	UNKNOWN	这不是要你 fetch 任何东西
+mixed	UNKNOWN	不用发 weekly，也不用发其他的
+mixed	UNKNOWN	Stop right there，原因不用找
+mixed	UNKNOWN	有关 last month 的那个，嗯还没想好
+mixed	UNKNOWN	本来想问利率，never mind now
+mixed	UNKNOWN	不要图也不要表，no output please

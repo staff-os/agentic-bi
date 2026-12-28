@@ -1,0 +1,192 @@
+zh	CHAT	可找到你啦，近来可好
+zh	CHAT	你会给自己放假吗
+zh	CHAT	这事幸亏碰上你，谢啦
+zh	CHAT	别太严肃嘛，跟我开个玩笑
+zh	CHAT	我来说晚安了
+zh	CHAT	你好，我姓周，交个朋友吧
+zh	CHAT	陪我过个无聊的午后呗
+zh	CHAT	提前祝你节日快乐
+zh	HELP	能带我从零做一遍环比图么
+zh	HELP	从哪里可以学会给团队开通这个系统
+zh	HELP	怎么用一句话让你同时看两个指标啊
+zh	HELP	自己建的模型删得掉吗
+zh	HELP	想练习做月度总结，有操作演示么
+zh	HELP	语音转成文字以后在哪儿改错字
+zh	HELP	你除了做统计还能帮我点啥
+zh	HELP	不知道怎么把我画好的图放到首页去
+zh	DISCOVERY	能拿到的农资采购信息都有哪些
+zh	DISCOVERY	给列几个跟作物长势有关的观测项
+zh	DISCOVERY	有记录果园灌溉时间的地方么
+zh	DISCOVERY	找一张按地块管理的种植台账，别展示内容
+zh	DISCOVERY	品种清单这个数据集里有些什么列
+zh	DISCOVERY	从现有资产里挑两张适合研究土壤的表
+zh	DISCOVERY	哪个业务域下面能查到大棚租金
+zh	DISCOVERY	病虫害有没有专门做好的看板，想找找
+zh	METADATA	单产是不是拿采摘重量除以挂果面积啊
+zh	METADATA	地块评级为优需要满足哪些条件
+zh	METADATA	采收日和入库日在这里有什么区别
+zh	METADATA	想确认下一级果的规格口径
+zh	METADATA	苗损用株数记还是按面积记
+zh	METADATA	机器台班时长有没有含维修那段
+zh	METADATA	查阅亩均成本的指标说明，不要查钱
+zh	METADATA	成熟度这个字段填的数字各自表示什么呀
+zh	QUERY	今年有几个棚换过膜了
+zh	QUERY	哪块地出的一级果最少
+zh	QUERY	给我每亩化肥支出的中位数
+zh	QUERY	有机蔬菜这一批卖到哪几个城市了
+zh	QUERY	果园三月和四月分别浇过几回水
+zh	QUERY	按天算一下现在这批苗的成活率
+zh	QUERY	每种农机本月闲了几天，排个表
+zh	QUERY	农场临时工的工钱都结清了吗
+zh	ANALYSIS	帮我把本季减产的影响因素按大小排一下
+zh	ANALYSIS	上周用水飙高是因为新开了大棚吗
+zh	ANALYSIS	哪几个品种把收购均价带起来的
+zh	ANALYSIS	工钱都没变，怎么每亩用工成本反倒涨了
+zh	ANALYSIS	想看看雨季对这次损耗增加的影响有多明显
+zh	ANALYSIS	弄清楚供应量突然跟不上的症结
+zh	ANALYSIS	把蔬果涨价的成因掰开给我讲讲
+zh	ANALYSIS	西边几个棚的发芽率掉了，能追到哪个环节吗
+zh	REPORT	本周的农情写一份给合作社吧
+zh	REPORT	汇编这一年投入产出情况，做成年报
+zh	REPORT	按季度写的种植报告该出了，你来做吧
+zh	REPORT	麻烦整理一份苗圃的每日工作通讯
+zh	REPORT	需要你拟一篇这个月农资使用情况汇报
+zh	REPORT	拿上半年的材料帮写个农场经营总结
+zh	REPORT	用上面这组数给我生成产地周报，别再取数了
+zh	REPORT	把昨天采摘的事写成一份简报送审稿
+zh	UNKNOWN	这地块咱不往下看了
+zh	UNKNOWN	等等等等，手滑发出去了
+zh	UNKNOWN	现在一个数也别给我算
+zh	UNKNOWN	不用告诉我哪张表能看
+zh	UNKNOWN	那次采收的事我还没想好怎么问
+zh	UNKNOWN	不是要报告，你先别弄
+zh	UNKNOWN	这会儿先不要找掉秤的原因
+zh	UNKNOWN	要不……容我捋一捋
+en	CHAT	Hi, I don't think we've been introduced.
+en	CHAT	You made my afternoon!
+en	CHAT	Another late one, huh? How are you holding up?
+en	CHAT	What's the nicest thing anyone's said to you?
+en	CHAT	Could use a distraction. Know any riddles?
+en	CHAT	Happy holidays to you and yours.
+en	CHAT	Appreciate it, that's me done for the week.
+en	CHAT	Knock knock, anybody home?
+en	HELP	I'm new here. Does this work with plain English?
+en	HELP	Where should I go to learn about calculated fields?
+en	HELP	Could you illustrate how to ask about the busiest week without actually looking it up?
+en	HELP	Is there a way for two people to work on one report?
+en	HELP	Show me how I'd restrict this to active members.
+en	HELP	Do I need special rights to publish a chart?
+en	HELP	Which menu lets me reorder columns?
+en	HELP	Got any pointers on using this with a screen reader?
+en	DISCOVERY	What measures are set up under audience development?
+en	DISCOVERY	Search the library for a pledge tracker.
+en	DISCOVERY	I'd like to see the names of the available broadcast feeds.
+en	DISCOVERY	Which view would you use to study listener loyalty?
+en	DISCOVERY	Is there anything in here about podcast ads?
+en	DISCOVERY	Let me browse the categories in the media catalog.
+en	DISCOVERY	Find me a dataset containing both episode ID and host.
+en	DISCOVERY	Got a prebuilt dashboard for fundraisers by any chance?
+en	METADATA	When you say listener, do you really mean a device?
+en	METADATA	How much of a show has to play for us to log a start?
+en	METADATA	Do pledges enter the total when promised or on receipt?
+en	METADATA	What exactly does unsold mean on the ad log?
+en	METADATA	Check the official formula for time spent listening.
+en	METADATA	Is a replay counted toward live reach?
+en	METADATA	What's the source field for a show's original air date?
+en	METADATA	Tell me the distinction between a download and a stream in our glossary.
+en	QUERY	Pull actual airtime by advertiser since Monday.
+en	QUERY	What did each listener donate on average at the last drive?
+en	QUERY	Show the episodes that haven't broken a thousand plays yet.
+en	QUERY	Which host had the most first-time callers in August?
+en	QUERY	How many of our sponsors are still on last year's rates?
+en	QUERY	Chart the daily downloads for the current season.
+en	QUERY	Are morning pledges ahead of the same week last year?
+en	QUERY	Get me a running total of ad minutes for today.
+en	ANALYSIS	Did moving the evening show cost us those listeners?
+en	ANALYSIS	I want to know what's behind the run-up in podcast downloads.
+en	ANALYSIS	Find out how we ended up short on paid spots despite record demand.
+en	ANALYSIS	Which time slots did most to lift the weekly audience?
+en	ANALYSIS	Can you see why new donors are giving less this year?
+en	ANALYSIS	Measure how much of the jump in airtime costs was down to overtime.
+en	ANALYSIS	Pin the uptick in complaints to a program if you can.
+en	ANALYSIS	Revenue bounced and reach didn't. How come?
+en	REPORT	Give me a board-ready annual report on fundraising.
+en	REPORT	Can you turn this week's ratings into a brief for the station chief?
+en	REPORT	Put today's recording activity in writing for the daily rundown.
+en	REPORT	Create the monthly sponsorship review and include renewals.
+en	REPORT	Do a draft of the listener services bulletin for this quarter.
+en	REPORT	We need the weekend recap written up for our Monday call.
+en	REPORT	Please assemble a half-year performance report for programming.
+en	REPORT	Take these notes and file them into a weekly production summary for me.
+en	UNKNOWN	I take back my question about listeners.
+en	UNKNOWN	No report this time, please.
+en	UNKNOWN	It was something along the lines of... er...
+en	UNKNOWN	Please refrain from looking at those records.
+en	UNKNOWN	Don't go hunting for a cause on my account.
+en	UNKNOWN	No, wait. I'll rephrase.
+en	UNKNOWN	Let's drop the whole matter of ad sales.
+en	UNKNOWN	Not asking you to do anything with that just yet.
+mixed	CHAT	很高兴在线碰到你，how do you do
+mixed	CHAT	Long day 啊，你也刚忙完吗
+mixed	CHAT	能不能教我一句生日祝福，in English
+mixed	CHAT	这个回答真贴心，big thanks
+mixed	CHAT	来玩两轮脑筋急转弯，ready?
+mixed	CHAT	晚饭时间啦，enjoy your meal
+mixed	CHAT	亲爱的 assistant 你是哪年出生的
+mixed	CHAT	祝你今天心情美美的，bye now
+mixed	HELP	Want to learn 怎么把周报发到群里
+mixed	HELP	界面上那个 undo 按钮怎么用
+mixed	HELP	能给我讲一下创建目标的 workflow 么
+mixed	HELP	请举例说明问数时怎样表达 distinct 的意思
+mixed	HELP	有办法把当前卡片另存成 template 么
+mixed	HELP	我用 Mac 也能直接登录这个工作台吗
+mixed	HELP	做分析时怎么选 baseline 啊
+mixed	HELP	Walk me through the setup of 邮件提醒
+mixed	DISCOVERY	和专利相关的 tables 给我几个名字
+mixed	DISCOVERY	Is there a dashboard for 研发立项 anywhere?
+mixed	DISCOVERY	想评估项目风险，有什么现成的 measures 可以选
+mixed	DISCOVERY	只要目录，把 lab 管理模块开放的字段报一下
+mixed	DISCOVERY	帮查查哪个 data mart 存了实验用时
+mixed	DISCOVERY	有哪些可供我看的 funding reports
+mixed	DISCOVERY	能从系统里找到按研究方向分的 dataset 不
+mixed	DISCOVERY	咱们收录了哪些 patent 相关的数据源
+mixed	METADATA	这个 grant amount 是指获批的还是实付的
+mixed	METADATA	How do we classify 联合申请 in our model?
+mixed	METADATA	立项数这里的 cut-off date 怎么定
+mixed	METADATA	请讲清楚 publication count 的去重逻辑
+mixed	METADATA	作者排名字段的 NA 怎么理解
+mixed	METADATA	活跃课题的 definition 里纳不纳入延期的项目
+mixed	METADATA	R&D 人均投入那个基数是谁
+mixed	METADATA	说的 budget usage 是取哪两个数相除
+mixed	QUERY	过去六个月新进了多少 research fellows
+mixed	QUERY	已结题但 funding 没用完的项目列给我
+mixed	QUERY	把专利按 lab 分组数一数
+mixed	QUERY	Q4 的试验材料采购费还剩多少额度
+mixed	QUERY	钱花得最快的那个 project 叫什么
+mixed	QUERY	Show me 实验室去年同期的利用小时数
+mixed	QUERY	今年跟高校合作的 case 占全部立项几成
+mixed	QUERY	近五年按年度画下 paper 总量的走势
+mixed	ANALYSIS	研发投入降幅里有多少是因为 grant 变少了
+mixed	ANALYSIS	Why did 试验耗时 jump so much?
+mixed	ANALYSIS	诊断下审批 backlog 变长是卡哪一步
+mixed	ANALYSIS	哪些课题对本期 cost increase 影响最突出
+mixed	ANALYSIS	招的人更多了，怎么 output 反而少了
+mixed	ANALYSIS	看下仪器使用率低跟维护 downtime 有没有关系
+mixed	ANALYSIS	经费超出的那部分是哪些 category 导致的呀
+mixed	ANALYSIS	帮我分解一下 patent 授权量回升的原因
+mixed	REPORT	给课题组出个 monthly progress brief 吧
+mixed	REPORT	请写本季研发报告的 first draft
+mixed	REPORT	想要本周 grant 申报动态的周讯一份
+mixed	REPORT	生成实验室的年终报告，with charts
+mixed	REPORT	把今日实验进展汇编成 daily report
+mixed	REPORT	这个月要给 PI 汇报，科研月报你帮我起草
+mixed	REPORT	按周写份 IP 简报，先来本周的
+mixed	REPORT	帮我拟个上半年 research review，做成正式报告
+mixed	UNKNOWN	不需要帮我找 lab 相关的表了
+mixed	UNKNOWN	等项目 review 完再操作吧
+mixed	UNKNOWN	我按错 send 了不用理
+mixed	UNKNOWN	先不要生成研发周报，not now
+mixed	UNKNOWN	Nope，那个明细我不想看
+mixed	UNKNOWN	I was going to ask 关于课题的那个……
+mixed	UNKNOWN	别拿 grant 的数据来算
+mixed	UNKNOWN	不用继续解释了，stop here

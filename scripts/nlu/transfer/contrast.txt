@@ -1,0 +1,106 @@
+# 每行是一组相同业务话题下的不同意图。两种语言独立构造。只在训练时替换方括号中的业务主体。
+zh QUERY 不用找问题根源，这几周[数]下滑了多少，给出绝对值和百分比
+zh ANALYSIS 我知道[数]少了多少，帮我查清楚是哪些因素造成的
+zh DISCOVERY 有没有现成的数据可以用来研究[数]变化，能用的资料列一下
+zh METADATA [数]的统计边界包括了重开和冲正的吗
+zh HELP 我想自己做一个看[数]的页面，能给个操作指引么
+zh REPORT 晚点要汇报，帮我把[数]的变化起草成一页纸
+zh UNKNOWN 关于[数]的事先放一下，等财务那边确认再说
+zh QUERY 按系统录入的异常原因分组，各组[数]加起来是多少
+zh ANALYSIS 暂时不写简报，单独分析[数]这次异常的由来
+zh DISCOVERY 有[数]的跟踪记录吗，我想看看能选哪些字段
+zh METADATA [数]是按业务发生日算，还是按信息录入时间算
+zh HELP 我能不能设置一个自动推送[数]的任务，设置入口在哪
+zh REPORT 每周一早上自动发一份上周的[数]简报
+zh UNKNOWN [数]的自动推送请求作废，不用查也不用做
+zh QUERY 把[数]按上月对本月的变化率排个序
+zh ANALYSIS 明明订单多了，[数]却在减少，这是怎么回事
+zh DISCOVERY 目前可以查哪些和[数]有关的业务主题，不用拿实际数据
+zh METADATA [数]在月报里的定义和日报里的相比差在哪
+zh HELP 要分地区展示[数]应该怎么提问，给几个例子就好
+zh REPORT [数]的地区差距和原因都写进这期经营周报，发给负责人
+zh UNKNOWN 等一下，刚刚说要办的[数]那件事还没说清
+zh QUERY 不看合计，直接列[数]排在末三位的站点和实际数字
+zh ANALYSIS [数]表现最差的片区被什么拖累了，尝试解释一下
+zh DISCOVERY 有没有[数]专题的现成报表可以打开，先给我个清单
+zh METADATA 我们系统中[数]那列的来源字段和口径版本是什么
+zh HELP 想在刚才那个图上加[数]，应该怎么弄
+zh REPORT 不是找现有文档，请新写一份[数]专题回顾，分章节
+zh UNKNOWN 那份[数]报告还是先不要生成，等我进一步指示
+zh QUERY 哪几个负责人[数]连着三个星期没达到目标，把值也带上
+zh ANALYSIS 这次[数]没达标，从哪个环节开始出了问题
+zh DISCOVERY 请推荐和[数]搭配着看的指标，告诉我叫什么就行
+zh METADATA [数]为何采用这个去重规则，解释规则本身
+zh HELP 我知道[数]怎么算，想学怎么在这里保存为常用问句
+zh REPORT 按月度模板出一期[数]动态，写明同比及环比
+zh UNKNOWN [数]这个，算了先别动，我待会儿补全
+zh QUERY 我不是要步骤，帮我把昨天的[数]按分公司汇总
+zh ANALYSIS [数]反弹背后是短期活动还是自然增长，能否做个判断
+zh DISCOVERY 你这边覆盖[数]吗，能不能帮我找一张能用的表
+zh METADATA 不用看本期数字，举个算例讲清楚[数]是怎么算出来的
+zh HELP 如果要分析[数]下降的原因，我该怎样组织问题
+zh REPORT 请把[数]环比异常的分析写成一封情况通报
+zh UNKNOWN 先停，[数]是我随口说的，没有要查
+en QUERY Don't interpret the movement in [数]. Give the exact difference by branch.
+en ANALYSIS Save the raw numbers. What drove the divergence in [数] between branches?
+en DISCOVERY I'm looking for an existing dashboard that covers [数]. What can I open?
+en METADATA Could you clarify what the [数] label encompasses in the monthly review?
+en HELP I would like to learn to put [数] on a chart. Where should I begin?
+en REPORT Draft a one-pager on [数] for tomorrow's standup, with charts.
+en UNKNOWN Put every request concerning [数] on hold until I get back to you.
+en QUERY How many units had a negative change in [数]? No root cause analysis.
+en ANALYSIS Can you trace the deterioration in [数] to a particular operating unit?
+en DISCOVERY Is there anything in our catalog I can use to track [数]?
+en METADATA When the system says [数], are reversed transactions part of the count?
+en HELP Is there a way for me to subscribe to a monthly [数] update here?
+en REPORT Set up a recurring Friday briefing on [数] and send it to the leads.
+en UNKNOWN Actually forget the briefing on [数], leave it alone for now.
+en QUERY Rank sites by the change in [数] and list the bottom four.
+en ANALYSIS Which underlying factor best explains the recent variation in [数]?
+en DISCOVERY Point me to a source that has [数], without reading any records.
+en METADATA Which field and date rule does [数] rely on when the report is compiled?
+en HELP Show me an example of how to ask for [数] grouped by territory.
+en REPORT Turn our [数] findings into an executive memo, including causes and recommendations.
+en UNKNOWN About [数], I was going to... actually, let me think.
+en QUERY Group [数] by recorded failure reason and provide totals only.
+en ANALYSIS I can see the totals. Help me make sense of the unexpected dip in [数].
+en DISCOVERY Name the dimensions that I could choose for a breakdown of [数].
+en METADATA Does [数] use a sum or is it a distinct count? Please describe the calculation.
+en HELP How would I arrange a drill-down on [数] in the interface?
+en REPORT Write up this quarter's [数] in the usual board pack format.
+en UNKNOWN Don't go ahead with the [数] lookup. No other action required.
+en QUERY Pull the values of [数] for the last full calendar month, not the current one.
+en ANALYSIS Investigate whether the new opening times explain the spike in [数].
+en DISCOVERY Which indicators could complement [数] when evaluating performance?
+en METADATA In what sense is [数] different from the corresponding figure on the legacy dashboard?
+en HELP Could you give me a tutorial on creating an [数] alert?
+en REPORT I need a written summary of [数] sent out as a digest before lunch.
+en UNKNOWN I'm not ready for you to do anything about [数].
+mixed QUERY [数] 这次 delta 是多少，不要做原因分析
+mixed ANALYSIS [数] 的落差和运营策略有关系吗，please investigate
+mixed DISCOVERY 想追踪[数]，which data assets can I access
+mixed METADATA [数] 目前按哪个 date field 归属，想对口径
+mixed HELP How would I 在这里调整[数]的筛选格式
+mixed REPORT 把本期[数]和趋势写成 management update
+mixed UNKNOWN Stop there，[数] 的事先别做
+mixed QUERY Give me 每个小组的[数]排名，按增长幅度
+mixed ANALYSIS [数] 哪个 component 拖累最大，帮忙归因
+mixed DISCOVERY 我不需要具体数字，list existing dashboards for [数]
+mixed METADATA What qualifies as [数]，哪些记录不进分母
+mixed HELP 我想学怎么自己查[数]，any examples?
+mixed REPORT Prepare a memo 给总经理说明本期[数]及变化
+mixed UNKNOWN 关于[数]的 action 先全部取消
+mixed QUERY 按系统里的 reason 字段算一下各组[数]
+mixed ANALYSIS I know the numbers，解释[数]不正常的原因
+mixed DISCOVERY 找一张能查[数]的明细表，just the table names
+mixed METADATA 别给数据，explain the rule for [数]
+mixed HELP 在这个 app 里怎么做[数]日报，先说怎么操作
+mixed REPORT 给[数]做一份 weekly recap，不用讲怎么做
+mixed UNKNOWN No data, no report，[数]下次再说
+mixed QUERY Which teams 的[数]达标了，直接列明细
+mixed ANALYSIS What's driving [数] 这两个月的反常表现
+mixed DISCOVERY 有关于[数]的 public metrics 可以推荐吗
+mixed METADATA [数] 是累计的还是 at period end 的值
+mixed HELP 保存这次[数]分析的 shortcut 在哪里
+mixed REPORT 把[数]变动的原因也放进汇报，send me a PDF
+mixed UNKNOWN I didn't ask you to run [数]，先等我确认

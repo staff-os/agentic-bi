@@ -21,6 +21,7 @@ import io.staffos.agent.plan.PlanExecutor;
 import io.staffos.agent.plan.Planner;
 import io.staffos.agent.plan.TaskGraph;
 import io.staffos.agent.route.Intent;
+import io.staffos.agent.route.IntentPilot;
 import io.staffos.agent.route.IntentRouter;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
@@ -105,6 +106,11 @@ public final class AgentService {
     }
 
     private volatile GoalResponder goals = (session, text, who, keys, store) -> false;
+    private volatile @Nullable IntentPilot pilot;
+
+    public void useIntentPilot(IntentPilot intentPilot) {
+        this.pilot = intentPilot;
+    }
 
     public void goals(GoalResponder handler) {
         this.goals = handler;
@@ -270,17 +276,10 @@ public final class AgentService {
             }
             String text = replay.text();
             choice = replay.choice();
-            if (!preview
-                    && choice == null
-                    && goals.answer(sessionId, text, scope, how.datasets(), events)) {
+            var result = dialogue.dispatch(user, text, scope, how, preview, goals, answers, pilot);
+            if (result == null) {
                 return;
             }
-            if (!preview
-                    && new ProjectionTurn(events, queries, semantics, answers)
-                            .handle(user, text, scope, how)) {
-                return;
-            }
-            var result = dialogue.handle(sessionId, text, scope, how);
             if (result.intent() == Intent.QUERY) {
                 answer(
                         user,
