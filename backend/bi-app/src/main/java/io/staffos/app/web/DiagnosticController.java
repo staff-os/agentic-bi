@@ -27,7 +27,7 @@ public class DiagnosticController {
         this.diagnostics = diagnostics;
     }
 
-    @Audited("diagnostics.read")
+    @Audited(value = "diagnostics.read", async = true)
     @GetMapping("/{id}")
     public Diagnostics.DiagnosticSummary operation(@PathVariable java.util.UUID id) {
         return diagnostics.read(CurrentScope.get(), id.toString());

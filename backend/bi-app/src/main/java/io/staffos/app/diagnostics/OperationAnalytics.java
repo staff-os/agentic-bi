@@ -285,47 +285,206 @@ public final class OperationAnalytics {
         return Math.toIntExact(rows.stream().filter(predicate).count());
     }
 
+    private static final class CountsAccumulator {
+        private int accepted;
+        private int dispatchFailures;
+        private int due;
+        private int onTime;
+        private int stopped;
+        private int pending;
+        private int failed;
+        private int late;
+        private int saved;
+        private int rendered;
+        private int displayFailed;
+        private int unknown;
+        private int recovery;
+        private int direct;
+        private int questions;
+        private int clarified;
+        private int edited;
+        private int blocked;
+        private int fallback;
+        private int negative;
+        private int eligible;
+        private int reviewed;
+        private int wrong;
+        private int insufficient;
+        private int affected;
+        private int open;
+        private int unlinked;
+        private int missingProjection;
+        private int missingTerminal;
+        private int legacy;
+        private final long[] durations;
+        private int timed;
+
+        private CountsAccumulator(int size) {
+            this.durations = new long[size];
+        }
+
+        private void add(Sample x) {
+            addLifecycle(x);
+            addDelivery(x);
+            addQuality(x);
+            addIntegrity(x);
+        }
+
+        private void addLifecycle(Sample x) {
+            boolean isDue = x.due();
+            boolean isLate = x.late();
+            boolean isRunning = "RUNNING".equals(x.s.status());
+            if (x.accepted()) {
+                accepted++;
+            } else if (x.failed()) {
+                dispatchFailures++;
+            }
+            if (x.counted()) {
+                due++;
+                if (x.complete() && !isLate) {
+                    onTime++;
+                }
+            }
+            if (x.stopped()) {
+                stopped++;
+            }
+            if (isRunning && !isDue) {
+                pending++;
+            }
+            if (x.failed()) {
+                failed++;
+            }
+            if (isLate) {
+                late++;
+            }
+        }
+
+        private void addDelivery(Sample x) {
+            if (x.saved) {
+                saved++;
+            }
+            if (x.level == 4) {
+                rendered++;
+                if (x.recovered) {
+                    recovery++;
+                }
+                if (x.renderMs != null) {
+                    durations[timed++] = x.renderMs;
+                }
+            } else if (x.level == 3) {
+                displayFailed++;
+            }
+            if (x.unknown()) {
+                unknown++;
+            }
+        }
+
+        private void addQuality(Sample x) {
+            if (x.query()) {
+                questions++;
+                if (x.successful()) {
+                    direct++;
+                }
+            }
+            if (x.clarification()) {
+                clarified++;
+            }
+            if (x.edited()) {
+                edited++;
+            }
+            if (x.blocked()) {
+                blocked++;
+            }
+            if (x.s.fallback()) {
+                fallback++;
+            }
+            if (x.negative) {
+                negative++;
+            }
+            if (x.eligible()) {
+                eligible++;
+            }
+        }
+
+        private void addIntegrity(Sample x) {
+            if (x.reviewed()) {
+                reviewed++;
+            }
+            if (x.wrong()) {
+                wrong++;
+            }
+            if ("INSUFFICIENT".equals(x.review.decision())) {
+                insufficient++;
+            }
+            if (x.affected()) {
+                affected++;
+                if (x.open()) {
+                    open++;
+                }
+            }
+            if (x.choice() && x.parent() == null) {
+                unlinked++;
+            }
+            if (!x.persisted) {
+                missingProjection++;
+            }
+            if (x.due() && !x.saved && "RUNNING".equals(x.s.status())) {
+                missingTerminal++;
+            }
+            if (x.s.facts() == null) {
+                legacy++;
+            }
+        }
+
+        private OperationCounts build(int total) {
+            Long p95Ms = null;
+            if (timed > 0) {
+                java.util.Arrays.sort(durations, 0, timed);
+                p95Ms = durations[(timed * 95 - 1) / 100];
+            }
+            return new OperationCounts(
+                    total,
+                    accepted,
+                    dispatchFailures,
+                    due,
+                    onTime,
+                    stopped,
+                    pending,
+                    failed,
+                    late,
+                    saved,
+                    rendered,
+                    displayFailed,
+                    unknown,
+                    recovery,
+                    timed,
+                    p95Ms,
+                    direct,
+                    questions,
+                    clarified,
+                    edited,
+                    blocked,
+                    fallback,
+                    negative,
+                    eligible,
+                    reviewed,
+                    wrong,
+                    insufficient,
+                    affected,
+                    open,
+                    unlinked,
+                    missingProjection,
+                    missingTerminal,
+                    legacy);
+        }
+    }
+
     static OperationCounts counts(List<Sample> rows) {
-        var duration =
-                rows.stream()
-                        .filter(x -> x.level == 4 && x.renderMs != null)
-                        .mapToLong(x -> x.renderMs)
-                        .sorted()
-                        .toArray();
-        return new OperationCounts(
-                rows.size(),
-                count(rows, Sample::accepted),
-                count(rows, x -> !x.accepted() && x.failed()),
-                count(rows, Sample::counted),
-                count(rows, x -> x.counted() && x.complete() && !x.late()),
-                count(rows, Sample::stopped),
-                count(rows, x -> "RUNNING".equals(x.s.status()) && !x.due()),
-                count(rows, Sample::failed),
-                count(rows, Sample::late),
-                count(rows, Sample::saved),
-                count(rows, x -> x.level == 4),
-                count(rows, x -> x.level == 3),
-                count(rows, Sample::unknown),
-                count(rows, x -> x.level == 4 && x.recovered),
-                duration.length,
-                duration.length == 0 ? null : duration[(duration.length * 95 - 1) / 100],
-                count(rows, x -> x.query() && x.successful()),
-                count(rows, Sample::query),
-                count(rows, Sample::clarification),
-                count(rows, Sample::edited),
-                count(rows, Sample::blocked),
-                count(rows, x -> x.s.fallback()),
-                count(rows, Sample::negative),
-                count(rows, Sample::eligible),
-                count(rows, Sample::reviewed),
-                count(rows, Sample::wrong),
-                count(rows, x -> x.review.decision().equals("INSUFFICIENT")),
-                count(rows, Sample::affected),
-                count(rows, Sample::open),
-                count(rows, x -> x.choice() && x.parent() == null),
-                count(rows, x -> !x.persisted),
-                count(rows, x -> x.due() && !x.saved && "RUNNING".equals(x.s.status())),
-                count(rows, x -> x.s.facts() == null));
+        var acc = new CountsAccumulator(rows.size());
+        for (var x : rows) {
+            acc.add(x);
+        }
+        return acc.build(rows.size());
     }
 
     public record OperationTrend(
@@ -422,24 +581,38 @@ public final class OperationAnalytics {
                 oldest.isAfter(from.minus(Duration.ofHours(hours))) || limited || invalid > 0
                         ? null
                         : counts(all.stream().filter(x -> x.s.startedAt().isBefore(from)).toList());
-        List<OperationTrend> trend = new ArrayList<>();
         int width = hours / 24;
+        long bucketMs = Duration.ofHours(width).toMillis();
+        long fromMs = from.toEpochMilli();
+        int[] bucketTotal = new int[24];
+        int[] bucketAffected = new int[24];
+        int[] bucketRendered = new int[24];
+        int[] bucketClarified = new int[24];
+        for (var x : rows) {
+            long offset = x.s.startedAt().toEpochMilli() - fromMs;
+            int idx = (int) (offset / bucketMs);
+            if (idx >= 0 && idx < 24) {
+                bucketTotal[idx]++;
+                if (x.affected()) {
+                    bucketAffected[idx]++;
+                }
+                if (x.level == 4) {
+                    bucketRendered[idx]++;
+                }
+                if (x.clarification()) {
+                    bucketClarified[idx]++;
+                }
+            }
+        }
+        List<OperationTrend> trend = new ArrayList<>(24);
         for (int i = 0; i < 24; i++) {
-            Instant start = from.plus(Duration.ofHours((long) i * width));
-            var bucket =
-                    rows.stream()
-                            .filter(x ->
-                                    !x.s.startedAt().isBefore(start)
-                                            && x.s.startedAt()
-                                                    .isBefore(start.plus(Duration.ofHours(width))))
-                            .toList();
             trend.add(
                     new OperationTrend(
-                            start,
-                            bucket.size(),
-                            count(bucket, Sample::affected),
-                            count(bucket, x -> x.level == 4),
-                            count(bucket, Sample::clarification)));
+                            from.plus(Duration.ofHours((long) i * width)),
+                            bucketTotal[i],
+                            bucketAffected[i],
+                            bucketRendered[i],
+                            bucketClarified[i]));
         }
         var analysis = rows.stream().filter(Sample::analysis).toList();
         List<OperationSegment> routes =

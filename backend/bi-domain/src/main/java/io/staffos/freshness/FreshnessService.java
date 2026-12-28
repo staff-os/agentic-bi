@@ -119,9 +119,18 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
 
     /** The published datasets a tenant may know, by name. */
     public List<DatasetFreshness> list(String tenant) {
+        var states = new java.util.HashMap<String, FreshnessState>();
+        for (var s : store.states()) {
+            states.put(s.dataset(), s);
+        }
         return semantics.forTenant(tenant).datasets().stream()
                 .sorted(Comparator.comparing(Dataset::name))
-                .map(this::view)
+                .map(ds ->
+                        view(
+                                ds,
+                                states.getOrDefault(
+                                        ds.key(),
+                                        FreshnessState.initial(ds.key(), ds.dataSource()))))
                 .toList();
     }
 
@@ -306,7 +315,10 @@ public final class FreshnessService implements FreshnessLookup, DataVersions {
     }
 
     private DatasetFreshness view(Dataset ds) {
-        FreshnessState s = state(ds);
+        return view(ds, state(ds));
+    }
+
+    private DatasetFreshness view(Dataset ds, FreshnessState s) {
         boolean probeable = FreshnessProbe.probeable(ds);
         Optional<FreshnessRule> rule = FreshnessProbe.rule(ds);
         LocalDate expected = rule.map(r -> r.expected(now())).orElse(null);

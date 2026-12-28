@@ -80,6 +80,50 @@ public final class QualityAssessment implements QualityLookup {
         this.zone = zone;
     }
 
+    /** 批量评估同一数据源下的多个数据集，复用一次质量证据查询避免 N+1。 */
+    public Map<String, QueryQuality> assessEach(Scope scope, List<Target> targets, String version) {
+        if (targets.isEmpty()) {
+            return Map.of();
+        }
+        List<String> keys = targets.stream().map(Target::dataset).toList();
+        Instant now = clock.instant();
+        String source = targets.getFirst().source();
+        List<Evidence> runs = history.read(scope.tenant(), keys, source, now.minus(RETENTION));
+        Map<String, List<Evidence>> all =
+                runs.stream().collect(Collectors.groupingBy(Evidence::dataset));
+        boolean changed =
+                !runs.isEmpty()
+                        && !version.equals(
+                                FreshnessService.versionToken(
+                                        runs.getFirst().sourceVersion(), now));
+        var result = new java.util.LinkedHashMap<String, QueryQuality>();
+        for (var target : targets) {
+            List<Evidence> dsRuns = all.getOrDefault(target.dataset(), List.of());
+            QueryQuality part = decide(target, dsRuns, changed);
+            if (!dsRuns.isEmpty()) {
+                var refs =
+                        dsRuns.stream()
+                                .filter(e ->
+                                        e.whole()
+                                                || e.day() == null
+                                                || includes(target.periods(), e.day()))
+                                .map(e ->
+                                        e.dataset()
+                                                + ":"
+                                                + e.ruleRev()
+                                                + ":"
+                                                + e.seq()
+                                                + ":"
+                                                + e.policy().rev())
+                                .sorted()
+                                .toList();
+                part = part.referenced(io.staffos.common.Hashing.sha256(refs.toString()));
+            }
+            result.put(target.dataset(), part);
+        }
+        return result;
+    }
+
     @Override
     public QueryQuality assess(Scope scope, List<Target> targets, String version) {
         if (targets.isEmpty()) {

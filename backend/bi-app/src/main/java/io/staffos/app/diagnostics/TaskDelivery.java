@@ -396,16 +396,25 @@ public class TaskDelivery {
                             """
                             SELECT o.schedule_id,o.channel,o.created_at,o.sent_at,o.state,o.attempts+o.prior_attempts,
                                 COALESCE(o.diagnostic_due,d.fired_at),o.diagnostic_manual
-                            FROM report_outbox o
+                            FROM (
+                                SELECT id FROM report_outbox WHERE created_at>=? AND created_at<=?
+                                UNION ALL
+                                SELECT id FROM report_outbox WHERE sent_at IS NULL AND state IN ('PENDING','RETRY','SENDING') AND created_at<?
+                            ) scoped
+                            JOIN report_outbox o ON o.id=scoped.id
                             LEFT JOIN report_document d ON d.plan_id=o.schedule_id AND d.id=o.report_id
                             LEFT JOIN report_plan p ON p.id=o.schedule_id AND p.diagnostic_tenant=?
                             LEFT JOIN monitor_item i ON i.id=o.schedule_id AND i.tenant=?
                             WHERE (p.id IS NOT NULL OR i.id IS NOT NULL)
                               AND (o.route_tenant IS NULL OR o.route_tenant=?)
-                              AND (o.created_at>=? OR (o.sent_at IS NULL AND o.state IN ('PENDING','RETRY','SENDING')))
-                              AND o.created_at<=?
                             """)
-                    .params(tenant, tenant, tenant, Timestamp.from(from), Timestamp.from(now))
+                    .params(
+                            Timestamp.from(from),
+                            Timestamp.from(now),
+                            Timestamp.from(from),
+                            tenant,
+                            tenant,
+                            tenant)
                     .query(r -> {
                         var relay =
                                 relays.computeIfAbsent(

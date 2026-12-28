@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { CAPABILITY, stateName, type AdmissionView } from '../../lib/automation'
+import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
 import {
   assessment,
   buildName,
@@ -328,8 +329,10 @@ export function ReleasePanel({ hours, revision }: { hours: number; revision: num
 }
 
 function Current({ hours }: { hours: number }) {
-  const [report, load] = useState<ReleaseReport>()
-  const [admission, set] = useState<AdmissionView>()
+  const cacheKey = `releases:${hours}`
+  const cached = getDiagnosticsCache<{ report: ReleaseReport; admission?: AdmissionView }>(cacheKey)
+  const [report, load] = useState<ReleaseReport | undefined>(cached?.report)
+  const [admission, set] = useState<AdmissionView | undefined>(cached?.admission)
   const [error, fail] = useState(false)
   useEffect(() => {
     const ac = new AbortController()
@@ -339,6 +342,7 @@ function Current({ hours }: { hours: number }) {
     ]).then(
       ([r, a]) => {
         if (!ac.signal.aborted) {
+          setDiagnosticsCache(cacheKey, { report: r, admission: a })
           load(r)
           set(a)
         }
@@ -348,7 +352,7 @@ function Current({ hours }: { hours: number }) {
       },
     )
     return () => ac.abort()
-  }, [hours])
+  }, [hours, cacheKey])
   if (error)
     return (
       <p role="alert" className="text-danger">

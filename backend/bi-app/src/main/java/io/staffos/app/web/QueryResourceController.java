@@ -22,7 +22,7 @@ public class QueryResourceController {
     }
 
     @GetMapping
-    @Audited("resources.read")
+    @Audited(value = "resources.read", async = true)
     public QueryResources.ResourceSnapshot queryResourceSnapshot() {
         return resources.read(CurrentScope.get());
     }

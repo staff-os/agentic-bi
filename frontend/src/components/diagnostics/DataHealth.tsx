@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { dataHealth, needsReview, qualityRange, type DataHealthReport } from '../../lib/dataHealth'
+import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
 import { ImpactPanel } from '../ImpactPanel'
 import { LineageButton } from '../LineageCenter'
 import { BiDialog } from '../ui'
@@ -311,20 +312,26 @@ function Boards({ report }: { report: DataHealthReport }) {
 }
 
 function HealthWindow({ hours }: { hours: number }) {
-  const [report, setReport] = useState<DataHealthReport>()
+  const cacheKey = `dataHealth:${hours}`
+  const [report, setReport] = useState<DataHealthReport | undefined>(() =>
+    getDiagnosticsCache<DataHealthReport>(cacheKey),
+  )
   const [error, setError] = useState(false)
   useEffect(() => {
     const abort = new AbortController()
     void dataHealth(hours, abort.signal).then(
       (data) => {
-        if (!abort.signal.aborted) setReport(data)
+        if (!abort.signal.aborted) {
+          setDiagnosticsCache(cacheKey, data)
+          setReport(data)
+        }
       },
       () => {
         if (!abort.signal.aborted) setError(true)
       },
     )
     return () => abort.abort()
-  }, [hours])
+  }, [hours, cacheKey])
   if (error)
     return (
       <p role="alert" className="text-sm text-danger">

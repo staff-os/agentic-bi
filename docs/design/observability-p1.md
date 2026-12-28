@@ -46,7 +46,7 @@
 
 ## 5. 升级与复验
 
-1. 使用配套的前后端构建。Flyway V59 至 V62 依次增加处置记录、模型计量及价目、数据健康记录、调度与发件关联。无需外部追踪服务。读取接口为 `/api/v1/diagnostics/` 下的 `overview`、`models`、`data-health`、`delivery`，均限定管理员与当前租户。查号仍走原有本人或管理员权限。
+1. 使用配套的前后端构建。Flyway V59 至 V62 依次增加处置记录、模型计量及价目、数据健康记录、调度与发件关联，V67 补充诊断聚合与发件箱查询复合索引。无需外部追踪服务。读取接口为 `/api/v1/diagnostics/` 下的 `overview`、`models`、`data-health`、`delivery`，均限定管理员与当前租户。查号仍走原有本人或管理员权限。
 2. 操作明细及关联模型流水默认保留 7 天，处理记录随诊断删除。看板和口径变更记录保留 7 天，任务批次保留 8 天。历史单价独立留存。调整窗口不会改写留存策略。隐藏新界面可沿用前端 `VITE_BI_DIAGNOSTICS=false`，回退应用保留增量表列。
 3. Prometheus 增加模型调用阶段失败和看板异常告警，默认阈值见[规则](../../deploy/observability/alerts.yml)。先观察真实流量再调整。未配置 Alertmanager 时不外发。
 4. 运行 OperationDeskTest、OperationAnalyticsTest、ModelOperationsApiTest、DataHealthApiTest、ReconciliationApiTest、TaskDeliveryTest、ReportPushApiTest 和 ApiContractTest。浏览器在 `e2e/` 运行 `npm run e2e -- --tags "@operation-desk or @diagnostics"`。模型和投递均使用回环替身。用独立 PostgreSQL 双实例并发提交同一修订号，核对仅一条成功、另一条冲突，删除会话后原记录不再可查。

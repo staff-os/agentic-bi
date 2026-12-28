@@ -10,6 +10,11 @@ import {
   coverage,
   transportFailures,
 } from '../../lib/modelOperations'
+import {
+  getDiagnosticsCache,
+  invalidateDiagnosticsCache,
+  setDiagnosticsCache,
+} from '../../lib/diagnosticsCache'
 import { Field } from '../Field'
 import { BiDialog } from '../ui'
 
@@ -301,20 +306,26 @@ function Report({ data, onReload }: { data: ModelOperationsReport; onReload: () 
 }
 
 function Load({ hours, onReload }: { hours: number; onReload: () => void }) {
-  const [data, setData] = useState<ModelOperationsReport>()
+  const cacheKey = `models:${hours}`
+  const [data, setData] = useState<ModelOperationsReport | undefined>(() =>
+    getDiagnosticsCache<ModelOperationsReport>(cacheKey),
+  )
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     const ctrl = new AbortController()
     void loadModelReport(hours, ctrl.signal).then(
       (report) => {
-        if (!ctrl.signal.aborted) setData(report)
+        if (!ctrl.signal.aborted) {
+          setDiagnosticsCache(cacheKey, report)
+          setData(report)
+        }
       },
       () => {
         if (!ctrl.signal.aborted) setFailed(true)
       },
     )
     return () => ctrl.abort()
-  }, [hours])
+  }, [hours, cacheKey])
   if (failed)
     return (
       <div role="alert" className="text-sm text-danger">
@@ -336,7 +347,10 @@ export function ModelOperations({ hours, revision }: { hours: number; revision: 
     <Load
       key={[hours, revision, saved].join('-')}
       hours={hours}
-      onReload={() => setSaved((n) => n + 1)}
+      onReload={() => {
+        invalidateDiagnosticsCache('models:')
+        setSaved((n) => n + 1)
+      }}
     />
   )
 }

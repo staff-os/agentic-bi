@@ -127,9 +127,58 @@ public class ModelBudget {
     public BudgetSummary current(Scope scope) {
         admin(scope);
         String tenant = scope.tenant();
-        var p = policy(tenant, false);
         String key = period(Instant.now());
-        var a = amounts(tenant, key);
+        var row =
+                db.sql(
+                                """
+                                SELECT b.revision,b.enabled,b.monthly_limit,b.warn_percent,b.input_limit,b.output_limit,b.allow_rules,
+                                       p.spent,p.reserved,p.in_flight,p.settled,p.unknown_count,p.blocked,p.last_block
+                                FROM model_budget b
+                                LEFT JOIN model_budget_period p ON p.tenant=b.tenant AND p.period_key=?
+                                WHERE b.tenant=?
+                                """)
+                        .params(key, tenant)
+                        .query((r, i) -> {
+                            var policy =
+                                    new BudgetPolicy(
+                                            r.getLong("revision"),
+                                            r.getBoolean("enabled"),
+                                            r.getBigDecimal("monthly_limit"),
+                                            r.getInt("warn_percent"),
+                                            r.getInt("input_limit"),
+                                            r.getInt("output_limit"),
+                                            r.getBoolean("allow_rules"));
+                            var spent = r.getBigDecimal("spent");
+                            var amounts =
+                                    spent == null
+                                            ? new Amounts(
+                                                    BigDecimal.ZERO,
+                                                    BigDecimal.ZERO,
+                                                    0,
+                                                    0,
+                                                    0,
+                                                    0,
+                                                    "")
+                                            : new Amounts(
+                                                    spent,
+                                                    r.getBigDecimal("reserved"),
+                                                    r.getLong("in_flight"),
+                                                    r.getLong("settled"),
+                                                    r.getLong("unknown_count"),
+                                                    r.getLong("blocked"),
+                                                    r.getString("last_block"));
+                            return new Object[] {policy, amounts};
+                        })
+                        .optional();
+        BudgetPolicy p;
+        Amounts a;
+        if (row.isPresent()) {
+            p = (BudgetPolicy) row.get()[0];
+            a = (Amounts) row.get()[1];
+        } else {
+            p = new BudgetPolicy(0L, false, new BigDecimal("100"), 80, 32768, 1024, false);
+            a = amounts(tenant, key);
+        }
         BigDecimal used = a.spent.add(a.reserved);
         BigDecimal remaining = p.monthlyLimit.subtract(used).max(BigDecimal.ZERO);
         String status = "NORMAL";

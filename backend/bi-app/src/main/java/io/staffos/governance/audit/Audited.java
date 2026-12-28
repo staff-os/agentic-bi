@@ -14,4 +14,7 @@ import java.lang.annotation.Target;
 public @interface Audited {
     /** Action name, e.g. {@code query.execute}. */
     String value();
+
+    /** When true, writes the audit record off the HTTP request thread (for read-only queries). */
+    boolean async() default false;
 }

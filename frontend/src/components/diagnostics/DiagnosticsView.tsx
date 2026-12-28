@@ -1,19 +1,17 @@
 import { Button } from '@heroui/react'
 import { RefreshCw, Search } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import { validId } from '../../lib/diagnostics'
+import { invalidateDiagnosticsCache } from '../../lib/diagnosticsCache'
 import { RecordView } from '../chat/Diagnostics'
 import { BiSelect, PageHeader, PageShell } from '../ui'
-import { OperationOverview } from './OperationOverview'
+import { CostBudget } from './CostBudget'
 import { DataHealth } from './DataHealth'
 import { ModelOperations } from './ModelOperations'
+import { OperationOverview } from './OperationOverview'
+import { ReleasePanel } from './ReleasePanel'
+import { ResourceFairness } from './ResourceFairness'
 import { TaskDelivery } from './TaskDelivery'
-
-const ReleasePanel = lazy(() => import('./ReleasePanel').then((m) => ({ default: m.ReleasePanel })))
-const CostBudget = lazy(() => import('./CostBudget').then((m) => ({ default: m.CostBudget })))
-const ResourceFairness = lazy(() =>
-  import('./ResourceFairness').then((m) => ({ default: m.ResourceFairness })),
-)
 const tabs = [
   '运行总览',
   '问数复核',
@@ -126,7 +124,14 @@ export function DiagnosticsView() {
                 <option value={168}>近 7 天</option>
               </BiSelect>
             )}
-            <Button variant="secondary" size="sm" onPress={() => refresh((n) => n + 1)}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onPress={() => {
+                invalidateDiagnosticsCache()
+                refresh((n) => n + 1)
+              }}
+            >
               <RefreshCw className="size-4" aria-hidden="true" />
               刷新数据
             </Button>
@@ -157,11 +162,9 @@ export function DiagnosticsView() {
       {tab === '模型运行' && <ModelOperations {...props} />}
       {tab === '数据健康' && <DataHealth {...props} />}
       {tab === '任务投递' && <TaskDelivery {...props} />}
-      <Suspense fallback={<span role="status">正在读取监控信息…</span>}>
-        {tab === '成本预算' && <CostBudget revision={revision} />}
-        {tab === '查询资源' && <ResourceFairness revision={revision} />}
-        {tab === '发布对照' && <ReleasePanel {...props} />}
-      </Suspense>
+      {tab === '成本预算' && <CostBudget revision={revision} />}
+      {tab === '查询资源' && <ResourceFairness revision={revision} />}
+      {tab === '发布对照' && <ReleasePanel {...props} />}
     </PageShell>
   )
 }

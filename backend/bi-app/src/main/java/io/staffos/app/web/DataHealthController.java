@@ -17,7 +17,7 @@ public class DataHealthController {
         this.health = health;
     }
 
-    @Audited("diagnostics.data-health")
+    @Audited(value = "diagnostics.data-health", async = true)
     @GetMapping("/api/v1/diagnostics/data-health")
     public DataHealthReport diagnosticDataHealth(@RequestParam(defaultValue = "24") int hours) {
         return health.report(CurrentScope.get(), hours);

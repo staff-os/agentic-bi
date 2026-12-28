@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getDiagnosticsCache, setDiagnosticsCache } from '../../lib/diagnosticsCache'
 import { backlogAge, readDelivery, rate, type DeliverySummary } from '../../lib/taskDelivery'
 
 const labels: Record<string, string> = {
@@ -237,20 +238,26 @@ export function TaskDelivery({ hours, revision }: { hours: number; revision: num
 }
 
 function Current({ hours }: { hours: number }) {
-  const [data, set] = useState<DeliverySummary>()
+  const cacheKey = `delivery:${hours}`
+  const [data, set] = useState<DeliverySummary | undefined>(() =>
+    getDiagnosticsCache<DeliverySummary>(cacheKey),
+  )
   const [error, fail] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
     void readDelivery(hours, controller.signal).then(
       (d) => {
-        if (!controller.signal.aborted) set(d)
+        if (!controller.signal.aborted) {
+          setDiagnosticsCache(cacheKey, d)
+          set(d)
+        }
       },
       () => {
         if (!controller.signal.aborted) fail(true)
       },
     )
     return () => controller.abort()
-  }, [hours])
+  }, [hours, cacheKey])
   if (error)
     return (
       <p role="alert" className="m-0 text-sm text-danger">
