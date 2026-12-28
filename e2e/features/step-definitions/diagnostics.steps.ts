@@ -1,6 +1,39 @@
 import { Given, Then } from '@cucumber/cucumber'
 import { expect } from '@playwright/test'
 import type { BiWorld } from '../support/world.ts'
+import { baseURL } from '../../test-env.ts'
+import { E2E_PASSWORD } from './session.steps.ts'
+
+Given('I enter through the test portal as {string}', async function (this: BiWorld, user: string) {
+  const { page } = await this.actor(user)
+  // 模拟网关剥离挂载前缀并附带服务端身份；页面本身没有本地令牌。
+  const origin = new URL(baseURL).origin
+  const login = await page.request.post('/api/v1/auth/login', {
+    headers: { 'X-Requested-With': 'fetch' },
+    data: { username: user, password: E2E_PASSWORD },
+  })
+  expect(login.ok()).toBe(true)
+  const { token } = (await login.json()) as { token: string }
+  await page.route(origin + '/apps/bi/**', async (route) => {
+    const response = await route.fetch({ url: route.request().url().replace('/apps/bi/', '/') })
+    await route.fulfill({ response })
+  })
+  await page.route(origin + '/api/bi/api/v1/**', (route) => {
+    const request = route.request()
+    return route.continue({
+      url: request.url().replace('/api/bi/', '/'),
+      headers: { ...request.headers(), authorization: 'Bearer ' + token },
+    })
+  })
+  await page.goto('/apps/bi/')
+  await expect(page).toHaveURL(origin + '/apps/bi/')
+  await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
+})
+
+Then('the portal shows the operations overview', async function (this: BiWorld) {
+  await expect(this.page.getByRole('region', { name: '提交趋势' })).toBeVisible()
+  await expect(this.page.getByRole('region', { name: '处理与交付' })).toBeVisible()
+})
 
 Given('I record {string} delivery for diagnostics', async function (this: BiWorld, mode: string) {
   const page = this.page
