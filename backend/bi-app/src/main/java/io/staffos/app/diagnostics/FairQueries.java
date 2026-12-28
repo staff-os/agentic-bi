@@ -241,8 +241,22 @@ public class FairQueries implements QueryScheduler {
         }
     }
 
-    @Scheduled(fixedDelayString = "PT0.25S")
-    public void poll() {
+    // 独立于 Spring 的固定延迟任务。慢周报可能正占用共享调度线程并等待这里取消 SQL。
+    private final java.util.concurrent.ScheduledExecutorService watchdog =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                    Thread.ofPlatform().daemon().name("bi-query-watchdog").factory());
+
+    @jakarta.annotation.PostConstruct
+    void startWatchdog() {
+        watchdog.scheduleWithFixedDelay(this::poll, 250, 250, TimeUnit.MILLISECONDS);
+    }
+
+    @jakarta.annotation.PreDestroy
+    void stopWatchdog() {
+        watchdog.shutdownNow();
+    }
+
+    void poll() {
         if (running.isEmpty()) {
             return;
         }

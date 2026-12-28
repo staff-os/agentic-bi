@@ -37,6 +37,13 @@ public class VectorIndex {
             try {
                 return calculate(graph, query, settings.current(tenant));
             } catch (RuntimeException ex) {
+                if (ex instanceof io.staffos.agent.nlq.ModelCallTrace.Blocked denied) {
+                    if (!denied.allowRules()) {
+                        throw denied;
+                    }
+                    io.staffos.common.OperationContext.outcome(
+                            io.staffos.common.OperationContext.Outcome.MODEL_FALLBACK);
+                }
                 var local = calculate(graph, query, null);
                 return new Scores(local.values(), local.engine(), true);
             }

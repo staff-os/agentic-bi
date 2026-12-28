@@ -92,6 +92,51 @@ class FairQueriesTest {
         }
     }
 
+    @Test
+    void watchdogCancelsCrossNodeWhileScheduledWorkIsBlocked() throws Exception {
+        var first = scheduler(1, 1, 2, 5000);
+        var second = scheduler(1, 1, 2, 5000);
+        var active = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var statement = org.mockito.Mockito.mock(java.sql.Statement.class);
+        org.mockito.Mockito.doAnswer(
+                        invocation -> {
+                            cancelled.countDown();
+                            return null;
+                        })
+                .when(statement)
+                .cancel();
+        first.startWatchdog();
+        try (var scheduled = Executors.newSingleThreadScheduledExecutor()) {
+            // 同一固定延迟任务线程阻塞在取数里，取消只能由独立看门狗触发。
+            var task =
+                    scheduled.submit(() ->
+                            first.schedule(
+                                    "a",
+                                    Kind.PAGE,
+                                    BUDGET,
+                                    (time, stop) -> {
+                                        stop.attach(statement);
+                                        active.countDown();
+                                        hold(cancelled);
+                                        return RESULT;
+                                    }));
+            try {
+                assertThat(active.await(10, TimeUnit.SECONDS)).isTrue();
+                var remote = monitor(second);
+                remote.cancel(a, UUID.fromString(remote.read(a).recent().getFirst().ticket()));
+                assertThat(cancelled.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> task.get(10, TimeUnit.SECONDS))
+                        .hasRootCauseInstanceOf(BiException.class);
+                assertThat(remote.read(a).running()).isZero();
+            } finally {
+                cancelled.countDown();
+            }
+        } finally {
+            first.stopWatchdog();
+        }
+    }
+
     private QueryResources monitor(FairQueries service) {
         return new QueryResources(db, service, tickets());
     }
