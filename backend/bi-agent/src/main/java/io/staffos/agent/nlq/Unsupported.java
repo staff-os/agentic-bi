@@ -331,7 +331,7 @@ final class Unsupported {
         String words = a.calc().shareChange() ? Calculations.shareChange(a.question()) : null;
         if (words == null
                 || a.compare() != null
-                || TimePhrases.grain(a.plain(), a.range()) != null) {
+                || TimePhrases.grain(a.plain(), a.range(), a.hits()) != null) {
             return null;
         }
         List<ParseOutcome.Clarify.Option> against = new ArrayList<>();

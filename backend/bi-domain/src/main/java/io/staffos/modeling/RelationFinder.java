@@ -338,10 +338,7 @@ final class RelationFinder {
         if (!live.current()) {
             return "需核实：维表结构发生变化或元数据不可用";
         }
-        if (ModelConcepts.historical(target.name())
-                || target.columns().stream()
-                        .anyMatch(
-                                c -> lower(c.name()).matches("valid_to|valid_from|effective_to"))) {
+        if (temporal(target) || temporal(base)) {
             return "需核实：历史表需要有效期条件，不能直接等值关联";
         }
         if (ModelConcepts.bridge(target) || ModelConcepts.bridge(base)) {
@@ -373,6 +370,20 @@ final class RelationFinder {
             }
         }
         return null;
+    }
+
+    /** 任一端存在版本有效期时，等值关联无法证明业务时点归属。 */
+    private static boolean temporal(TableMeta table) {
+        return ModelConcepts.historical(table.name())
+                || table.columns().stream()
+                        .anyMatch(c ->
+                                lower(c.name())
+                                                .matches(
+                                                        "(?:.*_)?(?:valid|effective)_(?:from|to|until|start|end)(?:_date|_time|_at)?")
+                                        || ColumnComment.of(c.remarks())
+                                                .name()
+                                                .matches(
+                                                        ".*(?:有效期起|有效期止|生效起始日|生效截止日|有效起始时间|有效截止时间)$"));
     }
 
     private boolean referencesAnotherRole(List<KeyPair> pairs) {

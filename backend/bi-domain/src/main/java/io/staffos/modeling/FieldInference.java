@@ -456,7 +456,7 @@ public final class FieldInference {
         return 0;
     }
 
-    private static boolean numeric(String t) {
+    static boolean numeric(String t) {
         return t.contains("INT")
                 || t.startsWith("DECIMAL")
                 || t.startsWith("DECFLOAT")

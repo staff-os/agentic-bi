@@ -166,7 +166,9 @@ final class FileGrain {
                                         && f.name().equals(column.remarks())
                                         && f.dataType().equalsIgnoreCase(column.dataType())
                                         && (f.role() == SemanticType.DIMENSION
-                                                || f.role() == SemanticType.IDENTIFIER))
+                                                || f.role() == SemanticType.IDENTIFIER
+                                                        && (recordIdentity(draft, f.name())
+                                                                || SourceDictionary.present(f))))
                         .toList();
         return allowed.size() == 1;
     }
@@ -204,25 +206,55 @@ final class FileGrain {
 
     /** 采用后只绑定批次与物理字段。用户可以在草稿中修订显示名称和单位。 */
     static String evidence(DataSourceRecord source, FieldSpec f, AggFunction function) {
-        return Hashing.sha256(
-                List.of(
-                                source.tenant(),
-                                source.key(),
-                                source.createdAt(),
-                                source.version(),
-                                f.key(),
-                                f.alias(),
-                                f.column(),
-                                f.dataType(),
-                                f.role(),
-                                function)
-                        .toString());
+        var original =
+                Hashing.sha256(
+                        List.of(
+                                        source.tenant(),
+                                        source.key(),
+                                        source.createdAt(),
+                                        source.version(),
+                                        f.key(),
+                                        f.alias(),
+                                        f.column(),
+                                        f.dataType(),
+                                        f.role(),
+                                        function)
+                                .toString());
+        if (!SourceDictionary.present(f)) {
+            return original;
+        }
+        return "v2:" + Hashing.sha256(original + "\n" + f.name() + "\n" + f.description());
     }
 
     static boolean current(DataSourceRecord source, DatasetSpec draft, MetricSpec metric) {
         var agg = metric.aggregation();
         if (source.type() != DataSourceType.FILE || agg == null) {
             return false;
+        }
+        var field = draft.field(agg.field()).orElse(null);
+        if (field != null && SourceDictionary.present(field)) {
+            try {
+                var dictionary = SourceDictionary.read(source, field);
+                String unit =
+                        agg.function() == AggFunction.COUNT
+                                ? dictionary.counter()
+                                : dictionary.unit();
+                if (!dictionary.basis().isEmpty()) {
+                    if (agg.function() != AggFunction.AVG) {
+                        return false;
+                    }
+                    unit =
+                            PriceBasis.parse(
+                                            dictionary.name(),
+                                            dictionary.unit() + "/" + dictionary.basis())
+                                    .unit();
+                }
+                if (unit.isBlank() || !unit.equals(metric.unit())) {
+                    return false;
+                }
+            } catch (IllegalArgumentException invalid) {
+                return false;
+            }
         }
         return draft.field(agg.field())
                 .filter(f -> !f.calculated() && f.alias().equals(draft.base().alias()))

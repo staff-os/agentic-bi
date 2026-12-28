@@ -1,6 +1,7 @@
 package io.staffos.agent;
 
 import io.staffos.agent.nlq.ParseOutcome;
+import io.staffos.agent.nlq.QueryRequirements;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.agent.nlq.SpokenQuery;
@@ -399,6 +400,166 @@ public final class DatasetPicker {
                         || EXCEPT.matcher(question.substring(at + word.length())).lookingAt());
     }
 
+    ParseOutcome checked(
+            String message,
+            ParseOutcome outcome,
+            SemanticModel limited,
+            Scope scope,
+            Turn turn,
+            boolean allowLocal) {
+        if (allowLocal && outcome instanceof ParseOutcome.Understood original) {
+            var rebound = localList(message, original, limited, scope, turn);
+            if (rebound != null) {
+                outcome = rebound;
+            }
+        }
+        if (outcome instanceof ParseOutcome.Understood parsed) {
+            outcome = checkedScope(message, parsed, limited, scope, turn);
+        }
+        return OutputRequirements.check(
+                message, confirmGrain(message, outcome), limited, queries.today());
+    }
+
+    private ParseOutcome checkedScope(
+            String text,
+            ParseOutcome.Understood parsed,
+            SemanticModel model,
+            Scope scope,
+            Turn turn) {
+        var q = parsed.query();
+        if (turn.previous() != null
+                || turn.choice() != null
+                || parsed.source().startsWith("verified:")
+                || q.detailRows()
+                || q.metrics().isEmpty()
+                || !q.derived().isEmpty() && QueryRequirements.problem(text, q, model) == null) {
+            return parsed;
+        }
+        var sources =
+                q.metrics().stream()
+                        .flatMap(m -> model.datasetsOf(m.metric()).stream())
+                        .distinct()
+                        .toList();
+        if (sources.size() != 1) {
+            return parsed;
+        }
+        var ds = model.dataset(sources.getFirst()).orElse(null);
+        if (ds == null) {
+            return parsed;
+        }
+        // 完整匹配的原始字段条件优先于把筛选字段当成第二个输出量的宽松解析。
+        var precise = SpokenQuery.constrained(text, model, ds, scope, queries);
+        if (precise == null) {
+            return parsed;
+        }
+        var actual = precise.query();
+        if (QueryRequirements.problem(text, q, model) != null) {
+            return precise;
+        }
+        if (q.filters() == null
+                && actual.filters() != null
+                && q.metrics().equals(actual.metrics())
+                && q.dimensions().equals(actual.dimensions())
+                && q.having() == null
+                && q.orderBy().isEmpty()
+                && q.limit() == null) {
+            return precise;
+        }
+        return parsed;
+    }
+
+    /** 跨目录的值与本表列名同名时，只有本表完整解析整句且未丢失任何其他取值才采用。 */
+    ParseOutcome.@Nullable Understood localList(
+            String message,
+            ParseOutcome.Understood original,
+            SemanticModel model,
+            Scope scope,
+            Turn turn) {
+        var q = original.query();
+        if (skipRebinding(turn, original)) {
+            return null;
+        }
+        var sources = model.datasetsOf(q.metrics().getFirst().metric());
+        if (sources.size() != 1
+                || DatasetLimits.unboundDimension(original, model, sources) == null) {
+            return null;
+        }
+        var ds = model.dataset(sources.getFirst()).orElse(null);
+        if (ds == null) {
+            return null;
+        }
+        var candidates =
+                model.dimensions().stream()
+                        .filter(d ->
+                                ds.fieldForDimension(d.key()).isPresent()
+                                        && SemanticSearch.visible(model, d.domain(), scope)
+                                        && io.staffos.agent.nlq.MemberRequirements.declares(
+                                                message, d.name()))
+                        .toList();
+        if (candidates.size() != 1) {
+            return null;
+        }
+        var dimension = candidates.getFirst();
+        var reading = SpokenQuery.read(message, model, ds, scope, queries);
+        if (reading == null || !reading.query().metrics().equals(q.metrics())) {
+            return null;
+        }
+        var filter = reading.query().filters();
+        if (filter == null
+                || !"in".equals(filter.op())
+                || !dimension.key().equals(filter.field())
+                || !(filter.value() instanceof List<?> values)) {
+            return null;
+        }
+        return sameMembers(q.filters(), dimension, values) ? reading : null;
+    }
+
+    // 只能去掉把本地列名当成外部枚举值的条件。新解析必须保留全部其他成员。
+    private static boolean sameMembers(
+            io.staffos.query.protocol.@Nullable FilterNode originalFilter,
+            io.staffos.semantic.model.Dimension dimension,
+            List<?> values) {
+        if (originalFilter == null) {
+            return false;
+        }
+        for (var leaf : originalFilter.leaves()) {
+            if (!"eq".equals(leaf.op()) && !"in".equals(leaf.op())) {
+                return false;
+            }
+            var raw = leaf.value();
+            if (raw == null) {
+                return false;
+            }
+            var prior = raw instanceof List<?> list ? list : List.of(raw);
+            if (dimension.key().equals(leaf.field())
+                    ? !values.containsAll(prior)
+                    : !prior.equals(List.of(dimension.name()))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean skipRebinding(Turn turn, ParseOutcome.Understood original) {
+        var q = original.query();
+        var filter = q.filters();
+        if (filter == null || filter.or() != null) {
+            return true;
+        }
+        var clauses = filter.and();
+        return (turn.previous() != null
+                || turn.choice() != null
+                || original.source().startsWith("verified:")
+                || q.metrics().size() != 1
+                || !q.dimensions().isEmpty()
+                || clauses != null && clauses.stream().anyMatch(x -> !x.isLeaf())
+                || q.detailRows()
+                || !q.derived().isEmpty()
+                || q.having() != null
+                || q.limit() != null
+                || !q.orderBy().isEmpty());
+    }
+
     /**
      * 只限定了一份数据时，「上月退货的数量」里的「退货」说的就是这份数据，不是没读懂的条件。
      *
@@ -420,6 +581,11 @@ public final class DatasetPicker {
             return outcome;
         }
         ParseOutcome.Understood within = within(message, datasets.getFirst(), model, scope);
+        if (within != null
+                && TableIntent.check(message, limited, scope, turn, datasets, within)
+                        instanceof ParseOutcome.Understood accepted) {
+            return accepted;
+        }
         if (within == null && outcome instanceof ParseOutcome.Clarify) {
             var ds = limited.dataset(datasets.getFirst()).orElse(null);
             if (ds != null) {
@@ -429,10 +595,9 @@ public final class DatasetPicker {
                 }
             }
         }
-        return within != null
-                        && TableIntent.check(message, limited, scope, turn, datasets, within)
-                                instanceof ParseOutcome.Understood u
-                ? u
+        return within != null && outcome instanceof ParseOutcome.Clarify
+                ? io.staffos.agent.nlq.CountRequest.groupedCount(
+                        message, limited, scope, datasets.getFirst(), queries, outcome)
                 : outcome;
     }
 

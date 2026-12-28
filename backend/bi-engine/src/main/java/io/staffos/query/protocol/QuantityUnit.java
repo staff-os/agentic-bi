@@ -31,6 +31,29 @@ public enum QuantityUnit {
         return names.getFirst();
     }
 
+    /** 只返回来自单位定义的整数倍率，供行级金额计算在汇总前统一单位。 */
+    public int factorTo(QuantityUnit target) {
+        if (!kind.equals(target.kind)) {
+            return 0;
+        }
+        return factor;
+    }
+
+    /** 数量和单价分母之间的固定换算关系。计件只接受完全相同的量词。 */
+    public record Scale(int numerator, int denominator) {}
+
+    public static @Nullable Scale pricing(String amount, String basis) {
+        if (io.staffos.semantic.model.CountUnit.recognized(basis)) {
+            return basis.equals(amount) ? new Scale(1, 1) : null;
+        }
+        var from = parse(amount);
+        var to = parse(basis);
+        if (from == null || to == null || !from.kind.equals(to.kind)) {
+            return null;
+        }
+        return new Scale(from.factor, to.factor);
+    }
+
     public static @Nullable QuantityUnit parse(String unit) {
         for (var item : values()) {
             if (item.names.contains(unit.strip().toLowerCase(Locale.ROOT))) {

@@ -48,6 +48,12 @@ class ComposedQueryTest {
         return (SemanticQuery) turn(text, EventType.ANSWER).payload().get("query");
     }
 
+    /** 失败后的省略指令不得跨过未解决修改，显式放弃后才可从原范围继续。 */
+    private void discardBefore(String text) {
+        turn(text, EventType.CLARIFICATION);
+        turn("放弃未生效的修改", EventType.DIALOGUE);
+    }
+
     @Test
     void ranksTheFractionAndPreservesTheProjectionAfterARejectedEdit() {
         var before = seed();
@@ -55,6 +61,7 @@ class ComposedQueryTest {
         var sorted = ask("再按计算结果从高到低排");
         assertThat(sorted.orderBy()).containsExactly(new SemanticQuery.OrderBy("fraction", true));
         turn("再按成交额升序排列", EventType.CLARIFICATION);
+        discardBefore("顺序反过来");
         var next = ask("顺序反过来");
         assertThat(next.orderBy()).containsExactly(new SemanticQuery.OrderBy("fraction", false));
         assertThat(next.metrics()).isEqualTo(before.metrics());
@@ -72,10 +79,12 @@ class ComposedQueryTest {
         assertThat(two.dimensions()).hasSize(2);
         assertThat(two.filters()).isEqualTo(one.filters());
         turn("昨天，按未知字段分组", EventType.CLARIFICATION);
+        discardBefore("去掉大区为华南");
         var four = ask("去掉大区为华南");
         assertThat(four.time()).isEqualTo(one.time());
         assertThat(four.filters().value()).isEqualTo("华东");
         turn("去掉大区为华东", EventType.CLARIFICATION);
+        discardBefore("再加上大区为华北");
         var six = ask("再加上大区为华北");
         assertThat(six.filters().value()).isEqualTo(List.of("华东", "华北"));
         var seven = ask("大区改为华南");
@@ -159,6 +168,7 @@ class ComposedQueryTest {
         assertThat(selected.filters().or()).hasSize(2);
         assertThat(selected.metrics()).isEqualTo(base.metrics());
         turn("删除大区条件", EventType.CLARIFICATION);
+        discardBefore("按省份分组");
         var grouped = ask("按省份分组");
         assertThat(grouped.filters()).isEqualTo(selected.filters());
         assertThat(ask("撤销上次修改")).isEqualTo(selected);
@@ -176,9 +186,11 @@ class ComposedQueryTest {
     void intersectsNewFiltersButNeverAcceptsPartOfAnUnknownPair() {
         seed();
         turn("限定大区为华东或省份为不存在的取值", EventType.CLARIFICATION);
+        discardBefore("限定省份为浙江且渠道为推荐");
         var next = ask("限定省份为浙江且渠道为推荐");
         assertThat(next.filters().and()).hasSize(2);
         turn("限定渠道为搜索且渠道为直播", EventType.CLARIFICATION);
+        discardBefore("本月呢");
         assertThat(ask("本月呢").filters()).isEqualTo(next.filters());
     }
 
@@ -244,6 +256,7 @@ class ComposedQueryTest {
         var changed = ask("第二列改成退款金额");
         assertThat(changed.metrics().get(1).metric()).isEqualTo("refund_amount");
         turn("第三列改为订单数", EventType.CLARIFICATION);
+        discardBefore("只看第二列");
         assertThat(ask("只看第二列").metrics()).containsExactly(changed.metrics().get(1));
     }
 
@@ -255,6 +268,7 @@ class ComposedQueryTest {
         var one = ask("把搜索排除掉，只留推荐");
         assertThat(one.filters().value()).isEqualTo("推荐");
         turn("把推荐排除掉，只留搜索", EventType.CLARIFICATION);
+        discardBefore("再按金额从低到高看");
         var ranked = ask("再按金额从低到高看");
         assertThat(ranked.orderBy().getFirst().desc()).isFalse();
         var reversed = ask("顺序倒过来，改看最高的两个渠道");

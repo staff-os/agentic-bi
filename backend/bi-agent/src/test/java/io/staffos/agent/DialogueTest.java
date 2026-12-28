@@ -2,6 +2,7 @@ package io.staffos.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionParser;
@@ -134,6 +135,15 @@ class DialogueTest {
         var turn = ask(q);
         assertThat(turn.get(1).payload()).containsEntry("intent", intent);
         assertThat(turn).extracting(SessionEvent::type).doesNotContain("dialogue");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {"上月按经营口径列出成交额超过500元的渠道和金额", "昨天列出库存量不低于50件的品类和实际数量，沿用原口径"})
+    void explicitThresholdAndValuesAreNotDefinitionQuestions(String text) {
+        var turn = ask(text);
+        assertThat(turn.get(1).payload()).containsEntry("intent", "QUERY");
+        assertThat(turn).extracting(SessionEvent::type).doesNotContain(EventType.DIALOGUE);
     }
 
     @Test

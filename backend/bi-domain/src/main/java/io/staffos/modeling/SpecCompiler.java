@@ -1,5 +1,6 @@
 package io.staffos.modeling;
 
+import io.staffos.datasource.DataSourceRecord;
 import io.staffos.datasource.DataSourceType;
 import io.staffos.datasource.TableMeta;
 import io.staffos.freshness.FreshnessRule;
@@ -147,6 +148,11 @@ public final class SpecCompiler {
      * why).
      */
     public static Dataset dataset(DatasetSpec spec, String dialect) {
+        return dataset(spec, dialect, null);
+    }
+
+    private static Dataset dataset(
+            DatasetSpec spec, String dialect, @Nullable Map<String, List<String>> verified) {
         List<Dataset.Join> joins = new ArrayList<>();
         for (JoinSpec j : spec.joins()) {
             joins.add(
@@ -157,8 +163,7 @@ public final class SpecCompiler {
             if (omitted(spec, f)) {
                 continue;
             }
-            String description =
-                    f.description().isBlank() ? f.name() : f.name() + "：" + f.description();
+            String description = SourceDictionary.publishedDescription(spec, f);
             if (!f.calculated()) {
                 fields.add(
                         new DatasetField(
@@ -168,7 +173,12 @@ public final class SpecCompiler {
                                 f.role(),
                                 f.sensitivity(),
                                 f.dimension(),
-                                description));
+                                description,
+                                List.of(),
+                                List.of(),
+                                verified == null
+                                        ? null
+                                        : verified.getOrDefault(f.key(), List.of())));
                 continue;
             }
             try {
@@ -249,6 +259,52 @@ public final class SpecCompiler {
             String tenant,
             String owner,
             LocalDate today) {
+        return apply(
+                b, current, spec, previous, new Catalog(type, tables, null), tenant, owner, today);
+    }
+
+    /** 发布与重载都要把可用于计价的数量列写入语义快照。 */
+    static SemanticModel.Builder publish(
+            SemanticModel.Builder b,
+            SemanticModel current,
+            DatasetSpec spec,
+            @Nullable DatasetSpec previous,
+            DataSourceRecord source,
+            List<TableMeta> tables,
+            String tenant,
+            String owner,
+            LocalDate today) {
+        var verified =
+                spec.metrics().stream().anyMatch(PriceBasis::isRate)
+                        ? QuantityProof.verifiedUnits(source, spec, tables)
+                        : null;
+        return apply(
+                b,
+                current,
+                spec,
+                previous,
+                new Catalog(source.type(), tables, verified),
+                tenant,
+                owner,
+                today);
+    }
+
+    private record Catalog(
+            DataSourceType type,
+            List<TableMeta> tables,
+            @Nullable Map<String, List<String>> verified) {}
+
+    private static SemanticModel.Builder apply(
+            SemanticModel.Builder b,
+            SemanticModel current,
+            DatasetSpec spec,
+            @Nullable DatasetSpec previous,
+            Catalog catalog,
+            String tenant,
+            String owner,
+            LocalDate today) {
+        var type = catalog.type();
+        var tables = catalog.tables();
         if (previous != null) {
             remove(b, current, previous, spec);
         }
@@ -271,7 +327,7 @@ public final class SpecCompiler {
                                                     v.value(), v.aliases(), v.label()))
                                     .toList()));
         }
-        b.putDataset(dataset(spec, dialect(type)));
+        b.putDataset(dataset(spec, dialect(type), catalog.verified()));
         for (MetricSpec m : spec.metrics()) {
             putMetric(b, current, spec, m, owner, today);
         }

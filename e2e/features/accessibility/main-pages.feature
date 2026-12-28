@@ -32,8 +32,12 @@ Feature: Automated WCAG AA scan of the main pages
     When I close the dialog
     And I ask "上周华东各省份GMV"
     Then I should get an answer table with the column "GMV"
+    And the answer should be understood as "大区：华东"
+    And the answer should be understood as "上周"
     When I set an alert from the answer
-    Then the alert dialog should carry over everything
+    Then the alert dialog should watch "GMV" every week
+    And the alert dialog should be limited to "大区" "华东" and split by "省份"
+    And the alert dialog should carry over everything
     When I name the alert "无障碍回答告警"
     And I save the alert
     Then the answer should say the alert "无障碍回答告警" was created

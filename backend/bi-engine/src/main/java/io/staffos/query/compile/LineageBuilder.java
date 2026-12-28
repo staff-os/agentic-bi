@@ -127,6 +127,16 @@ final class LineageBuilder {
                 out.add(metricTrace(m, "COMPONENT", in));
             }
         }
+        var pricing = pricing(in);
+        if (pricing != null) {
+            var price = in.model().metric(Objects.requireNonNull(pricing.value())).orElseThrow();
+            var c = in.model().caliber(price.defaultCaliber()).orElseThrow();
+            var base = in.computed().getFirst();
+            var component =
+                    new BoundMetric(
+                            price.key(), price.name(), price, c, base.source(), base.dataset());
+            out.add(metricTrace(component, "COMPONENT", in));
+        }
         for (var derived : in.query().derived()) {
             var ratio = Ratio.parse(derived.expr(), in.visible());
             var calculation = ratio == null ? Calculation.parse(derived.expr()) : null;
@@ -259,6 +269,14 @@ final class LineageBuilder {
         }
     }
 
+    private static io.staffos.query.protocol.SemanticQuery.@Nullable Projection pricing(Input in) {
+        if (in.query().metrics().size() != 1) {
+            return null;
+        }
+        var p = in.query().metrics().getFirst().projection();
+        return p != null && p.pricing() ? p : null;
+    }
+
     private void addAggField(
             Map<String, FieldTrace> fields,
             BoundMetric m,
@@ -267,6 +285,24 @@ final class LineageBuilder {
             Input in,
             String part) {
         Dataset ds = m.dataset();
+        if (pricing(in) != null) {
+            var expression = ds.field(a.field()).orElseThrow();
+            for (String key : expression.inputs()) {
+                var raw = ds.field(key).orElseThrow();
+                putField(
+                        fields,
+                        fieldTrace(
+                                "METRIC",
+                                ds,
+                                raw,
+                                in.model(),
+                                aggSql(a, expression) + " · " + tag,
+                                false,
+                                List.of(m.column()),
+                                part.equals("分母") ? "同一有效行集合的数量和" : "逐行相乘后求和"));
+            }
+            return;
+        }
         String operation =
                 switch (a.fn()) {
                     case SUM -> "求和";

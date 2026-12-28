@@ -6,6 +6,7 @@ import io.staffos.datasource.TableMeta;
 import io.staffos.modeling.DatasetSpec.AggSpec;
 import io.staffos.modeling.DatasetSpec.FieldSpec;
 import io.staffos.modeling.DatasetSpec.MetricSpec;
+import io.staffos.semantic.model.CountUnit;
 import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Enums.Polarity;
@@ -14,6 +15,7 @@ import io.staffos.semantic.model.SemanticModel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -46,8 +48,6 @@ final class MetricIdeas {
     private static final Pattern DURATION =
             Pattern.compile(".*(?:时长|工时|耗时|用时|小时数?|分钟数?|毫?秒数?|天数|停机时间|等待时间|处理时间)$");
 
-    private static final Pattern COUNTER = Pattern.compile(".*[张件箱份台单笔次套辆册批页株棵袋段句架枚卷瓶包盒幅支片束根块粒]数$");
-
     private static final Pattern SCORE = Pattern.compile(".*(?:评分|得分|分数|满意度|星级)$");
 
     private static final Pattern MONEY_WORD =
@@ -66,6 +66,7 @@ final class MetricIdeas {
         QUANTITY,
         DURATION,
         AGE,
+        OBSERVATION,
         SCORE
     }
 
@@ -75,6 +76,7 @@ final class MetricIdeas {
     private final SemanticModel model;
     private final String kind;
     private final @Nullable DataSourceRecord file;
+    private final Set<String> compoundKeys;
 
     MetricIdeas(
             DatasetSpec draft,
@@ -82,13 +84,15 @@ final class MetricIdeas {
             List<String> primary,
             SemanticModel model,
             String kind,
-            @Nullable DataSourceRecord file) {
+            @Nullable DataSourceRecord file,
+            Set<String> compoundKeys) {
         this.draft = draft;
         this.base = base;
         this.primary = primary;
         this.model = model;
         this.kind = kind;
         this.file = file;
+        this.compoundKeys = Set.copyOf(compoundKeys);
     }
 
     /** 一行是一次业务发生：有单列主键，且不是汇总、快照或基础资料。 */
@@ -100,6 +104,15 @@ final class MetricIdeas {
     }
 
     List<MetricSpec> of(AutoModeler.BusinessField concept, List<String> warnings) {
+        try {
+            return propose(concept, warnings);
+        } catch (IllegalArgumentException conflict) {
+            warnings.add("已阻止：「" + concept.name() + "」" + conflict.getMessage());
+            return List.of();
+        }
+    }
+
+    private List<MetricSpec> propose(AutoModeler.BusinessField concept, List<String> warnings) {
         FieldSpec f = draft.field(concept.key()).orElseThrow();
         if (!f.dataType().equalsIgnoreCase(concept.dataType())
                 || concept.protectedField()
@@ -115,7 +128,17 @@ final class MetricIdeas {
             }
             return result;
         }
+        if (file != null
+                && SourceDictionary.present(f)
+                && (f.role() != SemanticType.MEASURE || f.hidden())) {
+            warnings.add("待核实：「" + concept.name() + "」未核实为唯一的行标识，不能按记录对象计数。");
+            return List.of();
+        }
         if (f.role() == SemanticType.IDENTIFIER) {
+            if (compoundKeys.contains(f.column().toLowerCase(Locale.ROOT))) {
+                warnings.add("待核实：「" + concept.name() + "」属于复合关联键，不能只取一列作为独立对象数。");
+                return List.of();
+            }
             if (file != null) {
                 return distinctValues(f);
             }
@@ -130,26 +153,53 @@ final class MetricIdeas {
     }
 
     private List<MetricSpec> measure(FieldSpec f, String name, List<String> warnings) {
-        FileMeasure label;
-        if (file == null) {
-            var comment = ColumnComment.measure(name);
-            label =
-                    new FileMeasure(
-                            comment.unit().isEmpty() ? name : comment.name(), comment.unit());
-        } else {
-            String header =
-                    base.columns().stream()
-                            .filter(c -> c.name().equalsIgnoreCase(f.column()))
-                            .map(c -> java.util.Objects.toString(c.remarks(), ""))
-                            .findFirst()
-                            .orElse("");
-            label = FileMeasure.read(name, header, f.description());
-            if (label == null) {
-                warnings.add("已阻止：请核对「" + name + "」的表头和字段说明中的单位。");
-                return List.of();
+        if (!FieldInference.numeric(f.dataType().toUpperCase(Locale.ROOT))) {
+            warnings.add("已阻止：「" + name + "」不是数值列，不能作为数量或金额。");
+            return List.of();
+        }
+        String header = UnitClaims.header(base, f);
+        var dictionary =
+                file != null && SourceDictionary.present(f) ? SourceDictionary.read(file, f) : null;
+        var pricing = PriceBasis.read(f, name, header, dictionary);
+        if (pricing != null) {
+            if (dictionary != null) {
+                dictionary.resolve(f, header);
             }
+            return price(f, pricing, warnings);
+        }
+        FileMeasure label;
+        if (dictionary != null) {
+            label = dictionary.resolve(f, header);
+        } else {
+            label = FileMeasure.read(name, header, f.description());
+        }
+        if (label == null || !UnitClaims.agree(label.unit(), header, f.column(), f.name(), name)) {
+            warnings.add("已阻止：请核对「" + name + "」的表头、列注释和字段说明中的单位、币种及倍率。");
+            return List.of();
         }
         return suggest(f, name, label, warnings);
+    }
+
+    private List<MetricSpec> price(FieldSpec field, PriceBasis price, List<String> warnings) {
+        if (used(field.key())) {
+            return List.of();
+        }
+        if (!detail() || !PriceBasis.available(draft, field)) {
+            warnings.add("待核实：「" + price.name() + "」需要明细粒度、明确主时间和可核实的原始字段。");
+            return List.of();
+        }
+        List<MetricSpec> output = new ArrayList<>();
+        add(
+                output,
+                "price",
+                price.name(),
+                List.of(),
+                "单价按" + price.basis() + "计价。作为独立指标仅算非空行的算术均值，不能直接相加。逐行计价须另核对数量及单位。",
+                AggFunction.AVG,
+                field,
+                Additivity.NON_ADDITIVE,
+                price.unit());
+        return output;
     }
 
     private List<MetricSpec> suggest(
@@ -160,11 +210,18 @@ final class MetricIdeas {
                 || title.matches(".*(?:编码|代码|序号|标志|状态|编号|证号|账号)$")) {
             return List.of();
         }
+        if (PerUnitMeasure.limited(f, UnitClaims.header(base, f), title, label.unit())) {
+            warnings.add("待核实：「" + title + "」可能是每单位用量、用时或已计算的均值。请明确对应的数量、有效行及汇总方式。");
+            return List.of();
+        }
         Kind type = classify(f, title, label.unit());
         if (type == null && title.endsWith("人数")) {
             warnings.add("待核实：「" + name + "」需区分人次合计和独立人数。请核对计数对象与去重范围。");
         } else if (file != null && type == null && title.matches("[A-Za-z][A-Za-z_0-9]*")) {
             warnings.add("待核实：「" + name + "」仅有数值类型，请先据来源字典核对名称、单位和汇总方式。");
+        }
+        if (type == null && SourceDictionary.present(f)) {
+            warnings.add("待核实：「" + name + "」已有字段说明，尚无可靠的聚合依据。");
         }
         if (type == null || !usable(type) || used(f.key())) {
             return List.of();
@@ -175,12 +232,18 @@ final class MetricIdeas {
     private List<MetricSpec> checkedMetric(
             FieldSpec f, FileMeasure label, Kind type, List<String> warnings) {
         String title = label.name();
+        if (type != Kind.STOCK
+                && type != Kind.AGE
+                && type != Kind.SCORE
+                && blocksSum(UnitClaims.header(base, f))) {
+            warnings.add("已阻止：「" + f.name() + "」原始列不支持按新名称直接求和。");
+            return List.of();
+        }
         String selectedUnit = label.unit();
-        String unit = file != null && !selectedUnit.isEmpty() ? selectedUnit : unit(f, type, title);
+        String unit = !selectedUnit.isEmpty() ? selectedUnit : unit(f, type, title);
         if (unit == null
-                || !selectedUnit.isEmpty()
-                        && (!compatible(type, title, selectedUnit)
-                                || !selectedUnit.equalsIgnoreCase(unit))) {
+                || !unit.isEmpty() && !compatible(type, title, unit)
+                || !UnitClaims.agree(unit, UnitClaims.header(base, f), f.name(), f.column())) {
             warnings.add("已阻止：请核对「" + f.name() + "」的单位和字段含义。");
             return List.of();
         }
@@ -191,6 +254,17 @@ final class MetricIdeas {
             warnings.add("待核实：「" + title + "」未声明单位，采用前请核对量纲和倍率。");
         }
         return aggregate(f, title, type, unit);
+    }
+
+    /** 原列名中的口径限制优先于草稿重命名。改名不能把比率、价格或存量变成可加指标。 */
+    static boolean blocksSum(String header) {
+        var label = FileMeasure.split(header).name();
+        return UNCLEAR.matcher(label).find()
+                || SCORE.matcher(label).matches()
+                || label.endsWith("年龄")
+                || label.toLowerCase(Locale.ROOT)
+                        .matches(
+                                ".*(?:^|_)(?:avg|average|ratio|rate|price|balance|percentage|percent|pct|distinct|stock|inventory|score|age)(?:_|$).*");
     }
 
     private boolean supportedFile(Kind type, String unit) {
@@ -222,7 +296,7 @@ final class MetricIdeas {
                     unit.isEmpty() ? "件" : unit);
             return out;
         }
-        if (type != Kind.SCORE && type != Kind.AGE) {
+        if (type != Kind.SCORE && type != Kind.AGE && type != Kind.OBSERVATION) {
             String note = type == Kind.MONEY && unit.isEmpty() ? "，请核对币种与单位" : "";
             add(
                     out,
@@ -263,11 +337,6 @@ final class MetricIdeas {
         } else if (name.endsWith("费") && name.length() >= 3) {
             out.add(name + "用");
         }
-        if (!name.startsWith("总")
-                && name.length() <= 8
-                && name.matches(".*(?:额|费|费用|量|成本|收入|时长)$")) {
-            out.add("总" + name);
-        }
         var measured = MEASURED.matcher(name);
         if (measured.matches()) {
             out.add(measured.group(1));
@@ -291,11 +360,30 @@ final class MetricIdeas {
                 noun = "记录";
             }
         }
-        return noun;
+        return PERSON.matcher(noun).matches() ? "记录" : noun;
     }
 
     private List<MetricSpec> records(FieldSpec pk) {
         String noun = recordNoun(pk);
+        String counter = countUnit(noun);
+        if (file != null && SourceDictionary.present(pk)) {
+            var dictionary = SourceDictionary.read(file, pk);
+            if (PERSON.matcher(dictionary.object()).matches()
+                    || !noun.equals("记录") && !noun.equals(dictionary.object())
+                    || !counter.equals("条") && !counter.equals(dictionary.counter())) {
+                throw new IllegalArgumentException("字典记录对象或计数单位与编号含义冲突。");
+            }
+            noun = dictionary.object();
+            counter = dictionary.counter();
+            var expected = countUnit(noun);
+            if (!expected.equals("条") && !expected.equals(counter)) {
+                throw new IllegalArgumentException("计数单位与声明的记录对象不一致。");
+            }
+        }
+        return countRecords(pk, noun, counter);
+    }
+
+    private List<MetricSpec> countRecords(FieldSpec pk, String noun, String counter) {
         if (!detail() || noun.isEmpty() || used(pk.key())) {
             return List.of();
         }
@@ -325,7 +413,7 @@ final class MetricIdeas {
                 AggFunction.COUNT,
                 pk,
                 Additivity.ADDITIVE,
-                file == null ? countUnit(noun) : FileMeasure.counter(pk, countUnit(noun)));
+                FileMeasure.counter(pk, counter));
         return out;
     }
 
@@ -333,11 +421,8 @@ final class MetricIdeas {
         if (noun.endsWith("单")) {
             return "单";
         }
-        if (file != null) {
-            String unit = FileGrain.countUnit(noun);
-            return unit.isEmpty() ? "条" : unit;
-        }
-        return noun.matches(".*(?:交易|付款|退款|支付|发票|合同)$") ? "笔" : "个";
+        String unit = FileGrain.countUnit(noun);
+        return unit.isEmpty() ? "条" : unit;
     }
 
     /** 人工声明的文件标识可以统计独立的非空编号。编号未必是全局业务对象，不推断跨范围身份。 */
@@ -396,8 +481,7 @@ final class MetricIdeas {
 
     /** 仅有货币单位不能证明单价、余额或按期累计的数值可以相加。 */
     private boolean monetaryFlow(String unit, String name) {
-        return file != null
-                && detail()
+        return detail()
                 && name.matches(".+金")
                 && unit.matches(".*元|港币")
                 && !name.matches(".*(?:期初|期末|存量|结余|余额|本金|总计|合计|每|单位|月均|日均|人均).*");
@@ -436,6 +520,10 @@ final class MetricIdeas {
         if (QUANTITY.matcher(name).matches()) {
             return Kind.QUANTITY;
         }
+        var inferred = physicalRole(name, declaredUnit);
+        if (inferred != null) {
+            return inferred;
+        }
         String last = words.getLast();
         boolean currency = words.stream().anyMatch(w -> MONEY_WORD.matcher(w).matches());
         if (currency) {
@@ -445,6 +533,27 @@ final class MetricIdeas {
             return Kind.DURATION;
         }
         return QUANTITY_WORD.matcher(last).matches() ? Kind.QUANTITY : null;
+    }
+
+    /** 只有逐条观测、明确的业务名称、可核实的粒度及单位同时成立时，才据物理量提出候选。 */
+    private @Nullable Kind physicalRole(String label, String unit) {
+        if (!detail()
+                || !label.matches("[\\p{IsHan}]{2,24}")
+                || unit.isBlank()
+                || label.matches(
+                        ".*(?:编号|汇总|合计|序列|水平|均值|配额|最大|最小|目标|单耗|定额|比重|比值|峰值|限值|密度|状态|标识|占用).*")) {
+            return null;
+        }
+        var proof = UnitEvidence.of(unit);
+        if (proof == null || !proof.dimension().matches("质量|长度|体积|时长")) {
+            return null;
+        }
+        if (label.matches(".*(?:净重|毛重|总重)$") && proof.dimension().equals("质量")
+                || label.matches(".*(?:距离|行程)$") && proof.dimension().equals("长度")) {
+            return Kind.QUANTITY;
+        }
+        // 单位能证明观测值的量纲，不能证明跨行相加有意义。
+        return Kind.OBSERVATION;
     }
 
     private @Nullable String unit(FieldSpec f, Kind type, String title) {
@@ -473,7 +582,7 @@ final class MetricIdeas {
         if (title.endsWith("人次") || title.endsWith("人次数")) {
             return "人次";
         }
-        if (COUNTER.matcher(title).matches()) {
+        if (counterSuffix(title)) {
             return title.substring(title.length() - 2, title.length() - 1);
         }
         return switch (f.column().toLowerCase(Locale.ROOT)) {
@@ -488,6 +597,9 @@ final class MetricIdeas {
 
     /** 同类计量词互相冲突也要停下，不能用外层括号覆盖原字段标注的单位。 */
     private static boolean compatible(Kind type, String title, String unit) {
+        if (UnitEvidence.conflicts(title, unit)) {
+            return false;
+        }
         // 年龄和评分都是非可加度量，分别核对单位，不沿用时长的判定。
         if (type == Kind.AGE) {
             return unit.matches("年|岁|周岁|月|个月|天|日");
@@ -501,13 +613,16 @@ final class MetricIdeas {
         if (unit.matches("[%％‰]") || unit.matches(".*元|港币") != (type == Kind.MONEY)) {
             return false;
         }
+        if (type == Kind.OBSERVATION) {
+            return true;
+        }
         if (unit.matches("(?i)小时|h|分钟|分|min|秒|s|毫秒|ms|天|日|个月|月|年") != (type == Kind.DURATION)) {
             return false;
         }
         if (type == Kind.QUANTITY && (title.endsWith("人次") || title.endsWith("人次数"))) {
             return unit.equals("人次");
         }
-        if (type == Kind.QUANTITY && COUNTER.matcher(title).matches()) {
+        if (type == Kind.QUANTITY && counterSuffix(title)) {
             return title.endsWith(unit + "数");
         }
         if (type == Kind.DURATION) {
@@ -518,6 +633,12 @@ final class MetricIdeas {
             }
         }
         return true;
+    }
+
+    private static boolean counterSuffix(String title) {
+        return title.length() >= 2
+                && title.endsWith("数")
+                && CountUnit.recognized(title.substring(title.length() - 2, title.length() - 1));
     }
 
     private static String durationUnit(String unit) {

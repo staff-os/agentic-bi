@@ -189,6 +189,7 @@ public record Dataset(
      * @param description what the field means
      * @param inputs 计算字段直接引用的字段键
      * @param uses table aliases the expression reads; for a plain column, its own alias
+     * @param pricingUnits 建模发布时对该数量列核实的单位，空列表禁止计价，旧模型未登记时为空值
      */
     public record DatasetField(
             String key,
@@ -199,7 +200,33 @@ public record Dataset(
             @Nullable String dimension,
             String description,
             List<String> uses,
-            List<String> inputs) {
+            List<String> inputs,
+            @com.fasterxml.jackson.annotation.JsonInclude(
+                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                    @Nullable List<String> pricingUnits) {
+        public DatasetField(
+                String key,
+                String expr,
+                String dataType,
+                SemanticType semanticType,
+                int sensitivity,
+                @Nullable String dimension,
+                String description,
+                List<String> uses,
+                List<String> inputs) {
+            this(
+                    key,
+                    expr,
+                    dataType,
+                    semanticType,
+                    sensitivity,
+                    dimension,
+                    description,
+                    uses,
+                    inputs,
+                    null);
+        }
+
         public DatasetField(
                 String key,
                 String expr,
@@ -227,6 +254,7 @@ public record Dataset(
         public DatasetField {
             inputs = inputs == null ? List.of() : List.copyOf(inputs);
             uses = uses == null || uses.isEmpty() ? prefix(expr) : List.copyOf(uses);
+            pricingUnits = pricingUnits == null ? null : List.copyOf(pricingUnits);
         }
 
         public DatasetField(
@@ -251,7 +279,8 @@ public record Dataset(
                     null,
                     description,
                     uses,
-                    inputs);
+                    inputs,
+                    pricingUnits);
         }
 
         /** Whether the field is an expression over columns rather than one {@code alias.column}. */

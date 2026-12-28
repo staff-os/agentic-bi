@@ -1,29 +1,26 @@
 package io.staffos.agent;
 
+import io.staffos.agent.nlq.EditPeriod;
 import io.staffos.agent.nlq.SpokenOrder;
 import io.staffos.query.protocol.SemanticQuery;
-import io.staffos.query.protocol.TimeSpec;
-import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /** 识别用户明确要求修改的槽位。所有表达都要完整匹配，未识别的残余要求留给用户确认。 */
 final class EditLanguage {
-    private static final String NUMBER = "(?:[1-9][0-9]{0,2}|[一二两三四五六七八九十]|十一|十二)";
-    private static final Pattern MONTH =
-            Pattern.compile("^(?:([12][0-9]{3})年)?(" + NUMBER + ")月份?$");
+    private static final String NUMBER = EditPeriod.NUMBER;
     private static final Pattern POSITION =
             Pattern.compile(
                     "^(只(?:保留|看|留))?第(" + NUMBER + ")(?:个|项|列)(?:指标)?(?:(?:替换成|换成|改为|改成)(.+))?$");
     private static final Pattern RESTORE =
             Pattern.compile(
-                    "^(?:恢复到|回到)第(" + NUMBER + "|[1-9][0-9]{3})轮(?:当时)?(?:的)?(?:查询|结果|条件)?[。？?]?$");
-    private static final Pattern LIMIT =
-            Pattern.compile("^(?:只保留|只取|保留|取|截到|截取|显示)前(" + NUMBER + ")(?:名|项|个|行|条)?(?:即可|就可以)?$");
+                    "^(?:恢复到?|回到|回退到|还原到?|退回到?)第("
+                            + NUMBER
+                            + "|[1-9][0-9]{3})(?:轮|步|次)(?:当时)?(?:的)?(?:查询|结果|条件|口径)?[。？?]?$");
     private static final Pattern METRIC =
-            Pattern.compile("^(?:改查|改看|改用|改成看|换成看|指标改为|指标换成)(.{1,40})$");
+            Pattern.compile(
+                    "^(?:改查|改看|改用|改成看|换成看|(?:只)?(?:把|将)?指标(?:改为|改成|换成|换为|切换到)|只改指标为|换个指标看)(.{1,40})$");
     private static final Pattern DROP =
             Pattern.compile("^(?:把|将)?(.{1,30}?)(?:这个|的)?(分组|筛选|限制|条件)(?:也)?(?:去掉|取消|删除|拿掉|移除)$");
 
@@ -40,12 +37,21 @@ final class EditLanguage {
 
     private EditLanguage() {}
 
+    /** 这些片段依赖前态。失败后的增量指令不能作为新问题自动查数。 */
+    static boolean continuation(String text) {
+        return text.matches(
+                        "^(?:那|再|还|继续|另外|接着|其余|改为|改成|换成|换为|只看|只要|再加|新增|加上|保留|删除|移除|取消|去掉|不要|筛选|仅看|排序|倒序|升序|降序|反转|取前|前[一二两三四五六七八九十0-9]|按|上次|刚才|第.+列).*")
+                || text.matches(".+呢[？?。]?")
+                || text.matches(
+                        "^(?:(?:今日|昨天|昨日|上周|本周|上个?月|本月|(?:[0-9]{4}年)?[0-9一二两三四五六七八九十]{1,3}月(?:[0-9一二两三四五六七八九十]{1,3}[日号])?)(?:[，,。？?].*)?|同比|环比)$");
+    }
+
     static boolean operation(String text) {
         return text.matches(
                         "^(?:只留下?|只算|仅(?:看|显示)|限定为|再限定|还要包括|另外包括|改查|改看|改用|在这部分里|顺序倒过来|变成按|第.+项换成|把.+排除掉|只保留第).+")
-                || text.matches("(?:顺序|排序)(?:反过来|倒过来|反转)")
+                || text.matches("反转排序|(?:顺序|排序)(?:反过来|倒过来|反转)")
                 || DROP.matcher(text.split("[，,]", 2)[0]).matches()
-                || LIMIT.matcher(text).matches()
+                || EditRanking.looksLike(text)
                 || POSITION.matcher(text).matches()
                 || REPEAT.matcher(text).matches()
                 || text.startsWith("按") && SpokenOrder.direction(text) != null;
@@ -56,38 +62,39 @@ final class EditLanguage {
         return m.matches() ? number(m.group(1)) : 0;
     }
 
-    static int number(String s) {
-        if (Character.isDigit(s.charAt(0))) {
-            return Integer.parseInt(s);
-        }
-        return switch (s) {
-            case "两" -> 2;
-            case "十" -> 10;
-            case "十一" -> 11;
-            case "十二" -> 12;
-            default -> "零一二三四五六七八九".indexOf(s);
-        };
+    static int number(String token) {
+        return EditPeriod.number(token);
     }
 
-    static TimeSpec.@Nullable TimeRange month(String text, LocalDate today) {
-        var m = MONTH.matcher(text);
-        if (!m.matches()) {
-            return null;
-        }
-        int n = number(m.group(2));
-        if (n < 1 || n > 12) {
-            return null;
-        }
-        var month =
-                YearMonth.of(
-                        m.group(1) == null ? today.getYear() : Integer.parseInt(m.group(1)), n);
-        if (month.isAfter(YearMonth.from(today))) {
-            return null;
-        }
-        return TimeSpec.TimeRange.absolute(month.atDay(1), month.atEndOfMonth());
+    static boolean extended(String text) {
+        String first = text.split("[，,；;]", 2)[0].strip();
+        return RatioEdit.parse(first) != null
+                || EditPeriod.command(first)
+                        && (!first.matches("^(?:那)?(?:今天|昨天|本周|上周|本月|上月|上个月)$")
+                                || !first.equals(text))
+                || first.matches(
+                        "^(?:时间范围|统计时间|统计日期|日期|查询时间|时间|时间段)(?:往前|向前)?(?:改到|改为|换为|用|换成|改成|调整到|调整为|改看|切换到).+")
+                || first.matches(
+                        "^(?:追加|再加上|再加|加上|再增加|也算上|也加上|增加筛选|增加条件|保留原|去掉其中|移除|剔除|删除成员|把.+也加|把.+也算|新增分组|分组改|改按|指标改|指标换|换个指标|只改指标).+")
+                || first.matches("^(?:改为|换成|改成|换为|改到|换到)(?!按|第).+")
+                || first.matches("^(?:顺序|排序)(?:倒过来|反转|反过来)$")
+                || first.matches("^(?:升序|降序|从高到低|从低到高|由大到小|由小到大)(?:排序|排列|排|列出|展示)?$");
+    }
+
+    static @Nullable Integer limit(String word) {
+        return EditRanking.limit(word);
     }
 
     static String normalize(String word) {
+        String direction = EditRanking.direction(word);
+        if (direction != null) {
+            return direction;
+        }
+        Integer top = limit(word);
+        if (top != null) {
+            return "只保留前" + top + "名";
+        }
+        word = EditIntent.normalize(word);
         if (word.matches("(?:顺序|排序)(?:反过来|倒过来|反转)")) {
             return "反转排序";
         }
@@ -95,13 +102,16 @@ final class EditLanguage {
         if (drop.matches()) {
             return ("分组".equals(drop.group(2)) ? "移除分组" : "移除限制") + drop.group(1);
         }
-        var limit = LIMIT.matcher(word);
-        if (limit.matches()) {
-            return "只保留前" + number(limit.group(1)) + "名";
-        }
         return word.replaceFirst("^(?:如果)?(?:在这部分里|在此范围内|在这些结果中)", "")
-                .replaceFirst("^(?:只留下|只留(?!下)|只算|只保留(?!第|前)|限定为)", "只看")
-                .replaceFirst("^(?:还要包括|另外包括|再包括)", "再加上")
+                .replaceFirst("^(?:只留下|只留(?!下)|只算|限定为)", "只看")
+                .replaceFirst("^(?:还要包括|另外包括|再包括|追加|加上|再增加|也算上|也加上)", "再加上")
+                .replaceFirst("^(?:增加筛选|增加条件)", "新增条件")
+                .replaceFirst("^(?:去掉其中|删除成员|移除其中|剔除)", "去掉")
+                .replaceFirst("^(?:把|将)(.+?)(?:也)?(?:加进去|加进来|算上|算进去|一起算)$", "再加上$1")
+                .replaceFirst("^(?:把|将)(.+?)(?:去掉|拿掉|删掉|删除|移除)$", "去掉$1")
+                .replaceFirst("^(?:改按|换成按|分组改为|分组换成|改成按)", "改为按")
+                .replaceFirst("^(?:加一层|新增分组|增加分组|再加一层)(?:按)?", "再按")
+                .replaceFirst("^保持不变$", "其他条件不变")
                 .replaceFirst("^(?:把|将)(.+?)排除掉?$", "排除$1")
                 .replaceFirst("^变成按", "改为按")
                 .replaceFirst("^(再?按.+?)(?:来列|细分一下|细分|分别列出)$", "$1分组")
@@ -119,22 +129,31 @@ final class EditLanguage {
         return single.matches() ? new MetricEdit(-1, single.group(1)) : null;
     }
 
-    /** 只有单期的普通指标查询才允许就地换指标，不能借此删掉计算、排名或数值条件。 */
+    private static boolean plainOrder(SemanticQuery q) {
+        if (q.orderBy().isEmpty()) {
+            return q.limit() == null;
+        }
+        return q.orderBy().size() == 1
+                && q.metrics().size() == 1
+                && q.orderBy().getFirst().field().equals(q.metrics().getFirst().metric());
+    }
+
+    /** 直接换指标不能删掉计算或门槛，只有原排序依据就是唯一指标时才允许替换排序依据。 */
     static boolean replaceable(SemanticQuery q) {
         var time = q.time();
         var filters = q.filters();
         return q.derived().isEmpty()
                 && q.having() == null
-                && q.orderBy().isEmpty()
-                && q.limit() == null
+                && plainOrder(q)
                 && time != null
                 && time.compare().isEmpty()
                 && time.field() == null
                 && !time.allRecords()
                 && (filters == null
                         || filters.leaves().stream()
-                                .allMatch(
-                                        f -> List.of("eq", "in", "ne", "not_in").contains(f.op())))
+                                .allMatch(f ->
+                                        List.of("eq", "in", "ne", "not_in", "is_null")
+                                                .contains(f.op())))
                 && q.metrics().stream()
                         .allMatch(m ->
                                 m.projection() == null && m.caliber() == null && m.alias() == null);

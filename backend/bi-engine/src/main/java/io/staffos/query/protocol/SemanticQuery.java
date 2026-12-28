@@ -105,10 +105,14 @@ public record SemanticQuery(
         }
     }
 
-    /** average 绑定非敏感数值字段，subset 绑定维度及一个值。 */
+    /** average 绑定非敏感数值字段，subset 绑定维度及一个值，row_cost、weighted_price 绑定单价字段和已授权的单价指标键。 */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Projection(String operation, String field, @Nullable String value) {
         public static final String COLUMN = "projected_measure";
+
+        public boolean pricing() {
+            return "row_cost".equals(operation) || "weighted_price".equals(operation);
+        }
     }
 
     /**

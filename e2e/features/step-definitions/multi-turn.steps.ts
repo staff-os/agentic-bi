@@ -68,6 +68,42 @@ Then('I should be asked which metric I mean', async function (this: BiWorld) {
 })
 
 Then(
+  'I can revise {string} without overwriting my draft or requesting numbers',
+  async function (this: BiWorld, question: string) {
+    const page = this.page
+    const card = page.locator('.turn').last().getByRole('region', { name: '需要澄清' })
+    await expect(card).toContainText('不能省略', { timeout: ANSWER_TIMEOUT })
+    await expect(card.getByRole('button')).toHaveText(['编辑原问题'])
+    const edit = card.getByRole('button', { name: '编辑原问题' })
+    const input = page.getByRole('textbox', { name: '问题', exact: true })
+    await expect(input).toHaveValue('')
+    const turns = await page.locator('.bubble.user').count()
+    const requests: string[] = []
+    const track = (request: import('@playwright/test').Request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/messages')) {
+        requests.push(request.method())
+      }
+    }
+    page.on('request', track)
+    try {
+      await input.fill('另一条待核实的问题')
+      await edit.click()
+      await expect(input).toHaveValue('另一条待核实的问题')
+      await expect(page.getByText(/输入框里还有草稿/)).toBeVisible()
+      await input.clear()
+      await edit.click()
+      await expect(input).toHaveValue(question)
+      await expect(input).toBeFocused()
+      await expect(page.locator('.bubble.user')).toHaveCount(turns)
+      await expect(lastAnswer(this)).toHaveCount(0)
+      expect(requests).toEqual([])
+    } finally {
+      page.off('request', track)
+    }
+  },
+)
+
+Then(
   'I should be told {string} and offered:',
   async function (this: BiWorld, reason: string, table: DataTable) {
     const card = this.page.getByRole('region', { name: '需要澄清' }).last()

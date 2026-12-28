@@ -10,10 +10,8 @@ import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.math.BigDecimal;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -96,7 +94,7 @@ public final class SpokenQuery {
             return RecordStatus.read(text, model, ds, scope, queries);
         }
         if (text.length() > 100
-                || !DATE.matcher(text).find()
+                || !DATE.matcher(text).find() && !SpokenPeriod.explicit(text)
                 || !SemanticSearch.visible(model, ds.domain(), scope)) {
             return null;
         }
@@ -104,20 +102,16 @@ public final class SpokenQuery {
             var reader =
                     new SpokenQuery(
                             text.strip().replaceFirst("[?？]$", ""), model, ds, scope, queries);
+            var constrained = reader.request();
+            if (constrained != null) {
+                return constrained;
+            }
             if (SpokenClauses.supports(text)) {
                 String original = reader.rest;
                 var period = reader.period();
                 if (period != null) {
-                    var counts = reader.metrics.stream().filter(reader::recordCount).toList();
                     var answer =
-                            new SpokenCalculations(
-                                            ds,
-                                            model,
-                                            scope,
-                                            queries,
-                                            reader.metrics,
-                                            reader.dimensions,
-                                            counts.size() == 1 ? counts.getFirst() : null)
+                            reader.calculations()
                                     .read(reader.rest.replaceFirst("^[，,]", ""), period);
                     if (answer != null) {
                         return answer;
@@ -131,6 +125,53 @@ public final class SpokenQuery {
             var frame = reader.parse();
             return frame == null ? null : reader.bound(frame);
         } catch (BiException rejected) {
+            return null;
+        }
+    }
+
+    private SpokenCalculations calculations() {
+        var counts = metrics.stream().filter(this::recordCount).toList();
+        return new SpokenCalculations(
+                ds,
+                model,
+                scope,
+                queries,
+                metrics,
+                dimensions,
+                counts.size() == 1 ? counts.getFirst() : null);
+    }
+
+    private ParseOutcome.@Nullable Understood request() {
+        var before = rest;
+        var dates = period();
+        String body = rest;
+        rest = before;
+        if (dates == null) {
+            return null;
+        }
+        var source = calculations();
+        var request = new CatalogRequest(source, values, dates);
+        var parsed = request.read(body);
+        if (parsed != null) {
+            return parsed;
+        }
+        if (SpokenClauses.paired(before)) {
+            return new SpokenClauses(source).read(body, dates);
+        }
+        return null;
+    }
+
+    /** 用完整的主表字段与时间复核未绑定条件，不能覆盖通过口径治理的已验证问句。 */
+    public static ParseOutcome.@Nullable Understood constrained(
+            String text, SemanticModel model, Dataset ds, Scope scope, QueryService queries) {
+        if (text.length() > 120 || !SemanticSearch.visible(model, ds.domain(), scope)) {
+            return null;
+        }
+        try {
+            return new SpokenQuery(
+                            text.strip().replaceFirst("[?？]$", ""), model, ds, scope, queries)
+                    .request();
+        } catch (BiException unavailable) {
             return null;
         }
     }
@@ -155,43 +196,8 @@ public final class SpokenQuery {
         if (!time.find()) {
             return null;
         }
-        LocalDate now = queries.today();
-        String phrase = time.group();
-        LocalDate monday =
-                now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).minusWeeks(1);
         rest = time.replaceFirst("");
-        if (phrase.startsWith("上周末")) {
-            return new Dates(monday.plusDays(5), monday.plusDays(6));
-        }
-        if ("上上周".equals(phrase)) {
-            monday = monday.minusWeeks(1);
-        }
-        if (phrase.endsWith("周")) {
-            return new Dates(monday, monday.plusDays(6));
-        }
-        if ("昨天".equals(phrase) || "昨日".equals(phrase)) {
-            return new Dates(now.minusDays(1), now.minusDays(1));
-        }
-        YearMonth month = YearMonth.from(now).minusMonths(1);
-        if (time.group(1) != null) {
-            int m = TimePhrases.number(time.group(1));
-            if (m < 1 || m > 12) {
-                return null;
-            }
-            month = YearMonth.of(now.getYear(), m);
-            if (month.isAfter(YearMonth.from(now))) {
-                return null;
-            }
-        }
-        int last =
-                time.group(3) == null ? month.lengthOfMonth() : TimePhrases.number(time.group(3));
-        if (last < 1 || last > month.lengthOfMonth()) {
-            return null;
-        }
-        if ("最后".equals(time.group(2)) || "末尾".equals(time.group(2))) {
-            return new Dates(month.atEndOfMonth().minusDays(last - 1L), month.atEndOfMonth());
-        }
-        return new Dates(month.atDay(1), month.atDay(last));
+        return SpokenPeriod.relative(time, queries.today());
     }
 
     private @Nullable QuestionFrame parse() {
@@ -206,6 +212,10 @@ public final class SpokenQuery {
             return null;
         }
         var columns = new SpokenColumns(ds, metrics, model);
+        var slice = new SpokenRecordSlice(values, columns).read(rest, dates);
+        if (slice != null) {
+            return slice;
+        }
         var display = new SpokenDisplay(columns, dimensions, values).read(rest, dates);
         if (display != null) {
             return display;

@@ -9,10 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import io.staffos.agent.event.SessionEventStore;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
 
 /** Conversations through HTTP: fast path, plan confirmation, SSE replay and isolation. */
@@ -52,6 +56,54 @@ class AgentApiTest extends ApiTestSupport {
 
     private static List<Object> types(List<Map<String, Object>> events) {
         return events.stream().map(e -> e.get("type")).toList();
+    }
+
+    @Test
+    void overlappingMessageReturnsConflictBeforeAcknowledgement(@Autowired SessionEventStore store)
+            throws Exception {
+        var alice = token("alice");
+        var sid = newSession(alice);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        // 暂停第一次投递，确保第二个请求到达时第一轮仍在处理。
+        try (var subscription =
+                store.subscribe(
+                        sid,
+                        e -> {
+                            if ("user_message".equals(e.type())) {
+                                entered.countDown();
+                                try {
+                                    if (!release.await(30, TimeUnit.SECONDS)) {
+                                        throw new AssertionError("等待第一条消息释放超时");
+                                    }
+                                } catch (InterruptedException ex) {
+                                    Thread.currentThread().interrupt();
+                                    throw new AssertionError(ex);
+                                }
+                            }
+                        })) {
+            try {
+                say(sid, alice, "昨天成交额");
+                assertThat(entered.await(20, TimeUnit.SECONDS)).isTrue();
+                var url = "/api/v1/sessions/" + sid + "/messages";
+                mvc.perform(json(post(url), alice, q("{'text':'上个月呢'}")))
+                        .andExpect(status().isConflict());
+            } finally {
+                release.countDown();
+            }
+        }
+        assertThat(types(waitTurns(sid, alice, 1))).containsOnlyOnce("user_message", "turn_done");
+        say(sid, alice, "上个月呢");
+        assertThat(types(waitTurns(sid, alice, 2)))
+                .containsExactly(
+                        "user_message",
+                        "intent",
+                        "answer",
+                        "turn_done",
+                        "user_message",
+                        "intent",
+                        "answer",
+                        "turn_done");
     }
 
     @Test

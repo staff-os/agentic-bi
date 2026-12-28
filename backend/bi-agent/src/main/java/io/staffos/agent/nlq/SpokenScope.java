@@ -42,6 +42,22 @@ public final class SpokenScope {
     /** 只引用提问里的未决词段。没有匹配到指标并不能证明某个字段存在或不存在。 */
     static String missingMeasure(String question) {
         String lead = "没有识别到要看的指标。";
+        var missing = ClarificationDetails.subject(question);
+        if (missing != null) {
+            return lead + missing;
+        }
+        if (question.matches(".*(?:未填|没填|没有填写|缺失|没有登记|未登记|空缺|空白|为空|有值|非空|没值|未记录).*")) {
+            return lead + "要核对哪个原始字段的缺失记录？请说明字段名和要统计的记录对象。空值和数值 0 分开统计。";
+        }
+        if (question.matches(".*(?:去重|不重复|(?:几|多少)[位名个家户]?(?:不同|独立|唯一)).*")) {
+            return lead + "按哪个身份标识去重？请确认对象和对应的唯一标识，不能用记录笔数代替不同对象的数量。";
+        }
+        if (question.matches(".*(?:免收|免单|免费|减免|赠送|赠予|赠品|豁免|未收费).*")) {
+            return lead + "请说明用哪个状态字段或已确认的业务口径判断这类记录。金额为零不能单独证明发生了这种业务事件。";
+        }
+        if (question.matches(".*(?:之后又|随后又?|后来又?|先.+再).*(?:退|取消|撤销|恢复).*")) {
+            return lead + "请确认前后事件的时间字段和关联标识。只比较数值不能确定先后顺序。";
+        }
         if (question.contains("单价") && question.matches(".*(?:相加|合计|求和|加总).*")) {
             return lead + "单价直接相加通常没有明确含义。你要看平均单价，还是按数量计算总金额？";
         }

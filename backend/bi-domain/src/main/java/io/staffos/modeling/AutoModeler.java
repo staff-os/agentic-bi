@@ -150,6 +150,10 @@ public final class AutoModeler {
         boolean file = source.type() == DataSourceType.FILE;
         List<String> primary = keys.primary();
         if (file) {
+            if (ModelEvidence.snapshot(draft, fields)) {
+                kind = "快照表";
+                warnings.add("待核实：请确认快照日期和业务对象。存量不能将多个日期直接相加。");
+            }
             warnings.add("文件与外部快照不推断表关联。请核对一行代表什么、指标单位和计算方式，再选择建议。");
             primary = FileGrain.check(scope, draft, sources, source, base, kind, warnings);
             fields = FileGrain.suggestRole(draft, fields, primary);
@@ -172,7 +176,15 @@ public final class AutoModeler {
         if (!file && !keys.current()) {
             throw new BiException(ErrorCode.CONFLICT, "无法核实主表结构和键，请同步元数据并检查驱动权限");
         }
-        var ideas = new MetricIdeas(draft, base, primary, model, kind, file ? source : null);
+        var compoundKeys =
+                keys.foreign().stream()
+                        .filter(fk -> fk.keys().size() > 1)
+                        .flatMap(fk -> fk.keys().stream())
+                        .map(pair -> pair.from().toLowerCase(java.util.Locale.ROOT))
+                        .collect(Collectors.toSet());
+        var ideas =
+                new MetricIdeas(
+                        draft, base, primary, model, kind, file ? source : null, compoundKeys);
         var metrics =
                 fields.stream()
                         .filter(f ->
@@ -181,6 +193,10 @@ public final class AutoModeler {
                                         || scope.isAdmin())
                         .flatMap(f -> ideas.of(f, warnings).stream())
                         .toList();
+        metrics = ModelEvidence.unambiguous(metrics, warnings);
+        metrics = MetricAliases.stable(metrics, draft, model, scope, warnings);
+        metrics = PriceBasis.paired(metrics, new QuantityProof(source, base, draft), warnings);
+        fields = ModelEvidence.explain(fields, metrics, draft, source, base);
         if (file && sources.get(tenant, source.key()).version() != source.version()) {
             throw new BiException(ErrorCode.CONFLICT, "来源批次已变化，请重新分析");
         }
@@ -289,6 +305,7 @@ public final class AutoModeler {
         if (!ids.isEmpty()) {
             throw invalid();
         }
+        checkPrices(metrics);
         return new DatasetSpec(
                 next.key(),
                 next.name(),
@@ -304,6 +321,17 @@ public final class AutoModeler {
                 next.dimensions(),
                 metrics,
                 next.segments());
+    }
+
+    private void checkPrices(List<MetricSpec> metrics) {
+        var proof = new QuantityProof(source, base, draft);
+        for (var price : metrics) {
+            if (draft.metric(price.key()).isEmpty()
+                    && PriceBasis.isRate(price)
+                    && metrics.stream().noneMatch(m -> proof.matches(price, m))) {
+                throw new BiException(ErrorCode.INVALID_REQUEST, "请同时采用与计价基准相符的数量指标。");
+            }
+        }
     }
 
     /** 采用后每张表被关联几次；同一张表关联多次时，字段名要带上角色。 */

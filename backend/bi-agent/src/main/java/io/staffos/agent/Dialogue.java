@@ -4,14 +4,17 @@ import io.staffos.agent.AgentService.Ask;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.route.Intent;
 import io.staffos.agent.route.IntentRouter;
+import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticRepository;
 import io.staffos.semantic.service.SemanticSearch;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -22,7 +25,8 @@ record Dialogue(
         SemanticRepository semantics,
         QuestionParser parser,
         IntentRouter router,
-        SessionEventStore events) {
+        SessionEventStore events,
+        io.staffos.query.QueryService queries) {
     record Result(Intent intent, String text, @Nullable QuestionFrame previous, boolean lost) {
         Result(Intent intent, String text, @Nullable QuestionFrame previous) {
             this(intent, text, previous, false);
@@ -48,6 +52,7 @@ record Dialogue(
             return new Context(null, "", "", false);
         }
         var all = events.after(sessionId, 0);
+        var history = EditHistory.before(all, all.isEmpty() ? 0 : all.getLast().seq());
         String metric = "";
         String dataset = "";
         boolean focused = false;
@@ -59,7 +64,14 @@ record Dialogue(
             }
             var p = event.payload();
             if (EventType.ANSWER.equals(event.type())) {
-                var frame = QuestionFrame.fromMap(p.get("frame"));
+                var last = history.last();
+                if (history.pending() != null || last == null) {
+                    return new Context(null, metric, dataset, history.pending() != null);
+                }
+                if (!history.reusable(queries, scope, List.of())) {
+                    return new Context(null, metric, dataset, true);
+                }
+                var frame = QuestionFrame.fromMap(last.payload().get("frame"));
                 return new Context(frame, metric, dataset, false);
             }
             asked |= EventType.CLARIFICATION.equals(event.type());
@@ -256,5 +268,34 @@ record Dialogue(
             }
         }
         return new Result(Intent.QUERY, text, previous);
+    }
+
+    SessionEvent clarify(String sessionId, String original, ParseOutcome.Clarify c) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("question", c.question());
+        payload.put("kind", c.kind());
+        payload.put("text", c.text());
+        payload.put("original", original);
+        payload.put("options", c.actions(original));
+        var event = events.append(sessionId, EventType.CLARIFICATION, payload);
+        if (c.recall() != null) {
+            events.recordRecall(event, c.recall());
+        }
+        events.append(sessionId, EventType.TURN_DONE, Map.of("awaiting", "clarification"));
+        return event;
+    }
+
+    void error(String sessionId, BiException e) {
+        events.append(
+                sessionId,
+                EventType.ERROR,
+                Map.of(
+                        "code",
+                        e.code().name(),
+                        "message",
+                        String.valueOf(e.getMessage()),
+                        "details",
+                        e.details()));
+        events.append(sessionId, EventType.TURN_DONE, Map.of("error", true));
     }
 }

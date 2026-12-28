@@ -7,7 +7,8 @@ import java.util.stream.Stream;
 
 /** 分组的否定语义由规则解析和执行前核验共享，不能把用户排除的分组变成输出列。 */
 public final class GroupingTerms {
-    private static final String NEGATIVE = "(?:不(?:需要|要|用|必)?|别|无需)(?:再|另外|单独)?";
+    private static final String NEGATIVE =
+            "(?:不(?:需要|要|用|必)?|(?:^|(?<=[，,。；;！!?？请]))别|无需)(?:再|另外|单独)?";
     private static final String ACTION = "(?:按照?|细分|分组|区分|拆分|分解|分列|拆开|划分|分|拆)";
     private static final Pattern NO_GROUPS =
             Pattern.compile(NEGATIVE + "(?:做)?(?:分组|细分|拆分|拆开)(?:了)?(?:[，,。；;！!?？]|$)");

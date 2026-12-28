@@ -29,11 +29,7 @@ Then(
 
 Then('the answer should only contain the rows:', async function (this: BiWorld, table) {
   const expected = (table.raw() as string[][]).map((r) => r[0])
-  const rows = this.page
-    .getByRole('region', { name: '回答' })
-    .last()
-    .getByRole('table')
-    .locator('tbody tr')
+  const rows = latestAnswer(this).getByRole('table').locator('tbody tr')
   await expect(rows).toHaveCount(expected.length)
   for (const [i, value] of expected.entries()) {
     await expect(rows.nth(i).locator('td').first()).toHaveText(value ?? '')

@@ -24,7 +24,8 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
             Pattern.compile(
                     "(?:前|top|TOP|Top)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年%％]|个?月|个?星期)");
     private static final Pattern BOTTOM =
-            Pattern.compile("(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9.%％])");
+            Pattern.compile(
+                    "(?:后|倒数)\\s*([0-9]+|[一二两三四五六七八九十]+)(?![0-9一二两三四五六七八九十天日周年.%％]|个?月|个?星期)");
     private static final Pattern MOST =
             Pattern.compile(
                     "最([高多大好长低少小差短])的?\\s*(?:([0-9]+|[一二两三四五六七八九十]+)\\s*[个名家位条种款类座台辆所只支张笔单项]?(?!\\s*[0-9天日周月年季]))?");
@@ -65,6 +66,13 @@ record Ranking(@Nullable Integer top, boolean ascending, int at) {
         }
         Matcher most = MOST.matcher(q);
         if (most.find()) {
+            if (most.group(2) == null
+                    && (FIRST.matcher(q).find()
+                            || q.matches(".*哪一?[个位家条种类座处](?!季度|月|周|星期|年|天|日|小时).*")
+                                    && !q.matches(
+                                            ".*(?:各自|每个|分别|并列|环比|同比|跌幅|下降|降幅|增幅|下滑|上涨|变化).*"))) {
+                return new Ranking(1, "低少小差短".contains(most.group(1)), most.start());
+            }
             return most.group(2) == null
                     ? new Ranking(null, false, most.start())
                     : new Ranking(
