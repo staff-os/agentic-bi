@@ -301,6 +301,25 @@ final class TimePhrases {
         return out;
     }
 
+    /** 独立日期前紧贴业务名称时，删除日期会截断原名，还可能误删相邻的连接词。 */
+    static boolean dayInsideName(String plain, Day today) {
+        for (var range : ranges(plain, today)) {
+            String label = range.label();
+            if (!label.matches("[0-9一二两三四五六七八九十]{1,3}号")) {
+                continue;
+            }
+            int at = plain.indexOf(label);
+            if (at > 0) {
+                String prefix = without(plain.substring(0, at), today);
+                if (Leftover.words(prefix).stream()
+                        .anyMatch(w -> w.at() + w.text().length() == prefix.length())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** 已匹配的完整业务维度优先于其中的日历字。隐藏词段保持原位置，不影响后面的显式粒度。 */
     static @Nullable String grain(
             String text,

@@ -223,6 +223,9 @@ final class Unsupported {
                     List.of(new ParseOutcome.Clarify.Option("同比", "同比")));
         }
         List<String> single = TimePhrases.oneRangeEach(a.plain(), a.question(), a.today());
+        if (!single.isEmpty() && TimePhrases.dayInsideName(a.plain(), a.today())) {
+            return revise(a, "日期和业务名称可能重叠，请编辑原问题，分别说明日期范围和完整名称。");
+        }
         return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
     }
 

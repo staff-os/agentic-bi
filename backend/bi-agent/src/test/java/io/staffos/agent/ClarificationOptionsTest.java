@@ -60,6 +60,15 @@ class ClarificationOptionsTest {
     }
 
     @Test
+    void possibleMemberSuffixCannotBeRemovedAsASecondDate() {
+        var c = prompt("上月云城二号和远景店的订单数");
+        assertThat(c.kind()).isEqualTo("revise");
+        assertThat(c.question()).contains("完整名称");
+        assertThat(c.options()).isEmpty();
+        assertThat(prompt("上月与本月的GMV").options()).hasSize(2);
+    }
+
+    @Test
     void refusesPartialFabricatedOrRepeatedTimeSlots() {
         String question = "近5个工作日华东GMV";
         assertThat(TimeChoice.permitted(question, "工作日", "近7天")).isFalse();
