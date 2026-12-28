@@ -12,6 +12,7 @@ public final class SpringAiLlmClient implements LlmClient {
 
     @Override
     public String complete(String system, String user) {
+        ModelCallTrace.authorize(-1);
         String content = chat.prompt().system(system).user(user).call().content();
         return content == null ? "" : content;
     }

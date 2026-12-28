@@ -115,12 +115,23 @@ record Dialogue(
                         || !String.valueOf(semantics.current(scope).version())
                                 .equals(e.payload().get("catalogVersion")))) {
             return new SessionEvent(
-                    e.sessionId(), e.seq(), e.type(), Map.of("text", "数据目录或权限已更新，请重新提问。"), e.at());
+                    e.sessionId(),
+                    e.seq(),
+                    e.type(),
+                    Map.of("text", "数据目录或权限已更新，请重新提问。"),
+                    e.at(),
+                    e.operationId());
         }
         return e;
     }
 
     private Intent classify(String text, SemanticModel model, Scope scope, Ask how) {
+        return io.staffos.common.OperationContext.measure(
+                io.staffos.common.OperationContext.Stage.ROUTE,
+                () -> classifyIntent(text, model, scope, how));
+    }
+
+    private Intent classifyIntent(String text, SemanticModel model, Scope scope, Ask how) {
         if (how.choice() != null) {
             return router.dataRoute(text);
         }
@@ -152,6 +163,10 @@ record Dialogue(
                         .anyMatch(v -> v.question().equalsIgnoreCase(text.strip()))) {
             return Intent.QUERY;
         }
+        return predictIntent(text, scope, how);
+    }
+
+    private Intent predictIntent(String text, Scope scope, Ask how) {
         try {
             var predicted = parser.classify(text, scope, how.modelId());
             if (predicted == Intent.CHAT
@@ -160,6 +175,8 @@ record Dialogue(
                     || predicted == Intent.DISCOVERY) {
                 return predicted;
             }
+        } catch (io.staffos.agent.nlq.ModelCallTrace.Blocked denied) {
+            throw denied;
         } catch (RuntimeException ignored) {
             // 模型不可用或返回非约定标签时，继续使用本地引导，禁止自动执行模型给出的指令。
         }
@@ -253,6 +270,7 @@ record Dialogue(
     Result handle(String sid, String text, Scope scope, Ask how) {
         var model = semantics.current(scope);
 
+        events.routedVersion(model.version());
         var parts = how.choice() == null ? router.mixed(text).orElse(null) : null;
         Intent intent = parts == null ? classify(text, model, scope, how) : Intent.METADATA;
         Context context = context(sid, scope, how);

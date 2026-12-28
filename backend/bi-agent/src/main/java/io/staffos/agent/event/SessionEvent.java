@@ -12,9 +12,20 @@ import java.util.Map;
  * @param type event type, see {@link EventType}
  * @param payload event data
  * @param at when it happened
+ * @param operationId 操作编号，旧记录或后台事件允许缺省
  */
 public record SessionEvent(
-        String sessionId, long seq, String type, Map<String, Object> payload, Instant at) {
+        String sessionId,
+        long seq,
+        String type,
+        Map<String, Object> payload,
+        Instant at,
+        @org.jspecify.annotations.Nullable String operationId) {
+    public SessionEvent(
+            String sessionId, long seq, String type, Map<String, Object> payload, Instant at) {
+        this(sessionId, seq, type, payload, at, null);
+    }
+
     public SessionEvent {
         payload = io.staffos.common.Copies.map(payload);
     }

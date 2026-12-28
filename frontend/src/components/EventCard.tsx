@@ -23,7 +23,8 @@ import {
   XCircle,
 } from 'lucide-react'
 import { useState } from 'react'
-import { api } from '../lib/api'
+import { OperationButton } from './chat/Diagnostics'
+import { ApiError, api } from '../lib/api'
 import { MeaningCorrection } from './MeaningCorrection'
 import { specialMeasure } from '../lib/dashboard'
 import { canAlertOn } from '../lib/alertFromAnswer'
@@ -79,12 +80,18 @@ function PlanCard({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const planId = payload.planId as string
+  const [failedId, setFailedId] = useState<string>()
   const confirm = async () => {
+    const finish = actions?.startDelivery?.()
+    setFailedId(undefined)
     setBusy(true)
     setError(null)
     try {
-      await api.confirmPlan(planId, { addDimensions: [], removeNodes: [] })
+      const result = await api.confirmPlan(planId, { addDimensions: [], removeNodes: [] })
+      finish?.(result.operationId)
     } catch (e) {
+      finish?.()
+      if (e instanceof ApiError) setFailedId(e.operationId)
       setError((e as Error).message)
       setBusy(false)
     }
@@ -196,7 +203,7 @@ function PlanCard({
       )}
       {error && (
         <p role="alert" className="error m-0">
-          {error}
+          {error} <OperationButton id={failedId} />
         </p>
       )}
     </section>

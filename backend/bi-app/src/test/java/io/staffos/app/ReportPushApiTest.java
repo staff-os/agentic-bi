@@ -215,6 +215,20 @@ class ReportPushApiTest extends IsolatedApiTestSupport {
         mvc.perform(as(post(retry), sam)).andExpect(status().isConflict());
         queue.dispatch();
         assertThat(states(sam, plan)).containsEntry("DINGTALK", "SENT");
+        var diagnose = "/api/v1/diagnostics/delivery?hours=24";
+        mvc.perform(as(get(diagnose), sam)).andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/v1/diagnostics/delivery?hours=6"), token("ada")))
+                .andExpect(status().isBadRequest());
+        String checked = body(as(get(diagnose), token("ada")));
+        assertThat(checked).doesNotContain("sam", "@example", "推送周报", "GMV", "查看完整报告");
+        var channels = list(checked, "$.channels[?(@.channel=='DINGTALK')]");
+        assertThat(channels).hasSize(1);
+        assertThat(channels.getFirst())
+                .containsEntry("items", 1)
+                .containsEntry("attempts", 5)
+                .containsEntry("accepted", 1)
+                .containsEntry("recovered", 1);
+        assertThat(body(as(get(diagnose), token("ada")))).contains("DINGTALK");
         assertThat(PUSHED.get("dingtalk/sam")).hasSize(5);
         assertThat(PUSHED.get("wecom/sam")).hasSize(1);
         assertThat(MAILS).hasSize(1);

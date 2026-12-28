@@ -3,6 +3,8 @@ package io.staffos.agent.plan;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Ids;
+import io.staffos.common.OperationContext;
+import io.staffos.common.OperationContext.Stage;
 import io.staffos.skill.PlanStep;
 import io.staffos.skill.Skill;
 import java.util.ArrayList;
@@ -27,6 +29,10 @@ public final class Planner {
     private static final Pattern VAR = Pattern.compile("\\$\\{([a-z_]+)}");
 
     public TaskGraph plan(Skill skill, Map<String, Object> variables) {
+        return OperationContext.measure(Stage.PLAN, () -> build(skill, variables));
+    }
+
+    private TaskGraph build(Skill skill, Map<String, Object> variables) {
         Map<String, Object> vars = new LinkedHashMap<>(skill.variables());
         vars.putAll(variables);
         Map<String, List<String>> nodesOfStep = new LinkedHashMap<>();

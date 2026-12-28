@@ -31,8 +31,10 @@ public class MetricsConfig {
             MetricChangeStore store,
             MetricNotifier notifier,
             List<DependentAssetProvider> assets,
-            Clock clock) {
-        return new MetricService(semantics, queries, store, notifier, assets, clock);
+            Clock clock,
+            io.staffos.app.diagnostics.HealthObservations observations) {
+        return new MetricService(
+                semantics, queries, store, notifier, assets, clock, observations::switched);
     }
 
     /** After published datasets are back, approved calibers and composite metrics follow. */

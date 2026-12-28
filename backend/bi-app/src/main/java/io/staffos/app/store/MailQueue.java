@@ -139,7 +139,7 @@ public class MailQueue {
     public void retry(String plan, long id) {
         if (jdbc.sql(
                                 "UPDATE report_outbox SET"
-                                    + " state='PENDING',attempts=0,next_at=NULL,last_error=NULL"
+                                    + " state='PENDING',prior_attempts=prior_attempts+attempts,attempts=0,next_at=NULL,last_error=NULL"
                                     + " WHERE id=? AND schedule_id=? AND state='FAILED' AND sent_at"
                                     + " IS NULL")
                         .params(id, plan)

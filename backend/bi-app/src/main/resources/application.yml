@@ -19,6 +19,7 @@ spring:
       request-timeout: 15m
 
 server:
+  forward-headers-strategy: none
   shutdown: graceful
   compression:
     enabled: true
@@ -27,11 +28,21 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,prometheus
   endpoint:
     health:
+      show-details: never
+      show-components: never
+      group:
+        readiness:
+          include: readinessState,db
       probes:
         enabled: true
+  metrics:
+    distribution:
+      slo:
+        bi.operation.duration: 1s,5s,15s,30s,60s,120s,300s
+        bi.delivery.render: 500ms,1s,3s,5s,15s,30s,60s
   observations:
     key-values:
       application: bi-platform
@@ -42,6 +53,10 @@ springdoc:
     path: /v3/api-docs
 
 bi:
+  monitoring:
+    token: ${BI_METRICS_TOKEN:}
+    token-file: ${BI_METRICS_TOKEN_FILE:}
+    source: ${BI_METRICS_SOURCE:}
   goals:
     reconciliation-required: ${BI_GOALS_RECONCILIATION_REQUIRED:false}
     enabled: ${BI_GOALS_ENABLED:false}

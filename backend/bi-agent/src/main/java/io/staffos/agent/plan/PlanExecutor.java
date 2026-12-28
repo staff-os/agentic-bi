@@ -4,6 +4,8 @@ import io.staffos.agent.tool.ToolBox;
 import io.staffos.agent.tool.ToolCall;
 import io.staffos.agent.tool.ToolOutput;
 import io.staffos.common.BiException;
+import io.staffos.common.OperationContext;
+import io.staffos.common.OperationContext.Stage;
 import io.staffos.common.Scope;
 import io.staffos.query.protocol.FilterNode;
 import io.staffos.query.result.QueryChecks;
@@ -85,7 +87,12 @@ public final class PlanExecutor {
                     }
                     ToolCall call =
                             new ToolCall(node.id(), node.params(), scope, filters, upstream);
-                    inflight.put(done.submit(() -> execute(node, call)), node.id());
+                    inflight.put(
+                            done.submit(
+                                    OperationContext.callable(() ->
+                                            OperationContext.measure(
+                                                    Stage.NODE, () -> execute(node, call)))),
+                            node.id());
                 }
                 if (inflight.isEmpty()) {
                     return;

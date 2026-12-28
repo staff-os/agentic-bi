@@ -20,6 +20,7 @@ export interface SessionHit {
 }
 
 export interface SessionEvent {
+  operationId?: string
   sessionId: string
   seq: number
   type: string

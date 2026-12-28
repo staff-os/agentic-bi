@@ -63,6 +63,12 @@ W7 与 W8 变更同时核对 ReconciliationTest、ReconciliationApiTest、Report
 
 调整指标目录时回归 metrics.test.ts、@metric-catalog、@metric-access、@steward 和 @phase-three。先按权限和筛选确定结果再分页，语义检索保留服务端排序。验证切换视图、窄屏预览和返回目录后的定位，不能将待审版本当作已生效口径。
 
+修改[问数运行诊断](docs/design/observability-p0.md)时联跑 OperationContextTest、OperationTest、DiagnosticApiTest、MonitoringSecurityTest、TenantIsolationTest、OperationStagesTest、QueryMeasurementsTest、ModelUsageFailureTest、diagnostics.test.ts、DeliveryMarker.test.tsx 与 @diagnostics。保留原会话权限和事件序号，回执不得覆盖终态或挤占提问配额。指标只允许固定维度，禁用业务身份直接抓取。修改告警时在 deploy/observability 运行 promtool check rules alerts.yml 和 promtool test rules alerts.test.yml。
+
+修改[运行总览、模型估价、数据健康与交付诊断](docs/design/observability-p1.md)时回归 OperationDeskTest、OperationAnalyticsTest、ModelOperationsApiTest、DataHealthApiTest、ReconciliationApiTest、TaskDeliveryTest、ReportPushApiTest、ApiContractTest 和 @operation-desk。保留 @diagnostics 查号和回执回归。估价按调用时点关联历史单价，缺证据留未知；复核不能推断原始问句或写准入。观察调度与重试不得重发，使用回环模型和本地收件替身。
+
+修改[持续运营](docs/design/observability-p2.md)时回归 QuestionTraceTest、OperationContextTest、ModelUsageFailureTest、BudgetApiTest、FairQueriesTest、ResourceApiTest、OperationDeskTest、ApiContractTest、@observability-p2 与 P0/P1 诊断场景。断开追踪接收器时仍应完成问数并显示观测损失。预算按每次真实尝试独立预留，未经授权不得自动回退。按元库共享调度上限，不能在仓库查询返回前提前归还名额。发布配对运行 python -B -m unittest discover -s scripts/observability，材料、实测结果和密钥放在仓库外，不得把演练登记为正式准入。
+
 ## 数据源连接
 
 修改数据源目录时回归 sourceCatalog.test.ts、datasource.test.ts、DataSourceApiTest、SyncServiceTest、@source-catalog、@datasource-detail、@datasource-upkeep、@snapshot-refresh 及数据源无障碍场景。跨页和切换布局按数据源标识定位。外部快照按连接器分组，异常按数据源去重，未测试不计入失败。同步状态只读已记录的元数据，不能在浏览列表时发起连接测试、同步或业务行预览。

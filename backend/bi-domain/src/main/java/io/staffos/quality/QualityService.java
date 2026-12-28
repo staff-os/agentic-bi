@@ -371,7 +371,8 @@ public final class QualityService {
         List<DatasetField> fields = rule.nulls().stream().map(n -> field(ds, n.field())).toList();
         Integer change = rule.rowChange();
         int history = day == null || change == null ? 0 : HISTORY;
-        List<Long> counts = numbers(ds, ProfileSql.counts(ds, time, day, history, fields, dialect));
+        List<Long> counts =
+                numbers(tenant, ds, ProfileSql.counts(ds, time, day, history, fields, dialect));
         long rows = counts.getFirst();
         List<Finding> findings = new ArrayList<>();
         if (change != null) {
@@ -387,7 +388,8 @@ public final class QualityService {
         }
         if (!rule.keys().isEmpty()) {
             List<DatasetField> keys = rule.keys().stream().map(k -> field(ds, k)).toList();
-            List<Long> found = numbers(ds, ProfileSql.duplicates(ds, time, day, keys, dialect));
+            List<Long> found =
+                    numbers(tenant, ds, ProfileSql.duplicates(ds, time, day, keys, dialect));
             findings.add(duplicates(keys, found.get(0), found.get(1), rows));
         }
         return new QualityResult(
@@ -408,8 +410,17 @@ public final class QualityService {
                 .orElseThrow(() -> new Unmeasurable("字段 " + key + " 已不在数据集的主表上"));
     }
 
-    private List<Long> numbers(Dataset ds, Statement s) {
-        RowSet rs = executor.execute(ds.dataSource(), s.sql(), s.params(), TIMEOUT, 1);
+    private List<Long> numbers(String tenant, Dataset ds, Statement s) {
+        RowSet rs =
+                executor.scoped(
+                        tenant,
+                        io.staffos.query.exec.QueryScheduler.Kind.QUALITY,
+                        ds.dataSource(),
+                        s.sql(),
+                        s.params(),
+                        TIMEOUT,
+                        1,
+                        false);
         var row = rs.rows().getFirst();
         // 没有匹配的行时 SUM 返回空。
         return rs.columns().stream()

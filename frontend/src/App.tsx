@@ -17,6 +17,8 @@ import { goals, type GoalCapabilities } from './lib/goals'
 import { MetricsView } from './components/metric/MetricsView'
 import { MonitorView } from './components/monitor/MonitorView'
 import { ReportDialog } from './components/monitor/ReportDelivery'
+import { diagnosticUi } from './lib/diagnostics'
+import { DiagnosticsView } from './components/diagnostics/DiagnosticsView'
 import { ModelsView } from './components/models/ModelsView'
 import { PermissionsView } from './components/permission/PermissionsView'
 import { StewardView } from './components/StewardView'
@@ -58,6 +60,7 @@ const ORG_TABS: OrgTab[] = [
   'permission',
   'models',
   'accounts',
+  'diagnostics',
 ]
 
 const TAB_TITLES: Record<Tab, string> = {
@@ -76,6 +79,7 @@ const TAB_TITLES: Record<Tab, string> = {
   permission: '数据权限',
   models: '大模型管理',
   accounts: '账号管理',
+  diagnostics: '运行诊断',
 }
 
 const THEME_CYCLE: PortalTheme[] = ['light', 'dark', 'blue-nssa']
@@ -744,6 +748,9 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           ['models', '大模型管理'],
         ] as [OrgTab, string][])
       : []),
+    ...(diagnosticUi && roles.includes('admin')
+      ? [['diagnostics', '运行诊断'] as [OrgTab, string]]
+      : []),
     ...(accountRoles ? ([['accounts', '账号管理']] as [OrgTab, string][]) : []),
   ]
   const session = sessions.find((x) => x.id === current) ?? null
@@ -801,6 +808,9 @@ export function App({ sso = null }: { sso?: Promise<LoginResult> | null }) {
           }}
           onAsk={(q) => ask(q, true)}
         />
+      )}
+      {diagnosticUi && tab === 'diagnostics' && roles.includes('admin') && (
+        <DiagnosticsView key={visit} />
       )}
       {tab === 'accounts' && accountRoles && <AccountsView key={visit} roles={accountRoles} />}
       {tab === 'models' && canManage && <ModelsView key={visit} />}

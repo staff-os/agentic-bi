@@ -124,7 +124,7 @@ flowchart LR
 3. **预览与看板整页**：
    - 问数默认返回 `previewRows` 预览行，完整结果留存 `ResultStore` 供导出；
    - 看板组件调用 `QueryService.page(...)` 按组件上限取整页数据，并以 `limit + 1` 探测是否存在更多行（多出的一行不进入结果、下载和缓存）。
-4. **可观测性**：每次编译与执行均由 Micrometer `ObservationRegistry` 记录耗时与链路追踪 Span。
+4. **可观测性**：`QueryService.cached(...)` 中的 Micrometer `bi.query` 只计量进入 `run(...)` 的执行段，不含编译、缓存命中返回和绕开该方法的执行路径。现已按入口另计 `bi.query.request`，以 `bi.query.cache` 区分命中、未命中和绕过，以 `bi.query.stage` 观察编译、连接与执行等阶段。只使用固定分类，指标不含数据源、数据集与查询指纹。详见[运行诊断](observability-p0.md)。
 
 ---
 

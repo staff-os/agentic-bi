@@ -51,6 +51,11 @@ public class MetricService {
     private final MetricQueries queries;
     private final SemanticModelValidator validator = new SemanticModelValidator();
 
+    public record VersionSwitch(
+            String tenant, String metric, @Nullable Integer before, int after, boolean rollback) {}
+
+    private final java.util.function.Consumer<VersionSwitch> switches;
+
     public MetricService(
             SemanticRepository semantics,
             QueryService queries,
@@ -58,6 +63,18 @@ public class MetricService {
             MetricNotifier notifier,
             List<DependentAssetProvider> assets,
             Clock clock) {
+        this(semantics, queries, store, notifier, assets, clock, event -> {});
+    }
+
+    public MetricService(
+            SemanticRepository semantics,
+            QueryService queries,
+            MetricChangeStore store,
+            MetricNotifier notifier,
+            List<DependentAssetProvider> assets,
+            Clock clock,
+            java.util.function.Consumer<VersionSwitch> switches) {
+        this.switches = switches;
         this.semantics = semantics;
         this.store = store;
         this.notifier = notifier;
@@ -207,6 +224,13 @@ public class MetricService {
                         c.reason(),
                         scope.userId(),
                         blank(comment)));
+        switches.accept(
+                new VersionSwitch(
+                        scope.tenant(),
+                        key,
+                        replaced == null ? null : replaced.version(),
+                        c.version(),
+                        false));
         return next;
     }
 
@@ -277,6 +301,13 @@ public class MetricService {
                         why,
                         scope.userId(),
                         null));
+        switches.accept(
+                new VersionSwitch(
+                        scope.tenant(),
+                        key,
+                        current == null ? null : current.version(),
+                        previous.version(),
+                        true));
         return previous;
     }
 

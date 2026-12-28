@@ -2,12 +2,17 @@ package io.staffos.app.config;
 
 import io.staffos.agent.nlq.ContextRecallBridge;
 import io.staffos.agent.nlq.LlmQuestionParser;
+import io.staffos.agent.nlq.ModelCallTrace.Blocked;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.QuestionParser;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.SemanticQueryContextPacker;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.agent.route.Intent;
+import io.staffos.app.diagnostics.ModelMeter.Purpose;
+import io.staffos.common.OperationContext;
+import io.staffos.common.OperationContext.Outcome;
+import io.staffos.common.OperationContext.Stage;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
 import io.staffos.semantic.model.SemanticModel;
@@ -72,6 +77,25 @@ final class RoutedParser implements QuestionParser {
             Turn turn,
             String modelId,
             boolean analysis) {
+        try {
+            return OperationContext.measure(
+                    Stage.BIND, () -> bind(q, model, scope, turn, modelId, analysis));
+        } catch (Blocked denied) {
+            if (!denied.allowRules()) {
+                throw denied;
+            }
+            OperationContext.outcome(Outcome.MODEL_FALLBACK);
+            return label(rules.parse(q, model, scope, turn), "规则引擎（预算保护）");
+        }
+    }
+
+    private ParseOutcome bind(
+            String q,
+            SemanticModel model,
+            Scope scope,
+            Turn turn,
+            String modelId,
+            boolean analysis) {
         var settings = catalog.read(scope.tenant()).settings();
         var routing = catalog.options(settings).routing();
         String primary =
@@ -84,16 +108,33 @@ final class RoutedParser implements QuestionParser {
                     : discovery.suggest(
                             parsed, q, model, scope, false, turn.previous() == null && !analysis);
         }
-        var outcome = parser(settings, primary, scope).parse(q, model, scope, turn);
+        Purpose purpose = analysis ? Purpose.ANALYSIS : Purpose.QUERY;
+        var outcome =
+                catalog.observe(
+                        catalog.target(scope.tenant(), settings, primary),
+                        purpose,
+                        false,
+                        () -> parser(settings, primary, scope).parse(q, model, scope, turn),
+                        result ->
+                                !accepted(result)
+                                        && !(result instanceof ParseOutcome.Clarify c
+                                                && !"append".equals(c.kind())));
         if (accepted(outcome)) {
             return label(outcome, name(settings, primary));
         }
         if (outcome instanceof ParseOutcome.Clarify c && !"append".equals(c.kind())) {
             return outcome;
         }
+        OperationContext.outcome(Outcome.MODEL_FALLBACK);
         String backup = routing.fallback();
         if (!backup.equals(primary) && !backup.equals(ModelCatalog.RULES)) {
-            outcome = parser(settings, backup, scope).parse(q, model, scope, turn);
+            outcome =
+                    catalog.observe(
+                            catalog.target(scope.tenant(), settings, backup),
+                            purpose,
+                            true,
+                            () -> parser(settings, backup, scope).parse(q, model, scope, turn),
+                            result -> !accepted(result));
             if (accepted(outcome)) {
                 return label(outcome, name(settings, backup) + "（备用）");
             }
@@ -115,7 +156,20 @@ final class RoutedParser implements QuestionParser {
         if (ModelCatalog.RULES.equals(id)) {
             return Intent.UNKNOWN;
         }
-        return parser(settings, id, scope).classify(question, scope, id);
+        try {
+            return catalog.observe(
+                    catalog.target(scope.tenant(), settings, id),
+                    Purpose.CLASSIFY,
+                    false,
+                    () -> parser(settings, id, scope).classify(question, scope, id),
+                    ignored -> false);
+        } catch (Blocked denied) {
+            if (!denied.allowRules()) {
+                throw denied;
+            }
+            OperationContext.outcome(Outcome.MODEL_FALLBACK);
+            return Intent.UNKNOWN;
+        }
     }
 
     @Override
@@ -134,9 +188,23 @@ final class RoutedParser implements QuestionParser {
         if (ModelCatalog.RULES.equals(primary)) {
             return java.util.Optional.empty();
         }
-        return parser(settings, primary, scope)
-                .table(text, model, scope, dataset, primary)
-                .map(result -> label(result, name(settings, primary)));
+        try {
+            return catalog.observe(
+                            catalog.target(scope.tenant(), settings, primary),
+                            Purpose.TABLE,
+                            false,
+                            () ->
+                                    parser(settings, primary, scope)
+                                            .table(text, model, scope, dataset, primary),
+                            ignored -> false)
+                    .map(result -> label(result, name(settings, primary)));
+        } catch (Blocked denied) {
+            if (!denied.allowRules()) {
+                throw denied;
+            }
+            OperationContext.outcome(Outcome.MODEL_FALLBACK);
+            return java.util.Optional.empty();
+        }
     }
 
     private static boolean accepted(ParseOutcome result) {

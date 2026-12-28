@@ -66,6 +66,26 @@ public final class MonitorService implements DependentAssetProvider {
     private final AlertEvaluator evaluator;
     private final SubscriptionRunner subscriptions;
     private final AlertRunner alerts;
+    private volatile java.util.function.Consumer<TaskCycle.Event> cycleObserver = event -> {};
+
+    public void observeCycles(java.util.function.Consumer<TaskCycle.Event> observer) {
+        cycleObserver = observer;
+    }
+
+    private TaskCycle cycle(MonitorItem item, Instant fired, boolean manual, Instant first) {
+        return new TaskCycle(
+                new TaskCycle.Key(
+                        item.tenant(),
+                        item.id(),
+                        item.kind().name(),
+                        fired,
+                        manual,
+                        first,
+                        item.spec().cadence().cron(),
+                        zone.getId()),
+                cycleObserver);
+    }
+
     private volatile Instant lastPurge = Instant.EPOCH;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM-dd HH:mm");
     private volatile DataReadiness readiness = DataReadiness.ALWAYS;
@@ -594,7 +614,8 @@ public final class MonitorService implements DependentAssetProvider {
     /** Runs an item now, outside its schedule. */
     public MonitorRun runNow(Scope s, String id) {
         MonitorItem i = editable(s, id);
-        return run(i, clock.instant(), true, null);
+        Instant now = clock.instant();
+        return observed(i, now, true, null, now);
     }
 
     /** A run skipped because the data was still late at the end of the hold. */
@@ -641,13 +662,17 @@ public final class MonitorService implements DependentAssetProvider {
                 if (!c.ready()) {
                     Readiness r = i.spec().readiness();
                     if (now.isBefore(latest.toInstant().plus(Duration.ofHours(r.maxHours())))) {
+                        cycle(i, latest.toInstant(), false, due).record("WAITING");
                         continue;
                     }
                     late = c.reason();
                     if (r.onTimeout() == Readiness.OnTimeout.SKIP) {
                         Instant fired = latest.toInstant();
                         store.update(i.withFired(fired))
-                                .ifPresent(x -> ran.add(skipped(x, fired, c.reason())));
+                                .ifPresent(x -> {
+                                    ran.add(skipped(x, fired, c.reason()));
+                                    cycle(x, fired, false, due).record("SKIPPED");
+                                });
                         continue;
                     }
                 }
@@ -656,7 +681,7 @@ public final class MonitorService implements DependentAssetProvider {
             if (claimed.isEmpty()) {
                 continue;
             }
-            ran.add(run(claimed.get(), latest.toInstant(), false, late));
+            ran.add(observed(claimed.get(), latest.toInstant(), false, late, due));
         }
         if (Duration.between(lastPurge, now).toHours() >= 1) {
             lastPurge = now;
@@ -672,6 +697,22 @@ public final class MonitorService implements DependentAssetProvider {
         Instant from = fired == null ? i.createdAt() : fired;
         ZonedDateTime n = CronExpression.parse(i.spec().cadence().cron()).next(from.atZone(zone));
         return n == null ? null : n.toInstant();
+    }
+
+    private MonitorRun observed(
+            MonitorItem item, Instant fired, boolean manual, @Nullable String late, Instant first) {
+        var cycle = cycle(item, fired, manual, first);
+        cycle.record("RUNNING");
+        var result = cycle.during(() -> run(item, fired, manual, late));
+        boolean incomplete =
+                result.recipients().stream()
+                        .anyMatch(r -> r.status() == Status.FAILED || r.status() == Status.SKIPPED);
+        boolean some =
+                result.status() == Status.SENT
+                        || result.status() == Status.TRIGGERED
+                        || result.status() == Status.QUIET;
+        cycle.record(some && incomplete ? "PARTIAL" : result.status().name());
+        return result;
     }
 
     private LocalDate today() {

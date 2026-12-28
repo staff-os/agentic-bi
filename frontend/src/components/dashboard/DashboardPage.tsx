@@ -26,6 +26,7 @@ import {
   Undo2,
 } from 'lucide-react'
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { WidgetBatches } from '../../lib/dataHealth'
 import { ApiError, api } from '../../lib/api'
 import {
   HEIGHTS,
@@ -145,6 +146,7 @@ export function DashboardPage({
   const pendingView = useRef(initialView)
   const viewed = view && !editing ? visibleSpec(view) : null
   const auto = useAutoReload(viewed?.autoRefresh ?? 0)
+  const [batches] = useState(() => new WidgetBatches())
   const presentation = usePresentation(pageRef)
   const [rotation, setRotation] = useState(0)
   useEffect(() => {
@@ -1032,6 +1034,12 @@ export function DashboardPage({
               }
               jump={jumpOf(w)}
               onFreshness={onFreshness}
+              batch={
+                editing || !view.published
+                  ? undefined
+                  : () =>
+                      batches.next(id, view.publishedVersion, active, refresh, auto.reload, state)
+              }
               onAlert={
                 !editing &&
                 canSubscribe &&

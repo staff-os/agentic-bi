@@ -23,6 +23,9 @@ import {
   type Turn,
   type TurnStep,
 } from '../../lib/workspace'
+import type { PlanActionContext } from './PlanActions'
+import { operationOf } from './DeliveryMarker'
+import { OperationButton } from './Diagnostics'
 import { DialogueReply } from './DialogueReply'
 import { EventCard } from '../EventCard'
 
@@ -56,7 +59,7 @@ export interface TurnContext {
   busy: boolean
   planNodes: Record<string, TaskNode[]>
   planConfirmed: Set<string>
-  planActions: { busy: boolean; onRestart: () => void }
+  planActions: PlanActionContext
   datasetNames: ReadonlyMap<string, string>
   onAsk: (text: string, opts?: AskOptions) => void
   onRevise?: (text: string) => void
@@ -159,6 +162,7 @@ export function AssistantTurn({ turn, ctx }: { turn: Turn; ctx: TurnContext }) {
           </time>
         )}
 
+        <OperationButton id={operationOf(turn)} />
         <div className="ml-auto flex items-center gap-1.5">
           {ctx.onFocusArtifact && (
             <button

@@ -5,6 +5,7 @@ import io.staffos.agent.Session;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.Turn;
+import io.staffos.app.diagnostics.Diagnostics;
 import io.staffos.app.intelligence.AnswerEvidence;
 import io.staffos.app.intelligence.BusinessExplorer;
 import io.staffos.app.store.SessionSearch;
@@ -66,6 +67,7 @@ public class SessionController {
                 return t;
             });
     private final AgentService agent;
+    private final Diagnostics diagnostics;
     private final SessionEventStore events;
     private final EvolutionService evolution;
     private final ExecutorService executor;
@@ -75,22 +77,26 @@ public class SessionController {
     private final AnswerEvidence evidence;
     private final BusinessExplorer explorer;
 
+    /** 会话只读服务，原始事件仍须经权限复核。 */
+    @org.springframework.stereotype.Component
+    public record Readers(SessionSearch search, SessionReports reports, AnswerEvidence evidence) {}
+
     public SessionController(
             AgentService agent,
             SessionEventStore events,
             EvolutionService evolution,
             ExecutorService agentExecutor,
             io.staffos.app.config.ModelCatalog models,
-            SessionSearch search,
-            SessionReports reports,
-            AnswerEvidence evidence,
-            BusinessExplorer explorer) {
+            Readers readers,
+            BusinessExplorer explorer,
+            Diagnostics diagnostics) {
         this.explorer = explorer;
-        this.evidence = evidence;
+        this.evidence = readers.evidence();
         this.models = models;
-        this.search = search;
-        this.reports = reports;
+        this.search = readers.search();
+        this.reports = readers.reports();
         this.agent = agent;
+        this.diagnostics = diagnostics;
         this.events = events;
         this.evolution = evolution;
         this.executor = agentExecutor;
@@ -193,7 +199,14 @@ public class SessionController {
             models.validateSelection(scope, modelId);
             if (c == null && explorer.explain(id, msg.text(), scope, how.datasets())) {
                 return ResponseEntity.accepted()
-                        .body(Map.of("accepted", true, "settlementCards", 0));
+                        .body(
+                                Map.of(
+                                        "operationId",
+                                        Diagnostics.currentId(),
+                                        "accepted",
+                                        true,
+                                        "settlementCards",
+                                        0));
             }
             agent.limitedTo(how.datasets(), scope);
             if (c != null && "dataset".equals(c.kind())) {
@@ -204,15 +217,24 @@ public class SessionController {
                 events.append(id, "settlement_proposed", Map.of("card", card));
             }
             pending.submit(task ->
-                    executor.execute(() -> {
-                        try {
-                            task.run();
-                        } catch (RuntimeException ex) {
-                            LOG.error("异步问数失败，会话 {}", id, ex);
-                        }
-                    }));
+                    executor.execute(
+                            io.staffos.common.OperationContext.wrap(() -> {
+                                try {
+                                    task.run();
+                                } catch (RuntimeException ex) {
+                                    diagnostics.failure();
+                                    LOG.error("异步问数失败，诊断编号 {}", Diagnostics.currentId());
+                                }
+                            })));
             return ResponseEntity.accepted()
-                    .body(Map.of("accepted", true, "settlementCards", cards.size()));
+                    .body(
+                            Map.of(
+                                    "operationId",
+                                    Diagnostics.currentId(),
+                                    "accepted",
+                                    true,
+                                    "settlementCards",
+                                    cards.size()));
         }
     }
 
@@ -254,10 +276,18 @@ public class SessionController {
         long from = lastEventId != null ? lastEventId : after == null ? 0 : after;
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         var output = new StreamOutput(emitter);
+        diagnostics.stream(from > 0);
+        output.onClose(diagnostics::disconnected);
         var ordered =
                 new OrderedEvents(
                         Math.max(0, from),
-                        e -> output.event(evidence.visible(agent.visibleEvent(e, scope), scope)));
+                        diagnostics::gap,
+                        e -> {
+                            if (output.event(
+                                    evidence.visible(agent.visibleEvent(e, scope), scope))) {
+                                diagnostics.sent(e, from > 0);
+                            }
+                        });
         try {
             AutoCloseable sub = events.subscribe(id, ordered);
             output.onClose(() -> {
@@ -287,10 +317,16 @@ public class SessionController {
         private static final int MAX_PENDING = 64;
         private final Map<Long, SessionEvent> pending = new HashMap<>();
         private final Consumer<SessionEvent> output;
+        private final Runnable gap;
         private final ReentrantLock lock = new ReentrantLock();
         private long sent;
 
         OrderedEvents(long sent, Consumer<SessionEvent> output) {
+            this(sent, () -> {}, output);
+        }
+
+        OrderedEvents(long sent, Runnable gap, Consumer<SessionEvent> output) {
+            this.gap = gap;
             this.sent = sent;
             this.output = output;
         }
@@ -305,6 +341,7 @@ public class SessionController {
                 pending.put(event.seq(), event);
                 drainLocked();
                 if (pending.size() > MAX_PENDING) {
+                    gap.run();
                     long minSeq =
                             pending.keySet().stream()
                                     .mapToLong(Long::longValue)
@@ -347,8 +384,8 @@ public class SessionController {
             closed.complete(null);
         }
 
-        void event(SessionEvent e) {
-            write(
+        boolean event(SessionEvent e) {
+            return write(
                     SseEmitter.event()
                             .id(String.valueOf(e.seq()))
                             .name(e.type())
@@ -359,15 +396,17 @@ public class SessionController {
             write(SseEmitter.event().comment("ping"));
         }
 
-        private void write(SseEmitter.SseEventBuilder data) {
+        private boolean write(SseEmitter.SseEventBuilder data) {
             if (closed.isDone()) {
-                return;
+                return false;
             }
             try {
                 emitter.send(data);
+                return true;
             } catch (IOException | IllegalStateException ex) {
                 // 容器负责结束失败的异步请求。再次调用 completeWithError 可能触发非法二次派发。
                 close();
+                return false;
             }
         }
     }

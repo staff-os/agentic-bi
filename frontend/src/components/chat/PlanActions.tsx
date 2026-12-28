@@ -1,13 +1,15 @@
 import { Button } from '@heroui/react'
 import { RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
 import { useState } from 'react'
-import { api } from '../../lib/api'
+import { ApiError, api } from '../../lib/api'
 import type { TurnStatus } from '../../lib/workspace'
+import { OperationButton } from './Diagnostics'
 import { BiDialog } from '../ui'
 
 export interface PlanActionContext {
   busy: boolean
   onRestart: () => void
+  startDelivery?: () => (id?: string) => void
 }
 
 export function PlanActions({
@@ -19,6 +21,7 @@ export function PlanActions({
   status: TurnStatus
   actions: PlanActionContext
 }) {
+  const [failedId, setFailedId] = useState<string>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [options, setOptions] = useState<Awaited<ReturnType<typeof api.planOptions>> | null>(null)
@@ -26,6 +29,8 @@ export function PlanActions({
   const run = async (action: 'stop' | 'edit' | 'repeat' | 'apply') => {
     if (pending) return
     setPending(true)
+    setFailedId(undefined)
+    const finish = action === 'apply' || action === 'repeat' ? actions.startDelivery?.() : undefined
     setError(null)
     try {
       if (action === 'stop') {
@@ -37,11 +42,14 @@ export function PlanActions({
         setOptions(result)
         setSelected(result.selected.filter((key) => result.choices.some((d) => d.key === key)))
       } else {
-        await api.reanalyze(id, action === 'apply' ? selected : undefined)
+        const result = await api.reanalyze(id, action === 'apply' ? selected : undefined)
+        finish?.(result.operationId)
         setOptions(null)
         actions.onRestart()
       }
     } catch (e) {
+      finish?.()
+      if (e instanceof ApiError) setFailedId(e.operationId)
       setError((e as Error).message)
     }
     setPending(false)
@@ -95,7 +103,7 @@ export function PlanActions({
       </div>
       {!options && error && (
         <p role="alert" className="m-0 text-xs text-danger">
-          {error}
+          {error} <OperationButton id={failedId} />
         </p>
       )}
       {options && (
@@ -146,7 +154,7 @@ export function PlanActions({
           </fieldset>
           {error && (
             <p role="alert" className="mb-0 text-xs text-danger">
-              {error}
+              {error} <OperationButton id={failedId} />
             </p>
           )}
         </BiDialog>

@@ -36,6 +36,7 @@ final class Deliverer {
             String dedupKey,
             String title,
             MessageBody body) {
+        TaskCycle.expect(channels.size());
         boolean any = false;
         boolean duplicate = false;
         String note = null;
@@ -55,6 +56,9 @@ final class Deliverer {
                                     null));
             any = true;
             duplicate = !added;
+            if (added) {
+                TaskCycle.deposited();
+            }
         }
         if (channels.contains(Channel.EMAIL) && !duplicate) {
             String email = to.email();

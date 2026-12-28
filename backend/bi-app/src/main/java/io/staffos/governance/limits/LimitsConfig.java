@@ -15,6 +15,11 @@ public class LimitsConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(new RateLimitInterceptor(limits)).addPathPatterns("/api/**");
+        // 页面回执单独限流，网络重连不能挤占提问配额。
+        String receipt = "/api/v1/diagnostics/operations/*/receipt";
+        registry.addInterceptor(new RateLimitInterceptor(limits)).addPathPatterns(receipt);
+        registry.addInterceptor(new RateLimitInterceptor(limits))
+                .addPathPatterns("/api/**")
+                .excludePathPatterns(receipt);
     }
 }

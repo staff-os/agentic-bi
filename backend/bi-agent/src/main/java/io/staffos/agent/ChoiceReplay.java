@@ -55,14 +55,17 @@ final class ChoiceReplay {
             return new Resolved(EditIntent.question(original), null);
         }
         var model = dialogue.semantics().current(scope);
+        boolean outside = outsideScope(choice, how.datasets());
+        var history =
+                outside ? List.<SessionEvent>of() : dialogue.events().after(user.sessionId(), 0);
         var prior =
-                outsideScope(choice, how.datasets())
+                outside
                         ? null
                         : confirmed(
                                 user,
                                 original,
                                 choice,
-                                dialogue.events().after(user.sessionId(), 0),
+                                history,
                                 model,
                                 scope,
                                 dialogue.queries(),
@@ -74,6 +77,13 @@ final class ChoiceReplay {
                     new ParseOutcome.Clarify(
                             "该选项已失效或会改变未确认的条件。请编辑原问题，重新确认范围和口径。", "revise", original, List.of()));
             return null;
+        }
+        // 只对已经通过本轮回放核验的选项登记来源，不将失效选择计为解决。
+        if (!DatasetChoices.KIND.equals(choice.kind())) {
+            int index = offer(history, history.size(), user.seq(), original);
+            if (index >= 0) {
+                dialogue.events().selectionFrom(history.get(index));
+            }
         }
         // 即使调用方传入过往绑定，也仅使用本次从服务端事件重建的选择。
         return new Resolved(
