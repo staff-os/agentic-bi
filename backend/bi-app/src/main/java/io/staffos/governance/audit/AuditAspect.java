@@ -40,6 +40,14 @@ public class AuditAspect {
     @PreDestroy
     void close() {
         writer.shutdown();
+        try {
+            if (!writer.awaitTermination(5, TimeUnit.SECONDS)) {
+                writer.shutdownNow();
+            }
+        } catch (InterruptedException ex) {
+            writer.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Around("@annotation(audited)")
