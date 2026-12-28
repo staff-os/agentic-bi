@@ -1,12 +1,15 @@
 package io.staffos.agent;
 
 import io.staffos.agent.AgentService.Ask;
+import io.staffos.agent.event.EventType;
+import io.staffos.agent.event.SessionEventStore;
 import io.staffos.agent.nlq.ParseOutcome;
 import io.staffos.agent.nlq.RuleBasedQuestionParser;
 import io.staffos.agent.nlq.Turn;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.SemanticModel;
 import io.staffos.semantic.service.SemanticSearch;
 import java.util.ArrayList;
@@ -146,5 +149,46 @@ final class DatasetLimits {
             }
         }
         return new ParseOutcome.Clarify("「" + field + "」有多种含义，你指的是哪一个？", "replace", field, options);
+    }
+
+    /** 提出分析计划前，同样核对限定来源之外的指标与无法绑定的维度。 */
+    static @Nullable SemanticModel forPlan(
+            String sessionId,
+            String message,
+            Scope scope,
+            List<String> datasets,
+            SemanticModel full,
+            RuleBasedQuestionParser rules,
+            SessionEventStore events) {
+        ParseOutcome.Understood local =
+                datasets.isEmpty()
+                        ? null
+                        : DatasetLimits.locally(rules, message, full, scope, Turn.NEW);
+        if (local != null) {
+            var outside = DatasetLimits.outsideMetrics(local, full, datasets);
+            if (!outside.isEmpty()) {
+                events.append(
+                        sessionId,
+                        EventType.OUT_OF_SCOPE,
+                        Map.of(
+                                "text",
+                                "所选数据里没有「" + String.join("、", outside) + "」，可以取消限定后重问，或换一份数据。",
+                                "question",
+                                message,
+                                "metrics",
+                                outside));
+                events.append(sessionId, EventType.TURN_DONE, Map.of());
+                return null;
+            }
+            String unbound = DatasetLimits.unboundDimension(local, full, datasets);
+            if (unbound != null) {
+                throw new BiException(
+                        ErrorCode.INVALID_QUERY,
+                        "所选数据集没有「"
+                                + full.dimension(unbound).map(Dimension::name).orElse("请求的分组")
+                                + "」维度，请切换数据集或调整条件");
+            }
+        }
+        return limitTo(full, datasets);
     }
 }

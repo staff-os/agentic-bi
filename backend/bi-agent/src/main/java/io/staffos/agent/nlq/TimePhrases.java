@@ -172,7 +172,13 @@ final class TimePhrases {
     private static Map<Integer, Range> named(String q, Day today) {
         Map<Integer, Range> found = new TreeMap<>();
         StringBuilder rest = new StringBuilder(q);
-        Matcher m = LAST_N.matcher(q);
+        // 近几个工作日尚不能按自然日计算。把数量和日期类型一起交给用户改选。
+        Matcher days = TimeChoice.RECENT_DAYS.matcher(q);
+        while (days.find()) {
+            found.put(days.start(), new Range(null, null, null, days.group()));
+            blank(rest, days.start(), days.end());
+        }
+        Matcher m = LAST_N.matcher(rest.toString());
         while (m.find()) {
             found.put(m.start(), lastN(m));
             blank(rest, m.start(), m.end());

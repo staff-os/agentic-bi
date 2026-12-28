@@ -64,11 +64,14 @@ class HintRuntimeTest extends IsolatedApiTestSupport {
     void switchAndRestoreUseTenantAndExpectedRevision() throws Exception {
         String path = "/api/v1/semantic/hint-mode";
         var request = q("{'revision':0,'mode':'ACTIVE'}");
+        var sam = actor("t1", false);
+        var before = first(sam, "仓库里还剩多少货").payload();
+        // 未启用词义时，没有可执行的追加项应回到编辑，不得提供会再次澄清的按钮。
+        assertThat(before).containsEntry("kind", "revise").containsEntry("original", "仓库里还剩多少货");
         mvc.perform(json(put(path), token("sam"), request)).andExpect(status().isForbidden());
         String ada = token("ada");
         mvc.perform(json(put(path), ada, request)).andExpect(status().isOk());
         mvc.perform(json(put(path), ada, request)).andExpect(status().isConflict());
-        var sam = actor("t1", false);
         assertThat(governance.workspace(sam).mode()).isEqualTo(Mode.ACTIVE);
         assertThat(governance.workspace(sam).runtime().canManage()).isFalse();
         assertThat(governance.workspace(sam).runtime().configured()).hasSize(5);
@@ -80,7 +83,7 @@ class HintRuntimeTest extends IsolatedApiTestSupport {
         mvc.perform(as(post(path + "/rollback?revision=1"), ada)).andExpect(status().isOk());
         mvc.perform(as(post(path + "/rollback?revision=1"), ada)).andExpect(status().isConflict());
         assertThat(governance.workspace(sam).mode()).isEqualTo(Mode.OFF);
-        assertThat(first(sam, "仓库里还剩多少货").payload()).containsEntry("kind", "append");
+        assertThat(first(sam, "仓库里还剩多少货").payload()).isEqualTo(before);
     }
 
     @Test
