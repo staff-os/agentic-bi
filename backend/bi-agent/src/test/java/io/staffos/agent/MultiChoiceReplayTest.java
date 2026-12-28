@@ -98,6 +98,37 @@ class MultiChoiceReplayTest {
     }
 
     @Test
+    void aRepeatedFragmentCannotRewriteTheConfirmedMetric() {
+        var original = "上月各类入库的入库单·数量";
+        var option = new ParseOutcome.Clarify.Option("物品名称", "物品名称");
+        var offered = new ParseOutcome.Clarify("请选择分组", "replace", "入库", List.of(option));
+        var checked =
+                ClarificationOptions.allowed(
+                        original, offered, f.semantics.current(user), user, f.queries);
+        assertThat(checked.kind()).isEqualTo("revise");
+        assertThat(checked.options()).isEmpty();
+        f.events.append(id, EventType.USER_MESSAGE, java.util.Map.of("text", original));
+        f.events.append(
+                id,
+                EventType.CLARIFICATION,
+                java.util.Map.of(
+                        "original",
+                        original,
+                        "text",
+                        offered.text(),
+                        "kind",
+                        offered.kind(),
+                        "options",
+                        offered.options()));
+        var old = new Turn.Choice("replace", offered.text(), option.value(), option.label());
+        var stopped = send(original, new AgentService.Ask(false, old));
+        assertThat(stopped.payload()).containsEntry("kind", "revise");
+        assertThat(f.events.after(id, 0))
+                .extracting(SessionEvent::type)
+                .doesNotContain(EventType.ANSWER);
+    }
+
+    @Test
     void choosingTheOriginalMetricNameDisambiguatesItFromAnotherMetricsAlias() {
         var orders = f.semantics.current(user).metric("order_cnt").orElseThrow();
         f.semantics.update(b -> b.putMetric(orders.withSynonym("GMV")));

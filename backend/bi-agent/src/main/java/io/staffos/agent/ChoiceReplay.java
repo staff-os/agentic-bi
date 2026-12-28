@@ -118,9 +118,10 @@ final class ChoiceReplay {
         }
         if (index >= 0 && history.get(index).payload().get("resumeFrom") instanceof Number from) {
             var state = EditHistory.before(history, user.seq());
+            var pending = state.pending();
             if (state.source() != from.longValue()
-                    || state.pending() == null
-                    || state.pending().seq() != history.get(index).seq()
+                    || pending == null
+                    || pending.seq() != history.get(index).seq()
                     || Boolean.TRUE.equals(user.payload().get("fresh"))
                     || !state.reusable(queries, scope, datasets)) {
                 return null;

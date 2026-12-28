@@ -133,6 +133,17 @@ final class OutputRequirements {
                 || !message.contains(c.text())) {
             return c;
         }
+        // 替换片段若同时出现在分组和已选指标名中，整句替换会连同刚确认的指标一起改掉。
+        if (message.indexOf(c.text()) != message.lastIndexOf(c.text())) {
+            return new ParseOutcome.Clarify(
+                    "待修改的名称在问题中出现多次。请编辑原问题，分别写明要使用的指标和条件。",
+                    "revise",
+                    message,
+                    List.of(),
+                    false,
+                    c.recall(),
+                    c.reason());
+        }
         if (unitChoice(message, c, model)) {
             return c;
         }
