@@ -139,7 +139,7 @@ const NODE_STATUS_LABEL: Record<string, string> = {
   ABANDONED: '已放弃',
 }
 
-/** Extracts quick KPI tiles from a QueryResult or Report conclusion without fabricating figures. */
+/** 指标卡只使用结构化结果、审查和进度，结论原文中的数字无法区分本期、对比期和变动。 */
 function buildKpis(
   snapshot: ArtifactSnapshot,
 ): { label: string; value: string; sub?: string; tone?: 'neg' | 'pos' | 'neutral' }[] {
@@ -182,26 +182,6 @@ function buildKpis(
   }
 
   if (report) {
-    const pctMatch = report.conclusion.match(/([+-]?\d+(?:\.\d+)?%)/)
-    const amtMatch = report.conclusion.match(/(\d+(?:\.\d+)?\s*[万亿元笔单]+)/)
-    const amt = amtMatch?.[1]
-    if (amt) {
-      items.push({
-        label: '核心观测指标',
-        value: amt.replace(/\s+/g, ''),
-        sub: '研报口径核验值',
-        tone: 'neutral',
-      })
-    }
-    const pct = pctMatch?.[1]
-    if (pct) {
-      items.push({
-        label: '关键变动幅度',
-        value: pct,
-        sub: pct.startsWith('-') ? '负向异动' : '周期变动',
-        tone: pct.startsWith('-') ? 'neg' : pct.startsWith('+') ? 'pos' : 'neutral',
-      })
-    }
     if (review) {
       items.push({
         label: '隔离审查核验',
@@ -220,7 +200,7 @@ function buildKpis(
     }
   }
 
-  return items.slice(0, 3)
+  return items
 }
 
 /**

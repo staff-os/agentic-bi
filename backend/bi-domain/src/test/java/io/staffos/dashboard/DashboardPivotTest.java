@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
+import io.staffos.analysis.AnalysisCalculations;
 import io.staffos.analysis.AnalysisCalculations.PivotSummary;
 import io.staffos.analysis.AnalysisLayout.Calculation;
 import io.staffos.common.BiException;
@@ -34,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /** 看板交叉表：小计按查看人权限重算，导出与页面的行列一致。 */
 class DashboardPivotTest {
@@ -259,7 +261,77 @@ class DashboardPivotTest {
     }
 
     @Test
-    void maskedDimensionsFallBackToTheDetailTable() {
+    void hiddenGroupsCannotMergeSumsOrOverwriteFixedValuesInAnalysis() {
+        DashboardFixture masked = maskedFixture();
+        var query =
+                masked.query(
+                        "{'metrics':['gmv'],'dimensions':['channel'],'time':{'range':{'relative':'last_week'}}}");
+        var fields =
+                List.of(
+                        new Calculation("分组金额", "gmv", "sum", List.of("channel"), null),
+                        new Calculation("固定金额", "gmv", "fixed", List.of("channel"), null),
+                        new Calculation("总金额", "gmv", "sum", List.of(), null));
+        var result = new AnalysisCalculations(masked.queries, ALICE, query, fields).result();
+        assertThat(result.rows()).hasSize(4);
+        assertThat(result.columns())
+                .extracting(c -> c.label())
+                .contains("总金额")
+                .doesNotContain("分组金额", "固定金额");
+        assertThat(result.warnings())
+                .anyMatch(v -> v.contains("脱敏") && v.contains("分组金额"))
+                .anyMatch(v -> v.contains("脱敏") && v.contains("固定金额"));
+        assertThat(masked.queries.result(result.resultId(), ALICE).rows())
+                .allSatisfy(row ->
+                        assertThat(row).containsKey("总金额").doesNotContainKeys("分组金额", "固定金额"));
+        var visible = new AnalysisCalculations(masked.queries, ADMIN, query, fields).result();
+        assertThat(visible.columns()).extracting(c -> c.label()).contains("总金额", "分组金额", "固定金额");
+        assertThat(visible.rows())
+                .allSatisfy(row -> {
+                    assertThat(number(row.get("calc_2")))
+                            .isCloseTo(number(row.get("gmv")), within(0.01));
+                    assertThat(number(row.get("calc_3")))
+                            .isCloseTo(number(row.get("gmv")), within(0.01));
+                });
+    }
+
+    @Test
+    void pivotAtPageLimitRetainsSummariesAndNeverExportsTheExtraRow() {
+        var db = new JdbcTemplate(fx.h2);
+        for (int count : List.of(999, 1000, 1001)) {
+            var day = DashboardFixture.ANCHOR.plusDays(count - 998);
+            db.update(
+                    "INSERT INTO fct_trade_di SELECT ?, 'SH', 'C' || seq.num, 1, 0, 1, 1, 1, 0,"
+                            + " null FROM SYSTEM_RANGE(1, ?) seq(num)",
+                    day,
+                    count);
+            var query =
+                    fx.query(
+                            "{'metrics':['gmv'],'dimensions':['channel','area'],"
+                                    + "'time':{'range':{'start':'"
+                                    + day
+                                    + "','end':'"
+                                    + day
+                                    + "'}},'limit':1000}");
+            var calc = new AnalysisCalculations(fx.queries, ADMIN, query, List.of());
+            var result = calc.result();
+            assertThat(result.truncated()).as("实际分组数 %s", count).isEqualTo(count > 1000);
+            assertThat(result.rows()).hasSize(Math.min(1000, count));
+            assertThat(result.rowCount()).isEqualTo(result.rows().size());
+            assertThat(fx.queries.result(result.resultId(), ADMIN).rows()).isEqualTo(result.rows());
+            if (count > 1000) {
+                assertThatThrownBy(() -> calc.pivot(List.of("channel"), "area"))
+                        .isInstanceOf(BiException.class)
+                        .hasMessageContaining("分组数量");
+            } else {
+                var summaries = calc.pivot(List.of("channel"), "area");
+                assertThat(summaries.getLast().rows()).hasSize(count);
+                assertThat(number(summaries.getFirst().rows().getFirst().get("gmv")))
+                        .isEqualTo(count);
+            }
+        }
+    }
+
+    private static DashboardFixture maskedFixture() {
         DatasetPolicy policy =
                 new DatasetPolicy(
                         false,
@@ -279,8 +351,12 @@ class DashboardPivotTest {
                         return 1;
                     }
                 };
-        DashboardFixture masked =
-                new DashboardFixture(policies, DashboardPivotTest::sensitiveChannel);
+        return new DashboardFixture(policies, DashboardPivotTest::sensitiveChannel);
+    }
+
+    @Test
+    void maskedDimensionsFallBackToTheDetailTable() {
+        DashboardFixture masked = maskedFixture();
         String id = published(masked, pivot(masked, QUERY, BY_CHANNEL));
         WidgetData alice = masked.service.data(ALICE, id, "w1", FilterState.NONE);
         assertThat(alice.pivot()).isNull();

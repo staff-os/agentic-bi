@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /** 语义查询入口。分别记录请求、查询阶段和缓存结果，不将查询内容或物理标识写入观测。 */
@@ -383,15 +384,38 @@ public final class QueryService implements Today {
 
     /** 分析台窗口和交叉表需要本次受权查询的整页数据，不能对聊天预览做二次计算。 */
     public QueryResult analysisPage(SemanticQuery query, Scope scope) {
+        return analysisData(query, scope).result();
+    }
+
+    /** 保留本次编译的脱敏列键，避免后续分组使用展示名反查或再次编译。 */
+    public record AnalysisPage(QueryResult result, Set<String> maskedColumns) {}
+
+    public AnalysisPage analysisData(SemanticQuery query, Scope scope) {
         return measurements.request(
                 Path.ANALYSIS,
                 () -> {
-                    var compiled = compile(query, scope);
-                    var rows = new Rows(PAGE_ROWS, Integer.MAX_VALUE, false, Kind.ANALYSIS);
-                    return current(
-                            run(compiled, scope, versions.version(compiled.dataSource()), rows),
-                            compiled,
-                            scope);
+                    int limit = Objects.requireNonNullElse(query.limit(), limits.defaultLimit());
+                    // 和完整取数一样，多取一行判断是否截断。只允许合法请求探测，额外行不进入返回值和下载。
+                    boolean probe = limit > 0 && limit <= PAGE_ROWS && limit <= limits.maxLimit();
+                    var compiled =
+                            probe
+                                    ? compile(
+                                            query.withLimit(limit + 1),
+                                            semantics.current(scope),
+                                            scope,
+                                            Math.max(limits.maxLimit(), limit + 1))
+                                    : compile(query, scope);
+                    var rows = new Rows(PAGE_ROWS, limit, false, Kind.ANALYSIS);
+                    var result =
+                            current(
+                                    run(
+                                            compiled,
+                                            scope,
+                                            versions.version(compiled.dataSource()),
+                                            rows),
+                                    compiled,
+                                    scope);
+                    return new AnalysisPage(result, compiled.masks().keySet());
                 });
     }
 

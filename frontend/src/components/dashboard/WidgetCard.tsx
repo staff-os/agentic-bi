@@ -489,7 +489,7 @@ export function WidgetCard({
           />
         )}
         {data && !loading && !error && <Warnings widget={widget} data={data} />}
-        {data && !error && <RowLimit widget={widget} result={data.result} />}
+        {data && !error && <RowLimit widget={widget} data={data} />}
         {showQuery && widget.query && (
           <div className="widget-query mt-3 flex flex-col gap-2">
             <pre
@@ -764,8 +764,8 @@ function Warnings({ widget, data }: { widget: Widget; data: DataView }) {
 }
 
 /** Says that a widget stops at its row limit. Nothing when every row is shown. */
-export function RowLimit({ widget, result }: { widget: Widget; result: DataView['result'] }) {
-  const note = rowLimitNote(widget, result)
+export function RowLimit({ widget, data }: { widget: Widget; data: DataView }) {
+  const note = rowLimitNote(widget, data.result, !!data.pivot?.summaries.length)
   if (!note) return null
   return (
     <p className="widget-limit bi-num m-0 mt-2 text-xs text-muted" role="note">

@@ -33,6 +33,7 @@ import {
   type AnalysisLayout,
   type FieldPanel,
 } from './analysis'
+import { chartView, widgetFromAnswer } from './dashboard'
 import type { QueryResult } from './types'
 
 const fields: FieldPanel = {
@@ -433,6 +434,34 @@ describe('charts', () => {
     })
   })
 
+  it.each([{ rows: ['area'] }, { column: 'area' }])('分组折线转看板时保留全部指标 %o', (group) => {
+    const metrics = ['gmv', 'order_cnt']
+    const l = layout({ ...group, time: { grain: 'day' }, metrics })
+    const r = result([])
+    r.columns = [
+      { name: 'period', role: 'time', label: '日期' },
+      { name: 'area', role: 'dimension', label: '地区' },
+      { name: 'gmv', role: 'metric', label: '金额' },
+      { name: 'order_cnt', role: 'metric', label: '数量' },
+    ]
+    expect(recommend(l, r, fields)).toBe('line')
+    const expected = { type: 'line', x: 'period', series: 'area', y: metrics, percent: false }
+    expect(chartSpec('line', l)).toEqual(expected)
+    const { spec } = widgetChart('line', l)
+    expect(spec).toEqual(expected)
+    const widget = widgetFromAnswer(
+      {
+        version: 'semq/v1',
+        metrics: metrics.map((metric) => ({ metric })),
+        dimensions: [{ dimension: 'area' }],
+        time: { grain: 'day' },
+      },
+      spec,
+      '地区趋势',
+    )
+    expect(chartView(widget, r)?.spec).toEqual(expected)
+  })
+
   it('builds the chart spec and the dashboard widget chart', () => {
     expect(chartSpec('bar', layout({ rows: ['area'], metrics: ['gmv', 'pay_cvr'] }))).toEqual({
       type: 'bar',
@@ -489,6 +518,12 @@ describe('charts', () => {
 })
 
 describe('tables', () => {
+  it('占比区分空值、缺少字段和真实的零', () => {
+    const r = result([{ gmv: null }, {}, { gmv: 0 }, { gmv: 12 }], { gmv: 12 })
+    const out = withShares(r, layout({ total: true }), fields)
+    expect(out.rows.map((row) => row.gmv__share)).toEqual([null, null, 0, 1])
+  })
+
   it('adds a share of total after each additive metric', () => {
     const l = layout({ metrics: ['gmv', 'pay_cvr'], rows: ['area'], total: true })
     const r = result(

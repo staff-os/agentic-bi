@@ -17,7 +17,7 @@ final class TimePhrases {
      * queried.
      *
      * @param label the matched words
-     * @param cutoffPeriod 截至昨天前的自然周期，仅用于判断环比单位，不写入绝对日期查询
+     * @param cutoffPeriod 截至指定日期前的自然周期，仅用于判断环比单位，不写入绝对日期查询
      */
     record Range(
             @Nullable String relative,
@@ -32,7 +32,7 @@ final class TimePhrases {
         static @Nullable Range of(QuestionFrame f) {
             return f.range() == null && f.dates() == null
                     ? null
-                    : new Range(f.range(), f.n(), f.dates(), "");
+                    : new Range(f.range(), f.n(), f.dates(), "", f.extra().cutoffPeriod());
         }
 
         boolean known() {
@@ -131,8 +131,17 @@ final class TimePhrases {
 
     /** 对正在进行的自然周期截到指定日期，月初等空区间必须澄清。 */
     private static Range through(Range range, String word, java.time.LocalDate today) {
+        String period = range.relative();
+        Dates dates = range.dates();
+        // 具名月份已经解析为绝对日期。只对当月应用截止日，保留单日和显式起止日期。
+        if (dates != null
+                && dates.start().equals(today.withDayOfMonth(1))
+                && dates.end().equals(today)
+                && range.label().matches(".*月份?|20[0-9]{2}[-/.][0-9]{1,2}")) {
+            period = "this_month";
+        }
         var start =
-                switch (String.valueOf(range.relative())) {
+                switch (String.valueOf(period)) {
                     case "this_week" -> today.with(java.time.DayOfWeek.MONDAY);
                     case "this_month" -> today.withDayOfMonth(1);
                     case "this_quarter" ->
@@ -140,14 +149,16 @@ final class TimePhrases {
                     case "ytd" -> today.withDayOfYear(1);
                     default -> null;
                 };
-        if (start == null || word.contains("今")) {
+        if (start == null) {
             return range;
+        }
+        if (word.contains("今")) {
+            return dates == null ? range : new Range(null, null, dates, range.label(), period);
         }
         if (start.equals(today)) {
             return new Range(null, null, null, word);
         }
-        return new Range(
-                null, null, new Dates(start, today.minusDays(1)), range.label(), range.relative());
+        return new Range(null, null, new Dates(start, today.minusDays(1)), range.label(), period);
     }
 
     private static String withoutReference(String q, Day today) {
@@ -411,12 +422,14 @@ final class TimePhrases {
         if (!comparing(q)) {
             return null;
         }
-        // 绝对日期回放时保留明说的对比单位，先去掉日期，避免将「到14日环比」读成日环比。
-        boolean dated = range != null && range.dates() != null;
-        Matcher shift = NAMED_SHIFT.matcher(dated ? without(q, today) : q);
-        return (range == null || dated || rolling(range.relative(), range.n())) && shift.find()
-                ? SHIFTS.get(shift.group(1))
-                : previous(range, today);
+        // 先去掉日期，避免把「到14日环比」「近30日环比」的末字当作显式比较单位。
+        if (q.contains("环比")) {
+            Matcher shift = NAMED_SHIFT.matcher(without(q, today));
+            if (shift.find()) {
+                return SHIFTS.get(shift.group(1));
+            }
+        }
+        return previous(range, today);
     }
 
     /** 只说环比还不能确定以日、周还是月为单位；带日期的沿用该区间的规则。 */
@@ -446,12 +459,15 @@ final class TimePhrases {
         if (dates != null && range.cutoffPeriod() == null) {
             return dates.previous(today.date());
         }
-        if (rolling(range.relative(), range.n())) {
+        return relativePrevious(
+                range.cutoffPeriod() != null ? range.cutoffPeriod() : range.relative(), range.n());
+    }
+
+    static @Nullable String relativePrevious(@Nullable String relative, @Nullable Integer n) {
+        if (rolling(relative, n)) {
             return TimeSpec.POP;
         }
-        String r =
-                String.valueOf(
-                        range.cutoffPeriod() != null ? range.cutoffPeriod() : range.relative());
+        String r = String.valueOf(relative);
         if (r.contains("month")) {
             return "mom";
         }

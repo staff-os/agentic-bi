@@ -103,10 +103,14 @@ public final class FileParser {
         }
         CellType kind = cell.getCellType();
         if (kind == CellType.FORMULA) {
-            if (cell instanceof XSSFCell x && !x.getCTCell().isSetV()) {
-                throw invalid("单元格 " + position(cell) + " 的公式没有保存计算结果，请用 Excel 打开并保存后重新上传");
-            }
             kind = cell.getCachedFormulaResultType();
+            if (cell instanceof XSSFCell x) {
+                // 没有计算过的公式可能带空的 v 节点，POI 会把它当成数值零。文本公式允许返回空串。
+                String cached = x.getRawValue();
+                if (cached == null || (kind != CellType.STRING && cached.isBlank())) {
+                    throw invalid("单元格 " + position(cell) + " 的公式没有保存计算结果，请用 Excel 打开并保存后重新上传");
+                }
+            }
         }
         if (kind == CellType.ERROR) {
             throw invalid(

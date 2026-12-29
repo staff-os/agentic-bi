@@ -96,7 +96,7 @@ final class FollowUps {
                         rank.top() != null && rank.ascending(),
                         rank.by(),
                         List.of(),
-                        extra);
+                        extra.withCutoff(range));
         return checked(question, m, prev, frame, model, scope);
     }
 

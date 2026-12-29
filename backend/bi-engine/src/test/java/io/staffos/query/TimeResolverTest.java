@@ -134,16 +134,27 @@ class TimeResolverTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"2026-03-31, 2026-02-28", "2024-03-31, 2024-02-29", "2026-03-15, 2026-02-15"})
-    void monthShiftsRespectMonthEnds(LocalDate day, LocalDate expected) {
-        var p = TimeResolver.shift(new ResolvedTime.Period(day, day), "mom");
-        assertThat(p.start()).isEqualTo(expected);
+    @CsvSource({
+        "2026-11-30, mom, 2026-10-30",
+        "2025-02-28, yoy, 2024-02-28",
+        "2024-02-29, yoy, 2023-02-28",
+        "2026-03-31, mom, 2026-02-28",
+        "2024-03-31, mom, 2024-02-29",
+        "2026-03-15, mom, 2026-02-15"
+    })
+    void singleDaysStaySingleDays(LocalDate day, String compare, LocalDate expected) {
+        var p = TimeResolver.shift(new ResolvedTime.Period(day, day), compare);
+        assertThat(p).isEqualTo(new ResolvedTime.Period(expected, expected));
     }
 
     @ParameterizedTest
-    @CsvSource({"2026-03-01, 2026-03-31, 2026-02-01, 2026-02-28"})
-    void wholeMonthsShiftToWholeMonths(LocalDate s, LocalDate e, LocalDate ps, LocalDate pe) {
-        var p = TimeResolver.shift(new ResolvedTime.Period(s, e), "mom");
+    @CsvSource({
+        "2026-03-01, 2026-03-31, mom, 2026-02-01, 2026-02-28",
+        "2025-02-01, 2025-02-28, yoy, 2024-02-01, 2024-02-29"
+    })
+    void wholeMonthsShiftToWholeMonths(
+            LocalDate s, LocalDate e, String compare, LocalDate ps, LocalDate pe) {
+        var p = TimeResolver.shift(new ResolvedTime.Period(s, e), compare);
         assertThat(p.start()).isEqualTo(ps);
         assertThat(p.end()).isEqualTo(pe);
     }
