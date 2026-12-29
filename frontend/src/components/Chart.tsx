@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
+import { ResultTable } from './ResultTable'
 import { chartRows, rankLabel } from '../lib/calculationCharts'
 import { barBorderRadius, chartTokens, currentTheme } from '../lib/chartTheme'
 import type { PortalTheme } from '../lib/portal'
@@ -18,6 +19,25 @@ echarts.use([
   SVGRenderer,
 ])
 
+/** 每个分组和指标对应一个系列。保留原始分组值供联动使用，避免从图例反推。 */
+function seriesKeys(rows: QueryResult['rows'], x: string, { series, y }: ChartSpec) {
+  const groups = new Map<string | null, Map<string, Record<string, unknown>>>()
+  if (!series) groups.set(null, new Map())
+  for (const row of rows) {
+    const group = series ? String(row[series]) : null
+    const category = String(row[x])
+    let values = groups.get(group)
+    if (!values) {
+      values = new Map()
+      groups.set(group, values)
+    }
+    // 不同原值可能显示成相同的脱敏文本，无法确定一条线应该选哪一行。
+    if (series && values.has(category)) return null
+    if (!values.has(category)) values.set(category, row)
+  }
+  return [...groups].flatMap(([group, values]) => y.map((metric) => ({ group, metric, values })))
+}
+
 /**
  * Line, bar, horizontal bar, stacked bar or pie chart for a query result. Automatically syncs its
  * palette, gridlines, and floating tooltips with the active portal theme (`light` / `dark` /
@@ -29,12 +49,19 @@ export function Chart({
   result,
   onPick,
   picked,
+  detailShown = false,
 }: {
   spec: ChartSpec
   result: QueryResult
   onPick?: (column: string, value: string) => void
   picked?: string[]
+  detailShown?: boolean
 }) {
+  const rows = useMemo(() => chartRows(spec, result), [spec, result])
+  const keys = useMemo(
+    () => (spec.type === 'pie' || !spec.x ? [] : seriesKeys(rows, spec.x, spec)),
+    [rows, spec],
+  )
   const ref = useRef<HTMLDivElement>(null)
   const pickRef = useRef(onPick)
   const [theme, setTheme] = useState<PortalTheme>(() => currentTheme())
@@ -55,17 +82,11 @@ export function Chart({
   }, [])
 
   useEffect(() => {
-    if (!ref.current || !spec.x) return
+    if (!ref.current || !spec.x || !keys) return
     const x = spec.x
     const t = chartTokens(theme)
     const chart = echarts.init(ref.current, undefined, { renderer: 'svg' })
-    const rows = chartRows(spec, result)
     const label = (name: string) => result.columns.find((c) => c.name === name)?.label ?? name
-    const categories = [...new Set(rows.map((r) => String(r[x])))]
-    const seriesKeys = spec.series
-      ? [...new Set(rows.map((r) => String(r[spec.series as string])))]
-      : spec.y
-    const metricOf = (key: string) => (spec.series ? spec.y[0] : key)
 
     const tooltipBase = {
       backgroundColor: t.tooltipBg,
@@ -112,8 +133,14 @@ export function Chart({
       const isLine = spec.type === 'line'
       const borderRadius = barBorderRadius(horizontal, stacked)
 
-      const series = seriesKeys.map((key) => ({
-        name: spec.series ? key : label(key),
+      const categories = [...new Set(rows.map((r) => String(r[x])))]
+      const series = keys.map(({ group, metric, values }) => ({
+        name:
+          group === null
+            ? label(metric)
+            : spec.y.length === 1
+              ? group
+              : `${group} · ${label(metric)}`,
         type: isLine ? ('line' as const) : ('bar' as const),
         ...(stacked ? { stack: 'total' } : {}),
         ...(isLine
@@ -121,7 +148,7 @@ export function Chart({
               smooth: 0.25,
               symbol: 'circle',
               symbolSize: 6,
-              lineStyle: spec.faint?.includes(key)
+              lineStyle: spec.faint?.includes(metric)
                 ? { width: 1.25, opacity: 0.55 }
                 : { width: 2.5 },
             }
@@ -129,13 +156,7 @@ export function Chart({
               barMaxWidth: 36,
               itemStyle: { borderRadius },
             }),
-        data: categories.map((cat) => {
-          const row = rows.find(
-            (r) => String(r[x]) === cat && (!spec.series || String(r[spec.series]) === key),
-          )
-          const metric = metricOf(key)
-          return row && metric ? (row[metric] as number | null) : null
-        }),
+        data: categories.map((cat) => values.get(cat)?.[metric] ?? null),
       }))
 
       const categoryAxis = {
@@ -195,7 +216,10 @@ export function Chart({
       const pick = pickRef.current
       if (!pick) return
       if (spec.type !== 'line') pick(x, String(p.name))
-      else if (spec.series) pick(spec.series, String(p.seriesName))
+      else if (spec.series && p.seriesIndex != null) {
+        const group = keys[p.seriesIndex]?.group
+        if (group != null) pick(spec.series, group)
+      }
     })
 
     const resize = () => chart.resize()
@@ -204,13 +228,20 @@ export function Chart({
       window.removeEventListener('resize', resize)
       chart.dispose()
     }
-  }, [spec, result, theme])
+  }, [spec, result, theme, rows, keys])
 
   if (!spec.x || spec.type === 'kpi' || spec.type === 'table') return null
+  if (!keys)
+    return (
+      <>
+        <p className="warning" role="note">
+          同一横轴下有无法区分的同名分组，请查看明细或调整分组。
+        </p>
+        {!detailShown && <ResultTable result={result} scroll limitNote={false} />}
+      </>
+    )
   const pickColumn = spec.type === 'line' ? spec.series : spec.x
-  const choices = pickColumn
-    ? [...new Set(chartRows(spec, result).map((r) => String(r[pickColumn])))]
-    : []
+  const choices = pickColumn ? [...new Set(rows.map((r) => String(r[pickColumn])))] : []
   // 计算字段的列键没有含义，读屏时使用字段名称。
   const named = spec.y.map(
     (y) => result.columns.find((c) => c.name === y && c.ref?.startsWith('analysis:'))?.label ?? y,

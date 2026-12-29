@@ -873,10 +873,10 @@ export function chartFor(w: Widget, result: QueryResult): ChartSpec | null {
 }
 
 /** 组件达到自身行数上限且还有更多行时的说明，没有截断时返回 null。 */
-export function rowLimitNote(w: Widget, result: QueryResult): string | null {
+export function rowLimitNote(w: Widget, result: QueryResult, hasSummaries = false): string | null {
   if (!result.truncated || w.kind === 'kpi' || w.kind === 'text') return null
   if (w.kind === 'pivot')
-    return `只显示前 ${result.rows.length} 个分组${w.pivot?.total ? '，小计和合计仍按全部数据计算' : ''}`
+    return `只显示前 ${result.rows.length} 个分组${hasSummaries ? '，小计和合计仍按全部数据计算' : ''}`
   const shown = `只显示前 ${result.rows.length} 行`
   // 柱状图的前 N 项和计算字段的前 N 行是组件自身的设置，只陈述事实。
   if (w.kind === 'bar' || w.calculations) return shown

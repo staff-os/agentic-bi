@@ -216,18 +216,35 @@ class QuestionParserTest {
     }
 
     @Test
-    void cutoffDoesNotAssumeWarehouseLag() {
-        var mtd = frame("截至昨天本月GMV");
-        assertThat(mtd.dates().start()).hasToString("2026-12-01");
-        assertThat(mtd.dates().end()).hasToString("2026-12-14");
+    void namedCurrentMonthThroughTodayKeepsItsUnitOnDayOne() {
         var first = new RuleBasedQuestionParser(() -> java.time.LocalDate.of(2027, 1, 1));
-        assertThat(first.parse("本月截至昨天GMV", F.semantics.current(), alice))
-                .isInstanceOf(ParseOutcome.Clarify.class);
+        var parsed = first.parse("1月截至今天GMV环比", F.semantics.current(), alice);
+        assertThat(parsed).isInstanceOf(ParseOutcome.Understood.class);
+        assertThat(((ParseOutcome.Understood) parsed).frame().compare()).isEqualTo("mom");
+    }
+
+    @Test
+    void cutoffDoesNotAssumeWarehouseLag() {
+        for (String q : List.of("截至昨天本月GMV", "12月截至昨天GMV", "2026年12月截至昨天GMV")) {
+            var mtd = F.queries.execute(frame(q).toQuery(), alice).lineage().resolvedTime();
+            assertThat(mtd.start()).as(q).hasToString("2026-12-01");
+            assertThat(mtd.end()).as(q).hasToString("2026-12-14");
+        }
+        assertThat(frame("12月截至今天GMV").dates().end()).hasToString("2026-12-15");
+        assertThat(frame("11月截至昨天GMV").dates().end()).hasToString("2026-11-30");
+        var first = new RuleBasedQuestionParser(() -> java.time.LocalDate.of(2027, 1, 1));
+        for (String q : List.of("本月截至昨天GMV", "1月截至昨天GMV", "2027年1月截至昨天GMV")) {
+            assertThat(first.parse(q, F.semantics.current(), alice))
+                    .as(q)
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+        }
     }
 
     @ParameterizedTest
     @CsvSource({
         "本月截至昨天GMV月环比,mom,2026-11-01,2026-11-14",
+        "12月截至昨天GMV环比,mom,2026-11-01,2026-11-14",
+        "截至昨日2026年12月GMV同比,yoy,2025-12-01,2025-12-14",
         "截至昨日本月GMV环比,mom,2026-11-01,2026-11-14",
         "本周截至昨天GMV周环比,wow,2026-12-07,2026-12-07",
         "本星期截止到昨天GMV环比,wow,2026-12-07,2026-12-07",

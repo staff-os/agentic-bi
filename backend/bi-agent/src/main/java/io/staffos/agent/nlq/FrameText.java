@@ -133,16 +133,15 @@ public final class FrameText {
         };
     }
 
-    /** 滚动周期或绝对日期无法唯一还原平移单位，回放时须带上明确的对比方式。 */
+    /** 只有从时间范围能还原同一对比单位时，回放才可简写为「环比」。 */
     static String compare(QuestionFrame f) {
         String compare = String.valueOf(f.compare());
         if ("yoy".equals(compare)) {
             return "同比";
         }
-        if (f.rolling() || f.range() == null) {
-            return SHIFTS.getOrDefault(compare, "环比");
-        }
-        return "环比";
+        return compare.equals(TimePhrases.relativePrevious(f.range(), f.n()))
+                ? "环比"
+                : SHIFTS.getOrDefault(compare, "环比");
     }
 
     static String top(int top, boolean ascending) {

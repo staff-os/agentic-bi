@@ -57,6 +57,7 @@ final class DashboardFixture {
     final MemoryDashboardStore store = new MemoryDashboardStore();
     final InMemorySemanticRepository semantics;
     final QueryService queries;
+    final JdbcDataSource h2 = new JdbcDataSource();
     final DashboardService service;
 
     DashboardFixture() {
@@ -66,7 +67,6 @@ final class DashboardFixture {
     /** With dataset policies and an adjusted demo model. */
     DashboardFixture(DatasetPolicies policies, UnaryOperator<SemanticModel> model) {
         semantics = new InMemorySemanticRepository(model.apply(DemoModel.load(ANCHOR)));
-        JdbcDataSource h2 = new JdbcDataSource();
         h2.setURL(
                 "jdbc:h2:mem:dash"
                         + System.identityHashCode(this)

@@ -97,3 +97,18 @@ Feature: Business time defaults and explicit overrides
     When I open the answer in analysis
     Then the analysis range should be "本月"
     And the analysis detail should include "¥970.22万"
+
+  Scenario: Explicit intervals and month-end comparisons use the requested single day
+    Given I am signed in as "sam"
+    When I ask "昨天GMV周环比"
+    Then the latest answer should use "本期 2026-12-14 至 2026-12-14" and include the value "0.0314%"
+    When I ask "2026年11月30日GMV月环比"
+    Then the latest answer should use "本期 2026-11-30 至 2026-11-30" and include the value "0.86%"
+
+  Scenario: A named month with a cutoff keeps its comparison period across turns
+    Given I am signed in as "sam"
+    When I ask "12月截至昨天GMV"
+    Then the latest answer should use "本期 2026-12-01 至 2026-12-14" and include the value "¥1991.58万"
+    When I ask "看环比"
+    Then the latest answer should use "本期 2026-12-01 至 2026-12-14" and include the value "¥1991.58万"
+    And the answer should mention "月环比"

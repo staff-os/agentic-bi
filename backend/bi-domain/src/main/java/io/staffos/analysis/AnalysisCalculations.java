@@ -116,7 +116,8 @@ public final class AnalysisCalculations {
 
     /** 以当前身份取整页结果并追加计算列，不使用截断的预览行。 */
     public QueryResult result() {
-        var raw = queries.analysisPage(query, scope);
+        var page = queries.analysisData(query, scope);
+        var raw = page.result();
         // 固定粒度、小计和合计会移除时间粒度。它们必须与主查询共用同一次解析的区间。
         var resolved = raw.lineage().resolvedTime();
         appliedRange =
@@ -130,7 +131,13 @@ public final class AnalysisCalculations {
         List<Map<String, Object>> rows = new ArrayList<>();
         raw.rows().forEach(r -> rows.add(new LinkedHashMap<>(r)));
         var columns = new ArrayList<>(raw.columns());
+        var warnings = new ArrayList<>(raw.warnings());
         for (var c : calculations) {
+            // 脱敏后的不同取值可能相同，既不能按它分区，也不能用作固定粒度的匹配键。
+            if (c.by().stream().anyMatch(page.maskedColumns()::contains)) {
+                warnings.add("分组维度对你脱敏，计算字段「" + c.label() + "」不显示");
+                continue;
+            }
             for (String by : c.by()) {
                 if (!hasKey(columns, by)) {
                     throw invalid("无法定位计算字段「" + c.label() + "」的分组");
@@ -170,7 +177,7 @@ public final class AnalysisCalculations {
                 raw.truncated(),
                 raw.resultId(),
                 raw.lineage(),
-                raw.warnings(),
+                warnings,
                 raw.cached(),
                 raw.sql(),
                 raw.freshness(),
@@ -235,7 +242,11 @@ public final class AnalysisCalculations {
         return groups.computeIfAbsent(
                 keys,
                 k -> {
-                    var r = queries.analysisPage(grouped(k), scope);
+                    var page = queries.analysisData(grouped(k), scope);
+                    if (!page.maskedColumns().isEmpty()) {
+                        throw invalid("分组维度对你脱敏，不能用于计算小计或固定值");
+                    }
+                    var r = page.result();
                     if (r.truncated()) {
                         throw invalid("分组数量达到上限，请缩小筛选范围后再计算");
                     }

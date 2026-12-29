@@ -666,9 +666,9 @@ describe('row limits', () => {
     )
     expect(rowLimitNote(widget('w', { kind: 'bar' }), cut)).toBe('只显示前 200 行')
     const pivot = { column: 'area', total: true, flipped: false }
-    expect(rowLimitNote(widget('w', { kind: 'pivot', pivot }), cut)).toBe(
-      '只显示前 200 个分组，小计和合计仍按全部数据计算',
-    )
+    const cross = widget('w', { kind: 'pivot', pivot })
+    expect(rowLimitNote(cross, cut)).toBe('只显示前 200 个分组')
+    expect(rowLimitNote(cross, cut, true)).toBe('只显示前 200 个分组，小计和合计仍按全部数据计算')
     const calculations = [{ label: '占比', metric: 'gmv', op: 'share', by: [] }]
     expect(rowLimitNote(widget('w', { kind: 'table', calculations }), cut)).toBe('只显示前 200 行')
   })

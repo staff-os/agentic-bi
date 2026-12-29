@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param streak 连续若干期上升或下降
  * @param detail 逐条列出原始记录
  * @param days 只看工作日、休息日或法定节假日
+ * @param cutoffPeriod 已截到指定日期的自然周期，供跨轮选择环比单位，不是额外筛选条件
  * @param sorted 逐期或分组列出时按指标排列，不限制条数，{@link #HIGHEST} 或 {@link #LOWEST} 在前
  */
 public record Extra(
@@ -24,7 +25,17 @@ public record Extra(
         @Nullable Streak streak,
         @Nullable Detail detail,
         @Nullable String days,
-        @Nullable String sorted) {
+        @Nullable String sorted,
+        @Nullable String cutoffPeriod) {
+    public Extra(
+            boolean either,
+            List<RowLimit> rows,
+            @Nullable Streak streak,
+            @Nullable Detail detail,
+            @Nullable String days,
+            @Nullable String sorted) {
+        this(either, rows, streak, detail, days, sorted, null);
+    }
 
     static final String HIGHEST = "highest";
     static final String LOWEST = "lowest";
@@ -103,27 +114,43 @@ public record Extra(
     }
 
     boolean none() {
-        return equals(NONE);
+        return !either
+                && rows.isEmpty()
+                && streak == null
+                && detail == null
+                && days == null
+                && sorted == null;
     }
 
     Extra withRows(List<RowLimit> next) {
-        return new Extra(either, next, streak, detail, days, sorted);
+        return new Extra(either, next, streak, detail, days, sorted, cutoffPeriod);
     }
 
     Extra withDetail(@Nullable Detail next) {
-        return new Extra(either, rows, streak, next, days, sorted);
+        return new Extra(either, rows, streak, next, days, sorted, cutoffPeriod);
     }
 
     Extra withEither(boolean next) {
-        return new Extra(next, rows, streak, detail, days, sorted);
+        return new Extra(next, rows, streak, detail, days, sorted, cutoffPeriod);
     }
 
     Extra withDays(@Nullable String next) {
-        return new Extra(either, rows, streak, detail, next, sorted);
+        return new Extra(either, rows, streak, detail, next, sorted, cutoffPeriod);
     }
 
     Extra withSorted(@Nullable String next) {
-        return new Extra(either, rows, streak, detail, days, next);
+        return new Extra(either, rows, streak, detail, days, next, cutoffPeriod);
+    }
+
+    Extra withCutoff(TimePhrases.@Nullable Range range) {
+        return new Extra(
+                either,
+                rows,
+                streak,
+                detail,
+                days,
+                sorted,
+                range == null ? null : range.cutoffPeriod());
     }
 
     Map<String, Object> toMap() {
@@ -158,6 +185,9 @@ public record Extra(
         }
         if (sorted != null) {
             m.put("sorted", sorted);
+        }
+        if (cutoffPeriod != null) {
+            m.put("cutoffPeriod", cutoffPeriod);
         }
         return m;
     }
@@ -211,6 +241,7 @@ public record Extra(
                 streak,
                 detail,
                 m.get("days") instanceof String d ? d : null,
-                m.get("sorted") instanceof String s ? s : null);
+                m.get("sorted") instanceof String s ? s : null,
+                m.get("cutoffPeriod") instanceof String period ? period : null);
     }
 }

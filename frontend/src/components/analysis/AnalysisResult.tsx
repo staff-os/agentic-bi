@@ -128,6 +128,7 @@ export function AnalysisResult({
       {kind !== 'kpi' && kind !== 'table' && kind !== 'pivot' && (
         <div className="rounded-xl border border-separator/80 bg-surface-secondary/25 p-3">
           <Chart
+            detailShown={table === 'detail'}
             spec={spec}
             result={result}
             onPick={(dimension, value) =>
@@ -227,8 +228,7 @@ export function AnalysisResult({
         <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
         <FreshnessNote list={result.freshness} />
         <span>· 共 {result.rows.length} 行</span>
-        {result.rows.length >= layout.limit && <span>（只显示前 {layout.limit} 行）</span>}
-        {result.truncated && <span>（结果过多，仅显示前 {result.rows.length} 行）</span>}
+        {result.truncated && <span>（只显示前 {result.rows.length} 行）</span>}
         <button
           type="button"
           className="link ml-2 inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium text-accent hover:underline"

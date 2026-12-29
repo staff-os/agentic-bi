@@ -774,7 +774,7 @@ public final class RuleBasedQuestionParser implements QuestionParser {
                         asc,
                         said.conditions().rankedBy(),
                         List.of(),
-                        m.extra());
+                        m.extra().withCutoff(range));
         ParseOutcome settled = ExtraRules.settle(question, m.extra(), frame, said, model, scope);
         if (end != null
                 && settled instanceof ParseOutcome.Understood

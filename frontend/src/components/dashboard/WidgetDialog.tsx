@@ -576,7 +576,7 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
       <>
         <p className="muted small bi-num">{resultTime(data.result)}</p>
         <PivotTable key={JSON.stringify(widget.pivot)} result={data.result} {...data.pivot} />
-        <RowLimit widget={widget} result={data.result} />
+        <RowLimit widget={widget} data={data} />
       </>
     )
   }
@@ -590,7 +590,7 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
         </p>
       )}
       <ResultTable result={data.result} scroll={data.result.rows.length > 20} limitNote={false} />
-      <RowLimit widget={widget} result={data.result} />
+      <RowLimit widget={widget} data={data} />
     </>
   )
 }
