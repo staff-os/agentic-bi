@@ -570,7 +570,7 @@ export function WidgetDialog({
   )
 }
 
-function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
+export function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
   if (data.pivot) {
     return (
       <>
@@ -583,7 +583,7 @@ function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
   const chart = chartView(widget, data.result)
   return (
     <>
-      {chart && <Chart spec={chart.spec} result={data.result} />}
+      {chart && <Chart spec={chart.spec} result={data.result} detailShown />}
       {chart?.note && (
         <p className="muted small" role="note">
           {chart.note}

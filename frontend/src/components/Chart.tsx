@@ -3,7 +3,7 @@ import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
-import { ResultTable } from './ResultTable'
+import { ResultRows } from './ResultTable'
 import { chartRows, rankLabel } from '../lib/calculationCharts'
 import { barBorderRadius, chartTokens, currentTheme } from '../lib/chartTheme'
 import type { PortalTheme } from '../lib/portal'
@@ -32,8 +32,8 @@ function seriesKeys(rows: QueryResult['rows'], x: string, { series, y }: ChartSp
       groups.set(group, values)
     }
     // 不同原值可能显示成相同的脱敏文本，无法确定一条线应该选哪一行。
-    if (series && values.has(category)) return null
-    if (!values.has(category)) values.set(category, row)
+    if (values.has(category)) return null
+    values.set(category, row)
   }
   return [...groups].flatMap(([group, values]) => y.map((metric) => ({ group, metric, values })))
 }
@@ -58,10 +58,21 @@ export function Chart({
   detailShown?: boolean
 }) {
   const rows = useMemo(() => chartRows(spec, result), [spec, result])
-  const keys = useMemo(
-    () => (spec.type === 'pie' || !spec.x ? [] : seriesKeys(rows, spec.x, spec)),
-    [rows, spec],
-  )
+  const keys = useMemo(() => {
+    if (!spec.x) return []
+    // 脱敏分组可能在不同日期显示成同一名称，不能据此连线或联动。
+    const masked = result.lineage.maskedFields ?? []
+    if (
+      result.columns.some(
+        (c) =>
+          (c.name === spec.x || c.name === spec.series) &&
+          c.role === 'dimension' &&
+          masked.includes(c.label),
+      )
+    )
+      return null
+    return spec.type === 'pie' ? [] : seriesKeys(rows, spec.x, spec)
+  }, [rows, spec, result])
   const ref = useRef<HTMLDivElement>(null)
   const pickRef = useRef(onPick)
   const [theme, setTheme] = useState<PortalTheme>(() => currentTheme())
@@ -235,9 +246,9 @@ export function Chart({
     return (
       <>
         <p className="warning" role="note">
-          同一横轴下有无法区分的同名分组，请查看明细或调整分组。
+          存在同名或脱敏分组，图表无法区分，请查看明细或调整分组。
         </p>
-        {!detailShown && <ResultTable result={result} scroll limitNote={false} />}
+        {!detailShown && <ResultRows result={result} scroll />}
       </>
     )
   const pickColumn = spec.type === 'line' ? spec.series : spec.x

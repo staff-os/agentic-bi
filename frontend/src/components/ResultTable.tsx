@@ -25,35 +25,7 @@ export function ResultTable({
   const time = !timeShown && resultTime(result, file)
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
-      {!rowsHidden && (
-        <div
-          className={`bi-table-wrap ${scroll ? 'bi-table-scroll' : ''}`}
-          {...(scroll ? { role: 'group', 'aria-label': '结果明细，可滚动', tabIndex: 0 } : {})}
-        >
-          <table className="bi-table" aria-label="查询结果">
-            <thead>
-              <tr>
-                {result.columns.map((c) => (
-                  <th key={c.name} scope="col" title={c.caliber ?? undefined}>
-                    {c.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {result.rows.map((row, i) => (
-                <tr key={i}>
-                  {result.columns.map((c) => (
-                    <td key={c.name} className="bi-num">
-                      {formatCell(row[c.name], c)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {!rowsHidden && <ResultRows result={result} scroll={scroll} />}
       <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
         {time && <span className="bi-num">{time} · </span>}
         <span className="wrap-anywhere">
@@ -74,6 +46,39 @@ export function ResultTable({
           {w}
         </p>
       ))}
+    </div>
+  )
+}
+
+/** 只渲染数据行。图表回退时由外层保留原有口径和提示。 */
+export function ResultRows({ result, scroll = false }: { result: QueryResult; scroll?: boolean }) {
+  return (
+    <div
+      className={`bi-table-wrap ${scroll ? 'bi-table-scroll' : ''}`}
+      {...(scroll ? { role: 'group', 'aria-label': '结果明细，可滚动', tabIndex: 0 } : {})}
+    >
+      <table className="bi-table" aria-label="查询结果">
+        <thead>
+          <tr>
+            {result.columns.map((c) => (
+              <th key={c.name} scope="col" title={c.caliber ?? undefined}>
+                {c.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {result.rows.map((row, i) => (
+            <tr key={i}>
+              {result.columns.map((c) => (
+                <td key={c.name} className="bi-num">
+                  {formatCell(row[c.name], c)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
