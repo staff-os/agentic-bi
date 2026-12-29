@@ -128,6 +128,36 @@ class SpokenCompositionTest {
     }
 
     @Test
+    void currentRecordCountsRequireOneVisibleStateAndTheRightUnit() {
+        var isolated = new AgentFixture();
+        var jdbc = new JdbcTemplate(isolated.warehouse);
+        jdbc.update("UPDATE fct_trade_di SET channel='处理中' WHERE channel='搜索'");
+        var builder = BASE.toBuilder();
+        var channel = BASE.dimension("channel").orElseThrow();
+        builder.putDimension(
+                new io.staffos.semantic.model.Dimension(
+                        channel.key(),
+                        "受理状态",
+                        List.of(),
+                        channel.domain(),
+                        channel.type(),
+                        channel.parent(),
+                        List.of()));
+        add(builder, "records", "工单数", "张", "is_test_account", AggFunction.COUNT);
+        var model = builder.build();
+        for (var start : List.of("目前", "所有", "截至目前", "当前", "现在", "全部")) {
+            var u = SpokenQuery.read(start + "处理中的工单有多少张", model, SOURCE, USER, isolated.queries);
+            assertThat(u).as(start).isNotNull();
+            assertThat(u.query().time().allRecords()).isTrue();
+            assertThat(u.query().filters().value()).isEqualTo("处理中");
+        }
+        for (var q : List.of("目前处理中的工单有多少人", "现在未知状态的工单有多少张", "当前处理中的工单有多少张按大区分组")) {
+            assertThat(SpokenQuery.read(q, model, SOURCE, USER, isolated.queries)).as(q).isNull();
+        }
+        assertThat(BASE.metric("records")).isEmpty();
+    }
+
+    @Test
     void exclusionSuffixIsNotANewLookup() {
         var f = new AgentFixture();
         var jdbc = new JdbcTemplate(f.warehouse);

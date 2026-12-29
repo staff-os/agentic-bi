@@ -28,6 +28,7 @@ import { ApiError, api } from '../lib/api'
 import { MeaningCorrection } from './MeaningCorrection'
 import { specialMeasure } from '../lib/dashboard'
 import { canAlertOn } from '../lib/alertFromAnswer'
+import { effectiveQuery, resultTime } from '../lib/queryTime'
 import {
   answerExtras,
   bubbleText,
@@ -426,7 +427,8 @@ function AnswerCard({
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const result = p.result as QueryResult | undefined
-  const query = p.query as SemanticQuery | undefined
+  const query = effectiveQuery(p)
+  const time = result && resultTime(result, file)
   const restricted = query && specialMeasure(query)
   const chart = p.chart as ChartSpec | undefined
   const first = defaultView(chart)
@@ -467,14 +469,7 @@ function AnswerCard({
           <Database className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
           <span className="min-w-0 wrap-anywhere">
             数据来源：{sourceNames(result.lineage.datasets, datasetNames)}
-            {result.lineage.resolvedTime ? (
-              <span className="bi-num">
-                {' · 本期 '}
-                {result.lineage.resolvedTime.start} 至 {result.lineage.resolvedTime.end}
-              </span>
-            ) : file ? (
-              ' · 不限日期'
-            ) : null}
+            {time && <span className="bi-num"> · {time}</span>}
           </span>
         </p>
       )}
@@ -593,7 +588,13 @@ function AnswerCard({
         </div>
       )}
 
-      {result && <ResultTable result={result} rowsHidden={hasChart && view === 'chart'} />}
+      {result && (
+        <ResultTable
+          result={result}
+          rowsHidden={hasChart && view === 'chart'}
+          timeShown={result.lineage.datasets.length > 0}
+        />
+      )}
 
       {suggestions.length > 0 && (
         <div
@@ -659,6 +660,12 @@ function AnswerCard({
               conditions={conditions}
               onOpen={onOpenAlert}
             />
+          )}
+
+          {alertsAs && !restricted && query?.metrics.length === 1 && !query.time?.range && (
+            <span className="order-last basis-full text-xs text-muted">
+              请先明确统计周期，再将回答设为告警。
+            </span>
           )}
 
           {restricted && (alertsAs || onOpenAnalysis) && (

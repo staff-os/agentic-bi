@@ -27,6 +27,8 @@ describe('alert from an answer', () => {
   it('needs exactly one metric', () => {
     expect(canAlertOn(query())).toBe(true)
     expect(canAlertOn(undefined)).toBe(false)
+    expect(canAlertOn(query({ time: {} }))).toBe(false)
+    expect(() => from({ time: undefined })).toThrow(/告警/)
     expect(canAlertOn(query({ metrics: [{ metric: 'gmv' }, { metric: 'cnt' }] }))).toBe(false)
   })
 

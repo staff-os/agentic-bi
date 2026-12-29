@@ -1,7 +1,7 @@
 import type { Calculation, Summary } from './analysis'
 import { lineFields, rankField, withCalculations } from './calculationCharts'
 import { DAY_LABEL } from './holidays'
-import type { ChartSpec, Column, QueryResult } from './types'
+import type { ChartSpec, Column, QueryResult, ResolvedTimePeriod } from './types'
 
 /** A time range of the query protocol: relative (with n for last_n_*) or start/end dates. */
 export interface TimeRange {
@@ -282,6 +282,10 @@ export function rangeLabel(range: TimeRange | undefined): string {
   if (!range) return '—'
   const hit = TIME_OPTIONS.find((o) => o.key === timeKey(range))
   if (hit) return hit.label
+  if (range.relative === 'today') return '今天'
+  if (range.relative === 'ytd') return '今年至今'
+  if (range.relative === 'last_year') return '去年'
+  if (range.relative === 'last_quarter') return '上季度'
   if (range.relative === 'all_records') return '全部记录（按当前状态）'
   if (range.relative === 'last_n_days') return `近 ${range.n ?? ''} 天`
   if (range.relative === 'last_n_weeks') return `近 ${range.n ?? ''} 周`
@@ -491,7 +495,7 @@ export function widgetFromAnswer(
     id: 'new',
     kind,
     title: title.trim(),
-    query,
+    query: query.time ? query : { ...query, time: {} },
     layout: defaultLayout(kind),
     followTime: Boolean(query.time?.range?.relative && query.time.range.relative !== 'all_records'),
     linkage: true,
@@ -581,13 +585,13 @@ export function emptyForm(kind: WidgetKind = 'bar'): WidgetForm {
     title: '',
     metrics: [],
     dimensions: [],
-    time: 'last_week',
+    time: 'auto',
     grain: kind === 'line' ? 'week' : '',
     compare: '',
     conditions: [],
     sortDesc: true,
     limit: '',
-    followTime: true,
+    followTime: false,
     linkage: true,
     text: '',
     layout: defaultLayout(kind),
@@ -676,7 +680,8 @@ export function widgetToForm(w: Widget): WidgetForm {
   f.metrics = q.metrics.map((m) => m.metric)
   f.dimensions = q.dimensions.map((d) => d.dimension)
   const key = timeKey(q.time?.range)
-  f.time = key === 'custom' ? 'last_week' : key || 'last_week'
+  f.time = key || 'auto'
+  if (f.time === 'auto') f.followTime = false
   f.grain = q.time?.grain ?? ''
   f.compare = q.time?.compare?.[0] ?? ''
   const ls = leaves(q.filters)
@@ -713,7 +718,7 @@ export function formError(f: WidgetForm): string | null {
   const m = f.metrics.length
   const d = f.dimensions.length
   if (m === 0) return '请选择指标'
-  if (!RANGE_BY_KEY.has(f.time)) return '请选择时间范围'
+  if (f.time !== 'auto' && !RANGE_BY_KEY.has(f.time)) return '请选择时间范围'
   if (f.kind === 'kpi' && (m !== 1 || d !== 0)) return '指标卡需要 1 个指标、不带维度'
   if (f.kind === 'line' && (m > 3 || d > 1)) return '折线图需要 1–3 个指标、最多 1 个维度'
   if (f.kind === 'line' && !GRAIN_LABEL[f.grain]) return '折线图需要选择按日、周、月或季度'
@@ -750,13 +755,15 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     return { ...base, text: f.text, followTime: false, linkage: false }
   }
   if (f.jump) base.jump = { dashboard: f.jump }
-  if (f.source) return { ...base, ...f.source, followTime: f.followTime, linkage: f.linkage }
+  const followTime = f.time !== 'auto' && f.followTime
+  if (f.source) return { ...base, ...f.source, followTime, linkage: f.linkage }
   const query: SemanticQuery = {
     version: 'semq/v1',
     metrics: f.metrics.map((metric) => ({ metric })),
     dimensions: f.dimensions.map((dimension) => ({ dimension })),
   }
-  const time: NonNullable<SemanticQuery['time']> = { range: RANGE_BY_KEY.get(f.time) }
+  const time: NonNullable<SemanticQuery['time']> =
+    f.time === 'auto' ? {} : { range: RANGE_BY_KEY.get(f.time) }
   if (f.grain && (f.kind === 'line' || f.kind === 'table' || f.kind === 'pivot'))
     time.grain = f.grain
   // A calculation goes away with its metric, and so do the conditions on it.
@@ -812,7 +819,7 @@ export function formToWidget(f: WidgetForm, id: string): Widget {
     const having = withoutFields(f.keep.having, goneNames)
     if (having) query.having = having
   }
-  return { ...base, query, followTime: f.followTime, linkage: f.linkage }
+  return { ...base, query, followTime, linkage: f.linkage }
 }
 
 /** What a result is about: the shares, daily averages or ratio if asked for, else the metrics. */
@@ -902,8 +909,14 @@ export function kpiFigures(result: QueryResult): {
 }
 
 /** A question for 问数 that follows up on a widget. */
-export function followUpQuestion(w: Widget, state: FilterState): string {
-  const range = rangeLabel(state.time && w.followTime ? state.time : w.query?.time?.range)
+export function followUpQuestion(
+  w: Widget,
+  state: FilterState,
+  resolved?: ResolvedTimePeriod | null,
+): string {
+  const range = rangeLabel(
+    (state.time && w.followTime ? state.time : w.query?.time?.range) ?? resolved ?? undefined,
+  )
   const picked = Object.values({ ...state.dimensions, ...state.linkage })
     .filter((v) => v.length > 0)
     .map((v) => v.join('、'))

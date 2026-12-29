@@ -159,14 +159,9 @@ describe('alerts', () => {
       where: { channel: ['直播'], area: ['华东'] },
       recipients: ['alice'],
     })
-    const plain = alertFromWidget({ ...kpi, title: '', query: undefined }, 'alice')
-    expect(plain).toMatchObject({
-      name: '指标告警',
-      metric: '',
-      grain: 'week',
-      conditions: [{ compare: 'wow' }],
-    })
+    expect(() => alertFromWidget({ ...kpi, title: '', query: undefined }, 'alice')).toThrow(/告警/)
     const q = kpi.query ?? { version: 'semq/v1', metrics: [], dimensions: [] }
+    expect(() => alertFromWidget({ ...kpi, query: { ...q, time: {} } }, 'alice')).toThrow(/告警/)
     const monthly = alertFromWidget(
       { ...kpi, query: { ...q, time: { range: { relative: 'last_month' }, compare: ['wow'] } } },
       'a',

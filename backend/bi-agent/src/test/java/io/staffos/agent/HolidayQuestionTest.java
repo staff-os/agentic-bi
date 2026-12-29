@@ -114,6 +114,14 @@ class HolidayQuestionTest {
     }
 
     @Test
+    void aDayTypeWithoutAPeriodIsNotAnImplicitRollingWindow() {
+        for (String kind : new String[] {"工作日", "休息日", "法定节假日"}) {
+            assertThat(unsure(parser, kind + "的GMV").question()).contains("范围", kind);
+            assertThat(then(ask("上周GMV"), kind + "呢").range()).isEqualTo("last_week");
+        }
+    }
+
+    @Test
     void aHolidayIsComparedWithTheSameHolidayLastYear() {
         QuestionFrame f = ask("国庆期间GMV同比");
         var range = f.toQuery().time().range();

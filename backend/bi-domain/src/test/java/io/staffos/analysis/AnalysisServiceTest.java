@@ -218,6 +218,34 @@ class AnalysisServiceTest {
     }
 
     @Test
+    void removingTrendGrainDoesNotChangeAutomaticPeriodForFixedCalculations() {
+        var input =
+                new AnalysisLayout(
+                        null,
+                        List.of("gmv"),
+                        List.of(),
+                        null,
+                        new LayoutTime("week", null, null),
+                        List.of(),
+                        List.of(),
+                        null,
+                        100,
+                        false,
+                        "table",
+                        List.of(
+                                new AnalysisLayout.Calculation(
+                                        "八周合计", "gmv", "fixed", List.of(), null)));
+        var run = service.run(input, SAM);
+        assertThat(run.result().rows()).hasSize(8);
+        double expected =
+                column(run, "gmv").stream().mapToDouble(x -> ((Number) x).doubleValue()).sum();
+        for (Object v : column(run, "calc_2")) {
+            assertThat(((Number) v).doubleValue())
+                    .isCloseTo(expected, org.assertj.core.api.Assertions.within(0.01));
+        }
+    }
+
+    @Test
     void anInvalidLayoutIsRejectedBeforeAnyQuery() {
         assertThatThrownBy(() -> service.run(gmvBy("category"), ADA))
                 .isInstanceOf(BiException.class)

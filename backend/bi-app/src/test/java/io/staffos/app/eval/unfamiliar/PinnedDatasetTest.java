@@ -43,7 +43,7 @@ class PinnedDatasetTest {
     @Test
     void development() throws IOException {
         var all = run("tables", "dev.txt");
-        report("tables-dev", "限定数据集开发题", all);
+        report("tables-dev", "限定数据集开发题（原滚动周期）", all);
         assertThat(count(all, Verdict.WRONG)).isZero();
         assertThat(count(all, Verdict.CORRECT)).isEqualTo(all.size());
     }
@@ -54,7 +54,7 @@ class PinnedDatasetTest {
             assertThat(digest(file.getKey())).as(file.getKey()).isEqualTo(file.getValue());
         }
         var all = run("tables", "holdout.txt");
-        report("tables-holdout", "限定数据集留出题", all);
+        report("tables-holdout", "限定数据集留出题（原滚动周期）", all);
         assertThat(count(all, Verdict.WRONG)).isZero();
         assertThat(count(all, Verdict.CORRECT)).isGreaterThanOrEqualTo(82);
     }
@@ -69,6 +69,8 @@ class PinnedDatasetTest {
     }
 
     private static List<Outcome> run(String folder, String file) throws IOException {
+        // 原题集的标准 SQL 约定未指定日期时含今天共 30 天。整批按同一租户声明回放，题目与评分不变。
+        var periods = new io.staffos.query.compile.QueryPeriods(Map.of(), Map.of("t1", 30));
         Map<String, BusinessCase> cases = new HashMap<>();
         List<Outcome> out = new ArrayList<>();
         try {
@@ -87,7 +89,7 @@ class PinnedDatasetTest {
                     var business =
                             cases.computeIfAbsent(
                                     database.substring(1).strip(),
-                                    name -> new BusinessCase(folder, name));
+                                    name -> new BusinessCase(folder, name, periods));
                     var gold = q.sql().isEmpty() ? List.<List<Object>>of() : business.gold(q.sql());
                     var reply = business.ask(q.turns(), List.of(p[2]));
                     var why = business.unclear(q.turns().getFirst(), p[2]);

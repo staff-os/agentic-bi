@@ -118,7 +118,7 @@ public record AnalysisLayout(
      * LayoutTime settings.
      *
      * @param grain split by day, week, month, quarter or year; null for one total
-     * @param range time range; null for the engine's default (the last 30 days)
+     * @param range 统计范围，空时按问数引擎的业务时间策略处理
      * @param compare yoy, mom or wow; null for none. Not together with a grain
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)

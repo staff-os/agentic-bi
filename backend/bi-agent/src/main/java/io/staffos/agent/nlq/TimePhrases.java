@@ -17,9 +17,18 @@ final class TimePhrases {
      * queried.
      *
      * @param label the matched words
+     * @param cutoffPeriod 截至昨天前的自然周期，仅用于判断环比单位，不写入绝对日期查询
      */
     record Range(
-            @Nullable String relative, @Nullable Integer n, @Nullable Dates dates, String label) {
+            @Nullable String relative,
+            @Nullable Integer n,
+            @Nullable Dates dates,
+            String label,
+            @Nullable String cutoffPeriod) {
+        Range(@Nullable String relative, @Nullable Integer n, @Nullable Dates dates, String label) {
+            this(relative, n, dates, label, null);
+        }
+
         static @Nullable Range of(QuestionFrame f) {
             return f.range() == null && f.dates() == null
                     ? null
@@ -92,7 +101,7 @@ final class TimePhrases {
     private static final String CHANGED =
             "(?:(?:涨|跌|降|增长)了?(?:多少|几)|(?:涨|跌|降|增长|下滑|减少|增加|翻倍|翻番)了(?:吗|没有?))";
 
-    /** Data arrives a day late, so 截至昨天 adds nothing to a period that is still running. */
+    /** 截止日由提问指定，不能假定数据源一定晚一天更新。 */
     private static final Pattern SO_FAR = Pattern.compile("截[至止]到?(?:昨[天日]|今[天日])");
 
     /** 「本季度趋势」 is a trend within one quarter, not a quarterly one. */
@@ -111,9 +120,34 @@ final class TimePhrases {
     private static List<Range> ranges(String q, Day today) {
         // 「比上周」「和去年同期比」说的是对比对象，只有没说其他时间时才当作时间范围。
         List<Range> own = List.copyOf(named(withoutReference(q, today), today).values());
+        var cutoff = SO_FAR.matcher(q);
+        if (own.size() == 1 && cutoff.find()) {
+            return List.of(through(own.getFirst(), cutoff.group(), today.date()));
+        }
         return own.isEmpty()
                 ? List.copyOf(named(q.replaceAll("(去年|上年)同期|[比较]于?去年", " "), today).values())
                 : own;
+    }
+
+    /** 对正在进行的自然周期截到指定日期，月初等空区间必须澄清。 */
+    private static Range through(Range range, String word, java.time.LocalDate today) {
+        var start =
+                switch (String.valueOf(range.relative())) {
+                    case "this_week" -> today.with(java.time.DayOfWeek.MONDAY);
+                    case "this_month" -> today.withDayOfMonth(1);
+                    case "this_quarter" ->
+                            today.withDayOfMonth(1).minusMonths((today.getMonthValue() - 1) % 3);
+                    case "ytd" -> today.withDayOfYear(1);
+                    default -> null;
+                };
+        if (start == null || word.contains("今")) {
+            return range;
+        }
+        if (start.equals(today)) {
+            return new Range(null, null, null, word);
+        }
+        return new Range(
+                null, null, new Dates(start, today.minusDays(1)), range.label(), range.relative());
     }
 
     private static String withoutReference(String q, Day today) {
@@ -377,11 +411,19 @@ final class TimePhrases {
         if (!comparing(q)) {
             return null;
         }
-        // 滚动周期的环比默认看上一个等长周期，明说「周环比」时才平移一周。
-        Matcher shift = NAMED_SHIFT.matcher(q);
-        return range != null && rolling(range.relative(), range.n()) && shift.find()
+        // 绝对日期回放时保留明说的对比单位，先去掉日期，避免将「到14日环比」读成日环比。
+        boolean dated = range != null && range.dates() != null;
+        Matcher shift = NAMED_SHIFT.matcher(dated ? without(q, today) : q);
+        return (range == null || dated || rolling(range.relative(), range.n())) && shift.find()
                 ? SHIFTS.get(shift.group(1))
                 : previous(range, today);
+    }
+
+    /** 只说环比还不能确定以日、周还是月为单位；带日期的沿用该区间的规则。 */
+    static boolean needsCompareUnit(String plain) {
+        return plain.contains("环比")
+                && !plain.contains("不看环比")
+                && !NAMED_SHIFT.matcher(plain).find();
     }
 
     private static boolean comparing(String q) {
@@ -401,13 +443,15 @@ final class TimePhrases {
             return "wow";
         }
         Dates dates = range.dates();
-        if (dates != null) {
+        if (dates != null && range.cutoffPeriod() == null) {
             return dates.previous(today.date());
         }
         if (rolling(range.relative(), range.n())) {
             return TimeSpec.POP;
         }
-        String r = String.valueOf(range.relative());
+        String r =
+                String.valueOf(
+                        range.cutoffPeriod() != null ? range.cutoffPeriod() : range.relative());
         if (r.contains("month")) {
             return "mom";
         }

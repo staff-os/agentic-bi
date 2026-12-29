@@ -181,7 +181,7 @@ public class AnswerEvidence {
                     || !payload.path("query").isObject()) {
                 throw unavailable;
             }
-            var query = queries.parser().parse(payload.path("query"));
+            var query = queries.parser().parse(effective(payload));
             var compiled = queries.compile(query, scope);
             if (!compiled.calibers().equals(original.getFirst().calibers())
                     || !compiled.datasets().equals(original.getFirst().datasets())) {
@@ -273,6 +273,10 @@ public class AnswerEvidence {
                 limitation);
     }
 
+    private static JsonNode effective(JsonNode body) {
+        return body.hasNonNull("effectiveQuery") ? body.path("effectiveQuery") : body.path("query");
+    }
+
     private @Nullable Fixed fixed(JsonNode body, List<Lineage> lineage) {
         if (lineage.size() != 1 || !body.path("query").isObject()) {
             return null;
@@ -282,7 +286,7 @@ public class AnswerEvidence {
             return null;
         }
         try {
-            var q = queries.parser().parse(body.path("query"));
+            var q = queries.parser().parse(effective(body));
             var t = q.time();
             var asked = t == null ? null : t.range();
             var range =

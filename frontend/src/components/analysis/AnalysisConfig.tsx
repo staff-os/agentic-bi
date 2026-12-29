@@ -20,6 +20,7 @@ import {
   metricName,
   panelFields,
   rangeKey,
+  rangeLabel,
   removeDimension,
   removeMetric,
   setColumn,
@@ -226,10 +227,18 @@ export function ConfigZones({
             <select
               value={rangeKey(range)}
               onChange={(e) => {
-                const hit = RANGES.find((o) => o.key === e.target.value)
-                onChange(setTime(layout, { range: hit ? hit.range : { start: '', end: '' } }))
+                const key = e.target.value
+                const hit = RANGES.find((o) => o.key === key)
+                if (hit) onChange(setTime(layout, { range: hit.range }))
+                else if (key === 'auto') onChange(setTime(layout, { range: null }))
+                else if (key === 'custom')
+                  onChange(setTime(layout, { range: { start: '', end: '' } }))
               }}
             >
+              <option value="auto">按业务自动</option>
+              {rangeKey(range) === 'original' && (
+                <option value="original">{rangeLabel(range)}</option>
+              )}
               {RANGES.map((o) => (
                 <option key={o.key} value={o.key}>
                   {o.label}

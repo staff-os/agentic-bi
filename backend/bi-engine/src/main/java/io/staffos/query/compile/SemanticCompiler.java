@@ -54,6 +54,7 @@ public final class SemanticCompiler {
     private final PermissionEngine permissions;
     private final TimeResolver timeResolver;
     private final LineageBuilder lineageBuilder;
+    private final QueryPeriods periods;
     private final JsonMapper canonical =
             JsonMapper.builder()
                     .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
@@ -73,6 +74,12 @@ public final class SemanticCompiler {
     }
 
     public SemanticCompiler(PermissionEngine permissions, TimeResolver timeResolver) {
+        this(permissions, timeResolver, new QueryPeriods(Map.of()));
+    }
+
+    public SemanticCompiler(
+            PermissionEngine permissions, TimeResolver timeResolver, QueryPeriods periods) {
+        this.periods = periods;
         this.permissions = permissions;
         this.timeResolver = timeResolver;
         this.lineageBuilder = new LineageBuilder(binder, permissions);
@@ -135,8 +142,23 @@ public final class SemanticCompiler {
         String dataSource = dataSource(datasets);
         Map<String, MaskPattern> masks =
                 checkCoverage(model, scope, datasets.values(), metrics, computed, dims);
-        TimeSpec spec = queryTime(q, computed, datasets, warnings);
-        ResolvedTime time = timeResolver.resolve(spec, scope.tenant());
+        TimeSpec spec = periods.choose(scope.tenant(), timeResolver, q, bound, datasets, warnings);
+        boolean latest = spec.range() == null;
+        // 最新日只用业务时钟确定上界，实际快照日由授权 SQL 一并返回。
+        ResolvedTime time =
+                timeResolver.resolve(
+                        latest
+                                ? new TimeSpec(
+                                        null,
+                                        null,
+                                        TimeSpec.TimeRange.relative("today", null),
+                                        List.of(),
+                                        spec.timezone(),
+                                        spec.calendar())
+                                : spec,
+                        scope.tenant());
+        q = QueryPeriods.effective(q, spec);
+        var lineageTime = spec.allRecords() || latest ? null : time;
         String grain = spec.compare().isEmpty() ? spec.grain() : null;
         if (spec.grain() != null && !spec.compare().isEmpty()) {
             warnings.add("对比查询按整段区间汇总，不按 " + spec.grain() + " 拆分");
@@ -162,9 +184,12 @@ public final class SemanticCompiler {
                         masks.keySet(),
                         limits.exact());
         List<Branch> branches = branches(computed, spec, time);
-        Map<String, String> baseTables = BaseTables.read(branches, warnings);
+        Map<String, String> baseTables = BaseTables.read(branches, warnings, latest);
         List<String> cols = metricColumns(computed, spec);
         List<OutputColumn> out = OutputColumns.outputColumns(metrics, dims, grain, q, spec);
+        if (latest) {
+            SnapshotDay.validate(out, computed, permissions, scope);
+        }
         boolean total =
                 "total".equals(q.effectiveOptions().rollup()) && (!dims.isEmpty() || grain != null);
         if (q.detailRows()) {
@@ -175,7 +200,7 @@ public final class SemanticCompiler {
             if (total && m.caliber().additivity() == Additivity.NON_ADDITIVE) {
                 warnings.add(m.metric().key() + " 为不可加指标，合计行已按口径重新计算");
             }
-            if (m.caliber().additivity() == Additivity.SEMI_ADDITIVE) {
+            if (!latest && m.caliber().additivity() == Additivity.SEMI_ADDITIVE) {
                 warnings.add(m.metric().key() + " 为半可加指标，沿时间取期末值");
             }
         }
@@ -184,9 +209,12 @@ public final class SemanticCompiler {
         List<BoundMetric> all = new ArrayList<>(metrics);
         all.addAll(computed);
         List<String> caliberIds = all.stream().map(m -> m.caliber().id()).distinct().toList();
-        BaseTables.caliberNotices(model, all, spec.allRecords() ? null : time, warnings);
+        BaseTables.caliberNotices(model, all, lineageTime, warnings);
         String acl = permissions.fingerprint(model, scope);
         String fingerprint = fingerprint(q, all, dims, time);
+        if (latest) {
+            fingerprint = Hashing.shortSha256("latest|" + fingerprint);
+        }
         LineageBuilder.Built trace =
                 lineageBuilder.build(
                         new LineageBuilder.Input(
@@ -212,7 +240,7 @@ public final class SemanticCompiler {
                 out,
                 caliberIds,
                 applied.datasets(),
-                spec.allRecords() ? null : time,
+                lineageTime,
                 limit,
                 total,
                 warnings,
@@ -226,46 +254,8 @@ public final class SemanticCompiler {
                 trace.fields(),
                 trace.rowFilters(),
                 trace.maskedFields(),
-                applied.targets());
-    }
-
-    private static TimeSpec queryTime(
-            SemanticQuery q,
-            List<BoundMetric> computed,
-            Map<String, Dataset> datasets,
-            List<String> warnings) {
-        TimeSpec asked = q.time();
-        TimeSpec spec =
-                asked == null ? new TimeSpec(null, null, null, List.of(), null, null) : asked;
-        if (spec.allRecords()) {
-            ProjectedMeasure.checkHistory(q, computed);
-        } else if (datasets.size() == 1 && datasets.values().iterator().next().questionFile()) {
-            var file = datasets.values().iterator().next();
-            if (spec.range() == null
-                    && spec.grain() == null
-                    && spec.compare().isEmpty()
-                    && spec.field() == null
-                    && spec.days() == null) {
-                // 整表是文件的默认范围，不能套用企业指标的近 30 天窗口。
-                spec =
-                        new TimeSpec(
-                                null,
-                                null,
-                                TimeSpec.TimeRange.relative("all_records", null),
-                                List.of(),
-                                null,
-                                null);
-                warnings.add("未指定日期，统计文件全部记录");
-            } else if (file.timeField().isEmpty()) {
-                throw new BiException(ErrorCode.INVALID_QUERY, "文件没有指定日期列，请去掉时间条件或重新上传并选择日期列");
-            } else if (spec.range() == null) {
-                throw new BiException(ErrorCode.INVALID_QUERY, "请指定文件的统计日期范围再分期或比较");
-            }
-        }
-        if (spec.range() == null) {
-            warnings.add("未指定时间范围，默认查询近 30 天");
-        }
-        return spec;
+                applied.targets(),
+                latest ? time : null);
     }
 
     // ---------------------------------------------------------------- values
@@ -295,28 +285,6 @@ public final class SemanticCompiler {
             return java.util.Optional.empty();
         }
         Dialect dialect = Dialect.of(model.dataSource(ds.dataSource()).orElseThrow().dialect());
-        Ctx ctx =
-                new Ctx(
-                        model,
-                        scope,
-                        dialect,
-                        new TimeSpec(null, null, null, List.of(), null, null),
-                        timeResolver.resolve(new TimeSpec(null, null, null, List.of(), null, null)),
-                        null,
-                        new SemanticQuery(
-                                SemanticQuery.VERSION,
-                                null,
-                                List.of(),
-                                List.of(),
-                                List.of(),
-                                null,
-                                null,
-                                null,
-                                List.of(),
-                                null,
-                                null),
-                        Set.of(),
-                        false);
         Set<String> aliases = new LinkedHashSet<>(f.uses());
         Sql where = new Sql().add(" WHERE " + f.expr() + " IS NOT NULL");
         if (!only.isEmpty()) {
@@ -324,7 +292,7 @@ public final class SemanticCompiler {
         }
         List<RowFilter> rows = permissions.rowFilters(model, ds, scope);
         for (RowFilter rf : rows) {
-            where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
+            where.add(" AND ").add(RowFilterSql.of(rf, aliases, dialect));
         }
         // 没有行权限时直接读维表，不必扫描事实表。
         if (ds.joins().stream().anyMatch(j -> j.binding() != null && aliases.contains(j.alias()))) {
@@ -592,6 +560,9 @@ public final class SemanticCompiler {
         for (String c : cols) {
             select.add("MAX(" + c + ") AS " + c);
         }
+        if (ctx.spec().range() == null) {
+            select.add("MAX(bi_snapshot_day) AS bi_snapshot_day");
+        }
         sql.add(String.join(", ", select)).add(" FROM " + b);
         if (!keys.isEmpty()) {
             sql.add(" GROUP BY " + String.join(", ", keys));
@@ -648,20 +619,14 @@ public final class SemanticCompiler {
                                         .add(" AS " + ctx.dialect().doubleType() + ") AS " + c));
             }
         }
+        boolean latest = ctx.spec().range() == null;
+        if (latest) {
+            items.add(SnapshotDay.output(timeField, ctx.dialect()));
+        }
         for (int i = 0; i < items.size(); i++) {
             select.add(i == 0 ? "" : ", ").add(items.get(i));
         }
-        Sql where =
-                new Sql()
-                        .add(" WHERE ")
-                        .add(
-                                ctx.spec().allRecords()
-                                        ? new Sql().add("1 = 1")
-                                        : TimeColumn.inPeriod(
-                                                timeField,
-                                                timeField.expr(),
-                                                br.period(),
-                                                ctx.dialect()));
+        Sql where = new Sql().add(" WHERE ").add(dateFilter(ctx, br, timeField));
         FilterNode filters = ctx.query().filters();
         if (filters != null) {
             where.add(" AND ").add(filter(ctx, filters, ds, aliases));
@@ -671,9 +636,10 @@ public final class SemanticCompiler {
             where.add(" AND ").add(RowFilterSql.of(rf, aliases, ctx.dialect()));
         }
         // 按其他时间字段筛选时无法判断日期属于哪一段，读取全部分段。
-        Period switched =
-                timeField != null && CaliberTimeline.switchesOn(ds, timeField) ? br.period() : null;
-        if (br.lastValue()) {
+        Period switched = partitionWindow(br, timeField, latest);
+        if (latest) {
+            SnapshotDay.restrict(ctx, br, timeField, where, aliases, select.text());
+        } else if (br.lastValue()) {
             where.add(" AND ")
                     .add(
                             lastValueOnly(
@@ -686,6 +652,23 @@ public final class SemanticCompiler {
             sql.add(" GROUP BY " + String.join(", ", groupBy));
         }
         return sql;
+    }
+
+    private static @Nullable Period partitionWindow(
+            Branch br, @Nullable DatasetField tf, boolean latest) {
+        return !latest && tf != null && CaliberTimeline.switchesOn(br.dataset(), tf)
+                ? br.period()
+                : null;
+    }
+
+    private static Sql dateFilter(Ctx ctx, Branch br, @Nullable DatasetField tf) {
+        if (tf == null) {
+            return new Sql().add("1 = 1");
+        }
+        if (ctx.spec().range() == null) {
+            return TimeColumn.within(tf, tf.expr(), null, br.period().end(), ctx.dialect());
+        }
+        return TimeColumn.inPeriod(tf, tf.expr(), br.period(), ctx.dialect());
     }
 
     static DatasetField timeField(Dataset ds, String key) {
@@ -822,6 +805,9 @@ public final class SemanticCompiler {
         List<String> items = new ArrayList<>();
         for (OutputColumn c : out) {
             items.add(exprs.get(c.name()) + " AS " + c.name());
+        }
+        if (ctx.spec().range() == null) {
+            items.add(m + ".bi_snapshot_day AS bi_snapshot_day");
         }
         Sql sql =
                 new Sql()

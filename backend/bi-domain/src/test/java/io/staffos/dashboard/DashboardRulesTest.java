@@ -49,6 +49,20 @@ class DashboardRulesTest {
     }
 
     @Test
+    void automaticPeriodDoesNotFollowANewGlobalFilter() {
+        var original = fx.widget("w1", "kpi", "{'metrics':['gmv'],'time':{}}");
+        DashboardRules.validate(spec(original), model);
+        assertThat(DashboardRules.normalize(original, model).followTime()).isFalse();
+        var explicit =
+                fx.widget(
+                        "w1",
+                        "kpi",
+                        "{'metrics':['gmv'],'time':{'range':{'relative':'last_month'}}}");
+        assertThatCode(() -> DashboardRules.protectExisting(original, explicit))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
     void dashboardLimits() {
         Widget kpi =
                 fx.widget(

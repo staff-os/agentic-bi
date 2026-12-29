@@ -20,7 +20,7 @@ public interface Today {
         return HolidayCalendar.NONE;
     }
 
-    /** The dates a range covers today; the engine's default range when null. */
+    /** 只换算明确范围，缺失日期需先经业务策略决定。 */
     default Period period(@Nullable TimeRange range) {
         Clock clock = Clock.fixed(today().atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
         return new TimeResolver(clock, ZoneOffset.UTC, 1)

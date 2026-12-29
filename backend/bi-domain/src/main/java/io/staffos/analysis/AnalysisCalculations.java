@@ -42,6 +42,7 @@ public final class AnalysisCalculations {
     private final SemanticQuery query;
     private final List<Calculation> calculations;
     private final Map<List<String>, PivotSummary> groups = new HashMap<>();
+    private TimeSpec.@Nullable TimeRange appliedRange;
 
     public AnalysisCalculations(
             QueryService queries,
@@ -116,6 +117,13 @@ public final class AnalysisCalculations {
     /** 以当前身份取整页结果并追加计算列，不使用截断的预览行。 */
     public QueryResult result() {
         var raw = queries.analysisPage(query, scope);
+        // 固定粒度、小计和合计会移除时间粒度。它们必须与主查询共用同一次解析的区间。
+        var resolved = raw.lineage().resolvedTime();
+        appliedRange =
+                resolved == null
+                        ? null
+                        : TimeSpec.TimeRange.absolute(resolved.start(), resolved.end());
+        groups.clear();
         if (calculations.isEmpty()) {
             return raw;
         }
@@ -239,13 +247,16 @@ public final class AnalysisCalculations {
     private SemanticQuery grouped(List<String> keys) {
         boolean period = keys.contains(AnalysisLayout.PERIOD);
         TimeSpec t = query.time();
+        if (appliedRange != null && t == null) {
+            t = new TimeSpec(null, null, appliedRange, List.of(), null, null);
+        }
         TimeSpec time =
                 t == null
                         ? null
                         : new TimeSpec(
                                 t.field(),
                                 period ? t.grain() : null,
-                                t.range(),
+                                t.range() == null ? appliedRange : t.range(),
                                 List.of(),
                                 t.timezone(),
                                 t.calendar(),

@@ -117,7 +117,7 @@ record ProjectionTurn(
             boolean explicit,
             boolean undo) {
         var body = JSON.valueToTree(previous.payload());
-        var raw = body.path("query");
+        var raw = JSON.valueToTree(EditHistory.effectiveQuery(previous));
         if (!raw.path("metrics").isArray()) {
             return false;
         }
@@ -160,7 +160,7 @@ record ProjectionTurn(
         if (last == null) {
             return false;
         }
-        var q = queries.parser().parse(JSON.valueToTree(last.payload()).path("query"));
+        var q = queries.parser().parse(JSON.valueToTree(EditHistory.effectiveQuery(last)));
         return !q.dimensions().equals(target.dimensions())
                 && target.equals(
                         new SemanticQuery(
@@ -183,7 +183,7 @@ record ProjectionTurn(
         if (last == null || targetTime == null) {
             return false;
         }
-        var q = queries.parser().parse(JSON.valueToTree(last.payload()).path("query"));
+        var q = queries.parser().parse(JSON.valueToTree(EditHistory.effectiveQuery(last)));
         var t = q.time();
         if (t == null || java.util.Objects.equals(t.range(), targetTime.range())) {
             return false;
@@ -342,7 +342,8 @@ record ProjectionTurn(
         var session = user.sessionId();
         events.append(session, EventType.INTENT, Map.of("intent", "QUERY"));
         var hints = measureHints(next, base, model, previous);
-        var result = queries.execute(next, scope);
+        var answer = queries.answer(next, scope);
+        var result = answer.result();
         if (!EditHistory.current(events, user)) {
             return;
         }
@@ -369,7 +370,7 @@ record ProjectionTurn(
         }
         var parsed =
                 new ParseOutcome.Understood(next, QuestionFrame.fromQuery(next, hints), "rule");
-        var payload = answers.answered(message, parsed, result, model, scope, null);
+        var payload = answers.answered(message, parsed, answer, model, scope, null);
         payload.put("replyTo", user.seq());
         if (parent > 0) {
             payload.put("editedFrom", parent);

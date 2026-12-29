@@ -216,6 +216,119 @@ class QuestionParserTest {
     }
 
     @Test
+    void cutoffDoesNotAssumeWarehouseLag() {
+        var mtd = frame("截至昨天本月GMV");
+        assertThat(mtd.dates().start()).hasToString("2026-12-01");
+        assertThat(mtd.dates().end()).hasToString("2026-12-14");
+        var first = new RuleBasedQuestionParser(() -> java.time.LocalDate.of(2027, 1, 1));
+        assertThat(first.parse("本月截至昨天GMV", F.semantics.current(), alice))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "本月截至昨天GMV月环比,mom,2026-11-01,2026-11-14",
+        "截至昨日本月GMV环比,mom,2026-11-01,2026-11-14",
+        "本周截至昨天GMV周环比,wow,2026-12-07,2026-12-07",
+        "本星期截止到昨天GMV环比,wow,2026-12-07,2026-12-07",
+        "本月截至昨天GMV同比,yoy,2025-12-01,2025-12-14",
+        "本周截至昨天GMV月环比,mom,2026-11-14,2026-11-14",
+        "GMV从12月1日到12月14日环比,pop,2026-11-17,2026-11-30",
+        "12月1日至12月14日GMV环比,pop,2026-11-17,2026-11-30"
+    })
+    void cutoffPreservesComparison(String question, String kind, String start, String end) {
+        var f = frame(question);
+        assertThat(f.compare()).isEqualTo(kind);
+        var baseline = F.queries.compile(f.toQuery(), alice).resolvedTime().compare().get(kind);
+        assertThat(baseline.start()).hasToString(start);
+        assertThat(baseline.end()).hasToString(end);
+        var replay = frame(io.staffos.agent.nlq.FrameText.standalone(f, F.semantics.current()));
+        assertThat(replay.compare()).isEqualTo(kind);
+        assertThat(replay.dates()).isEqualTo(f.dates());
+    }
+
+    @Test
+    void onlySnapshotMetricsMayAssumeALatestDay() {
+        assertThat(frame("最新期末库存").metrics()).containsExactly("stock_qty");
+        assertThat(parser.parse("最新销售额", F.semantics.current(), alice))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"日环比,dod", "周环比,wow", "月环比,mom", "同比,yoy"})
+    void namedComparisonDoesNotAssumeAWeek(String words, String kind) {
+        var f = frame("GMV" + words);
+        assertThat(f.compare()).isEqualTo(kind);
+        assertThat(f.range()).isNull();
+        assertThat(
+                        frame(io.staffos.agent.nlq.FrameText.standalone(f, F.semantics.current()))
+                                .compare())
+                .isEqualTo(kind);
+    }
+
+    @Test
+    void modelMustNotChooseTheTimeRangeOrChangeTimeSemantics() {
+        var model = F.semantics.current();
+        for (String time :
+                List.of(
+                        "'range':'last_week'",
+                        "'range':{'relative':'last_n_days','n':30}",
+                        "'range':{'start':'2026-01-01','end':'2026-01-31'}",
+                        "'range':'last_month','calendar':'fiscal'",
+                        "'range':'last_month','timezone':'UTC'",
+                        "'range':'last_month','field':'dt'",
+                        "'range':'last_month','grain':'week'",
+                        "'range':'last_month','compare':['wow','yoy']")) {
+            var answer =
+                    ("{'version':'semq/v1','metrics':['gmv'],'time':{" + time + "}}")
+                            .replace('\'', '"');
+            var llm = new LlmQuestionParser((s, u) -> answer, F.queries, parser);
+            for (String q : List.of("GMV是多少", "上个月GMV")) {
+                var original = frame(q);
+                var parsed = (ParseOutcome.Understood) llm.parse(q, model, alice);
+                assertThat(parsed.source()).as(q + time).isEqualTo("rule");
+                assertThat(parsed.frame().toQuery().time()).isEqualTo(original.toQuery().time());
+            }
+        }
+    }
+
+    @Test
+    void modelCannotAddTimeWhenInferringAnUnknownMeasure() {
+        var llm =
+                new LlmQuestionParser(
+                        (s, u) ->
+                                "{\"version\":\"semq/v1\",\"metrics\":[\"refund_amount\"],\"time\":{\"range\":\"last_week\"}}",
+                        F.queries,
+                        parser);
+        assertThat(llm.parse("退了多少钱", F.semantics.current(), alice))
+                .isInstanceOf(ParseOutcome.Clarify.class);
+    }
+
+    @Test
+    void modelCannotChangeTimeBasedOnlyOnCharactersInFieldNames() {
+        var model = F.semantics.current();
+        var turn = new Turn(frame("上周华东GMV"), null);
+        for (String change : List.of("换成昨天", "改为上月", "改为日趋势", "同比")) {
+            var llm =
+                    new LlmQuestionParser(
+                            (s, u) -> "{\"change\":\"" + change + "\"}", F.queries, parser);
+            for (String q : List.of("那按渠道拆开", "那上个月各渠道呢", "看上月占比")) {
+                var expected = parser.parse(q, model, alice, turn);
+                assertThat(llm.parse(q, model, alice, turn)).as(q + change).isEqualTo(expected);
+            }
+        }
+    }
+
+    @Test
+    void missingHistoryRangeCannotBecomeTheDefaultPeriod() {
+        for (String word : List.of("全部历史", "有记录以来", "不限日期", "历史累计")) {
+            assertThat(parser.parse(word + "的GMV", F.semantics.current(alice), alice))
+                    .as(word)
+                    .isInstanceOf(ParseOutcome.Clarify.class);
+        }
+    }
+
+    @Test
     void modelOutputIsCheckedRepairedOrDiscarded() {
         AtomicInteger calls = new AtomicInteger();
         LlmQuestionParser repaired =

@@ -133,13 +133,13 @@ public final class FrameText {
         };
     }
 
-    /** 环比 is the default for the period; a rolling range shifted by a unit has to name the unit. */
+    /** 滚动周期或绝对日期无法唯一还原平移单位，回放时须带上明确的对比方式。 */
     static String compare(QuestionFrame f) {
         String compare = String.valueOf(f.compare());
         if ("yoy".equals(compare)) {
             return "同比";
         }
-        if (f.rolling()) {
+        if (f.rolling() || f.range() == null) {
             return SHIFTS.getOrDefault(compare, "环比");
         }
         return "环比";
@@ -164,7 +164,7 @@ public final class FrameText {
         out.addAll(extras(f, model));
         String time = shown(f);
         if (time != null) {
-            out.add("时间：" + (time.startsWith("的") ? "近30天" + time : time));
+            out.add("时间：" + (time.startsWith("的") ? time.substring(1) : time));
         }
         if (f.grain() != null) {
             out.add("趋势粒度：" + f.grain());

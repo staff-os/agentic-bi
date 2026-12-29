@@ -21,6 +21,7 @@ import {
 } from '../../lib/analysis'
 import { withCalculations } from '../../lib/calculationCharts'
 import { formatCell } from '../../lib/format'
+import { remainingWarnings, resultTime } from '../../lib/queryTime'
 import type { ChartSpec, QueryResult } from '../../lib/types'
 import { CaliberLineageView } from '../CaliberLineageView'
 import { Chart } from '../Chart'
@@ -222,6 +223,7 @@ export function AnalysisResult({
       )}
 
       <p className="lineage bi-num m-0 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+        <span>{resultTime(result)}</span>
         <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
         <FreshnessNote list={result.freshness} />
         <span>· 共 {result.rows.length} 行</span>
@@ -268,7 +270,7 @@ export function AnalysisResult({
       )}
       <QualityNote value={result.quality} />
       <LateWarning list={result.freshness} />
-      {result.warnings.map((w) => (
+      {remainingWarnings(result).map((w) => (
         <p key={w} className="warning m-0" role="note">
           {w}
         </p>

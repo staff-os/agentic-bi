@@ -114,8 +114,9 @@ public final class LlmQuestionParser implements QuestionParser {
                 SemanticQuery q = queries.parser().parse(extractJson(answer));
                 queries.compile(q, model, scope);
                 QuestionFrame frame = QuestionFrame.fromQuery(q, List.of());
-                // 追问帧无法还原的筛选（如额外的 OR 条件）不能参与逐项比对。
+                // 不接纳追问帧无法还原的条件，包括第二个对比期、日期字段、时区或财年设置。
                 if (!java.util.Objects.equals(frame.toQuery().filters(), q.filters())
+                        || !java.util.Objects.equals(frame.toQuery().time(), q.time())
                         || !frame.limits(q)) {
                     ModelCallTrace.note(Result.REJECTED);
                     return ruled;
@@ -165,14 +166,7 @@ public final class LlmQuestionParser implements QuestionParser {
                 && actual.filters().equals(expected.filters())
                 && actual.excluded().equals(expected.excluded())
                 && actual.thresholds().equals(expected.thresholds())
-                && (expected.dates() == null
-                        || java.util.Objects.equals(expected.dates(), actual.dates()))
-                && (expected.range() == null
-                        || java.util.Objects.equals(expected.range(), actual.range())
-                                && java.util.Objects.equals(expected.n(), actual.n()))
-                && java.util.Objects.equals(expected.grain(), actual.grain())
-                && (expected.compare() == null
-                        || java.util.Objects.equals(expected.compare(), actual.compare()))
+                && sameTime(expected, actual)
                 && java.util.Objects.equals(expected.calc(), actual.calc())
                 && (expected.top() == null
                         || java.util.Objects.equals(expected.top(), actual.top())
@@ -284,29 +278,15 @@ public final class LlmQuestionParser implements QuestionParser {
         if (!base.dimensions().equals(next.dimensions()) && !base.dimensions().isEmpty()) {
             return false;
         }
-        return safeTimeAndRank(question, prev, base, next);
-    }
-
-    private static boolean safeTimeAndRank(
-            String question, QuestionFrame prev, QuestionFrame base, QuestionFrame next) {
-        if (!samePeriod(base, next)) {
-            if (!samePeriod(base, prev) || !question.matches(".*(天|日|周|月|季|年|期).*")) {
-                return false;
-            }
-        }
-        return (java.util.Objects.equals(base.compare(), next.compare())
-                        || base.compare() == null && question.matches(".*(比|同期|增长|变化).*"))
-                && (java.util.Objects.equals(base.grain(), next.grain())
-                        || base.grain() == null && question.matches(".*(趋势|走势|天|日|周|月|年).*"))
+        // 本轮明确改动的时间已由规则合入 base。单个“月”“日”“比”等字不能授权模型改写时间。
+        return sameTime(base, next)
                 && (java.util.Objects.equals(base.top(), next.top())
                                 && base.ascending() == next.ascending()
                         || base.top() == null && question.matches(".*(高|低|多|少|排|名|前|后|最大|最小).*"));
     }
 
-    private static boolean samePeriod(QuestionFrame a, QuestionFrame b) {
-        return java.util.Objects.equals(a.range(), b.range())
-                && java.util.Objects.equals(a.n(), b.n())
-                && java.util.Objects.equals(a.dates(), b.dates());
+    private static boolean sameTime(QuestionFrame a, QuestionFrame b) {
+        return java.util.Objects.equals(a.toQuery().time(), b.toQuery().time());
     }
 
     static String extractJson(String text) {
@@ -323,7 +303,7 @@ public final class LlmQuestionParser implements QuestionParser {
         你只负责把业务问题翻译成 semq/v1 语义查询。只输出一个最小 JSON 对象，不输出分析、SQL 或 Markdown。
         必填 version 固定为 "semq/v1"，metrics 是指标 key 字符串数组。仅使用下列目录中的 key 和取值。
         下列目录与参考示例仅为当前权限范围内的候选证据，仍须严格按问题要求填写，不要盲从示例。
-        只填问题要求的字段，禁止填充示例以外的默认值，不要用 null、空对象或空字符串占位。
+        只填问题要求的字段，不要用 null、空对象或空字符串占位。未明确时间范围时省略 time.range，不得借用示例或自行补日期、日历、粒度和对比。
         - 指定某个值只用 filters，例如 {"field":"维度key","op":"eq","value":"取值"}。等于用 eq，禁止使用 = 或 ==。多值用 in 和数组。多个条件用 {"and":[条件1,条件2]}。
         - 仅要求分组或拆解时才添加 dimensions 字符串数组。询问总额、原因、上涨或下降时只提取基础查询。
         - 时间范围写成 time.range，使用字符串 last_week、this_week、last_month、this_month、yesterday、today 等。只有最近 N 天/周/月才使用 {"relative":"last_n_days","n":7} 等对象。具体日期写成 {"start":"2026-01-01","end":"2026-01-31"}，今天是 {{today}}。

@@ -1,6 +1,7 @@
 import { QualityNote } from './QualityNote'
 import { formatCell } from '../lib/format'
 import { isQuestionFile } from '../lib/questionFiles'
+import { remainingWarnings, resultTime } from '../lib/queryTime'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
 
@@ -10,6 +11,7 @@ export function ResultTable({
   rowsHidden = false,
   scroll = false,
   limitNote = true,
+  timeShown = false,
 }: {
   result: QueryResult
   rowsHidden?: boolean
@@ -17,8 +19,10 @@ export function ResultTable({
   scroll?: boolean
   /** Say here that rows are missing; dashboards say it themselves, with their own row limit. */
   limitNote?: boolean
+  timeShown?: boolean
 }) {
   const file = result.lineage.datasets.some(isQuestionFile)
+  const time = !timeShown && resultTime(result, file)
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
       {!rowsHidden && (
@@ -51,6 +55,7 @@ export function ResultTable({
         </div>
       )}
       <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
+        {time && <span className="bi-num">{time} · </span>}
         <span className="wrap-anywhere">
           口径：
           {file
@@ -64,7 +69,7 @@ export function ResultTable({
       </p>
       {limitNote && <QualityNote value={result.quality} />}
       <LateWarning list={result.freshness} />
-      {result.warnings.map((w) => (
+      {remainingWarnings(result).map((w) => (
         <p key={w} className="warning m-0" role="note">
           {w}
         </p>

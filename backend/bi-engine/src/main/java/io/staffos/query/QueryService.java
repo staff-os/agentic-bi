@@ -177,13 +177,23 @@ public final class QueryService implements Today {
 
     /** Parses, compiles and runs a query for a user. */
     public QueryResult execute(SemanticQuery query, Scope scope) {
+        return answer(query, scope).result();
+    }
+
+    /** 问数需要同时保存用户原始要求和引擎本次真正采用的范围。 */
+    public record Answer(SemanticQuery effective, QueryResult result) {}
+
+    public Answer answer(SemanticQuery query, Scope scope) {
         return measurements.request(
                 Path.EXECUTE,
                 () -> {
-                    return cached(
-                            compile(query, scope),
-                            scope,
-                            new Rows(limits.previewRows(), Integer.MAX_VALUE));
+                    var compiled = compile(query, scope);
+                    var result =
+                            cached(
+                                    compiled,
+                                    scope,
+                                    new Rows(limits.previewRows(), Integer.MAX_VALUE));
+                    return new Answer(compiled.effective(result.lineage().resolvedTime()), result);
                 });
     }
 
@@ -218,6 +228,8 @@ public final class QueryService implements Today {
                 Hashing.shortSha256(
                         compiled.fingerprint()
                                 + "|"
+                                + compiled.warnings()
+                                + "|"
                                 // Row rules can name single users, which only shows in the filters
                                 // of the SQL.
                                 + compiled.sqlHash()
@@ -231,7 +243,12 @@ public final class QueryService implements Today {
                                 + dataVersion
                                 + "|"
                                 + rows);
-        String cacheMode = compiled.query().effectiveOptions().cache();
+        // 新快照可能比后台记录的数据版本先到达。普通最新查询重新选日，显式只读缓存仍严格遵守。
+        String requested = compiled.query().effectiveOptions().cache();
+        String cacheMode =
+                compiled.snapshotCutoff() != null && !"only".equals(requested)
+                        ? "bypass"
+                        : requested;
         var hit = measurements.cache(() -> lookup(key, scope, cacheMode));
         if (hit.isPresent()) {
             return current(hit.get(), compiled, scope);
@@ -271,8 +288,9 @@ public final class QueryService implements Today {
 
     private QueryResult assessed(QueryResult result, CompiledQuery compiled, Scope scope) {
         String version = result.lineage().dataAsOf();
-        var status = qualityFor(compiled, scope, version);
-        QueryChecks.observe(compiled.qualityTargets(), version, status);
+        var targets = compiled.targetsFor(result.lineage().resolvedTime());
+        var status = assess(targets, scope, version);
+        QueryChecks.observe(targets, version, status);
         return result.withQuality(status);
     }
 
@@ -282,9 +300,13 @@ public final class QueryService implements Today {
 
     /** 只读检查记录，适用于定时任务等待判断，不查询业务库。 */
     public @Nullable QueryQuality qualityFor(CompiledQuery compiled, Scope scope, String version) {
+        return assess(compiled.targetsFor(null), scope, version);
+    }
+
+    private @Nullable QueryQuality assess(
+            List<QualityLookup.Target> targets, Scope scope, String version) {
         try {
-            return measurements.stage(
-                    Stage.QUALITY, () -> quality.assess(scope, compiled.qualityTargets(), version));
+            return measurements.stage(Stage.QUALITY, () -> quality.assess(scope, targets, version));
         } catch (RuntimeException unavailable) {
             return QueryQuality.unavailable();
         }
@@ -401,10 +423,18 @@ public final class QueryService implements Today {
                                         rows.exact()));
         List<Map<String, Object>> detail = new ArrayList<>();
         Map<String, Object> total = null;
+        var time = compiled.resolvedTime();
         for (Map<String, Object> row : rs.rows()) {
             Object flag = row.get("bi_is_total");
             Map<String, Object> clean = new LinkedHashMap<>(row);
             clean.remove("bi_is_total");
+            if (compiled.snapshotCutoff() != null) {
+                var stamp = clean.remove(CompiledQuery.SNAPSHOT_DAY);
+                if (stamp == null) {
+                    continue;
+                }
+                time = compiled.snapshotTime(stamp, time);
+            }
             compiled.masks()
                     .forEach((col, mask) -> clean.computeIfPresent(col, (k, v) -> mask.apply(v)));
             compiled.labels()
@@ -430,7 +460,7 @@ public final class QueryService implements Today {
                         compiled.sqlHash(),
                         compiled.calibers(),
                         compiled.datasets(),
-                        compiled.resolvedTime(),
+                        time,
                         dataVersion,
                         compiled.aclFingerprint(),
                         compiled.modelVersion(),

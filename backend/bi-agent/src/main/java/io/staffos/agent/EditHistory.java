@@ -3,9 +3,12 @@ package io.staffos.agent;
 import io.staffos.agent.event.EventType;
 import io.staffos.agent.event.SessionEvent;
 import io.staffos.agent.event.SessionEventStore;
+import io.staffos.agent.nlq.QuestionFrame;
 import io.staffos.common.Scope;
 import io.staffos.query.QueryService;
+import io.staffos.query.protocol.TimeSpec.TimeRange;
 import io.staffos.query.result.Lineage;
+import io.staffos.query.time.Today;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,7 +147,7 @@ record EditHistory(
         }
         // 实体核实、同义词和限定目录都会产生临时模型。版本必须来自实际执行仓库，不能从解析副本推断。
         try {
-            var original = queries.parser().parse(JSON.valueToTree(last.payload().get("query")));
+            var original = queries.parser().parse(JSON.valueToTree(effectiveQuery(last)));
             var bound = queries.compile(original, scope);
             return bound.modelVersion() == lineage.modelVersion()
                     && bound.aclFingerprint().equals(lineage.aclFingerprint())
@@ -153,6 +156,30 @@ record EditHistory(
         } catch (io.staffos.common.BiException rejected) {
             return false;
         }
+    }
+
+    static Object effectiveQuery(SessionEvent answer) {
+        return answer.payload().getOrDefault("effectiveQuery", answer.payload().get("query"));
+    }
+
+    /** 对话跨日或跨月后，“按地区拆开”仍拆分原数字。另存的分析和看板继续使用相对周期。 */
+    static @Nullable QuestionFrame context(SessionEvent answer, Today clock) {
+        var frame = QuestionFrame.fromMap(answer.payload().get("frame"));
+        if (frame == null || frame.range() == null || "all_records".equals(frame.range())) {
+            return frame;
+        }
+        var raw =
+                JSON.valueToTree(answer.payload().get("result"))
+                        .path("lineage")
+                        .path("resolvedTime");
+        if (!raw.isObject()) {
+            return frame;
+        }
+        var actual = JSON.treeToValue(raw, io.staffos.query.time.ResolvedTime.class);
+        var now = clock.period(frame.asked());
+        return actual.start().equals(now.start()) && actual.end().equals(now.end())
+                ? frame
+                : frame.withPeriod(TimeRange.absolute(actual.start(), actual.end()));
     }
 
     static boolean current(SessionEventStore events, SessionEvent user) {

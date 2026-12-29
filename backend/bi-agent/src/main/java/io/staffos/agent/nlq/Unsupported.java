@@ -3,7 +3,9 @@ package io.staffos.agent.nlq;
 import io.staffos.common.BiException;
 import io.staffos.common.ErrorCode;
 import io.staffos.common.Scope;
+import io.staffos.semantic.model.Dataset;
 import io.staffos.semantic.model.Dimension;
+import io.staffos.semantic.model.Enums.Additivity;
 import io.staffos.semantic.model.Enums.AggFunction;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.MetricCaliber;
@@ -45,7 +47,9 @@ final class Unsupported {
     private static final String DANGLING =
             "(?:在|超过|超出|高于|低于|大于|小于|多于|少于|不到)(?=的|$)|^[的，,、]+|(?<=[，,、的])的|[，,、\\s]*(?:按照?|分|每|(?:只|仅)(?:算|看|统计|要|限)?)$|[，,、的]+$|[（(]\\s*(?:(?:只|仅)(?:算|看|统计|要|限)?)?\\s*[）)]";
 
-    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下|所有|全部");
+    private static final Pattern NOW = Pattern.compile("截[至止]目前|到目前为止|目前|现在|当前|眼下|最新|所有|全部");
+    private static final Pattern HISTORY =
+            Pattern.compile("全部历史|历史全部|全历史|历史累计|不限时间|不限日期|有记录以来|历年累计");
 
     private static final int MAX_OPTIONS = 4;
 
@@ -124,9 +128,10 @@ final class Unsupported {
         }
         var range = TimePhrases.Range.of(f);
         boolean timed =
-                time(a) != null
-                        ? f.dates() != null
-                        : a.range() == null || range != null && a.range().samePeriod(range);
+                time(a) == null
+                        && (a.range() == null
+                                ? range == null
+                                : range != null && a.range().samePeriod(range));
         boolean compared =
                 TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today()) == null
                         && Objects.equals(a.compare(), f.compare());
@@ -201,6 +206,9 @@ final class Unsupported {
     private static ParseOutcome.@Nullable Clarify time(Asked a) {
         String phrase = TimePhrases.unsupported(a.plain(), a.today());
         if (phrase != null) {
+            if (phrase.matches("截[至止]到?昨[天日]")) {
+                return revise(a, "指定的截止日早于周期开始，请确认起止日期。");
+            }
             String ask = "「" + phrase + "」还不能直接查询，";
             if (phrase.endsWith("节假日") && !a.today().holidays().years().isEmpty()) {
                 return replace(
@@ -214,6 +222,15 @@ final class Unsupported {
             return a.range() != null && !a.followUp()
                     ? questions(ask + "可以先看整段时间：", a, List.of(a.question().replace(phrase, "")))
                     : times(a, ask, phrase);
+        }
+        if (a.range() == null && TimePhrases.needsCompareUnit(a.plain())) {
+            return new ParseOutcome.Clarify(
+                    "未指定时间范围，想看日环比、周环比还是月环比？",
+                    "replace",
+                    "环比",
+                    Stream.of("日环比", "周环比", "月环比")
+                            .map(x -> new ParseOutcome.Clarify.Option(x, x))
+                            .toList());
         }
         String compare = TimePhrases.unsupportedCompare(a.plain(), a.range(), a.today());
         if (compare != null) {
@@ -229,9 +246,9 @@ final class Unsupported {
         return single.isEmpty() ? null : questions("一次只能看一个时间范围，你想先看哪一个？", a, single);
     }
 
-    /** 「目前在租的合同」要算上很早以前签的，默认的近 30 天会漏掉。每天都有快照的汇总表没有这个问题。 */
+    /** 「目前在租的合同」可能很早就已签订。当前状态与一段时间内新增的记录不能混用。 */
     private static ParseOutcome.@Nullable Clarify since(Asked a, SemanticModel model, Scope scope) {
-        if (a.range() != null || a.followUp() || !records(a.metrics(), model, scope)) {
+        if (a.range() != null || a.followUp()) {
             return null;
         }
         // 「所有场站目前有多少订单」里「所有」说的是场站，还要看后面的「目前」。
@@ -242,14 +259,37 @@ final class Unsupported {
                         .map(MatchResult::group)
                         .findFirst()
                         .orElse(null);
-        if (now == null) {
+        boolean history = HISTORY.matcher(a.plain()).results().anyMatch(m -> !named(m, a));
+        if (now == null && !history) {
+            return null;
+        }
+        if ("最新".equals(now)) {
+            boolean snapshots =
+                    a.metrics().stream()
+                            .allMatch(k ->
+                                    model.metric(k)
+                                            .map(Metric::defaultCaliber)
+                                            .flatMap(model::caliber)
+                                            .filter(c -> c.additivity() == Additivity.SEMI_ADDITIVE)
+                                            .isPresent());
+            return snapshots ? null : revise(a, "「最新」没有说明要统计哪一天或哪一段时间。请明确日期范围。");
+        }
+        if (a.metrics().stream()
+                .flatMap(k -> model.datasetsOf(k).stream())
+                .allMatch(k -> model.dataset(k).filter(Dataset::questionFile).isPresent())) {
+            return null;
+        }
+        if (history || "所有".equals(now) || "全部".equals(now)) {
+            return revise(a, "请选择明确的统计起止日期，不能把全部历史缩短为默认周期。");
+        }
+        if (!records(a.metrics(), model, scope)) {
             return null;
         }
         return new ParseOutcome.Clarify(
-                "「" + now + "」没有说明从什么时候开始统计，不指定时只统计近30天的记录。请选择时间范围：",
+                "「" + now + "」需要区分当前状态和期间发生的记录。若按当前状态统计，请说明具体状态；按发生日期统计可选时间范围：",
                 "replace",
                 now,
-                Stream.of("近30天", "今年", "去年以来")
+                Stream.of("本月", "今年", "去年以来")
                         .map(x -> new ParseOutcome.Clarify.Option(x, x))
                         .toList());
     }

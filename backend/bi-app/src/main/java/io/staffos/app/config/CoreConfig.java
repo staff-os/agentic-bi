@@ -191,10 +191,15 @@ public class CoreConfig {
     }
 
     @Bean
+    SemanticCompiler semanticCompiler(
+            PermissionEngine permissions, TimeResolver time, QueryPeriodProperties defaults) {
+        return new SemanticCompiler(permissions, time, defaults.rules());
+    }
+
+    @Bean
     QueryService queryService(
             SemanticRepository semantics,
-            PermissionEngine permissions,
-            TimeResolver time,
+            SemanticCompiler compiler,
             QueryExecutor executor,
             ResultStore store,
             QueryLimits limits,
@@ -203,7 +208,7 @@ public class CoreConfig {
             QueryService.Metadata metadata) {
         return new QueryService(
                 semantics,
-                new SemanticCompiler(permissions, time),
+                compiler,
                 executor,
                 new ResultCache(clock, Duration.ofMinutes(10), 5_000),
                 store,
