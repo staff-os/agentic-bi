@@ -53,7 +53,9 @@ describe('running totals and moving averages as lines', () => {
 
   it('needs one group per line', () => {
     const fields = [calc('累计', 'running', ['area'])]
-    expect(withCalculations(line('area'), result(fields), fields, true).spec.y).toEqual(['calc_2'])
+    const split = withCalculations(line('area'), result(fields), fields, true)
+    expect(split.spec.y).toEqual(['calc_2'])
+    expect(split.note).toBe('图中只画出「累计」，原指标见明细数据')
     const across = [calc('累计', 'running')]
     const wrong = withCalculations(line('area'), result(across), across, true)
     expect(wrong.spec.y).toEqual(['gmv', 'order_cnt'])

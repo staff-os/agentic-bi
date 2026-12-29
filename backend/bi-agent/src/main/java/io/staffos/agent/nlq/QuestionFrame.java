@@ -108,7 +108,8 @@ public record QuestionFrame(
                                         && top == null
                                         && extra.detail() == null
                                 ? extra.sorted()
-                                : null);
+                                : null,
+                        dates == null ? null : extra.cutoffPeriod());
     }
 
     /** 时间序列或单指标分组允许显式排序。占比和百分位的固有排序由计算口径自己生成。 */
@@ -481,7 +482,9 @@ public record QuestionFrame(
                 ascending,
                 by,
                 understood,
-                extra);
+                extra.cutoffPeriod() == null || period.equals(asked())
+                        ? extra
+                        : extra.withCutoff(null));
     }
 
     /** The same frame with another description. */
@@ -576,7 +579,7 @@ public record QuestionFrame(
         if (by != null) {
             m.put("by", by);
         }
-        if (!extra.none()) {
+        if (!extra.none() || extra.cutoffPeriod() != null) {
             m.put("extra", extra.toMap());
         }
         return m;

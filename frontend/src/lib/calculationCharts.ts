@@ -55,9 +55,10 @@ function lineView(
   const fields = drawn.flatMap((c) => columnOf(c, result) ?? [])
   const metrics = running.length || spec.series ? [] : [...new Set(drawn.map((c) => c.metric))]
   const rest = all.filter((c) => !drawn.includes(c))
+  const omitted = [spec.series && spec.y.length > 1 ? '原指标' : '', quoted(rest)].filter(Boolean)
   return {
     spec: { ...spec, y: [...metrics, ...fields], faint: metrics },
-    note: rest.length ? `图中只画出${quoted(drawn)}，${quoted(rest)}见明细数据` : null,
+    note: omitted.length ? `图中只画出${quoted(drawn)}，${omitted.join('和')}见明细数据` : null,
   }
 }
 

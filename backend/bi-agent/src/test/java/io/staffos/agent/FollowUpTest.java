@@ -16,14 +16,18 @@ import io.staffos.common.BiException;
 import io.staffos.common.Scope;
 import io.staffos.query.demo.DemoModel;
 import io.staffos.query.protocol.SemanticQuery;
+import io.staffos.query.result.QueryResult;
+import io.staffos.query.time.ResolvedTime;
 import io.staffos.semantic.model.Dimension;
 import io.staffos.semantic.model.Metric;
 import io.staffos.semantic.model.SemanticModel;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class FollowUpTest {
@@ -102,6 +106,7 @@ class FollowUpTest {
         assertThat(ask("近30天GMV同比").compare()).isEqualTo("yoy");
         assertThat(ask("近30天GMV周环比").compare()).isEqualTo("wow");
         assertThat(ask("近一周GMV环比").compare()).isEqualTo("wow");
+        assertThat(ask("近30日环比的GMV").compare()).isEqualTo("pop");
         assertThat(then(ask("上周GMV环比"), "近30天呢").frame().compare()).isEqualTo("pop");
         assertThat(then(ask("近30天GMV环比"), "上周呢").frame().compare()).isEqualTo("wow");
         assertThat(then(ask("近30天GMV"), "看环比").frame().compare()).isEqualTo("pop");
@@ -163,6 +168,8 @@ class FollowUpTest {
                 "上周直播渠道GMV和订单数",
                 "近3个月退款金额月趋势",
                 "昨天各渠道订单数后2名",
+                "昨天GMV周环比",
+                "昨天GMV月环比",
                 "近30天GMV环比",
                 "近30天GMV周环比",
                 "近30天GMV日环比",
@@ -387,6 +394,56 @@ class FollowUpTest {
                 .reduce((a, b) -> b)
                 .orElseThrow()
                 .payload();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "昨天GMV周环比, wow, 2026-12-14, 2026-12-07",
+        "12月14日GMV周环比, wow, 2026-12-14, 2026-12-07",
+        "昨天GMV月环比, mom, 2026-12-14, 2026-11-14",
+        "12月14日GMV月环比, mom, 2026-12-14, 2026-11-14",
+        "11月30日GMV月环比, mom, 2026-11-30, 2026-10-30"
+    })
+    void singleDayComparison(String question, String kind, LocalDate day, LocalDate previous) {
+        String sid = F.agent.createSession(sam, "单日对比").id();
+        var reply = answer(turn(sid, question, AgentService.Ask.PLAIN));
+        assertSingleDayComparison(reply, kind, day, previous);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "12月截至昨天GMV, mom, 2026-11-01, 2026-11-14",
+        "本月截至昨天GMV, mom, 2026-11-01, 2026-11-14",
+        "本周截至昨天GMV, wow, 2026-12-07, 2026-12-07",
+        "12月1日至12月14日GMV, pop, 2026-11-17, 2026-11-30"
+    })
+    void comparisonAfterCutoff(String question, String kind, LocalDate start, LocalDate end) {
+        String sid = F.agent.createSession(sam, "截止日追问").id();
+        answer(turn(sid, question, AgentService.Ask.PLAIN));
+        var reply = answer(turn(sid, "看环比", AgentService.Ask.PLAIN));
+        var result = (QueryResult) reply.get("result");
+        assertThat(result.lineage().resolvedTime().compare())
+                .containsEntry(kind, new ResolvedTime.Period(start, end));
+    }
+
+    @Test
+    void comparisonFollowUpKeepsYesterday() {
+        String sid = F.agent.createSession(sam, "追问对比").id();
+        answer(turn(sid, "本月GMV", AgentService.Ask.PLAIN));
+        answer(turn(sid, "昨天呢", AgentService.Ask.PLAIN));
+        var reply = answer(turn(sid, "周环比呢", AgentService.Ask.PLAIN));
+        assertSingleDayComparison(
+                reply, "wow", LocalDate.of(2026, 12, 14), LocalDate.of(2026, 12, 7));
+        assertThat(ask((String) reply.get("standalone")).toQuery()).isEqualTo(reply.get("query"));
+    }
+
+    private static void assertSingleDayComparison(
+            Map<String, Object> reply, String kind, LocalDate day, LocalDate previous) {
+        var result = (QueryResult) reply.get("result");
+        var time = result.lineage().resolvedTime();
+        assertThat(time.period()).isEqualTo(new ResolvedTime.Period(day, day));
+        assertThat(time.compare())
+                .isEqualTo(Map.of(kind, new ResolvedTime.Period(previous, previous)));
     }
 
     @Test

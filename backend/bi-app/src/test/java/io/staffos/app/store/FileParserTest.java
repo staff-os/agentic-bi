@@ -109,6 +109,34 @@ class FileParserTest {
     }
 
     @Test
+    void emptyNumericFormulaCacheIsNotZeroButSavedZeroAndEmptyTextAreValid() throws Exception {
+        var empty =
+                book(b -> {
+                    var s = b.createSheet();
+                    s.createRow(0).createCell(0).setCellValue("销售额");
+                    var cell = s.createRow(1).createCell(0);
+                    cell.setCellFormula("10+20");
+                    cell.getCTCell().setV("");
+                });
+        assertThatThrownBy(() -> FileSources.questionSheet(empty, ""))
+                .isInstanceOf(BiException.class)
+                .hasMessageContaining("A2")
+                .hasMessageContaining("没有保存计算结果");
+        var saved =
+                book(b -> {
+                    var s = b.createSheet();
+                    var head = s.createRow(0);
+                    head.createCell(0).setCellValue("销售额");
+                    head.createCell(1).setCellValue("备注");
+                    var row = s.createRow(1);
+                    row.createCell(0).setCellFormula("10-10");
+                    row.createCell(1).setCellFormula("IF(1=1,\"\",\"有值\")");
+                    b.getCreationHelper().createFormulaEvaluator().evaluateAll();
+                });
+        assertThat(FileSources.parse(saved).rows().getFirst()).containsExactly("0", "");
+    }
+
+    @Test
     void namesTheCellThatCannotBeRead() throws Exception {
         var unsaved =
                 book(b -> {

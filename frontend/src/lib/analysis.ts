@@ -517,7 +517,7 @@ export function effectiveChart(
 export function chartSpec(kind: ChartKind, l: AnalysisLayout): ChartSpec {
   const x = l.time.grain ? PERIOD : (l.rows[0] ?? null)
   const series = l.column ?? (l.time.grain ? (l.rows[0] ?? null) : null)
-  const y = series || kind === 'pie' || kind === 'stacked' ? l.metrics.slice(0, 1) : l.metrics
+  const y = kind === 'pie' || kind === 'stacked' ? l.metrics.slice(0, 1) : l.metrics
   return { type: kind, x, y, series, percent: false }
 }
 
@@ -593,7 +593,7 @@ export function withShares(result: QueryResult, l: AnalysisLayout, f: FieldPanel
       if (c.role !== 'share') continue
       const key = c.name.slice(0, -'__share'.length)
       const t = Number(total[key])
-      out[c.name] = t ? Number(row[key]) / t : null
+      out[c.name] = t && row[key] != null ? Number(row[key]) / t : null
     }
     return out
   }

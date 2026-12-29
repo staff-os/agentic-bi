@@ -570,27 +570,27 @@ export function WidgetDialog({
   )
 }
 
-function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
+export function PreviewBody({ widget, data }: { widget: Widget; data: DataView }) {
   if (data.pivot) {
     return (
       <>
         <p className="muted small bi-num">{resultTime(data.result)}</p>
         <PivotTable key={JSON.stringify(widget.pivot)} result={data.result} {...data.pivot} />
-        <RowLimit widget={widget} result={data.result} />
+        <RowLimit widget={widget} data={data} />
       </>
     )
   }
   const chart = chartView(widget, data.result)
   return (
     <>
-      {chart && <Chart spec={chart.spec} result={data.result} />}
+      {chart && <Chart spec={chart.spec} result={data.result} detailShown />}
       {chart?.note && (
         <p className="muted small" role="note">
           {chart.note}
         </p>
       )}
       <ResultTable result={data.result} scroll={data.result.rows.length > 20} limitNote={false} />
-      <RowLimit widget={widget} result={data.result} />
+      <RowLimit widget={widget} data={data} />
     </>
   )
 }

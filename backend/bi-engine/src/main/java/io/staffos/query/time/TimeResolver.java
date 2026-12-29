@@ -192,16 +192,22 @@ public final class TimeResolver {
         return switch (compare) {
             case "dod" -> new Period(p.start().minusDays(1), p.end().minusDays(1));
             case "wow" -> new Period(p.start().minusWeeks(1), p.end().minusWeeks(1));
-            case "mom" -> new Period(p.start().minusMonths(1), shiftEnd(p.end(), 1));
-            case "yoy" -> new Period(p.start().minusYears(1), shiftEnd(p.end(), 12));
+            case "mom" -> shiftMonths(p, 1);
+            case "yoy" -> shiftMonths(p, 12);
             case TimeSpec.POP -> before(p);
             default -> throw new IllegalArgumentException("Unknown compare " + compare);
         };
     }
 
-    private static LocalDate shiftEnd(LocalDate end, int months) {
-        boolean monthEnd = end.equals(end.with(TemporalAdjusters.lastDayOfMonth()));
-        LocalDate shifted = end.minusMonths(months);
-        return monthEnd ? shifted.with(TemporalAdjusters.lastDayOfMonth()) : shifted;
+    private static Period shiftMonths(Period p, int months) {
+        LocalDate start = p.start().minusMonths(months);
+        if (p.start().equals(p.end())) {
+            return new Period(start, start);
+        }
+        LocalDate end = p.end().minusMonths(months);
+        if (p.end().getDayOfMonth() == p.end().lengthOfMonth()) {
+            end = end.with(TemporalAdjusters.lastDayOfMonth());
+        }
+        return new Period(start, end);
     }
 }
