@@ -138,19 +138,31 @@ jobs:
         run: |
           mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
           ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
-          # 仅排除其他片，保留默认的内部类排除规则。问数评测保留完整分层编译。
-          case "$SLICE" in
-            eval)  exclude='(?!io/staffos/app/eval/).*' ;;
-            a-g)   exclude='(?!io/staffos/app/[A-G][^/]*$).*' ;;
-            h-o)   exclude='(?!io/staffos/app/[H-O][^/]*$).*' ;;
-            p-z)   exclude='(?!io/staffos/app/[P-Z][^/]*$).*' ;;
-            other) exclude='io/staffos/app/(eval/.*|[A-Z][^/]*)' ;;
-            *) exit 1 ;;
-          esac
+          ./mvnw "${mvn_args[@]}" -pl bi-app test-compile
+          # 按编译后的类名分配，只排除其他片的类，保留 Surefire 的默认发现规则。
+          excludes="$RUNNER_TEMP/excludes.txt"
+          (
+            cd bi-app/target/test-classes
+            shopt -s globstar
+            echo '**/*$*'
+            for file in **/*.class; do
+              case "$file" in
+                io/staffos/app/eval/*) group=eval ;;
+                io/staffos/app/*/*) group=other ;;
+                io/staffos/app/[A-G]*) group=a-g ;;
+                io/staffos/app/[H-O]*) group=h-o ;;
+                io/staffos/app/[P-Z]*) group=p-z ;;
+                *) group=other ;;
+              esac
+              if [[ "$group" != "$SLICE" ]]; then echo "$file"; fi
+            done
+          ) > "$excludes"
+          # 问数评测保留完整分层编译，沿用 POM 中的探针范围和测试分组。
           if [[ "$SLICE" != eval ]]; then
             mvn_args+=(-Dtest.jvmArgs=-XX:TieredStopAtLevel=1)
           fi
-          ./mvnw "${mvn_args[@]}" -pl bi-app test -DfailIfNoTests=true "-Dsurefire.excludes=**/*\$*,%regex[$exclude]"
+          ./mvnw "${mvn_args[@]}" -pl bi-app jacoco:prepare-agent@prepare-agent surefire:test@default-test \
+            -DfailIfNoTests=true "-Dsurefire.excludesFile=$excludes"
           test -s bi-app/target/jacoco.exec
       - name: Snapshot drift (golden SQL, OpenAPI contract)
         run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api

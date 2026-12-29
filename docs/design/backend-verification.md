@@ -36,7 +36,7 @@ JaCoCo 本轮数据覆盖旧的执行文件。测试分组、覆盖率门槛、�
 
 后两组先把当前提交的上游依赖安装到运行器的临时 Maven 仓库，依赖的测试和质量检查由其所属组负责。运行器从空的构建目录开始，JaCoCo 追加同模块不同测试进程的数据，按原 POM 门槛检查。复跑分组命令前须清理旧的覆盖率数据。增加模块或修改依赖时要复核分组与上游安装范围。
 
-应用组先执行 `test -Pci`。按包名和类名分配测试，问数评测单独一片，应用主包按首字母分三片，其他类归最后一片。每片的 Surefire 报告和执行数据保存在 `app-tests-片名`。全部通过后，汇总任务逐片核对并追加本轮的 JaCoCo 数据，执行 `verify -Pci -DskipTests`，保留静态分析、打包、覆盖率报告和阈值检查，避免重复运行测试。
+应用组在 `-Pci` 下先执行 `test-compile`，再用 POM 的 `jacoco:prepare-agent@prepare-agent surefire:test@default-test` 运行分片。按编译后的包名和类名分配测试，问数评测单独一片，应用主包按首字母分三片，其他类归最后一片。每片的 Surefire 报告和执行数据保存在 `app-tests-片名`。全部通过后，汇总任务逐片核对并追加本轮的 JaCoCo 数据，执行 `verify -Pci -DskipTests`，保留静态分析、打包、覆盖率报告和阈值检查，避免重复运行测试。
 
 浏览器回归只等待本轮的 `web-dist` 和 `e2e-server`。Cucumber 按场景分片，每片独占服务、数据库与浏览器，沿用默认标签和零场景失败检查。可在 `e2e/` 运行 `node scripts/run-cucumber.ts -- --shard 1/8` 复现第一片，报告名为 `cucumber-report-1`。静态检查、全部场景的试运行和服务启动测试独立执行一次。
 
