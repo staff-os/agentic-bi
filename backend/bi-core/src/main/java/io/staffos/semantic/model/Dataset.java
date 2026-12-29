@@ -52,6 +52,15 @@ public record Dataset(
         fields = io.staffos.common.Copies.list(fields);
     }
 
+    /** 临时文件使用独立的连接标识，不能由企业数据源表单注册。 */
+    public boolean questionFile() {
+        return dataSource.equals("upload:" + key) && questionFileKey(key);
+    }
+
+    public static boolean questionFileKey(String key) {
+        return key.length() == 41 && key.matches("chatfile_[a-f0-9]{32}");
+    }
+
     /** Whether this dataset's base is a custom SQL subquery rather than a physical table. */
     public boolean customSql() {
         return baseSql != null && !baseSql.isBlank();

@@ -1,5 +1,6 @@
 import { QualityNote } from './QualityNote'
 import { formatCell } from '../lib/format'
+import { isQuestionFile } from '../lib/questionFiles'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
 
@@ -17,6 +18,7 @@ export function ResultTable({
   /** Say here that rows are missing; dashboards say it themselves, with their own row limit. */
   limitNote?: boolean
 }) {
+  const file = result.lineage.datasets.some(isQuestionFile)
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
       {!rowsHidden && (
@@ -49,7 +51,12 @@ export function ResultTable({
         </div>
       )}
       <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
-        <span>口径：{result.lineage.calibers.join('、') || '—'}</span>
+        <span className="wrap-anywhere">
+          口径：
+          {file
+            ? result.lineage.metrics?.map((m) => m.name).join('、') || '文件统计'
+            : result.lineage.calibers.join('、') || '—'}
+        </span>
         <FreshnessNote list={result.freshness} />
         {limitNote && result.truncated && (
           <span className="bi-num">（仅显示前 {result.rows.length} 行）</span>

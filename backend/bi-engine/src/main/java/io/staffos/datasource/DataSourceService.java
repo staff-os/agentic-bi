@@ -618,6 +618,9 @@ public final class DataSourceService implements AutoCloseable {
      * connection changed or removed on another node takes effect with the next query here.
      */
     public Optional<DataSource> pool(String key) {
+        if (key.startsWith("upload:") && filePool != null) {
+            return Optional.of(filePool.apply(key));
+        }
         BuiltIn b = builtIns.get(key);
         if (b != null) {
             return Optional.of(b.pool());

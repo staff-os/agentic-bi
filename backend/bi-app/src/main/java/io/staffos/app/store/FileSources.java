@@ -542,6 +542,38 @@ public class FileSources {
         return read(file, String.valueOf(file.getOriginalFilename()), tab);
     }
 
+    /** 临时文本表格沿用 CSV 的编码、引号转义和行列校验。 */
+    static Sheet questionSheet(MultipartFile file, String tab) {
+        String name = String.valueOf(file.getOriginalFilename()).toLowerCase(Locale.ROOT);
+        if (!name.endsWith(".tsv") && !name.endsWith(".txt")) {
+            return parse(file, tab);
+        }
+        checkUpload(file);
+        try (var in = file.getInputStream()) {
+            var rows = new ArrayList<List<String>>();
+            readText(in, rows, '\t');
+            var sheet = validated(rows);
+            if (sheet.labels().size() < 2) {
+                throw invalid("TXT 和 TSV 需要用制表符分列，请检查表头或另存为 CSV");
+            }
+            return sheet;
+        } catch (BiException ex) {
+            throw ex;
+        } catch (IOException | RuntimeException ex) {
+            throw invalid("文件读取失败，请检查文本格式和编码");
+        }
+    }
+
+    private static void readText(java.io.InputStream in, List<List<String>> rows, char delimiter)
+            throws IOException {
+        var format = CSVFormat.DEFAULT.builder().setDelimiter(delimiter).get();
+        try (var csv = format.parse(new StringReader(FileParser.decode(in.readAllBytes())))) {
+            for (var record : csv) {
+                append(rows, record.stream().map(String::strip).toList());
+            }
+        }
+    }
+
     private static Content read(
             org.springframework.core.io.InputStreamSource file,
             String filename,
@@ -551,13 +583,7 @@ public class FileSources {
         String used = null;
         try (var in = file.getInputStream()) {
             if (name.endsWith(".csv")) {
-                try (var csv =
-                        CSVFormat.DEFAULT.parse(
-                                new StringReader(FileParser.decode(in.readAllBytes())))) {
-                    for (var record : csv) {
-                        append(rows, record.stream().map(String::strip).toList());
-                    }
-                }
+                readText(in, rows, ',');
             } else if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
                 used = readExcel(file, in, rows, tab);
             } else {
@@ -572,7 +598,7 @@ public class FileSources {
     }
 
     /** 只保留文件名，去掉浏览器或刷新目录带来的路径。 */
-    private static String shortName(String filename) {
+    static String shortName(String filename) {
         String name =
                 filename.substring(
                         Math.max(filename.lastIndexOf('/'), filename.lastIndexOf('\\')) + 1);
@@ -764,28 +790,44 @@ public class FileSources {
     }
 
     public DataSource pool(String token) {
+        var privateFile = token.startsWith("upload:") ? QuestionFiles.authorizedSheet(token) : null;
         long revision =
-                jdbc.sql("SELECT revision FROM file_source WHERE token=?")
-                        .param(token)
-                        .query(Long.class)
-                        .single();
+                privateFile != null
+                        ? 1
+                        : jdbc.sql("SELECT revision FROM file_source WHERE token=?")
+                                .param(token)
+                                .query(Long.class)
+                                .single();
         var sheetRef = new java.util.concurrent.atomic.AtomicReference<Sheet>();
         return poolCache.getOrLoad(
                 token,
                 revision,
                 () -> {
                     Sheet sheet =
-                            jdbc.sql("SELECT ds_key,payload FROM file_source WHERE token=?")
-                                    .param(token)
-                                    .query((rs, i) ->
-                                            whole(
-                                                    rs.getString(1),
-                                                    json.readValue(rs.getString(2), Sheet.class)))
-                                    .single();
+                            privateFile != null
+                                    ? privateFile.get()
+                                    : jdbc.sql(
+                                                    "SELECT ds_key,payload FROM file_source WHERE"
+                                                            + " token=?")
+                                            .param(token)
+                                            .query((rs, i) ->
+                                                    whole(
+                                                            rs.getString(1),
+                                                            json.readValue(
+                                                                    rs.getString(2), Sheet.class)))
+                                            .single();
                     sheetRef.set(sheet);
                     return (long) sheet.rows().size() * sheet.labels().size();
                 },
-                pool -> load(pool, sheetRef.get()));
+                pool -> {
+                    load(pool, sheetRef.get());
+                    if (privateFile != null) {
+                        new JdbcTemplate(pool)
+                                .execute(
+                                        "ALTER TABLE uploaded_data ADD file_row INT DEFAULT 1 NOT"
+                                                + " NULL");
+                    }
+                });
     }
 
     void evict(String token) {

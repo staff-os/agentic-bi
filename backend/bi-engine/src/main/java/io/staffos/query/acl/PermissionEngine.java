@@ -342,11 +342,22 @@ public final class PermissionEngine {
 
     /** Hash of everything that decides what this user may see under this model version. */
     public String fingerprint(SemanticModel model, Scope scope) {
+        if (model.datasets().size() == 1) {
+            var ds = model.datasets().iterator().next();
+            if (ds.questionFile()) {
+                return fileAccess(ds.key(), scope);
+            }
+        }
         return Hashing.shortSha256(
                 scope.permissionFingerprint()
                         + "|"
                         + model.rowPolicies()
                         + "|"
                         + policies.revision(scope.tenant()));
+    }
+
+    /** 私人文件没有企业行规则，回放绑定到不可变文件、本人和当时的完整授权范围。 */
+    public static String fileAccess(String key, Scope scope) {
+        return Hashing.sha256(key + "|" + scope.userId() + "|" + scope.permissionFingerprint());
     }
 }

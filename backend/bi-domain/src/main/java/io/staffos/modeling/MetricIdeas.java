@@ -267,6 +267,37 @@ final class MetricIdeas {
                                 ".*(?:^|_)(?:avg|average|ratio|rate|price|balance|percentage|percent|pct|distinct|stock|inventory|score|age)(?:_|$).*");
     }
 
+    /** 问数入口没有粒度证明，仅在明确的收支和发生量表头上给出可修改的求和建议。 */
+    static boolean suggestFileSum(FieldSpec field, String header) {
+        if (!field.name().equals(header)
+                || blocksSum(header)
+                || header.matches(
+                        ".*(?:均|率|比重|价|余额|剩余|余量|结余|在库|存货|存量|快照|时点|累计|上期|目标|最大|最小|峰值|中位|等级|编码|代码|序号|编号|年龄|[%％‰/／]).*")) {
+            return false;
+        }
+        var label = FileMeasure.read(header, header, "");
+        if (label == null
+                || FileGrain.identifier(label.name())
+                || PerUnitMeasure.limited(field, header, label.name(), label.unit())) {
+            return false;
+        }
+        String name = label.name();
+        // 普通建模还有行粒度和来源字典可供核实。临时文件不能只凭结尾的“量”“数”或“额”判断。
+        boolean money =
+                MONEY.matcher(name).matches()
+                                && name.matches(
+                                        ".*(?:金额|销售额|交易额|成交额|营业额|运费|费用|收入|支出|成本|货款|退款|利润|毛利|税额|货值)")
+                        || MONEY_WORD.matcher(name.toLowerCase(Locale.ROOT)).matches();
+        boolean quantity =
+                QUANTITY.matcher(name).matches()
+                                && name.matches(
+                                        ".*(?:数量|件数|箱数|台数|次数|份数|单数|笔数|订单数|销量|产量|流量|用量|能耗|浏览量|点击量|访问量)")
+                        || QUANTITY_WORD.matcher(name.toLowerCase(Locale.ROOT)).matches();
+        return (money || quantity)
+                && (label.unit().isEmpty()
+                        || compatible(money ? Kind.MONEY : Kind.QUANTITY, name, label.unit()));
+    }
+
     private boolean supportedFile(Kind type, String unit) {
         if (type == Kind.STOCK
                 || FieldNames.master(draft.name())

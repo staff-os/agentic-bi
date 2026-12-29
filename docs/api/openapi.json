@@ -4087,6 +4087,63 @@
         },
         "type" : "object"
       },
+      "FileField" : {
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "FileInspection" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "excluded" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "measures" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileField"
+            },
+            "type" : "array"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "sheets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/SheetOption"
+            },
+            "type" : "array"
+          },
+          "suggestedSums" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "times" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileField"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "FileVersion" : {
         "properties" : {
           "fileName" : {
@@ -9190,6 +9247,98 @@
           "waitMs" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "QuestionFileAdjustment" : {
+        "properties" : {
+          "measures" : {
+            "items" : {
+              "maxLength" : 80,
+              "minLength" : 0,
+              "type" : "string"
+            },
+            "maxItems" : 100,
+            "minItems" : 0,
+            "type" : "array"
+          },
+          "timeField" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "measures", "timeField" ],
+        "type" : "object"
+      },
+      "QuestionFileSettings" : {
+        "properties" : {
+          "columns" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "excluded" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "measures" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileField"
+            },
+            "type" : "array"
+          },
+          "selections" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "timeField" : {
+            "type" : "string"
+          },
+          "times" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FileField"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "QuestionFileView" : {
+        "properties" : {
+          "dimensions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "expiresAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "metrics" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "settings" : {
+            "$ref" : "#/components/schemas/QuestionFileSettings"
           }
         },
         "type" : "object"
@@ -20356,6 +20505,209 @@
           }
         },
         "tags" : [ "query-controller" ]
+      }
+    },
+    "/api/v1/question-files" : {
+      "get" : {
+        "operationId" : "questionFiles",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/QuestionFileView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
+      },
+      "post" : {
+        "operationId" : "uploadQuestionFile",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "timeField",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "measures",
+          "required" : false,
+          "schema" : {
+            "default" : [ ],
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QuestionFileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
+      }
+    },
+    "/api/v1/question-files/inspect" : {
+      "post" : {
+        "operationId" : "inspectQuestionFile",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "sheet",
+          "required" : false,
+          "schema" : {
+            "default" : "",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "file" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "file" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileInspection"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
+      }
+    },
+    "/api/v1/question-files/{key}" : {
+      "delete" : {
+        "operationId" : "deleteQuestionFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
+      },
+      "get" : {
+        "operationId" : "questionFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QuestionFileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
+      }
+    },
+    "/api/v1/question-files/{key}/adjust" : {
+      "post" : {
+        "operationId" : "adjustQuestionFile",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/QuestionFileAdjustment"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/QuestionFileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "question-file-controller" ]
       }
     },
     "/api/v1/questions/feedback" : {

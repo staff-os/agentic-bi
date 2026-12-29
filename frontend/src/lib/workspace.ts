@@ -1,3 +1,4 @@
+import { isQuestionFile } from './questionFiles'
 import { formatCell } from './format'
 import type { PanelDataset, PanelMetric } from './analysis'
 import type { ChartSpec, QueryResult, SessionEvent, TaskNode } from './types'
@@ -272,6 +273,8 @@ export function pin(
   d: PinnedDataset,
 ): { list: PinnedDataset[]; refused: string | null } {
   if (list.some((x) => x.key === d.key)) return { list, refused: null }
+  if (isQuestionFile(d.key) || list.some((p) => isQuestionFile(p.key)))
+    return { list: [d], refused: null }
   if (list.length >= MAX_PINNED) {
     return { list, refused: `最多限定 ${MAX_PINNED} 份数据，请先移除一份` }
   }
