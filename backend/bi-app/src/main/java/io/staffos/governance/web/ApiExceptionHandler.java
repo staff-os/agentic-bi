@@ -6,6 +6,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -24,6 +25,8 @@ public class ApiExceptionHandler {
         }
         ResponseEntity.BodyBuilder response = ResponseEntity.status(e.code().httpStatus());
         if (e.details().get("retryAfterSeconds") instanceof Number seconds) {
+            // 事件流、下载等接口的 Accept 可能只声明成功类型。限流仍需交付 429 和重试时间。
+            response.contentType(MediaType.APPLICATION_JSON);
             response.header(HttpHeaders.RETRY_AFTER, String.valueOf(seconds.longValue()));
         }
         return response.body(

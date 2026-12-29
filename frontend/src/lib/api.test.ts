@@ -374,6 +374,65 @@ describe('api', () => {
 })
 
 describe('followSession', () => {
+  it('触发限流时按 Retry-After 等待，并从最后收到的事件继续', async () => {
+    vi.useFakeTimers()
+    fetchMock
+      .mockResolvedValueOnce(sse([{ seq: 1, type: 'user_message' }]))
+      .mockResolvedValueOnce(new Response('', { status: 429, headers: { 'Retry-After': '9' } }))
+      .mockResolvedValueOnce(
+        sse([
+          { seq: 1, type: 'user_message' },
+          { seq: 2, type: 'answer' },
+        ]),
+      )
+    const seen: number[] = []
+    const limited = vi.fn()
+    const sub = followSession('s1', (e) => seen.push(e.seq), undefined, limited)
+    await vi.advanceTimersByTimeAsync(9999)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(limited).toHaveBeenCalledWith(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(new Headers(fetchMock.mock.calls[2]?.[1]?.headers).get('Last-Event-ID')).toBe('1')
+    expect(seen).toEqual([1, 2])
+    expect(limited.mock.calls).toEqual([[true], [false]])
+    sub.close()
+  })
+
+  it('缺少有效重试时间时逐步退避，离开会话取消等待', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(
+      async () => new Response('', { status: 429, headers: { 'Retry-After': 'invalid' } }),
+    )
+    const sub = followSession('s1', () => {})
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    sub.close()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('拒绝提问后保留重试信息，不自动重发写请求', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockResolvedValueOnce(
+      json(
+        {
+          code: 'RATE_LIMITED',
+          message: '提问过于频繁，请 6 秒后再试',
+          details: { retryAfterSeconds: 6, requestGroup: 'QUESTION' },
+        },
+        429,
+      ),
+    )
+    await expect(api.send('s1', 'GMV')).rejects.toMatchObject({
+      status: 429,
+      details: { retryAfterSeconds: 6, requestGroup: 'QUESTION' },
+    })
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
   it('resumes after a dropped stream without losing or repeating events', async () => {
     vi.useFakeTimers()
     fetchMock

@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   additivityLabel,
   caliberSourceLabel,
+  caliberSummary,
   compareLabel,
   fieldRoleMeta,
   mergeStepLineages,
   renderPreviewSql,
 } from './lineage'
-import type { StepLineage } from './types'
+import type { QueryLineage, StepLineage } from './types'
 
 describe('lineage helpers', () => {
   it('substitutes ? placeholders while ignoring question marks inside string literals', () => {
@@ -129,6 +130,65 @@ describe('lineage helpers', () => {
     expect(merged?.rowFilters).toEqual(['大区 ∈ {华东}'])
     expect(merged?.modelVersion).toBe(3)
     expect(merged?.resolvedTime?.start).toBe('2026-12-07')
+  })
+
+  it('文件按本轮血缘还原字段与汇总，缺失证据不猜算法或显示内部编号', () => {
+    const dataset = 'chatfile_' + 'f'.repeat(32)
+    const key = dataset + '_field_3'
+    const metric = {
+      key,
+      dataset,
+      name: '运费',
+      caliberId: key + '@v1',
+      version: 1,
+      source: 'DEFAULT',
+      role: 'PRIMARY',
+      datasetName: '明细',
+      table: '',
+      summary: '',
+      timeField: '',
+      additivity: 'ADDITIVE',
+    }
+    const lineage: QueryLineage = {
+      datasets: [dataset],
+      calibers: [metric.caliberId],
+      unverified: false,
+      metrics: [
+        metric,
+        {
+          ...metric,
+          key: dataset + '_field_4',
+          caliberId: dataset + '_field_4@v1',
+          name: '平均单价',
+        },
+      ],
+      fields: [
+        {
+          role: 'METRIC',
+          dataset,
+          datasetName: '明细',
+          fieldKey: 'field_3',
+          fieldName: '运费',
+          table: '',
+          column: '',
+          rule: '',
+          metricKeys: [key],
+          operation: '求和',
+        },
+      ],
+    }
+    expect(caliberSummary(lineage)).toEqual({ file: true, text: '运费（求和）、平均单价' })
+    expect(caliberSummary({ ...lineage, fields: undefined }).text).toBe('运费、平均单价')
+    expect(caliberSummary({ ...lineage, metrics: undefined }).text).toBe('文件统计')
+    expect(lineage.calibers).toEqual([key + '@v1'])
+    expect(
+      caliberSummary({
+        ...lineage,
+        datasets: ['chatfile_orders'],
+        calibers: ['gmv@v2', 'order_cnt@v1'],
+      }),
+    ).toEqual({ file: false, text: 'gmv@v2、order_cnt@v1' })
+    expect(caliberSummary(null).text).toBe('')
   })
 
   it('maps labels for compare periods, caliber sources, additivity, and field roles', () => {

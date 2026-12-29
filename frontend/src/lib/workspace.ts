@@ -354,7 +354,7 @@ export function answerText(text: string, result: QueryResult | undefined): strin
 
 /** The names of the datasets an answer read, from their keys. */
 export function sourceNames(keys: string[], names: ReadonlyMap<string, string>): string {
-  return keys.map((k) => names.get(k) ?? k).join('、')
+  return keys.map((k) => names.get(k) ?? (isQuestionFile(k) ? '上传文件' : k)).join('、')
 }
 
 /**

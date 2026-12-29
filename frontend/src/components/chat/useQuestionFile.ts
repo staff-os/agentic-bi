@@ -26,7 +26,9 @@ export function useQuestionFile(key: string | undefined) {
             message:
               e instanceof ApiError && e.status === 404
                 ? '文件已过期或不可用，请重新上传。'
-                : '暂时无法检查文件，请重试。',
+                : e instanceof ApiError && e.status === 429
+                  ? e.message
+                  : '暂时无法检查文件，请重试。',
           })
         },
       )

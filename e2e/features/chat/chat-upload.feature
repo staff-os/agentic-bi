@@ -5,6 +5,7 @@ Feature: Ask questions about a personal file from the composer
     When I attach a sales file and build a question from its fields
     And I send the question with Enter
     Then the newest breakdown should show "地区" with "华东" 100 and "华南" 60
+    And the file report should show caliber "销售额（求和）"
     And the latest file answer should show the date scope "不限日期"
 
   Scenario: Attach a single sheet directly and adjust its aggregation after a follow-up
@@ -26,6 +27,8 @@ Feature: Ask questions about a personal file from the composer
     When I switch from the report to the file fields and apply average traffic
     And I ask "平均流量，按设备拆开"
     Then the newest breakdown should show "设备" with "甲" 45 and "乙" 30
+    And the file report should show caliber "平均流量"
+    And the first file report should still use "流量（求和）"
     And the latest file answer should show the date scope "不限日期"
 
   Scenario: Switch an existing conversation to an undated file and keep it after failed replacements
@@ -62,4 +65,5 @@ Feature: Ask questions about a personal file from the composer
     When I confirm delivery date and average price for an ambiguous file
     And I ask "上周平均单价，按设备拆开"
     Then the newest breakdown should show "设备" with "甲" 15 and "乙" 30
+    And the file report should show caliber "平均单价"
     And the latest file answer should show the date scope "本期 2026-12-07 至 2026-12-13"

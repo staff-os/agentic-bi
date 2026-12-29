@@ -271,6 +271,42 @@ Then(
   },
 )
 
+Then('the file report should show caliber {string}', async function (this: BiWorld, label: string) {
+  const page = this.page
+  const turn = page.locator('.turn').last()
+  const report = page.getByRole('complementary', { name: '研报预览' })
+  const hidden = /chatfile_[a-f0-9]{32}/
+  await expect(turn.locator('.lineage')).toContainText('口径：' + label)
+  await expect(turn.locator('th[title*="chatfile_"]')).toHaveCount(0)
+  await expect(report).toContainText('口径：' + label)
+  await expect(report).toContainText('文件统计')
+  await expect(report).not.toContainText(hidden)
+  if (label === '平均流量') {
+    await expect(report).toContainText('不限日期')
+    await shot(page, 'report-average')
+  }
+  await report.getByRole('tab', { name: '明细数据' }).click()
+  await expect(report.locator('.lineage')).toContainText('口径：' + label)
+  await expect(report.locator('th[title*="chatfile_"]')).toHaveCount(0)
+  await report.getByRole('tab', { name: '口径溯源' }).click()
+  await expect(report.getByRole('region', { name: '指标口径定义' })).toContainText(
+    label.replace('（求和）', ''),
+  )
+  await expect(report).not.toContainText(hidden)
+  await report.getByRole('tab', { name: '分析概览' }).click()
+})
+
+Then(
+  'the first file report should still use {string}',
+  async function (this: BiWorld, label: string) {
+    await this.page.locator('.turn').first().getByRole('button', { name: '右侧研报' }).click()
+    const report = this.page.getByRole('complementary', { name: '研报预览' })
+    await expect(report).toContainText('口径：' + label)
+    await expect(report).toContainText('本期 2026-12-07 至 2026-12-13')
+    await expect(report).not.toContainText('平均流量')
+  },
+)
+
 After({ tags: '@chat-upload' }, async function (this: BiWorld) {
   const keys = [...this.notes].filter(([name]) => name.startsWith('file:')).map(([, key]) => key)
   if (!keys.length || !this.current) return

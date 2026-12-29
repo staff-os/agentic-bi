@@ -19,6 +19,7 @@ import { DAY_LABEL } from '../lib/holidays'
 import {
   additivityLabel,
   caliberSourceLabel,
+  caliberSummary,
   compareLabel,
   fieldRoleMeta,
   mergeStepLineages,
@@ -94,7 +95,7 @@ export function CaliberLineageView({
   const rowFilters = effectiveLineage?.rowFilters ?? []
   const maskedFields = effectiveLineage?.maskedFields ?? []
   const datasets = effectiveLineage?.datasets ?? []
-  const calibers = effectiveLineage?.calibers ?? []
+  const { file, text: caliber } = caliberSummary(effectiveLineage)
   const resolvedTime = effectiveLineage?.resolvedTime ?? null
   const datasetSummary = datasets.length > 0 ? sourceNames(datasets, datasetNames) : null
   const hasParams = (effectiveLineage?.sqlParams?.length ?? 0) > 0
@@ -197,7 +198,8 @@ export function CaliberLineageView({
                           className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-secondary/60 px-2.5 py-1.5 text-[11.5px]"
                         >
                           <span className="font-medium text-foreground">
-                            {sub.name} <span className="mono text-muted">({sub.caliberId})</span>
+                            {sub.name}{' '}
+                            {!file && <span className="mono text-muted">({sub.caliberId})</span>}
                           </span>
                           <span className="mono text-muted">
                             {sub.datasetName}
@@ -214,7 +216,7 @@ export function CaliberLineageView({
           </div>
         </section>
       ) : (
-        (datasetSummary || calibers.length > 0) && (
+        (datasetSummary || caliber) && (
           <div className="flex flex-col gap-2 rounded-xl border border-separator bg-background p-3.5 text-xs">
             <div className="flex items-center gap-1.5 font-semibold text-foreground">
               <Database className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
@@ -226,10 +228,10 @@ export function CaliberLineageView({
                 <span className="font-medium text-foreground">{datasetSummary}</span>
               </div>
             )}
-            {calibers.length > 0 && (
+            {caliber && (
               <div className="flex items-center justify-between gap-2 text-muted">
                 <span>采用指标口径</span>
-                <span className="mono font-medium text-foreground">{calibers.join('、')}</span>
+                <span className="mono font-medium wrap-anywhere text-foreground">{caliber}</span>
               </div>
             )}
           </div>

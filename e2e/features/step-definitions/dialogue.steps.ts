@@ -85,19 +85,24 @@ Then('repeated Enter during submission sends one pinned question', async functio
 })
 
 Then(
-  'a busy session should keep the pinned draft until I resend it',
-  async function (this: BiWorld) {
+  'a {int} rejection should keep the pinned draft until I resend it',
+  async function (this: BiWorld, status: number) {
     const page = this.page
     const input = page.getByRole('textbox', { name: '问题', exact: true })
     const send = page.getByRole('button', { name: '发送', exact: true })
     const question = '上周按渠道统计订单数'
-    const reason = '当前会话还在处理上一条请求，请稍后再试。'
+    const reason =
+      status === 429 ? '提问过于频繁，请 1 秒后再试' : '当前会话还在处理上一条请求，请稍后再试。'
     const requests: { text: string; datasets: string[] }[] = []
     const path = '**/sessions/*/messages'
     await page.route(path, async (route) => {
       requests.push(route.request().postDataJSON())
       if (requests.length === 1) {
-        await route.fulfill({ status: 409, json: { code: 'CONFLICT', message: reason } })
+        await route.fulfill({
+          status,
+          headers: status === 429 ? { 'Retry-After': '1' } : {},
+          json: { code: status === 429 ? 'RATE_LIMITED' : 'CONFLICT', message: reason },
+        })
       } else {
         await route.continue()
       }
@@ -122,6 +127,37 @@ Then(
     } finally {
       await page.unroute(path)
     }
+  },
+)
+
+Then(
+  'a throttled event stream should recover one answer without resubmitting',
+  async function (this: BiWorld) {
+    const page = this.page
+    let sends = 0
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/messages')) sends++
+    })
+    await page.route(
+      '**/sessions/*/events',
+      (route) =>
+        route.fulfill({
+          status: 429,
+          headers: { 'Retry-After': '2' },
+          json: { code: 'RATE_LIMITED' },
+        }),
+      { times: 1 },
+    )
+    await page.getByRole('textbox', { name: '问题', exact: true }).fill('上周GMV')
+    const send = page.getByRole('button', { name: '发送', exact: true })
+    await send.click()
+    const waiting = page.getByText(/正在等待自动重连/)
+    await expect(waiting).toBeVisible()
+    await expect(send).toBeDisabled()
+    await expect(turn(this).getByRole('region', { name: '回答' })).toBeVisible({ timeout: 30000 })
+    await expect(waiting).toHaveCount(0)
+    await expect(page.locator('.bubble.user')).toHaveCount(1)
+    expect(sends).toBe(1)
   },
 )
 
