@@ -21,7 +21,6 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       web: ${{ steps.filter.outputs.web }}
-      e2e: ${{ steps.filter.outputs.e2e }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -31,10 +30,10 @@ jobs:
             backend:
               - 'backend/**'
               - 'config/**'
+              - '.github/workflows/ci.yml'
             web:
               - 'frontend/**'
-            e2e:
-              - '**'
+              - '.github/workflows/ci.yml'
 
   guards:
     name: hygiene, lint, violations, and secrets
@@ -64,9 +63,129 @@ jobs:
           GITLEAKS_CONFIG: .gitleaks.toml
 
   backend:
-    name: backend (format, checkstyle, spotbugs, tests, coverage)
+    name: backend (${{ matrix.group }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 未单独列出的模块由第一组兜底，父 POM 也执行完整检查。
+          - group: foundation
+            projects: '!bi-agent,!bi-domain,!bi-app'
+            forks: 2
+          - group: business
+            dependencies: '!bi-agent,!bi-domain,!bi-app'
+            projects: bi-agent,bi-domain
+            forks: 1
+          - group: app-static
+            dependencies: '!bi-app'
+            projects: bi-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify backend modules
+        working-directory: backend
+        env:
+          DEPENDENCIES: ${{ matrix.dependencies }}
+          PROJECTS: ${{ matrix.projects }}
+          FORKS: ${{ matrix.forks }}
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: |
+          # 本次源码构建的上游包只写入临时仓库，避免跨提交复用 SNAPSHOT。
+          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          if [[ -n "$DEPENDENCIES" ]]; then
+            ./mvnw "${mvn_args[@]}" -pl "$DEPENDENCIES" install -Dmaven.test.skip=true -Dquality.skip=true
+          fi
+          # 应用测试与覆盖率由独立任务执行，静态检查和打包无需等待它们。
+          if [[ "$PROJECTS" == bi-app ]]; then
+            ./mvnw "${mvn_args[@]}" -pl bi-app verify -DskipTests
+          else
+            ./mvnw "${mvn_args[@]}" -pl "$PROJECTS" verify -DforkCount="$FORKS" -Djacoco.append=true
+          fi
+      - name: Snapshot drift (golden SQL, OpenAPI contract)
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-reports-${{ matrix.group }}
+          path: |
+            backend/*/target/surefire-reports
+            backend/*/target/site/jacoco
+            backend/*/target/spotbugsXml.xml
+          retention-days: 14
+
+  # 按测试类分片，仍由 Surefire 默认规则发现测试。其余包和新增类由 other 兜底。
+  app-tests:
+    name: app tests (${{ matrix.slice }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [eval, a-g, h-o, p-z, other]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test application including Docker tests
+        working-directory: backend
+        env:
+          SLICE: ${{ matrix.slice }}
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: |
+          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
+          # Spotless 由 app-static 统一执行，分片仅编译源码与测试。
+          ./mvnw "${mvn_args[@]}" -pl bi-app test-compile -Dquality.skip=true
+          # 按编译后的类名分配，只排除其他片的类，保留 Surefire 的默认发现规则。
+          excludes="$RUNNER_TEMP/excludes.txt"
+          (
+            cd bi-app/target/test-classes
+            shopt -s globstar
+            echo '**/*$*'
+            for file in **/*.class; do
+              case "$file" in
+                io/staffos/app/eval/*) group=eval ;;
+                io/staffos/app/*/*) group=other ;;
+                io/staffos/app/[A-G]*) group=a-g ;;
+                io/staffos/app/[H-O]*) group=h-o ;;
+                io/staffos/app/[P-Z]*) group=p-z ;;
+                *) group=other ;;
+              esac
+              if [[ "$group" != "$SLICE" ]]; then echo "$file"; fi
+            done
+          ) > "$excludes"
+          # 问数评测保留完整分层编译，沿用 POM 中的探针范围和测试分组。
+          if [[ "$SLICE" != eval ]]; then
+            mvn_args+=(-Dtest.jvmArgs=-XX:TieredStopAtLevel=1)
+          fi
+          ./mvnw "${mvn_args[@]}" -pl bi-app jacoco:prepare-agent@prepare-agent surefire:test@default-test \
+            -DfailIfNoTests=true "-Dsurefire.excludesFile=$excludes"
+          test -s bi-app/target/jacoco.exec
+      - name: Snapshot drift (golden SQL, OpenAPI contract)
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-tests-${{ matrix.slice }}
+          path: |
+            backend/bi-app/target/surefire-reports
+            backend/bi-app/target/jacoco.exec
+          retention-days: 14
+
+  app-verify:
+    name: backend (app coverage)
+    needs: app-tests
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -75,24 +194,38 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      # verify 已绑定 Enforcer、Spotless 和 Checkstyle，ci 额外运行容器测试。
-      - name: Verify backend including Docker tests
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-tests-*
+          path: ${{ runner.temp }}/slices
+      - name: Check application coverage using all test results
         working-directory: backend
-        run: ./mvnw -B -ntp verify -Pci
+        env:
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: |
+          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
+          # 等价于同一模块的多个 JVM 追加 JaCoCo 数据，按合并后的覆盖率执行原有门槛。
+          mkdir -p bi-app/target
+          for slice in eval a-g h-o p-z other; do
+            file="$RUNNER_TEMP/slices/app-tests-$slice/jacoco.exec"
+            test -s "$file"
+            cat "$file" >> bi-app/target/jacoco.exec
+          done
+          ./mvnw "${mvn_args[@]}" -pl bi-app compile jacoco:report@report jacoco:check@check
+          test -s bi-app/target/site/jacoco/jacoco.xml
       - name: Snapshot drift (golden SQL, OpenAPI contract)
         run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: backend-reports
-          path: |
-            backend/*/target/surefire-reports
-            backend/*/target/site/jacoco
-            backend/*/target/spotbugsXml.xml
+          name: backend-reports-app
+          path: backend/bi-app/target/site/jacoco
+          if-no-files-found: error
           retention-days: 14
 
   web:
-    name: web (prettier, eslint, tsc, vitest, build)
+    name: web (prettier, eslint, tsc, vitest)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
@@ -108,19 +241,29 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run check
-      - run: npm run build
+
+  # 浏览器只等同一次运行的两份构建产物，无需等待单元测试与静态检查。
+  web-build:
+    name: web build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: npm ci && npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
           path: frontend/dist
+          if-no-files-found: error
           retention-days: 3
 
-  e2e:
-    name: e2e (@smoke and @core)
-    needs: [changes, backend, web]
-    if: >-
-      always() && needs.changes.outputs.e2e == 'true' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+  jar:
+    name: e2e server
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -129,17 +272,28 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - working-directory: backend
+        env:
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: ./mvnw -B -ntp -q package -pl bi-app -am -Dmaven.test.skip=true -Dquality.skip=true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: e2e-server
+          path: backend/bi-app/target/bi-app.jar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  e2e-check:
+    name: e2e (lint, types, scenarios, server tests)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: |
-            frontend/package-lock.json
-            e2e/package-lock.json
-      - working-directory: backend
-        run: ./mvnw -B -ntp -q package -pl bi-app -am -DskipTests -Dquality.skip=true
-      - working-directory: frontend
-        run: npm ci && npm run build
+          cache-dependency-path: e2e/package-lock.json
       - working-directory: e2e
         run: |
           npm ci
@@ -147,13 +301,47 @@ jobs:
           npm run type-check
           npm run check:scenarios
           node --test support/test-server.test.ts
-          npm run e2e:install:ci
+
+  e2e:
+    name: e2e (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: [web-build, jar]
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: frontend/dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-server
+          path: backend/bi-app/target
       - working-directory: e2e
-        run: npm run e2e
+        # 在运行器已有 Chromium 运行库时省去每片重复的 apt 更新。
+        run: |
+          npm ci
+          npx playwright install --only-shell chromium || npm run e2e:install:ci
+      - working-directory: e2e
+        env:
+          E2E_JAVA_OPTS: -XX:TieredStopAtLevel=1
+        run: node scripts/run-cucumber.ts -- --shard ${{ matrix.shard }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: cucumber-report
+          name: cucumber-report-${{ matrix.shard }}
           path: |
             e2e/cucumber-report
             e2e/.server.log
@@ -162,17 +350,22 @@ jobs:
   result:
     name: result
     if: always()
-    needs: [changes, guards, backend, web, e2e]
+    needs: [changes, guards, backend, app-tests, app-verify, web, web-build, jar, e2e-check, e2e]
     runs-on: ubuntu-24.04
     steps:
-      # A lane may be skipped because its paths did not change; it may never fail or be cancelled.
+      # 仅未命中路径的后端和前端检查允许跳过。
       - env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          REQUIRED: >-
+            ${{ needs.changes.result }} ${{ needs.guards.result }} ${{ needs.web-build.result }}
+            ${{ needs.jar.result }} ${{ needs.e2e-check.result }} ${{ needs.e2e.result }}
+          BACKEND: ${{ needs.backend.result }} ${{ needs.app-tests.result }} ${{ needs.app-verify.result }}
+          WEB: ${{ needs.web.result }}
+          EXPECT_BACKEND: ${{ needs.changes.outputs.backend == 'true' && 'success' || 'skipped' }}
+          EXPECT_WEB: ${{ needs.changes.outputs.web == 'true' && 'success' || 'skipped' }}
         run: |
-          echo "lane results: $RESULTS"
-          for r in $RESULTS; do
-            case "$r" in
-              success|skipped) ;;
-              *) echo "a required lane finished with: $r" >&2; exit 1 ;;
-            esac
+          echo "required: $REQUIRED backend: $BACKEND web: $WEB"
+          test "$BACKEND" = "$EXPECT_BACKEND $EXPECT_BACKEND $EXPECT_BACKEND"
+          test "$WEB" = "$EXPECT_WEB"
+          for r in $REQUIRED; do
+            test "$r" = success
           done
