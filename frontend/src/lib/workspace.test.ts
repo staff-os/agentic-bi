@@ -384,6 +384,9 @@ describe('text', () => {
     expect(sourceNames(['ds_trade', 'x'], new Map([['ds_trade', '交易渠道日汇总']]))).toBe(
       '交易渠道日汇总、x',
     )
+    const file = 'chatfile_' + 'a'.repeat(32)
+    expect(sourceNames([file], new Map())).toBe('上传文件')
+    expect(sourceNames([file], new Map([[file, '运费明细.xlsx']]))).toBe('运费明细.xlsx')
     expect(greeting('alice')).toBe('你好，alice')
     expect(greeting('')).toBe('你好')
     const trade = { key: 'trade', name: '交易', metrics: ['订单数'], domain: 'trade' }

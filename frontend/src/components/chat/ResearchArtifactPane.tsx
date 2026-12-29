@@ -12,7 +12,7 @@ import { askedChanges, askedColumns, type SemanticQuery } from '../../lib/dashbo
 import { credibilityLabel, formatCell } from '../../lib/format'
 import { effectiveQuery, resultTime } from '../../lib/queryTime'
 import type { DataFreshness } from '../../lib/freshness'
-import { mergeStepLineages } from '../../lib/lineage'
+import { caliberSummary, mergeStepLineages } from '../../lib/lineage'
 import type {
   ChartSpec,
   QueryLineage,
@@ -253,7 +253,7 @@ export function ResearchArtifactPane({
     [snapshot.result, snapshot.stepLineages],
   )
   const datasets = mergedLineage?.datasets ?? []
-  const calibers = mergedLineage?.calibers ?? []
+  const { file, text: caliber } = caliberSummary(mergedLineage)
   const datasetSummary = datasets.length > 0 ? sourceNames(datasets, datasetNames) : null
 
   const { incidentClaims, regularClaims } = useMemo(() => {
@@ -359,18 +359,22 @@ export function ResearchArtifactPane({
                     className="bi-teal-pill cursor-pointer border-0"
                   >
                     <span className="bi-dot-teal" />
-                    <span>口径已确权</span>
+                    <span>{file ? '文件统计' : '口径已确权'}</span>
                   </button>
                 ) : null}
               </div>
               <h2 className="m-0 text-lg leading-snug font-bold tracking-tight text-foreground">
                 {snapshot.report?.title ?? snapshot.question}
               </h2>
-              {(datasetSummary || calibers.length > 0) && (
+              {(datasetSummary || caliber) && (
                 <p className="mt-1 mb-0 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  {datasetSummary && <span>数据源：{datasetSummary}</span>}
-                  {snapshot.result && <span className="bi-num">{resultTime(snapshot.result)}</span>}
-                  {calibers.length > 0 && <span>· 口径：{calibers.join('、')}</span>}
+                  {datasetSummary && (
+                    <span className="wrap-anywhere">数据源：{datasetSummary}</span>
+                  )}
+                  {snapshot.result && (
+                    <span className="bi-num">{resultTime(snapshot.result, file)}</span>
+                  )}
+                  {caliber && <span className="wrap-anywhere">· 口径：{caliber}</span>}
                 </p>
               )}
             </div>

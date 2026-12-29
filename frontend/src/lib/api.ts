@@ -1083,6 +1083,13 @@ function datasetApi() {
   }
 }
 
+/** 仅事件流可以自动重连。提交类请求由用户确认重试，不能在后台重放。 */
+function streamRetryMs(header: string | null, fallback: number): number {
+  if (!header) return fallback
+  const ms = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(ms) && ms > 0 ? Math.min(2147483647, Math.max(1000, ms)) : fallback
+}
+
 /**
  * Follows a session's events. Reconnects after a dropped connection and resumes after the last
  * event received (Last-Event-ID), so no event is lost or shown twice.
@@ -1091,13 +1098,18 @@ export function followSession(
   sessionId: string,
   onEvent: (e: SessionEvent) => void,
   onDisconnect?: () => void,
+  onLimited?: (waiting: boolean) => void,
 ): { close: () => void } {
   let closed = false
   let lastSeq = 0
+  let limited = false
+  let backoff = 2000
+  let resume: (() => void) | undefined
   let controller: AbortController | null = null
 
   const connect = async (): Promise<void> => {
     while (!closed) {
+      let delay = 1000
       controller = new AbortController()
       try {
         const headers: Record<string, string> = { Accept: 'text/event-stream' }
@@ -1108,8 +1120,19 @@ export function followSession(
           headers,
           signal: controller.signal,
         })
+        if (closed) return
         if (res.status === 401 && token) refused(token)
+        if (res.status === 429) {
+          delay = streamRetryMs(res.headers.get('Retry-After'), backoff)
+          backoff = Math.min(30000, backoff * 2)
+          if (!limited) onLimited?.(true)
+          limited = true
+          void res.body?.cancel().catch(() => {})
+        }
         if (!res.ok || !res.body) throw new ApiError(res.status, 'STREAM', 'stream failed')
+        if (limited) onLimited?.(false)
+        limited = false
+        backoff = 2000
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
         const parser = new SseParser()
         for (;;) {
@@ -1134,7 +1157,14 @@ export function followSession(
       }
       if (!closed) {
         onDisconnect?.()
-        await new Promise((r) => setTimeout(r, 1000))
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, delay)
+          resume = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+        })
+        resume = undefined
       }
     }
   }
@@ -1143,6 +1173,7 @@ export function followSession(
     close: () => {
       closed = true
       controller?.abort()
+      resume?.()
     },
   }
 }

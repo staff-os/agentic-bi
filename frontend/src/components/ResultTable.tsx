@@ -1,6 +1,6 @@
 import { QualityNote } from './QualityNote'
 import { formatCell } from '../lib/format'
-import { isQuestionFile } from '../lib/questionFiles'
+import { caliberSummary } from '../lib/lineage'
 import { remainingWarnings, resultTime } from '../lib/queryTime'
 import type { QueryResult } from '../lib/types'
 import { FreshnessNote, LateWarning } from './FreshnessNote'
@@ -21,7 +21,7 @@ export function ResultTable({
   limitNote?: boolean
   timeShown?: boolean
 }) {
-  const file = result.lineage.datasets.some(isQuestionFile)
+  const { file, text: caliber } = caliberSummary(result.lineage)
   const time = !timeShown && resultTime(result, file)
   return (
     <div className="result mt-2.5 flex flex-col gap-2">
@@ -34,7 +34,7 @@ export function ResultTable({
             <thead>
               <tr>
                 {result.columns.map((c) => (
-                  <th key={c.name} scope="col" title={c.caliber ?? undefined}>
+                  <th key={c.name} scope="col" title={file ? undefined : c.caliber}>
                     {c.label}
                   </th>
                 ))}
@@ -56,12 +56,7 @@ export function ResultTable({
       )}
       <p className="lineage m-0 flex flex-wrap items-center gap-1 text-xs text-muted">
         {time && <span className="bi-num">{time} · </span>}
-        <span className="wrap-anywhere">
-          口径：
-          {file
-            ? result.lineage.metrics?.map((m) => m.name).join('、') || '文件统计'
-            : result.lineage.calibers.join('、') || '—'}
-        </span>
+        <span className="wrap-anywhere">口径：{caliber || '—'}</span>
         <FreshnessNote list={result.freshness} />
         {limitNote && result.truncated && (
           <span className="bi-num">（仅显示前 {result.rows.length} 行）</span>

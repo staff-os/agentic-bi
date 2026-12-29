@@ -1,4 +1,23 @@
+import { isQuestionFile } from './questionFiles'
 import type { FieldTrace, MetricTrace, QueryLineage, StepLineage } from './types'
+
+/** 只从这一轮的结果还原文件口径。即使文件过期或重新配置，历史回答仍沿用当时的指标。 */
+export function caliberSummary(lineage: QueryLineage | null) {
+  if (!lineage?.datasets.some(isQuestionFile)) {
+    return { file: false, text: lineage?.calibers.join('、') ?? '' }
+  }
+
+  // 平均、最大和最小等已在指标名中。只有血缘确认按此指标求和时才补充求和说明。
+  const sums = new Set(
+    lineage.fields?.flatMap((f) =>
+      f.role === 'METRIC' && f.operation === '求和' ? (f.metricKeys ?? []) : [],
+    ),
+  )
+  const labels = lineage.metrics?.map((metric) =>
+    sums.has(metric.key) ? metric.name + '（求和）' : metric.name,
+  )
+  return { file: true, text: labels?.join('、') || '文件统计' }
+}
 
 const COMPARE_LABELS: Record<string, string> = {
   wow: '周环比',

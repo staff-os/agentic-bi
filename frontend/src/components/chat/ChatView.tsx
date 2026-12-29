@@ -38,7 +38,7 @@ import {
 import { ErrorBoundary } from '../ErrorBoundary'
 import { SessionMenu } from '../workspace/SessionMenu'
 import { AssistantTurn, UserMessage, type TurnContext } from './AssistantTurn'
-import type { ModelOptions } from '../../lib/models'
+import { useModelOptions } from './useModelOptions'
 import { Composer } from './Composer'
 import {
   extractArtifact,
@@ -102,21 +102,12 @@ export function ChatView({
     events: [],
   })
   const events = useMemo(() => (stream.sid === current ? stream.events : []), [stream, current])
-  const [models, setModels] = useState<ModelOptions | null>(null)
   const [selection, setSelection] = useState<{ sid: string | null; id: string } | null>(null)
   const lastModel = events.findLast(
     (e) => e.type === 'user_message' && !messageDatasets(e).some((d) => isQuestionFile(d.key)),
   )?.payload.modelId
   const modelId =
     selection?.sid === current ? selection.id : typeof lastModel === 'string' ? lastModel : ''
-  const loadModels = useCallback(() => {
-    api.models.options().then(setModels, () => setModels(null))
-  }, [])
-  useEffect(() => {
-    loadModels()
-    window.addEventListener('focus', loadModels)
-    return () => window.removeEventListener('focus', loadModels)
-  }, [loadModels])
   const [text, setText] = useState(initialText)
   const [error, setError] = useState<string | null>(null)
   const [removing, setRemoving] = useState<SavedQuestion | null>(null)
@@ -130,6 +121,7 @@ export function ChatView({
   const previous = lastPinned(events)
   const pinned = picked && picked.sid === current ? picked.list : previous
   const filePin = pinned.find((d) => isQuestionFile(d.key))
+  const { models, refresh: loadModels, onRejected } = useModelOptions(!filePin)
   const previousFileKey = previous.find((d) => isQuestionFile(d.key))?.key
   const { file, notice: fileNotice, setLoaded } = useQuestionFile(filePin?.key)
   const box = useRef<HTMLTextAreaElement | null>(null)
@@ -163,6 +155,9 @@ export function ChatView({
   const [delivery] = useState(() => new DeliveryTracker())
   const [submission, setSubmission] = useState<{ sid: string; id: string }>()
   const [sending, setSending] = useState(false)
+  const [delayed, setDelayed] = useState(false)
+  const [limitedSession, setLimitedSession] = useState<string | null>(null)
+  const waitingForStream = !!current && limitedSession === current
   const pending = useRef<{ text: string; timer?: number } | null>(null)
   const active = useRef(true)
   useEffect(() => {
@@ -179,6 +174,7 @@ export function ChatView({
       current,
       (e) => {
         delivery.received(e)
+        if (e.type === 'user_message') setDelayed(false)
         // 接口返回 202 时任务可能还在排队，等提问事件接手执行状态。
         if (
           e.type === 'user_message' &&
@@ -196,6 +192,7 @@ export function ChatView({
         )
       },
       () => delivery.disconnected(),
+      (waiting) => setLimitedSession(waiting ? current : null),
     )
     return () => sub.close()
   }, [current, delivery])
@@ -236,7 +233,11 @@ export function ChatView({
   const editingFile = typeof attachment.mode === 'object' ? attachment.mode : undefined
   const panelOpen = editingFile?.kind === 'panel'
   const busy =
-    sending || turns.at(-1)?.status === 'running' || !!attachment.status || !!attachment.mode
+    waitingForStream ||
+    sending ||
+    turns.at(-1)?.status === 'running' ||
+    !!attachment.status ||
+    !!attachment.mode
   const unavailable = filePin ? (file ? undefined : filePin) : unavailablePinned(pinned, choices)
   const datasetNames = useMemo(() => {
     const names = new Map((choices ?? []).map((c) => [c.key, c.name]))
@@ -288,12 +289,14 @@ export function ChatView({
         setError(fileNotice ?? '请先移除没有可用指标的限定数据，再选择其他数据集')
         return
       }
+      setDelayed(false)
       const finish = delivery.start()
       setSubmission(undefined)
       const request = { text: value }
       pending.current = request
       setSending(true)
       let sid = current
+      const selectedFile = limit.find(isQuestionFile)
       try {
         if (!sid) {
           const s = await api.newSession(value.slice(0, 40))
@@ -304,7 +307,6 @@ export function ChatView({
         if (opts.datasets) setPicked({ sid, list: [] })
         else if (picked && picked.sid === current) setPicked({ sid, list: picked.list })
         setSelection({ sid, id: modelId })
-        const selectedFile = limit.find(isQuestionFile)
         const accepted = await api.send(sid, value, {
           ...opts,
           datasets: limit,
@@ -319,7 +321,7 @@ export function ChatView({
             if (pending.current !== request) return
             pending.current = null
             setSending(false)
-            setError('已提交，但尚未收到会话更新。请刷新查看结果，避免重复发送。')
+            setDelayed(true)
           }, 30000)
         }
         if (fromComposer) setText((draft) => (draft === message ? '' : draft))
@@ -331,7 +333,7 @@ export function ChatView({
         if (e instanceof ApiError && e.operationId && sid) setSubmission({ sid, id: e.operationId })
         pending.current = null
         setSending(false)
-        loadModels()
+        if (active.current && !selectedFile) onRejected(e, modelId)
         setError((e as Error).message)
       }
     },
@@ -345,7 +347,7 @@ export function ChatView({
       fileNotice,
       previousFileKey,
       modelId,
-      loadModels,
+      onRejected,
       delivery,
     ],
   )
@@ -791,6 +793,16 @@ export function ChatView({
               }`}
             >
               {composer(false)}
+              {waitingForStream && (
+                <p role="status" className="mt-2 mb-0 text-xs text-muted">
+                  会话连接过于频繁，正在等待自动重连。已提交的问题无需重发。
+                </p>
+              )}
+              {delayed && !waitingForStream && (
+                <p className="error mt-2 mb-0" role="alert">
+                  已提交，但尚未收到会话更新。请刷新查看结果，避免重复发送。
+                </p>
+              )}
               {submission?.sid === current &&
                 !events.some(
                   (e) => e.operationId === submission.id && e.type !== 'settlement_proposed',

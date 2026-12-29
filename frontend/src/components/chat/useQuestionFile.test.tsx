@@ -39,6 +39,9 @@ it('回放时等文件信息确认，忽略旧文件的晚到响应，到期和�
         }),
     )
     .mockResolvedValueOnce(file)
+    .mockRejectedValueOnce(
+      new ApiError(429, 'RATE_LIMITED', '工作台信息读取过于频繁，请 3 秒后再试'),
+    )
     .mockRejectedValueOnce(new ApiError(404, 'NOT_FOUND', '找不到文件'))
   const host = document.createElement('div')
   const root = createRoot(host)
@@ -56,6 +59,8 @@ it('回放时等文件信息确认，忽略旧文件的晚到响应，到期和�
       vi.advanceTimersByTime(1000)
     })
     expect(host.textContent).toContain('文件已过期')
+    await act(async () => root.render(<Probe id="limited" />))
+    expect(host.textContent).toContain('3 秒后再试')
     await act(async () => root.render(<Probe id="removed" />))
     expect(host.textContent).toContain('不可用')
   } finally {
