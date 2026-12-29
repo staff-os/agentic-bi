@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -115,6 +117,20 @@ class AgentApiTest extends ApiTestSupport {
         assertThat(types(events))
                 .contains("user_message", "answer", "turn_done")
                 .doesNotContain("plan_proposed");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "[]"})
+    void emptyDatasetScopeKeepsNormalQuestionRouting(String datasets) throws Exception {
+        var alice = token("alice");
+        var sid = newSession(alice);
+        var message = q("{'text':'上周各大区GMV','datasets':" + datasets + "}");
+        mvc.perform(json(post("/api/v1/sessions/" + sid + "/messages"), alice, message))
+                .andExpect(status().isAccepted());
+        var events = waitTurns(sid, alice, 1);
+        assertThat(types(events)).containsExactly("user_message", "intent", "answer", "turn_done");
+        var payload = (Map<?, ?>) events.getFirst().get("payload");
+        assertThat(payload.containsKey("datasets")).isFalse();
     }
 
     @Test

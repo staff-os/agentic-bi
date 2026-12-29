@@ -189,7 +189,7 @@ public class SessionController {
     public ResponseEntity<Map<String, Object>> message(
             @PathVariable String id, @RequestBody @Valid Message msg) {
         Scope scope = CurrentScope.get();
-        List<String> datasets = msg.datasets() == null ? List.of() : msg.datasets();
+        List<String> datasets = java.util.Objects.requireNonNullElse(msg.datasets(), List.of());
         var file = files.resolve(scope, datasets);
         String modelId =
                 file == null ? java.util.Objects.requireNonNullElse(msg.modelId(), "") : "rules";
