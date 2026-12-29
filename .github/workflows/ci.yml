@@ -79,10 +79,6 @@ jobs:
             dependencies: '!bi-agent,!bi-domain,!bi-app'
             projects: bi-agent,bi-domain
             forks: 1
-          - group: app
-            dependencies: '!bi-app'
-            projects: bi-app
-            forks: 3
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -115,6 +111,98 @@ jobs:
             backend/*/target/surefire-reports
             backend/*/target/site/jacoco
             backend/*/target/spotbugsXml.xml
+          retention-days: 14
+
+  # 按测试类分片，仍由 Surefire 默认规则发现测试。其余包和新增类由 other 兜底。
+  app-tests:
+    name: app tests (${{ matrix.slice }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [eval, a-g, h-o, p-z, other]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Test application including Docker tests
+        working-directory: backend
+        env:
+          SLICE: ${{ matrix.slice }}
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: |
+          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
+          # 仅排除其他片，保留默认的内部类排除规则。问数评测保留完整分层编译。
+          case "$SLICE" in
+            eval)  exclude='(?!io/staffos/app/eval/).*' ;;
+            a-g)   exclude='(?!io/staffos/app/[A-G][^/]*$).*' ;;
+            h-o)   exclude='(?!io/staffos/app/[H-O][^/]*$).*' ;;
+            p-z)   exclude='(?!io/staffos/app/[P-Z][^/]*$).*' ;;
+            other) exclude='io/staffos/app/(eval/.*|[A-Z][^/]*)' ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$SLICE" != eval ]]; then
+            mvn_args+=(-Dtest.jvmArgs=-XX:TieredStopAtLevel=1)
+          fi
+          ./mvnw "${mvn_args[@]}" -pl bi-app test -DfailIfNoTests=true "-Dsurefire.excludes=**/*\$*,%regex[$exclude]"
+          test -s bi-app/target/jacoco.exec
+      - name: Snapshot drift (golden SQL, OpenAPI contract)
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-tests-${{ matrix.slice }}
+          path: |
+            backend/bi-app/target/surefire-reports
+            backend/bi-app/target/jacoco.exec
+          retention-days: 14
+
+  app-verify:
+    name: backend (app)
+    needs: app-tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: app-tests-*
+          path: ${{ runner.temp }}/slices
+      - name: Verify application using all test results
+        working-directory: backend
+        env:
+          MAVEN_OPTS: -XX:TieredStopAtLevel=1
+        run: |
+          mvn_args=(-B -ntp -Pci "-Dmaven.repo.local.head=$RUNNER_TEMP/reactor")
+          ./mvnw "${mvn_args[@]}" -pl '!bi-app' install -Dmaven.test.skip=true -Dquality.skip=true
+          # 等价于同一模块的多个 JVM 追加 JaCoCo 数据，按合并后的覆盖率执行原有门槛。
+          mkdir -p bi-app/target
+          for slice in eval a-g h-o p-z other; do
+            file="$RUNNER_TEMP/slices/app-tests-$slice/jacoco.exec"
+            test -s "$file"
+            cat "$file" >> bi-app/target/jacoco.exec
+          done
+          ./mvnw "${mvn_args[@]}" -pl bi-app verify -DskipTests
+          test -s bi-app/target/site/jacoco/jacoco.xml
+      - name: Snapshot drift (golden SQL, OpenAPI contract)
+        run: git diff --exit-code -- 'backend/*/src/test/resources/golden' docs/api
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-reports-app
+          path: |
+            backend/bi-app/target/site/jacoco
+            backend/bi-app/target/spotbugsXml.xml
           retention-days: 14
 
   web:
@@ -223,7 +311,10 @@ jobs:
           name: e2e-server
           path: backend/bi-app/target
       - working-directory: e2e
-        run: npm ci && npm run e2e:install:ci
+        # 在运行器已有 Chromium 运行库时省去每片重复的 apt 更新。
+        run: |
+          npm ci
+          npx playwright install --only-shell chromium || npm run e2e:install:ci
       - working-directory: e2e
         env:
           E2E_JAVA_OPTS: -XX:TieredStopAtLevel=1
@@ -240,7 +331,7 @@ jobs:
   result:
     name: result
     if: always()
-    needs: [changes, guards, backend, web, web-build, jar, e2e-check, e2e]
+    needs: [changes, guards, backend, app-tests, app-verify, web, web-build, jar, e2e-check, e2e]
     runs-on: ubuntu-24.04
     steps:
       # 仅未命中路径的后端和前端检查允许跳过。
@@ -248,13 +339,13 @@ jobs:
           REQUIRED: >-
             ${{ needs.changes.result }} ${{ needs.guards.result }} ${{ needs.web-build.result }}
             ${{ needs.jar.result }} ${{ needs.e2e-check.result }} ${{ needs.e2e.result }}
-          BACKEND: ${{ needs.backend.result }}
+          BACKEND: ${{ needs.backend.result }} ${{ needs.app-tests.result }} ${{ needs.app-verify.result }}
           WEB: ${{ needs.web.result }}
           EXPECT_BACKEND: ${{ needs.changes.outputs.backend == 'true' && 'success' || 'skipped' }}
           EXPECT_WEB: ${{ needs.changes.outputs.web == 'true' && 'success' || 'skipped' }}
         run: |
           echo "required: $REQUIRED backend: $BACKEND web: $WEB"
-          test "$BACKEND" = "$EXPECT_BACKEND"
+          test "$BACKEND" = "$EXPECT_BACKEND $EXPECT_BACKEND $EXPECT_BACKEND"
           test "$WEB" = "$EXPECT_WEB"
           for r in $REQUIRED; do
             test "$r" = success
